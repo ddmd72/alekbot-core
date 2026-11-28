@@ -238,3 +238,46 @@ class TestWebSearchAgent:
         assert response.status == AgentStatus.SUCCESS
         sent_request: LLMRequest = agent._llm.generate_content.call_args.kwargs["request"]
         assert "https://example.com" in sent_request.messages[0].parts[0].text
+
+    @pytest.mark.asyncio
+    async def test_fetch_url_intent_without_a_url_is_refused_not_searched(self, agent):
+        message = AgentMessage.create(
+            sender="test", recipient="web_agent",
+            intent=AgentIntent.QUERY,
+            payload={"intent": "fetch_url", "query": "the price on the page"}
+        )
+
+        response = await agent.execute(message)
+
+        assert response.status == AgentStatus.FAILED
+        assert response.error == "fetch_url needs the page address in context.url"
+        agent._llm.generate_content.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_fetch_url_intent_with_a_url_fetches(self, agent):
+        agent._llm.generate_content = AsyncMock(return_value=LLMResponse(text="Page content here."))
+        message = AgentMessage.create(
+            sender="test", recipient="web_agent",
+            intent=AgentIntent.QUERY,
+            payload={"intent": "fetch_url", "query": "the price", "url": "https://example.com/a"}
+        )
+
+        response = await agent.execute(message)
+
+        assert response.status == AgentStatus.SUCCESS
+        sent_request: LLMRequest = agent._llm.generate_content.call_args.kwargs["request"]
+        assert "https://example.com/a" in sent_request.messages[0].parts[0].text
+
+    @pytest.mark.asyncio
+    async def test_search_web_intent_with_only_a_query_still_searches(self, agent):
+        agent._llm.generate_content = AsyncMock(return_value=LLMResponse(text="Sunny."))
+        message = AgentMessage.create(
+            sender="test", recipient="web_agent",
+            intent=AgentIntent.QUERY,
+            payload={"intent": "search_web", "query": "weather in Springfield"}
+        )
+
+        response = await agent.execute(message)
+
+        assert response.status == AgentStatus.SUCCESS
+        assert response.result == "Sunny."
