@@ -16,6 +16,7 @@ from src.domain.language import LanguageCode
 from src.domain.messaging import RichContent
 from src.domain.notify_result import EMPTY_ANSWER_ERROR, TURN_CAP_ERROR
 from src.domain.ui_messages import UIMessage
+from src.services.execute_reminder_task import REMINDER_FRAMING_SUFFIX
 from tests.support.fact_review_world import FakeLanguageService
 from tests.support.redelivery_world import (
     ACCOUNT, CHANNEL, T0, USER, RedeliveryWorld, ScriptedReview, deliver_with_retry, failed, ok, timed_out,
@@ -167,15 +168,18 @@ class TestStartedTurnIsFinal:
         assert world.texts == [_notice(LanguageCode.FR)]
         assert note_id not in world.note_docs
 
-    async def test_an_empty_answer_is_final_and_the_owner_gets_one_notice(self, monkeypatch):
+    async def test_an_empty_answer_is_a_silent_final_end_with_no_notice(self, monkeypatch):
+        """A conditional reminder whose condition is not met ends empty on purpose; the turn got the reminder framing."""
         world = await _world()
         world.router.always(failed(EMPTY_ANSWER_ERROR))
         _, payload = await _fire(world, monkeypatch)
 
         outcomes = await deliver_with_retry(world.handler, payload, "t-1")
 
-        assert outcomes == [({"status": "empty_answer_final"}, 200)]
-        assert world.texts == [_notice(LanguageCode.EN)]
+        assert outcomes == [({"status": "silent"}, 200)]
+        assert world.texts == [] and world.posts == []
+        assert len(world.router.messages) == 1
+        assert world.router.messages[0].context["current_message_parts"][0].text.endswith(f"{REMINDER_FRAMING_SUFFIX}]")
 
     async def test_a_second_delivery_of_a_failed_fire_neither_runs_nor_notifies_again(self, monkeypatch):
         """Two task names for one fire (a lost ack): the stamp written before the notice answers the second."""
