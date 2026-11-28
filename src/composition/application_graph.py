@@ -257,7 +257,8 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     worker_handler = _build_worker_handler(
         db_client, env_config, container=container, identity=identity, ops=ops, delivery=delivery,
         notifications=notifications, jobs=jobs, companions=companions, agents=agents, integrations=integrations,
-        memory=memory, video_registry=video_registry, slack_adapter=slack_adapter, external_tasks=external_tasks)
+        memory=memory, video_registry=video_registry, languages=languages, slack_adapter=slack_adapter,
+        external_tasks=external_tasks)
     telegram_adapter = _build_telegram(db_client, env_config, chat=chat, container=container, identity=identity,
                                        ops=ops, languages=languages, notifications=notifications,
                                        worker_handler=worker_handler)
@@ -402,7 +403,7 @@ def _build_slack(config: dict, db_client: Any, *, container: ServiceContainer, c
 def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, container: ServiceContainer,
                           identity: Identity, ops: Operations, delivery: FileDelivery, notifications: Notifications,
                           jobs: BackgroundJobs, companions: Companions, agents: Agents, integrations: Integrations,
-                          memory: Memory, video_registry: ProviderRegistry,
+                          memory: Memory, video_registry: ProviderRegistry, languages: Languages,
                           slack_adapter: HTTPModeAdapter,
                           external_tasks: Optional[ExternalTaskService]) -> WorkerHandler:
     """`/worker`: Cloud Tasks is at-least-once, so claims keyed by task name stop a redelivered task from running twice
@@ -444,8 +445,9 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
                 collection_name=env_config.worker_task_dedup_collection,
                 ttl_seconds=172800,
             ),
-            gmail_reconnect_flag=integrations.gmail_reconnect_flag, account_repo=identity.account_repo,
-            geo_mark_turn=slack_adapter.handle_geo_mark_turn,
+            gmail_reconnect_flag=integrations.gmail_reconnect_flag,
+            language_service=languages.resolver, system_default_language=languages.system_default,
+            account_repo=identity.account_repo, geo_mark_turn=slack_adapter.handle_geo_mark_turn,
             external_tasks=external_tasks, workspace=container.workspace_service,
             memory_inbox=memory.memory_inbox),
     )

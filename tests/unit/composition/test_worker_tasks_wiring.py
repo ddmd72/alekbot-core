@@ -105,3 +105,12 @@ async def test_the_billing_runner_is_built_from_the_graphs_ops_sink_account_stor
     assert runner._billing_webhook is app.alert_sink and runner._billing_webhook is not None
     assert runner._account_repo is app.account_repo
     assert runner._user_repo is app.user_repo
+
+
+async def test_the_review_runner_reads_the_language_from_the_graphs_resolver_and_default(prod_graph: ProdGraph):
+    app = prod_graph.app
+    review = app.worker_handler._tasks["daily_email_review"]
+
+    assert type(review) is DailyEmailReviewTask
+    assert review._language is app.language_service and review._language is not None
+    assert review._system_default is app.language_service.system_default
