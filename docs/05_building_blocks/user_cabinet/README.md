@@ -230,8 +230,8 @@ tab as always. With one, the nine facts routes (`/api/user/facts`, `/fact-domain
 carry `facts_unlock_required` and answer 403 `facts_locked` until this session is unlocked: the tab asks for the PIN
 (`POST /api/user/facts-pin/unlock`), which opens it for 15 minutes on that session only. Leaving the tab or closing the
 page relocks it (`sendBeacon` to `/facts-pin/relock`; the 15 minutes are the guarantee). The routes live in
-`src/web/facts_pin_app.py` behind the Cabinet gate: status, `set` (PIN and duress code, each typed twice), `change` and
-`remove` (both need the current PIN), `reset` and `reset/cancel` (a forgotten PIN: 24 hours, a Google sign-in under five
+`src/web/facts_pin_app.py` behind the Cabinet gate: status, `set` (PIN and duress code, each typed twice; the first PIN
+sends a chat notice, as `remove` does), `change` and `remove` (both need the current PIN), `reset` and `reset/cancel` (a forgotten PIN: 24 hours, a Google sign-in under five
 minutes old). A wrong code is 400 `wrong_code` with `attempts_left`; the duress code and the fifth wrong code in a row
 are both 423 `account_locked`. Never a 401 (`authFetch` would re-send), never a code in an answer or a log. The Memory PIN
 row of Settings → Security (CABINET_REDESIGN_RFC §5.3) shows one state at a time: set in two steps (PIN, then the duress
@@ -246,9 +246,30 @@ facts route without the decorator fails `test_facts_pin_app.py`.
 - `POST /api/user/link-platform` binds Slack only (`_LINK_PLATFORM_ALLOWED`); Telegram has its own numeric-id route; a
   phone is linked only after a Twilio Verify code (`request-phone-otp`, `verify-phone-otp`, E.164 by `_E164_PATTERN`).
   Without a verify client these answer `501`.
-- Invites: only a token with role `owner` may create a code (`403` otherwise). The code is returned once; later lists
-  carry the hint only. `POST /api/user/join-team` and the `/join?code=` deep link both end in
-  `InviteCodeService.consume_team_invite`; `/join` sends an unauthenticated visitor to login and back.
+- **Linking a new account or number needs a fresh proof and, with a facts PIN, open facts** (`ChannelLinkService`,
+  CABINET_DEVICE_SESSIONS_RFC §7.3, §7.7): the Slack and Telegram links and `verify-phone-otp` (before the code check,
+  so a refused link spends no code) are accepted only when this session holds a passkey assertion or a Google sign-in
+  under five minutes old (`DeviceSessionPolicy.change_proof_fresh`, read from the store), for a user without a passkey
+  too; otherwise `400 passkey_required`, the passkey routes' answer. Then, for a user with a facts PIN, only while the
+  facts are open on this session (`FactsPinService.facts_open`; a failed read counts as closed); otherwise
+  `403 facts_locked`, the facts guard's answer. The proof is asked first. A link sends one chat notice ("New Telegram
+  account linked, {time}…", "New phone number linked, {time}…", sent literally, no id). The Settings row answers a
+  `passkey_required` as a passkey change does: the step-up retried once where the browser holds a local passkey,
+  else the Google sign-in, which returns to `/cabinet?tab=settings&resume=link_platform` and links again by itself
+  (the typed id waits in `sessionStorage`, never in a URL; the resumed link never leaves again). A `facts_locked`
+  opens a PIN dialog posting to the Memory gate's unlock route; a right PIN links again and leaves Memory open for
+  `UNLOCK_TTL`. Unlinking needs neither.
+- Invites: only a token with role `owner` may create a code (`403` otherwise), for the email the owner names: the
+  invite stores it, and only the user signed in with that email may redeem it (compared without case; an invite stored
+  before the field has none and any whitelisted user may). The code is returned once; later lists carry the hint only.
+  Only `POST /api/user/join-team` redeems a code (`InviteCodeService.consume_team_invite`). The `/join?code=` deep link
+  redeems nothing: a signed-in user gets the confirm page (`static/join.html`, which reads the code from its own URL and
+  posts it when the user presses Join; no referrer, no cache, never framed), and a visitor without a session goes to the
+  sign-in with the code (encoded), whose callback brings them back to `/join`.
+- **Error bodies are fixed texts.** A refusal or a failure never returns an exception's text to the client (it may
+  name ids, emails or provider detail): it stays in the log, a 5xx with its traceback. Code-written answers such as the
+  "already linked" `409`s are kept, and so is a reminder's time refusal, which names its reason from the user's own
+  input only (an unknown stored zone, a wall time the zone skips, an unreadable time).
 
 ## Invariants and traps
 

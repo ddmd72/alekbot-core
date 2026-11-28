@@ -69,3 +69,10 @@ async def test_unknown_mode_is_a_400_naming_the_valid_modes():
     assert status == 400
     assert "incremental" in body["error"] and "backfill" in body["error"]
     assert rig.jobs == [] and rig.enqueued == []
+
+
+async def test_a_failed_start_is_a_500_without_the_exceptions_text():
+    rig = _Rig()
+    rig.creds.get = AsyncMock(side_effect=RuntimeError("token of alex@example.com refused"))
+    status, body = await rig.post({"mode": "incremental"})
+    assert (status, body) == (500, {"error": "Indexing failed"})

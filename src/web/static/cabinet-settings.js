@@ -689,37 +689,121 @@
         </div>`;
       }
 
-      async function linkPlatform(id, label) {
-        const input = document.getElementById(`input-${id}`);
-        const value = input.value.trim();
+      // Linking a chat account needs a fresh proof on this session (CABINET_DEVICE_SESSIONS_RFC §7.3: a Face ID step-up
+      // or a Google sign-in under five minutes) and, with a Memory PIN set, Memory open on it (§7.7). The server
+      // refuses with the passkey change's answer (400 passkey_required) or the facts guard's (403 facts_locked), and the
+      // page runs what it runs for those: the step-up, retried once; else, or when that fails, the Google sign-in, which
+      // comes back to Settings with a resume flag that links again (the typed id waits in sessionStorage, never in a
+      // URL); for the PIN, its entry, after which the link runs again.
+      const PENDING_LINK_KEY = "alek.pendingLink";
+      const LINKABLE = ["telegram", "slack"];
+      let _linkAwaitingPin = null;
+
+      function postLink(id, value) {
+        const isTg = id === "telegram";
+        return authFetch(
+          `${API}${isTg ? "/api/user/link-telegram" : "/api/user/link-platform"}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+            body: JSON.stringify(
+              isTg
+                ? { telegram_user_id: value }
+                : { platform: id, platform_user_id: value },
+            ),
+          },
+        );
+      }
+
+      async function linkError(res) {
+        if (res.ok) return "";
+        try {
+          const body = await res.clone().json();
+          return (body && body.error) || "Link failed";
+        } catch {
+          return "Link failed";
+        }
+      }
+
+      // Storage can be absent or refuse (a private window): then the id is typed again after the sign-in.
+      function rememberPendingLink(id, label, value) {
+        try { sessionStorage.setItem(PENDING_LINK_KEY, JSON.stringify({ id, label, value })); } catch { /* typed again */ }
+      }
+
+      function takePendingLink() {
+        try {
+          const raw = sessionStorage.getItem(PENDING_LINK_KEY);
+          sessionStorage.removeItem(PENDING_LINK_KEY);
+          const pending = raw ? JSON.parse(raw) : null;
+          return pending && LINKABLE.includes(pending.id) && typeof pending.value === "string" ? pending : null;
+        } catch {
+          return null;
+        }
+      }
+
+      // `resumedValue` is the id of a link the page runs again (after the Google sign-in or the PIN): it never leaves
+      // for Google a second time.
+      async function linkPlatform(id, label, resumedValue) {
+        const resumed = resumedValue !== undefined;
+        const value = resumed ? resumedValue : document.getElementById(`input-${id}`).value.trim();
         if (!value) {
           showToast("Enter your " + label + " ID", "error");
-          return;
+          return "failed";
         }
         try {
-          const isTg = id === "telegram";
-          const res = await authFetch(
-            `${API}${isTg ? "/api/user/link-telegram" : "/api/user/link-platform"}`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              credentials: "include",
-              body: JSON.stringify(
-                isTg
-                  ? { telegram_user_id: value }
-                  : { platform: id, platform_user_id: value },
-              ),
-            },
-          );
-          if (!res.ok) {
-            const e = await res.json();
-            throw new Error(e.error || "Link failed");
+          let res = await postLink(id, value);
+          let error = await linkError(res);
+          if (error === "passkey_required" && (await stepUpIfLocal())) {
+            res = await postLink(id, value);
+            error = await linkError(res);
           }
+          if (error === "passkey_required" && !resumed) {
+            rememberPendingLink(id, label, value);
+            window.location.assign("/auth/login/google?next=" + encodeURIComponent("/cabinet?tab=settings&resume=link_platform"));
+            return "redirect";
+          }
+          if (error === "facts_locked") {
+            askLinkPin(id, label, value);
+            return "pin";
+          }
+          if (error) throw new Error(error === "passkey_required" ? t("platform.link_proof_failed") : error);
           showToast(`${label} linked`, "success");
           loadPlatforms();
+          return "linked";
         } catch (e) {
           showToast(e.message, "error");
+          return "failed";
         }
+      }
+
+      // The PIN entry of a link: the Memory gate's unlock (POST /api/user/facts-pin/unlock), in a dialog of Settings.
+      // The code is typed, sent once and cleared; a right one opens Memory on this session too, and the link runs again.
+      function askLinkPin(id, label, value) {
+        _linkAwaitingPin = { id, label, value };
+        renderModal("link-pin", escapeHtml(t("pin.title")),
+          `<p class="c-hint">${escapeHtml(t("platform.link_pin_desc"))}</p>
+          <input id="link-pin-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" class="c-input c-mem-pin"
+            onkeydown="if (event.key === 'Enter') unlockForLink();" aria-label="${escapeHtml(t("pin.title"))}">
+          <p id="link-pin-error" role="alert" class="c-mem-error"></p>`,
+          `<button type="button" class="c-btn c-sec" onclick="closeModal()">${escapeHtml(t("platform.cancel"))}</button>
+          <button type="button" class="c-btn c-pri" onclick="unlockForLink()">${escapeHtml(t("pin.unlock"))}</button>`);
+      }
+
+      async function unlockForLink() {
+        const pending = _linkAwaitingPin;
+        const input = document.getElementById("link-pin-input");
+        const r = await pinRequest("POST", "/unlock", { pin: input.value });
+        input.value = "";
+        if (r.status === 423) { _linkAwaitingPin = null; closeModal(); onAccountLocked(); return; }
+        if (!r.ok) {
+          document.getElementById("link-pin-error").textContent = pinErrorText(r.data);
+          return;
+        }
+        factsPin = { ...factsPin, has_pin: true, unlocked: true };
+        _linkAwaitingPin = null;
+        closeModal();
+        if (pending) await linkPlatform(pending.id, pending.label, pending.value);
       }
 
       async function unlinkPlatform(platform) {
@@ -1532,6 +1616,14 @@
           }
         } else if (resume === "remove_passkey" && id) {
           await removePasskey(id, true);
+        } else if (resume === "link_platform") {
+          const pending = takePendingLink();
+          if (pending) {
+            const outcome = await linkPlatform(pending.id, pending.label, pending.value);
+            // Not linked: the typed id goes back into its field so it need not be typed again.
+            const field = outcome !== "linked" && document.getElementById(`input-${pending.id}`);
+            if (field) field.value = pending.value;
+          }
         }
       }
 

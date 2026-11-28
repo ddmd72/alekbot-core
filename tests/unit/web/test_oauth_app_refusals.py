@@ -241,7 +241,7 @@ class TestLinkOauth:
         before = w.user_docs()
         resp = await self._post(w, token=access_token())
         assert resp.status_code == 400
-        assert (await resp.get_json())["error"].startswith("Failed to verify ID token")
+        assert await resp.get_json() == {"error": "The Google account could not be linked"}  # the reason is logged
         assert w.user_docs() == before
 
     async def test_code_exchange_failure_is_400_and_links_nothing(self):
@@ -251,8 +251,16 @@ class TestLinkOauth:
         before = w.user_docs()
         resp = await self._post(w, token=access_token())
         assert resp.status_code == 400
-        assert (await resp.get_json())["error"].startswith("Failed to exchange authorization code")
+        assert await resp.get_json() == {"error": "The Google account could not be linked"}  # the reason is logged
         assert w.user_docs() == before
+
+    async def test_a_refused_link_answers_a_fixed_text_naming_no_user(self):
+        w = World()
+        await w.seed()
+        await w.users.create_user(UserProfile(user_id="user-b", account_id="account-b", external_user_id="google|sub-1"))
+        resp = await self._post(w, token=access_token("user-a", "account-a"))
+        assert resp.status_code == 400
+        assert await resp.get_json() == {"error": "This Google account is already linked to another user"}
 
     async def test_a_valid_link_is_stored(self):
         # The positive control for the refusals above.

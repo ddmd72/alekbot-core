@@ -71,8 +71,8 @@ Firestore, `us-production` database, environment prefix on collection names (`En
   `FirestoreWhitelistRepository`): allowed emails and allowed domains. No cache; a missing document is an empty list,
   which allows nobody.
 - **Invite codes** (`EnvironmentConfig.domain_invite_codes_collection`, `FirestoreInviteCodeRepository`):
-  `InviteType.SELF_LINK` or `TEAM_INVITE`, the account, the role (team invite), expiry and the claim and completion
-  stamps. The raw code is shown once at creation; storage holds a digest and a short hint
+  `InviteType.SELF_LINK` or `TEAM_INVITE`, the account, the role and the invitee's email (team invite), expiry and the
+  claim and completion stamps. An invite without an email field names no invitee. The raw code is shown once at creation; storage holds a digest and a short hint
   (`domain/invite_code.py::InviteCode`, `HINT_LENGTH`). A new code never replaces a stored one: creation is a
   transaction that refuses an existing id (`FirestoreInviteCodeRepository.create`).
 - **Credentials** (`EnvironmentConfig.credentials_collection`, `FirestoreCredentialStore`): one document per stored
@@ -97,8 +97,8 @@ The code is exchanged and the ID token verified through the auth provider, then 
 raises `AccessDeniedError`. The user is then found by `external_user_id`; else by email, and the Google identity is
 linked to that existing user (a locked, i.e. inactive, user found either way raises `AccountLockedError` before anything
 is written: `_refuse_locked`); else `register_new_user` creates a free-tier `BillingAccount` and the user, and writes
-the user as `owner` in `iam_policy`. A pending team-invite cookie is consumed after the callback, best effort
-(`web/oauth_app.py`). Session renewal re-runs the whitelist check on the stored email and refuses an inactive user
+the user as `owner` in `iam_policy`. A pending team-invite cookie is never redeemed by the callback: it redirects the
+signed-in user to the invite's confirm page (`/join?code=`, `web/oauth_app.py`), whose button redeems it. Session renewal re-runs the whitelist check on the stored email and refuses an inactive user
 (`AuthenticationService.resume_session`), so an email taken off the list, or a locked account, stops renewing.
 
 **Chat authorization** (`services/iam_service.py::IAMService.authorize`). Called by the Slack and Telegram adapters on
@@ -114,9 +114,12 @@ create an account.
 `/api/user/link-platform` for the allowed platforms, Telegram and phone have their own validating routes). The binding is
 `FirestoreUserRepository.link_platform_identity`, one transaction that refuses an id already bound to another user.
 
-**Team invite.** Only an account owner can generate one (`web/user_cabinet_app.py`, the only role gate in the code); accepting is `services/invite_code_service.py::InviteCodeService.consume_team_invite`). Checks, in order: code
-exists and is valid (or the same user is resuming), type is a team invite, the joiner is not already a member, the
-joiner's email is whitelisted, the target account exists, the role parses. Then the code is claimed in one transaction
+**Team invite.** Only an account owner can generate one (`web/user_cabinet_app.py`, the only role gate in the code), for
+the email the owner names, which the invite stores; accepting is `services/invite_code_service.py::InviteCodeService.consume_team_invite`, reached
+only by `POST /api/user/join-team` (the `/join?code=` link shows a confirm page and redeems nothing). Checks, in order:
+code exists and is valid (or the same user is resuming), type is a team invite, the joiner is not already a member, the
+joiner's email is the invite's (compared without case; an invite with no stored email skips this), the joiner's email is
+whitelisted, the target account exists, the role parses. Then the code is claimed in one transaction
 (`InviteCodeRepository.claim`), the role is written (`AccountRepository.set_member_role`), the user's `account_id` is
 moved (a write of that one field, so a concurrent change of another profile field survives), and the code is stamped
 complete. A failure after the claim leaves the code claimed and unfinished; the same user

@@ -273,6 +273,7 @@ short-lived httponly cookie.
   in another person's hands; the passcode is accepted as fallback, F1). A 5-minute grace after the last assertion
   means a redial after a dropped call does not ask again.
 - **Changing the passkeys.** Removing or adding a passkey, when the user already has one, needs a fresh proof on the caller's own session, either a passkey assertion (as for a call start) or a Google sign-in (`auth_kind` google, `auth_at` under 5 minutes; `DeviceSessionPolicy.change_proof_fresh`). Without one the call-start check could be switched off by a bare live session. Google is accepted because it is the root of trust (§7.6) and because a device whose passkey store does not sync with the existing passkey (Chrome on a Mac against Safari on an iPhone, Android against iPhone) could otherwise never enrol its own. The routes answer 400 `passkey_required`; a browser that holds a local passkey marker (set when it registered, signed in with or stepped up with a passkey) runs the passkey step-up and retries once, and any other browser, or a failed step-up, goes straight to `/auth/login/google?next=/cabinet?tab=devices&resume=add_passkey` (`remove_passkey&id=<id>` for a removal) without ever opening a passkey sheet (iOS shows an empty one, with a QR code, on a device that holds no passkey); on return the Cabinet consumes the flag and starts the change by itself, falling back to the Add button with a hint if Safari refuses WebAuthn without a tap. A user with no passkey enrols freely.
+- **Linking a new chat account or phone number.** A linked Telegram or Slack account talks to the bot as the user and a linked phone number calls Lelik as the user, so the Cabinet's link routes (`link-telegram`, the Slack branch of `link-platform`, `verify-phone-otp`) need the same fresh proof on the caller's own session (`change_proof_fresh`, read from the store), for a user without a passkey too, who gives it with a fresh Google sign-in (owner decision 2026-11-28). The phone's SMS code proves the number is the caller's, not that the caller is the owner, so the proof is asked there as well, before the code check. Refused with the same 400 `passkey_required`; the Settings row runs the same step-up and Google return (`/cabinet?tab=settings&resume=link_platform`, the typed id kept in `sessionStorage`) and links again by itself. A link also needs open facts for a user with a PIN (§7.7) and sends a chat notice with the time and no id (`ChannelLinkService`).
 
 ### 7.4 Frontend: refresh before login
 
@@ -303,7 +304,8 @@ Not you? `$devices off`." It is sent literally, because the hint is untrusted te
 never claims the system's voice. A passkey sign-in sends no notice: a passkey lives only on a device the owner
 enrolled, whose enrolment was already announced, and signing in with it needs that device's biometrics. The
 threat the notice catches is someone signing in with the Google account. Adding or removing a passkey sends a
-notice of its own.
+notice of its own, and so does approving an MCP connector on the consent page ("Connector approved: {client}, {time}";
+the client's registered name is untrusted text, sent literally).
 
 ### 7.6 Kill switch: `$devices off` and recovery
 
@@ -362,10 +364,19 @@ So the real defence is the server-side attempt limit, not hash cost.
   - a short denylist of the most common codes.
   The duress code obeys the same rules and must differ from the PIN.
 - **Setting and changing.** Done in the Cabinet settings. The PIN and the duress code are set together, each entered
-  twice. A change needs the current PIN.
+  twice. Setting the first PIN sends a chat notice ("Facts PIN set, {time}. … Not you? `$devices off`"; it names the
+  PIN only, never the duress code), as removing one does. A change needs the current PIN.
 - **Unlocking.** The facts tab asks for the PIN when it opens. A correct PIN sets `facts_unlocked_until = now +
   UNLOCK_TTL` (15 min) on the session record. Leaving the tab or closing the page relocks it (`sendBeacon` to
   `/api/user/facts-pin/relock`, best effort). The server TTL is the guarantee.
+- **Approving a new connection.** The MCP consent page (`mcp_consent_app.py`) accepts Approve, for any resource, only
+  while the facts are open on that Cabinet session; while closed it offers the PIN entry, which posts to the same
+  unlock route and opens Memory for `UNLOCK_TTL` too (owner decision 2026-11-28). A failed read holds the approval
+  back; Deny always works.
+- **Linking a new chat account or phone number.** The Cabinet's link routes (§7.3) accept a link, after the fresh
+  proof, only while the facts are open on that session; while closed they answer 403 `facts_locked`, the guard's
+  answer, and the Settings row opens a PIN entry posting to the same unlock route, then links again (owner decision
+  2026-11-28). A failed read holds the link back. Unlinking needs neither.
 - **Which routes.** A `facts_unlock_required` decorator guards the eight facts routes of `user_cabinet_app.py:895-1098`
   (`/api/user/facts`, `/fact-domains`, `/facts/browse`, `/facts/recently-closed`, `/facts/review-queue`,
   `/facts/review-answers`, `/facts/search`, `/facts/<id>/invalidate`). For a user without a PIN it passes.
@@ -463,7 +474,7 @@ paths cited). Two rules come with it:
 | `domain/` | `device_session.py` (`DeviceSession`), `device_session_policy.py` (`DeviceSessionPolicy`: TTLs, `is_live`, `access_expiry`), `passkey.py` (`Passkey`), `facts_pin.py` (`FactsPin`), `facts_pin_policy.py` (`FactsPinPolicy`: `is_trivial`, `UNLOCK_TTL`, `MAX_WRONG`, `RESET_DELAY`, `PinOutcome`). `UserProfile` gains `inactive_reason`. Stdlib and pydantic only |
 | `ports/` | `device_session_repository.py` (sessions and passkeys, `revoke_all` in one transaction), `facts_pin_repository.py` (the PIN transaction, which also writes the user flag), `signer_verifier.py` (§7.3) |
 | `adapters/` | `firestore_device_session_repo.py`, `firestore_facts_pin_repo.py` (each with a store kit, `tests/CLAUDE.md`), `webauthn_signer_verifier.py` (the only importer of `webauthn`). Collection names in `config/environment.py` |
-| `services/` | `device_session_service.py`, `facts_pin_service.py`, `account_lock_service.py`. Cross-service dependencies are injected, with `TYPE_CHECKING` imports (REQ-ARCH-22). The checks inside `AuthenticationService`, `IAMService`, `MCPAuthorizationService` and `UserNotificationService` read `user.is_active` from objects they already load |
+| `services/` | `device_session_service.py`, `facts_pin_service.py`, `account_lock_service.py`, `channel_link_service.py` (what a Cabinet channel link needs, its `LinkRefusal` in `domain/channel_link.py`). Cross-service dependencies are injected, with `TYPE_CHECKING` imports (REQ-ARCH-22). The checks inside `AuthenticationService`, `IAMService`, `MCPAuthorizationService` and `UserNotificationService` read `user.is_active` from objects they already load |
 | `web/` | `oauth_app.py` (callback, refresh, logout, sign-in page), `cabinet_auth.py` (the one cookie verifier with the `sid` check, used by the gate and the eight readers of §4), `device_auth_app.py` (passkey and devices routes, PIN routes, `facts_unlock_required`), the voice and indexer checks |
 | `handlers/` | `$devices`, `$pin cancel` and the digits branch in `ConversationHandler.handle_command`, through new `CommandServices` fields. The `WorkerHandler._dispatch` check |
 | `composition/` | Wiring only |

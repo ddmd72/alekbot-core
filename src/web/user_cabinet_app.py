@@ -2,11 +2,12 @@ from quart import Blueprint, request, jsonify, g, send_file, redirect, abort, se
 from functools import wraps
 from typing import Any, Dict, Optional
 from datetime import datetime, timezone
+from urllib.parse import urlencode
 import asyncio
 import os
 import re
 
-from ..services.invite_code_service import InviteCodeService
+from ..services.invite_code_service import InviteCodeService, InviteForAnotherEmailError
 from ..services.credential_revocation_service import CredentialRevocationService
 from ..services.email_indexing_service import REINDEX_DISABLED, EmailIndexingService
 from ..services.drive_connection_service import DriveConnectionService
@@ -20,9 +21,11 @@ from ..services.external_task_service import ExternalTaskService
 from ..services.memory_inbox_service import MemoryInboxService
 from ..services.mcp_authorization_service import MCPAuthorizationService
 from ..services.facts_pin_service import FactsPinService
+from ..services.channel_link_service import ChannelLinkService
 from ..services.localization_service import LocalizationService
 from ..services.language_preference_service import LanguagePreferenceService
 from ..services.integration_reconnect_service import IntegrationReconnectService
+from ..domain.channel_link import LinkRefusal
 from ..domain.email import GMAIL_INDEX_PROVIDER
 from ..domain.integration import Integration
 from ..domain.drive_index_params import TICK_DEADLINE_S
@@ -93,6 +96,19 @@ CABINET_ASSETS: Dict[str, str] = {
     "cabinet-reminders.js": "application/javascript",
 }
 
+# The invite's confirm page (`/join`): its URL carries the code, so it sends no referrer and is never cached; it is
+# never framed (the Join button), and it runs only its own inline script and the shared session script.
+_JOIN_PAGE_HEADERS: Dict[str, str] = {
+    "Content-Security-Policy": (
+        "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; "
+        "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    ),
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+}
+
 
 async def _json_object_body() -> tuple[Optional[Dict[str, Any]], Optional[tuple]]:
     """The request body as a JSON object, for the Cabinet write routes that call it.
@@ -149,6 +165,7 @@ def create_user_cabinet_blueprint(
     external_tasks: Optional[ExternalTaskService] = None,
     mcp_authorization: Optional[MCPAuthorizationService] = None,
     memory_inbox: Optional[MemoryInboxService] = None,
+    channel_links: Optional[ChannelLinkService] = None,
 ) -> Blueprint:
     """
     Create and configure the User Cabinet Blueprint.
@@ -163,6 +180,9 @@ def create_user_cabinet_blueprint(
     `external_tasks` serves the External workers routes (`cabinet_external_workers.py`); without it they answer as a user
     without the flag. `mcp_authorization` lists and revokes the workers' OAuth grants there; without it they have none.
     `memory_inbox` serves the memory-inbox routes (`cabinet_memory_inbox.py`, MCP_MEMORY_SUBMISSIONS_RFC §8.2).
+    `channel_links` guards the routes that link a new chat account or phone number (Slack, Telegram, the phone code
+    check): a fresh proof on this session, plus open facts for a user with a facts PIN, and a chat notice on success;
+    without it the routes add no proof or PIN check.
     """
     bp = Blueprint("cabinet", __name__)
 
@@ -200,6 +220,24 @@ def create_user_cabinet_blueprint(
 
     # Authentication Middleware
     auth_required = make_auth_required(cabinet_sessions)
+
+    async def _link_refused() -> Optional[tuple]:
+        """The answer when this session may not link a new chat account or phone number now, None when it may
+        (CABINET_DEVICE_SESSIONS_RFC §7.3, §7.7). No fresh proof: 400 `passkey_required`, the passkey routes' answer
+        (never 401: `authFetch` would refresh and re-send); a facts PIN and closed facts: 403 `facts_locked`, the facts
+        guard's answer. A session store error propagates to the route's own handler."""
+        if channel_links is None:
+            return None
+        refusal = await channel_links.refusal(g.user_id, g.account_id, g.session_id)
+        if refusal is LinkRefusal.PROOF_REQUIRED:
+            return jsonify({"error": refusal.value}), 400
+        if refusal is LinkRefusal.FACTS_LOCKED:
+            return jsonify({"error": refusal.value}), 403
+        return None
+
+    async def _announce_link(platform: str) -> None:
+        if channel_links is not None:
+            await channel_links.announce(g.user_id, g.account_id, platform)
     facts_unlock_required = make_facts_unlock_required(facts_pin)
 
     # Owner-only Middleware (for internal features like docs)
@@ -261,26 +299,21 @@ def create_user_cabinet_blueprint(
 
     @bp.route("/join")
     async def join_team_page():
-        """
-        Handle deep link for joining a team.
-        Query params: ?code=XYZ
-        """
+        """The team invite's deep link (`?code=`). It never redeems the code itself: a signed-in user gets the confirm
+        page (`static/join.html`, which reads the code from its own URL and redeems it with `POST /api/user/join-team`
+        when the user presses Join); a visitor without a live session goes to the sign-in with the code, and the
+        sign-in brings them back here."""
         code = request.args.get("code")
         if not code:
             return "Invalid link: missing code", 400
-        
-        identity = await cabinet_sessions.identify()
-        if identity is not None:
-            try:
-                await invite_service.consume_team_invite(code, identity.user_id)
-                return redirect("/cabinet?joined=true")
-            except Exception as e:
-                logger.warning(f"Auto-join failed (code error): {e}")
-                # Fallthrough to login flow
 
-        # If not authenticated or failed, redirect to login with code state
-        # We use 'next' param which OAuth endpoint handles
-        return redirect(f"/auth/login?next=/cabinet&code={code}")
+        if await cabinet_sessions.identify() is None:
+            return redirect(f"/auth/login?next=/cabinet&{urlencode({'code': code})}")
+
+        static_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+        response = await send_file(os.path.join(static_dir, "join.html"), mimetype="text/html")
+        response.headers.update(_JOIN_PAGE_HEADERS)
+        return response
 
     # ========================================================================
     # Internal Documentation Routes (Owner-only, Hidden URL)
@@ -343,11 +376,15 @@ def create_user_cabinet_blueprint(
                 else:
                     hint = "unsupported platform"
                 return jsonify({"error": hint}), 400
-            
+            refused = await _link_refused()
+            if refused is not None:
+                return refused
+
             # Link platform ID to user (uses user_repo from closure)
             await user_repo.add_platform_id(g.user_id, platform, platform_user_id)
-            
+
             logger.info(f"✅ Linked {platform}:{platform_user_id} to user {g.user_id}")
+            await _announce_link(platform)
             return jsonify({"success": True}), 200
             
         except ValueError as e:
@@ -355,7 +392,8 @@ def create_user_cabinet_blueprint(
             error_msg = str(e)
             if "already linked" in error_msg:
                 return jsonify({"error": "This Slack ID is already linked to another account"}), 409
-            return jsonify({"error": error_msg}), 400
+            logger.warning(f"Slack link refused for user {g.user_id}: {error_msg}")
+            return jsonify({"error": "The Slack ID could not be linked"}), 400
         except Exception as e:
             logger.error(f"Error linking platform: {e}", exc_info=True)
             return jsonify({"error": "Internal server error"}), 500
@@ -381,7 +419,7 @@ def create_user_cabinet_blueprint(
             
         except Exception as e:
             logger.error(f"Error unlinking platform: {e}", exc_info=True)
-            return jsonify({"error": str(e)}), 500
+            return jsonify({"error": "Internal server error"}), 500
 
     @bp.route("/api/user/link-telegram", methods=["POST"])
     @auth_required
@@ -404,11 +442,15 @@ def create_user_cabinet_blueprint(
             telegram_user_id = str(telegram_user_id).strip()
             if not telegram_user_id.isdigit():
                 return jsonify({"error": "Telegram ID must be numeric"}), 400
-            
+            refused = await _link_refused()
+            if refused is not None:
+                return refused
+
             # Link Telegram ID to user
             await user_repo.add_platform_id(g.user_id, "telegram", telegram_user_id)
-            
+
             logger.info(f"✅ Linked telegram:{telegram_user_id} to user {g.user_id}")
+            await _announce_link("telegram")
             return jsonify({"success": True}), 200
             
         except ValueError as e:
@@ -416,7 +458,8 @@ def create_user_cabinet_blueprint(
             error_msg = str(e)
             if "already linked" in error_msg:
                 return jsonify({"error": "This Telegram ID is already linked to another account"}), 409
-            return jsonify({"error": error_msg}), 400
+            logger.warning(f"Telegram link refused for user {g.user_id}: {error_msg}")
+            return jsonify({"error": "The Telegram ID could not be linked"}), 400
         except Exception as e:
             logger.error(f"Error linking Telegram: {e}", exc_info=True)
             return jsonify({"error": "Internal server error"}), 500
@@ -475,6 +518,11 @@ def create_user_cabinet_blueprint(
                 return jsonify({"error": "phone_number must be E.164: a plus sign, the country code and the number, digits only"}), 400
             if not code:
                 return jsonify({"error": "code is required"}), 400
+            # Before the code check, so a refused link does not spend the code: the code proves the number is the
+            # caller's, not that the caller is the account's owner.
+            refused = await _link_refused()
+            if refused is not None:
+                return refused
 
             check = await asyncio.to_thread(
                 twilio_verify_client.verification_checks.create, to=phone_number, code=code
@@ -485,6 +533,7 @@ def create_user_cabinet_blueprint(
             await user_repo.add_platform_id(g.user_id, "phone", phone_number)
 
             logger.info(f"✅ Linked phone:{phone_number} to user {g.user_id}")
+            await _announce_link("phone")
             return jsonify({"success": True}), 200
 
         except ValueError as e:
@@ -492,7 +541,8 @@ def create_user_cabinet_blueprint(
             error_msg = str(e)
             if "already linked" in error_msg:
                 return jsonify({"error": "This phone number is already linked to another account"}), 409
-            return jsonify({"error": error_msg}), 400
+            logger.warning(f"Phone link refused for user {g.user_id}: {error_msg}")
+            return jsonify({"error": "The phone number could not be linked"}), 400
         except Exception as e:
             logger.error(f"Error verifying phone OTP: {e}", exc_info=True)
             return jsonify({"error": "Internal server error"}), 500
@@ -524,11 +574,15 @@ def create_user_cabinet_blueprint(
                 if g.role != "owner":
                     return jsonify({"error": "Only account owners can invite members"}), 403
                 
-                # Whitelist check via InviteCodeService (handles whitelist internally)
+                if not isinstance(email, str):
+                    return jsonify({"error": "email must be a string"}), 400
+
+                # The invite stores the invitee's email: only the user signed in with it may redeem the code.
                 code = await invite_service.generate_team_invite(
                     user_id=g.user_id,
                     account_id=g.account_id,
-                    role=role
+                    role=role,
+                    email=email,
                 )
             else:
                 return jsonify({"error": "Invalid invite type"}), 400
@@ -541,11 +595,9 @@ def create_user_cabinet_blueprint(
             }), 201
 
         except ValueError as e:
-            # Whitelist or validation errors
-            error_msg = str(e)
-            if "not authorized" in error_msg.lower() or "whitelist" in error_msg.lower():
-                return jsonify({"error": error_msg}), 403
-            return jsonify({"error": error_msg}), 400
+            # Validation errors (an unknown role): the reason stays in the log, the client gets a fixed text.
+            logger.warning(f"Invite not created for user {g.user_id}: {e}")
+            return jsonify({"error": "The invite could not be created"}), 400
         except Exception as e:
             logger.error(f"Error creating invite: {e}", exc_info=True)
             return jsonify({"error": "Internal server error"}), 500
@@ -685,7 +737,8 @@ def create_user_cabinet_blueprint(
             try:
                 codes = normalize_voice_languages(body.get("voice_languages", []))
             except ValueError as e:
-                return jsonify({"error": str(e)}), 400
+                logger.warning(f"Voice languages refused for user {g.user_id}: {e}")
+                return jsonify({"error": "voice_languages must be a list of ISO-639-1 language codes"}), 400
 
             user = await user_repo.get_user(g.user_id)
             if not user:
@@ -831,8 +884,13 @@ def create_user_cabinet_blueprint(
                 return jsonify({"error": "text, instruction, and due are required"}), 400
 
             user = await user_repo.get_user(g.user_id)
-            user_tz = known_zone(user.config.timezone if user else "UTC")
-            due_utc = wall_time_instant(due_raw, user_tz)
+            try:
+                user_tz = known_zone(user.config.timezone if user else "UTC")
+                due_utc = wall_time_instant(due_raw, user_tz)
+            except ValueError as e:
+                # A refusal that names its reason from the user's own input only (an unknown stored zone, a wall
+                # time the zone skips, an unreadable time); any other refusal below answers a fixed text.
+                return jsonify({"error": str(e)}), 400
 
             recurrence = _normalize_rule(body.get("recurrence"))
             if recurrence:
@@ -852,7 +910,8 @@ def create_user_cabinet_blueprint(
             ))
             return jsonify({"note_id": note.note_id, "status": "created"}), 201
         except ValueError as e:
-            return jsonify({"error": str(e)}), 400
+            logger.warning(f"Reminder not created for user {g.user_id}: {e}")
+            return jsonify({"error": "The reminder could not be created: check its fields"}), 400
         except Exception as e:
             logger.error(f"Error creating reminder: {e}", exc_info=True)
             return jsonify({"error": "Internal server error"}), 500
@@ -874,7 +933,11 @@ def create_user_cabinet_blueprint(
             due_raw = body.get("due")
             if due_raw:
                 user = await user_repo.get_user(g.user_id)
-                due_utc = wall_time_instant(due_raw, known_zone(user.config.timezone if user else "UTC"))
+                try:
+                    due_utc = wall_time_instant(due_raw, known_zone(user.config.timezone if user else "UTC"))
+                except ValueError as e:
+                    # Names its reason from the user's own input only, as on create.
+                    return jsonify({"error": str(e)}), 400
 
             recurrence = _normalize_rule(body.get("recurrence"))
             # An explicitly empty recurrence means "stop repeating" — None alone
@@ -893,7 +956,8 @@ def create_user_cabinet_blueprint(
             note = await agent_note_port.update_note(update)
             return jsonify({"note_id": note.note_id, "status": "updated"}), 200
         except ValueError as e:
-            return jsonify({"error": str(e)}), 400
+            logger.warning(f"Reminder {note_id} not updated for user {g.user_id}: {e}")
+            return jsonify({"error": "The reminder could not be updated: check its fields"}), 400
         except Exception as e:
             logger.error(f"Error updating reminder: {e}", exc_info=True)
             return jsonify({"error": "Internal server error"}), 500
@@ -1159,9 +1223,10 @@ def create_user_cabinet_blueprint(
         except (FactResolutionError, FactWriteConflict) as e:
             # before ValueError -> 404: neither is a ValueError, but the order is what keeps a 409 from turning into one
             logger.warning(f"Fact {fact_id} not invalidated: {type(e).__name__}: {e}")
-            return jsonify({"error": f"{e}; reload"}), 409
+            return jsonify({"error": "The fact changed meanwhile; reload"}), 409
         except ValueError as e:
-            return jsonify({"error": str(e)}), 404
+            logger.warning(f"Fact {fact_id} not invalidated: {e}")
+            return jsonify({"error": "Fact not found"}), 404
         except Exception as e:
             logger.error(f"Error invalidating fact {fact_id}: {e}", exc_info=True)
             return jsonify({"error": "Internal server error"}), 500
@@ -1186,8 +1251,13 @@ def create_user_cabinet_blueprint(
 
             return jsonify({"success": True, "message": "Joined team successfully"}), 200
 
+        except InviteForAnotherEmailError as e:
+            logger.warning(f"Team join refused for user {g.user_id}: {e}")
+            return jsonify({"error": "invite_other_email"}), 400
         except ValueError as e:
-            return jsonify({"error": str(e)}), 400
+            # The reason (unknown, used, expired, not whitelisted) stays in the log.
+            logger.warning(f"Team join refused for user {g.user_id}: {e}")
+            return jsonify({"error": "This invite cannot be used"}), 400
         except Exception as e:
             logger.error(f"Error joining team: {e}", exc_info=True)
             return jsonify({"error": "Internal server error"}), 500
@@ -1353,7 +1423,7 @@ def create_user_cabinet_blueprint(
 
         except Exception as exc:
             logger.error(f"Error running Gmail indexing: {exc}", exc_info=True)
-            return jsonify({"error": "Indexing failed", "detail": str(exc)}), 500
+            return jsonify({"error": "Indexing failed"}), 500
 
     @bp.route("/api/gmail/jobs/<job_id>", methods=["GET"])
     @auth_required

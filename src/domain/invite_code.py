@@ -50,7 +50,10 @@ class InviteCode:
     hint: Optional[str] = None  # Last 4 characters of the normalised code; the only part a list shows
     platform: Optional[str] = None  # Target platform (only for SELF_LINK)
     role: str = "MEMBER"       # Target role (only for TEAM_INVITE)
-    
+    # The invitee's email (TEAM_INVITE): only the user signed in with it may redeem the code (compared without case).
+    # None on invites stored before the field existed: those keep working for any whitelisted user.
+    email: Optional[str] = None
+
     used_at: Optional[datetime] = None  # When the code was consumed
     used_by_user_id: Optional[str] = None  # Who consumed the code
     # When the accept the claim was made for finished (membership and move written); unset, its claimant may resume it.

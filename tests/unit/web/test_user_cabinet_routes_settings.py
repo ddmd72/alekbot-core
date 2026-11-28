@@ -240,3 +240,12 @@ class TestTheCabinetApiHonoursTheAccessTokenExpiry:
         resp = await world.client.put("/api/user/location", headers={"Authorization": f"Bearer {token}"}, json={"location": "Porto"})
         assert resp.status_code == 401
         assert _config(world)["location"] is None
+
+
+class TestVoiceLanguagesRefusalBody:
+    @pytest.mark.parametrize("value", ["pt", [42]])
+    async def test_a_refused_list_answers_a_fixed_text(self, world, value):
+        resp = await world.client.put("/api/user/voice-languages", headers=world.token(ALEX),
+                                      json={"voice_languages": value})
+        assert (resp.status_code, await resp.get_json()) == (
+            400, {"error": "voice_languages must be a list of ISO-639-1 language codes"})

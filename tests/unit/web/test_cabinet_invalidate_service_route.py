@@ -1,5 +1,6 @@
 """The Cabinet delete route over CabinetFactService (S4 T2c): the real route, service and repository on the evaluating
-Firestore fake. Each outcome keeps today's HTTP code and body; without the service the route answers 503."""
+Firestore fake. Each outcome keeps its HTTP code; a refusal body is a fixed text naming no fact (the reason stays in the
+log); without the service the route answers 503."""
 import copy
 from unittest.mock import MagicMock
 
@@ -61,10 +62,10 @@ async def test_an_owned_fact_is_invalidated_and_answered_200(store):
 
 @pytest.mark.parametrize("fact_id, want", [
     ("f-foreign", (403, {"error": "Not authorized"})),
-    ("f-missing", (404, {"error": "Fact not found: f-missing"})),
-    ("f-v1", (409, {"error": "fact f-v1 was rewritten after it was shown; reload"})),
+    ("f-missing", (404, {"error": "Fact not found"})),
+    ("f-v1", (409, {"error": "The fact changed meanwhile; reload"})),
 ])
-async def test_each_refusal_keeps_its_code_and_body_and_writes_nothing(store, fact_id, want):
+async def test_each_refusal_keeps_its_code_answers_a_fixed_body_and_writes_nothing(store, fact_id, want):
     before = copy.deepcopy(store.docs)
 
     assert await _post(store, fact_id, CabinetFactService(store.repo, bio_cache=NoCacheRefresh())) == want
@@ -80,3 +81,4 @@ async def test_without_the_service_the_route_answers_503_and_writes_nothing(stor
 
     assert await _post(store, "f-x", None) == (503, {"error": "unavailable"})
     assert store.docs == before
+

@@ -141,6 +141,7 @@ src.services.biographical_context_service.BiographicalContextService 1  # by-des
 src.services.cabinet_fact_service.CabinetFactService 1  # by-design single instance, the Cabinet's fact writes over the one fact repository (facts S4 T2c, memory_setup.py)
 src.services.call_text_file_service.CallTextFileService 1  # by-design single instance
 src.services.channel_binding_service.ChannelBindingService 1  # by-design single instance
+src.services.channel_link_service.ChannelLinkService 1  # by-design the one check a Cabinet channel link needs, over the device session store and FactsPinService (identity_setup.py, CABINET_DEVICE_SESSIONS_RFC 7.3)
 src.services.companion_context_assembler_service.CompanionContextAssemblerService 1  # by-design single instance
 src.services.companion_extraction_service.CompanionExtractionService 1  # by-design single instance
 src.services.companion_window_resolver.CompanionWindowResolver 1  # by-design single instance

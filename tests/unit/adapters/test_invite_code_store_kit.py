@@ -420,3 +420,38 @@ async def test_a_backend_error_in_list_propagates(store):
     store.db.collection(INVITES).fail = RuntimeError("backend down")
     with pytest.raises(RuntimeError, match="backend down"):
         await store.repo.list_by_user(OWNER)
+
+
+# ---------------------------------------------------------------------------------------------- invitee email
+
+async def test_a_team_invite_stores_its_invitees_email_and_reads_it_back(store):
+    inv = await store.service.generate_team_invite(OWNER, OWNER_ACC, "MEMBER", email=" usr-new@example.com ")
+    assert store.docs[key(inv.code)]["email"] == "usr-new@example.com"
+    assert (await store.repo.get_by_code(inv.code)).email == "usr-new@example.com"
+
+
+async def test_an_invite_for_another_email_is_refused_and_nothing_changes(store):
+    await store.team("usr-new")
+    await store.repo.create(invite(email="usr-late@example.com"))
+    before = {k: dict(v) for k, v in store.docs.items()}
+    with pytest.raises(ValueError, match="another email"):
+        await store.service.consume_team_invite("ABC-DEF-123", "usr-new")
+    assert store.docs == before
+    assert await store.account_of("usr-new") == "acc-usr-new"
+    assert "usr-new" not in (await store.accounts.get_account(OWNER_ACC)).iam_policy
+
+
+async def test_an_invite_for_the_same_email_in_another_case_joins(store):
+    await store.team("usr-new")
+    await store.repo.create(invite(email="USR-NEW@Example.com"))
+    await store.service.consume_team_invite("ABC-DEF-123", "usr-new")
+    assert await store.account_of("usr-new") == OWNER_ACC
+    assert store.docs[key()]["used_by_user_id"] == "usr-new"
+
+
+async def test_a_legacy_invite_without_an_email_still_joins_a_whitelisted_user(store):
+    await store.team("usr-new")
+    raw(store)                                                  # stored before the email field existed
+    assert (await store.repo.get_by_code("ABC-DEF-123")).email is None
+    await store.service.consume_team_invite("ABC-DEF-123", "usr-new")
+    assert await store.account_of("usr-new") == OWNER_ACC

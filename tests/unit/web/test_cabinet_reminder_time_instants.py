@@ -146,3 +146,18 @@ class TestUnknownStoredZone:
         resp = await w.update(note_id, _wall(REPEATED_HOUR[ZONES[0]].wall))
         assert w.stored_dues() == before
         assert resp.status_code == 400, f"status {resp.status_code}"
+
+
+
+class TestRefusalBodies:
+    async def test_a_refusal_of_the_note_store_answers_a_fixed_text(self):
+        w = await World().with_user(ZONES[0])
+        created = await w.client.post("/api/user/reminders", headers=_bearer(), json={
+            "text": "word " * (FirestoreAgentNoteAdapter.MAX_WORDS_PER_NOTE + 1), "instruction": "remind",
+            "due": _wall(REPEATED_HOUR[ZONES[0]].wall)})
+        updated = await w.client.put("/api/user/reminders/note-missing", headers=_bearer(), json={"text": "water"})
+        assert (created.status_code, await created.get_json()) == (
+            400, {"error": "The reminder could not be created: check its fields"})
+        assert (updated.status_code, await updated.get_json()) == (
+            400, {"error": "The reminder could not be updated: check its fields"})
+        assert w.db.collection(NOTES).docs == {}

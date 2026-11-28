@@ -45,8 +45,8 @@ The block owns no Firestore collection of its own. What it writes and holds:
   `__Host-passkey-step-up`, each holding the nonce of one ceremony's challenge (Secure, HttpOnly, SameSite=Strict,
   Path=/, 300 s), deleted when the ceremony finishes. One per ceremony, so parallel tabs do not overwrite each other.
 - **Sign-in cookies**, set by `/auth/login/google` (and by `/auth/login` when it is the Google redirect), short-lived: `oauth_state` (the CSRF value), `auth_next` (where to return)
-  and `invite_code` (a team invite to consume after sign-in). The callback deletes only `oauth_state`; the other two
-  expire by themselves.
+  and `invite_code` (a team invite to confirm after sign-in). The callback deletes `oauth_state`, and `invite_code` when
+  it carried one; `auth_next` expires by itself.
 - **Token claims** (`SessionService.create_device_access_token`): identity, `role` (from the account's `iam_policy`,
   `viewer` if absent), `tier`, `type: "access"` and the session's `sid`. HS256, signed with
   `AuthConfig.oauth_session_secret` (`OAUTH_SESSION_SECRET`). A token without `sid` is refused.
@@ -98,11 +98,12 @@ a passkey for the next voice call start (`DeviceSession.passkey_at`). The relyin
    user and account (`register_new_user`). A stored user who is inactive (the account lock,
    `CABINET_DEVICE_SESSIONS_RFC.md` §7.8) gets the "account locked" page (403) before anything of the sign-in is
    written, and no session.
-4. A pending `invite_code` cookie is consumed with `InviteCodeService.consume_team_invite`; a failure is logged and does
-   not stop the sign-in.
-5. The route starts a device session (`DeviceSessionService.start`, which sends the new-sign-in notice on a Google sign-in), sets the
+4. The route starts a device session (`DeviceSessionService.start`, which sends the new-sign-in notice on a Google sign-in), sets the
    two cookies, deletes `oauth_state` and **redirects** to `auth_next` (validated again with `safe_return_path`). The
    response is a redirect, not JSON.
+5. With a pending `invite_code` cookie the redirect goes to the invite's confirm page instead (`/join?code=<code>`,
+   encoded), and that cookie is deleted. The callback never redeems an invite: the confirm page's button does
+   (`POST /api/user/join-team`).
 6. A rejected identity (`AccessDeniedError`) returns a fixed 403 HTML page and sets no session cookie. Any other failure
    is a 500 with a generic body; the detail goes to the log only.
 
@@ -129,7 +130,8 @@ is never in it.
   `AuthenticationService.link_oauth_identity`, which runs the same whitelist gate on the identity being linked. Errors:
   401 without a token, or (after the code and state checks, so a bad state with a bad token is 400) with a token that
   does not verify or a session that is not live, 403 for a rejected identity, 400 for a state or code problem and an
-  identity already linked to another user (`ValueError`), 500 otherwise.
+  identity already linked to another user (`ValueError`), 500 otherwise. A 400 body is a fixed text ("already linked to
+  another user", or "could not be linked"): the service's message, which names ids and provider detail, stays in the log.
 
 ### Connect an integration
 

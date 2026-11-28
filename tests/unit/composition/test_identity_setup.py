@@ -156,3 +156,13 @@ def test_the_kill_switch_reaches_the_pin_reset_and_the_mcp_grants_and_the_pin_ca
                                                                               b"digest-1")
     assert (lock._device_sessions, lock._notifications) == (sessions, "notices")
     assert env.facts_pin_collection.endswith("facts_pin_v1")
+
+
+def test_a_channel_link_reads_the_device_store_and_asks_the_pin_service(env):
+    db = EvalDb()
+    identity = build_identity({}, db, env, auth_config=AUTH, digest_key=b"d", cabinet_url="https://main.example.test/cabinet")  # type: ignore[arg-type]
+    auth = build_device_auth(db, env, session_service=identity.session_service, notification_service="notices",  # type: ignore[arg-type]
+                             oauth_redirect_uri="https://cabinet.example.com/auth/callback", cipher=object(),  # type: ignore[arg-type]
+                             digest_key=b"digest-1")
+    links = auth.channel_links
+    assert (links._sessions, links._facts_pin, links._notifications) == (auth.sessions._repo, auth.facts_pin, "notices")

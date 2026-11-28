@@ -112,7 +112,7 @@ class PinLockWorld:
         return session
 
     async def set_pin(self, user_id: str = "user-alex") -> None:
-        result = await self.service.set(user_id, PIN, DURESS)
+        result = await self.service.set(user_id, f"acct-{user_id.removeprefix('user-')}", PIN, DURESS)
         assert result.status.value == "done"
 
     def flag(self, user_id: str = "user-alex"):

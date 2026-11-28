@@ -64,13 +64,16 @@ ENTRY_POINTS: Dict[str, str] = {
 # Routes that are not an entry point a locked user could use, each with the reason. Keyed by (method, rule).
 NOT_A_USER_ENTRY: Dict[Tuple[str, str], str] = {
     **{("GET", rule): "public page or static file: no user data" for rule in (
-        "/", "/alek.jpg", "/og.png", "/robots.txt", "/health", "/favicon.ico", "/static/<path:filename>", "/join",
+        "/", "/alek.jpg", "/og.png", "/robots.txt", "/health", "/favicon.ico", "/static/<path:filename>",
         "/cabinet", "/cabinet/call", "/cabinet/call/icon-<int:size>.png", "/cabinet/call/interpreter",
         "/cabinet/call/interpreter/icon-<int:size>.png", "/cabinet/call/interpreter/manifest.webmanifest",
         "/cabinet/call/manifest.webmanifest", "/cabinet/call/modes", "/cabinet/call/modes/manifest.webmanifest",
         "/cabinet/call/tutor", "/cabinet/call/tutor/icon-<int:size>.png", "/cabinet/call/tutor/manifest.webmanifest",
         "/auth/session.js", "/cabinet/assets/<name>",
         "/cabinet/help/workers")},  # reviewer edit, External workers help page: one fixed static file, no session read
+    ("GET", "/join"): "the invite confirm page, served after a session check (no live session: a redirect to the "
+                       "sign-in); one fixed static file that redeems nothing (its Join button posts to "
+                       "/api/user/join-team, behind the Cabinet gate)",
     ("GET", "/auth/login"): "starts a sign-in; the callback (google_sign_in) or the passkey verify decides",
     ("GET", "/auth/login/google"): "starts a Google sign-in; the callback (google_sign_in) decides",
     ("POST", "/auth/passkey/options"): "a random challenge before any user is known; the verify decides",

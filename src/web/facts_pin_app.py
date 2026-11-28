@@ -127,7 +127,7 @@ def create_facts_pin_blueprint(verifier: CabinetSessionVerifier, facts_pin: "Fac
             values = await _new_codes()
         except _Refused as refused:
             return refused.answer
-        result = await facts_pin.set(g.user_id, values["pin"], values["duress"])
+        result = await facts_pin.set(g.user_id, g.account_id, values["pin"], values["duress"])
         return _changed(result.status, result.problem, result.attempt)
 
     @bp.route("/api/user/facts-pin/change", methods=["POST"])
