@@ -29,6 +29,8 @@ from unittest import mock
 
 from google.api_core.exceptions import DeadlineExceeded
 
+from src.domain.language import LanguageCode
+from tests.support.fixed_language import FixedLanguage
 from src.adapters import firestore_agent_note_adapter
 from src.adapters.dateutil_recurrence_adapter import DateutilRecurrenceAdapter
 from src.adapters.firestore_agent_note_adapter import FirestoreAgentNoteAdapter
@@ -548,6 +550,7 @@ class RedeliveryWorld:
         daily_review_marks = handler_overrides.pop("daily_review_marks", self.marks)
         keywords.update(handler_overrides)
         keywords["tasks"] = build_worker_tasks(
+            language_service=FixedLanguage(), system_default_language=LanguageCode.EN,
             notes_port=self.notes, user_repo=self.users, ensure_agents=self.factory.ensure_agents_for_user,
             notification_service=self.notifier, alert_sink=None, task_dispatch=keywords["task_dispatch"],
             email_review=email_review, daily_review_marks=daily_review_marks,

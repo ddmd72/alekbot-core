@@ -8,6 +8,8 @@ from typing import Any, Dict, List, Optional
 
 import pytest
 
+from src.domain.language import LanguageCode
+from tests.support.fixed_language import FixedLanguage
 from src.domain.agent import AgentStatus
 from src.domain.exceptions import OAuthGrantRevokedError
 from src.domain.notification_kind import NotificationKind
@@ -38,7 +40,7 @@ class Review:
             raise self.fetched
         return self.fetched
 
-    def build_alert(self, date_str: str, email_count: int) -> str:
+    def build_alert(self, date_str: str, email_count: int, language_name: str) -> str:
         self.alert_args.append((date_str, email_count))
         return f"alert {date_str} {email_count}"
 
@@ -55,7 +57,8 @@ class Rig:
         self.task = DailyEmailReviewTask(
             email_review=self.review, ensure_agents=self._ensure, notification_service=self,  # type: ignore[arg-type]
             gmail_reconnect_flag=self, empty_answer_reporter=BackgroundEmptyAnswerReporter(
-                alert_sink=None if sink_fails is None else self))  # type: ignore[arg-type]
+                alert_sink=None if sink_fails is None else self),
+            language_service=FixedLanguage(), system_default_language=LanguageCode.EN)  # type: ignore[arg-type]
 
     async def _ensure(self, user_id: str) -> None:
         self.order.append(f"ensure:{user_id}")

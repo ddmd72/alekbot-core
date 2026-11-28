@@ -1,6 +1,8 @@
 """WorkerHandler task deep_research_failed, the notice wording, and the named report task (S1b task W)."""
 from unittest.mock import AsyncMock, MagicMock
 
+from src.domain.language import LanguageCode
+from tests.support.fixed_language import FixedLanguage
 from src.composition.worker_setup import build_worker_tasks
 from src.domain import deep_research_notices as notices
 from src.handlers.worker_handler import WorkerHandler
@@ -23,6 +25,7 @@ def _worker(notify=None, claims=None):
         user_repo=MagicMock(), task_dispatch=task_dispatch,
         task_claims=claims,
         tasks=build_worker_tasks(
+            language_service=FixedLanguage(), system_default_language=LanguageCode.EN,
             email_review=None, daily_review_marks=None, gmail_reconnect_flag=None, account_repo=None,
             notes_port=None, user_repo=MagicMock(), ensure_agents=agent_factory.ensure_agents_for_user,
             notification_service=notification, alert_sink=None, task_dispatch=task_dispatch,
