@@ -71,8 +71,9 @@ _ANSWER_RESERVE_S = 8.0
 # The final answer stops this many seconds before the agent's own timeout would cancel the run.
 _FINAL_MARGIN_S = 1.0
 # The text of the final, tool-less turn (turn cap or time budget reached).
-_TIME_LIMIT_WHY = "the task lookup reached its time limit before a summary was written"
 _FORCE_ANSWER = "Answer the delegation now from the tool results above. Call no more tools."
+# The note's reason when no time was left for, or within, the final turn.
+_TIME_LIMIT_WHY = "the task lookup reached its time limit before a summary was written"
 # Characters of tool results kept in the answer when no model turn is left to write one.
 _FACTS_MAX_CHARS = 6000
 
