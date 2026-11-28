@@ -74,6 +74,7 @@ from src.services.account_lock_service import AccountLockService
 from src.services.device_session_service import DeviceSessionService
 from src.services.external_task_service import ExternalTaskService
 from src.services.facts_pin_service import FactsPinService
+from src.services.channel_link_service import ChannelLinkService
 from src.services.inactive_user_check import InactiveUserCheck
 from src.services.passkey_service import PasskeyService
 from src.services.call_text_file_service import CallTextFileService
@@ -125,6 +126,7 @@ class ApplicationGraph:
     passkeys: PasskeyService                 # passkey enrolment and sign-in (CABINET_DEVICE_SESSIONS_RFC §7.3)
     facts_pin: FactsPinService               # the opt-in facts PIN and duress code (§7.7); routes in web/facts_pin_app.py
     account_lock: AccountLockService         # what follows the account lock (§7.8); fired by facts_pin
+    channel_links: ChannelLinkService        # the fresh proof and facts PIN a Cabinet channel link needs (§7.3, §7.7)
     inactive_users: InactiveUserCheck        # the account-lock check main() gives /worker and the voice routes (§7.8)
     auth_service: AuthenticationService
     auth_registry: AuthProviderRegistry
@@ -267,7 +269,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         invite_service=identity.invite_service, cabinet_facts=memory.cabinet_facts, fact_answers=memory.fact_answers,
         quota_service=ops.quota_service, alert_sink=ops.alert_sink, session_service=identity.session_service,
         device_sessions=device_sessions, passkeys=device_auth.passkeys, facts_pin=device_auth.facts_pin,
-        account_lock=device_auth.account_lock, inactive_users=identity.inactive_users,
+        account_lock=device_auth.account_lock, channel_links=device_auth.channel_links, inactive_users=identity.inactive_users,
         auth_service=identity.auth_service, auth_registry=identity.auth_registry, auth_config=boot.auth_config,
         deploy_topology=boot.deploy_topology,
         connect_service=integrations.connect, credential_revocation=integrations.credential_revocation,

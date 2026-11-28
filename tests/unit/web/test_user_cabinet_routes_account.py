@@ -256,14 +256,6 @@ class TestJoinLink:
     async def test_without_a_code_it_is_400(self, world):
         assert (await world.client.get("/join")).status_code == 400
 
-    async def test_a_signed_in_whitelisted_user_joins_and_lands_in_the_cabinet(self, world):
-        await world.allow("clara@example.com")
-        code = await _invite(world)
-        world.client.set_cookie("localhost", ACCESS_COOKIE, world.token(CLARA)["Authorization"][7:])
-        resp = await world.client.get(f"/join?code={code}")
-        assert (resp.status_code, resp.headers["Location"]) == (302, "/cabinet?joined=true")
-        assert world.user_doc("usr-2")["account_id"] == "acc-1"
-
     async def test_an_anonymous_visitor_goes_to_the_sign_in_with_the_code_and_nothing_is_consumed(self, world):
         code = await _invite(world)
         resp = await world.client.get(f"/join?code={code}")
@@ -271,10 +263,95 @@ class TestJoinLink:
         (stored,) = world.db.collection("invites").docs.values()
         assert "used_by_user_id" not in stored
 
-    async def test_a_signed_in_user_outside_the_whitelist_is_sent_to_the_sign_in_and_stays_put(self, world):
-        await world.allow("alex@example.com")
+
+class TestJoinConfirmPage:
+    async def test_the_invite_stores_the_email_the_owner_named(self, world):
+        await _invite(world)
+        (stored,) = world.db.collection("invites").docs.values()
+        assert stored["email"] == "clara@example.com"
+
+    async def test_a_signed_in_user_gets_the_confirm_page_and_nothing_changes(self, world):
+        await world.allow("clara@example.com")
         code = await _invite(world)
+        accounts_before = {k: dict(v) for k, v in world.db.collection("accounts").docs.items()}
         world.client.set_cookie("localhost", ACCESS_COOKIE, world.token(CLARA)["Authorization"][7:])
         resp = await world.client.get(f"/join?code={code}")
-        assert resp.headers["Location"].startswith("/auth/login")
+        assert resp.status_code == 200 and resp.mimetype == "text/html"
+        body = (await resp.get_data()).decode()
+        assert "/api/user/join-team" in body and code not in body          # the page reads the code from its URL
+        assert resp.headers["X-Frame-Options"] == "DENY" and "frame-ancestors 'none'" in resp.headers[
+            "Content-Security-Policy"]
+        assert (resp.headers["Referrer-Policy"], resp.headers["Cache-Control"]) == ("no-referrer", "no-store")
+        assert world.user_doc("usr-2")["account_id"] == "acc-2"
+        assert world.db.collection("accounts").docs == accounts_before
+        (stored,) = world.db.collection("invites").docs.values()
+        assert "used_by_user_id" not in stored
+
+    async def test_the_confirm_pages_post_joins_and_spends_the_code(self, world):
+        await world.allow("clara@example.com")
+        code = await _invite(world)
+        world.client.set_cookie("localhost", ACCESS_COOKIE, world.token(CLARA)["Authorization"][7:])
+        assert (await world.client.get(f"/join?code={code}")).status_code == 200
+        resp = await world.client.post("/api/user/join-team", json={"code": code})      # the session cookie only
+        assert resp.status_code == 200
+        assert world.user_doc("usr-2")["account_id"] == "acc-1"
+        (stored,) = world.db.collection("invites").docs.values()
+        assert stored["used_by_user_id"] == "usr-2"
+
+    async def test_the_code_is_encoded_into_the_sign_in_link(self, world):
+        resp = await world.client.get("/join", query_string={"code": "AB&next=/x y"})
+        assert resp.status_code == 302
+        assert resp.headers["Location"] == "/auth/login?next=/cabinet&code=AB%26next%3D%2Fx+y"
+
+    async def test_an_invite_for_another_email_is_refused_and_nothing_changes(self, world):
+        await world.allow("alex@example.com", "clara@example.com")
+        resp = await world.client.post("/api/user/invite-codes", headers=world.token(ALEX),
+                                       json={"email": "b@example.com"})
+        code = (await resp.get_json())["code"]
+        resp = await world.client.post("/api/user/join-team", headers=world.token(CLARA), json={"code": code})
+        assert resp.status_code == 400
+        assert world.user_doc("usr-2")["account_id"] == "acc-2"
+        (stored,) = world.db.collection("invites").docs.values()
+        assert "used_by_user_id" not in stored
+
+
+# --------------------------------------------------------------------------- error bodies
+
+class TestErrorBodiesCarryNoExceptionText:
+    async def test_a_refused_join_names_no_email_and_no_reason(self, world):
+        await world.allow("alex@example.com")
+        code = await _invite(world)
+        resp = await world.client.post("/api/user/join-team", headers=world.token(CLARA), json={"code": code})
+        assert resp.status_code == 400
+        assert await resp.get_json() == {"error": "This invite cannot be used"}
+
+    @pytest.mark.parametrize("path, body", [
+        ("/api/user/link-platform", {"platform": "slack", "platform_user_id": "U0GHOST1"}),
+        ("/api/user/link-telegram", {"telegram_user_id": "4242001"}),
+    ])
+    async def test_a_refused_link_names_no_user(self, world, path, body):
+        ghost = ("usr-9", "acc-9", "ghost@example.com")
+        resp = await world.client.post(path, headers=world.token(ghost), json=body)
+        assert resp.status_code == 400
+        assert "usr-9" not in (await resp.get_data()).decode()
+
+    async def test_a_failed_unlink_is_a_generic_500(self, world, monkeypatch):
+        async def down(*_args):
+            raise RuntimeError("backend down at users/usr-1")
+
+        monkeypatch.setattr(world.users, "remove_platform_id", down)
+        resp = await world.client.delete("/api/user/link-platform?platform=slack", headers=world.token(ALEX))
+        assert resp.status_code == 500
+        assert await resp.get_json() == {"error": "Internal server error"}
+
+
+class TestJoinInviteForAnotherEmail:
+    async def test_the_refusal_is_a_fixed_code_the_page_can_branch_on(self, world):
+        await world.allow("clara@example.com")
+        made = await world.client.post("/api/user/invite-codes", headers=world.token(ALEX),
+                                       json={"email": "alex@example.com", "role": "MEMBER"})
+        code = (await made.get_json())["code"]
+        resp = await world.client.post("/api/user/join-team", headers=world.token(CLARA), json={"code": code})
+        assert resp.status_code == 400
+        assert await resp.get_json() == {"error": "invite_other_email"}
         assert world.user_doc("usr-2")["account_id"] == "acc-2"

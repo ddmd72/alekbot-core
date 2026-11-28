@@ -1,7 +1,7 @@
 """Facts S2 · T7: Cabinet invalidate over versions, through the real route, repository and adapter on the evaluating
 Firestore fake. A stale id follows to the current version when its text is unchanged (200); an id that cannot be
-followed, or whose current version has another text (owner, 2026-10-23), is a 409 with the
-message and nothing written (not a 404: neither error is a ValueError, and the clause order keeps it so)."""
+followed, or whose current version has another text (owner, 2026-10-23), is a 409 with a fixed text, its reason in the
+log, and nothing written (not a 404: neither error is a ValueError, and the clause order keeps it so)."""
 import copy
 from unittest.mock import AsyncMock, MagicMock
 
@@ -69,15 +69,16 @@ async def test_a_stale_id_whose_text_is_unchanged_invalidates_the_current_versio
     assert store.docs[old]["state"] == "superseded" and store.docs[old]["superseded_by"] == new
 
 
-async def test_a_merged_source_is_a_409_with_the_message_and_nothing_written(store, repo):
+async def test_a_merged_source_is_a_409_naming_the_merge_in_the_log_and_nothing_written(store, repo, caplog):
     source = (await store.adapter.create_fact("likes tea", _META, context=ctx()))["fact_id"]
     merged = (await store.adapter.merge_facts([source], "likes tea daily", _META, context=ctx()))["new_fact_id"]
     before = copy.deepcopy(store.docs)
 
-    status, body = await _invalidate(repo, source)
+    with caplog.at_level("WARNING"):
+        status, body = await _invalidate(repo, source)
 
-    assert status == 409
-    assert "merged" in body["error"]
+    assert (status, body) == (409, {"error": "The fact changed meanwhile; reload"})
+    assert any("merged" in r.getMessage() for r in caplog.records if "not invalidated" in r.getMessage())
     assert store.docs == before and store.docs[merged]["state"] == "current"
 
 
@@ -98,13 +99,15 @@ def _failing_repo(error):
 
 
 @pytest.mark.parametrize("error", [FactResolutionError("fact x was merged into y"), FactWriteConflict("x")])
-async def test_both_errors_are_a_409_carrying_their_message(error):
+async def test_both_errors_are_a_409_with_the_fixed_text_and_their_message_in_the_log(error, caplog):
     fact_repo = _failing_repo(error)
     bio_cache = AsyncMock(spec=BiographicalCacheRefresher)
 
-    status, body = await _invalidate(fact_repo, "x", bio_cache)
+    with caplog.at_level("WARNING"):
+        status, body = await _invalidate(fact_repo, "x", bio_cache)
 
-    assert (status, body) == (409, {"error": f"{error}; reload"})
+    assert (status, body) == (409, {"error": "The fact changed meanwhile; reload"})
+    assert any(f"{type(error).__name__}: {error}" in r.getMessage() for r in caplog.records)
     bio_cache.refresh_cache.assert_not_awaited()
 
 

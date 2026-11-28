@@ -1,0 +1,109 @@
+<!doctype html>
+<!-- The team invite's confirm page (`GET /join?code=`, served to a signed-in user only). Static: it reads the code from
+     its own URL and redeems it with `POST /api/user/join-team` only when the user presses Join; the server checks the
+     code, its email and the whitelist. Opening the link alone changes nothing. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <title>Join a team · Alek</title>
+    <style>
+      :root { --bg: #f6f5f2; --card: #ffffff; --text: #1d1d1f; --muted: #6e6e73; --accent: #1d1d1f; --line: #e3e1dc;
+              --error: #a32020; }
+      @media (prefers-color-scheme: dark) {
+        :root { --bg: #111112; --card: #1c1c1e; --text: #f5f5f7; --muted: #a1a1a6; --accent: #f5f5f7; --line: #2c2c2e;
+                --error: #ff6b6b; }
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+             background: var(--bg); color: var(--text); padding: 16px;
+             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+      main { width: 100%; max-width: 360px; background: var(--card); border: 1px solid var(--line);
+             border-radius: 16px; padding: 28px 24px; text-align: center; }
+      img { width: 56px; height: 56px; border-radius: 50%; }
+      h1 { font-size: 22px; margin: 14px 0 6px; }
+      p { color: var(--muted); font-size: 14px; margin: 0 0 22px; line-height: 1.45; }
+      #error { color: var(--error); margin: 12px 0 0; min-height: 1em; }
+      button, a.btn { display: block; width: 100%; padding: 13px 16px; border-radius: 12px; font-size: 16px;
+                      font-weight: 600; cursor: pointer; text-decoration: none; margin-top: 10px; font-family: inherit; }
+      #join { background: var(--accent); color: var(--bg); border: none; }
+      #join[disabled] { opacity: 0.6; cursor: default; }
+      #switch { background: transparent; color: var(--text); border: 1px solid var(--line); }
+      #switch[hidden] { display: none; }
+      #cancel { background: transparent; color: var(--text); border: 1px solid var(--line); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="/alek.jpg" alt="" />
+      <h1 id="title">Join a team?</h1>
+      <p id="lead">You were invited to join a team. Joining moves your account into that team.</p>
+      <button id="join" type="button">Join the team</button>
+      <a id="cancel" class="btn" href="/cabinet">Not now</a>
+      <p id="error" role="alert"></p>
+      <button id="switch" type="button" hidden></button>
+    </main>
+    <script src="/auth/session.js"></script>
+    <script>
+      (function () {
+        "use strict";
+        var TEXTS = {
+          en: { title: "Join a team?", lead: "You were invited to join a team. Joining moves your account into that team.",
+                join: "Join the team", cancel: "Not now", error: "This invite cannot be used.",
+                otherEmail: "This invite is for another email address — sign in with that account", switchAccount: "Use another account" },
+          uk: { title: "Приєднатися до команди?", lead: "Тебе запросили до команди. Приєднання переносить твій акаунт у цю команду.",
+                join: "Приєднатися", cancel: "Не зараз", error: "Це запрошення не можна використати.",
+                otherEmail: "Це запрошення для іншої електронної адреси — увійди з тим акаунтом", switchAccount: "Інший акаунт" },
+          fr: { title: "Rejoindre une équipe ?", lead: "Vous avez été invité à rejoindre une équipe. La rejoindre y déplace votre compte.",
+                join: "Rejoindre l'équipe", cancel: "Pas maintenant", error: "Cette invitation ne peut pas être utilisée.",
+                otherEmail: "Cette invitation est pour une autre adresse e-mail — connectez-vous avec ce compte", switchAccount: "Utiliser un autre compte" },
+          es: { title: "¿Unirte a un equipo?", lead: "Te invitaron a unirte a un equipo. Unirte mueve tu cuenta a ese equipo.",
+                join: "Unirme al equipo", cancel: "Ahora no", error: "Esta invitación no se puede usar.",
+                otherEmail: "Esta invitación es para otra dirección de correo — inicia sesión con esa cuenta", switchAccount: "Usar otra cuenta" },
+        };
+        var lang = String((navigator.languages && navigator.languages[0]) || navigator.language || "en").slice(0, 2);
+        var text = TEXTS[lang] || TEXTS.en;
+        document.documentElement.lang = TEXTS[lang] ? lang : "en";
+        document.title = text.title + " · Alek";
+        ["title", "lead", "join", "cancel"].forEach(function (id) {
+          document.getElementById(id).textContent = text[id];
+        });
+
+        var code = new URLSearchParams(location.search).get("code") || "";
+        var button = document.getElementById("join");
+        var error = document.getElementById("error");
+        var switcher = document.getElementById("switch");
+        button.addEventListener("click", function () {
+          button.disabled = true;
+          error.textContent = "";
+          window.alekSession.authFetch("/api/user/join-team", {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: code }),
+          })
+            .then(function (resp) {
+              if (resp.status === 200) { location.replace("/cabinet?joined=true"); return null; }
+              return Promise.resolve(resp.json ? resp.json() : null).catch(function () { return null; }).then(function (data) {
+                if (data && data.error === "invite_other_email") {
+                  error.textContent = text.otherEmail;
+                  if (switcher) { switcher.textContent = text.switchAccount; switcher.hidden = false; }
+                } else {
+                  error.textContent = text.error;
+                }
+                button.disabled = false;
+              });
+            })
+            .catch(function () {
+              error.textContent = text.error;
+              button.disabled = false;
+            });
+        });
+        // Another account: sign out here, then open the same invite link again (it asks for a sign-in).
+        if (switcher) switcher.addEventListener("click", function () {
+          switcher.disabled = true;
+          var back = function () { location.replace("/join?code=" + encodeURIComponent(code)); };
+          fetch("/auth/logout", { method: "POST", credentials: "include" }).then(back, back);
+        });
+      })();
+    </script>
+  </body>
+</html>

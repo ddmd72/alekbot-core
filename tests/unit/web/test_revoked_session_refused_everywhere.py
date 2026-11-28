@@ -60,7 +60,7 @@ def _oauth(w: World):
         auth_service=w.wire("auth_service"), cabinet_sessions=w.kit.verifier,
         device_sessions=w.kit.device_sessions, auth_registry=w.wire("auth_registry"),
         auth_config=type("Cfg", (), {"oauth_redirect_uri": "https://cabinet.example.com/auth/callback"})(),
-        invite_service=w.wire("invite_service"), connect_service=w.wire("connect_service"),
+        connect_service=w.wire("connect_service"),
         connectors=ConnectorRegistry())
 
 
@@ -135,8 +135,10 @@ SUBJECTS = {
     "user_cabinet_app owner_only (/cabinet/docs)": Subject(
         _cabinet, lambda c, s: _cookie(c, s).get("/cabinet/docs/index.html"), lambda r, t: r.status_code == 200),
     "user_cabinet_app /join": Subject(
+        # a live session gets the confirm page (it redeems nothing, so nothing behind is touched); a revoked one is
+        # sent to the sign-in
         _cabinet, lambda c, s: _cookie(c, s).get("/join?code=TEAM-1"),
-        lambda r, t: "invite_service.consume_team_invite" in t),
+        lambda r, t: r.status_code == 200 and r.mimetype == "text/html"),
 }
 
 

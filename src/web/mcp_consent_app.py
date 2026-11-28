@@ -24,20 +24,35 @@ radio buttons and Approve needs one picked. With no worker, the flag off, a lock
 server the page explains why and offers Deny only. The POST reads the workers again and refuses (400, no code) a
 `worker_id` that is not one of them; the service then stamps it on the code.
 
+The facts PIN (CABINET_DEVICE_SESSIONS_RFC §7.7) guards every approval: for a user who set one, Approve is accepted
+only while the facts are open on this Cabinet session (`FactsPinService.facts_open`, as the facts routes ask it; a
+failed read counts as closed). While closed the page offers the PIN entry instead of Approve: its script posts the
+PIN to the Cabinet's own unlock route (`POST /api/user/facts-pin/unlock`, the one PIN check) and reloads the page, and
+the POST refuses an approval (403, no code). A user without a PIN, and Deny, are unchanged.
+
+An approval sends the owner a chat notice naming the client (`MCP_CONNECTOR_APPROVED_NOTICE`, through
+`UserNotificationService.notify_ui_notice`, as a new passkey does); a failed notice is logged and never fails the approval.
+
 The memory inbox (MCP_MEMORY_SUBMISSIONS_RFC §5.1): its grant gets its own heading and intro (the connector only sends
 records the owner checks one by one in the Cabinet, and reads nothing); no worker picker, no closing block.
 """
 
+import base64
+import hashlib
+from datetime import datetime, timezone
 from html import escape
-from typing import TYPE_CHECKING, List, Optional, Tuple
+from typing import TYPE_CHECKING, Callable, List, Optional, Tuple
 from urllib.parse import quote, urlencode
 
 from quart import Blueprint, Response, abort, make_response, redirect, request
 
 from ..domain.external_task_refusal import ExternalTaskRefused, TaskRefusal
 from ..domain.external_worker import ExternalWorker
+from ..domain.mcp import normalize_client_name
 from ..domain.mcp_resource import is_drive_grant, is_memory_inbox_grant, is_tasks_grant
+from ..domain.ui_messages import UIMessage
 from ..services.mcp_authorization_service import (
+    ConsentRequest,
     MCPAuthError,
     MCPAuthorizationService,
 )
@@ -46,6 +61,8 @@ from .cabinet_auth import CabinetSessionVerifier
 
 if TYPE_CHECKING:
     from ..services.external_task_service import ExternalTaskService
+    from ..services.facts_pin_service import FactsPinService
+    from ..services.user_notification_service import UserNotificationService
 
 # The page has no script and no external resource: only its own inline <style>. It must never be framed (the
 # Approve button), and its URL carries the consent request token, so it sends no referrer.
@@ -58,6 +75,55 @@ _CONSENT_PAGE_HEADERS = {
     "Referrer-Policy": "no-referrer",
 }
 
+# The PIN entry's script (inline, allowed by its hash only). It posts the code to the Cabinet's unlock route through the
+# session script's `authFetch` and reloads the page once the facts are open; the code never reaches a URL.
+_PIN_SCRIPT = """(function () {
+  "use strict";
+  var input = document.getElementById("pin-code"), button = document.getElementById("pin-unlock"),
+      note = document.getElementById("pin-error");
+  function fail(text) { input.value = ""; note.textContent = text; button.disabled = false; }
+  function unlock() {
+    button.disabled = true;
+    note.textContent = "";
+    window.alekSession.authFetch("/api/user/facts-pin/unlock", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin: input.value }) })
+      .then(function (resp) {
+        if (resp.status === 200 || resp.status === 409) { location.reload(); return; }
+        return resp.json().catch(function () { return {}; }).then(function (body) {
+          if (resp.status === 423) { input.value = ""; note.textContent = "This account is locked."; return; }
+          if (body.error === "wrong_code") { fail("Wrong code (" + body.attempts_left + " left)."); return; }
+          fail("The PIN could not be checked. Try again.");
+        });
+      })
+      .catch(function () { fail("The PIN could not be checked. Try again."); });
+  }
+  button.addEventListener("click", unlock);
+  input.addEventListener("keydown", function (event) { if (event.key === "Enter") unlock(); });
+})();"""
+_PIN_SCRIPT_HASH = base64.b64encode(hashlib.sha256(_PIN_SCRIPT.encode("utf-8")).digest()).decode("ascii")
+
+# The page while the PIN is asked for: the session script and the PIN entry's own script, and a fetch to this origin.
+_PIN_PAGE_HEADERS = {
+    **_CONSENT_PAGE_HEADERS,
+    "Content-Security-Policy": (
+        f"default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'sha256-{_PIN_SCRIPT_HASH}'; "
+        "connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"
+    ),
+}
+
+_PIN_BLOCK = (
+    '<div class="pin">'
+    "<p>Your facts PIN protects new connections. Enter it to approve; it opens Memory in the Cabinet for 15 minutes "
+    "too.</p>"
+    '<input id="pin-code" type="password" inputmode="numeric" autocomplete="off" maxlength="4" '
+    'aria-label="Facts PIN" />'
+    '<button id="pin-unlock" class="approve" type="button">Unlock</button>'
+    '<p id="pin-error" class="pin-error" role="alert"></p>'
+    "</div>\n"
+    '    <script src="/auth/session.js"></script>\n'
+    f"    <script>{_PIN_SCRIPT}</script>"
+)
+
 # Why a task connector cannot be approved: the page shows this and offers Deny only.
 _TASKS_UNAVAILABLE = "The external task queue is not available on this server."
 _TASKS_NOT_ENABLED = "The external task queue is not switched on for your account."
@@ -68,13 +134,55 @@ _TASKS_NO_WORKERS = (
 )
 
 
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _notice_time(now: datetime) -> str:
+    return now.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+
 def build_mcp_consent_blueprint(
     mcp_service: MCPAuthorizationService,
     cabinet_sessions: CabinetSessionVerifier,
     external_tasks: Optional["ExternalTaskService"] = None,
+    notifications: Optional["UserNotificationService"] = None,
+    *,
+    facts_pin: Optional["FactsPinService"] = None,
+    clock: Callable[[], datetime] = _utcnow,
 ) -> Blueprint:
-    """`external_tasks` lists the workers a task-queue grant may be bound to; without it such a grant offers Deny only."""
+    """`external_tasks` lists the workers a task-queue grant may be bound to; without it such a grant offers Deny only.
+    `notifications` sends the owner the notice of an approved connector; without it none is sent. `facts_pin` makes
+    an approval need open facts for a user with a PIN; without it nothing is asked."""
     bp = Blueprint("mcp_consent", __name__)
+
+    async def _pin_closed(user_id: str, account_id: str, sid: str) -> bool:
+        """Whether the facts PIN holds the approval back: the user has one and the facts are not open on this session.
+        A failed read counts as closed, as in the facts routes' guard."""
+        if facts_pin is None:
+            return False
+        try:
+            return not await facts_pin.facts_open(user_id, account_id, sid)
+        except Exception as exc:
+            logger.error(f"💥 MCP consent: facts PIN check failed, approval held: user={user_id[:8]}: {exc}",
+                         exc_info=True)
+            return True
+
+    async def _announce(user_id: str, account_id: str, client_id: str) -> None:
+        """The approved-connector notice; a failure is logged and never fails the approval."""
+        if notifications is None:
+            return
+        try:
+            client = await mcp_service.get_client(client_id)
+            name = normalize_client_name(client.client_name if client else None) or client_id
+            sent = await notifications.notify_ui_notice(
+                user_id, account_id, UIMessage.MCP_CONNECTOR_APPROVED_NOTICE, client=name, time=_notice_time(clock()))
+        except Exception as exc:
+            logger.error(f"💥 Connector approval notice failed: user={user_id[:8]} client={client_id}: {exc}",
+                         exc_info=True)
+            return
+        if not sent:
+            logger.warning(f"Connector approval notice not delivered: user={user_id[:8]} client={client_id}")
 
     async def _workers(user_id: str) -> Tuple[List[ExternalWorker], Optional[str]]:
         """The user's active workers, or why there are none to pick (a text for the page)."""
@@ -86,16 +194,16 @@ def build_mcp_consent_blueprint(
             return [], _TASKS_LOCKED if refused.reason is TaskRefusal.ACCOUNT_LOCKED else _TASKS_NOT_ENABLED
         return workers, (None if workers else _TASKS_NO_WORKERS)
 
-    async def _require_user() -> tuple[str, str] | Response:
+    async def _require_user() -> tuple[str, str, str] | Response:
         """
-        Return (user_id, account_id) of the live Cabinet session, or a
+        Return (user_id, account_id, sid) of the live Cabinet session, or a
         redirect Response to the sign-in without one (a revoked device
         grants nothing: the one verifier asks the session record).
         """
         identity = await cabinet_sessions.identify()
         if identity is None:
             return redirect(f"/auth/login?next={quote(request.full_path.rstrip('?'), safe='')}")
-        return identity.user_id, identity.account_id
+        return identity.user_id, identity.account_id, identity.sid
 
     def _render_consent_html(
         *,
@@ -106,6 +214,7 @@ def build_mcp_consent_blueprint(
         error: str | None = None,
         workers: Optional[List[ExternalWorker]] = None,
         blocked: Optional[str] = None,
+        pin_needed: bool = False,
     ) -> str:
         # Every value is text: the client name comes from anonymous registration (RFC 7591).
         scope_list = "".join(f"<li><code>{escape(s)}</code></li>" for s in scopes) or "<li>(none)</li>"
@@ -114,6 +223,7 @@ def build_mcp_consent_blueprint(
         )
         client_name = escape(client_name)
         req_jwt = escape(req_jwt, quote=True)
+        pin_block = _PIN_BLOCK if pin_needed and not blocked else ""
         if is_drive_grant(resource):
             heading = "Authorize drive connector"
             intro_block = (
@@ -172,6 +282,9 @@ def build_mcp_consent_blueprint(
         button.deny    {{ background: #f1f1f1; color: #333; }}
         .error {{ background: #fde8e8; color: #a32020; padding: 10px 14px;
                   border-radius: 6px; margin-bottom: 16px; font-size: 14px; }}
+        .pin {{ padding: 12px 16px; background: #f6f6f6; border-radius: 8px; margin: 16px 0; }}
+        .pin input {{ padding: 8px 10px; font-size: 16px; width: 6em; margin-right: 8px; }}
+        .pin-error {{ color: #a32020; font-size: 14px; min-height: 1em; }}
         code {{ background: #eee; padding: 1px 6px; border-radius: 4px;
                 font-size: 13px; }}
     </style>
@@ -183,16 +296,43 @@ def build_mcp_consent_blueprint(
     <p>Requested scopes:</p>
     <ul>{scope_list}</ul>
     {"" if is_tasks_grant(resource) else closing_block}
+    {pin_block}
     <form method="POST" action="/mcp/consent">
         <input type="hidden" name="req" value="{req_jwt}" />
         {closing_block if is_tasks_grant(resource) else ""}
         <div class="actions">
-            {"" if blocked else '<button class="approve" name="action" value="approve">Approve</button>'}
+            {"" if blocked or pin_needed else '<button class="approve" name="action" value="approve">Approve</button>'}
             <button class="deny"    name="action" value="deny">Deny</button>
         </div>
     </form>
 </body>
 </html>"""
+
+    async def _consent_page(req_jwt: str, parsed: ConsentRequest, user_id: str, account_id: str, sid: str,
+                            status: int = 200) -> Response:
+        """The consent page for this session: the PIN entry (no Approve button) while the facts are closed."""
+        client = await mcp_service.get_client(parsed.client_id)
+        client_name = client.client_name if client else parsed.client_id
+        workers: List[ExternalWorker] = []
+        blocked = None
+        if is_tasks_grant(parsed.resource):
+            workers, blocked = await _workers(user_id)
+        pin_needed = await _pin_closed(user_id, account_id, sid)
+
+        html = _render_consent_html(
+            req_jwt=req_jwt,
+            client_name=client_name,
+            scopes=parsed.scopes,
+            resource=parsed.resource,
+            workers=workers,
+            blocked=blocked,
+            pin_needed=pin_needed,
+        )
+        resp = await make_response(html, status)
+        resp.headers["Content-Type"] = "text/html; charset=utf-8"
+        resp.headers["Cache-Control"] = "no-store"
+        resp.headers.update(_PIN_PAGE_HEADERS if pin_needed and not blocked else _CONSENT_PAGE_HEADERS)
+        return resp
 
     @bp.route("/mcp/consent", methods=["GET"])
     async def get_consent():
@@ -208,28 +348,9 @@ def build_mcp_consent_blueprint(
             parsed = mcp_service.verify_consent_request(req_jwt)
         except MCPAuthError as e:
             logger.warning(f"MCP consent: bad consent JWT — {e}")
-            abort(400, description=f"invalid consent request: {e}")
+            abort(400, description="invalid consent request")
 
-        client = await mcp_service.get_client(parsed.client_id)
-        client_name = client.client_name if client else parsed.client_id
-        workers: List[ExternalWorker] = []
-        blocked = None
-        if is_tasks_grant(parsed.resource):
-            workers, blocked = await _workers(auth_result[0])
-
-        html = _render_consent_html(
-            req_jwt=req_jwt,
-            client_name=client_name,
-            scopes=parsed.scopes,
-            resource=parsed.resource,
-            workers=workers,
-            blocked=blocked,
-        )
-        resp = await make_response(html)
-        resp.headers["Content-Type"] = "text/html; charset=utf-8"
-        resp.headers["Cache-Control"] = "no-store"
-        resp.headers.update(_CONSENT_PAGE_HEADERS)
-        return resp
+        return await _consent_page(req_jwt, parsed, *auth_result)
 
     @bp.route("/mcp/consent", methods=["POST"])
     async def post_consent():
@@ -242,7 +363,7 @@ def build_mcp_consent_blueprint(
         auth_result = await _require_user()
         if isinstance(auth_result, Response):
             return auth_result
-        user_id, account_id = auth_result
+        user_id, account_id, sid = auth_result
 
         # Parse the request once so we always have redirect_uri + state
         # — even when the user denies, we must redirect per RFC 6749.
@@ -250,7 +371,7 @@ def build_mcp_consent_blueprint(
             parsed = mcp_service.verify_consent_request(req_jwt)
         except MCPAuthError as e:
             logger.warning(f"MCP consent: bad consent JWT (POST) — {e}")
-            abort(400, description=f"invalid consent request: {e}")
+            abort(400, description="invalid consent request")
 
         if action == "deny":
             qs = {"error": "access_denied"}
@@ -260,6 +381,10 @@ def build_mcp_consent_blueprint(
 
         if action != "approve":
             abort(400, description="unknown action")
+
+        if await _pin_closed(user_id, account_id, sid):
+            logger.warning(f"MCP consent: approval refused for user={user_id[:8]}: the facts PIN was not entered")
+            return await _consent_page(req_jwt, parsed, user_id, account_id, sid, status=403)
 
         bound: dict[str, str] = {}    # a task grant's worker; every other grant carries none
         if is_tasks_grant(parsed.resource):
@@ -277,8 +402,9 @@ def build_mcp_consent_blueprint(
             )
         except MCPAuthError as e:
             logger.warning(f"MCP consent: failed to issue code — {e}")
-            abort(400, description=str(e))
+            abort(400, description="the connection could not be authorized")
 
+        await _announce(user_id, account_id, parsed.client_id)
         qs = {"code": code}
         if parsed.state is not None:
             qs["state"] = parsed.state

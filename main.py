@@ -147,7 +147,6 @@ async def main():
             device_sessions=app.device_sessions,
             auth_registry=app.auth_registry,
             auth_config=app.auth_config,
-            invite_service=app.invite_service,
             connect_service=app.connect_service,
             connectors=app.container.connectors,
         )
@@ -207,6 +206,7 @@ async def main():
             external_tasks=app.external_tasks,
             mcp_authorization=mcp_components.authorization_service if mcp_components is not None else None,
             memory_inbox=app.memory_inbox.service if app.memory_inbox is not None else None,
+            channel_links=app.channel_links,
         )
 
         ms_tasks_webhook_bp = create_microsoft_tasks_webhook_blueprint(
@@ -517,25 +517,10 @@ async def main():
                         logger.error(f"❌ Failed to initialize Telegram adapter: {e}", exc_info=True)
                         logger.warning("🤖 Bot will continue without Telegram support")
                 
-                # Add CORS headers for web UI
-                _ALLOWED_ORIGINS = {
-                    "https://app.alekbot.app",
-                    "https://dev.alekbot.app",
-                    "http://localhost:3000",
-                }
+                # CORS headers for the web UI (the local frontend's origin only off Cloud Run)
+                from src.web.cors import install_cors_headers
+                install_cors_headers(main_app)
 
-                @main_app.after_request
-                async def add_cors_headers(response):
-                    """Add CORS headers for OAuth + Cabinet."""
-                    from quart import request as _req
-                    origin = _req.headers.get("Origin", "")
-                    if origin in _ALLOWED_ORIGINS:
-                        response.headers["Access-Control-Allow-Origin"] = origin
-                        response.headers["Access-Control-Allow-Credentials"] = "true"
-                    response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-                    response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
-                    return response
-                
                 # Public landing at `/` (signed-in owner → /cabinet), /og.png, /robots.txt
                 from src.web.landing_app import create_landing_blueprint
                 main_app.register_blueprint(create_landing_blueprint(cabinet_sessions))
@@ -569,6 +554,8 @@ async def main():
                             mcp_service=mcp_components.authorization_service,
                             cabinet_sessions=cabinet_sessions,
                             external_tasks=app.external_tasks,   # a task grant's worker picker
+                            notifications=app.notification_service,   # the approved-connector notice
+                            facts_pin=app.facts_pin,   # an approval needs the facts PIN when the user set one
                         )
                         main_app.register_blueprint(mcp_consent_bp)
                         logger.info("✅ MCP connector initialized (/mcp + /mcp/consent)")

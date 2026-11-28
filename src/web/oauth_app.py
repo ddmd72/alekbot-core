@@ -38,7 +38,6 @@ from .cabinet_auth import (
 )
 
 if TYPE_CHECKING:
-    from ..services.invite_code_service import InviteCodeService
     from ..services.oauth_connect_service import OAuthConnectService
     from ..composition.connector_registry import ConnectorRegistry
 
@@ -66,6 +65,7 @@ _ACCOUNT_LOCKED_PAGE = (
 
 _CABINET = "/cabinet"
 _LOGIN = "/auth/login?next=/cabinet"
+_JOIN = "/join"
 
 
 def _with_query(path: str, params: Dict[str, str]) -> str:
@@ -79,7 +79,6 @@ def create_oauth_blueprint(
     device_sessions: DeviceSessionService,
     auth_registry: AuthProviderRegistry,
     auth_config: AuthConfig,
-    invite_service: Optional['InviteCodeService'] = None,
     connect_service: Optional['OAuthConnectService'] = None,
     connectors: Optional['ConnectorRegistry'] = None,
 ) -> Blueprint:
@@ -92,7 +91,6 @@ def create_oauth_blueprint(
         device_sessions: the revocable device sessions a sign-in starts, a refresh rotates and a logout revokes
         auth_registry: OAuth provider registry
         auth_config: OAuth configuration
-        invite_service: Optional service to consume invite codes on callback
         connect_service: the integration connect flow (`/auth/connect/<kind>`, `/auth/connect/callback`); without it
             both answer 501 (the start also without `connectors`)
         connectors: the connector registry: which kinds exist and which realms have an edge
@@ -227,8 +225,7 @@ def create_oauth_blueprint(
         3. Register or authenticate user
         4. Start a device session (label and platform hint from the User-Agent, untrusted)
         5. Set the session cookies
-        6. Check for pending invite code -> consume
-        7. Redirect to web UI (or next_url)
+        6. Redirect to the invite's confirm page (`/join?code=`) when an invite code is pending, else to next_url
         """
         code = request.args.get("code")
         state = request.args.get("state")
@@ -250,19 +247,12 @@ def create_oauth_blueprint(
                 redirect_uri=auth_config.oauth_redirect_uri,
             )
 
-            # Handle pending invite code
-            pending_code = request.cookies.get("invite_code")
-            if pending_code and invite_service:
-                try:
-                    await invite_service.consume_team_invite(pending_code, user.user_id)
-                    logger.info(f"✅ Auto-consumed invite code for user {user.user_id}")
-                    # Refresh account as it might have changed (e.g. joined team)
-                    # For simplicity, we just proceed, user will see updated state on reload
-                except Exception as e:
-                    logger.error(f"❌ Failed to auto-consume invite code: {e}")
-
             next_url = safe_return_path(request.cookies.get("auth_next"))  # a pre-fix cookie may hold anything
             label, platform_hint = describe_device(request.headers.get("User-Agent", ""), next_url)
+            # A pending invite is never redeemed here: the signed-in user lands on the confirm page of `/join`,
+            # whose button redeems it (`POST /api/user/join-team`).
+            pending_code = request.cookies.get("invite_code")
+            target = _with_query(_JOIN, {"code": pending_code}) if pending_code else next_url
             session, access_token, refresh_secret = await device_sessions.start(
                 user, account, label=label, platform_hint=platform_hint, auth_kind=SessionAuthKind.GOOGLE)
 
@@ -271,11 +261,13 @@ def create_oauth_blueprint(
                 f"account: {account.account_id}, sid: {session.sid[:8]}"
             )
 
-            response = await make_response(redirect(next_url))
+            response = await make_response(redirect(target))
             set_session_cookies(response, session, access_token, refresh_secret)
 
             # Clear CSRF state cookie
             response.delete_cookie("oauth_state")
+            if pending_code:
+                response.delete_cookie("invite_code")
 
             return response
 
@@ -478,8 +470,11 @@ def create_oauth_blueprint(
         except AccessDeniedError:
             return jsonify({"error": "Access not authorized"}), 403
         except ValueError as e:
+            # The reason stays in the log; the client gets a fixed text (the service's names ids and provider detail).
             logger.error(f"❌ OAuth link validation error: {e}")
-            return jsonify({"error": str(e)}), 400
+            if "already linked" in str(e):
+                return jsonify({"error": "This Google account is already linked to another user"}), 400
+            return jsonify({"error": "The Google account could not be linked"}), 400
         except Exception as e:
             # Log detail server-side; never leak exception internals to the client.
             logger.error(f"❌ OAuth link failed: {e}", exc_info=True)

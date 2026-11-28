@@ -9,8 +9,8 @@ nothing, and nothing locks them through the PIN. For a user who set one:
   surface and the outcome only.
 - **`check`** runs the store's one transaction (counter, and the account flag on the duress code or the fifth wrong code
   in a row); when that transaction wrote the lock, `AccountLockService.lock` runs the rest of the lock.
-- **`set`** stores a first PIN and duress code; **`change`** and **`remove`** need the current PIN, checked as an attempt
-  (a wrong one counts, the duress code locks), and removing sends a chat notice.
+- **`set`** stores a first PIN and duress code and sends a chat notice; **`change`** and **`remove`** need the current
+  PIN, checked as an attempt (a wrong one counts, the duress code locks), and removing sends a chat notice.
 - **`unlock_session`** checks the PIN and, when right, opens the facts tab on that session for `UNLOCK_TTL`;
   `relock_session` closes it early; `facts_open` is the read the facts routes' guard asks.
 - **A forgotten PIN**: `request_reset` needs a Google sign-in under `RESET_SIGN_IN_MAX_AGE` on the session; the reset is
@@ -85,15 +85,18 @@ class FactsPinService:
 
     # ------------------------------------------------------------------ setting, changing, removing
 
-    async def set(self, user_id: str, pin: str, duress: str) -> PinChange:
-        """Set a first PIN and duress code. Refused when a code breaks a rule or the user already has a PIN."""
+    async def set(self, user_id: str, account_id: str, pin: str, duress: str) -> PinChange:
+        """Set a first PIN and duress code, and tell the owner in chat (the notice names the PIN only). Refused when
+        a code breaks a rule or the user already has a PIN."""
         problem = FactsPinPolicy.code_problem(pin, duress)
         if problem is not None:
             return PinChange(PinChangeStatus.CODES_REFUSED, problem=problem)
+        now = self._clock()
         if not await self._repo.set_codes(user_id, self._digest(_PIN_PURPOSE, user_id, pin),
-                                          self._digest(_DURESS_PURPOSE, user_id, duress), self._clock(),
+                                          self._digest(_DURESS_PURPOSE, user_id, duress), now,
                                           replace=False):
             return PinChange(PinChangeStatus.ALREADY_SET)
+        await self._notify(user_id, account_id, UIMessage.FACTS_PIN_SET_NOTICE, time=_notice_time(now))
         return PinChange(PinChangeStatus.DONE)
 
     async def change(self, user_id: str, account_id: str, current: str, pin: str, duress: str) -> PinChange:

@@ -23,6 +23,7 @@ from ..ports.cipher_port import CipherPort
 from ..services.account_lock_service import AccountLockService
 from ..services.auth_provider_registry import AuthProviderRegistry
 from ..services.authentication_service import AuthenticationService
+from ..services.channel_link_service import ChannelLinkService
 from ..services.device_session_service import DeviceSessionService
 from ..services.facts_pin_service import FactsPinService
 from ..services.iam_service import IAMService
@@ -97,6 +98,7 @@ class DeviceAuth:
     passkeys: PasskeyService
     facts_pin: FactsPinService
     account_lock: AccountLockService
+    channel_links: ChannelLinkService
 
 
 def passkey_relying_party(oauth_redirect_uri: str) -> Tuple[str, str]:
@@ -114,7 +116,8 @@ def build_device_auth(db_client: Any, env_config: EnvironmentConfig, *, session_
                       notification_service: UserNotificationService, oauth_redirect_uri: str, cipher: CipherPort,
                       digest_key: bytes) -> DeviceAuth:
     """The Cabinet's revocable device sessions (CABINET_DEVICE_SESSIONS_RFC §7.1), passkeys (§7.3), facts PIN (§7.7) and
-    account lock (§7.8): one device store over `db_client`, whose `revoke_all` also cancels a pending reset in the PIN
+    account lock (§7.8), and the check a Cabinet link of a new chat account or phone number needs (over the device store
+    and the PIN): one device store over `db_client`, whose `revoke_all` also cancels a pending reset in the PIN
     collection; the session service signs with `session_service` and its `revoke_all` revokes every MCP refresh token of
     the user through the graph's MCP client store (the stored-secrets `cipher` and `digest_key`, as `main()`'s MCP
     wiring builds its own); the passkey service verifies with the WebAuthn relying party of `oauth_redirect_uri` and
@@ -131,9 +134,10 @@ def build_device_auth(db_client: Any, env_config: EnvironmentConfig, *, session_
     challenges = FirestoreEphemeralStore(db_client, env_config.passkey_challenges_collection)
     account_lock = AccountLockService(sessions, notification_service)
     pins = FirestoreFactsPinRepository(db_client, env_config.facts_pin_collection, env_config.domain_users_collection)
+    facts_pin = FactsPinService(pins, repo, account_lock, notification_service, digest_key)
     return DeviceAuth(sessions=sessions, passkeys=PasskeyService(repo, verifier, challenges, notification_service),
-                      facts_pin=FactsPinService(pins, repo, account_lock, notification_service, digest_key),
-                      account_lock=account_lock)
+                      facts_pin=facts_pin, account_lock=account_lock,
+                      channel_links=ChannelLinkService(repo, facts_pin, notification_service))
 
 
 def _twilio_verify_client(config: dict) -> Any:

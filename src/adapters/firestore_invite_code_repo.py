@@ -45,7 +45,10 @@ class FirestoreInviteCodeRepository(InviteCodeRepository):
         
         if invite_code.platform:
             data["platform"] = invite_code.platform
-            
+
+        if invite_code.email:
+            data["email"] = invite_code.email
+
         if invite_code.used_at:
             data["used_at"] = invite_code.used_at
             
@@ -77,6 +80,7 @@ class FirestoreInviteCodeRepository(InviteCodeRepository):
             created_at=doc_dict["created_at"],
             platform=doc_dict.get("platform"),
             role=doc_dict.get("role", "MEMBER"),
+            email=doc_dict.get("email"),   # absent on invites stored before the field existed
             used_at=doc_dict.get("used_at"),
             used_by_user_id=doc_dict.get("used_by_user_id"),
             completed_at=doc_dict.get("completed_at"),

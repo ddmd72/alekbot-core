@@ -1,6 +1,6 @@
 """Cabinet delete of a row whose fact was rewritten after it was shown (owner, 2026-10-23), through the real route,
 repository and adapter on the evaluating Firestore fake: a 409 the page answers with a reload, nothing written, and the
-new text stays current."""
+new text stays current; the body is a fixed text and the reason is logged."""
 import copy
 from unittest.mock import MagicMock
 
@@ -39,18 +39,19 @@ def store():
     return FactStore(indexes=INDEXES_FILE)
 
 
-async def test_a_row_whose_text_was_rewritten_is_a_409_and_nothing_is_written(store):
+async def test_a_row_whose_text_was_rewritten_is_a_409_and_nothing_is_written(store, caplog):
     repo = FirestoreFactRepository(store.db, make_env_config(), embedding_service=store.embedder)
     shown = (await store.adapter.create_fact("likes tea", _META, context=ctx()))["fact_id"]
     rewritten = (await store.adapter.update_fact(
         shown, {"content": "likes green tea", "expiry": EXPIRY_NONE}, ACC, context=ctx()))["fact_id"]
     before = copy.deepcopy(store.docs)
 
-    async with _app(repo).test_client() as client:
-        resp = await client.post(f"/api/user/facts/{shown}/invalidate", headers=_AUTH)
-        status, body = resp.status_code, await resp.get_json()
+    with caplog.at_level("WARNING"):
+        async with _app(repo).test_client() as client:
+            resp = await client.post(f"/api/user/facts/{shown}/invalidate", headers=_AUTH)
+            status, body = resp.status_code, await resp.get_json()
 
-    assert status == 409
-    assert "rewritten after it was shown" in body["error"]
+    assert (status, body) == (409, {"error": "The fact changed meanwhile; reload"})
+    assert any("rewritten after it was shown" in r.getMessage() for r in caplog.records)
     assert store.docs == before
     assert store.docs[rewritten]["state"] == "current" and store.docs[rewritten]["text"] == "likes green tea"

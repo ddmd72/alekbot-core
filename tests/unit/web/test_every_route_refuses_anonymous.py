@@ -128,7 +128,7 @@ def _oauth(p: Probe):
         auth_service=w("auth_service"), cabinet_sessions=cabinet_sessions(), device_sessions=w("device_sessions"),
         auth_registry=w("auth_registry"),
         auth_config=SimpleNamespace(oauth_redirect_uri="https://app.example/auth/callback"),
-        invite_service=w("invite_service"), connect_service=w("connect_service"), connectors=ConnectorRegistry(),
+        connect_service=w("connect_service"), connectors=ConnectorRegistry(),
     ), {}
 
 

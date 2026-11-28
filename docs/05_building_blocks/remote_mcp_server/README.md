@@ -170,9 +170,17 @@ the same way, last: no task queue (no inbox), no prompt token store or a failed 
    advance); with no worker, the flag off, a locked account or no task queue the page says why and offers Deny only.
    Its POST reads the workers again and answers 400 with no code for a `worker_id` that is not one of them. An inbox grant
    (`is_memory_inbox_grant`) gets its own heading and wording: the connector only sends records the owner checks one by
-   one in the Cabinet (Memory, From your assistants), and it cannot read memory, drives or tasks; no picker, no flag. On approve, `issue_auth_code_for_consent` stamps the Cabinet user and
-   account onto a new code and redirects to the client with `code` and `state`; deny redirects with
-   `error=access_denied`. The user who is logged into the Cabinet at the moment of Approve is the identity the token
+   one in the Cabinet (Memory, From your assistants), and it cannot read memory, drives or tasks; no picker, no flag.
+   **The facts PIN guards every approval** (any resource): for a user who set one, Approve is accepted only while the
+   facts are open on this Cabinet session (`FactsPinService.facts_open`; a failed read counts as closed). While closed
+   the page shows a PIN entry in place of Approve, whose script (allowed by its CSP hash, with `/auth/session.js`)
+   posts the code to the Cabinet's own `POST /api/user/facts-pin/unlock` and reloads the page; the unlock opens Memory
+   on that session for its usual 15 minutes. A POST approve while closed is 403 with no code; Deny and a user without
+   a PIN are unchanged. On approve, `issue_auth_code_for_consent` stamps the Cabinet user and
+   account onto a new code, sends the owner a chat notice naming the client (`MCP_CONNECTOR_APPROVED_NOTICE` through
+   `notify_ui_notice`, sent literally; a failed notice is logged and never fails the approval), and redirects to the
+   client with `code` and `state`; deny redirects with `error=access_denied`. A refused code is a 400 with a fixed
+   text; the reason stays in the log. The user who is logged into the Cabinet at the moment of Approve is the identity the token
    carries.
 5. **Code exchange** (`/token`). The SDK checks client secret, expiry, redirect URI and PKCE, then
    `finalize_auth_code` consumes the code and mints the access token and a refresh token with a new `grant_id`; the

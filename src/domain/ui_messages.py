@@ -234,8 +234,16 @@ class UIMessage(Enum):
     # untrusted text.
     PASSKEY_ADDED_NOTICE = "passkey_added_notice"
     PASSKEY_REMOVED_NOTICE = "passkey_removed_notice"
-    # The facts PIN (CABINET_DEVICE_SESSIONS_RFC §7.7): removed; a reset asked for ({platform_hint} is untrusted text,
-    # {time} is when it takes effect) and applied.
+    # An MCP connector approved on the consent page (`mcp_consent_app.py`); {client} is the client's registered name,
+    # untrusted text.
+    MCP_CONNECTOR_APPROVED_NOTICE = "mcp_connector_approved_notice"
+    # A new chat account ({platform}: Telegram or Slack) or phone number linked in the Cabinet
+    # (`ChannelLinkService.announce`); the notice names no id.
+    CHAT_ACCOUNT_LINKED_NOTICE = "chat_account_linked_notice"
+    PHONE_NUMBER_LINKED_NOTICE = "phone_number_linked_notice"
+    # The facts PIN (CABINET_DEVICE_SESSIONS_RFC §7.7): set for the first time (with its duress code); removed; a reset
+    # asked for ({platform_hint} is untrusted text, {time} is when it takes effect) and applied.
+    FACTS_PIN_SET_NOTICE = "facts_pin_set_notice"
     FACTS_PIN_REMOVED_NOTICE = "facts_pin_removed_notice"
     FACTS_PIN_RESET_REQUESTED_NOTICE = "facts_pin_reset_requested_notice"
     FACTS_PIN_RESET_DONE_NOTICE = "facts_pin_reset_done_notice"

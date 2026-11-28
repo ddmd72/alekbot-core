@@ -16,6 +16,10 @@ from ..utils.logger import logger
 _RESUME_GRACE = timedelta(days=1)
 
 
+class InviteForAnotherEmailError(ValueError):
+    """The invite names an email other than the signed-in user's."""
+
+
 class InviteCodeService:
     """
     Service for managing invite codes (generation, validation, consumption).
@@ -43,7 +47,8 @@ class InviteCodeService:
         account_id: str,
         invite_type: InviteType,
         platform: Optional[str] = None,
-        role: str = "MEMBER"
+        role: str = "MEMBER",
+        email: Optional[str] = None,
     ) -> InviteCode:
         """Internal helper to create and save an invite code."""
         # 128 bits, 26 base32 characters (unpadded), grouped for display; shown once, stored only as a digest.
@@ -60,7 +65,8 @@ class InviteCodeService:
             type=invite_type,
             expires_at=expires_at,
             platform=platform,
-            role=role
+            role=role,
+            email=email,
         )
         
         await self.repo.create(invite)
@@ -76,14 +82,16 @@ class InviteCodeService:
             user_id, account_id, InviteType.SELF_LINK, platform=platform
         )
 
-    async def generate_team_invite(self, user_id: str, account_id: str, role: str = "MEMBER") -> InviteCode:
-        """Generate a code to invite another user to join the team."""
+    async def generate_team_invite(self, user_id: str, account_id: str, role: str = "MEMBER",
+                                   email: Optional[str] = None) -> InviteCode:
+        """Generate a code to invite another user to join the team. With `email`, only the user signed in with that
+        address may redeem it (`consume_team_invite`)."""
         # Validate role (simple check for MVP)
         if role not in ["OWNER", "MEMBER", "VIEWER"]:
             raise ValueError(f"Invalid role: {role}")
-            
+
         return await self._create_code(
-            user_id, account_id, InviteType.TEAM_INVITE, role=role
+            user_id, account_id, InviteType.TEAM_INVITE, role=role, email=(email or "").strip() or None
         )
 
     async def validate_code(self, code: str) -> InviteCode:
@@ -130,6 +138,12 @@ class InviteCodeService:
             
         if new_member.account_id == invite.account_id and not resuming:
             raise ValueError("User is already a member of this account")
+
+        # An invite names its invitee's email: only the user signed in with it redeems the code (case aside). An invite
+        # without the field names no invitee.
+        if invite.email and (new_member.email or "").strip().casefold() != invite.email.strip().casefold():
+            logger.warning(f"⛔ [InviteCodeService] Invite names another email; {new_member_user_id} not joined")
+            raise InviteForAnotherEmailError("This invite is for another email address")
 
         # 2. WHITELIST CHECK (NEW - 2026-02-05)
         # Enforce: ONLY whitelisted emails can join teams

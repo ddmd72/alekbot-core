@@ -80,7 +80,7 @@ class World:
             auth_service=self.auth, cabinet_sessions=self.kit.verifier, device_sessions=self.kit.device_sessions,
             auth_registry=registry,
             auth_config=SimpleNamespace(oauth_redirect_uri="https://app.example/auth/callback"),
-            invite_service=self.invite_service, connect_service=Tripwire("connect_service", []),
+            connect_service=Tripwire("connect_service", []),
             connectors=ConnectorRegistry()))
         self.client = app.test_client()
 
@@ -163,20 +163,27 @@ class TestCallbackSuccess:
         ids = {world.kit.tokens.verify_device_access_token(_cookies(r)[ACCESS_COOKIE])["sub"] for r in (first, second)}
         assert len(ids) == 2 and len(world.db.collection(USERS).docs) == 2
 
-    async def test_a_pending_invite_code_is_consumed_for_the_signing_in_user(self, world):
-        await world.allow(ALEX, CLARA)
-        await world.sign_in()
-        (owner,) = world.db.collection(USERS).docs.values()
-        invite = await world.invite_service.generate_team_invite(owner["user_id"], owner["account_id"], "MEMBER")
-        world.provider.sub, world.provider.email = "sub-clara", CLARA
-        resp = await world.sign_in(invite_code=invite.code)
-        assert resp.status_code == 302
-        clara = next(u for u in world.db.collection(USERS).docs.values() if u["email"] == CLARA)
-        assert clara["account_id"] == owner["account_id"]
-
     async def test_a_bad_invite_code_does_not_block_the_sign_in(self, world):
         await world.allow(ALEX)
         resp = await world.sign_in(invite_code="NOT-A-CODE")
         assert resp.status_code == 302 and ACCESS_COOKIE in _cookies(resp)
+
+    async def test_a_pending_invite_lands_on_the_confirm_page_and_is_not_redeemed(self, world):
+        await world.allow(ALEX, CLARA)
+        await world.sign_in()
+        (owner,) = world.db.collection(USERS).docs.values()
+        invite = await world.invite_service.generate_team_invite(owner["user_id"], owner["account_id"], "MEMBER",
+                                                                 email=CLARA)
+        world.provider.sub, world.provider.email = "sub-clara", CLARA
+        resp = await world.sign_in(invite_code=invite.code, auth_next="/cabinet")
+        assert resp.status_code == 302
+        assert parse_qs(urlparse(resp.headers["Location"]).query) == {"code": [invite.code]}
+        assert urlparse(resp.headers["Location"]).path == "/join"
+        cookies = _cookies(resp)
+        assert ACCESS_COOKIE in cookies and cookies["invite_code"] == ""             # the pending invite cookie is cleared
+        clara = next(u for u in world.db.collection(USERS).docs.values() if u["email"] == CLARA)
+        assert clara["account_id"] != owner["account_id"]
+        (stored,) = world.db.collection(INVITES).docs.values()
+        assert "used_by_user_id" not in stored
 
 
