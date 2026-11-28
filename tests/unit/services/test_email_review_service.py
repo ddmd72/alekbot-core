@@ -298,12 +298,12 @@ class TestFetchReviewPayload:
 class TestBuildAlert:
 
     def test_contains_date_and_email_count(self):
-        result = EmailReviewService.build_alert("2026-01-15", 1)
+        result = EmailReviewService.build_alert("2026-01-15", 1, "English")
         assert "2026-01-15" in result
         assert "1 emails" in result
 
     def test_contains_key_instructions(self):
-        result = EmailReviewService.build_alert("2026-01-15", 5)
+        result = EmailReviewService.build_alert("2026-01-15", 5, "English")
         assert "ACTION" in result
         assert "search_memory" in result
         # reviewer (U4a T): the intent is renamed; the old name must not survive in the alert
