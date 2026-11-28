@@ -8,8 +8,13 @@ from src.infrastructure.agent_manifest import SEARCH_WEB_MAPS_FANOUT, Intent
 from src.infrastructure.delegation_engine import DelegationEngine
 
 TIMEOUT_TEXT = (
-    "Tool error: the specialist did not finish within its time limit, so its answer is unknown, not empty. "
-    "Do not tell the user that what they asked about is absent; say the lookup did not finish, or delegate again."
+    "Tool error: the specialist did not finish within its time limit, so its result is unknown: not empty, "
+    "and for a change it was asked to make, not known either way. Do not tell the user that what they asked "
+    "about is absent or that the change was not made; say it did not finish."
+)
+NOTE = (
+    "Tool note: the additional specialist (Maps) did not answer this time; "
+    "that says nothing about what was asked."
 )
 
 
@@ -66,9 +71,30 @@ async def test_fanout_primary_rejection_keeps_its_text_and_the_hint():
     assert "Two specialists answered" in result.result_str
 
 
-async def test_fanout_secondary_timeout_is_skipped_as_any_secondary_failure_is():
+async def test_fanout_secondary_timeout_gets_the_note_and_no_hint():
     result = await _dispatch(_ok("Web answer"), _timeout(), fanout={Intent.SEARCH_WEB: SEARCH_WEB_MAPS_FANOUT})
     assert "Web answer" in result.result_str
+    assert NOTE in result.result_str
+    assert "Two specialists answered" not in result.result_str
     assert "did not finish" not in result.result_str
-    assert "If Maps returned nothing useful" in result.result_str
+    assert result.failed is False
+
+
+async def test_fanout_secondary_failure_gets_the_note_and_no_hint():
+    result = await _dispatch(_ok("Web answer"), _rejection(), fanout={Intent.SEARCH_WEB: SEARCH_WEB_MAPS_FANOUT})
+    assert NOTE in result.result_str
+    assert "Two specialists answered" not in result.result_str
+    assert result.failed is False
+
+
+async def test_fanout_secondary_exception_gets_the_note_and_no_hint():
+    result = await _dispatch(_ok("Web answer"), RuntimeError("boom"), fanout={Intent.SEARCH_WEB: SEARCH_WEB_MAPS_FANOUT})
+    assert NOTE in result.result_str
+    assert "Two specialists answered" not in result.result_str
+
+
+async def test_fanout_both_answered_keeps_the_hint_and_no_note():
+    result = await _dispatch(_ok("Web answer"), _ok(), fanout={Intent.SEARCH_WEB: SEARCH_WEB_MAPS_FANOUT})
+    assert "Two specialists answered" in result.result_str
+    assert "did not answer this time" not in result.result_str
     assert result.failed is False

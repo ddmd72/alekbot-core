@@ -134,9 +134,14 @@ _FANOUT_LABELS: Dict[str, str] = {
 }
 
 
+def _fanout_name(intent: str) -> str:
+    """Display name of a fan-out specialist."""
+    return _FANOUT_LABELS.get(intent, intent)
+
+
 def _fanout_label(intent: str, primary: bool = False) -> str:
     """Human-readable label for fan-out result sections."""
-    name = _FANOUT_LABELS.get(intent, intent)
+    name = _fanout_name(intent)
     return f"Primary specialist: {name}" if primary else f"Additional specialist: {name}"
 
 
@@ -201,8 +206,9 @@ def normalize_delegate_context(raw: Any) -> Dict[str, Any]:
 
 
 _SPECIALIST_TIMEOUT_TEXT = (
-    "Tool error: the specialist did not finish within its time limit, so its answer is unknown, not empty. "
-    "Do not tell the user that what they asked about is absent; say the lookup did not finish, or delegate again."
+    "Tool error: the specialist did not finish within its time limit, so its result is unknown: not empty, "
+    "and for a change it was asked to make, not known either way. Do not tell the user that what they asked "
+    "about is absent or that the change was not made; say it did not finish."
 )
 
 
@@ -1203,6 +1209,7 @@ class DelegationEngine:
         preamble = "Tool note: This query was automatically dispatched to multiple specialists in parallel."
         sections: List[str] = []
         primary_timed_out = False
+        silent_secondaries: List[str] = []
 
         all_delivery_items: List[DeliveryItem] = []
         merged_history_context: Dict[str, Any] = {}
@@ -1221,6 +1228,8 @@ class DelegationEngine:
                 if is_primary:
                     sections.append(f"[{label}]\nAGENT ERROR: {error}")
                     primary_failed = True
+                else:
+                    silent_secondaries.append(_fanout_name(intent))
                 continue
 
             if response.status != AgentStatus.SUCCESS:
@@ -1237,21 +1246,31 @@ class DelegationEngine:
                             f"[{label}]\nTool note: Specialist rejected: {response.error}"
                         )
                     primary_failed = True
+                else:
+                    silent_secondaries.append(_fanout_name(intent))
                 continue
 
             result_text = _format_result(intent, response.result)
             if result_text:
                 sections.append(f"[{label}]\n{result_text}")
+            elif not is_primary:
+                silent_secondaries.append(_fanout_name(intent))
             all_delivery_items.extend(response.delivery_items)
             if response.history_context:
                 merged_history_context.update(response.history_context)
             if is_primary and response.metadata:
                 structured_data = response.metadata.get("structured_data")
 
-        # The hint reconciles two answers ("Two specialists answered"); with the primary's answer unknown it would
-        # contradict the timeout line beside it, so it is left out.
-        if hint and not primary_timed_out:
+        # The hint reconciles the answers ("Two specialists answered"): it is sent only when every dispatched
+        # specialist produced a section. With the primary's answer unknown it would contradict the timeout line
+        # beside it; with a secondary silent it would claim an answer that is not there, so a note says so instead.
+        if hint and not primary_timed_out and not silent_secondaries:
             preamble += f"\n{hint}"
+        for name in silent_secondaries:
+            preamble += (
+                f"\nTool note: the additional specialist ({name}) did not answer this time; "
+                f"that says nothing about what was asked."
+            )
         combined_text = "\n\n".join([preamble, *sections])
         logger.info(
             "✅ [DelegationEngine] Fan-out merged: %s sections, %s chars",
