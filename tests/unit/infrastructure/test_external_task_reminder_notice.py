@@ -26,7 +26,6 @@ from src.domain.ui_messages import UIMessage
 from src.domain.user import UserBotConfig
 from src.infrastructure.notification_sla import NOTIFICATION_SLA
 from src.locales import en
-from src.services.background_empty_answer_reporter import BackgroundEmptyAnswerReporter
 from src.services.execute_reminder_task import ExecuteReminderTask
 from src.services.inactive_user_check import InactiveUserCheck
 from src.services.localization_service import LocalizationService
@@ -93,8 +92,7 @@ async def test_a_reminder_runs_task_is_shown_before_the_answer_as_a_notice_with_
         session_store=sessions, localization=LocalizationService(FileLocalizationAdapter()),
         inactive_users=InactiveUserCheck(world.users))
     runner = ExecuteReminderTask(
-        notes_port=notes, user_repo=world.users, ensure_agents=AsyncMock(), notification_service=notifications,
-        empty_answer_reporter=BackgroundEmptyAnswerReporter(alert_sink=None))
+        notes_port=notes, user_repo=world.users, ensure_agents=AsyncMock(), notification_service=notifications)
 
     answer = await runner({"task_type": "execute_reminder", "note_id": note.note_id, "user_id": USER_ID,
                            "due_at": T0.isoformat()}, {})
@@ -156,8 +154,7 @@ async def _fire_reminder(monkeypatch, smart_script):
         session_store=Sessions(), localization=LocalizationService(FileLocalizationAdapter()),
         inactive_users=InactiveUserCheck(world.users))
     runner = ExecuteReminderTask(
-        notes_port=notes, user_repo=world.users, ensure_agents=AsyncMock(), notification_service=late.service,
-        empty_answer_reporter=BackgroundEmptyAnswerReporter(alert_sink=None))
+        notes_port=notes, user_repo=world.users, ensure_agents=AsyncMock(), notification_service=late.service)
     answer = await runner({"task_type": "execute_reminder", "note_id": note.note_id, "user_id": USER_ID,
                            "due_at": T0.isoformat()}, {})
     assert specialist_llm.unanswered == 0 and specialist_llm.pending() == 0

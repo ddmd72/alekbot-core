@@ -19,7 +19,6 @@ from src.domain.external_task_texts import NOTE_QUEUED
 from src.domain.notification import NotificationChannel
 from src.domain.user import UserBotConfig
 from src.infrastructure.notification_sla import NOTIFICATION_SLA
-from src.services.background_empty_answer_reporter import BackgroundEmptyAnswerReporter
 from src.services.execute_reminder_task import ExecuteReminderTask
 from src.services.inactive_user_check import InactiveUserCheck
 from src.services.user_notification_service import UserNotificationService
@@ -82,8 +81,7 @@ async def test_a_reminder_fire_hands_a_task_to_the_queue_with_no_confirmation_an
         state_repo=state_repo, channel_factory=factory, coordinator=coordinator, notification_sla=NOTIFICATION_SLA,
         session_store=sessions, inactive_users=InactiveUserCheck(world.users))
     runner = ExecuteReminderTask(
-        notes_port=notes, user_repo=world.users, ensure_agents=AsyncMock(), notification_service=notifications,
-        empty_answer_reporter=BackgroundEmptyAnswerReporter(alert_sink=None))
+        notes_port=notes, user_repo=world.users, ensure_agents=AsyncMock(), notification_service=notifications)
 
     answer = await runner({"task_type": "execute_reminder", "note_id": note.note_id, "user_id": USER_ID,
                            "due_at": T0.isoformat()}, {})
