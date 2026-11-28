@@ -223,7 +223,7 @@ A service in the services layer, over ports only, with three operations on one t
   (agent snapshots evicted for N users, biographical caches rebuilt for N accounts), **how to revert**. The server
   computes it from the registry and live data; the client renders it in the UI language.
 - **apply** — validated against the registry, refused with `PROOF_REQUIRED` when an entry demands a fresh proof the
-  session lacks (§4.5a), written field-level (§4.3), refused as a whole when any stored value
+  session lacks (a registry flag on the entry and direction: a whitelist add, the external task flag turned on; §4.5a), written field-level (§4.3), refused as a whole when any stored value
   differs from what the preview saw (an optimistic check: the owner previews again), then the effects run, then one log
   line per change: `level/key: old → new`, the owner's user id as a prefix only.
 
@@ -246,8 +246,10 @@ administration area only: there, a change reaches other people. Actions go throu
   the UI: every entry point refuses an inactive user and the lock revokes his sessions, so his unlock stays a hand edit.
   This replaces, for the system owner only, the device-sessions RFC's non-goal "an unlock path inside the product"
   and the "never a route" rule of the account lock; the external task queue's D12 ("never a Cabinet switch") becomes
-  "set only by the operator, through the owner-only administration area or a direct write; never self-service". Both
-  supersessions are pending the owner's confirmation (§6.3); once confirmed, the S1 pull request amends those texts.
+  "set only by the operator, through the owner-only administration area or a direct write; never self-service";
+  turning it ON needs a fresh proof, as a whitelist add does (§4.5a): it starts sending a user's tasks, quotes and files
+  to outside workers. Both supersessions are confirmed by the owner (§6.2 item 12); the S1 pull request amends those
+  texts.
 - **Reset a user's agent snapshot**, **reset the prompt cache** (what `$admin_cache_reset` does; per process),
   **rebuild an account's biographical cache**.
 
@@ -326,11 +328,12 @@ administration area only: there, a change reaches other people. Actions go throu
 11. (2026-11-28/29) The system page edits the email whitelist; every add needs a fresh proof on the session, a
     removal only the confirmation (§4.5a).
 
-### 6.3 Pending the owner's confirmation (asked 2026-11-29)
-- The in-product unlock for the system owner supersedes CABINET_DEVICE_SESSIONS_RFC's non-goal "an unlock path inside
-  the product" and the account lock's "never a route" rule (§4.8).
-- Writing the external task flag from the administration area supersedes EXTERNAL_TASK_QUEUE_RFC D12's "never a
-  Cabinet switch"; it stays operator-only and never self-service (§4.8).
+12. Two earlier rules are superseded for the system owner only (§4.8): the in-product unlock replaces
+    CABINET_DEVICE_SESSIONS_RFC's non-goal "an unlock path inside the product" and the account lock's "never a route";
+    the external task flag is written from the area, replacing EXTERNAL_TASK_QUEUE_RFC D12's "never a Cabinet switch" —
+    still operator-only and never self-service, and turning it on needs a fresh proof. Every change that widens
+    access or sends data outside needs that proof (whitelist add, external task flag on); everything else the
+    confirmation only.
 
 ## 7. Limits (stated, not built)
 - **Override lock.** A lower level can re-enable what a higher level turned off. A lock comes with a second writer, as
