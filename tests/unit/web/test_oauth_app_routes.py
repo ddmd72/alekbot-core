@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
 
+from unittest.mock import MagicMock
 import pytest
 from quart import Quart
 
@@ -76,7 +77,7 @@ class World:
         self.invite_service = InviteCodeService(self.invites, self.users, self.accounts, whitelist)
         self.kit = KIT
         app = Quart("oauth_routes")
-        app.register_blueprint(create_oauth_blueprint(
+        app.register_blueprint(create_oauth_blueprint(user_repo=MagicMock(), 
             auth_service=self.auth, cabinet_sessions=self.kit.verifier, device_sessions=self.kit.device_sessions,
             auth_registry=registry,
             auth_config=SimpleNamespace(oauth_redirect_uri="https://app.example/auth/callback"),

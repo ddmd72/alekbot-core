@@ -59,8 +59,20 @@ class DriveConnectionRepository(ABC):
 
     @abstractmethod
     async def transition(self, user_id: str, connection_id: str, to: ConnectionState, now: datetime) -> bool:
-        """Atomically move the connection to `to` when `can_transition(current, to)` holds; True only when the state
-        changed. False for an absent connection, a move to the state already held, or any move out of DISCONNECTED."""
+        """Atomically move the connection to `to` when `DriveConnection.can_move(to, now)` holds, writing what
+        `with_state` makes of it (the deletion window opened or closed); True only when the state changed. False for an
+        absent connection, a move to the state already held, or a move out of DISCONNECTED other than the reopen inside
+        its deletion window."""
+
+    @abstractmethod
+    async def update_purge(self, user_id: str, connection_id: str, *, alerted_at: Optional[datetime] = None,
+                           notified: Optional[bool] = None, purged_at: Optional[datetime] = None,
+                           close: bool = False, open_at: Optional[datetime] = None) -> Optional[DriveConnection]:
+        """One transaction on the deletion window's marks (`decisions/disconnect_purge_24h.md`): the last ops alert,
+        the notice flag, `purged_at` (the drive's data is gone), `close` (the window is removed; `purged_at` stays).
+        None leaves a mark as stored; never the state. `open_at` first opens a window on a connection that left ACTIVE
+        before the windows existed (`DriveConnection.with_window`; the legacy backfill script). A connection with no
+        window is otherwise returned unchanged; None when absent."""
 
     @abstractmethod
     async def update_settings(self, user_id: str, connection_id: str, *, searched_by_default: bool,

@@ -59,6 +59,7 @@ from src.composition.slack_adapter_factory import SlackAdapterFactory
 from src.composition.telegram_adapter_factory import TelegramAdapterFactory
 from src.composition.user_agent_factory import UserAgentFactory
 from src.composition.geo_mark_setup import build_geo_mark_service
+from src.composition.user_data_export_setup import build_user_data_export, build_user_data_import
 from src.composition.worker_setup import build_worker_tasks
 from src.config.auth import AuthConfig
 from src.config.environment import EnvironmentConfig, validate_telegram_config
@@ -98,7 +99,10 @@ from src.services.credential_revocation_service import CredentialRevocationServi
 from src.services.drive_disconnect_service import DriveDisconnectService
 from src.services.geo_mark_service import GeoMarkService
 from src.services.oauth_connect_service import OAuthConnectService
+from src.services.user_data_export_service import UserDataExportService
+from src.services.user_data_import_service import UserDataImportService
 from src.services.integration_reconnect_service import IntegrationReconnectService
+from src.services.data_purge_window_service import DataPurgeWindowService
 from src.services.user_notification_service import UserNotificationService
 from src.utils.logger import logger
 
@@ -141,6 +145,7 @@ class ApplicationGraph:
     drive_disconnect_service: Optional[DriveDisconnectService]    # the Cabinet's drive disconnect (REQ-ARCH-34)
     task_setup_service: Optional[TaskSetupService]
     reconnect_service: IntegrationReconnectService
+    purge_windows: DataPurgeWindowService      # the 24-hour deletion windows (decisions/disconnect_purge_24h.md)
     twilio_verify_client: Any
     task_dispatch: Optional[TaskDispatchService]
     file_token_service: FileAccessTokenService
@@ -152,6 +157,8 @@ class ApplicationGraph:
     external_tasks: Optional[ExternalTaskService]    # the external task queue (EXTERNAL_TASK_QUEUE_RFC); None without a task queue
     config_admin: ConfigAdminService         # the administration area's write service (CONFIG_OVERRIDE_HIERARCHY_RFC §4.7)
     provider_catalogue: ProviderCatalogue    # the system page's read-only providers and tier models, shown beside the service's view
+    user_data_export: UserDataExportService  # the GDPR export behind GET /api/user/export (facts-PIN guarded)
+    user_data_import: UserDataImportService  # the index restore behind POST /api/user/import (facts-PIN guarded)
     memory_inbox: Optional[MemoryInbox]      # the memory inbox (MCP_MEMORY_SUBMISSIONS_RFC); None without a task queue
     language_service: LanguageResolver
     language_preferences: LanguagePreferenceService
@@ -260,6 +267,9 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                           agent_factory=agents.factory, identity=identity, ops=ops, routing=routing,
                           memory_search=memory_search, notifications=notifications, languages=languages,
                           cabinet_memory_url=boot.deploy_topology.cabinet_memory_url, external_tasks=external_tasks)
+    user_data_export = build_user_data_export(db_client, env_config, container=container, user_repo=identity.user_repo,
+                                              account_repo=identity.account_repo)
+    user_data_import = build_user_data_import(db_client, env_config, container=container, user_repo=identity.user_repo)
     chat, slack_adapter = _build_slack(config, db_client, container=container, coordinator=coordinator, boot=boot,
                                        identity=identity, ops=ops, routing=routing, documents=documents,
                                        delivery=delivery, languages=languages, notifications=notifications,
@@ -286,12 +296,15 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         deploy_topology=boot.deploy_topology,
         connect_service=integrations.connect, credential_revocation=integrations.credential_revocation,
         drive_disconnect_service=integrations.drive_disconnect, task_setup_service=integrations.task_setup,
-        reconnect_service=integrations.reconnect, twilio_verify_client=identity.twilio_verify_client,
+        reconnect_service=integrations.reconnect, purge_windows=integrations.purge_windows,
+        twilio_verify_client=identity.twilio_verify_client,
         task_dispatch=jobs.task_dispatch, file_token_service=delivery.file_token_service,
         media_storage=delivery.media_storage, short_link_service=delivery.short_link_service,
         companion_extractor_runner=companions.extractor_runner, call_text_files=companions.call_text_files,
         geo_marks=chat.geo_mark_service,
-        external_tasks=external_tasks, memory_inbox=memory.memory_inbox, config_admin=config_admin,
+        external_tasks=external_tasks, user_data_export=user_data_export, user_data_import=user_data_import,
+        memory_inbox=memory.memory_inbox,
+        config_admin=config_admin,
         provider_catalogue=provider_catalogue,
         language_service=languages.resolver, language_preferences=agents.language_preferences,
         localization=languages.localization, cipher=boot.cipher, digest_key=boot.digest_key,

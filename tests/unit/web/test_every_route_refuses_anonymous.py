@@ -126,7 +126,7 @@ def _device_auth(p: Probe):
 
 def _oauth(p: Probe):
     w = p.wire
-    return create_oauth_blueprint(
+    return create_oauth_blueprint(user_repo=MagicMock(), 
         auth_service=w("auth_service"), cabinet_sessions=cabinet_sessions(), device_sessions=w("device_sessions"),
         auth_registry=w("auth_registry"),
         auth_config=SimpleNamespace(oauth_redirect_uri="https://app.example/auth/callback"),
@@ -294,6 +294,8 @@ PUBLIC: Dict[Tuple[str, str, str], str] = {
     ("create_landing_blueprint", "GET", "/og.png"): "share image for link previews",
     ("create_landing_blueprint", "GET", "/alek.jpg"): "brand avatar on the public landing page (hero, nav, favicon)",
     ("create_landing_blueprint", "GET", "/robots.txt"): "crawler policy",
+    ("create_landing_blueprint", "GET", "/privacy"): "the public privacy policy, one fixed static page linked before sign-in",
+    ("create_landing_blueprint", "GET", "/terms"): "the public terms of use, one fixed static page linked before sign-in",
     ("create_user_cabinet_blueprint", "GET", "/health"): "health check, no data",
     ("create_user_cabinet_blueprint", "GET", "/cabinet"): "static Cabinet shell; every datum comes from the gated API",
     ("create_user_cabinet_blueprint", "GET", "/cabinet/assets/<name>"):

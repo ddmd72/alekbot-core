@@ -85,6 +85,7 @@
           loadExternalWorkers();
           renderInbox();   // from what it read: the language alone needs no new read
           renderAdminLanguage();   // the administration view, from what it read
+          renderDataPrivacy();
         }
         if (changed && active && active.id === "section-drives") loadDriveStatus();
         if (changed && active && active.id === "section-home") loadHome();
@@ -242,6 +243,7 @@
           await showConnectToasts(qs);
           await finishAddedDrive(qs);
 
+          await enterConsents(qs);   // the terms sheet, or the sheet of a connect the server sent back for its consent
           const connectReturn = qs.get("connected") || qs.get("connect_error");
           navigate(sectionFor(qs, connectReturn ? await loadConnectors() : []));
           offerPasskey();

@@ -9,6 +9,7 @@ repository twin, a controlled clock) behind the real verifier. Only Google (the 
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
+from unittest.mock import MagicMock
 import pytest
 from google.api_core.exceptions import ServiceUnavailable
 from quart import Quart
@@ -81,7 +82,7 @@ class World:
                                      whitelist_repo=FirestoreWhitelistRepository(self.db, env))
         self.kit = CabinetSessionKit()
         app = Quart("oauth_device_sessions")
-        app.register_blueprint(create_oauth_blueprint(
+        app.register_blueprint(create_oauth_blueprint(user_repo=MagicMock(), 
             auth_service=auth, cabinet_sessions=self.kit.verifier, device_sessions=self.kit.device_sessions,
             auth_registry=registry, auth_config=SimpleNamespace(oauth_redirect_uri="https://app.example/auth/callback"),
             connect_service=Tripwire("connect_service", []), connectors=ConnectorRegistry()))

@@ -9,6 +9,7 @@ a refused renewal clears the cookies, so "no access token" is an access cookie w
 """
 from types import SimpleNamespace
 
+from unittest.mock import MagicMock
 import pytest
 from quart import Quart
 
@@ -42,7 +43,7 @@ class World:
                                      whitelist_repo=FirestoreWhitelistRepository(self.db, ENV))
         self.kit = CabinetSessionKit()
         app = Quart("oauth_refresh_whitelist")
-        app.register_blueprint(create_oauth_blueprint(
+        app.register_blueprint(create_oauth_blueprint(user_repo=MagicMock(), 
             auth_service=auth, cabinet_sessions=self.kit.verifier, device_sessions=self.kit.device_sessions,
             auth_registry=registry, auth_config=SimpleNamespace(oauth_redirect_uri="https://app.example/auth/callback"),
             connect_service=Tripwire("connect_service", []), connectors=ConnectorRegistry()))

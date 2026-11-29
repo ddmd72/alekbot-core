@@ -61,7 +61,10 @@ here first.
 one thing. The connection is another: it says which drive that grant reads, under what name, with what switches. A
 reconnect of the same account finds the same connection again, with the same identity, instead of starting a new one.
 
-**Adding a drive.** The person consents to the provider, the system reads the drive's identity, and a connection is
+**Adding a drive.** Before the provider's own consent, the Cabinet shows the person a sheet that says what the system
+will read and keep, links the privacy policy and asks for agreement; without a recorded agreement the connect does not
+start. The sheet also asks whether recordings may be transcribed, off by default. Then the person consents to the
+provider, the system reads the drive's identity, and a connection is
 created. A new connection is read-only, unindexed, and has no write folder. The first time the person chooses a write
 folder for a drive and has no primary yet, that drive becomes the primary. A read-only drive cannot be primary. If the
 drive's identity cannot be read, the connection fails and the grant that was just saved is removed.
@@ -97,11 +100,20 @@ to the whole drive restarts the enumeration.
 the system never picks one. Then the drive's notes are archived, the grant is removed, but only if no other live
 connection uses it, and the index is purged by the indexer. Every step after the first can be repeated, so an
 interrupted detach finishes on the next run. **Removed:** the index and the grant. **Archived, not deleted:** the
-notes, which stay findable through the deleted-files search. **Kept:** the paid transcripts, and of course everything
-on the drive itself.
+notes, which stay findable through the deleted-files search. **Kept for 24 hours, then deleted:** the index and the
+transcripts that belong to the drive (see the next paragraph). **Kept:** the note history, and of course everything on
+the drive itself.
+
+**The 24-hour deletion window.** A disconnect does not delete the index at once. It opens a 24-hour window in which the
+index is not searched, not served and not updated. If the person connects the same drive again inside the window, the
+same connection comes back and the kept index is used with no new indexing. When the window ends, the indexer deletes
+everything derived from the drive: the index and the transcripts of its recordings. The person can download their data
+before that, and after reconnecting the same drive restore its transcripts from the download, so audio is not
+transcribed twice.
 
 **Losing access.** If the provider rejects the grant, the connection is marked as needing a reconnect and the person is
-told once. The index is kept for a grace period and purged only if the reconnect never comes.
+told once. The same 24-hour window opens: the index waits unread, a reconnect of the same account inside it keeps
+everything, and when it ends without a reconnect the drive's index and transcripts are deleted.
 
 ## Principles and what must never break
 
@@ -114,8 +126,8 @@ told once. The index is kept for a grace period and purged only if the reconnect
 - **Settings change only from the Cabinet.** The model can ask, never set.
 - **Caches are keyed by the connection, never by the user alone.** Two drives of one person must not share a token or
   a listing.
-- **Purge is decided from facts, never from an exception.** A rejected token marks "needs reconnect"; it does not
-  delete anything. A decrypt error is never read as "no credentials".
+- **Purge is decided from facts, never from an exception.** A rejected token marks "needs reconnect" and opens the
+  deletion window; it does not delete anything by itself. A decrypt error is never read as "no credentials".
 - **The drive's own credentials stay outside the sandbox.** Media is read by the indexer, and the sandbox is only
   given byte ranges.
 
@@ -125,7 +137,9 @@ told once. The index is kept for a grace period and purged only if the reconnect
 - [The Google Drive provider](../../10_rfcs/GOOGLE_DRIVE_RFC.md).
 - [Scope changes as a walk](../../10_rfcs/DRIVE_SCOPE_WALK_RFC.md) and [the add-scope preview](../../04_solution_strategy/decisions/drive_scope_add_preview.md).
 - [Multi-drive was a wipe, not a migration](../../04_solution_strategy/decisions/multi_drive_wipe_not_migrate.md).
-- [The grace period after access is lost](../../04_solution_strategy/decisions/drive_index_opt_in_access_loss_grace.md).
+- [The grace period after access is lost](../../04_solution_strategy/decisions/drive_index_opt_in_access_loss_grace.md),
+  replaced by [the 24-hour deletion window](../../04_solution_strategy/decisions/disconnect_purge_24h.md).
+- [Consent records and the legal pages](../../04_solution_strategy/decisions/consent_records_and_legal_pages.md).
 - [The drive as an outside connector](../../10_rfcs/DRIVE_MCP_CONNECTOR_RFC.md).
 
 ## Where to start reading

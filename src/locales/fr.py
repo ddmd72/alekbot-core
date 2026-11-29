@@ -181,6 +181,13 @@ UI_STRINGS: Dict[str, str] = {
         "dossier du bot ; les copies pourront être lues. La liste est jointe."
     ),
     UIMessage.DRIVE_INACCESSIBLE_LIST_TITLE.value: "Fichiers que le bot ne peut pas ouvrir",
+    UIMessage.DATA_DELETION_NOTICE.value: (
+        "🗑 {what} sera supprimé dans {hours} h, car il a été déconnecté dans le Cabinet. Pour le garder, reconnectez le "
+        "même compte d'ici là. Pour en garder une copie, téléchargez d'abord vos données : Cabinet → Paramètres → "
+        "Données et confidentialité."
+    ),
+    UIMessage.DATA_DELETION_GMAIL.value: "L'index des e-mails construit à partir de votre Gmail",
+    UIMessage.DATA_DELETION_DRIVE.value: "Tout ce qui a été construit à partir de votre disque « {name} » (son index et les transcriptions des enregistrements)",
     UIMessage.REMINDER_NOT_RUN.value: "⚠️ Le rappel « {name} » n'a pas été exécuté et ne sera pas relancé.",
     UIMessage.EXTERNAL_TASK_WAKE_REFUSED.value: "Le signal de réveil vers *{label}* a été refusé (`{code}`). Ses tâches restent en file jusqu'à ce qu'il vienne les chercher ; vous pouvez corriger ou effacer l'adresse de réveil dans le Cabinet.",
     UIMessage.MESSAGE_NOT_PROCESSED_BUSY.value: "⚠️ Je n'ai pas pu traiter ton dernier message car j'étais occupé trop longtemps. Renvoie-le, s'il te plaît.",

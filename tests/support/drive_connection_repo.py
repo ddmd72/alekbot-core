@@ -1,7 +1,7 @@
 """FakeDriveConnectionRepository — the in-memory twin of `DriveConnectionRepository` (MULTI_DRIVE_RFC §3, §4.4).
 
 A fake with semantics, not a mock: it applies the port's rules (create never overwrites, `update` never touches the
-state, `transition` follows `can_transition` atomically under a lock, the orders the port promises) so a service test
+state, `transition` follows `DriveConnection.can_move` atomically under a lock, the orders the port promises) so a service test
 asserts what ends up stored. `connections` and `settings` are the stored documents, keyed by `(user_id,
 connection_id)` and `user_id`, for assertions.
 """
@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from src.domain.drive_connection import DriveConnection
-from src.domain.drive_connection_state import ConnectionState, can_transition
+from src.domain.drive_connection_state import ConnectionState
 from src.domain.drive_connector_access import ConnectorAccess
 from src.domain.drive_mount_name_check import MountNameCheck
 from src.domain.drive_mounts import renamed_history
@@ -68,10 +68,29 @@ class FakeDriveConnectionRepository(DriveConnectionRepository):
     async def transition(self, user_id: str, connection_id: str, to: ConnectionState, now: datetime) -> bool:
         async with self._lock:
             current = self.connections.get((user_id, connection_id))
-            if current is None or not can_transition(current.state, to):
+            if current is None or not current.can_move(to, now):
                 return False
             self.connections[(user_id, connection_id)] = current.with_state(to, now)
             return True
+
+    async def update_purge(self, user_id: str, connection_id: str, *, alerted_at: Optional[datetime] = None,
+                           notified: Optional[bool] = None, purged_at: Optional[datetime] = None,
+                           close: bool = False, open_at: Optional[datetime] = None) -> Optional[DriveConnection]:
+        async with self._lock:
+            current = self.connections.get((user_id, connection_id))
+            if current is not None and open_at is not None:
+                current = current.with_window(open_at)
+            if current is None or current.purge is None:
+                return current
+            window = current.purge
+            if alerted_at is not None:
+                window = window.alerted(alerted_at)
+            if notified is not None:
+                window = replace(window, notified=notified)
+            stored = replace(current, purge=None if close else window,
+                             purged_at=purged_at if purged_at is not None else current.purged_at)
+            self.connections[(user_id, connection_id)] = stored
+            return stored
 
     async def update_settings(self, user_id: str, connection_id: str, *, searched_by_default: bool,
                               write_folder_id: Optional[str], scope_folder_ids: Sequence[str],

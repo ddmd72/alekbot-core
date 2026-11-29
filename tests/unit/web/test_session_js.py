@@ -28,7 +28,7 @@ def _page(page):
 
 async def test_route_serves_the_script_as_javascript_without_a_session():
     app = Quart(__name__)
-    app.register_blueprint(create_oauth_blueprint(
+    app.register_blueprint(create_oauth_blueprint(user_repo=MagicMock(), 
         auth_service=MagicMock(), cabinet_sessions=MagicMock(), device_sessions=MagicMock(), auth_registry=MagicMock(),
         auth_config=MagicMock()))
     resp = await app.test_client().get("/auth/session.js")

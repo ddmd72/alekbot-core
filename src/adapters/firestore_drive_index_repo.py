@@ -109,7 +109,7 @@ from ..domain.drive_index_params import (
     TRANSCRIPT_DOC_BYTES, WRITE_BATCH_BYTES,
 )
 from ..domain.drive_transcript import (
-    JobWindow, Segment, StitchedTranscript, StoredTranscript, TranscriptBatch, TranscriptJob, WindowSpec,
+    RETAINED_DISCONNECT, JobWindow, Segment, StitchedTranscript, StoredTranscript, TranscriptBatch, TranscriptJob, WindowSpec,
     WINDOW_STATES, WindowTranscript, batch_url_fields, job_url_fields, normalized_batch, transcript_batch_doc_id,
     transcript_doc_id, transcript_job_doc_id,
 )
@@ -1905,6 +1905,12 @@ class FirestoreDriveIndexRepository(DriveIndexRepository):
         snap = await self._transcript_ref(user_id, content_key).get(field_paths=["retained_at"])
         return bool(snap.exists and (snap.to_dict() or {}).get("retained_at") is not None)
 
+    async def retained_transcripts(self, user_id: str, limit: int) -> List[str]:
+        query = (self._db.collection(self._transcripts_name).where(filter=FieldFilter("user_id", "==", user_id))
+                 .where(filter=FieldFilter("retained_reason", "==", RETAINED_DISCONNECT))
+                 .select(["content_key"]).limit(limit))
+        return [str((snap.to_dict() or {}).get("content_key") or "") for snap in await query.get()]
+
     async def delete_transcript(self, user_id: str, content_key: str) -> None:
         await self._transcript_ref(user_id, content_key).delete()
         snaps = await self._parts_col(user_id, content_key).select([FieldPath.document_id()]).get()
@@ -1970,6 +1976,12 @@ class FirestoreDriveIndexRepository(DriveIndexRepository):
                  .where(filter=FieldFilter("transcript_key", "==", content_key))
                  .select([FieldPath.document_id()]).limit(1))
         return bool(await query.get())
+
+    async def transcript_key_used_elsewhere(self, scope: ConnectionScope, content_key: str) -> bool:
+        """The `transcript_key_in_use` query reading `connection_id` (a recording has a handful of copies at most)."""
+        query = (self._records.where(filter=FieldFilter("user_id", "==", scope.user_id))
+                 .where(filter=FieldFilter("transcript_key", "==", content_key)).select(["connection_id"]))
+        return any((snap.to_dict() or {}).get("connection_id") != scope.connection_id for snap in await query.get())
 
     @property
     def windows_group(self) -> str:

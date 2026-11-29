@@ -33,6 +33,7 @@ from src.adapters.in_memory_drive_note_repo import InMemoryDriveNoteRepository
 from src.composition.drive_note_setup import build_drive_note_deleted_source
 from src.domain.connection_scope import ConnectionScope
 from src.domain.drive_connection import DriveConnection
+from src.domain.data_purge_window import PURGE_WINDOW
 from src.domain.drive_connection_state import ConnectionState
 from src.domain.document_extraction import PARSER, READER
 from src.domain.drive_index import DriveChange
@@ -174,12 +175,17 @@ class World:
             drive_identity=f"fake:{drive_id}", ref_tag=tag, indexing_enabled=True, created_at=self.clock.now)
         self.conn_repo.settings[U] = DriveUserSettings(user_id=U, primary_connection_id=connection_id)
 
-    async def connect_other_drive(self, drive_id: str = "d2") -> None:
-        """The owner disconnected the drive (its tick purges its index, MULTI_DRIVE_RFC D9) and connected another one:
-        a new connection (own tag), the tick on it."""
+    async def connect_other_drive(self, drive_id: str = "d2", *, while_pending: Any = None) -> None:
+        """The owner disconnected the drive and connected another one: a new connection (own tag), the tick on it.
+        The disconnect opens the 24-hour deletion window (decisions/disconnect_purge_24h.md): inside it the tick keeps
+        the index untouched (`pending_deletion`; `while_pending` runs then), after it the tick purges the index."""
         current = self.conn_repo.connections[(U, C1)]
         self.conn_repo.connections[(U, C1)] = current.with_state(ConnectionState.DISCONNECTED, self.clock.now)
-        await self.settle()
+        assert (await self.settle()).status == "pending_deletion"
+        if while_pending is not None:
+            await while_pending()
+        self.clock.advance(PURGE_WINDOW.total_seconds())
+        assert (await self.settle()).status == "purged"
         self.drive.connect(drive_id)
         self._add_connection(C2, TAG2, drive_id)
         self.scope = ConnectionScope(user_id=U, connection_id=C2)
@@ -343,7 +349,7 @@ class TestArchivedRows:
         item = await w.file()
         nid = await w.note(f"drive:a1:{item}")
         await w.control(nid)
-        await w.connect_other_drive("d2")
+        await w.connect_other_drive("d2", while_pending=lambda: w.a1(nid))   # not served inside the window either
         w.clock.advance(600)
         await w.settle()
         same = w.drive.add("scan.pdf", item_id=item)   # even the same item id: a binding names its drive (D15, D16)

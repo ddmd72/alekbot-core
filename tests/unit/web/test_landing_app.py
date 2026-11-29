@@ -114,3 +114,38 @@ def test_cabinet_logout_lands_on_the_public_page_not_the_login():
     body = body[:body.index("</script>")]
 
     assert 'window.location.href = "/";' in body
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path, heading", [("/privacy", "Privacy Policy"), ("/terms", "Terms of Use")])
+async def test_the_legal_pages_are_public_and_never_cached(path, heading):
+    resp = await _app().test_client().get(path)
+
+    assert resp.status_code == 200
+    assert resp.mimetype == "text/html"
+    assert resp.headers["Cache-Control"] == "no-cache"
+    body = (await resp.get_data()).decode()
+    assert f"<h1>{heading}</h1>" in body
+    assert "2026-12-01" in body
+
+
+@pytest.mark.asyncio
+async def test_the_privacy_page_says_who_we_are_the_contact_and_the_limited_use_policy():
+    body = (await (await _app().test_client().get("/privacy")).get_data()).decode()
+    assert "1. Who we are" in body and "privacy@alekbot.app" in body
+    assert "https://developers.google.com/terms/api-services-user-data-policy" in body
+    for name in ("Microsoft", "Slack", "Telegram", "Firebase Authentication", "Geocoding"):
+        assert name in body
+
+
+@pytest.mark.asyncio
+async def test_robots_also_opens_the_two_legal_pages():
+    text = (await (await _app().test_client().get("/robots.txt")).get_data()).decode()
+    assert "Allow: /privacy$" in text and "Allow: /terms$" in text
+
+
+@pytest.mark.parametrize("page", ["landing.html", "sign_in.html"])
+def test_the_landing_footer_and_the_sign_in_page_link_the_legal_pages(page):
+    from tests.unit.web.cabinet_source import STATIC
+    html = (STATIC / page).read_text(encoding="utf-8")
+    assert 'href="/privacy"' in html and 'href="/terms"' in html

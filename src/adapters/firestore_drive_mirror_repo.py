@@ -329,6 +329,21 @@ class FirestoreDriveMirrorRepository(DriveMirrorRepository):
                 after = snaps[-1].id
         return frozenset(keys)
 
+    async def pinned_elsewhere(self, user_id: str, content_key: str, drive_identity: str) -> bool:
+        """Two equality filters (single-field indexes); the pinning test and the drive are read in memory (a store entry
+        is referenced by a handful of documents)."""
+        if not content_key:
+            return False
+        query = (self._docs.where(filter=FieldFilter("user_id", "==", user_id))
+                 .where(filter=FieldFilter("content_key", "==", content_key))
+                 .select(["state", "gone_pending", "drive_identity"]))
+        for snap in await query.get():
+            data = snap.to_dict() or {}
+            pins = data.get("state") in _PINNING_STATES or bool(data.get("gone_pending"))
+            if pins and data.get("drive_identity") != drive_identity:
+                return True
+        return False
+
 
 # Transient on Firestore's side: the same call may succeed later. A query whose composite index is missing or still
 # building does not heal by itself: logged as an error and, like a transient error, systemic for the tick (§8.2).

@@ -31,6 +31,11 @@ covers:
   src/composition/email_card_setup.py
   src/composition/email_search_setup.py
   scripts/email/
+  src/domain/data_purge_window.py
+  src/services/data_purge_window_service.py
+  src/services/deletion_notice_sender.py
+  src/ports/mailbox_purge_port.py
+  src/adapters/firestore_mailbox_purge.py
 -->
 # Email — engineering map
 
@@ -75,8 +80,11 @@ Everything is Firestore, in the `us-production` database, with the environment p
 **Indexing state** — `email_indexing_state_collection`, id `{user_id}_{provider}`. `indexed_through` is the forward
 frontier of incremental runs and `oldest_indexed_through` the backward frontier of backfill; both are written only when
 a job completes. `cursor_reindex` is a leftover of the removed re-index mode, read only to bootstrap an incremental run.
-`reconnect_notified` and `disconnected_by_user_at` belong to the reconnect notice (see Flows). Readers: the next job, the
-search agent (`indexed_through` bounds the live "newer than the index" list), the Cabinet status, the reconnect sweep.
+`reconnect_notified` and `disconnected_by_user_at` belong to the reconnect notice (see Flows). The deletion window
+(`deletion_after`, `deletion_cause`, `deletion_alerted_at`, `deletion_notified`, and the `deletion_mailbox` address and
+`deletion_account` subject it was opened for) belongs to the 24-hour purge (see Flows); only the repository's purge-window methods write it.
+Readers: the next job, the search agent (`indexed_through` bounds the live "newer than the index" list; an open window
+stops the search), the memory feed (an open window answers nothing), the Cabinet status, the reconnect sweep.
 
 **Jobs** — `email_indexing_jobs_collection`. One document per run: mode, status (`running`, `completed`, `failed`,
 `failed_auth`, `cancelled`), the `next_page_token` that is the resume point, the newest and oldest mail date seen so far,
@@ -108,16 +116,41 @@ flag is this block's signal that Google rejected the grant. The user's switches 
 3. The mail activation (`oauth_connect_setup.py::build_connect_activations`) calls
    `IntegrationReconnectService.consented`, which clears the disconnect mark and the notice flag. **A consent starts no
    indexing**: it is started from the Cabinet or by the hourly auto-index.
-4. Disconnect (`DELETE /api/gmail/disconnect`) first marks the state "disconnected by user", then removes the credential;
-   the indexed mail stays.
+4. Disconnect (`DELETE /api/gmail/disconnect`) first marks the state "disconnected by user", opens the deletion window
+   (cause: disconnected in the Cabinet), then removes the credential. The index is kept for 24 hours, unread.
+5. A consent inside an open window (`DataPurgeWindowService.mail_consented`, the mail activation, before R1's
+   `consented`): the same Google account (`deletion_account`) closes the window and the kept index resumes with no
+   re-index; another account purges the old mailbox first.
+
+### The 24-hour deletion window
+
+Decision: [`disconnect_purge_24h.md`](../../04_solution_strategy/decisions/disconnect_purge_24h.md). A disconnect or a
+revoked grant (`GmailReconnectFlag.flag`, on the transition, before its notice) opens the window once:
+`deletes_at = now + 24 h`; a repeated error never moves it. While it is open nothing reads the mailbox's data: the
+search agent answers `EMAIL_INDEX_PENDING_DELETION_NOTE` with no search, `memory_batch` answers nothing, and the
+background paths have no usable credential. The hourly `reconnect_notice_sweep` also runs `DataPurgeWindowService.sweep`:
+one ops alert per open window per hour (`deletion_alerted_at`), the user's one chat notice of a Cabinet disconnect (the
+`DATA_DELETION_NOTICE` UI string, sent literally; a revoked grant's reconnect notice says the same), and, once the window
+has passed, first a live re-read of the grant (a usable credential of the window's account closes the window instead,
+with the cancel alert; a window opened with no known account is closed by any Gmail reconnect), then `purge_mailbox`
+(`FirestoreMailboxPurge` with `due_at`: mail documents, jobs, reader pages, then the indexing state, each step only while
+the window is still open and due) and one deletion alert. The Cabinet's `DELETE /api/gmail/data` runs the same purge. Memory facts and chat history are never
+purged; mail already consolidated stays in memory as facts.
+Before the window passes the user can download the index (Settings, Data & privacy, "Download my data"); after a
+reconnect of the same mailbox, "Restore index from archive" (`POST /api/user/import/batch`, user_cabinet README "Import")
+puts the mail documents (cards and vectors) back where absent and, when no indexing state exists, the cursors, so the
+incremental run resumes from them and skips every stored mail instead of starting at today.
 
 ### Revoked grant
 
 When Google rejects a refresh token (`invalid_grant`) the adapter raises `OAuthGrantRevokedError`; a 403 for a missing
 scope raises its subclass `OAuthScopeInsufficientError`. Both background Gmail paths, the indexing worker
 (`WorkerHandler._handle_email_indexing`) and the daily review (`DailyEmailReviewTask`), answer with
-`GmailReconnectFlag.flag`: it sets `needs_reconnect` on the credential and sends one chat notice, only on the
-false-to-true transition, so a dead token does not produce a daily message. The Cabinet status shows **Reconnect**.
+`GmailReconnectFlag.flag`: on the false-to-true transition only it opens the deletion window (cause: access revoked or
+expired), sets `needs_reconnect` on the credential and sends one chat notice saying the index is deleted in 24 hours
+unless the same account reconnects; the indexing worker passes the rejected refresh token, and a stored credential
+with another one (a consent made meanwhile) is left alone, so a dead token does not produce a daily message. A credential flagged before the
+windows existed has none. The Cabinet status shows **Reconnect**.
 
 A second net catches a credential that is simply gone (the store emptied, a user who never reconnected):
 `IntegrationReconnectService.sweep`, run hourly as the `reconnect_notice_sweep` task, finds users whose indexing state
@@ -260,8 +293,11 @@ is settled, plus any mail old enough that its card is not coming, oldest first. 
   every page, and a successful refresh there does not clear `needs_reconnect`; a reconnect does.
 - **`failed` versus `failed_auth` is decided by keywords** in the error text (`run_indexing_job`). A new error message that
   contains `auth`, `token` or `credentials` will be filed as an authorisation failure.
-- **A reconnect does not re-index.** A consent only writes the credential.
-  `tests/unit/test_reconnect_does_not_reindex.py`.
+- **A reconnect does not re-index.** A consent only writes the credential (and closes an open deletion window of the
+  same account). `tests/unit/test_reconnect_does_not_reindex.py`, `tests/unit/services/test_data_purge_window_service.py`.
+- **A disconnected or revoked mailbox is deleted after 24 hours and not read meanwhile.** The window is set once and
+  read by every index reader. `tests/unit/services/test_data_purge_window_service.py`,
+  `tests/unit/adapters/test_indexed_email_store_kit.py`, `tests/unit/adapters/test_mailbox_purge_store_kit.py`.
 - **One reconnect notice per breakage.** The flag goes up before the send and comes down only when nothing can have been
   sent. `tests/unit/services/test_gmail_reconnect_flag.py`, `tests/unit/services/test_integration_reconnect_service.py`.
 - **The card step is on by default in deploys but off in code.** `email_card_online_enabled` defaults off; `make deploy`

@@ -42,6 +42,8 @@ src.adapters.firestore_facts_pin_repo.FirestoreFactsPinRepository 1  # by-design
 src.adapters.firestore_indexed_email_repo.FirestoreIndexedEmailRepository 1  # by-design single instance
 src.adapters.firestore_invite_code_repo.FirestoreInviteCodeRepository 1  # by-design single instance
 src.adapters.firestore_long_turn_registry.FirestoreLongTurnRegistry 1  # by-design single instance
+src.adapters.firestore_mail_index_restore.FirestoreMailIndexRestore 1  # by-design the graph's one, built by build_user_data_import for the index restore
+src.adapters.firestore_mailbox_purge.FirestoreMailboxPurge 1  # by-design single instance
 src.adapters.firestore_mcp_client_repository.FirestoreMCPClientRepository 1  # by-design the graph's one, whose user-wide refresh-token revocation DeviceSessionService.revoke_all holds (identity_setup.py, CABINET_DEVICE_SESSIONS_RFC 7.6); main.py's MCP server wiring builds its own outside the graph
 src.adapters.firestore_memory_fact_draft_repository.FirestoreMemoryFactDraftRepository 1  # by-design single instance
 src.adapters.firestore_memory_inbox_repository.FirestoreMemoryInboxRepository 1  # by-design the one memory inbox store, built by build_memory_inbox (memory_inbox_setup.py) and held by the MemoryInbox bundle and its MemoryInboxService (MCP_MEMORY_SUBMISSIONS_RFC 6)
@@ -59,6 +61,7 @@ src.adapters.firestore_task_claim_store.FirestoreTaskClaimStore 1  # by-design s
 src.adapters.firestore_task_config_repository.FirestoreTaskConfigRepository 1  # by-design single instance
 src.adapters.firestore_task_search_index.FirestoreTaskSearchIndex 1  # by-design single instance
 src.adapters.firestore_transcript_cache.FirestoreTranscriptCache 1  # by-design the document service's one transcript cache on {prefix}audio_transcripts (service_container.py, EXTERNAL_FILES_RFC P21)
+src.adapters.firestore_user_data_export_source.FirestoreUserDataExportSource 1  # by-design the graph's one, built by build_user_data_export for the GDPR export
 src.adapters.firestore_user_repo.FirestoreUserRepository 1  # by-design the graph's user_repo; the drive search and note services no longer hold one: the drive switches live on the connection, read through DriveConnectionService (MULTI_DRIVE_RFC 3 Removed, 6)
 src.adapters.firestore_whitelist_repo.FirestoreWhitelistRepository 1  # by-design single instance
 src.adapters.gcp_kms_cipher_adapter.GcpKmsCipherAdapter 1  # by-design single instance
@@ -152,9 +155,11 @@ src.services.consolidation_service.ConsolidationService 1  # by-design single in
 src.services.consolidation_window_resolver.ConsolidationWindowResolver 1  # by-design the session store's one window resolver, built in ServiceContainer over the shared ConfigurationService
 src.services.credential_revocation_service.CredentialRevocationService 1  # by-design the one revoke rule, held by the connect service and the Cabinet disconnects (integrations_setup.py, MULTI_DRIVE_RFC 4.3)
 src.services.daily_email_review_task.DailyEmailReviewTask 1  # by-design the one daily_email_review runner, built by build_worker_tasks (worker_setup.py) and held in WorkerHandler._tasks
+src.services.data_purge_window_service.DataPurgeWindowService 1  # by-design single instance
 src.services.deep_research_drive_copy_service.DeepResearchDriveCopyService 1  # by-design single instance
 src.services.deep_research_failed_task.DeepResearchFailedTask 1  # by-design the one deep_research_failed runner, built by build_worker_tasks (worker_setup.py) and held in WorkerHandler._tasks
 src.services.deep_research_notice_sender.DeepResearchNoticeSender 1  # by-design the one notice sender of the deep_research_failed runner, built by build_worker_tasks (worker_setup.py)
+src.services.deletion_notice_sender.DeletionNoticeSender 1  # by-design single instance
 src.services.device_session_service.DeviceSessionService 1  # by-design one per instance, its gate cache is per instance (CABINET_DEVICE_SESSIONS_RFC 7.1)
 src.services.document_delivery_service.DocumentDeliveryService 1  # by-design single instance
 src.services.document_service.DocumentService 1  # by-design one document service, built by the ServiceContainer and held by the file conversion service (service_container.py, EXTERNAL_FILES_RFC 4.4)
@@ -233,6 +238,8 @@ src.services.start_daily_email_review_task.StartDailyEmailReviewTask 1  # by-des
 src.services.task_dispatch_service.TaskDispatchService 1  # by-design single instance
 src.services.task_indexing_service.TaskIndexingService 1  # by-design single instance
 src.services.task_setup_service.TaskSetupService 1  # by-design single instance
+src.services.user_data_export_service.UserDataExportService 1  # by-design the graph's one, behind GET /api/user/export
+src.services.user_data_import_service.UserDataImportService 1  # by-design the graph's one, behind POST /api/user/import
 src.services.user_drive_service.UserDriveService 1  # by-design single instance
 src.services.user_notification_service.UserNotificationService 1  # by-design single instance
 src.services.video_generation_polling_task.VideoGenerationPollingTask 1  # by-design the one video_generation_polling runner, built by build_worker_tasks (worker_setup.py) and held in WorkerHandler._tasks

@@ -182,6 +182,12 @@ async def test_not_connected_line(mirror, drive, index):
     svc = DriveSearchService(index, AsyncMock(), drive, conns, embedding_space="s/8", nonce=lambda: "nonce0001",
                              mirror=mirror)
     await mirror.save_doc(_doc(1))
+    # inside its deletion window (decisions/disconnect_purge_24h.md) the drive's archived transcripts are not served
+    out = (await svc.search_deleted("u1", "budget")).text
+    assert "call1.m4a" not in out
+    assert "The drive is not connected, so the archived files could not be checked." in out
+    # a connection flagged before the windows (no window) keeps the old answer: the hit, unverified
+    await conns._connections.update_purge("u1", "conn-1", close=True)
     out = (await svc.search_deleted("u1", "budget")).text
     assert "call1.m4a" in out and "(not verified)" in out
     assert "The drive is not connected, so the archived files could not be checked." in out
@@ -357,3 +363,30 @@ async def test_default_search_never_returns_an_archived_transcript():
     await mirror.delete_doc("u1", doc(MIRROR_ACTIVE).key)
     ids = await search_ids()
     assert "s1" in ids and not (ids & mirror_ids)
+
+
+# -- the deletion window (decisions/disconnect_purge_24h.md): a drive waiting for its deletion serves nothing --------
+
+async def test_a_drive_inside_its_deletion_window_shows_none_of_its_archived_transcripts(mirror, drive, index):
+    conns = await _connections()
+    await conns._connections.create(connection("u1", "conn-2", ref_tag="b2", drive_identity="fake:d2"))
+    await mirror.save_doc(_doc(1))
+    await mirror.save_doc(_doc(2, drive="fake:d2"))
+    await conns._connections.transition("u1", "conn-1", ConnectionState.DISCONNECTED, T0)
+    svc = DriveSearchService(index, AsyncMock(), drive, conns, embedding_space="s/8", nonce=lambda: "nonce0001",
+                             mirror=mirror)
+    out = (await svc.search_deleted("u1", "budget")).text
+    assert "call1.m4a" not in out and "call2.m4a" in out
+
+
+async def test_a_lost_drive_inside_its_window_opens_no_stored_transcript(mirror, drive, index):
+    conns = await _connections()
+    await conns._connections.transition("u1", "conn-1", ConnectionState.NEEDS_RECONNECT, T0)
+    pending = await conns.get("u1", "conn-1")
+    await mirror.save_doc(_doc(1))
+    svc = DriveSearchService(index, AsyncMock(), drive, conns, embedding_space="s/8", nonce=lambda: "nonce0001",
+                             mirror=mirror)
+    assert await svc.archived_text(pending, "m1") is None
+    assert await svc.transcript_text(pending, "s1") is None
+    assert await svc.access_note(pending, item_id="s1") is None
+    index.get_records.assert_not_awaited()

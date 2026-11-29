@@ -6,6 +6,7 @@ about:
   src/web/cabinet_auth.py
   src/web/cabinet_memory_inbox.py
   src/web/facts_pin_app.py
+  src/web/cabinet_consents.py
   src/web/device_auth_app.py
   src/web/static/cabinet*
   src/web/static/join.html
@@ -13,6 +14,20 @@ about:
   src/services/cabinet_fact_service.py
   src/services/fact_answer_service.py
   src/services/language_preference_service.py
+  src/domain/consent.py
+  src/domain/user_data_export.py
+  src/domain/user_data_import.py
+  src/services/user_data_export_service.py
+  src/services/user_data_import_service.py
+  src/adapters/firestore_user_data_export_source.py
+  src/adapters/firestore_mail_index_restore.py
+  src/ports/user_data_export_source.py
+  src/ports/user_file_listing_port.py
+  src/ports/mail_index_restore_port.py
+  src/composition/user_data_export_setup.py
+  src/utils/zip_stream.py
+  src/web/static/privacy.html
+  src/web/static/terms.html
 -->
 # User Cabinet
 
@@ -34,6 +49,9 @@ What it deliberately is not:
   creates.
 - **Not the owner of the data it shows.** Each route reads or writes data that another block owns, through that block's
   service.
+- **Not a place to hide what the system does with data.** Before the owner connects mail or a drive, and on first
+  entry, the Cabinet shows what will be read and kept and records the owner's agreement. It also lets the owner take
+  all their data out.
 
 ## How it fits
 
@@ -73,7 +91,9 @@ to change them.
    inbox settings and the list of connected apps, each revocable, sit in Settings next to the other connections.
 8. **Connections.** Mail, tasks, chat identities and drives are rows in settings and the drives section. A drive's
    settings are saved and a re-index is nudged at once. Disconnecting mail is recorded as deliberate first, so it does not
-   read as a loss, and indexed mail stays unless the owner asks to delete it.
+   read as a loss. Disconnecting mail or a drive, or losing access to one, opens a 24-hour deletion window: the row shows
+   "Deletion in N h", the index is not read meanwhile, and a reconnect of the same account inside it keeps everything.
+   The owner may also delete the indexed mail at once.
 9. **Settings.** A switch or a select saves at once. Preferences that other people never see (language, time zone,
    location, schedules, research switches) are written field by field, so a concurrent change somewhere else survives.
    Reminders are shown in the owner's time zone, and a rule for repeating is phrased by the system, never parsed by the
@@ -81,9 +101,27 @@ to change them.
 10. **Security rows.** Devices, passkeys, the facts PIN and the duress code live in settings. Linking a new chat account
     needs a recent proof (see [account security](../account_security/README.md)). A person with a facts PIN sees the
     memory section only after unlocking it.
-11. **Team.** Only an account owner creates an invitation, for a named email. The link opens a confirmation page, and only
+11. **Agreement and data.** The first time in, the owner accepts the terms and privacy policy, and before every mail or
+    drive connect a short sheet says what will be read and kept and asks for agreement; the drive sheet also asks, off
+    by default, whether recordings may be transcribed. A connect without a current agreement does not start. A page
+    for the privacy policy and one for the terms are public. Settings has a row, "Data & privacy", that shows the
+    dates of agreement, the contact for deleting the account, and two buttons (the next two steps).
+12. **Download my data.** One button gives the owner all their own data as a single archive of readable files: profile,
+    settings, agreements, memory, conversations, reminders, tasks, skills, workspace files, the mail index and the
+    drive's index records, transcripts and notes. An uploaded file is listed, never copied. It is built while it is
+    sent, so it is never held whole in memory, and an archive cut short is visibly broken rather than looking complete.
+    Secrets and anything about other people never go in: credentials and tokens, encrypted fields, PIN and passkey
+    data, device sessions, outside-assistant clients and worker keys, and the account's member list. A user whose
+    memory is PIN-locked must unlock it first, because the archive holds the facts.
+13. **Restore the index.** After a disconnect deleted the mail index or the drive transcripts, the owner can load such an
+    archive back once the same mailbox or drive is connected again, so the long and costly part of indexing is not
+    redone. The archive is read in the browser and sent in small pieces; the server accepts only the mail index and the
+    transcripts, only for the same user and account, only for a mailbox or drive that is connected now and not in a
+    deletion window, and never overwrites what already exists. Facts, conversations and everything else in an archive
+    are for the owner to keep, not to import.
+14. **Team.** Only an account owner creates an invitation, for a named email. The link opens a confirmation page, and only
     its button joins.
-12. **Administration.** Visible only to the system owner. It lets him see and change settings of the system, of accounts
+15. **Administration.** Visible only to the system owner. It lets him see and change settings of the system, of accounts
     and of users. Nothing saves at once there: every change is previewed, then confirmed. Other people get "not found".
 
 ## Principles and what must never break
@@ -106,6 +144,10 @@ to change them.
   log.
 - **Text from facts and drives is untrusted.** It is escaped before it is drawn.
 - **The facts routes are guarded by the PIN decorator.** A new facts route without it fails a test.
+- **A connect needs a current agreement, and the agreement is recorded with its version.** The server refuses the
+  connect, not just the page.
+- **An export never contains a secret, and a partial export never looks whole.**
+- **An import only restores what was thrown away, for the same user, and never over live data.**
 - **Indexes before deploy.** Browsing and counting facts need their composite indexes to exist before the code that
   uses them is deployed.
 
@@ -120,6 +162,9 @@ to change them.
 - [The deep research drive copy](../../04_solution_strategy/decisions/deep_research_drive_copy.md).
 - [The memory inbox](../../04_solution_strategy/decisions/memory_inbox_external_submissions.md): why outside submissions
   are confirmed one by one.
+- [Consent records and the legal pages](../../04_solution_strategy/decisions/consent_records_and_legal_pages.md).
+- [The 24-hour deletion window](../../04_solution_strategy/decisions/disconnect_purge_24h.md): why a disconnect deletes
+  after a day and not at once, and why the data export exists.
 - [Configuration override hierarchy](../../10_rfcs/CONFIG_OVERRIDE_HIERARCHY_RFC.md): the administration area.
 
 ## Where to start reading
@@ -129,4 +174,6 @@ to change them.
 - `src/web/cabinet_admin.py`: the owner-only administration routes.
 - `src/services/cabinet_fact_service.py`: closing a fact.
 - `src/web/cabinet_memory_inbox.py`: the memory inbox routes.
+- `src/web/cabinet_consents.py` and `src/web/static/cabinet-consents.js`: the agreement sheets and the Data & privacy row.
+- `src/services/user_data_export_service.py` and `src/services/user_data_import_service.py`: the export and the restore.
 - `src/web/static/cabinet.html`: the page shell and its sections.

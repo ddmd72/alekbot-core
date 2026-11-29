@@ -115,13 +115,30 @@ class TestDriveConnection:
         assert (flagged.state, flagged.disconnected_at) == (NEEDS, None)
         assert flagged.with_state(ACTIVE, NOW).state is ACTIVE
 
-    def test_with_state_disconnect_stamps_the_time_and_is_terminal(self):
+    def test_with_state_disconnect_stamps_the_time_and_is_terminal_but_for_the_reopen_inside_its_window(self):
+        # decisions/disconnect_purge_24h.md: DISCONNECTED -> ACTIVE inside the 24 h window (same drive reconnected);
+        # every other move from DISCONNECTED, and every move past the window, after the purge or without a window
+        # (a legacy disconnect), stays refused.
         later = NOW + timedelta(days=1)
         gone = _connection().with_state(GONE, later)
         assert (gone.state, gone.disconnected_at) == (GONE, later)
-        for to in ConnectionState:
+        assert gone.purge is not None and gone.purge.deletes_at == later + timedelta(hours=24)
+        inside = later + timedelta(hours=23)
+        for to in (GONE, NEEDS):
             with pytest.raises(ValueError):
-                gone.with_state(to, later)
+                gone.with_state(to, inside)
+        back = gone.with_state(ACTIVE, inside)
+        assert (back.state, back.disconnected_at, back.purge, back.purged_at, back.kept_at) == (
+            ACTIVE, None, None, None, inside)
+        terminal = {
+            "past its window": (gone, later + timedelta(hours=24)),
+            "purged": (replace(gone, purged_at=inside), inside),
+            "legacy, no window": (_connection(state=GONE, disconnected_at=later), inside),
+        }
+        for label, (conn, at) in terminal.items():
+            for to in ConnectionState:
+                with pytest.raises(ValueError):
+                    conn.with_state(to, at)
 
     def test_with_state_to_the_same_state_is_refused(self):
         with pytest.raises(ValueError):

@@ -26,6 +26,8 @@
       #passkey { background: var(--accent); color: var(--bg); border: none; }
       #passkey[disabled] { opacity: 0.6; cursor: default; }
       #google { background: transparent; color: var(--text); border: 1px solid var(--line); }
+      .legal { margin: 18px 0 0; font-size: 12px; }
+      .legal a { color: var(--muted); }
     </style>
   </head>
   <body>
@@ -35,19 +37,23 @@
       <p id="lead">Use Face ID or your device's passkey. No passkey yet? Sign in with Google.</p>
       <button id="passkey" type="button">Sign in with Face ID / passkey</button>
       <a id="google" class="btn" href="/auth/login/google">Sign in with Google</a>
+      <p class="legal"><a id="privacy" href="/privacy">Privacy</a> · <a id="terms" href="/terms">Terms</a></p>
     </main>
     <script>
       (function () {
         "use strict";
         var TEXTS = {
           en: { title: "Sign in", lead: "Use Face ID or your device's passkey. No passkey yet? Sign in with Google.",
-                passkey: "Sign in with Face ID / passkey", google: "Sign in with Google" },
+                passkey: "Sign in with Face ID / passkey", google: "Sign in with Google", privacy: "Privacy", terms: "Terms" },
           uk: { title: "Вхід", lead: "Увійди з Face ID або ключем доступу пристрою. Ще немає ключа? Увійди через Google.",
-                passkey: "Увійти з Face ID / ключем доступу", google: "Увійти через Google" },
+                passkey: "Увійти з Face ID / ключем доступу", google: "Увійти через Google",
+                privacy: "Конфіденційність", terms: "Умови" },
           fr: { title: "Connexion", lead: "Utilisez Face ID ou la clé d'accès de l'appareil. Pas encore de clé ? Connectez-vous avec Google.",
-                passkey: "Se connecter avec Face ID / clé d'accès", google: "Se connecter avec Google" },
+                passkey: "Se connecter avec Face ID / clé d'accès", google: "Se connecter avec Google",
+                privacy: "Confidentialité", terms: "Conditions" },
           es: { title: "Iniciar sesión", lead: "Usa Face ID o la llave de acceso del dispositivo. ¿Aún no tienes llave? Entra con Google.",
-                passkey: "Entrar con Face ID / llave de acceso", google: "Entrar con Google" },
+                passkey: "Entrar con Face ID / llave de acceso", google: "Entrar con Google",
+                privacy: "Privacidad", terms: "Términos" },
         };
         var lang = String((navigator.languages && navigator.languages[0]) || navigator.language || "en").slice(0, 2);
         var text = TEXTS[lang] || TEXTS.en;
@@ -55,6 +61,10 @@
         document.title = text.title + " · Alek";
         ["title", "lead", "passkey", "google"].forEach(function (id) {
           document.getElementById(id).textContent = text[id];
+        });
+        ["privacy", "terms"].forEach(function (id) {
+          var link = document.getElementById(id);
+          if (link) link.textContent = text[id];
         });
 
         var query = new URLSearchParams(location.search);

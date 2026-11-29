@@ -19,12 +19,16 @@ flag rules are the drive notice's (`drive_sync_scheduler_service.py`, "One notic
 feature state goes up before the send and comes down again only when nothing can have been sent (no channel, a
 formatter failure, `notify` raising); an `empty_answer` is final; a credential that is back lowers it.
 
+The same hourly task drives the 24-hour deletion windows (`decisions/disconnect_purge_24h.md`): `sweep()` ends with
+`DataPurgeWindowService.sweep()` when one is wired (it logs its own counts; the task's answer stays R1's); a failure there
+is logged and counted in `errors`, never stops the notices.
+
 `mark_disconnected` (the Cabinet's Gmail disconnect, F1) and `consented` (the Gmail and To Do activations) keep the mark;
 `status` answers whether the Cabinet shows Reconnect for an integration that reads "not connected".
 
 Public interface:
     IntegrationReconnectService(credentials, users, notifier, *, email_states, task_config, drive_connections,
-                                alert_sink, ensure_agents, clock, mail_connector, todo_connector)
+                                alert_sink, ensure_agents, clock, mail_connector, todo_connector, purge_windows)
     await sweep() -> Dict[str, int]
     await mark_disconnected(user_id, integration) -> None
     await consented(user_id, integration) -> None
@@ -49,6 +53,7 @@ from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
 
 if TYPE_CHECKING:
+    from .data_purge_window_service import DataPurgeWindowService
     from .drive_connection_service import DriveConnectionService
     from .user_notification_service import UserNotificationService
 
@@ -70,7 +75,8 @@ class IntegrationReconnectService:
                  alert_sink: Optional[AlertSinkPort] = None,
                  ensure_agents: Optional[Callable[[str], Awaitable[Any]]] = None,
                  clock: Callable[[], datetime] = _utcnow,
-                 mail_connector: ConnectorSpec, todo_connector: ConnectorSpec) -> None:
+                 mail_connector: ConnectorSpec, todo_connector: ConnectorSpec,
+                 purge_windows: Optional["DataPurgeWindowService"] = None) -> None:
         """`mail_connector` / `todo_connector` are the Gmail and To Do kinds' specs: a user "has a credential" when a
         record of that kind exists."""
         self._mail_kind = mail_connector.kind
@@ -84,6 +90,7 @@ class IntegrationReconnectService:
         self._alert_sink = alert_sink
         self._ensure_agents = ensure_agents
         self._clock = clock
+        self._purge_windows = purge_windows
 
     # -- the sweep (Gmail + To Do) --------------------------------------------------------------------------------
 
@@ -106,6 +113,12 @@ class IntegrationReconnectService:
                     logger.error(f"[Reconnect] {integration.value} check failed for {user_id[:8]}: {exc}",
                                  exc_info=True)
         logger.info(f"[Reconnect] sweep {summary}")
+        if self._purge_windows is not None:
+            try:
+                await self._purge_windows.sweep()   # it logs its own counts; the answer stays R1's
+            except Exception as exc:
+                summary["errors"] += 1
+                logger.error(f"[Reconnect] deletion-window sweep failed: {exc}", exc_info=True)
         return summary
 
     async def _gmail(self, user_id: str) -> int:

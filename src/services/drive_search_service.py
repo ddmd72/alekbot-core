@@ -2304,7 +2304,10 @@ class DriveSearchService:
         """The search card's sentence for an item the index knows the bot cannot open (§26.2, Δ55), by id or by folder
         path (resolved in the index as a search scope is), in `conn`'s index; None for an item the index does not know
         or can read, so the caller keeps its own answer. Under the connector audience also None for an item outside
-        connector access (the index chain, fail closed), so the note never tells the client such an item exists."""
+        connector access (the index chain, fail closed), so the note never tells the client such an item exists. None
+        while the connection's deletion window is open (its index is not served)."""
+        if conn.pending_purge:
+            return None
         rec: Optional[DriveIndexRecord] = None
         if item_id is not None:
             rec = (await self._repo.get_records(conn.scope, [item_id])).get(item_id)
@@ -2330,7 +2333,10 @@ class DriveSearchService:
                               label: str = "") -> Optional[str]:
         """What opening a transcribed recording returns (§27.11): the transcript, or the stub's card line, inside the
         nonce wrapper under the reference reminder, capped at `OPEN_MAX_CHARS` (G19). None when the record
-        has no current transcript, so the caller keeps its own branch (Δ121). Speech is other people's: never logged."""
+        has no current transcript, or the connection's deletion window is open (not served), so the caller keeps its own
+        branch (Δ121). Speech is other people's: never logged."""
+        if conn.pending_purge:
+            return None
         rec = (await self._repo.get_records(conn.scope, [item_id])).get(item_id)
         if rec is None or rec.transcript_state != JobState.CURRENT.value:
             return None
@@ -2393,7 +2399,8 @@ class DriveSearchService:
                                    conn: Optional[DriveConnection]) -> Tuple[List[DeletedHit], List[str]]:
         if self._mirror is None:
             return [], []
-        candidates = await self._archived_candidates(user_id, concepts)
+        pending = await self._pending_identities(user_id)
+        candidates = [d for d in await self._archived_candidates(user_id, concepts) if d.drive_identity not in pending]
         status = DriveConnectionStatus.of(conn)
         checkable = status.connected and not status.needs_reconnect
         shown: List[Tuple[MirrorDoc, bool, bool]] = []     # (document, on the connected drive, verified)
@@ -2431,6 +2438,17 @@ class DriveSearchService:
                 item_key=doc.source_identity))
         rest = len(candidates) - index
         return hits, ([f"{rest} more archived transcripts matched."] if rest > 0 else [])
+
+    async def _pending_identities(self, user_id: str) -> Set[str]:
+        """The drives whose deletion window is open (`decisions/disconnect_purge_24h.md`) and that no other connection
+        of the user reads: their archived transcripts are not served. A failed read hides nothing more (logged)."""
+        try:
+            every = await self._connections.list_for_user(user_id, include_disconnected=True)
+        except Exception as exc:
+            logger.warning(f"[DriveSearch] deleted-files search: connection lookup failed: {exc_brief(exc)}")
+            return set()
+        open_drives = {c.drive_identity for c in every if c.purge is None and c.state is not ConnectionState.DISCONNECTED}
+        return {c.drive_identity for c in every if c.purge is not None} - open_drives
 
     async def _owners_by_identity(self, user_id: str) -> Dict[str, DriveConnection]:
         """The user's live connections by drive identity (the first of two on one drive); empty when the read fails."""
@@ -2544,8 +2562,9 @@ class DriveSearchService:
         """What opening a transcript file of the mirror returns (§27.9.11): `open_text` of the pinned store entry, capped
         at `OPEN_MAX_CHARS`, the cut note naming the file's path, inside the nonce wrapper under the
         reference reminder. With no store entry, `file_text` (the downloaded file) is capped the same way. None when
-        the item is no mirror file (the caller opens it as any file). Speech is other people's: never logged."""
-        if self._mirror is None:
+        the item is no mirror file (the caller opens it as any file), or the connection's deletion window is open (its
+        store entries are not served). Speech is other people's: never logged."""
+        if self._mirror is None or conn.pending_purge:
             return None
         doc = await self._mirror.by_mirror_item(conn.user_id, mirror_item_id)
         if doc is None or doc.kind != KIND_FILE:

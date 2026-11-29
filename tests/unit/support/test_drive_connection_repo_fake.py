@@ -66,7 +66,12 @@ async def test_transition_follows_the_rule_and_reports_the_edge():
     assert await repo.transition("usr-1", "conn-1", GONE, T0) is True
     stored = await repo.get("usr-1", "conn-1")
     assert (stored.state, stored.disconnected_at) == (GONE, T0)
-    assert await repo.transition("usr-1", "conn-1", ACTIVE, T0) is False         # terminal
+    # decisions/disconnect_purge_24h.md: terminal past the deletion window; inside it the reopen to ACTIVE is the edge
+    assert await repo.transition("usr-1", "conn-1", ACTIVE, T0 + timedelta(hours=24)) is False   # past the window
+    assert await repo.transition("usr-1", "conn-1", NEEDS, T0) is False
+    assert await repo.transition("usr-1", "conn-1", ACTIVE, T0 + timedelta(hours=1)) is True     # the reopen
+    reopened = await repo.get("usr-1", "conn-1")
+    assert (reopened.state, reopened.disconnected_at, reopened.purge) == (ACTIVE, None, None)
     assert await repo.transition("usr-1", "conn-404", NEEDS, T0) is False
 
 

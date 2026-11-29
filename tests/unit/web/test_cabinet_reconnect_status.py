@@ -36,6 +36,7 @@ from src.services.credential_revocation_service import CredentialRevocationServi
 from src.services.drive_connection_service import DriveConnectionService
 from src.services.integration_reconnect_service import IntegrationReconnectService
 from src.web.cabinet_auth import ACCESS_COOKIE
+from tests.support.consented_users import ConsentedUsers
 from tests.support.cabinet_session_kit import CabinetSessionKit
 from src.services.task_setup_service import TaskSetupService
 from src.web.oauth_app import create_oauth_blueprint
@@ -125,7 +126,7 @@ class World:
             redirect_uri="https://service.example/auth/connect/callback")
         kit = CabinetSessionKit()
         app = Quart("test_oauth_reconnect")
-        app.register_blueprint(create_oauth_blueprint(
+        app.register_blueprint(create_oauth_blueprint(user_repo=ConsentedUsers(), 
             auth_service=Mock(), cabinet_sessions=kit.verifier, device_sessions=kit.device_sessions,
             auth_registry=Mock(),
             auth_config=SimpleNamespace(oauth_redirect_uri="https://service.example/auth/callback"),
@@ -206,8 +207,16 @@ async def test_the_gmail_disconnect_marks_the_state_and_then_shows_no_reconnect(
         resp = await client.delete("/api/gmail/disconnect", headers=AUTH)
     assert resp.status_code == 200
     assert world.db.collection(CREDS).docs == {}
-    assert (await world.email.get_indexing_state(USER, "gmail")).disconnected_by_user_at is not None
-    assert await _get(world.cabinet(), "/api/gmail/status") == {"connected": False, "reconnect_needed": False}
+    from src.domain.data_purge_window import aware
+    state = await world.email.get_indexing_state(USER, "gmail")
+    assert state.disconnected_by_user_at is not None
+    # the status also carries the pending deletion of the 24-hour window the disconnect opened
+    # (decisions/disconnect_purge_24h.md): the card's chip, no reconnect
+    body = await _get(world.cabinet(), "/api/gmail/status")
+    assert body == {"connected": False, "reconnect_needed": False, "deletion": {
+        "at": aware(state.purge.deletes_at).isoformat(), "hours_left": body["deletion"]["hours_left"],
+        "cause": "disconnected"}}
+    assert body["deletion"]["hours_left"] in (23, 24)
 
 
 async def test_a_failed_mark_deletes_nothing(world):
@@ -244,3 +253,21 @@ async def test_the_to_do_consent_clears_the_flag(world, monkeypatch):
     assert resp.headers["Location"] == "/cabinet?connected=microsoft_todo"
     got = await world.tasks.get_config(USER)
     assert (got.primary_list_id, got.reconnect_notified) == ("list-1", False)
+
+
+# ----------------------------------------------------------------------------- the deletion window
+
+async def test_the_gmail_disconnect_opens_the_deletion_window_and_the_status_shows_it(world):
+    """decisions/disconnect_purge_24h.md: the disconnect opens the 24-hour window (cause: disconnected in the Cabinet)
+    before the credential goes; the status card carries the pending chip."""
+    from src.domain.data_purge_window import PurgeCause
+    await world.gmail_state()
+    await world.connect("gmail")
+    async with world.cabinet().test_client() as client:
+        resp = await client.delete("/api/gmail/disconnect", headers=AUTH)
+    assert resp.status_code == 200
+    state = await world.email.get_indexing_state(USER, "gmail")
+    assert (state.purge.cause, state.purge_mailbox, state.purge_account) == (PurgeCause.DISCONNECTED,
+                                                                             "user@example.com", "sub-a")
+    body = await _get(world.cabinet(), "/api/gmail/status")
+    assert body["deletion"]["cause"] == "disconnected" and 23 <= body["deletion"]["hours_left"] <= 24

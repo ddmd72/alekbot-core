@@ -27,7 +27,7 @@ def _container(*, todo=True, drive=True, drive_queue=True):
         indexed_email_repo=object(), drive_note_repo=object(),
         drive_connection_service=object() if drive else None, user_drive=object() if drive else None,
         drive_task_queue=object() if drive_queue else None, drive_index_repo=object() if drive_queue else None,
-        drive_connection_repo=object() if drive_queue else None)
+        drive_connection_repo=object() if drive_queue else None, drive_mirror_repo=None)
 
 
 @pytest.fixture
@@ -66,10 +66,14 @@ def test_the_connect_flow_gets_the_reconnect_service_the_drive_activation_and_th
     assert kwargs["redirect_uri"] == "https://svc.example.test/connect/callback"
     assert kwargs["activations"] == "<build_connect_activations>"
     _, activations = calls["build_connect_activations"]
+    # decisions/disconnect_purge_24h.md: the consents close or purge the deletion windows, and a drive reopened inside
+    # its window tells the one window service
     assert activations == {"reconnect": built.reconnect, "todo_connector": container.connectors.get(MICROSOFT_TODO),
-                           "task_queue": "QUEUE", "drive_activation": "<build_drive_activation>"}
+                           "task_queue": "QUEUE", "drive_activation": "<build_drive_activation>",
+                           "purge_windows": built.purge_windows}
     assert calls["build_drive_activation"][1] == {"connections": container.drive_connection_service,
-                                                   "drive": container.user_drive, "task_queue": container.drive_task_queue}
+                                                   "drive": container.user_drive, "task_queue": container.drive_task_queue,
+                                                   "on_reopened": built.purge_windows.drive_reconnected}
 
 
 def test_the_reconnect_services_run_over_the_one_credential_store(calls):

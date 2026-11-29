@@ -14,7 +14,7 @@ from src.services.drive_connection_service import DriveConnectionService
 from tests.support.drive_connection_repo import FakeDriveConnectionRepository
 
 SIGNATURES = {
-    "activate": ["credential", "drive_identity"],
+    "activate": ["credential", "drive_identity", "transcribe_enabled"],   # the drive consent's choice (consent unit)
     "get": ["user_id", "connection_id"],
     "list_for_user": ["user_id", "include_disconnected"],
     "handle_for": ["user_id", "connection_id"],
@@ -40,6 +40,9 @@ SIGNATURES = {
     "set_write_folder": ["user_id", "connection_id", "folder_id", "capabilities", "ancestry"],
     # drive MCP connector slice 3 (DRIVE_MCP_CONNECTOR_RFC §7.1, §7.6): what the connector reads on this drive
     "set_connector_access": ["user_id", "connection_id", "access", "capabilities", "root_item_id", "folder_ancestries"],
+    # the 24-hour deletion window (decisions/disconnect_purge_24h.md): the sweep's reads and the window's marks
+    "pending_purges": [],
+    "mark_purge": ["user_id", "connection_id", "alerted_at", "notified", "purged_at", "close", "open_at"],
 }
 
 

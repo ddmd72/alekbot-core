@@ -3,6 +3,7 @@ from typing import Dict, List, Optional, Any, Sequence, Tuple, TYPE_CHECKING
 from datetime import datetime, timezone
 from uuid import uuid4
 from pydantic import BaseModel, Field
+from .consent import ConsentRecord
 from .fact_domains import config_key, voice_open_default
 from .language import LanguageCode
 from .task_complexity import TaskComplexity
@@ -383,6 +384,9 @@ class UserProfile(BaseModel):
     # ========================================================================
     # usage: UsageStats = Field(default_factory=UsageStats)  # → BillingAccount.usage
     # tier: UserTier = UserTier.FREE  # → BillingAccount.tier
+
+    # ConsentKind value -> the accepted text version (domain/consent.py)
+    consents: Dict[str, ConsentRecord] = Field(default_factory=dict)
 
     # Metadata
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

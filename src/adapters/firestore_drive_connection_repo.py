@@ -12,18 +12,23 @@ the root (`ROOT_FOLDER`; a stored null is read-only), the feed's default scope. 
 (DRIVE_MCP_CONNECTOR_RFC §7.1): `{"mode": "whole"}`, `{"mode": "folders", "folder_ids": [...]}`, or null; absent or
 null reads as nothing, and a damaged value reads as nothing with an ERROR naming the connection only, never a raise,
 so chat's reads of the connection keep working while the connector fails closed); settings:
-`user_id, primary_connection_id, updated_at`.
+`user_id, primary_connection_id, updated_at`. The deletion window (`decisions/disconnect_purge_24h.md`): `deletion_after`,
+`deletion_cause`, `deletion_alerted_at`, `deletion_notified`, `purged_at`, `deletion_kept_at`, absent on a document stored before them (no
+window; never named `purge_after`, the field the TTL policies delete on).
 
 - Tenancy is structural: every read is addressed by the user, and a document whose stored `user_id` or
   `connection_id` contradicts its address is treated as absent and logged at ERROR (I3).
 - `create`, `update`, `update_settings`, `update_connector_access` and `transition` are one transaction each on the one
   document: create never overwrites, `update` writes only the fields given, `update_settings` the four settings and
-  `update_connector_access` the connector access, never `state` / `disconnected_at`; `transition` applies `can_transition` to the state it read. `rename` is one transaction over the
+  `update_connector_access` the connector access, never `state` / `disconnected_at`; `transition` reads the document,
+  applies `DriveConnection.with_state` (the state rule, the window it opens or closes) and writes the state, its time
+  and the window fields; `update_purge` writes only the window's marks. `rename` is one transaction over the
   user's documents (a query read inside it), so two renames cannot both take one name.
 - Connections are never deleted (a DISCONNECTED document keeps its tag reserved).
 - No composite index: `list_for_user` filters on `user_id` alone and `list_by_state` on `state` alone (one `in`); the
   `indexing_enabled` filter and both orders are applied in memory (a handful of connections per user).
 """
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -32,7 +37,8 @@ from google.cloud.firestore import FieldFilter
 
 from ..domain.connection_scope import ConnectionScope
 from ..domain.drive_connection import ROOT_FOLDER, DriveConnection, connection_doc_id
-from ..domain.drive_connection_state import ConnectionState, can_transition
+from ..domain.data_purge_window import PurgeCause, PurgeWindow
+from ..domain.drive_connection_state import ConnectionState
 from ..domain.drive_connector_access import ConnectorAccess
 from ..domain.drive_mount_name_change import MountNameChange
 from ..domain.drive_mount_name_check import MountNameCheck
@@ -75,8 +81,26 @@ def _to_doc(connection: DriveConnection, now: datetime) -> Dict[str, Any]:
         **_settings_fields(connection.searched_by_default, connection.write_folder_id, connection.scope_folder_ids,
                            connection.scope_whole_drive),
         "connector_access": _connector_access_doc(connection.connector_access),
+        **_purge_fields(connection),
         "updated_at": now,
     }
+
+
+def _purge_fields(connection: DriveConnection) -> Dict[str, Any]:
+    window = connection.purge
+    return {"deletion_after": window.deletes_at if window else None,
+            "deletion_cause": window.cause.value if window else None,
+            "deletion_alerted_at": window.alerted_at if window else None,
+            "deletion_notified": bool(window.notified) if window else False,
+            "purged_at": connection.purged_at, "deletion_kept_at": connection.kept_at}
+
+
+def _purge_window(data: Dict[str, Any]) -> Optional[PurgeWindow]:
+    after = _utc(data.get("deletion_after"))
+    if after is None:
+        return None
+    return PurgeWindow(deletes_at=after, cause=PurgeCause(data.get("deletion_cause") or PurgeCause.ACCESS_LOST.value),
+                       alerted_at=_utc(data.get("deletion_alerted_at")), notified=bool(data.get("deletion_notified")))
 
 
 def _history_doc(history: Sequence[MountNameChange]) -> List[Dict[str, Any]]:
@@ -163,6 +187,9 @@ def _from_doc(data: Dict[str, Any]) -> DriveConnection:
         scope_folder_ids=tuple(data.get("scope_folder_ids") or ()),
         scope_whole_drive=bool(data.get("scope_whole_drive", False)),
         connector_access=_connector_access(data.get("connector_access"), str(data.get("connection_id", ""))),
+        purge=_purge_window(data),
+        purged_at=_utc(data.get("purged_at")),
+        kept_at=_utc(data.get("deletion_kept_at")),
     )
 
 
@@ -334,21 +361,50 @@ class FirestoreDriveConnectionRepository(DriveConnectionRepository):
             data = self._owned(await ref.get(transaction=transaction), user_id, connection_id)
             if data is None:
                 return None
-            current = ConnectionState(data["state"])
-            if not can_transition(current, to):
+            connection = _from_doc(data)
+            if not connection.can_move(to, now):
                 return None
+            moved = connection.with_state(to, now)
             transaction.update(ref, {
                 "state": to.value,
-                "disconnected_at": now if to is ConnectionState.DISCONNECTED else None,
+                "disconnected_at": moved.disconnected_at,
+                **_purge_fields(moved),
                 "updated_at": datetime.now(timezone.utc),
             })
-            return current
+            return connection.state
 
         before: Optional[ConnectionState] = await _transition(self._db.transaction())
         if before is None:
             return False
         logger.info(f"🔗 Drive connection {connection_id[:8]} of user={user_id[:8]}: {before.value} -> {to.value}")
         return True
+
+    async def update_purge(self, user_id: str, connection_id: str, *, alerted_at: Optional[datetime] = None,
+                           notified: Optional[bool] = None, purged_at: Optional[datetime] = None,
+                           close: bool = False, open_at: Optional[datetime] = None) -> Optional[DriveConnection]:
+        ref = self._ref(user_id, connection_id)
+
+        @firestore.async_transactional
+        async def _update(transaction: Any) -> Optional[DriveConnection]:
+            data = self._owned(await ref.get(transaction=transaction), user_id, connection_id)
+            if data is None:
+                return None
+            connection = _from_doc(data)
+            if open_at is not None:
+                connection = connection.with_window(open_at)
+            if connection.purge is None:
+                return connection
+            window = connection.purge
+            if alerted_at is not None:
+                window = window.alerted(alerted_at)
+            if notified is not None:
+                window = replace(window, notified=notified)
+            stored = replace(connection, purge=None if close else window,
+                             purged_at=purged_at if purged_at is not None else connection.purged_at)
+            transaction.update(ref, {**_purge_fields(stored), "updated_at": datetime.now(timezone.utc)})
+            return stored
+
+        return await _update(self._db.transaction())
 
     # ------------------------------------------------------------------ settings
 

@@ -37,7 +37,7 @@ class MultiWorld:
         self.repo = InMemoryDriveIndexRepository()
         self.queue = FakeQueue()
         self.users = FakeUsers(enabled={USER: True})
-        self.connections = FakeDriveConnectionService()
+        self.connections = FakeDriveConnectionService(clock=self.clock)   # windows open at the world's clock
         self.drives: Dict[str, FakeDrive] = {}
         self.router = HandleRouter(self.drives)
         self.accounts: Dict[str, ProviderAccount] = {}   # credential id -> its provider account

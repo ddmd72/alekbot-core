@@ -52,7 +52,7 @@ class OAuthConnectService:
     # ------------------------------------------------------------------ start
 
     async def start(self, user_id: str, kind: str, *, credential_id: Optional[str] = None,
-                    return_path: str = "/cabinet", add: bool = False) -> str:
+                    return_path: str = "/cabinet", add: bool = False, transcribe: bool = False) -> str:
         """Store a flow and return the authorization URL. `add` marks "Add a drive" (intent ADD; a reconnect of a
         credential wins over it). ValueError: unknown kind, or a reconnect of a credential the user does not hold."""
         spec = self._specs.get(kind)
@@ -71,12 +71,12 @@ class OAuthConnectService:
         expires_at = self._clock() + timedelta(seconds=_FLOW_TTL_S)
         flow = OAuthFlow(user_id=user_id, kind=kind, intent=intent, target_id=target_id,
                          expected_subject=expected_subject, hint_label=hint_label, pkce_verifier=verifier,
-                         return_path=return_path, expires_at=expires_at)
+                         return_path=return_path, expires_at=expires_at, transcribe=transcribe)
         sealed = await self._cipher.encrypt(verifier, aad=f"oauth_flows/{digest}")
         await self._flows.set(f"oauth_flow:{digest}", {
             "user_id": user_id, "kind": kind, "intent": intent.value, "target_id": target_id,
             "expected_subject": expected_subject, "pkce_verifier_ct": sealed,
-            "return_path": return_path, "expires_at": expires_at.isoformat(),
+            "return_path": return_path, "expires_at": expires_at.isoformat(), "transcribe": transcribe,
         }, ttl_s=_FLOW_TTL_S)
         logger.info(f"OAuth flow started: user={user_id[:8]} kind={kind} intent={intent.value}")
         return edge.authorization_url(flow, spec, self._redirect_uri, state=state)
@@ -106,7 +106,8 @@ class OAuthConnectService:
         flow = OAuthFlow(user_id=record["user_id"], kind=kind, intent=FlowIntent(record["intent"]),
                          target_id=record["target_id"], expected_subject=record["expected_subject"],
                          hint_label="", pkce_verifier=verifier, return_path=return_path,
-                         expires_at=datetime.fromisoformat(record["expires_at"]))
+                         expires_at=datetime.fromisoformat(record["expires_at"]),
+                         transcribe=bool(record.get("transcribe", False)))
         try:
             grant = await edge.exchange(code, flow, spec, self._redirect_uri)
         except Exception as exc:
@@ -123,7 +124,7 @@ class OAuthConnectService:
         activation = self._activations.get(spec.integration)
         if activation is not None:
             try:
-                await activation(saved)
+                await activation(saved, flow)
             except ConnectActivationFailed as exc:
                 # No credential may outlive a refused activation (a drive grant without its connection): removed under
                 # the revoke rule, and the connect reads failed.

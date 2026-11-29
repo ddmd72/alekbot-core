@@ -38,7 +38,7 @@ class World:
         self.clock = Clock()
         self.repo = InMemoryDriveIndexRepository()
         self.queue = FakeQueue()
-        self.connections = FakeDriveConnectionService()
+        self.connections = FakeDriveConnectionService(clock=self.clock)   # windows open at the world's clock
         self.notifier = Notifier()
         self.accounts = {"cred-1": ProviderAccount(realm="realm-x", subject="sub-1", label="")}
 
@@ -78,6 +78,12 @@ async def test_a_stored_state_is_visited_whatever_the_connection_so_its_index_ge
     await w.connections.disconnect(USER, "conn-2")
     for cid in ("conn-1", "conn-2"):
         await w.repo.save_sync_state(DriveSyncState(user_id=USER, connection_id=cid))
+    # inside the disconnect's 24-hour deletion window the tick would do nothing: not queued
+    # (decisions/disconnect_purge_24h.md); past it the stored state is visited so the drive purge runs
+    summary = await w.svc.fan_out()
+    assert _ticks(w) == [("conn-1", "conn-1")] and summary["skipped"] == 1
+    w.queue.tasks.clear()
+    w.clock.advance(timedelta(hours=24).total_seconds())
     await w.svc.fan_out()
     assert _ticks(w) == [("conn-1", "conn-1"), ("conn-2", "conn-2")]
 
@@ -140,3 +146,17 @@ async def test_a_state_of_another_users_connection_id_is_never_read_as_this_one(
     # I3: the stored usr-2 state is absent for usr-1's conn-1, and never overwritten by a minimal state
     assert w.repo.states["conn-1"].user_id == "usr-2" and w.repo.states["conn-1"].epoch == 7
     assert await w.repo.get_sync_state(ConnectionScope(user_id=USER, connection_id="conn-1")) is None
+
+
+async def test_a_disconnected_drive_inside_its_deletion_window_is_not_ticked_until_the_window_has_passed(w):
+    """decisions/disconnect_purge_24h.md: the tick would do nothing inside the window; once it has passed the stored
+    state is ticked again, so the indexer purges it."""
+    from src.domain.drive_connection_state import ConnectionState
+    await w.connections.add(connection(USER, "conn-1"))
+    await w.connections.repo.transition(USER, "conn-1", ConnectionState.DISCONNECTED, w.clock.now)
+    await w.repo.save_sync_state(DriveSyncState(user_id=USER, connection_id="conn-1"))
+    summary = await w.svc.fan_out()
+    assert _ticks(w) == [] and summary["skipped"] == 1
+    w.clock.advance(24 * 3600)
+    await w.svc.fan_out()
+    assert _ticks(w) == [("conn-1", "conn-1")]

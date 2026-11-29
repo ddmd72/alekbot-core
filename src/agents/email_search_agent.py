@@ -41,6 +41,7 @@ from ..domain.document_read import OPEN_MARGIN_S, ReadOutcome, ReadStatus
 from ..domain.email import EmailMetadata
 from ..domain.delegation_timestamp import strip_delegation_timestamp
 from ..domain.email_open_texts import (
+    EMAIL_INDEX_PENDING_DELETION_NOTE,
     EMAIL_OPEN_NOT_CONFIGURED_NOTE,
     LIVE_NOTE_NOT_CONNECTED,
     LIVE_NOTE_UNAVAILABLE,
@@ -314,6 +315,9 @@ class EmailSearchAgent(BaseAgent):
         local_now = self._clock().astimezone(self._tz)
         today = local_now.date()
 
+        if await self._deletion_pending(uid):
+            return AgentResponse.failure(task_id=message.task_id, agent_id=self.agent_id,
+                                         error=EMAIL_INDEX_PENDING_DELETION_NOTE)
         slots = await self._read_slots(request, history, user_id, account_id, local_now)
         date_from, date_to = self._v2_bounds(request, slots, today)
         watermark = await self._safe_watermark(uid)
@@ -468,6 +472,15 @@ class EmailSearchAgent(BaseAgent):
     @staticmethod
     async def _none() -> None:
         return None
+
+    async def _deletion_pending(self, user_id: str) -> bool:
+        """The mailbox's deletion window is open; a failed read is "not pending" (logged), as the index stays readable
+        until the window is known."""
+        try:
+            return await self._search_service.index_deletion_pending(user_id) is True
+        except Exception as exc:
+            logger.warning(f"📬 EmailSearchAgent: deletion window unknown: {exc}")
+            return False
 
     async def _safe_watermark(self, user_id: str) -> Optional[datetime]:
         """The index watermark; a failed read counts as "unknown" (no lower bound), logged."""

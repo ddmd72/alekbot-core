@@ -61,7 +61,7 @@ provider is down.
 ## How it works
 
 **A search**, in order:
-- A gate checks the drive's state: not enabled, disconnected, reconnect needed, or being built. It says so plainly
+- A gate checks the drive's state: not enabled, disconnected or waiting for deletion, reconnect needed, or being built. It says so plainly
    instead of guessing. An index from an older generation is not searched at all, and the answer says it is being
    rebuilt.
 - The query is split into concepts: numbers first, then the words that matter. Function words, generic search words

@@ -2,11 +2,13 @@
 
 - `ACTIVE`: in use.
 - `NEEDS_RECONNECT`: the provider rejected the grant; a successful consent of the same account returns it to ACTIVE.
-- `DISCONNECTED`: ended by the user. Terminal: the document and its tag stay reserved forever, so an old ref never
-  resolves to a newer connection; a later connect of the same account is a new connection.
+- `DISCONNECTED`: ended by the user. The document and its tag stay reserved forever, so an old ref never resolves to
+  a newer connection. Inside its 24-hour deletion window a consent of the same drive returns it to ACTIVE
+  (`DriveConnection.can_move`, `decisions/disconnect_purge_24h.md`); after it a later connect of the same account is a
+  new connection.
 
-`can_transition(current, to)` is the one rule every store applies before writing a state: a move to the state already
-held is no transition, and nothing leaves DISCONNECTED.
+`can_transition(current, to)` is the state rule: a move to the state already held is no transition, and nothing leaves
+DISCONNECTED by it. Stores apply `DriveConnection.can_move`, which adds the reopen inside the window.
 """
 from enum import Enum
 

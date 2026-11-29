@@ -104,6 +104,7 @@ KITS: Dict[str, Tuple[str, ...]] = {
     _STORE + "firestore_email_exclusions_adapter.FirestoreEmailExclusionsAdapter": (
         _A + "test_email_exclusions_store_kit.py",),
     _STORE + "firestore_email_job_repo.FirestoreEmailJobRepository": (_A + "test_email_job_store_kit.py",),
+    _STORE + "firestore_mailbox_purge.FirestoreMailboxPurge": (_A + "test_mailbox_purge_store_kit.py",),
     _STORE + "firestore_indexed_email_repo.FirestoreIndexedEmailRepository": (
         _A + "test_indexed_email_store_kit.py", _A + "test_email_memory_batches_kit.py"),
     _STORE + "firestore_ephemeral_store.FirestoreEphemeralStore": (_A + "test_ephemeral_store_kit.py",),
@@ -122,6 +123,11 @@ KITS: Dict[str, Tuple[str, ...]] = {
     _STORE + "firestore_transcript_cache.FirestoreTranscriptCache": (_A + "test_firestore_transcript_cache.py",),
     # P11 GCS kits (tests/support/gcs_fake.py) and the Cloud Tasks kit (FailingTasksClient)
     _STORE + "gcs_file_storage_adapter.GcsFileStorageAdapter": (_A + "test_file_storage_store_kit.py",),
+    # GDPR data export: the per-user reads
+    _STORE + "firestore_user_data_export_source.FirestoreUserDataExportSource": (
+        _A + "test_user_data_export_source_kit.py",),
+    # the index restore from a data export: create-only mail documents
+    _STORE + "firestore_mail_index_restore.FirestoreMailIndexRestore": (_A + "test_mail_index_restore_store_kit.py",),
     _STORE + "gcs_media_adapter.GcsMediaAdapter": (_A + "test_media_store_kit.py",),
     _STORE + "gcs_workspace_adapter.GcsWorkspaceAdapter": (_A + "test_workspace_store_kit.py",),
     _STORE + "gcp_task_queue.GcpTaskQueue": (_A + "test_task_queue_store_kit.py",),

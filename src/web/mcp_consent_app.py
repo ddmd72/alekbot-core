@@ -287,6 +287,8 @@ def build_mcp_consent_blueprint(
         .pin-error {{ color: #a32020; font-size: 14px; min-height: 1em; }}
         code {{ background: #eee; padding: 1px 6px; border-radius: 4px;
                 font-size: 13px; }}
+        .legal {{ margin-top: 32px; font-size: 13px; }}
+        .legal a {{ color: #555; }}
     </style>
 </head>
 <body>
@@ -305,6 +307,7 @@ def build_mcp_consent_blueprint(
             <button class="deny"    name="action" value="deny">Deny</button>
         </div>
     </form>
+    <p class="legal"><a href="/privacy">Privacy policy</a></p>
 </body>
 </html>"""
 

@@ -11,6 +11,7 @@ Public interface:
     ATTACHMENT_EMPTY_NOTE            the part has neither an attachment id nor data
     MAILBOX_UNAVAILABLE_NOTE         Gmail 429 / 5xx / timeout
     EMAIL_NOT_CONNECTED_NOTE         no mail credential, or it was disconnected; the user reconnects
+    EMAIL_INDEX_PENDING_DELETION_NOTE the index waits for its deletion (24-hour window): nothing is searched
     EMAIL_OPEN_NOT_CONFIGURED_NOTE   no file storage, so no open path is built (§4.7)
     EMAIL_FILE_NOT_TRANSFERABLE_NOTE an `email:` ref given to save or send before U4b builds it
     NO_ATTACHMENTS_NOTE              the email has no attachment at all
@@ -32,6 +33,9 @@ EMAIL_GONE_NOTE = "[Tool note: That email is no longer in the mailbox.]"
 ATTACHMENT_MISSING_NOTE = "[Tool note: That attachment is no longer in this email.]"
 ATTACHMENT_EMPTY_NOTE = "[Tool note: That attachment is empty.]"
 MAILBOX_UNAVAILABLE_NOTE = "[Tool note: The mailbox did not answer; try again shortly.]"
+EMAIL_INDEX_PENDING_DELETION_NOTE = (
+    "[Tool note: The email index is not searched: Gmail was disconnected or its access was revoked, and the index is "
+    "deleted 24 hours after that unless the same Google account is reconnected in the Cabinet (Gmail → Reconnect).]")
 EMAIL_NOT_CONNECTED_NOTE = (
     "[Error: Gmail is not connected for this user. Ask the user to reconnect via /link-gmail.]")
 # The kinds of a failed live listing the search agent stores in its result; the delegation formatter maps them to text.

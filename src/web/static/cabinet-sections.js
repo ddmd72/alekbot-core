@@ -106,6 +106,7 @@
             _driveStatusSnapshot = snapshot;
             driveData = data;
             renderDriveStatus(data);
+            if (data.connections.length) offerConsent("drive");   // drives that exist without a current consent: Agree, once
           }
           scheduleDriveStatusPoll(!!(data.indexing && data.indexing.building));
         } catch {
@@ -281,17 +282,32 @@
           ? `<div class="dv-box">${renderDeepResearchCopy(data.dr_copy)}</div>`
           : "";
         const rowsHtml = data.connections.map((row) => renderDriveConnection(row, data)).join("");
+        const pendingHtml = (data.pending_deletion || []).map(renderDriveAwaitingDeletion).join("");
         container.innerHTML = `
           <div class="dv-head">
             <h3>${t("platform.drive_title")}</h3>
             <p>${t("platform.drive_desc")}</p>
           </div>
           ${linked ? "" : `<div class="integration-status"><div class="status-dot disconnected"></div><span>${t("platform.not_connected")}</span></div>`}
-          <div class="dv-list">${rowsHtml}</div>
+          <div class="dv-list">${rowsHtml}${pendingHtml}</div>
           ${drCopyHtml}
           ${renderAddDrive(data)}
         `;
         observeElements();
+      }
+
+      // A disconnected drive whose data waits for its deletion (decisions/disconnect_purge_24h.md): its name, the chip
+      // and a connect button (a consent of the same drive within the window reopens it with the kept index).
+      function renderDriveAwaitingDeletion(row) {
+        const hours = row.deletion ? row.deletion.hours_left : 0;
+        const href = `/auth/connect/${encodeURIComponent(row.kind)}`;
+        return `
+          <article class="card dv-card" id="drive-pending-${escapeHtml(row.connection_id)}">
+            <div class="dv-alert warn">${driveIcon("alert")}<div class="dv-alert-main">
+              <div class="dv-alert-title">${escapeHtml(row.mount_name)} · ${escapeHtml(t("data.deletion_in").replace("{hours}", hours))}</div>
+              <div class="dv-alert-text">${escapeHtml(t("data.deletion_pending_drive").replace("{hours}", hours))}</div>
+              <div class="dv-alert-actions">${connectButton(href, t("drive.reconnect"))}</div></div></div>
+          </article>`;
       }
 
       // One drive of the list (MULTI_DRIVE_RFC §11.7): a summary that opens into the problem banners and four tabs.
@@ -347,7 +363,7 @@
         if (m.needsReconnect) {
           const keeps = !!(m.ix && m.ix.enabled && m.ix.index_kept);
           banners.push(`<div class="dv-alert danger">${driveIcon("alert")}<div class="dv-alert-main">
-            <div class="dv-alert-title">${t("drive.banner_reconnect_title")}</div>
+            <div class="dv-alert-title">${t("drive.banner_reconnect_title")}${row.deletion ? " · " + escapeHtml(t("data.deletion_in").replace("{hours}", row.deletion.hours_left)) : ""}</div>
             <div class="dv-alert-text">${keeps ? t("drive.reconnect_hint") : t("drive.reconnect_hint_neutral")}</div>
             <div class="dv-alert-actions">${connectButton(row.reconnect_href, t("drive.reconnect"))}</div></div></div>`);
         } else if (m.sv.nothing) {
@@ -595,7 +611,7 @@
         try {
           sessionStorage.setItem(DRIVE_ADD_KEY, JSON.stringify({ kind, name, ids, at: Date.now() }));
         } catch {}
-        window.location.href = `/auth/connect/${encodeURIComponent(kind)}?intent=add`;
+        connectWithConsent("drive", `/auth/connect/${encodeURIComponent(kind)}?intent=add`);
       }
 
       // On return from an add (?connected=<kind>): the connection whose id was not in the stored set is renamed to the

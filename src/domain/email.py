@@ -14,6 +14,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from pydantic import BaseModel
 
+from .data_purge_window import PurgeWindow
+
 
 # ---------------------------------------------------------------------------
 # OAuth
@@ -166,6 +168,12 @@ class IndexingState:
     # disconnect mark (a consent clears both).
     reconnect_notified: bool = False
     disconnected_by_user_at: Optional[datetime] = None
+    # The 24-hour deletion window (`decisions/disconnect_purge_24h.md`): written only by the repository's purge-window
+    # methods. `purge_mailbox` is the address the alerts name, `purge_account` the provider account a reconnect is
+    # compared with (the same account keeps the index, another one purges it first).
+    purge: Optional[PurgeWindow] = None
+    purge_mailbox: str = ""
+    purge_account: str = ""
 
 
 class IndexingJob(BaseModel):

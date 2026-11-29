@@ -26,7 +26,7 @@ from ..domain.drive_index_lean import ChunkId, DriveChunkLean, DriveHintLean, Dr
 from ..domain.drive_index_params import CONCEPT_KEYS_MAX, KNN_ITEM_IDS_MAX
 from ..domain.drive_search import is_not_read_yet, is_unread
 from ..domain.drive_transcript import (
-    StoredTranscript, TranscriptBatch, TranscriptJob, WindowTranscript, batch_url_fields, job_url_fields,
+    RETAINED_DISCONNECT, StoredTranscript, TranscriptBatch, TranscriptJob, WindowTranscript, batch_url_fields, job_url_fields,
     normalized_batch, transcript_batch_doc_id, transcript_doc_id,
 )
 from ..domain.drive_usage import (
@@ -687,6 +687,10 @@ class InMemoryDriveIndexRepository(DriveIndexRepository):
         if current is not None:
             self.transcripts[(user_id, content_key)] = replace(current, last_used_at=last_used_at)
 
+    async def retained_transcripts(self, user_id: str, limit: int) -> List[str]:
+        return sorted(key for (user, key), t in self.transcripts.items()
+                      if user == user_id and t.retained_reason == RETAINED_DISCONNECT)[:limit]
+
     async def retain_transcript(self, user_id: str, content_key: str, at: datetime, reason: str) -> bool:
         current = self.transcripts.get((user_id, content_key))
         if current is None:
@@ -741,6 +745,10 @@ class InMemoryDriveIndexRepository(DriveIndexRepository):
     async def transcript_key_in_use(self, user_id: str, content_key: str) -> bool:
         """Every connection of the user: the store is user-scoped (§10)."""
         return any(r.user_id == user_id and r.transcript_key == content_key for r in self.records.values())
+
+    async def transcript_key_used_elsewhere(self, scope: ConnectionScope, content_key: str) -> bool:
+        return any(r.user_id == scope.user_id and r.transcript_key == content_key and k[0] != scope.connection_id
+                   for k, r in self.records.items())
 
     async def delete_user_transcript_jobs(self, scope: ConnectionScope, limit: int) -> int:
         keys = sorted(k for k, j in self.transcript_jobs.items()

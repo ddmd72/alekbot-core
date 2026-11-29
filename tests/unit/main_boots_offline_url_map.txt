@@ -18,6 +18,7 @@ GET /api/admin/accounts
 GET /api/admin/probe
 GET /api/admin/users
 GET /api/connectors
+GET /api/consents
 GET /api/drive/connections
 GET /api/drive/connections/<connection_id>/folders
 GET /api/drive/deep-research-copy
@@ -31,6 +32,7 @@ GET /api/tasks/microsoft/status
 GET /api/tasks/status
 GET /api/user/deep-research
 GET /api/user/devices
+GET /api/user/export
 GET /api/user/fact-domains
 GET /api/user/facts
 GET /api/user/facts-pin
@@ -87,13 +89,16 @@ GET /health
 GET /join
 GET /mcp/consent
 GET /og.png
+GET /privacy
 GET /robots.txt
 GET /s/<code>
 GET /static/<path:filename>
+GET /terms
 POST /api/admin/<target>/actions/<action>/apply
 POST /api/admin/<target>/actions/<action>/preview
 POST /api/admin/<target>/apply
 POST /api/admin/<target>/preview
+POST /api/consents/<kind>
 POST /api/drive/connections/<connection_id>/scope/preview
 POST /api/external-workers
 POST /api/external-workers/<worker_id>/keys
@@ -113,6 +118,7 @@ POST /api/user/facts-pin/unlock
 POST /api/user/facts/<fact_id>/invalidate
 POST /api/user/facts/review-answers
 POST /api/user/facts/search
+POST /api/user/import/batch
 POST /api/user/invite-codes
 POST /api/user/join-team
 POST /api/user/language

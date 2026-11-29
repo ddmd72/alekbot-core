@@ -2,7 +2,9 @@
 DriveMirrorRepository — storage of the transcript mirror's roots and ledger
 (docs/10_rfcs/USER_DRIVE_INDEXING_RFC.md §27.9.2, §27.9.3, §27.9.11; Δ199, Δ205, Δ206, Δ217).
 
-Two collections, one lifecycle: no purge deletes either (the ledger is the bot's record of the files it wrote on a drive).
+Two collections, one lifecycle: no purge deletes either (the ledger is the bot's record of the files it wrote on a drive;
+the purge of a disconnected or lost drive deletes the transcripts its documents reference, never the documents,
+`decisions/disconnect_purge_24h.md`).
 User-scoped by design (MULTI_DRIVE_RFC §10, T-5): roots are keyed by the drive's identity (`mirror_root_doc_id`) and
 ledger documents by the mirror's drive identity and the source item's identity (`ledger_key`), so the folder outlives a
 connection and a reconnect finds it. Every query of the mirror step takes `drive_identity` and filters on it (Δ206); only
@@ -15,7 +17,7 @@ Public interface:
     mark_gone / clear_mark / hold_mark / ready_marks                       (the deletion marks)
     children / folder_docs / scan_page / detached_due                      (the step's drive-scoped reads)
     archived_newest / archived_by_keys                                     (the deleted-files search)
-    pinned / pinned_keys                                                   (the store entries the ledger pins)
+    pinned / pinned_keys / pinned_elsewhere                                (the store entries the ledger pins)
 """
 from abc import ABC, abstractmethod
 from datetime import datetime
@@ -137,3 +139,7 @@ class DriveMirrorRepository(ABC):
     @abstractmethod
     async def pinned_keys(self, user_id: str) -> FrozenSet[str]:
         """Every content key the user's pinning documents reference (the same two queries, paged by the adapter)."""
+
+    @abstractmethod
+    async def pinned_elsewhere(self, user_id: str, content_key: str, drive_identity: str) -> bool:
+        """`pinned`, counting only documents on a drive other than `drive_identity`."""

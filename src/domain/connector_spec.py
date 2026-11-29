@@ -12,8 +12,9 @@
   credentials still work).
 """
 from dataclasses import dataclass
-from typing import Tuple
+from typing import Optional, Tuple
 
+from .consent import ConsentKind
 from .integration import Integration
 
 
@@ -27,3 +28,4 @@ class ConnectorSpec:
     id_space: str
     label: str
     offered: bool = True
+    consent: Optional[ConsentKind] = None   # the consent its connect needs before the provider's screen opens
