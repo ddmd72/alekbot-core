@@ -8,8 +8,9 @@ finished task reaches the bot as a system alert).
 
 Smart has no queue tool. The five tools of the generic external task queue (create, list, get, cancel, list workers)
 belong to one LLM specialist, `ExternalTaskAgent` (`src/agents/external_task_agent.py`), behind the internal intent
-`work_with_external_tasks`. Smart offers that intent only on the owner's own chat turn or while one of the owner's reminders runs, of a user with the
-queue switched on, and writes the specialist a natural-language instruction: the worker's name and the whole brief, or which task to
+`work_with_external_tasks`. Smart offers that intent only on the owner's own chat turn, on the owner's request in a voice
+call (the Smart the Alek gateway reaches; `external_task_voice_entry.md`) or while one of the owner's reminders runs, of a
+user with the queue switched on, and writes the specialist a natural-language instruction: the worker's name and the whole brief, or which task to
 read or cancel. The orchestrator gives a specialist instructions, not parameters: the intent carries no payload field.
 
 Five rules come with the move:
@@ -19,10 +20,12 @@ Five rules come with the move:
 - **A chat task waits for the owner's confirmation; a reminder's task does not.** The specialist computes the entry once
   per run from the context (`task_entry`), never from the model. `TaskEntry.CHAT`: the owner is shown the exact text and
   a command only they see, and nothing leaves until they send it; the code reaches the owner's receipt only, never a
-  model. `TaskEntry.REMINDER`: queued at once with a tool note and no receipt, because the owner approved that reminder
+  model. `TaskEntry.VOICE`: held the same way, its receipt with the command posted to the owner's chat by the create
+  itself. `TaskEntry.REMINDER`: queued at once with a tool note and no receipt, because the owner approved that reminder
   when it was set.
-- **The specialist repeats the gate in code** before any model call: a run with a task entry, a call chain of itself alone,
-  a service, a user, then the service's fresh flag and lock check. The coordinator checks no allowlist, so the offer
+- **The specialist repeats the gate in code** before any model call: a run with a task entry, the call chain of that entry
+  exactly (itself alone; on a voice request Lelik, the Alek gateway, then itself), a service, a user, then the service's
+  fresh flag and lock check. The coordinator checks no allowlist, so the offer
   alone is not a gate: a nested Smart or Lelik's `/voice/delegate` naming the intent gets a code-written refusal.
 - **The answer is composed by code** from the record of tool calls (every result verbatim, the note, a cut line), and
   the specialist answers success whenever a tool ran, so a receipt is never dropped.
