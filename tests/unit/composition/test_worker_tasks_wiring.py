@@ -16,8 +16,7 @@ from tests.support.prod_graph import ProdGraph, prod_graph  # noqa: F401  (the f
 pytestmark = pytest.mark.slow
 
 
-async def test_the_reminder_runner_is_built_from_the_graphs_note_store_users_agents_notifier_and_ops_sink(
-        prod_graph: ProdGraph):
+async def test_the_reminder_runner_is_built_from_the_graphs_note_store_users_agents_and_notifier(prod_graph: ProdGraph):
     app = prod_graph.app
     runner = app.worker_handler._tasks["execute_reminder"]
 
@@ -27,7 +26,7 @@ async def test_the_reminder_runner_is_built_from_the_graphs_note_store_users_age
     assert runner._user_repo is app.user_repo
     assert runner._ensure_agents == app.agent_factory.ensure_agents_for_user
     assert runner._notification is app.notification_service
-    assert runner._empty_answer_reporter._alert_sink is app.alert_sink and app.alert_sink is not None
+    assert vars(runner).keys() == {"_notes_port", "_user_repo", "_ensure_agents", "_notification"}
 
 
 async def test_the_static_reading_of_the_registry_is_the_production_handlers_registry(prod_graph: ProdGraph):
@@ -88,7 +87,6 @@ async def test_the_review_runners_are_built_from_the_graphs_review_service_queue
     assert review._ensure_agents == app.agent_factory.ensure_agents_for_user
     assert review._notification is app.notification_service
     assert review._empty_answer_reporter._alert_sink is app.alert_sink and app.alert_sink is not None
-    assert review._empty_answer_reporter is handler._tasks["execute_reminder"]._empty_answer_reporter
     assert review._empty_answer_reporter is handler._tasks["deep_research_failed"]._notice_sender._empty_answer_reporter
     assert type(flag) is GmailReconnectFlag and review._gmail_reconnect_flag is flag
     assert flag._oauth_credentials is app.container.oauth_credentials and flag._oauth_credentials is not None

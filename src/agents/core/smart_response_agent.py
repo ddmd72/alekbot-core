@@ -636,7 +636,9 @@ class SmartResponseAgent(BaseAgent):
                     error=TURN_CAP_ERROR,
                 )
 
-            smart_response, history_summary = self._build_smart_response(delegation_result)
+            silence_allowed = bool(message.context.get("silence_allowed"))
+            smart_response, history_summary = self._build_smart_response(
+                delegation_result, silence_allowed=silence_allowed)
             smart_response, history_summary, scrubbed = scrub_reply(smart_response, history_summary, turn_key)
             if scrubbed:
                 logger.warning("[SmartResponseAgent] scrubbed %d key/tag spellings from the reply", scrubbed)
@@ -645,12 +647,21 @@ class SmartResponseAgent(BaseAgent):
                             self.agent_id, delegation_result.async_dispatches)
             if is_empty_turn(smart_response.text, smart_response.structured_data, delegation_result.delivery_items,
                              delegation_result.async_dispatches):
-                logger.error(
-                    "empty_answer agent=%s model=%s terminal=%s",
-                    self.agent_id, eff.ctx.model_name, delegation_result.terminal_tool_args is not None,
-                    extra={"event": "empty_answer", "agent_id": self.agent_id,
-                           "via_terminal_tool": delegation_result.terminal_tool_args is not None},
-                )
+                # A turn that may end with no reply (a reminder) ends empty on purpose: INFO, not an error. The
+                # returned failure is the same, the reminder task reads it.
+                if silence_allowed:
+                    logger.info(
+                        "silent_end agent=%s model=%s terminal=%s",
+                        self.agent_id, eff.ctx.model_name, delegation_result.terminal_tool_args is not None,
+                        extra={"event": "silent_end", "agent_id": self.agent_id},
+                    )
+                else:
+                    logger.error(
+                        "empty_answer agent=%s model=%s terminal=%s",
+                        self.agent_id, eff.ctx.model_name, delegation_result.terminal_tool_args is not None,
+                        extra={"event": "empty_answer", "agent_id": self.agent_id,
+                               "via_terminal_tool": delegation_result.terminal_tool_args is not None},
+                    )
                 return AgentResponse.failure(
                     task_id=message.task_id, agent_id=self.agent_id, error=EMPTY_ANSWER_ERROR,
                 )
@@ -717,7 +728,7 @@ class SmartResponseAgent(BaseAgent):
         return chain == (list(VOICE_CALL_CHAIN) if entry is TaskEntry.VOICE else [])
 
     def _build_smart_response(
-        self, result: DelegationResult,
+        self, result: DelegationResult, *, silence_allowed: bool = False,
     ) -> tuple[SmartResponse, Optional[str]]:
         """Convert DelegationResult into SmartResponse + optional history_summary.
 
@@ -727,7 +738,7 @@ class SmartResponseAgent(BaseAgent):
         delivery-item side channel.
         """
         user_text, summary, rich, link_list = extract_structured_response(
-            result.terminal_tool_args, result.text
+            result.terminal_tool_args, result.text, silence_allowed=silence_allowed,
         )
         final_rich = rich if rich else result.structured_data
         return SmartResponse(text=user_text or "", structured_data=final_rich, link_list=link_list), summary

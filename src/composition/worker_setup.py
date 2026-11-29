@@ -70,7 +70,7 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
     else:
         tasks["execute_reminder"] = ExecuteReminderTask(
             notes_port=notes_port, user_repo=user_repo, ensure_agents=ensure_agents,
-            notification_service=notification_service, empty_answer_reporter=empty_answer_reporter)
+            notification_service=notification_service)
     if video_registry is None or task_dispatch is None:
         tasks["video_generation_polling"] = DisabledTask(
             "video_generation_polling: video_registry or task_dispatch not configured", 500,

@@ -120,12 +120,15 @@ reads its `text`, and the removed `visible_after` / `expires_after` fields are i
    act on anything valuable now. The history keeps only a name-only summary line
    (`build_reminder_alert_summary`) once the turn ages out.
 4. Outcome by HTTP status: only "the turn never started" (`is_retryable_failure`) answers 500 and is retried. Every
-   outcome once the turn started is final and 200: ok, `empty_answer_final`, `turn_cap_final`, `failed_final`. A retry
-   would repeat the actions the turn already took.
+   outcome once the turn started is final and 200: `ok`, `silent`, `turn_cap_final`, `failed_final`. A retry would repeat
+   the actions the turn already took. `silent` is a turn that ended with no reply: the reminder's framing
+   (`REMINDER_FRAMING_SUFFIX`) lets a conditional reminder end that way, so it is a success (no alert, no notice;
+   `reminder_silent_end.md`).
    A turn may delete its own note (the "until X" case); the stamp then finds no note and is a no-op, so the outcome stays
    final and 200.
-5. Final outcomes stamp `last_delivered_due` first, then tell the owner once that the reminder did not run when nothing
-   was sent (`UIMessage.REMINDER_NOT_RUN`), then delete a one-time note.
+5. Final outcomes stamp `last_delivered_due` first; `turn_cap_final` and `failed_final` with nothing sent then tell the
+   owner once that the reminder did not run (`UIMessage.REMINDER_NOT_RUN`); `silent` tells nobody. A one-time note is
+   deleted last.
 
 ## Invariants and traps
 

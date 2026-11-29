@@ -19,8 +19,23 @@ from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
 
 if TYPE_CHECKING:
-    from .background_empty_answer_reporter import BackgroundEmptyAnswerReporter
     from .user_notification_service import UserNotificationService
+
+
+# The reminder turn's framing, in place of `notify()`'s default (which says only "inform the user" and so leaves no way to
+# stay quiet). It first says what the reply is (a chat message), why silence can be right (a reminder may be conditional,
+# and the instruction is the only place that says so) and how a silent end looks to the system (an empty `full_response`
+# with no widget, table or file: `is_empty_turn`), then the rules. It names no language: the reply language is set by the
+# user's profile, not here.
+REMINDER_FRAMING_SUFFIX = (
+    " What you write in reply to this message is delivered to the user as a chat message. The reminder's instruction "
+    "(with the workspace file it points to) may make that message conditional. The user set the condition so they hear "
+    "from you only when it is met: a message saying it is not met is the very message they chose not to receive. So "
+    "when the condition is not met and nothing else from this turn needs the user now, end the turn with an empty "
+    "reply: an empty full_response, no widget, table or file, and no text outside the reply, because any text you "
+    "write is sent. Nothing then reaches the user, and that is the correct outcome, not a failure. In every other "
+    "case, tell the user, in your usual manner of communication."
+)
 
 
 class ExecuteReminderTask:
@@ -33,13 +48,11 @@ class ExecuteReminderTask:
         user_repo: UserRepository,
         ensure_agents: Callable[[str], Awaitable[Any]],
         notification_service: "UserNotificationService",
-        empty_answer_reporter: "BackgroundEmptyAnswerReporter",
     ) -> None:
         self._notes_port = notes_port
         self._user_repo = user_repo
         self._ensure_agents = ensure_agents
         self._notification = notification_service
-        self._empty_answer_reporter = empty_answer_reporter
 
     async def __call__(self, payload: dict[str, Any], headers: dict[str, Any]) -> Tuple[dict[str, Any], int]:
         """Run a single claimed reminder fire.
@@ -61,14 +74,15 @@ class ExecuteReminderTask:
             delivery_failed     not delivered and the turn never started (no channel,
                                 no channel adapter) → 500 (Cloud Tasks queue retries
                                 with backoff; nothing ran, so nothing repeats)
-            empty_answer_final  the turn ended with no answer → stamped like ok, 200
+            silent              the turn ended with no answer, which a conditional reminder does on purpose
+                                (the framing says so) → stamped like ok, 200, no alert, no notice
             turn_cap_final      the turn reached the agent's turn cap → stamped like ok, 200
             failed_final        any other non-delivery once the turn started (a failed
                                 turn, a post that raised) → stamped like ok, 200: a re-run
                                 would repeat what the turn already did or posted (P15-D1)
             ok                  delivered + ``mark_fire_delivered`` stamped → 200
 
-        Every final outcome with nothing sent (the three ``*_final`` above, unless a post
+        Every final outcome with nothing sent (the two ``*_final`` above, unless a post
         was attempted) also tells the owner once that the reminder did not run.
         """
         note_id = payload.get("note_id")
@@ -145,14 +159,15 @@ class ExecuteReminderTask:
             # Cloud Tasks re-run of this fire (AGENT_WORKSPACE_RFC §9, §10 row 1).
             origin_detail="execute_reminder",
             fire_key=fire,
+            framing_suffix=REMINDER_FRAMING_SUFFIX,
         )
 
         status = "ok"
         if is_empty_answer(result):
-            # Final (owner decision 2026-10-23): a retry would repeat the SYNC actions the turn took, and a
-            # conditional reminder may end empty every time. Take the success path below.
-            await self._empty_answer_reporter.report("execute_reminder", user_id, note_id)
-            status = "empty_answer_final"
+            # A conditional reminder ("only if there is news") ends empty on purpose, and the framing tells the model
+            # it may: the reminder ran, so this is a success (no alert, no "did not run" notice). A retry would
+            # repeat the SYNC actions the turn took, so it is final. Take the success path below.
+            status = "silent"
         elif is_turn_cap(result):
             status = "turn_cap_final"
         elif is_retryable_failure(result):
@@ -176,7 +191,7 @@ class ExecuteReminderTask:
         # Stamp idempotency FIRST: a crash before it re-runs the turn (accepted residual); after it, a Cloud Tasks
         # retry short-circuits (already_delivered). Nothing after the stamp is retryable, so its errors are logged.
         await self._notes_port.mark_fire_delivered(note_id=note_id, due_at=due_at)
-        if not result.delivered and not result.sent:
+        if not result.delivered and not result.sent and status != "silent":
             # Before the delete, so a failing delete never costs the owner the notice; once per fire (the stamp).
             try:
                 notice_sent = await self._notification.notify_ui_notice(

@@ -65,6 +65,8 @@ did not run. Making the failures final without telling the owner would turn a re
 - Known residual, accepted: if the stamp itself (`mark_fire_delivered`) raises, the answer is a 500 and the started
   turn runs again.
 - A conditional reminder ("tell me only if X") that ends with an empty answer posts the notice on every such fire.
+  Changed for reminders 2026-11-29: an empty answer is now a silent success (`silent`), no alert and no notice;
+  turn cap and failure keep the notice: `reminder_silent_end.md`.
 - The deep-research notice (`DeepResearchNoticeSender`) keeps its own rule: 5xx only when nothing was sent.
 - Tests: `tests/unit/handlers/test_worker_retry_after_effect.py` (the four P15-D1 pins, now passing),
   `tests/unit/handlers/test_worker_started_turn_is_final.py`, `tests/unit/services/test_notify_turn_started.py`.

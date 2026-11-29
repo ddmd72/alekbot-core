@@ -25,7 +25,6 @@ from src.domain.email import IndexingJob
 from src.domain.user import UserBotConfig
 from src.handlers.worker_handler import WorkerHandler
 from src.ports.video_generation_port import VideoPollResult
-from src.services.background_empty_answer_reporter import BackgroundEmptyAnswerReporter
 from src.services.consolidation_service import ConsolidationService
 from src.services.email_indexing_service import EmailIndexingService
 from src.services.execute_reminder_task import ExecuteReminderTask
@@ -371,7 +370,6 @@ def _make_full_worker() -> tuple[WorkerHandler, MagicMock]:
     ns.execute_reminder = ExecuteReminderTask(
         notes_port=notes_port, user_repo=user_repo, ensure_agents=agent_factory.ensure_agents_for_user,
         notification_service=notification,
-        empty_answer_reporter=BackgroundEmptyAnswerReporter(alert_sink=billing_webhook),
     )
 
     worker = WorkerHandler(

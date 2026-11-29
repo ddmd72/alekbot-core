@@ -16,14 +16,13 @@ from src.domain.agent import AgentStatus
 from src.domain.agent_note import NoteCreate
 from src.domain.complexity_settings import ComplexitySettings
 from src.domain.notification_kind import NotificationKind
-from src.domain.notify_result import NotifyResult, empty_answer_alert
+from src.domain.notify_result import TURN_CAP_ERROR, NotifyResult
 from src.domain.reminder_alert import build_reminder_alert, build_reminder_alert_summary
 from src.domain.task_complexity import TaskComplexity
 from src.domain.ui_messages import UIMessage
 from src.domain.user import PerformanceTier, UserBotConfig, UserProfile
 from src.domain.worker_task import WorkerTask
-from src.services.background_empty_answer_reporter import BackgroundEmptyAnswerReporter
-from src.services.execute_reminder_task import ExecuteReminderTask
+from src.services.execute_reminder_task import REMINDER_FRAMING_SUFFIX, ExecuteReminderTask
 from src.adapters import firestore_agent_note_adapter
 from tests.support.clock_instants import pin_datetime
 from tests.support.firestore_eval import EvalDb
@@ -76,7 +75,7 @@ class Rig:
         self.sink = sink
         self.task = ExecuteReminderTask(
             notes_port=self.notes, user_repo=self.users, ensure_agents=self._ensure,
-            notification_service=self.notifier, empty_answer_reporter=BackgroundEmptyAnswerReporter(alert_sink=self.sink))
+            notification_service=self.notifier)
 
     async def _ensure(self, user_id: str) -> None:
         self.order.append("ensure")
@@ -182,7 +181,7 @@ async def test_a_user_without_an_account_is_acked_without_a_run(monkeypatch, cap
     if profile is not None:
         rig.users.put(profile)
     rig.task = ExecuteReminderTask(notes_port=rig.notes, user_repo=rig.users, ensure_agents=rig._ensure,
-                                   notification_service=rig.notifier, empty_answer_reporter=BackgroundEmptyAnswerReporter(alert_sink=None))
+                                   notification_service=rig.notifier)
     note_id = await rig.seed(monkeypatch)
     with caplog.at_level(logging.WARNING):
         assert await rig.run(note_id) == ({"status": "no_user"}, 200)
@@ -205,6 +204,7 @@ async def test_a_delivered_one_time_fire_runs_the_users_agents_first_stamps_and_
         "kind": NotificationKind.REMINDER, "tier": None, "agent_id_override": f"smart_response_agent_{USER}",
         "task_complexity": "simple_analytics", "suppress_transient_retry": True,
         "origin_detail": "execute_reminder", "fire_key": f"reminder:{note_id}@{T0.isoformat()}",
+        "framing_suffix": REMINDER_FRAMING_SUFFIX,
     }]
     assert rig.doc(note_id) is None
     assert f"[Worker] execute_reminder: ok note={note_id} user={USER[:8]} due={T0.isoformat()}" in caplog.messages
@@ -236,7 +236,7 @@ async def test_a_turn_that_deletes_its_own_reminder_still_ends_ok(monkeypatch, c
     rig.notifier.notes, rig.notifier.note_id = rig.notes, note_id
     rig.task = ExecuteReminderTask(
         notes_port=rig.notes, user_repo=rig.users, ensure_agents=rig._ensure,
-        notification_service=rig.notifier, empty_answer_reporter=BackgroundEmptyAnswerReporter(alert_sink=None))
+        notification_service=rig.notifier)
 
     with caplog.at_level(logging.INFO):
         assert await rig.run(note_id) == ({"status": "ok"}, 200)
@@ -280,57 +280,27 @@ async def test_a_failed_delivery_is_a_500_and_leaves_the_note_for_the_retry(monk
             f"(agent_status={AgentStatus.FAILED}, error={error})") in caplog.messages
 
 
-async def test_an_empty_answer_is_final_one_error_line_one_alert_and_the_note_is_done(monkeypatch, caplog):
-    rig = Rig(EMPTY, sink=Sink())
-    note_id = await rig.seed(monkeypatch)
-    with caplog.at_level(logging.INFO):
-        assert await rig.run(note_id) == ({"status": "empty_answer_final"}, 200)
-
-    records = [r for r in caplog.records if getattr(r, "event", None) == "background_empty_answer"]
-    assert [(r.levelno, r.getMessage(), r.path, r.note_id, r.user_id) for r in records] == [
-        (logging.ERROR, f"[Worker] background_empty_answer path=execute_reminder note={note_id} user={USER[:8]}",
-         "execute_reminder", note_id, USER[:8])]
-    assert rig.sink.posts == [empty_answer_alert("execute_reminder", USER, note_id)]
-    assert rig.notifier.notices == [(USER, ACCOUNT, UIMessage.REMINDER_NOT_RUN, {"name": "water the plants"})]
-    assert rig.order == ["ensure", "notify", "notice"]
-    assert rig.doc(note_id) is None
-    assert f"[Worker] execute_reminder: empty_answer_final note={note_id} user={USER[:8]} due={T0.isoformat()}" \
-        in caplog.messages
-
-
-async def test_an_empty_answer_with_no_sink_still_finishes(monkeypatch):
-    rig = Rig(EMPTY, sink=None)
-    note_id = await rig.seed(monkeypatch, recurrence="FREQ=DAILY")
-
-    assert await rig.run(note_id) == ({"status": "empty_answer_final"}, 200)
-    assert rig.doc(note_id).get("last_delivered_due") == T0
-
-
-async def test_a_failing_sink_does_not_break_the_final_path(monkeypatch, caplog):
-    rig = Rig(EMPTY, sink=Sink(fails=True))
-    note_id = await rig.seed(monkeypatch)
-    with caplog.at_level(logging.WARNING):
-        assert await rig.run(note_id) == ({"status": "empty_answer_final"}, 200)
-
-    assert "[Worker] background_empty_answer alert failed: webhook down" in caplog.messages
-    assert rig.doc(note_id) is None
-
-
 class FailingNoticeNotifier(Notifier):
     async def notify_ui_notice(self, user_id: str, account_id: str, message: UIMessage, **fields: str) -> bool:
         raise RuntimeError("channel down")
 
 
-async def test_a_failing_not_run_notice_still_removes_the_one_time_note_and_acks(monkeypatch):
-    rig = Rig(EMPTY)
+TURN_CAP = NotifyResult(delivered=False, agent_status=AgentStatus.FAILED, error=TURN_CAP_ERROR, turn_started=True)
+
+
+async def test_a_failing_not_run_notice_still_removes_the_one_time_note_and_acks(monkeypatch, caplog):
+    rig = Rig(TURN_CAP)
     note_id = await rig.seed(monkeypatch)
-    rig.notifier = FailingNoticeNotifier(EMPTY, rig.order)
+    rig.notifier = FailingNoticeNotifier(TURN_CAP, rig.order)
     rig.task = ExecuteReminderTask(
         notes_port=rig.notes, user_repo=rig.users, ensure_agents=rig._ensure,
-        notification_service=rig.notifier, empty_answer_reporter=BackgroundEmptyAnswerReporter(alert_sink=None))
+        notification_service=rig.notifier)
 
-    assert await rig.run(note_id) == ({"status": "empty_answer_final"}, 200)
+    with caplog.at_level(logging.ERROR):
+        assert await rig.run(note_id) == ({"status": "turn_cap_final"}, 200)
     assert rig.doc(note_id) is None
+    assert (f"[Worker] execute_reminder: turn_cap_final note={note_id} user={USER[:8]} notice failed: channel down; "
+            "not retried") in caplog.messages
 
 
 async def test_a_failing_delete_after_the_stamp_still_acks_the_fire(monkeypatch, caplog):
