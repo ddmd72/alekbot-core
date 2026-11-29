@@ -122,7 +122,7 @@ is fully covered.
 ## Consequences
 
 - The claim "sensitive payload never leaves the GCP perimeter" in
-  `05_building_blocks/observability_strategy/README.md` §8 is **no longer true** and was rewritten.
+  `05_building_blocks/observability/README.md` §8 is **no longer true** and was rewritten.
 - Scrubbing needs no configuration: Logfire lists the `gen_ai.*` content keys in its scrubber's
   `SAFE_KEYS`, so the default `password|secret|auth|session|…` patterns do not corrupt prompt text.
   The corollary is that scrubbing offers no protection there either — content is stored verbatim.

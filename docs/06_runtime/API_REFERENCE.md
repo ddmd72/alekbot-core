@@ -85,10 +85,12 @@ stored server-side (`docs/10_rfcs/MULTI_DRIVE_RFC.md` §5.2).
   and the landing do this).
 - **`/health` is registered twice** (the Cabinet's and `main_service_routes`); the Cabinet's shadows the other
   (`tests/unit/main_boots_offline_url_map.txt`, first comment line).
-- **Logout revokes nothing.** `POST /auth/logout` only clears the two cookies and needs no credential; an issued token
-  stays valid until it expires (`src/web/oauth_app.py::create_oauth_blueprint`).
+- **Logout revokes the device session.** `POST /auth/logout` revokes the session named by the access cookie (expired
+  accepted), then clears both cookies, so a token already issued for it is refused like any revoked session. A failed
+  revocation still clears the cookies and answers 500; that record stays live until its idle end
+  (`src/web/oauth_app.py::create_oauth_blueprint`, `logout`).
 - **The landing page is one self-contained file** (`src/web/static/landing.html`): no external requests, numbers
-  maintained by hand,.
+  maintained by hand.
 - **A hub-path trap in the dispatcher:** tasks and drive MCP paths are matched before the facts MCP's prefix match
   (`src/web/mcp_dispatcher.py::mcp_owner`); with the drive connector not built, `/drive-mcp` falls through to the Quart
   app and answers 404, and so does `/tasks-mcp` without a task queue or with its texts not loaded.

@@ -55,7 +55,6 @@ def test_human_page_has_about_lines(page):
     assert parsed is not None and parsed[0], "header has no `about:` lines (an index page writes `about: none`)"
 
 
-@pytest.mark.xfail(strict=False, reason="human pages not written yet; remove at the end of the docs revision")
 def test_every_major_unit_of_the_system_is_named_by_a_doc():
     files = tracked_files(ROOT)
     lines: list[str] = []

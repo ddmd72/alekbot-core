@@ -101,7 +101,7 @@ make deploy               # build + deploy alek-bot-dev (cloudbuild-dev.yaml)
 Cloud Scheduler jobs (consolidation watchdog, daily email review, reminder firing,
 subscription renewal, billing summary) are documented in
 [`docs/07_deployment/SCHEDULERS.md`](docs/07_deployment/SCHEDULERS.md). Keep-alive setup:
-[`docs/07_deployment/KEEP_ALIVE_SETUP.md`](docs/07_deployment/KEEP_ALIVE_SETUP.md).
+[`docs/07_deployment/SCHEDULERS.md` § Keep-alives](docs/07_deployment/SCHEDULERS.md#keep-alives).
 
 The other deploy units (relay, indexer, sandbox, research job), the one-time project setup they need (secrets,
 TTL policies, Twilio) and the two-pass first deploys of their URLs:

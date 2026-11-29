@@ -77,9 +77,8 @@ and most adapters state the document layout in their module docstring.
 | `{p}invite_codes_v2` | keyed digest of the normalised code | `InviteCode`, `src/domain/invite_code.py`; `src/adapters/firestore_invite_code_repo.py` |
 | `{p}credentials` | `{user_id}:{credential_id}` | `OAuthCredential`, `src/domain/oauth_credential.py`; `FirestoreCredentialStore` |
 | `{p}oauth_flows` | `oauth_flow:<keyed digest of the state>`; single use | `src/services/oauth_connect_service.py` |
-| `{p}auth_device_sessions_v1` (a Cabinet device session; expires on `purge_after`; stores the SHA-256 of the refresh secret, never the secret) | the random `sid` | `DeviceSession`, `src/domain/device_session.py`; `src/adapters/firestore_device_session_repo.py` |
+| `{p}auth_device_sessions_v1` (a Cabinet device session; expires on `purge_after`; stores the SHA-256 of the refresh secret, never the secret) | the random `sid` | `DeviceSession`, `src/domain/device_session.py`; `src/adapters/firestore_device_session_repo.py`; `../10_rfcs/CABINET_DEVICE_SESSIONS_RFC.md` §7.1 |
 | `{p}channel_bindings` | `channel_id` | `ChannelBinding`, `src/domain/channel_binding.py` |
-| `{p}auth_device_sessions_v1` | the random `sid` | `DeviceSession`, `src/domain/device_session.py`; `src/adapters/firestore_device_session_repo.py`; `../10_rfcs/CABINET_DEVICE_SESSIONS_RFC.md` §7.1 |
 | `{p}auth_passkeys_v1` | SHA-256 hex of the credential id | `Passkey`, `src/domain/passkey.py`; same adapter (its `revoke_all` covers sessions and passkeys in one transaction); RFC §7.3 |
 | `{p}auth_passkey_challenges` | `passkey_challenge:<SHA-256 of the nonce>`; single use, 5 minutes | `src/services/passkey_service.py` |
 | `{p}facts_pin_v1` (an opt-in facts PIN; keyed digests of the PIN and the duress code, never a code; no TTL) | `user_id` | `FactsPin`, `src/domain/facts_pin.py`; `src/adapters/firestore_facts_pin_repo.py` (its attempt transaction also writes `is_active` and `inactive_reason` on the user's `{p}domain_users_v2` document); RFC §7.7, §7.8 |
@@ -136,7 +135,7 @@ stream. History is a sliding window; batches past it are handed to `{p}consolida
 
 ### 3.4 Prompts
 
-How these combine into a prompt: `../05_building_blocks/prompt_design_system_v3/README.md`.
+How these combine into a prompt: `../05_building_blocks/prompts/README.md`.
 
 | Collection | Doc id | Model / code |
 | :--- | :--- | :--- |

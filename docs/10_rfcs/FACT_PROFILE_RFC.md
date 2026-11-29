@@ -3,10 +3,10 @@
 **Status:** Accepted by the owner 2026-11-09 (§12); amended by the owner 2026-11-10 (confirmed people list, needs-review
 flag, approximate and yearless dates: §4.5, §4.6, §4.4, §12 OD-9 to OD-11) and again the same day (profile questions to
 the owner: §4.7, §12 OD-12, OD-13), and a third time (search v2: a scored ranking in place of the list fusion, the
-owner's location in the query slots, one search entry point taking several phrases: §5, §9, §12 OD-14). Implementation
-in progress (§9 PR series; PR 11, the identity block, formatter labels and voice filter, implemented; PR 12, the
-`is_directive` predicate, Cabinet domain filter and domains API, companion slice and channel-binding load, implemented;
-PR 13, the consolidator's `directive` flag in place of the old domain, implemented: §12 OD-6 amended).
+owner's location in the query slots, one search entry point taking several phrases: §5, §9, §12 OD-14). The code of
+every PR of the §9 series (1 to 13, with 5b–5e, 6b and 7c) is on `main`, and the old `FactDomain` is gone (PR 13 implemented,
+§12 OD-6 amended). The one-time backfill (§8) and the acceptance re-run (§10.3) are operational steps the tree does not
+record, so the series is not marked complete here.
 **Owner:** Dmytro Deleur.
 **Design inputs:** the design inputs (taxonomy, indexing rules, profiler prompt drafts, code survey, offline prototype)
 are private working documents; measured numbers quoted here are aggregates from those runs.

@@ -1,6 +1,6 @@
 """
 EmailClassifierRunner — the email classifier as an EmailClassifierPort, built per batch for the user whose mail it is
-(docs/05_building_blocks/gmail_email_indexing/README.md).
+(docs/05_building_blocks/email/ENGINEERING.md).
 
 Public interface:
     EmailClassifierRunner(context_builder, user_repo, prompt_builder, quota_service=None, prompt_content_store=None,

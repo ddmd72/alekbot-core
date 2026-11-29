@@ -2,7 +2,7 @@
 
 **Status:** Accepted (2026-03-18)
 **Applies to:** the Microsoft To Do integration; written as a pattern for later external-service integrations.
-**Detail:** `docs/05_building_blocks/tasks_integration/README.md`, `docs/10_rfcs/TASKS_LOCAL_FIRST_RFC.md`.
+**Detail:** `docs/05_building_blocks/personal_tasks/README.md`, `docs/10_rfcs/TASKS_LOCAL_FIRST_RFC.md`.
 
 ## Context
 

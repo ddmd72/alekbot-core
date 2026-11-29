@@ -1,6 +1,6 @@
 # RFC: Configuration override hierarchy — SYSTEM → ACCOUNT → USER, and the owner's administration area
 
-**Status:** Accepted (2026-11-25); step 1 implemented (2026-11-28); S1, S2 and S3 implemented (2026-11-29); revised 2026-11-29 (owner decisions §6.2: an
+**Status:** Accepted (2026-11-25); step 1 implemented (2026-11-28); S1 to S6 implemented (2026-11-29), S7 and S8 not built; revised 2026-11-29 (owner decisions §6.2: an
 owner-only administration area over three editable levels replaces the "No editor" limit; steps renumbered as slices
 S1–S8).
 **History:** a point-in-time design record; how it works now: root [CLAUDE.md](../../CLAUDE.md) § Where things live.

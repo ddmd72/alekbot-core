@@ -19,6 +19,10 @@ ABC interfaces. Contracts between domain/services and the external world. ~100 p
 
 - **Drive port trap:** an adapter keys caches, locks and token caches by `(user_id, credential_id)` or the connection, never by user alone, and builds item/drive identities (`{id_space}:{…}`), `ContentIdentity` and `DriveMediaFacts` itself; the domain never parses a provider id. The contract suite is `tests/contracts/user_drive_contract.py`.
 
+- **Usage writers go through `QuotaService.record_usage`:** the day's budget-crossing alert fires from that one method, so
+  a writer that updates the counters another way never announces the crossing (`job_main.py` goes through
+  `FirestoreQuotaService`).
+
 ## Conventions
 
 - All methods — `@abstractmethod async def`.

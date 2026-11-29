@@ -1,133 +1,109 @@
-<!-- living-doc
-covers:
+<!-- human-doc
+about:
   src/domain/rrf.py
   src/domain/deduplication_service.py
+  src/domain/fact_search_rank.py
+  src/services/search_enrichment_service.py
+  src/services/fact_search_service.py
 -->
+# Search by meaning and agreement
 
-# Multi-Vector RRF Search and Deduplication
+How the system finds what the owner means rather than what he typed, and how it decides that two things it found are
+really the same. Memory search uses these ideas most (see
+[memory search](../05_building_blocks/memory_search/README.md)); the companion tutor, the task list, the mail index and
+the drive build on the same ground.
 
-Why memory search fuses ranks, not scores, from several vector queries, and how near-duplicates are judged. The
-engines that use these two pieces are described in
-[search enrichment](../05_building_blocks/memory/README.md) and the
-[memory map](../05_building_blocks/memory/README.md); this page holds the reasoning behind them.
+## Search by meaning
 
-## Why ranks, not scores
+A model can turn a piece of text into a list of numbers, a vector, such that texts with similar meaning land close
+together. Storing a vector beside each fact, task or card lets the system find "the trip to the coast" when the owner
+asks about "that holiday by the sea", although the two share no word.
 
-A cosine similarity depends on the query: 0.8 for one query embedding and 0.8 for another do not mean the same
-thing, so scores from several queries cannot be merged by max, sum or weighted average. A max lets one lucky list
-win, a sum is unbounded and still query-dependent, and weights would need tuning per query type. A rank is comparable
-everywhere: rank 1 always means "best in this list".
+This only works if both sides are measured with the same ruler. Stored texts and questions must be turned into vectors
+by the same model, with the same size, or their distances mean nothing. That is why a change of the embedding model is
+a migration of every stored vector, and never a quiet swap.
 
-Reciprocal Rank Fusion scores an item as the sum over the lists it appears in of `1 / (k + rank)`
-(`src/domain/rrf.py::apply_rrf_ranking`, smoothing parameter `k`). Two consequences are the point of the design:
+Meaning is powerful and blunt. It finds the right neighbourhood, not the right house. So search by meaning is never
+used alone where precision matters: memory adds labels that a model wrote for each fact (the area of life, the people,
+places and times it names), and the drive adds exact keys, reporting a match found only by meaning as exactly that and
+never as a proven match.
 
-- **Consensus wins.** An item at ranks 2, 3 and 2 in three lists beats an item at rank 1 in one list and rank 15 in
-  another: an item several representations agree on is more likely what the user meant.
-- **Top ranks matter, but gently.** With the default `k` the gap between rank 1 and rank 10 is small, so appearing in
-  more lists outweighs one better position.
+## Several representations, one answer
 
-The function is generic: `key_fn` gives an item's identity, so facts (`fact_id`) and companion records (`id`) share
-one implementation.
+One question against one vector loses information. A short domain noun matches a fact's labels better than its prose; a
+narrative phrase matches the text; a date or an identifier matches the structured part. So a fact is described in more
+than one way, and a search asks in more than one way: a few keywords, a phrase, an alternative phrasing, each sent to the
+representations that suit it. The lists that come back must then be merged into one.
 
-### Traps in `apply_rrf_ranking`
+## Ranks, not scores
 
-- **The first appearance supplies the returned object.** When an item is in several lists, the object from the
-  earliest list in `query_results` is returned; its similarity and other per-list fields come from that list only.
-  Order the lists accordingly if those fields matter.
-- **Duplicates inside one list count twice.** Every appearance adds to the score, so a list must be unique by key.
-- **Ties keep first-seen order** (the sort is stable over insertion order).
-- **A failed channel disappears for the caller.** `SearchEnrichmentService._search_by_vector_field` catches the
-  failure, logs a warning and returns an empty list (`_safe_results` is a backstop), so the fusion proceeds on the
-  remaining channels without any error to the caller.
+The obvious way to merge is by score, and it is wrong. A similarity of a given value means something different for
+each question: one query's best match may score lower than another query's tenth. Taking the maximum lets one lucky
+list win; adding scores is unbounded and still depends on the question; weighting them would need tuning per kind of
+question.
 
-## Why several vectors
+A rank, in contrast, is comparable everywhere: first is always "best in this list". Reciprocal rank fusion scores an
+item by adding up a small amount for each list it appears in, more for a higher place. Two consequences are the point:
 
-The fields the RRF channels search are a fact's text (`vector`), its tags (`tags_vector`) and its structured data
-(`metadata_vector`); all are on `src/domain/entities.py::FactEntity`, which also carries `label_vector` for the scored
-fact search. One query embedding against one field loses information:
-a domain noun matches tags better than prose, a narrative phrase matches the text, a date or an identifier matches
-metadata. `enrich_context` takes keywords and two search phrases; each is embedded once and sent to the fields that suit its
-kind, and RRF merges the lists. Its only caller is the consolidator's fact search, where phrase 2 falls back to the
-primary query.
+- **Agreement wins.** An item that several representations place near the top beats an item that one list places first
+  and the others ignore. What several views agree on is more likely what was meant.
+- **The top matters, but gently.** The gap between first and tenth place is small, so appearing in more lists
+  outweighs one better position.
 
-`SearchEnrichmentService.enrich_context` (`src/services/search_enrichment_service.py`) wires this as up to six
-parallel channels, each a vector search over one field:
+The main memory search takes a different road. It orders the candidates of each phrase by one score tuned on
+examples, and before it merges several phrases it makes each phrase's scores relative to that phrase's own cut line, so
+that no phrase wins just because its scores run high. A fact that several phrases found counts by its best phrase: a
+bonus for being found more than once is provided for, but gives nothing until there are examples to tune it on. Rank
+fusion itself serves the consolidator's own search and the companion's records.
 
-| Query | Fields | Reasoning |
-|---|---|---|
-| keywords | tags, metadata | domain nouns are compressed knowledge; tags hit them directly |
-| phrase 1 | text, tags | a sentence carries narrative and context |
-| phrase 2 | text, metadata | the alternative phrasing; structure may matter |
+## Keep a near-duplicate rather than lose a detail
 
-Per-channel limits come from `src/domain/search.py::SearchLimits`; one channel of each query gets a reduced share
-of that query's limit, the other the full limit. An empty query slot adds no channels, and the texts are embedded in
-one batch call.
+Two facts can be almost identical in meaning and still say different things: the same appointment on another day, the
+same plan with a new amount, the same statement with a place added. Facts written by a model are phrased very
+consistently, so a high similarity alone says little. Merging too eagerly would quietly throw away exactly the details
+that make memory useful.
 
-**Where it fits and where it does not.** Several channels cost several vector reads per search and add latency, which
-is acceptable for a personal memory where precision matters more than query volume. They add nothing when queries
-are single keywords or when the data has no tags or metadata worth separating.
+So the rule is: **better to keep a near-duplicate than to lose information.** Two facts count as the same only when
+they are very close in meaning, and:
 
-## Where each engine stands
+- **numbers outrank similarity.** If the numbers in the two texts differ, they are different facts, however alike
+  they read. The numbers are compared after sorting, so their order in the sentence does not matter.
+- **more detail is kept.** At a moderate similarity, a clearly longer new text is taken as the more detailed one and
+  kept beside the old.
 
-- `SearchEnrichmentService` (fused channels, RRF, then semantic deduplication) is now called only by the
-  consolidation fact-management adapter (`src/adapters/fact_management_adapter.py`), which turns the semantic
-  deduplication off.
-- The companion context assembler uses `apply_rrf_ranking` directly over its own per-phrase lists
-  (`src/services/companion_context_assembler_service.py`), not the enrichment service.
-- The Router prefetch, `search_memory`, the voice companion and the claude.ai connector use the scored fact search
-  (`src/services/fact_search_service.py::FactSearchService`, `docs/10_rfcs/FACT_PROFILE_RFC.md` §5.3): candidate
-  lists only generate candidates, a score orders them, and several phrases are fused by priority
-  (`fuse_phrases`) instead of by RRF. The reasoning above still applies to how candidates are generated.
-- The result cap is the `semantic_search_limit` setting, resolved user, then account, then SYSTEM, then the built-in
-  (`src/services/configuration_service.py::ConfigurationService.effective_for`,
-  `src/domain/settings.py::SearchConfig.DEFAULT_SEMANTIC_SEARCH_LIMIT`) once per agent build.
+The rule is honest about its limits. Because numbers are compared after sorting, a change of direction between the same
+two values is not seen; a sign or a unit is not read. That is accepted, because a change of value is the case that
+matters, and fact versions keep the history anyway (see [the memory model](memory_model.md)).
 
-## Deduplication: number-aware, detail-preserving
+## Where deduplication is switched off
 
-Similar is not the same: two facts can embed almost identically and still say different things. The rule is
-**better to keep a near-duplicate than to lose information.** `SmartDeduplication.is_duplicate`
-(`src/domain/deduplication_service.py`, pure logic) takes the new text, the existing text and their cosine
-similarity, and decides in this order:
+The search that serves a reader, such as the bot's prefetch, its own search tool or an outside assistant, folds
+near-duplicates so the reader gets a clean list. The consolidator's search does not. Its job is to find scattered,
+overlapping facts and merge them, and a filtered list would hide exactly the facts it exists to merge. It decides
+duplicates itself, after seeing them side by side. No write path filters duplicates in code; the model decides there.
 
-1. similarity below `moderate_threshold` is not a duplicate;
-2. if either text has numbers and the sorted number lists differ, not a duplicate;
-3. similarity at or above `strict_threshold` is a duplicate;
-4. if the existing text is shorter than `LENGTH_RATIO_THRESHOLD` of the new one, the new fact carries more
-   detail: not a duplicate;
-5. otherwise a duplicate.
+## What must never break
 
-**Numbers outrank similarity.** Two facts that differ in one figure can embed almost identically, so a plain threshold
-would merge them; the number check keeps both. The numbers are compared sorted, so order does not matter; a date
-counts as its parts and a range as its two ends. A sign or a unit is not read.
+- **One vector space.** Stored and query vectors come from the same model and size, or are migrated together.
+- **Meaning is a candidate, not a proof.** Where precision matters, labels or exact keys carry the match.
+- **Merge by rank or by relative score, never by raw score.**
+- **Where lists are fused by rank, agreement across them is rewarded.**
+- **When in doubt, keep both facts.** Numbers and detail outrank similarity.
+- **The consolidator sees duplicates.** Deduplication is for readers, not for the writer.
 
-**Length keeps detail.** At a moderate similarity a clearly longer new fact is kept even when the numbers match.
+## Decisions behind it
 
-**Argument order matters.** Rule 4 is asymmetric: the first text is the candidate, the second the one already held.
-A shorter candidate against a longer kept fact is a duplicate; the reverse is not.
+- [Number-aware deduplication: keep a duplicate rather than lose detail](../04_solution_strategy/decisions/smart_deduplication_keep_duplicate_over_lost_detail.md).
+- [The fact profile RFC](../10_rfcs/FACT_PROFILE_RFC.md): labels per fact and the scored search.
+- [Router prefetch once per message](../04_solution_strategy/decisions/router_prefetch_once_per_message.md).
+- [Embedding model migration](../04_solution_strategy/decisions/embedding_model_migration_v1_to_v2.md): why a new model
+  means new vectors everywhere.
+- Reciprocal rank fusion: Cormack, Clarke and Büttcher, SIGIR 2009.
 
-### Where deduplication applies
+## Where to start reading
 
-| Path | Dedup | Why |
-|---|---|---|
-| Search enrichment results (`SearchEnrichmentService._deduplicate_semantic`, `dedup_threshold`) | on when `skip_semantic_dedup` is false; `strict_threshold` = the parameter; no production caller uses it | a reader would get clean results |
-| Scored fact search (`FactSearchService._is_duplicate`) | on, default thresholds | the same rule over the kept list |
-| Consolidation search (`skip_semantic_dedup=True`) | off | the agent must see every candidate to decide a MERGE |
-| Consolidation writes (`FactWriteService.build_facts`) | none | the model decides duplicates after searching |
-
-**Why consolidation turns it off:** the consolidator searches before it writes and needs the scattered, overlapping
-facts side by side to merge them. A filtered result would hide exactly the facts it exists to merge. RRF already
-collapses the same fact id, which is enough there.
-
-### Traps in the search-path dedup
-
-- It is greedy and order-dependent: each fact is compared only with the facts already kept, so the higher-ranked of
-  two near-duplicates survives and the later one is the candidate. The order is RRF order in the enrichment path and
-  the `fuse_phrases` priority order in the scored search (`keep_distinct`).
-- A fact without a vector is dropped from the result in the enrichment path (it cannot be compared); in the scored
-  search it is simply never judged a duplicate.
-- The comparison is quadratic in the kept list; the limits keep it small.
-
-## Further reading
-
-- Reciprocal Rank Fusion: Cormack, Clarke and Büttcher, SIGIR 2009.
-- [Search enrichment](../05_building_blocks/memory/README.md), [memory](../05_building_blocks/memory/README.md).
+- `src/domain/rrf.py`: reciprocal rank fusion.
+- `src/domain/deduplication_service.py`: the number-aware duplicate rule.
+- `src/domain/fact_search_rank.py`: the scored search and how several phrases are fused.
+- `src/services/fact_search_service.py`: memory search as readers use it.
+- `src/services/search_enrichment_service.py`: the several-representation search the consolidator uses.

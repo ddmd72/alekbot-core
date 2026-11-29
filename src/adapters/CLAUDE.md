@@ -46,7 +46,7 @@ mocks cannot detect translation regressions) + contract validators in
   `CLAUDE_PERFORMANCE_MODEL` pins it (instant rollback lever — `make claude-rollback` → Sonnet 5;
   `cloudbuild-dev.yaml` carries no pin since 2026-10-15). Consolidation does not follow it: composition pins it to
   `ConsolidationAgentConfig.claude_model`. See
-  `docs/05_building_blocks/provider_resolution/README.md` (Invariants and traps) and the gates below.
+  `docs/05_building_blocks/model_providers/README.md` (Principles and what must never break) and the gates below.
 - **Claude sampling / thinking / tool-choice gates — substring traps.** Model ids nest
   (`claude-sonnet-5` is a prefix of `claude-sonnet-5-5`), so every gate is either a deliberate
   family prefix or an exact id; read each one before adding a model.
@@ -117,7 +117,10 @@ mocks cannot detect translation regressions) + contract validators in
   HTTP timeout (`HttpOptions(timeout=30_000)`, milliseconds); a timeout maps to `LLMUnavailableError`, like a 503.
   `EMBEDDING_SPACE` (`"gemini-embedding-2/768"`) is a class attribute composition injects into the drive index, which
   re-embeds cards when it changes (USER_DRIVE_INDEXING_RFC Δ1, Δ25).
-  See `docs/05_building_blocks/embedding_system/README.md`.
+  A change of model, dimension or task prefix changes every vector and must change `EMBEDDING_SPACE`. Only drive cards carry
+  the stamp and re-embed by themselves; facts, email cards and tasks need an explicit re-embed, or old and new vectors
+  are compared silently.
+  See `docs/05_building_blocks/model_providers/README.md`.
 - **Microsoft Graph (`src/adapters/microsoft/`)** — the token POST in `graph_auth.py` has its own 30 s
   `ClientTimeout` (aiohttp's default is 300 s); `invalid_grant`, `interaction_required` and `consent_required` raise
   `GraphReauthRequired` (a `ValueError` subclass, so To Do is unchanged; the drive maps it to `DriveReauthRequired`).
@@ -131,6 +134,30 @@ mocks cannot detect translation regressions) + contract validators in
 - **PromptCacheStrategy** — transparent prompt caching via proxy pattern. Agents declare their
   type; strategy resolves cache config; `CachingLLMProxy` wraps the provider. Agents never
   import or reference `PromptCacheConfig`. See `docs/10_rfcs/HEXAGONAL_PROMPT_CACHING_RFC.md`.
+  An explicit `LLMRequest.cache_config` bypasses the proxy (`CachingLLMProxy` only fills an empty one). An enabled one
+  makes `GeminiAdapter` raise `ValueError`; `GrokAdapter` ignores it (xAI caches automatically, `context_caching=False`
+  means "automatic", not "none").
+- **Complexity overrides on load** (`_sanitize_user_doc`, `firestore_user_repo.py`): an entry that is not a map, or whose `tier`
+  is a string naming no tier, is dropped with a warning. A missing or null `tier` keeps the entry (a sparse override of the
+  provider or thinking effort only).
+- **OpenAIAdapter exact-id gates.** `_THINKING_OFF_EFFORT` is keyed by exact model id: a new model that must run with
+  thinking off needs its own entry. `reasoning.summary` is sent only for the PERFORMANCE and ULTRA tier models of
+  `MODEL_TIERS`. `CAPABILITIES.context_caching=True` while `supports_caching()` returns `False` is deliberate (the
+  Responses API caches prefixes by itself, with no marker from the caller): do not "fix" the flag. The turn anchor is
+  searched backwards through every user message, not only the last. `_find_call_id` raises `ValueError` for a history
+  whose model turn is gone.
+- **GrokAdapter.** The API key is stripped (`api_key.strip()`): a trailing newline from Secret Manager is rejected by httpx and
+  surfaces as `LLMNetworkError`, which reads as "xAI blocks us". The client timeout multiplies with `max_retries`, so one
+  call without `request.timeout` can last several times the ceiling. The branch that converts a pre-migration Chat
+  Completions `raw_content` must stay while stored sessions carry it. A retired model id answers 200 and serves another
+  model: every id in `MODEL_TIERS` must be listed by `GET /v1/models`.
+- **A model without a price row bills 0.0, silently** (`calculate_cost` in `src/domain/billing.py`): add the row before any
+  tier, pin or realtime model id (`_MODEL` of the xAI and OpenAI realtime adapters) points at the model.
+- **xAI media.** `GrokImageAdapter` and `GrokVideoAdapter` never use the SDK's typed `images.edit` or `videos.*` (they send
+  OpenAI's shapes and xAI rejects or mis-parses them); they use `AsyncOpenAI.post()`/`.get()`. Image edit takes `image` for
+  one reference and `images` for two or three, never an array under `image`. Video edit has its own model id
+  (`_EDIT_MODEL`); do not align it with `_MODEL`. A lost poll chain is a lost paid video: the logged request id is all that
+  remains, so `create_video` logs it before it enqueues the first poll.
 
 ## Agent Output Format Standards
 
@@ -286,3 +313,83 @@ retry) lives with each agent (see `src/agents/CLAUDE.md`).
   `if_generation_match`, never a generation-addressed delete (that erases the version).
 - **Slack voice memo** is detected by the file name `audio_message.*`, never by mimetype (seen as `audio/mp4` and `video/mp4`).
 - **Slack `chat.update` never unfurls links** (probed; it has no unfurl parameters), `chat.postMessage` unfurls every link by default. Link previews are decided per answer in the Slack and Telegram response channels via `src/domain/link_previews.py` (`decisions/link_previews_threshold.md`).
+
+## Storage, secrets and boundary traps
+
+Each line is a silent failure at one adapter; the symbol named is where to look.
+
+**Secrets and credentials**
+- **Never turn a decrypt or cipher error into `None` or a state** (`FirestoreCredentialStore`, `FirestoreMCPClientRepository`):
+  a failure raises, it is never "not connected". Existence and listing methods (`list_keys`, `list_by_account`,
+  `list_user_ids`) read plaintext fields only and never decrypt, so keep every field they filter on plaintext.
+- **A new secret picks its class first.** Sent onward: a cipher with AAD `<store>/<record key>`, identity taken from the key,
+  never from the body. Only compared: a keyed digest with its own `purpose` string (`keyed_digest`). New-format data never
+  reuses an old collection name.
+- **`FirestoreCredentialStore.update` is unconditional**: a refresh written from a stale copy restores old tokens.
+- **`iam_policy` role values are stored lowercase** (`Role.OWNER.value`, `ports/iam_port.py`), and `set_member_role` is a
+  field-path update of one member; a whole-map write drops a member another writer added.
+- **`FirestoreAccountRepository.increment_account_usage` is lock-free by decision** (server-side increments,
+  `decisions/billing_usage_increment_lock_free.md`): the repo-wide `asyncio.Lock` rule for shared state does not apply here;
+  do not add a lock or a read-modify-write.
+
+**Firestore and GCS**
+- **`sessions.expires_at` is written and never read**; expiry is the lazy 90-day check in `load_session`. No TTL policy covers
+  the collection (`config/ttl_registry.json`); do not add one, the field is not the expiry.
+- **`draft_files` is a TTL collection group across the whole database** (`FirestoreSkillRepository`, `_DRAFT_FILES`;
+  `config/ttl_registry.json`): a policy on a collection-group name covers every collection of that name, whatever its parent.
+  The staged draft contents therefore carry their own name, so the policy never reaches a skill's real `files/`
+  subcollection: never name the drafts subcollection `files`, and never reuse `draft_files` for data that must live.
+- **Workspace writes** (`GcsWorkspaceAdapter`): a client retry of a write that landed meets its own write and gets 412; the
+  adapter reads back its `write_id` and reports success, not `WorkspaceConflict` (deletes do the same with `delete_id`). The adapter has no copy operation on
+  purpose: `WorkspaceService` renames by read, put, delete, because a server-side copy would carry a scratch file's old
+  `customTime` into the new name.
+- **A fact update or merge whose retry resolves to another version is refused** (`FactManagementAdapter`,
+  `concurrent_update_refusal`): `content` and `tags` replace whole, so writing them over a version the model never saw would
+  drop that version's change. Every check (enums, expiry, tags) runs before any embedding or write; a failed call stores
+  nothing.
+- **A card write is compare-and-set on the card fields only** (`FirestoreEmailCardStore`): one transaction reads
+  `card_version` and `people_digest`, compares them with what the writer read, and updates only the card fields; it never
+  creates the document and names no v1 field. The reverse is the danger: a whole-document re-save of stored mail
+  (the v1 mail repository's `save_batch`) erases the card.
+- **`FirestoreAgentNoteAdapter.list_active_notes` means `due > as_of`**: a one-time note whose due has passed (claimed to fire)
+  is neither listed nor counted against `MAX_NOTES_PER_USER`.
+- **The minute floor of `DateutilRecurrenceAdapter` (`_MIN_MINUTELY_INTERVAL`) is a contract with the `fire_due_reminders`
+  scheduler cadence** (5 minutes, `docs/07_deployment/SCHEDULERS.md`): change both together, or a note's due falls behind
+  real time and fires on every tick.
+
+**Providers and platforms**
+- **Every LLM adapter's part loop is "text, else file", and a `ref` part is a label only**: it sends nothing (the model opens
+  the file through a tool). Emitting a file part next to the label breaks the blind-upload design.
+- **`sanitize_filename` (`gcs_file_storage_adapter.py`)** NFC-normalises the name and replaces `:`: Slack sends NFD names, and a
+  colon collides with the `skill:` ref prefix. Skipping it breaks Cyrillic names and skill refs.
+- **A `prompt_content` row never shows whether an image was sent**: `_render_messages` (`bigquery_prompt_content_adapter.py`)
+  renders text and tool calls only, never `file_data`.
+- **`markitdown` is imported only in the parser child** (`drive_parser/readers.py`), through `build_markitdown` and
+  `MARKITDOWN_ALLOWED_CONVERTERS` (`src/utils/document_hardening.py`); a converter outside the list is never loaded.
+- **Media and renderer adapters never convert or render** (`PlatformMediaPort`, `HtmlRendererPort` implementations): they call
+  the platform API or the renderer; conversion belongs to `RichContentService`.
+- **`GmailProviderAdapter.refresh_token` persists nothing**: the indexing path refreshes in memory on every page; the search
+  service and the review persist their own. A refresh there does not clear `needs_reconnect` in storage.
+- **`MicrosoftToDoAdapter`**: a webhook subscription renewal can answer 204 with no body (`renew_subscription`), so there is
+  no JSON to decode. A task's checklist is diffed (`_sync_checklist`: PATCH changed, DELETE removed, POST new), never
+  replaced, or the items' ids and checked state are lost.
+- **MCP / Maps** (`src/adapters/mcp/`): `MCPMapsAdapter._normalize_arguments` is keyed on the tool names `_WEATHER_TOOL` and
+  `_ROUTES_TOOL`; a renamed server tool skips the zero-placeholder clean-up silently. `MCPClient._deref_schema` (inlined
+  `$ref`, stripped unsupported fields) is load-bearing for Gemini (`MALFORMED_FUNCTION_CALL`). `MCPClient` hardcodes the
+  `X-Goog-Api-Key` header. A model turn keeps both `raw_content` and `parts`: `GeminiAdapter` replays `raw_content` (thought
+  signatures), the others read `parts`.
+- **Cloudflare SFU** (`CloudflareSfuAdapter`): per-track failures arrive inside a 2xx body; `_adapter_track` turns a missing
+  adapter into `MediaRoomError`, and `attach_agent` is all-or-nothing (it closes the adapters already made). The
+  `tracks/new` pull response is not checked per track.
+
+**Security and outbound**
+- **`CompositeAdapter` strategy `majority_vote` can outvote a block** (a blocking adapter is overruled unless the majority is
+  CRITICAL); only `worst_case` is wired. Never switch a wiring to another strategy without a test that a block still raises.
+- **`GuardedWebhookAdapter` is the only sender to a user-entered URL**, and its address rules assume the main service has no
+  VPC egress: they do not know a private network's ranges. A VPC connector on the main service reopens the hole. Never
+  send to a user-entered URL through another client.
+
+**Localization**
+- **Language fallbacks differ by layer.** `FileLocalizationAdapter._DEFAULT` falls back to English for an unknown code; a
+  `ResponseChannel` built without `localization` (and a Slack adapter without a language service) falls back to the
+  Ukrainian module. `LanguageCode.from_str(..., default=None)` never returns `None` either: validate with `is_supported`.

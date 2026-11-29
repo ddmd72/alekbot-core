@@ -1,6 +1,6 @@
 # Cabinet redesign RFC
 
-**Status:** Proposed (2026-11-23). Owner-approved direction and mockups; this document is the build spec.
+**Status:** Accepted (owner approval of direction and mockups, 2026-11-23); this document is the build spec. Steps 1–5 of §8 are built (shell and Home, Home status lines and default, Settings groups and the PIN flow, Memory, Reminders); step 6 (Drives onto the shared components, old and inline styles removed) is not built.
 **Owner's map:** [user_cabinet](../05_building_blocks/user_cabinet/README.md). Facts PIN behaviour:
 [CABINET_DEVICE_SESSIONS_RFC](CABINET_DEVICE_SESSIONS_RFC.md) §7.7 (unchanged here).
 

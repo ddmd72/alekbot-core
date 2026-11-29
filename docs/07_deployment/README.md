@@ -226,7 +226,7 @@ relay; only the main service needs credentials, to mint SFU sessions.
    `VOICE_DEBUG_TRANSCRIPT_USERS_DEV`.
 8. **`ANTHROPIC_LOG`** (debug only, off by default; read with `os.getenv` in `src/utils/logger.py` and `claude_adapter.py`): when set, the
    `anthropic` logger writes raw HTTP request and response payloads at DEBUG into Cloud Logging. Set it only while debugging
-   and unset it afterwards (`docs/05_building_blocks/observability_strategy/README.md`).
+   and unset it afterwards. The logger gets its own DEBUG handler with `propagate=False`, so the app-wide level stays INFO.
 
 **OneDrive App Folder (user drive)** (`docs/10_rfcs/USER_DRIVE_RFC.md`). It reuses the To Do app registration
 (`MICROSOFT_TODO_CLIENT_ID` / `_SECRET`); the adapter is wired only when both are set.
@@ -461,7 +461,7 @@ bq --project_id=<PROJECT_ID> update --source ds.json alek_memory_dev
 ```
 
 BigQuery creates the table (`run_googleapis_com_stdout`) on the first matching record and widens its schema as new fields
-appear. Analysis examples (SQL over `jsonPayload`) live in `docs/05_building_blocks/memory_telemetry/README.md`. Knobs, read
+appear. Analysis examples (SQL over `jsonPayload`) live in `docs/07_deployment/LOGGING.md` § Memory telemetry. Knobs, read
 with `os.getenv` in `src/composition/memory_telemetry_setup.py`: `MEMORY_TELEMETRY=off` disables the sampler;
 `MEMORY_SAMPLE_INTERVAL_S` sets the idle interval (base and pressure values: `src/domain/memory_telemetry.py`).
 
@@ -846,7 +846,7 @@ and the `make logs*` / `fetch-logs*` targets. Log queries and the Logfire cascad
 
 **Keep-alive and image cleanup.** Scale-to-zero costs cold starts; a keep-alive ping costs cents a month; `min-instances=1`
 costs a real monthly amount. The keep-alive scheduler job is created by the deploy build itself (`scheduler-jobs` step);
-no setup script is needed: [KEEP_ALIVE_SETUP.md](KEEP_ALIVE_SETUP.md). Every deploy moves `:latest` and leaves the
+no setup script is needed: [SCHEDULERS.md § Keep-alives](SCHEDULERS.md#keep-alives). Every deploy moves `:latest` and leaves the
 previous digest untagged; the standing cleanup is the retention policy under Standing levers. `scripts/infra/` holds the
 older manual cleaner for the `gcr.io` repository (`cleanup_gcr_images.py`, `gcr-io-cleanup-policy.json`), superseded by it.
 
@@ -855,7 +855,7 @@ older manual cleaner for the `gcr.io` repository (`cleanup_gcr_images.py`, `gcr-
 ## Related guides
 
 - [SCHEDULERS.md](SCHEDULERS.md) — every Cloud Scheduler job and task type: schedule, payload, deadlines
-- [KEEP_ALIVE_SETUP.md](KEEP_ALIVE_SETUP.md) — keep-alive pings against scale-to-zero
+- [SCHEDULERS.md § Keep-alives](SCHEDULERS.md#keep-alives) — keep-alive pings against scale-to-zero
 - [LOGGING.md](LOGGING.md) — structured logging, Cloud Logging queries, Logfire
 - [ALERTING.md](ALERTING.md) — alert policies and logging exclusions
 - [../../BOOTSTRAP.md](../../BOOTSTRAP.md) — from-scratch setup

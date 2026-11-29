@@ -1,13 +1,13 @@
 # RFC: Email index v2 — one card per mail, keyed search on the drive's engine, a re-card of stored ids
 
 **Status:** Slices 0–10 and 9b built (per-slice table in §9).
-**History:** a point-in-time design record; how it works now: [README.md](../05_building_blocks/gmail_email_indexing/README.md)
+**History:** a point-in-time design record; how it works now: [README.md](../05_building_blocks/email/ENGINEERING.md)
 **Date:** 2026-11-16 (design 2026-11-13; as-built deltas folded in).
 **Builds on, does not repeat:** fresh headers + exact keys (`decisions/email_search_fresh_headers.md`): code, not Smart,
 lists mail newer than the index and literal Gmail matches of up to 3 identifiers. v2 changes what the **index** holds
 and how it is searched; the two live lists stay as they are.
 **Supersedes:** `GMAIL_EMAIL_INDEXING_RFC.md` §2.4 (search), §3.2 (stored entity) and §4 (the classifier's fact; slice
-9b). Building-block map: `docs/05_building_blocks/gmail_email_indexing/README.md`.
+9b). Building-block map: `docs/05_building_blocks/email/ENGINEERING.md`.
 Every example is invented.
 
 ---
@@ -249,7 +249,7 @@ path at any date. *Rejected:* every printed number as a key (phone and card frag
 ### 3.1 The writer's static block: the owner and the confirmed people list only
 
 **Decided for v1:** the card writer sees the owner (name and forms from the confirmed list's `user`, the connected
-mailbox address from the credential's identity, `gmail_email_indexing/README.md` § Flows, Connect and reconnect) and the **confirmed people list**
+mailbox address from the credential's identity, `email/ENGINEERING.md` § Flows, Connect and reconnect) and the **confirmed people list**
 (name, forms, relation, entry id) — nothing from memory. *Why not memory lines:* code checks only entities, values and
 dates against the mail; the free-text title and summary are not checkable, so a memory line could ride in them, reach
 the consolidator with the whole card and return as "a fact from email". And the baseline cache carries no sensitivity

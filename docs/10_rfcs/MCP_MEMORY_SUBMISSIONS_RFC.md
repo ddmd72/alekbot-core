@@ -1,6 +1,6 @@
 # RFC: External memory submissions over MCP — the memory inbox
 
-**Status:** Implemented on `feat/memory-inbox`. Accepted by the owner 2026-11-25.
+**Status:** Implemented on `main`. Accepted by the owner 2026-11-25.
 **Where the code and this text differ once built, the code is the truth.**
 **Related:** `MEMORY_FACT_CONFIRMATION_RFC.md` (the owner-confirmed write rule this extends),
 `decisions/memory_facts_owner_confirmed.md` (why user-role text is the owner's own words),

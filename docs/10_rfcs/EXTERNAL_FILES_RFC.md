@@ -1,6 +1,6 @@
 # RFC: One way to open external files — refs, native reading, shared security pieces
 
-**Status:** Proposed (rev 6); U0–U5 built (U4b, email save and send with D13's macro check in the sandbox, 2026-11-05; U5, one parse engine, on the branch `feat/u5-one-engine`, shipped with the parser `VERSION` bump and the drive upgrade pass held off until the owner OKs the probe's number). *D* items are owner decisions (2026-10-22 to 2026-11-03); *P* items are author
+**Status:** Implemented (rev 6): U0–U5 are on `main` (U4b, email save and send with D13's macro check in the sandbox, 2026-11-05; U5, one parse engine: `PARSER_VERSION` 5 in `src/domain/document_extraction.py`, the readers in `src/adapters/drive_parser/`; the drive upgrade pass is held off at deploy until the owner OKs the probe's number, `decisions/drive_reread_by_text_change.md`). *D* items are owner decisions (2026-10-22 to 2026-11-03); *P* items are author
 proposals the owner has not ruled on, each separable; *A* items are author decisions on engineering points.
 **Date:** 2026-10-22 (rev 2: 2026-10-23, after four reviews; rev 3: owner decisions D7–D11; rev 4: re-review; rev 5: 2026-10-23, owner decisions D12–D13; rev 6: 2026-11-03, owner decisions D14–D15, code re-read; owner decisions D16–D20 of the same day)
 Code cites are `main` @ `2280ca78`.

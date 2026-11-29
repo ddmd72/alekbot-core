@@ -8,8 +8,8 @@ Solo developer. Production on GCP (Cloud Run + Firestore).
 This file is loaded into every session, so every line costs every session. Add a line only if an agent needs it
 whatever the task is:
 - **Here:** commands (what each does), rules, repo-wide traps (things that break silently), and the "Where things live" map.
-- **Not here — a subsystem's description, status or history:** its owner's map (`docs/05_building_blocks/*/README.md`),
-  its RFC (`docs/10_rfcs/`) or a decision record (`docs/04_solution_strategy/decisions/`). A new subsystem gets one row
+- **Not here — a subsystem's description, status or history:** its human page (`docs/05_building_blocks/*/README.md`;
+  the technical map, where a block has one, is the `ENGINEERING.md` next to it), its RFC (`docs/10_rfcs/`) or a decision record (`docs/04_solution_strategy/decisions/`). A new subsystem gets one row
   in the map, nothing more.
 - **Not here — a trap of one area:** the `CLAUDE.md` of the narrowest folder holding that code (create it if missing;
   it holds only that folder's rules and traps).
@@ -128,34 +128,35 @@ After a big branch switch / rebase made while the server was down: `codegraph sy
 
 | Subject | Owner's map / spec |
 |---|---|
-| Agent roster, per-agent traps, delegation patterns | `src/agents/CLAUDE.md` (§ Agent Roster, § Orchestration Patterns, § Drive — Logs); intents `src/infrastructure/agent_manifest.py`, default tiers `_DEFAULT_AGENT_TIERS` in `src/domain/user.py` |
-| LLM adapters: tier→model, capability gates, output-format standard | `src/adapters/CLAUDE.md`, `docs/05_building_blocks/provider_resolution/README.md` |
+| Agent roster, per-agent traps, delegation patterns | `src/agents/CLAUDE.md` (§ Agent Roster, § Orchestration Patterns, § Drive — Logs); intents `src/infrastructure/agent_manifest.py`, default tiers `_DEFAULT_AGENT_TIERS` in `src/domain/user.py`; `docs/05_building_blocks/specialist_agents/README.md` |
+| Router, Smart, Quick: config resolution, the delegation loop, provider rotation | `docs/05_building_blocks/smart_orchestrator/ENGINEERING.md` |
+| LLM adapters: tier→model, capability gates, output-format standard | `src/adapters/CLAUDE.md`, `docs/05_building_blocks/model_providers/README.md` |
 | Tests: layout, fakes, guards, coverage gates, mutation | `tests/CLAUDE.md`, `docs/11_quality/README.md` |
 | Runtime flows (chat turn, background work, voice) | `docs/06_runtime/README.md`, `docs/06_runtime/API_REFERENCE.md` |
-| Memory: consolidation, facts, expiry and janitor, review, standing directives, `$memory save`, external submissions (the memory inbox) | `docs/05_building_blocks/memory/README.md` |
+| Memory: consolidation, facts, expiry and janitor, review, standing directives, `$memory save`, external submissions (the memory inbox) | `docs/05_building_blocks/memory/ENGINEERING.md` |
 | Memory search (RRF) | `docs/08_concepts/multi_vector_rrf_search.md` |
-| User drive: storage, specialist, indexing, search, transcripts, notes | `docs/05_building_blocks/user_drive/README.md` |
-| Gmail indexing, daily email review | `docs/05_building_blocks/gmail_email_indexing/README.md`, `docs/07_deployment/SCHEDULERS.md` |
+| User drive: storage, specialist, indexing, search, transcripts, notes | `docs/05_building_blocks/user_drive/ENGINEERING.md` |
+| Gmail indexing, daily email review | `docs/05_building_blocks/email/ENGINEERING.md`, `docs/05_building_blocks/daily_email_review/README.md`, `docs/07_deployment/SCHEDULERS.md` |
 | `/worker` task types, schedulers, queues, task dedup | `docs/07_deployment/SCHEDULERS.md`, `decisions/worker_task_dedup.md` |
 | Deploy units, `.env` deploy keys, standing levers, sandbox deploy | `docs/07_deployment/README.md` |
-| External files: refs, the open path, the document service, caps, untrusted marking | `docs/05_building_blocks/file_conversion/README.md`, `docs/10_rfcs/EXTERNAL_FILES_RFC.md` |
+| External files: refs, the open path, the document service, caps, untrusted marking | `docs/05_building_blocks/file_conversion/ENGINEERING.md`, `docs/10_rfcs/EXTERNAL_FILES_RFC.md` |
 | Long-running turns | `docs/05_building_blocks/long_running_turns/README.md`, `decisions/long_running_turns.md` |
 | Voice companion (Lelik): phone, web transport, providers | `docs/05_building_blocks/voice_companion/README.md`, `docs/05_building_blocks/voice_call_transport/README.md`, `docs/10_rfcs/VOICE_COMPANION_RFC.md`, `VOICE_WEB_TRANSPORT_RFC.md`, `VOICE_MULTI_PROVIDER_RFC.md`, `decisions/lelik_voice_modes.md` |
-| Remote MCP server | `docs/05_building_blocks/remote_mcp_server/README.md`; drive connector `docs/10_rfcs/DRIVE_MCP_CONNECTOR_RFC.md` |
-| External task queue (outside workers, the task specialist, every chat-created task waits for the owner's confirmation, worker keys) | `docs/05_building_blocks/external_task_queue/README.md`, `docs/10_rfcs/EXTERNAL_TASK_QUEUE_RFC.md`, `decisions/external_task_specialist.md` |
+| Remote MCP server | `docs/05_building_blocks/remote_mcp_server/ENGINEERING.md`; drive connector `docs/10_rfcs/DRIVE_MCP_CONNECTOR_RFC.md` |
+| External task queue (outside workers, the task specialist, every chat-created task waits for the owner's confirmation, worker keys) | `docs/05_building_blocks/external_task_queue/ENGINEERING.md`, `docs/10_rfcs/EXTERNAL_TASK_QUEUE_RFC.md`, `decisions/external_task_specialist.md` |
 | Untrusted-content sandbox | `docs/05_building_blocks/untrusted_content_sandbox/README.md`, `decisions/sandbox_render_service.md`, `docs/10_rfcs/UNTRUSTED_CONTENT_SANDBOX_RFC.md` |
 | Secrets at rest, credential store, reconnect notices | `docs/05_building_blocks/secrets_at_rest/README.md`, `decisions/secrets_at_rest_cipher_and_digest.md`, `decisions/credential_store_cutover.md`, `decisions/reconnect_notice_r1.md` |
-| Access control (one whitelist, chat + Cabinet gates) | `decisions/cabinet_oauth_whitelist_gate.md` |
+| Access control (one whitelist, chat + Cabinet gates) | `docs/05_building_blocks/identity_and_access/README.md`, `decisions/cabinet_oauth_whitelist_gate.md` |
 | Billing: ledger, per-model pricing, cache legs, budget alert | `docs/05_building_blocks/billing_and_quota/README.md`, `decisions/billing_execution_scoped_ledger.md`, `billing_per_model_pricing.md`, `billing_cache_write_and_voice_seconds.md` |
-| Prompt builder (tokens, blueprints, cache boundary, static blocks) | `docs/05_building_blocks/prompt_design_system_v3/README.md` |
+| Prompt builder (tokens, blueprints, cache boundary, static blocks) | `docs/05_building_blocks/prompts/README.md` |
 | Agent skills / agent workspace | `docs/05_building_blocks/agent_skills_workspace/README.md`, `docs/10_rfcs/AGENT_SKILLS_RFC.md` / `docs/10_rfcs/AGENT_WORKSPACE_RFC.md` (+ `decisions/agent_skills.md`, `agent_workspace_storage.md`) |
 | File storage pipeline, voice messages | `docs/05_building_blocks/file_storage/README.md`, `decisions/voice_message_transcription.md` |
-| Notifications and rich content | `decisions/rich_content_one_delivery_path.md`, `docs/05_building_blocks/rich_content_protocol/README.md` |
+| Notifications and rich content | `decisions/rich_content_one_delivery_path.md`, `docs/05_building_blocks/delivery_and_notifications/README.md` |
 | Sessions (`session_id = f"{user_id}:{channel_id}"`, one history per channel) | `docs/08_concepts/DATABASE_SCHEMA.md` |
 | Localization (response language vs UI language) | `docs/05_building_blocks/localization_system/README.md`, `docs/10_rfcs/MULTILINGUAL_SUPPORT_RFC.md` |
-| System-turn fingerprint (turn key, provenance rule, scrub) | `docs/10_rfcs/SYSTEM_TURN_FINGERPRINT_RFC.md` |
+| System-turn fingerprint (turn key, provenance rule, scrub) | `docs/05_building_blocks/system_voice/README.md`, `docs/10_rfcs/SYSTEM_TURN_FINGERPRINT_RFC.md` |
 | Geo marks (owner-shared position: `$geo`, Telegram pin, Lelik geo button) | `docs/05_building_blocks/geo_marks/README.md`, `docs/10_rfcs/GEO_MARKS_RFC.md` |
-| Observability (logs, `prompt_content`, Logfire, memory telemetry) | `docs/05_building_blocks/observability_strategy/README.md`, `docs/07_deployment/LOGGING.md`, `docs/05_building_blocks/memory_telemetry/README.md` |
+| Observability (logs, `prompt_content`, Logfire, memory telemetry) | `docs/05_building_blocks/observability/README.md`, `docs/07_deployment/LOGGING.md` |
 
 `decisions/` = `docs/04_solution_strategy/decisions/`. Area traps live in the `CLAUDE.md` of the narrowest folder holding
 the code (`src/agents/`, `src/adapters/`, `src/handlers/`, `src/services/`, `src/composition/`, `src/web/`, `src/utils/`).
@@ -294,7 +295,7 @@ agents/   → Inherit BaseAgent. Receive dependencies via constructor.
 
 Follow [`docs/how_to/NEW_AGENT_PLAYBOOK.md`](docs/how_to/NEW_AGENT_PLAYBOOK.md) — **mandatory protocol**; read Phase 0
 before writing code, follow the steps in order. Also update [`src/utils/capabilities.py`](src/utils/capabilities.py), the
-user-facing capabilities reference returned by the `get_help` intent.
+user-facing capabilities reference returned by the `user_guide` intent.
 
 ## Adding or Modifying an LLM Adapter
 
@@ -328,7 +329,8 @@ Skip only when the task is unambiguous, isolated and trivial (typo / rename / si
 
 ## Project Documentation
 
-Detailed docs in `docs/` (arc42): the living docs index and its contract `docs/README.md`, RFCs `docs/10_rfcs/`,
+Detailed docs in `docs/` (arc42): the index and its two layers (human pages, engineering references) `docs/README.md`
+(contract: `decisions/human_docs_contract.md`), RFCs `docs/10_rfcs/`,
 decision records `docs/04_solution_strategy/decisions/`, risks and technical debt `docs/12_risks/IMPLEMENTATION_ROADMAP.md`.
 
 **Where to write records:** multi-step refactors with a migration plan → `docs/10_rfcs/`; single backward-looking
@@ -416,7 +418,7 @@ no speculation from code alone, no proposed fixes before seeing the actual error
 | Operational events, errors, tracebacks, control flow | **Cloud Logging** (`make fetch-logs`) |
 | Actual LLM prompt/response **content** + tokens, bulk/historical SQL over turns | **BigQuery** `alek_observability_dev.prompt_content` (`bq query`) |
 | The **cascade** — who delegated to whom, what each agent got and returned, failed calls | **Logfire** (UI, or SQL via the Logfire MCP server) |
-| **Memory** over time per process / work unit | **BigQuery** `alek_memory_dev` (queries in `docs/05_building_blocks/memory_telemetry/README.md`) |
+| **Memory** over time per process / work unit | **BigQuery** `alek_memory_dev` (queries in `docs/07_deployment/LOGGING.md` § Memory telemetry) |
 
 - `prompt_content`: one row per LLM call, 30-day TTL. Columns: `trace_id, span_id, timestamp, user_id, account_id,
   agent_id, agent_type, model, provider, turn, request_text, response_text, tool_calls, prompt_tokens,
