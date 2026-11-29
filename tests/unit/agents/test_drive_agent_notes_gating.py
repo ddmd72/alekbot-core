@@ -3,8 +3,8 @@
 
 The six cases of the retired Smart gate, re-homed on `DriveAgent`: `get_note` whenever the service is present, the switch
 is on and there is a user; the ten writers only on an owner turn (a chat message, or a call with Lelik whose
-`run_origin` is exactly voice:ask_alek / voice:send_to_chat); never on a reminder, the daily review, /worker or an unknown
-origin. A writer's provenance carries the origin, the session and the turn id the entry point fixed; the receipt and the
+`run_origin` is exactly voice:ask_alek / voice:send_to_chat and whose call chain starts with Lelik and the Alek gateway);
+never on a reminder, the daily review, /worker, an unknown origin or a voice origin without that chain. A writer's provenance carries the origin, the session and the turn id the entry point fixed; the receipt and the
 history line come out of the answer; a provider-rotation re-run keeps the turn id. Synthetic data only."""
 import inspect
 from types import SimpleNamespace
@@ -27,6 +27,8 @@ from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
 from src.domain.user import UserBotConfig
 from src.domain.drive_connection_status import DriveConnectionStatus
 from src.infrastructure.agent_config import DRIVE
+from src.infrastructure.agent_coordinator import AgentCoordinator
+from src.infrastructure.agent_manifest import ALEK, DRIVE_SPECIALIST, VOICE_CALL_CHAIN
 from src.infrastructure.drive_operations import DriveOperations
 from src.infrastructure.drive_note_tools import DRIVE_NOTE_CONTEXT_KEY
 from src.services.drive_note_service import DriveNoteService
@@ -42,8 +44,12 @@ REPORT = {"note": "Done."}
 NOTE_WRITERS = [name for name in nt.NOTE_TOOLS if name != nt.GET_NOTE]
 
 CHAT = {"interactive_delivery": True}
-CALL_ASK = {"run_origin": "voice:ask_alek"}
-CALL_TELL = {"run_origin": "voice:send_to_chat"}
+# A genuine call: the voice origin with the call chain that starts with Lelik and the Alek gateway (D18 as amended in
+# §0.6); the specialist sits further down the chain. The origin alone, or the gateway reached from a Smart, is no call.
+ON_A_CALL = [*VOICE_CALL_CHAIN, DRIVE_SPECIALIST.agent_id]
+NESTED = [ALEK.agent_id, DRIVE_SPECIALIST.agent_id]
+CALL_ASK = {"run_origin": "voice:ask_alek", AgentCoordinator.CALL_CHAIN_KEY: ON_A_CALL}
+CALL_TELL = {"run_origin": "voice:send_to_chat", AgentCoordinator.CALL_CHAIN_KEY: ON_A_CALL}
 
 
 def _receipt(version: int = 1) -> NoteReceipt:
@@ -107,8 +113,10 @@ async def test_the_eleven_note_tools_are_declared_and_served_on_an_owner_turn(co
     {"run_origin": "background:fire_due_reminders"}, {"run_origin": "background:daily_email_review"},
     {"run_origin": "background:unknown"}, {}, {"run_origin": "voice:unknown"}, {"run_origin": "voice:"},
     {"run_origin": 7}, {"run_origin": ["voice:ask_alek"]},
+    {"run_origin": "voice:ask_alek"}, {"run_origin": "voice:send_to_chat"},
+    {"run_origin": "voice:ask_alek", AgentCoordinator.CALL_CHAIN_KEY: NESTED},
 ], ids=["reminder", "daily_review", "background_unknown", "no_origin", "unknown_voice", "bare_voice", "int_origin",
-        "list_origin"])
+        "list_origin", "ask_alek_without_a_chain", "send_to_chat_without_a_chain", "ask_alek_from_a_smart"])
 async def test_no_writer_is_declared_or_served_off_an_owner_turn_but_get_note_is(context):
     service = _service()
     _, seen = await _run(_agent(service), ((nt.CREATE_NOTE, CREATE),), **context)

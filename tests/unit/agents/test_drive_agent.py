@@ -210,9 +210,10 @@ async def test_a_users_thinking_wins(ops, prompts):
 
 @pytest.mark.parametrize("context, label", [
     ({"interactive_delivery": True}, "chat"),
-    ({"run_origin": "voice:ask_alek"}, "call (Lelik's words)"),
+    ({"run_origin": "voice:ask_alek", AgentCoordinator.CALL_CHAIN_KEY: list(VOICE_CALL_CHAIN)}, "call (Lelik's words)"),
     ({"run_origin": "background:fire_due_reminders"}, "background: fire_due_reminders"),
     ({}, "fallback"),
+    ({"run_origin": "voice:ask_alek"}, "fallback"),      # a voice origin without the call chain is no call (§0.6)
 ])
 def test_user_message_is_labelled_by_origin(context, label):
     assert origin_label(context) == label

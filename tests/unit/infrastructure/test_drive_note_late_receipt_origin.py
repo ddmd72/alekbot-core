@@ -3,7 +3,9 @@
 A write cut by the soft deadline still lands and its receipt is posted late through
 `UserNotificationService.notify_drive_note_receipt`. On a CHAT turn that receipt goes to the run's origin channel with
 chat wording (`call=False`, the origin channel and platform from the run's context); on a call with Lelik it keeps the
-existing call path (`call=True`, no override: the primary channel). Synthetic data only: the bathroom-repair invoice."""
+existing call path (`call=True`, no override: the primary channel). A call is a voice origin with the call chain that
+starts with Lelik and the Alek gateway (DRIVE_FILE_NOTES_RFC §0.6); a voice origin without it is no call, so its receipt
+takes the chat path. Synthetic data only: the bathroom-repair invoice."""
 import asyncio
 from typing import Any, Dict
 from unittest.mock import AsyncMock
@@ -12,6 +14,8 @@ import pytest
 
 from src.domain import drive_note_tool_texts as nt
 from src.domain.drive_note import DRIVE_NOTE_RECEIPT_DELIVERY
+from src.infrastructure.agent_coordinator import AgentCoordinator
+from src.infrastructure.agent_manifest import ALEK, DRIVE_SPECIALIST, VOICE_CALL_CHAIN
 from src.services.user_notification_service import UserNotificationService
 from tests.unit.infrastructure.test_drive_note_tools_specialist import (
     REPAIR, OWNER, _call, _ops, _receipt, _service, _tools,
@@ -56,7 +60,20 @@ async def test_a_late_receipt_on_a_chat_turn_without_an_origin_channel_falls_to_
 @pytest.mark.parametrize("origin", ["voice:ask_alek", "voice:send_to_chat"])
 async def test_a_late_receipt_on_a_call_keeps_the_call_path_and_ignores_any_origin_channel(origin):
     notification = await _cut_write({**OWNER, "run_origin": origin, "origin_channel_id": "C1",
-                                     "origin_platform": "slack"})
+                                     "origin_platform": "slack",
+                                     AgentCoordinator.CALL_CHAIN_KEY: [*VOICE_CALL_CHAIN, DRIVE_SPECIALIST.agent_id]})
     notification.notify_drive_note_receipt.assert_awaited_once()
     _, kwargs = notification.notify_drive_note_receipt.await_args
     assert kwargs == {"call": True, "channel_id_override": None, "platform_override": None}
+
+
+@pytest.mark.parametrize("chain", [None, [ALEK.agent_id, DRIVE_SPECIALIST.agent_id]], ids=["no_chain", "from_a_smart"])
+@pytest.mark.parametrize("origin", ["voice:ask_alek", "voice:send_to_chat"])
+async def test_a_late_receipt_on_a_voice_origin_without_the_call_chain_takes_the_chat_path(origin, chain):
+    context = {**OWNER, "run_origin": origin, "origin_channel_id": "C1", "origin_platform": "slack"}
+    if chain is not None:
+        context[AgentCoordinator.CALL_CHAIN_KEY] = chain
+    notification = await _cut_write(context)
+    notification.notify_drive_note_receipt.assert_awaited_once()
+    _, kwargs = notification.notify_drive_note_receipt.await_args
+    assert kwargs == {"call": False, "channel_id_override": "C1", "platform_override": "slack"}
