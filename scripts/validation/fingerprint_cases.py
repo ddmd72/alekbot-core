@@ -158,7 +158,7 @@ def _daily_review(user_id: str) -> Mapping[str, Any]:
     date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     return dict(
         kind=NotificationKind.DAILY_DIGEST,
-        system_alert=EmailReviewService.build_alert(date_str, len(emails)),
+        system_alert=EmailReviewService.build_alert(date_str, len(emails), "English"),
         agent_id_override=f"smart_response_agent_{user_id}",
         save_history=False, framing_suffix="", thinking_effort="medium", task_complexity="deep_reasoning",
         email_for_triage=emails, storage_class="email_review", suppress_transient_retry=True,
