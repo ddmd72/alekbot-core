@@ -141,7 +141,7 @@ class ImportWorld:
         parts: Dict[str, Any] = dict(
             users=self.users, mail_restore=FirestoreMailIndexRestore(self.db, self.env), email_index=self.mail,
             credentials=self.credentials.repo, drive_connections=self.connections, drive_index=self.drive_index,
-            facts=self.facts, embeddings=self.embedder, bio_cache=self.cache, clock=lambda: T_IMPORT)
+            facts=self.facts, embeddings=self.embedder, bio_cache=self.cache, quota=None, clock=lambda: T_IMPORT)
         parts.update(over)
         return UserDataImportService(**parts)
 
