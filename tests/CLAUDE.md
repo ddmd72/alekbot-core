@@ -383,6 +383,20 @@ scheduled cloud session), which writes the killing assertion or proposes an `equ
   `pytester` start from `tests/support/plugin_runs.py::isolate_switches`, so the outer run's switches and lock do not leak.
 - Tests of the machinery: `tests/unit/test_pytest_plugins_*.py`.
 
+## Traps
+
+- **`client.messages.stream(...)` returns an async context manager:** a mock of it is a plain callable that returns one
+  (`stream(**kwargs)` returning an async-context object, as in `tests/unit/adapters/test_claude_adapter_deliver_response_wire.py`),
+  never an `AsyncMock` that is awaited.
+- **Never write an identity cipher** (`encrypt = decrypt = lambda x: x`) for a store test: it hides a missing
+  record-bound AAD and a decrypt error turned into "not found". Use `tests/support/aes_gcm_cipher.py::AesGcmTestCipher`
+  (real AES-GCM, random nonce) and subclass it to break one direction.
+- **What counts as docs is `scripts/ci/docs_only.py`:** `src/skills/**` Markdown (the skill loader bundles it into the
+  prompt) and any Markdown under `src/`, `tests/`, `scripts/`, `prompts_snapshot/` other than a `CLAUDE.md` is code
+  input, not docs. A test that starts reading `docs/` must join `DOC_READING_TESTS` there
+  (`tests/unit/scripts/test_docs_only.py` fails otherwise); a test that reads a root `*.md` or a `CLAUDE.md` is a known
+  gap that meta-test cannot see.
+
 ## Existing tests are not edited to pass
 
 The one who writes the code never edits an existing test to make it pass; a reviewer decides each edit
