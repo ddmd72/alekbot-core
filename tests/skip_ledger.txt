@@ -255,6 +255,7 @@ tests/unit/test_semantic_mutants_wiring.py :: marker :: slow  # ci-slow: skipped
 tests/unit/test_worker_payload_fields.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/test_worker_redelivery_route.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/test_worker_triggers.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
+tests/unit/utils/test_age_stream.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/utils/test_circuit_breaker.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/utils/test_rate_limiter.py :: marker :: timing  # timing: skipped unless RUN_TIMING_TESTS=1: `make test-timing`, CI job `timing` after a merge to main
 tests/unit/utils/test_telemetry_backend.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
