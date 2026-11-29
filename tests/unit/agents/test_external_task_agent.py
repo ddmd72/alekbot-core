@@ -479,8 +479,9 @@ async def test_a_reminders_receipt_that_cannot_be_posted_leaves_the_task_queued_
 
     [task] = world.tasks.tasks.values()
     assert task.status is S.QUEUED and channel.posts == []      # no message without its file
-    queued = NOTE_QUEUED.format(task_id=task.task_id, worker="research", title=TITLE)
-    assert response.status is AgentStatus.SUCCESS and queued in response.result and response.delivery_items == []
+    not_shown = NOTE_QUEUED_NOT_SHOWN.format(task_id=task.task_id, worker="research", title=TITLE)
+    assert response.status is AgentStatus.SUCCESS and not_shown in response.result and response.delivery_items == []
+    assert NOTE_QUEUED.format(task_id=task.task_id, worker="research", title=TITLE) not in response.result
 
 
 # --- a request from a voice call: held like a chat create, its receipt posted to the owner's chat by the create --------
