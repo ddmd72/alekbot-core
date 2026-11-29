@@ -76,3 +76,15 @@ async def test_the_suffix_closes_the_framed_alert_and_another_caller_keeps_the_d
     assert world.router.messages[1].context["current_message_parts"][0].text == (
         "[System: alert Your response to this message will be read by the user. Inform them of the event details "
         "in your usual manner of communication.]")
+
+
+async def test_only_the_reminder_kind_carries_silence_allowed_to_the_agent():
+    world = RedeliveryWorld()
+    await world.set_primary_channel()
+    world.router.always(ok("hi"))
+
+    await world.notifier.notify(USER, ACCOUNT, "alert", kind=NotificationKind.REMINDER)
+    await world.notifier.notify(USER, ACCOUNT, "alert", kind=NotificationKind.DAILY_DIGEST)
+
+    assert world.router.messages[0].context["silence_allowed"] is True
+    assert "silence_allowed" not in world.router.messages[1].context

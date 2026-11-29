@@ -611,6 +611,9 @@ class UserNotificationService:
                 # is built fresh per call, so an origin never leaks from the caller.
                 "run_origin": f"background:{origin_detail or kind.value}",
                 **({"run_fire_key": fire_key} if fire_key else {}),
+                # A reminder may end with no reply (its framing says so); the agent then keeps text beside an empty
+                # answer from becoming the reply and logs the empty end at INFO. No other kind may end silent.
+                **({"silence_allowed": True} if kind is NotificationKind.REMINDER else {}),
             },
             timeout_ms=effective_timeout_ms,
         )

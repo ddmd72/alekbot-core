@@ -236,7 +236,7 @@ def parse_llm_response(raw_text: str, *, source: str = "text") -> _ParsedTuple:
 
 
 def extract_structured_response(
-    terminal_tool_args: Optional[dict], text: str,
+    terminal_tool_args: Optional[dict], text: str, *, silence_allowed: bool = False,
 ) -> _ParsedTuple:
     """
     Extract (user_text, history_summary, rich_content, link_list) from a delegation
@@ -246,7 +246,9 @@ def extract_structured_response(
     - Grok's deliver_response: the args ARE the response schema;
     - every other provider: JSON text, parsed by parse_llm_response(text).
     Never raises. If the terminal answer yields no user text but the model wrote text
-    beside the call, that text becomes the user text (summary/rich/links stay).
+    beside the call, that text becomes the user text (summary/rich/links stay) — unless
+    ``silence_allowed``: a reminder turn that may end with no reply (the framing tells the model so) must not have its
+    narration beside the call ("condition not met") sent to the user as the answer.
     """
     if not terminal_tool_args:
         return parse_llm_response(text)
@@ -283,7 +285,7 @@ def extract_structured_response(
 
     user_text, summary, rich_content, link_list = result
     empty = user_text is None or (isinstance(user_text, str) and not user_text.strip())
-    if empty and text and text.strip():
+    if empty and text and text.strip() and not silence_allowed:
         # `or ""`: the beside-text may be an envelope without full_response (None).
         beside = parse_llm_response(text)[0] or ""
         logger.info(
