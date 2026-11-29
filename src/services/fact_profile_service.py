@@ -36,6 +36,7 @@ from pydantic import ValidationError
 from ..domain.confirmed_people import ConfirmedPeople, ConfirmedPerson
 from ..domain.entities import FactEntity
 from ..domain.fact_profile import FactProfile, ProfileReviewItem, ProfileTimePoint, UnresolvedPlace
+from ..domain.fact_embedding import label_text
 from ..domain.fact_lifecycle import is_directive
 from ..domain.fact_profile_answer import ProfileAnswer
 from ..domain.fact_profile_derive import DeriveOutcome, derive_profile, directive_profile, recording_year
@@ -448,7 +449,7 @@ class FactProfileService:
 
     @staticmethod
     def _label_text(profile: FactProfile) -> Optional[str]:
-        return ", ".join(profile.label_words) if profile.label_words else None
+        return label_text(profile.label_words)
 
     @staticmethod
     def _rederived_fields(profile: FactProfile, derivation: str) -> Dict[str, Any]:
