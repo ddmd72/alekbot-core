@@ -24,7 +24,9 @@ from google.cloud.firestore_v1.types.write import WriteResult
 
 import src.adapters.firestore_account_repo as account_module
 from src.adapters.firestore_account_repo import FirestoreAccountRepository
+from src.domain.account_level import account_level
 from src.domain.billing import AccountTier, AccountUsageStats, BillingAccount
+from src.domain.config_resolution import BuiltInConfig, resolve
 from src.domain.field_update import UNSET
 from src.ports.account_repository import AccountRepository
 from tests.support.clock_instants import UTC_MIDNIGHT, pin_datetime
@@ -116,7 +118,9 @@ async def test_get_reads_a_legacy_account_with_missing_fields_as_defaults(accoun
     accounts.docs["a1"] = {"account_id": "a1", "retired_field": "dropped"}
     account = await accounts.repo.get_account("a1")
     assert account.is_active is True and account.tier is AccountTier.FREE
-    assert account.daily_cost_limit == 5.0 and account.iam_policy == {}
+    # S5: a missing threshold reads as unset (the account inherits), which resolves to the $5.00 built-in
+    assert account.daily_cost_limit is None and account.iam_policy == {}
+    assert resolve(BuiltInConfig(intent_access={}), account_level(account), None).daily_cost_limit == 5.0
     assert account.usage.daily_cost == 0.0
     assert not hasattr(account, "retired_field")
 

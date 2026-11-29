@@ -32,6 +32,8 @@
       // The account-level biography limits: the user card shows them as one read-only row pointing to the account.
       const ADMIN_BIOGRAPHY_KEYS = ["biographical_cache_limit", "principles_cache_limit"];
       const ADMIN_MEMORY_GROUP = "admin.group.memory";
+      // Voice & limits (S5): the cost alert threshold is an amount in US dollars (SYSTEM and Account cards only).
+      const ADMIN_AMOUNT_KEY = "daily_cost_limit";
       // The models tables (CONFIG_OVERRIDE_HIERARCHY_RFC §4.9, S4). The choices mirror the registry (TIER_VALUES,
       // THINKING_EFFORTS of setting_registry.py; a test holds them equal); an agent's providers and models come from its row.
       const ADMIN_TIER_CHOICES = ["eco", "balanced", "performance", "ultra", "tier1", "tier2", "tier3"];
@@ -767,13 +769,18 @@
         }
       }
 
-      // A value of the models group as the owner reads it: a tier in capitals, a provider by its name.
+      // A value as the owner reads it: a tier in capitals, a provider by its name (the voice provider too), an amount
+      // in dollars, a list of life areas by their labels.
       function adminModelText(key, value) {
         const unset = !adminSet(value) || value === "";
         if (unset && (key === "agent_thinking" || key === "complexity_thinking")) return t("admin.models.thinking_default");
         if (unset) return t("admin.none");
         if (key === "agent_tiers" || key === "complexity_tier") return String(value).toUpperCase();
-        if (key === "agent_providers" || key === "complexity_provider") return adminProviderName(value);
+        if (key === "agent_providers" || key === "complexity_provider" || key === "voice_provider") return adminProviderName(value);
+        if (key === ADMIN_AMOUNT_KEY) return adminMoney(value);
+        if (Array.isArray(value) && adminOptionsOf(key)) {
+          return value.length ? value.map((v) => adminChoiceLabel(key, v)).join(", ") : t("admin.none");
+        }
         return adminValueText(value);
       }
 
@@ -1015,11 +1022,22 @@
       }
 
       function adminIsNumber(row) {
-        return row.value_kind === "integer" || (!row.value_kind && typeof row.built_in === "number");
+        return row.value_kind === "integer" || adminIsAmount(row) || (!row.value_kind && typeof row.built_in === "number");
+      }
+
+      // An amount in US dollars (the cost alert threshold): typed with cents, shown with the currency.
+      function adminIsAmount(row) {
+        return row.value_kind === "decimal";
       }
 
       function adminMinimum(row) {
+        if (adminIsAmount(row)) return typeof row.minimum === "number" ? row.minimum : 0.01;
         return Number.isInteger(row.minimum) ? row.minimum : 1;
+      }
+
+      // A row's value as the owner reads it (an amount with its currency).
+      function adminRowText(row, value) {
+        return adminIsAmount(row) ? (adminSet(value) ? adminMoney(value) : t("admin.none")) : adminValueText(value);
       }
 
       function adminGroupsHtml(level) {
@@ -1041,7 +1059,10 @@
             const members = inGroup.filter((row) => adminSplit(row.ref).key === key);
             if (members[0]._pointerOnly) return "";
             if (adminSplit(members[0].ref).member !== null) return adminFamilyHtml(key, members, level);
-            return adminIsNumber(members[0]) ? adminNumberHtml(members[0], level) : adminSettingHtml(members[0], level, false);
+            if (adminIsNumber(members[0])) return adminNumberHtml(members[0], level);
+            if (members[0].value_kind === "choice") return adminChoiceRowHtml(members[0], level);
+            if (members[0].value_kind === "choices") return adminChoicesRowHtml(members[0], level);
+            return adminSettingHtml(members[0], level, false);
           }).join("");
           const pointer = level === "user" && group === ADMIN_MEMORY_GROUP ? adminBiographyPointerHtml(all) : "";
           return `<h2 class="c-glabel">${escapeHtml(t(group))}</h2><div class="c-group">${html}${pointer}</div>`;
@@ -1073,9 +1094,10 @@
         </div>`;
       }
 
-      // A number (memory & context): the row shows the value, its source and what applies without an own one; it opens
-      // to a field whose "Set" enters the pending set. A value that is not a whole number or is under the minimum is
-      // said under the field and never enters the set.
+      // A number (memory & context; the video cap and the cost alert): the row shows the value, its source and what
+      // applies without an own one; it opens to a field whose "Set" enters the pending set. A value that is not a whole
+      // number (an amount: not a sum with at most two decimals) or is under the minimum is said under the field and
+      // never enters the set.
       function adminNumberHtml(row, level) {
         const shown = adminShown(row, level);
         const inherited = adminInherited(row, level);
@@ -1087,19 +1109,24 @@
         if (shown.pending) links.push(`<button type="button" class="c-lnk" data-ref="${escapeHtml(row.ref)}" onclick="adminUndo(this.dataset.ref)">${escapeHtml(t("admin.undo"))}</button>`);
         else if (own) links.push(`<button type="button" class="c-lnk" data-ref="${escapeHtml(row.ref)}" onclick="adminReset(this.dataset.ref)">↺ ${escapeHtml(t("admin.reset"))}</button>`);
         const min = adminMinimum(row);
+        const amount = adminIsAmount(row);
         const field = `admin-num-${row.ref}`;
+        const hint = amount ? adminInheritHint({ ...shown, value: adminRowText(row, shown.value) },
+          { ...inherited, value: adminRowText(row, inherited.value) }, level, true) : adminInheritHint(shown, inherited, level, true);
+        const label = amount ? adminFill("admin.num.label_amount", { min: adminMoney(min) }) : adminFill("admin.num.label", { min });
+        const input = amount ? `type="text" inputmode="decimal" autocomplete="off"` : `type="number" inputmode="numeric" min="${min}" step="1"`;
         return `<div class="c-item${shown.pending ? " c-set-pending" : ""}">
           <button type="button" class="c-row c-set${open ? " open" : ""}" aria-expanded="${open ? "true" : "false"}" data-ref="${escapeHtml(row.ref)}" onclick="adminToggleValue(this.dataset.ref)">
             <span class="c-row-head"><span class="c-set-title">${escapeHtml(title)}</span>
-            <span class="c-row-sub">${escapeHtml(adminInheritHint(shown, inherited, level, true))}</span></span>
-            <span class="c-set-side">${changed}${adminChip(shown.source, level)}<span class="c-set-value${own ? "" : " c-inh"}">${escapeHtml(adminValueText(shown.value))}</span></span>
+            <span class="c-row-sub">${escapeHtml(hint)}</span></span>
+            <span class="c-set-side">${changed}${adminChip(shown.source, level)}<span class="c-set-value${own ? "" : " c-inh"}">${escapeHtml(adminRowText(row, shown.value))}</span></span>
             ${ADMIN_CHEV}
           </button>
           <div class="c-row-body${open ? "" : " hidden"}">
             <p class="c-hint">${escapeHtml(t(row.hint_key))}</p>
-            <div class="c-field"><label for="${escapeHtml(field)}">${escapeHtml(adminFill("admin.num.label", { min }))}</label>
+            <div class="c-field"><label for="${escapeHtml(field)}">${escapeHtml(label)}</label>
               <div class="c-inline">
-                <input id="${escapeHtml(field)}" class="c-input c-input-num" type="number" inputmode="numeric" min="${min}" step="1"
+                <input id="${escapeHtml(field)}" class="c-input c-input-num" ${input}
                   value="${escapeHtml(adminSet(shown.value) ? String(shown.value) : "")}" data-ref="${escapeHtml(row.ref)}"
                   aria-describedby="${escapeHtml(field)}-err" onkeydown="if (event.key === 'Enter') adminSetValue(this.dataset.ref)">
                 <button type="button" class="c-btn c-sec" data-ref="${escapeHtml(row.ref)}" onclick="adminSetValue(this.dataset.ref)">${escapeHtml(t("admin.num.set"))}</button>
@@ -1126,12 +1153,22 @@
         return { value };
       }
 
+      // A typed amount: dollars with at most two decimals (a comma reads as the point), at or above the minimum.
+      function adminParseAmount(raw, min) {
+        const text = String(raw ?? "").trim().replace(",", ".");
+        if (!/^[0-9]+(\.[0-9]{1,2})?$/.test(text)) return { error: t("admin.num.not_amount") };
+        const value = Number(text);
+        if (!Number.isFinite(value)) return { error: t("admin.num.not_amount") };
+        if (value < min) return { error: adminFill("admin.num.below_min_amount", { min: adminMoney(min) }) };
+        return { value };
+      }
+
       function adminSetValue(ref) {
         const row = adminRow(ref);
         const input = document.getElementById(`admin-num-${ref}`);
         const error = document.getElementById(`admin-num-${ref}-err`);
         if (!row || !input) return;
-        const parsed = adminParseNumber(input.value, adminMinimum(row));
+        const parsed = adminIsAmount(row) ? adminParseAmount(input.value, adminMinimum(row)) : adminParseNumber(input.value, adminMinimum(row));
         if (parsed.error) {
           if (error) { error.textContent = parsed.error; error.classList.remove("hidden"); }
           return;
@@ -1142,6 +1179,127 @@
         else _adminPending[ref] = { value: parsed.value, keep: false };
         _adminPendingTarget = _adminTarget;
         _adminOpenValue = "";
+        renderAdmin();
+      }
+
+      /* ── Choice rows of a scalar (S5: the voice provider, Lelik's life areas) ── */
+      // What a choice row offers (AdminView.options, by row token): its allowed values, their labels per UI language and,
+      // for Lelik's areas, each level's value as Lelik reads it (an old stored value mapped to the registry's areas).
+      function adminOptions(row) {
+        const all = (_adminView && _adminView.options) || {};
+        const o = (row && all[row.ref]) || {};
+        return { allowed: Array.isArray(o.allowed) ? o.allowed : [], labels: o.labels || {}, reads_as: o.reads_as || {} };
+      }
+
+      function adminOptionsOf(key) {
+        const all = (_adminView && _adminView.options) || {};
+        return all[key] || null;
+      }
+
+      function adminChoiceLabel(key, value) {
+        if (key === "voice_provider") return adminProviderName(value);
+        const labels = ((adminOptionsOf(key) || {}).labels || {})[value] || {};
+        return labels[_currentLang] || labels.en || String(value);
+      }
+
+      // One of a few choices: the row (title, what applies, source, value) opens to a segmented control with "inherit".
+      function adminChoiceRowHtml(row, level) {
+        const key = adminSplit(row.ref).key;
+        const shown = adminShown(row, level);
+        const own = shown.source === level;
+        const open = _adminOpenValue === row.ref;
+        const inherited = adminInherited(row, level);
+        const changed = shown.pending ? `<span class="c-src c-src-changed">${escapeHtml(t("admin.changed"))}</span>` : "";
+        const options = adminOptions(row).allowed.map((v) => ({ value: String(v), label: adminChoiceLabel(key, v) }));
+        const hint = adminInheritHint({ ...shown, value: adminModelText(key, shown.value) },
+          { ...inherited, value: adminModelText(key, inherited.value) }, level, true);
+        return `<div class="c-item${shown.pending ? " c-set-pending" : ""}">
+          <button type="button" class="c-row c-set${open ? " open" : ""}" aria-expanded="${open ? "true" : "false"}" data-ref="${escapeHtml(row.ref)}" onclick="adminToggleValue(this.dataset.ref)">
+            <span class="c-row-head"><span class="c-set-title">${escapeHtml(t(row.title_key))}</span>
+            <span class="c-row-sub">${escapeHtml(hint)}</span></span>
+            <span class="c-set-side">${changed}${adminChip(shown.source, level)}<span class="c-set-value${own ? "" : " c-inh"}">${escapeHtml(adminModelText(key, shown.value))}</span></span>
+            ${ADMIN_CHEV}
+          </button>
+          <div class="c-row-body${open ? "" : " hidden"}">
+            <p class="c-hint">${escapeHtml(t(row.hint_key))}</p>
+            ${adminChoiceField(row, level, t(row.title_key), options, adminInheritLabel(row, level, key))}
+          </div>
+        </div>`;
+      }
+
+      // A value of a list row as Lelik reads it: the server's reading of a level's stored value, else the value itself.
+      function adminReadAs(row, source, value) {
+        const reads = adminOptions(row).reads_as;
+        if (adminSet(value) && source && value === row[source] && Array.isArray(reads[source])) return reads[source];
+        return Array.isArray(value) ? value : [];
+      }
+
+      // The areas a list row shows marked: the pending list, else what applies (inherited after a pending reset).
+      function adminChoicesCurrent(row, level) {
+        const pending = _adminPending[row.ref];
+        if (pending !== undefined && adminSet(pending.value)) return pending.value;
+        if (pending !== undefined) {
+          const inherited = adminInherited(row, level);
+          return adminReadAs(row, inherited.source, inherited.value);
+        }
+        const reads = adminOptions(row).reads_as;
+        return Array.isArray(reads.effective) ? reads.effective : (Array.isArray(row.effective) ? row.effective : []);
+      }
+
+      // Several choices (Lelik's life areas): the row says how many apply; it opens to one pill per area, pressed when
+      // it applies. A pill toggles the area in this level's own list (in the registry's order); the list stored here
+      // again is no change; reset inherits. An old stored form is said, with what it reads as.
+      function adminChoicesRowHtml(row, level) {
+        const key = adminSplit(row.ref).key;
+        const shown = adminShown(row, level);
+        const inherited = adminInherited(row, level);
+        const own = shown.source === level;
+        const open = _adminOpenValue === row.ref;
+        const current = adminChoicesCurrent(row, level);
+        const count = (list) => plural("admin.choices.count", list.length);
+        const inheritedList = adminReadAs(row, inherited.source, inherited.value);
+        const hint = adminInheritHint({ ...shown, value: count(current) }, { ...inherited, value: count(inheritedList) }, level, true);
+        const changed = shown.pending ? `<span class="c-src c-src-changed">${escapeHtml(t("admin.changed"))}</span>` : "";
+        const pills = adminOptions(row).allowed.map((v) => {
+          const on = current.includes(v);
+          return `<button type="button" class="c-pill" aria-pressed="${on ? "true" : "false"}" data-ref="${escapeHtml(row.ref)}" data-value="${escapeHtml(v)}" onclick="adminToggleChoice(this.dataset.ref, this.dataset.value)">${escapeHtml(adminChoiceLabel(key, v))}</button>`;
+        }).join("");
+        const stored = row[level];
+        const reads = adminOptions(row).reads_as[level];
+        const legacy = !shown.pending && Array.isArray(stored) && Array.isArray(reads) && stored.join(",") !== reads.join(",")
+          ? `<div class="c-box">${escapeHtml(adminFill("admin.choices.legacy", { v: stored.join(", ") || t("admin.none") }))}</div>` : "";
+        const links = shown.pending
+          ? `<button type="button" class="c-lnk" data-ref="${escapeHtml(row.ref)}" onclick="adminUndo(this.dataset.ref)">${escapeHtml(t("admin.undo"))}</button>`
+          : own ? `<button type="button" class="c-lnk" data-ref="${escapeHtml(row.ref)}" onclick="adminReset(this.dataset.ref)">↺ ${escapeHtml(t("admin.reset"))}</button>` : "";
+        return `<div class="c-item${shown.pending ? " c-set-pending" : ""}">
+          <button type="button" class="c-row c-set${open ? " open" : ""}" aria-expanded="${open ? "true" : "false"}" data-ref="${escapeHtml(row.ref)}" onclick="adminToggleValue(this.dataset.ref)">
+            <span class="c-row-head"><span class="c-set-title">${escapeHtml(t(row.title_key))}</span>
+            <span class="c-row-sub">${escapeHtml(hint)}</span></span>
+            <span class="c-set-side">${changed}${adminChip(shown.source, level)}<span class="c-set-value${own ? "" : " c-inh"}">${escapeHtml(count(current))}</span></span>
+            ${ADMIN_CHEV}
+          </button>
+          <div class="c-row-body${open ? "" : " hidden"}">
+            <p class="c-hint">${escapeHtml(t(row.hint_key))}</p>
+            ${legacy}
+            <div class="c-inline" role="group" aria-label="${escapeHtml(t("admin.choices.label"))}">${pills}</div>
+            ${links ? `<span class="c-set-links">${links}</span>` : ""}
+          </div>
+        </div>`;
+      }
+
+      function adminToggleChoice(ref, value) {
+        const row = adminRow(ref);
+        if (!row) return;
+        const level = adminLevel(_adminTarget);
+        const current = adminChoicesCurrent(row, level).slice();
+        const at = current.indexOf(value);
+        if (at >= 0) current.splice(at, 1);
+        else current.push(value);
+        const next = adminOptions(row).allowed.filter((v) => current.includes(v));
+        const stored = row[level];
+        if (Array.isArray(stored) && stored.length === next.length && stored.every((v, i) => v === next[i])) delete _adminPending[ref];
+        else _adminPending[ref] = { value: next, keep: false };
+        _adminPendingTarget = _adminTarget;
         renderAdmin();
       }
 

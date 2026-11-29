@@ -46,7 +46,7 @@ from src.composition.memory_inbox_setup import MemoryInbox
 from src.composition.memory_search_setup import build_memory_search
 from src.composition.memory_setup import Memory, build_memory
 from src.composition.notification_setup import Notifications, build_notifications
-from src.composition.operations_setup import Operations, build_operations
+from src.composition.operations_setup import Operations, build_billing_agent, build_operations
 from src.composition.session_routing_setup import SessionRouting, build_session_routing
 from src.composition.companion_extractor_runner import CompanionExtractorRunner
 from src.composition.fact_profile_setup import LazyAtlas
@@ -202,7 +202,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     boot = build_boot_checks(config, env_config)    # refuses the start before anything touches the database
     identity = build_identity(config, db_client, env_config, auth_config=boot.auth_config, digest_key=boot.digest_key,
                               cabinet_url=boot.deploy_topology.cabinet_url)
-    ops = build_operations(config, topology=boot.deploy_topology, account_repo=identity.account_repo)
+    ops = build_operations(config, topology=boot.deploy_topology)
     routing = build_session_routing(db_client, env_config, user_repo=identity.user_repo, task_queue=ops.task_queue)
     documents = build_document_backends(config, parser=boot.parse_adapter)
     logger.info("🏭 Initializing Service Container...")
@@ -211,9 +211,10 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         account_repo=identity.account_repo, overflow_callback=routing.overflow_callback,
         threshold_resolver=routing.threshold_resolver, alert_webhook=ops.alert_sink, cipher=boot.cipher,
         user_repo=identity.user_repo,      # the email classifier reads the user's configuration per batch
-        quota_service=ops.quota_service,   # and bills the indexing job's account
+        bill_usage=True,                   # the one quota service, which bills the indexing job's account too
         document_backends=documents)
-    coordinator = _build_coordinator(container, ops)
+    billing_agent = build_billing_agent(container.quota_service)
+    coordinator = _build_coordinator(container, ops, billing_agent)
     job_registry, image_registry, video_registry = _build_generation_registries(
         config, boot.deploy_topology, ops.task_queue)
     delivery = build_file_delivery(config, db_client, env_config, token_secret=boot.auth_config.oauth_session_secret,
@@ -233,7 +234,8 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                  delivery=delivery, user_repo=identity.user_repo, languages=languages)
     memory_search = build_memory_search(db_client, env_config, container=container)
     companions = build_companions(db_client, env_config, container=container, user_repo=identity.user_repo,
-                                  quota_service=ops.quota_service, extraction_queue=routing.companion_extraction_queue,
+                                  quota_service=container.quota_service,
+                                  extraction_queue=routing.companion_extraction_queue,
                                   notification_service=notifications.service, languages=languages,
                                   fact_search=memory_search.fact_search)
     external_tasks = build_external_task_service(
@@ -277,7 +279,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         notification_service=notifications.service,
         user_repo=identity.user_repo, whitelist_repo=identity.whitelist_repo, account_repo=identity.account_repo,
         invite_service=identity.invite_service, cabinet_facts=memory.cabinet_facts, fact_answers=memory.fact_answers,
-        quota_service=ops.quota_service, alert_sink=ops.alert_sink, session_service=identity.session_service,
+        quota_service=container.quota_service, alert_sink=ops.alert_sink, session_service=identity.session_service,
         device_sessions=device_sessions, passkeys=device_auth.passkeys, facts_pin=device_auth.facts_pin,
         account_lock=device_auth.account_lock, channel_links=device_auth.channel_links, inactive_users=identity.inactive_users,
         auth_service=identity.auth_service, auth_registry=identity.auth_registry, auth_config=boot.auth_config,
@@ -293,7 +295,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         provider_catalogue=provider_catalogue,
         language_service=languages.resolver, language_preferences=agents.language_preferences,
         localization=languages.localization, cipher=boot.cipher, digest_key=boot.digest_key,
-        agent_task_queue=ops.task_queue, billing_agent=ops.billing_agent,
+        agent_task_queue=ops.task_queue, billing_agent=billing_agent,
         html_renderer=notifications.html_renderer, fact_search=memory_search.fact_search,
         place_atlas=memory_search.place_atlas, voice_mcp_signing_key=boot.voice_mcp_signing_key,
     )
@@ -303,7 +305,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
 # The steps kept in this module: the Registry pattern's and the router-factory cycle's calls are allowlisted here
 # (late_wiring_calls_allowlist.txt), and the graph tests patch the chat and platform names in this module.
 
-def _build_coordinator(container: ServiceContainer, ops: Operations) -> AgentCoordinator:
+def _build_coordinator(container: ServiceContainer, ops: Operations, billing_agent: BillingAgent) -> AgentCoordinator:
     """The coordinator over every declared agent, with the container's file-ref resolver for specialist delegation and
     the billing agent registered; the agent factory is bound to it once built."""
     logger.info("🎯 Initializing Agent Registry and Coordinator...")
@@ -319,7 +321,7 @@ def _build_coordinator(container: ServiceContainer, ops: Operations) -> AgentCoo
         alert_sink=ops.alert_sink,
         effective_config=container.config_service.effective_for,
     )
-    coordinator.register_agent(ops.billing_agent)
+    coordinator.register_agent(billing_agent)
     return coordinator
 
 
@@ -446,7 +448,7 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
         tasks=build_worker_tasks(
             notes_port=container.notes_adapter, user_repo=user_repo, ensure_agents=ensure_agents,
             notification_service=notifications.service, alert_sink=ops.alert_sink,
-            task_dispatch=jobs.task_dispatch, video_registry=video_registry, quota_service=ops.quota_service,
+            task_dispatch=jobs.task_dispatch, video_registry=video_registry, quota_service=container.quota_service,
             media_storage=delivery.media_storage, link_service=delivery.link_service,
             short_link_service=delivery.short_link_service, email_review=container.email_review_service,
             # One review per user per local date; 48 h outlives the 3 h window and the date edge.

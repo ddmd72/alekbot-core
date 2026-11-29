@@ -403,3 +403,79 @@ class TestComplexitySettings:
         cleared = with_level_value(both, COMPLEXITY_THINKING, DEEP.value, None)
         got = resolve(FLOOR, None, cleared).complexity_settings(DEEP)
         assert (got.tier, got.thinking_effort) == (PerformanceTier.ECO, "high")
+
+
+# ------------------------------------------------------------------------------------------- voice and limits (S5)
+
+from src.domain.account_level import AccountLevel, account_level  # noqa: E402
+from src.domain.billing import BillingAccount  # noqa: E402
+from src.domain.fact_domains import voice_open_default  # noqa: E402
+from src.domain.setting_registry import VOICE_AND_LIMITS  # noqa: E402
+
+# Per key: a value per level (a stored voice provider is honoured as stored; the factory falls back on a name no
+# profile has) and how the accessor reads the resolved value.
+VOICE_VALUES = {
+    "voice_provider": ({"system": "s-name", "account": "a-name", "user": "u-name"}, lambda e: e.voice_provider),
+    "voice_fact_domains": ({"system": ["work"], "account": ["food"], "user": ["sport"]},
+                           lambda e: list(e.voice_domain_keys()[0])),
+    "max_video_duration_s": ({"system": 11, "account": 22, "user": 33}, lambda e: e.max_video_duration_s),
+    "daily_cost_limit": ({"system": 1.5, "account": 2.5, "user": 3.5}, lambda e: e.daily_cost_limit),
+}
+
+
+def voice_levels(key: str, values: dict, which) -> tuple:
+    system = SystemLevel({key: SystemEntry(values["system"], None)} if "system" in which else {})
+    account = (AccountLevel if key == "daily_cost_limit" else UserBotConfig)(
+        **({key: values["account"]} if "account" in which else {}))
+    user = UserBotConfig(**({key: values["user"]} if "user" in which and key != "daily_cost_limit" else {}))
+    return system, account, user
+
+
+class TestVoiceAndLimits:
+
+    @pytest.mark.parametrize("decl", VOICE_AND_LIMITS, ids=lambda d: d.key)
+    @pytest.mark.parametrize("which", COMBINATIONS, ids=lambda c: "+".join(c) or "none")
+    def test_the_most_specific_accepting_level_wins_and_the_accessor_reads_it(self, decl, which):
+        values, read = VOICE_VALUES[decl.key]
+        system, account, user = voice_levels(decl.key, values, which)
+        effective = resolve(SYSTEM, account, user, system)
+        got = effective.get(SettingRef(decl.key))
+        accepted = [n for n in ("user", "account", "system") if n in which and Level(n) in decl.levels]
+        expected = values[accepted[0]] if accepted else decl.built_in
+        assert (got.value, got.source) == (expected, Source(accepted[0]) if accepted else Source.BUILT_IN)
+        assert read(effective) == read(EffectiveConfig({SettingRef(decl.key): got}))
+
+    def test_without_levels_the_built_ins_apply(self):
+        effective = EffectiveConfig({})
+        assert (effective.voice_provider, effective.max_video_duration_s, effective.daily_cost_limit) == ("xai", 10, 5.0)
+        assert effective.voice_domain_keys()[0] == voice_open_default()
+        resolved_ = resolve(SYSTEM, None, None)
+        assert resolved_.voice_domain_keys() == effective.voice_domain_keys()
+
+    @pytest.mark.parametrize("key, bad", [("max_video_duration_s", 0), ("max_video_duration_s", -5),
+                                          ("daily_cost_limit", 0.0), ("daily_cost_limit", -1.0),
+                                          ("daily_cost_limit", float("nan")), ("daily_cost_limit", float("inf")),
+                                          ("voice_fact_domains", "work"), ("voice_fact_domains", [1])])
+    def test_a_stored_value_the_registry_does_not_honour_inherits(self, key, bad):
+        system = SystemLevel({key: SystemEntry(bad, None)})
+        got = resolve(SYSTEM, None, None, system).get(SettingRef(key))
+        assert got.source is Source.BUILT_IN
+
+    def test_a_list_built_in_is_a_fresh_list_so_a_stored_override_shows_no_drift(self):
+        decl = declaration("voice_fact_domains")
+        first = SYSTEM.value(decl)
+        first.append("work")
+        assert SYSTEM.value(decl) == list(voice_open_default())
+        over = SystemLevel({"voice_fact_domains": SystemEntry(["work"], list(voice_open_default()))})
+        assert drift(decl, None, over, SYSTEM) is None
+
+    def test_the_account_level_carries_the_account_entitys_threshold(self):
+        assert account_level(None) is None
+        defaults = UserBotConfig(max_video_duration_s=7)
+        assert account_level(BillingAccount(account_defaults=defaults)) is defaults
+        assert account_level(BillingAccount()) is None
+        level = account_level(BillingAccount(account_defaults=defaults, daily_cost_limit=4.0))
+        assert (level.daily_cost_limit, level.max_video_duration_s) == (4.0, 7)
+        alone = account_level(BillingAccount(daily_cost_limit=4.0))
+        assert resolve(SYSTEM, alone, None).daily_cost_limit == 4.0
+        assert resolve(SYSTEM, alone, UserBotConfig()).get(SettingRef("max_video_duration_s")).source is Source.BUILT_IN

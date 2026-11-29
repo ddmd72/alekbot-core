@@ -11,6 +11,7 @@ from ..domain.billing import (
     UsageIncrement,
 )
 from ..domain.field_update import UNSET, FieldUpdates, expectations_hold
+from ..domain.setting_registry import DAILY_COST_LIMIT
 from ..ports.account_repository import AccountRepository
 from ..utils.logger import logger
 
@@ -79,7 +80,7 @@ class FirestoreAccountRepository(AccountRepository):
         await self.accounts_collection.document(account_id).update({FieldPath("iam_policy", user_id).to_api_repr(): role})
 
     async def increment_account_usage(
-        self, account_id: str, tokens: int, cost: float
+        self, account_id: str, tokens: int, cost: float, *, inherited_daily_cost_limit: float = DEFAULT_DAILY_COST_LIMIT
     ) -> UsageIncrement:
         """Increment usage; report the resulting daily-spend position.
 
@@ -106,7 +107,8 @@ class FirestoreAccountRepository(AccountRepository):
 
         daily_rotates, monthly_rotates = self._rotations_due(usage, now)
         if daily_rotates or monthly_rotates:
-            return await self._increment_with_rotation(doc_ref, account_id, tokens, cost, now)
+            return await self._increment_with_rotation(doc_ref, account_id, tokens, cost, now,
+                                                       inherited_daily_cost_limit)
 
         updates = {
             "usage.total_tokens": firestore.Increment(tokens),
@@ -131,8 +133,14 @@ class FirestoreAccountRepository(AccountRepository):
         return UsageIncrement(
             daily_cost_before=daily_cost_after - cost,
             daily_cost_after=daily_cost_after,
-            daily_cost_limit=data.get("daily_cost_limit", DEFAULT_DAILY_COST_LIMIT),
+            daily_cost_limit=self._daily_cost_limit(data, inherited_daily_cost_limit),
         )
+
+    @staticmethod
+    def _daily_cost_limit(data: dict, inherited: float) -> float:
+        """The account's own threshold when it stores one the registry honours, else the inherited one."""
+        own = data.get("daily_cost_limit")
+        return float(own) if own is not None and DAILY_COST_LIMIT.honours(own) else inherited
 
     @staticmethod
     def _rotations_due(usage: dict, now: datetime) -> Tuple[bool, bool]:
@@ -159,7 +167,7 @@ class FirestoreAccountRepository(AccountRepository):
         return float(value.double_value or value.integer_value)
 
     async def _increment_with_rotation(
-        self, doc_ref, account_id: str, tokens: int, cost: float, now: datetime
+        self, doc_ref, account_id: str, tokens: int, cost: float, now: datetime, inherited_daily_cost_limit: float
     ) -> UsageIncrement:
         @firestore.async_transactional
         async def _transaction(transaction) -> UsageIncrement:
@@ -224,7 +232,7 @@ class FirestoreAccountRepository(AccountRepository):
             return UsageIncrement(
                 daily_cost_before=daily_cost_before,
                 daily_cost_after=daily_cost_before + cost,
-                daily_cost_limit=data.get("daily_cost_limit", DEFAULT_DAILY_COST_LIMIT),
+                daily_cost_limit=self._daily_cost_limit(data, inherited_daily_cost_limit),
             )
 
         transaction = self.db_client.transaction()

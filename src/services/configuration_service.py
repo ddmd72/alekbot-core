@@ -9,6 +9,7 @@ RFC: docs/10_rfcs/MULTI_TENANT_OAUTH_RFC.md
 import time
 from typing import Callable, Optional, Dict, Any, List
 
+from ..domain.account_level import account_level
 from ..domain.config_resolution import BuiltInConfig, EffectiveConfig, SystemLevel, resolve
 from ..domain.user import UserProfile, UserBotConfig
 from ..domain.billing import BillingAccount
@@ -17,10 +18,6 @@ from ..ports.system_config_store import SystemConfigStore
 from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
 
-
-# System default for VideoGenerationAgent's duration hard cap (seconds).
-# See docs/10_rfcs/VIDEO_GENERATION_RFC.md §3.11 decision #10.
-DEFAULT_MAX_VIDEO_DURATION_S = 10
 
 # How long a process trusts its cached SYSTEM level (CONFIG_OVERRIDE_HIERARCHY_RFC §4.3): the main service's write
 # service invalidates the cache on every write; a process that never sees that write re-reads after this age.
@@ -104,12 +101,12 @@ class ConfigurationService:
             logger.warning(f"⚙️ effective_for({user_id}): reading the configuration failed ({type(e).__name__}); "
                            f"the SYSTEM defaults apply")
             return resolve(self._built_in, None, None, system)
-        return resolve(self._built_in, account.account_defaults if account else None, user.config if user else None,
-                       system)
+        return resolve(self._built_in, account_level(account), user.config if user else None, system)
 
     async def effective_for_system(self) -> EffectiveConfig:
         """The stored SYSTEM level over the built-in, with no account or user level: what a SYSTEM-only reader takes
-        (the consolidation window of every session). Served from the cached SYSTEM level (`SYSTEM_LEVEL_MAX_AGE_S`,
+        (the consolidation window of every session; the budget alert's threshold of an account without its own, which
+        the usage increment reads from the account itself). Served from the cached SYSTEM level (`SYSTEM_LEVEL_MAX_AGE_S`,
         dropped by `invalidate_system_level`), so a caller per message reads the store at most once per maximum age.
         A failed read is logged as a warning and resolves the built-in."""
         try:
@@ -137,7 +134,7 @@ class ConfigurationService:
             logger.warning(f"⚙️ effective_for_account({account_id[:8]}): reading the account failed "
                            f"({type(e).__name__}); the SYSTEM defaults apply")
             return resolve(self._built_in, None, None, system)
-        return resolve(self._built_in, account.account_defaults if account else None, None, system)
+        return resolve(self._built_in, account_level(account), None, system)
 
     def get_effective_config(
         self,
@@ -362,43 +359,6 @@ class ConfigurationService:
             f"affects {len(account.iam_policy)} members"
         )
         return account
-
-    def get_max_video_duration(
-        self,
-        user_config: UserBotConfig,
-        account_defaults: Optional[UserBotConfig] = None
-    ) -> int:
-        """
-        Resolve the video-generation duration hard cap with 3-level priority.
-
-        Priority (highest to lowest):
-        1. USER override (user_config.max_video_duration_s)
-        2. ACCOUNT default (account_defaults.max_video_duration_s)
-        3. SYSTEM default (DEFAULT_MAX_VIDEO_DURATION_S)
-
-        RFC: docs/10_rfcs/VIDEO_GENERATION_RFC.md §3.11 decision #10
-
-        Args:
-            user_config: User's bot configuration
-            account_defaults: Account-level defaults (optional)
-
-        Returns:
-            Resolved max video duration in seconds.
-        """
-        if user_config.max_video_duration_s is not None:
-            logger.debug(
-                f"🎬 Using USER max_video_duration_s={user_config.max_video_duration_s}"
-            )
-            return user_config.max_video_duration_s
-
-        if account_defaults and account_defaults.max_video_duration_s is not None:
-            logger.debug(
-                f"🎬 Using ACCOUNT max_video_duration_s={account_defaults.max_video_duration_s}"
-            )
-            return account_defaults.max_video_duration_s
-
-        logger.debug(f"🎬 Using SYSTEM max_video_duration_s={DEFAULT_MAX_VIDEO_DURATION_S}")
-        return DEFAULT_MAX_VIDEO_DURATION_S
 
     def get_bio_keywords_query1(
         self,

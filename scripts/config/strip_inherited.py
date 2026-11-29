@@ -5,10 +5,14 @@ ACCOUNT edit of such a key reached nobody. For every registry key of the group (
 declarations whose `group` is `admin.group.<group>`) and every level that stores it in its level map, a stored value
 is compared with the value the key would inherit without it:
 
-- ACCOUNT (`BillingAccount.account_defaults`): the stored SYSTEM level, else the built-in;
+- ACCOUNT (`BillingAccount.account_defaults`, and the settings stored on the account entity itself: the cost alert
+  threshold `daily_cost_limit`): the stored SYSTEM level, else the built-in;
 - USER (`UserProfile.config`): the user's account as it stands after its own strip, else SYSTEM, else the built-in.
 
 An equal value is stripped (removing it changes no resolution); a differing one is a real override, kept and listed.
+A setting whose consumer reads a stored value in another form (`SettingDeclaration.reads_as`: Lelik's fact domains, an
+old fact-domain value read as the registry keys that replace it) compares by that reading, so the old default list
+equals the default; an amount compares as a number.
 Two more kinds of stored value change no resolution either, each named in its verdict: an invalid value
 (`SettingDeclaration.honours`: an integer below its minimum, e.g. a stored 0, which the resolver skips) is stripped; a
 value stored at a level the setting does not accept ("not a setting at this level": a user-level biographical cache
@@ -19,6 +23,7 @@ the resolver (each slice that moves a group runs it for that group).
     python -m scripts.config.strip_inherited --group access                       # dry run: prints every verdict
     python -m scripts.config.strip_inherited --group memory                       # the memory and context group
     python -m scripts.config.strip_inherited --group models                       # the models group (S4)
+    python -m scripts.config.strip_inherited --group voice_limits                 # voice and limits (S5)
     python -m scripts.config.strip_inherited --group access --apply               # strips every equal value
     python -m scripts.config.strip_inherited --group access --apply --only external_tasks_enabled
                                                                                   # strips only the approved keys
@@ -30,7 +35,9 @@ the resolver (each slice that moves a group runs it for that group).
 group stores at the account level, equal or not, each listed with what it will inherit: for a group no code read at the
 account level before its slice (the models group before S4: the agents read `UserProfile.config` alone), an account
 value was never effective, so keeping it would change members' settings the day the group gains its account level.
-Members of a family no family has and an entry's dead `intent_remap` go too. Run it before the slice deploys.
+Members of a family no family has and an entry's dead `intent_remap` go too. It covers the families' maps only: a
+scalar's account value is not touched (the voice group's account values were never read before S5, and the S5 dry run
+found none stored; the cost alert threshold on the account entity was always read). Run it before the slice deploys.
 
 Without `--apply` nothing is written. `--only` takes a setting token (`key`, or `key:member` for a family member) and
 can repeat; with it, `--apply` strips only those tokens. Each document is one field-level compare-and-set over the
@@ -61,6 +68,7 @@ from src.adapters.firestore_user_repo import FirestoreUserRepository
 from src.config.environment import EnvironmentConfig
 from src.composition.built_in_config import build_built_in_config
 from src.config.settings import consolidation_settings
+from src.domain.account_level import account_level
 from src.domain.config_resolution import (
     BuiltInConfig, SystemLevel, level_value, resolve_one, with_level_value,
 )
@@ -102,8 +110,17 @@ class KeyVerdict:
     def strip(self) -> bool:
         if self.reason is not None:
             return True
+        decl = declaration(self.ref.key)
+        if decl is not None and decl.reads_as is not None:
+            return decl.read(self.stored) == decl.read(self.inherited)
         stored, inherited = _plain(self.stored), _plain(self.inherited)
+        if decl is not None and decl.value_type is float and _amount(stored) and _amount(inherited):
+            return float(stored) == float(inherited)
         return type(stored) is type(inherited) and stored == inherited
+
+
+def _amount(value: Any) -> bool:
+    return type(value) in (int, float)
 
 
 @dataclass
@@ -138,6 +155,12 @@ def _stored_in_level_map(decl: SettingDeclaration, level: Level) -> bool:
     return level in decl.levels and decl.storage.get(level) is Storage.LEVEL_MAP
 
 
+def _stored_at(decl: SettingDeclaration, level: Level) -> bool:
+    """The level accepts the setting and keeps it on its document: in its level map or, for an account, on the account
+    entity itself."""
+    return level in decl.levels and decl.storage.get(level) in (Storage.LEVEL_MAP, Storage.ACCOUNT_ENTITY)
+
+
 def plan_level(decls: Sequence[SettingDeclaration], level: Level, config: Optional[UserBotConfig],
                built_in: BuiltInConfig, system: SystemLevel,
                account_after: Optional[UserBotConfig] = None) -> List[KeyVerdict]:
@@ -146,7 +169,7 @@ def plan_level(decls: Sequence[SettingDeclaration], level: Level, config: Option
     account's strip) too."""
     verdicts: List[KeyVerdict] = []
     for decl in decls:
-        accepted = _stored_in_level_map(decl, level)
+        accepted = _stored_at(decl, level)
         if not accepted and not _in_level_shape(decl, level):
             continue
         for member in built_in.members(decl):
@@ -314,7 +337,7 @@ async def strip_inherited(users: UserRepository, accounts: AccountRepository, sy
     plans: List[Tuple[DocumentPlan, Callable[[FieldUpdates], Any]]] = []
     account_after: Dict[str, Optional[UserBotConfig]] = {}
     for account_id in sorted(by_id):
-        defaults = by_id[account_id].account_defaults
+        defaults = account_level(by_id[account_id])
         verdicts = (plan_never_effective(decls, defaults, built_in, system) if never_effective
                     else plan_level(decls, Level.ACCOUNT, defaults, built_in, system))
         plan = DocumentPlan(Level.ACCOUNT, account_id, account_id, verdicts,

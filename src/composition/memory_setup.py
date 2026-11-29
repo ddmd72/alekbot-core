@@ -71,7 +71,7 @@ def build_memory(db_client: Any, env_config: EnvironmentConfig, *, container: An
     lease = FirestoreMemoryWriteLease(db_client, env_config)
     profile_step = build_fact_profile_service(
         container, max_per_run=profile_max_per_run(os.getenv("FACT_PROFILER_MAX_PER_RUN")),
-        person_cards=memory_search.person_cards, atlas=memory_search.place_atlas, quota=ops.quota_service)
+        person_cards=memory_search.person_cards, atlas=memory_search.place_atlas, quota=container.quota_service)
     memory_inbox = build_memory_inbox(
         db_client, env_config, task_queue=ops.task_queue, owner_zones=owner_zones, coordinator=coordinator,
         ensure_agents=lambda user_id: agent_factory.ensure_agents_for_user(user_id), facts=container.repository,

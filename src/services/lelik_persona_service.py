@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Dict, List, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from ..domain.config_resolution import EffectiveConfig
 from ..domain.lelik_context import LelikContext
 from ..domain.llm import Message
 from ..domain.messaging import session_id_for
@@ -28,8 +29,9 @@ class LelikPersonaService:
     """Assembles the context Lelik's prompt is built from (§4.8); `LelikAgent` builds the prompt.
 
     Lelik starts warm: the biographical cache restricted to the ordinary facts whose primary_domain is in
-    the user's `voice_fact_domains` (default: the registry's voice_open domains; no standing directives),
-    the primary channel's recent history, and the local date/time. See decisions/lelik_warm_context.md.
+    the user's resolved `voice_fact_domains` (`settings`: USER → ACCOUNT → SYSTEM → built-in, the built-in being the
+    registry's voice_open domains; no standing directives), the primary channel's recent history, and the local
+    date/time (the user's own `config.timezone`). See decisions/lelik_warm_context.md.
     """
 
     def __init__(
@@ -38,11 +40,13 @@ class LelikPersonaService:
         session_store: SessionStore,
         notification_service: "UserNotificationService",
         config: UserBotConfig,
+        settings: EffectiveConfig,
     ) -> None:
         self._facts = fact_repository
         self._sessions = session_store
         self._notifications = notification_service
         self._config = config
+        self._settings = settings
 
     async def assemble(self, user_id: str, account_id: str) -> LelikContext:
         """Raises on a fact-store failure — the caller fails the call closed."""
@@ -60,7 +64,7 @@ class LelikPersonaService:
     def _only_voice_domains(self, facts: List[Dict]) -> List[Dict]:
         """A fact reaches the call only when its primary_domain is in the voice list AND it is ordinary; a fact
         without either profile field never does (absent is not ordinary; FACT_PROFILE_RFC §6 row 4)."""
-        keys, unknown = self._config.voice_domain_keys()
+        keys, unknown = self._settings.voice_domain_keys()
         if unknown:
             logger.warning(f"[LelikPersona] Ignoring unknown voice_fact_domains: {sorted(set(unknown))}")
         allowed = set(keys)

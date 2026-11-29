@@ -30,9 +30,10 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Mapping, Optional, 
 from ..domain.config_admin import (
     ACCOUNT_STORED_NOT_APPLIED, ACTION_LEVEL, USER_DECIDED_FIELDS, AccountSummary, ActionPreview, AdminAction,
     AdminActor, AdminRefusal, AdminTarget, AdminView, AffectedUsers, ApplyResult, ChangePreview, EffectPreview,
-    LevelMember, Preview, SettingChange, SettingRow, UserSummary, expected_of, invalid_change, model_tables,
-    preview_change, preview_set_change,
+    LevelMember, Preview, RowOptions, SettingChange, SettingRow, UserSummary, expected_of, invalid_change,
+    model_tables, preview_change, preview_set_change, row_options,
 )
+from ..domain.account_level import account_level
 from ..domain.config_resolution import (
     SystemEntry, SystemLevel, drift, level_value, resolve_one, with_level_value,
 )
@@ -79,7 +80,7 @@ class _State:
 
     @property
     def account_level(self) -> Optional[UserBotConfig]:
-        return self.account.account_defaults if self.account else None
+        return account_level(self.account)
 
     @property
     def user_level(self) -> Optional[UserBotConfig]:
@@ -130,6 +131,7 @@ class ConfigAdminService:
         built_in = self._configuration.built_in
         rows: List[SettingRow] = []
         model_rows: Dict[SettingRef, SettingRow] = {}
+        options: Dict[str, RowOptions] = {}
         for decl in REGISTRY:
             if target.level not in decl.levels:
                 continue
@@ -153,11 +155,14 @@ class ConfigAdminService:
                     model_rows[row.ref] = row
                 else:
                     rows.append(row)
+                offered = row_options(decl, row)
+                if offered is not None:
+                    options[row.ref.token] = offered
         stored = state.user_level if target.level is Level.USER else (
             state.account_level if target.level is Level.ACCOUNT else None)
         models, complexity = model_tables(model_rows, built_in, stored.default_tier if stored is not None else None)
         return AdminView(target, tuple(rows), read_only=self._read_only(target, state), models=models,
-                         complexity=complexity)
+                         complexity=complexity, options=options)
 
     # ------------------------------------------------------------------------------------------ preview, apply
 
@@ -173,7 +178,7 @@ class ConfigAdminService:
 
         lines: List[ChangePreview] = []
         seen: Set[str] = set()
-        storages: Set[Storage] = set()
+        whitelist_changes: Set[bool] = set()       # one change set writes one document: the target's, or the whitelist
         for change, decl in zip(normalized, decls):
             invalid = self._invalid(decl, target.level, change, seen, self._allowed(decl, change, target, state,
                                                                                     normalized))
@@ -181,7 +186,7 @@ class ConfigAdminService:
             if invalid is not None or decl is None:
                 lines.append(invalid_change(decl, change, invalid or Invalid.UNKNOWN_KEY))
                 continue
-            storages.add(decl.storage[target.level])
+            whitelist_changes.add(decl.storage[target.level] is Storage.WHITELIST)
             if decl.kind is SettingKind.SET:
                 lines.append(preview_set_change(decl, change, frozenset(self._members(decl, state.whitelist))))
             else:
@@ -190,7 +195,7 @@ class ConfigAdminService:
         refusal = None
         if any(line.invalid is not None for line in lines):
             refusal = AdminRefusal.INVALID
-        elif len(storages) > 1:
+        elif len(whitelist_changes) > 1:
             refusal = AdminRefusal.MIXED_DOCUMENTS
         return Preview(target, tuple(lines), expected=expected_of(lines), refusal=refusal)
 
@@ -305,10 +310,22 @@ class ConfigAdminService:
 
     @staticmethod
     def _normalize(change: SettingChange) -> SettingChange:
+        """A change in its stored form: a SET member lowercased and stripped; an amount as a float (a JSON whole
+        number arrives as an int); a list of choices in the order of its allowed values (an invalid one is left for
+        the validation to refuse)."""
         decl = declaration(change.ref.key)
-        if decl is None or decl.kind is not SettingKind.SET or change.ref.member is None:
+        if decl is None:
             return change
-        return SettingChange(SettingRef(change.ref.key, decl.normalize_member(change.ref.member)), change.value)
+        value = change.value
+        if decl.kind is SettingKind.SET and change.ref.member is not None:
+            return SettingChange(SettingRef(change.ref.key, decl.normalize_member(change.ref.member)), value)
+        if decl.value_type is float and type(value) is int:
+            return SettingChange(change.ref, float(value))
+        if decl.value_type is list and isinstance(value, list) and decl.allowed_values is not None \
+                and all(v in decl.allowed_values for v in value):
+            order = {v: i for i, v in enumerate(decl.allowed_values)}
+            return SettingChange(change.ref, sorted(value, key=lambda v: order[v]))
+        return change
 
     def _invalid(self, decl: Optional[SettingDeclaration], level: Level, change: SettingChange,
                  seen: Set[str], allowed: Optional[Tuple[Any, ...]] = None) -> Optional[Invalid]:
@@ -379,10 +396,10 @@ class ConfigAdminService:
                                     for u in await self._users.list_users_of_account(state.account.account_id)]
         elif population:
             users = await self._users.list_users()
-            state.accounts = {a.account_id: a.account_defaults for a in await self._accounts.list_all_accounts()}
+            state.accounts = {a.account_id: account_level(a) for a in await self._accounts.list_all_accounts()}
             for account_id in {u.account_id for u in users if u.account_id} - set(state.accounts):
                 account = await self._accounts.get_account(account_id)      # an inactive account still resolves
-                state.accounts[account_id] = account.account_defaults if account else None
+                state.accounts[account_id] = account_level(account)
             state.population = [LevelMember(u.user_id, u.account_id, u.config) for u in users]
         return state
 
@@ -400,8 +417,7 @@ class ConfigAdminService:
     async def _write(self, target: AdminTarget, lines: Sequence[ChangePreview]) -> bool:
         """One compare-and-set on the target's one document (the preview refused a set spanning two)."""
         decls = [(line, declaration(line.ref.key)) for line in lines]
-        storage = {d.storage[target.level] for _, d in decls if d is not None}.pop()
-        if storage is Storage.WHITELIST:
+        if any(d is not None and d.storage[target.level] is Storage.WHITELIST for _, d in decls):
             return await self._write_whitelist(lines)
         if target.level is Level.SYSTEM:
             built_in = self._configuration.built_in

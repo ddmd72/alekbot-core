@@ -5,8 +5,10 @@ import pytest
 
 from src.domain.config_resolution import BuiltInConfig
 from src.domain.setting_registry import (
-    MEMORY_AND_CONTEXT, REGISTRY, Invalid, Level, MemberFormat, SettingKind, Storage, ValueKind, declaration,
+    MEMORY_AND_CONTEXT, REGISTRY, VOICE_AND_LIMITS, Invalid, Level, MemberFormat, SettingKind, Storage, ValueKind,
+    declaration,
 )
+from src.domain.billing import BillingAccount
 from src.domain.settings import DEFAULT_FACT_REVIEW_INTERVAL_DAYS, ConsolidationSettings, SearchConfig
 from src.domain.user import UserBotConfig
 from src.infrastructure.agent_manifest import ALL_DESCRIPTORS
@@ -46,7 +48,9 @@ class TestEveryDeclaration:
     def test_an_inherited_level_map_field_defaults_to_unset_in_the_level_shape(self, decl):
         if not decl.inherited:
             return
-        default = getattr(UserBotConfig(), decl.field)
+        # S5: a setting the account stores on its entity (the cost alert threshold) has the account as its level shape
+        shape = BillingAccount() if Storage.ACCOUNT_ENTITY in decl.storage.values() else UserBotConfig()
+        default = getattr(shape, decl.field)
         assert default in (None, {}), f"{decl.field} must default to unset, not {default!r}"
 
     def test_a_set_is_system_only_in_the_whitelist_store(self, decl):
@@ -128,7 +132,9 @@ def test_a_memory_setting_is_an_integer_of_at_least_one_at_the_levels_of_its_res
 
 
 def test_the_other_kinds_carry_no_minimum():
-    assert [(d.key, d.value_kind, d.minimum) for d in REGISTRY if d not in MEMORY_AND_CONTEXT] == [
+    # S5: the voice and limits group carries its own minimums, pinned by its group test below
+    assert [(d.key, d.value_kind, d.minimum) for d in REGISTRY
+            if d not in MEMORY_AND_CONTEXT and d not in VOICE_AND_LIMITS] == [
         ("intent_access", ValueKind.BOOLEAN, None), ("external_tasks_enabled", ValueKind.BOOLEAN, None),
         ("whitelist_emails", ValueKind.SET, None), ("whitelist_domains", ValueKind.SET, None),
         # S4: the models group
@@ -180,6 +186,59 @@ def test_only_an_integer_of_at_least_the_minimum_is_honoured(stored, honoured):
     assert declaration("external_tasks_enabled").honours(stored) is True       # no minimum: every stored value
 
 
-def test_the_video_cap_is_not_a_setting_yet():
-    assert declaration("max_video_duration_s") is None
-    assert "max_video_duration_s" not in {d.field for d in REGISTRY}
+# ------------------------------------------------------------------------------------------- voice and limits (S5)
+
+from src.domain.setting_registry import Effect  # noqa: E402
+
+def test_the_voice_and_limits_group_declares_its_kinds_levels_and_storage():
+    by_key = {d.key: d for d in REGISTRY if d.group == "admin.group.voice_limits"}
+    assert {k: (d.value_kind, d.minimum, d.levels) for k, d in by_key.items()} == {
+        "voice_provider": (ValueKind.CHOICE, None, frozenset(Level)),
+        "voice_fact_domains": (ValueKind.CHOICES, None, frozenset(Level)),
+        "max_video_duration_s": (ValueKind.INTEGER, 1, frozenset(Level)),
+        "daily_cost_limit": (ValueKind.DECIMAL, 0.01, frozenset({Level.SYSTEM, Level.ACCOUNT})),
+    }
+    assert dict(by_key["daily_cost_limit"].storage) == {Level.SYSTEM: Storage.LEVEL_MAP,
+                                                        Level.ACCOUNT: Storage.ACCOUNT_ENTITY}
+    assert by_key["daily_cost_limit"].effects == () and all(
+        d.effects == (Effect.EVICT_AGENT_SNAPSHOT,) for k, d in by_key.items() if k != "daily_cost_limit")
+
+
+@pytest.mark.parametrize("key, stored, honoured", [
+    ("voice_fact_domains", [], True), ("voice_fact_domains", ["work", "anything"], True),
+    ("voice_fact_domains", ("work",), False), ("voice_fact_domains", ["work", 3], False),
+    ("voice_fact_domains", "work", False),
+    ("daily_cost_limit", 5, True), ("daily_cost_limit", 0.01, True), ("daily_cost_limit", 0.005, False),
+    ("daily_cost_limit", 0, False), ("daily_cost_limit", float("nan"), False), ("daily_cost_limit", float("inf"), False),
+    ("daily_cost_limit", True, False), ("daily_cost_limit", "5", False),
+    ("max_video_duration_s", 1, True), ("max_video_duration_s", 0, False), ("max_video_duration_s", 2.0, False),
+    ("voice_provider", "no-such-provider", True),
+])
+def test_what_a_voice_and_limits_value_honours(key, stored, honoured):
+    assert declaration(key).honours(stored) is honoured
+
+
+@pytest.mark.parametrize("key, level, value, invalid", [
+    ("voice_provider", Level.USER, "openai", None), ("voice_provider", Level.SYSTEM, "grok", Invalid.BAD_VALUE),
+    ("voice_fact_domains", Level.ACCOUNT, ["work", "food"], None), ("voice_fact_domains", Level.USER, [], None),
+    ("voice_fact_domains", Level.USER, ["work", "work"], Invalid.BAD_VALUE),
+    ("voice_fact_domains", Level.USER, ["agent_directives"], Invalid.BAD_VALUE),
+    ("voice_fact_domains", Level.USER, ["biographical"], Invalid.BAD_VALUE),     # an old value is read, never written
+    ("voice_fact_domains", Level.USER, "work", Invalid.BAD_VALUE),
+    ("daily_cost_limit", Level.ACCOUNT, 7.5, None), ("daily_cost_limit", Level.ACCOUNT, 7, Invalid.BAD_VALUE),
+    ("daily_cost_limit", Level.SYSTEM, 0.0, Invalid.BAD_VALUE),
+    ("daily_cost_limit", Level.USER, 7.5, Invalid.LEVEL_NOT_ACCEPTED),
+    ("max_video_duration_s", Level.ACCOUNT, 0, Invalid.BAD_VALUE),
+])
+def test_a_voice_and_limits_change_is_validated(key, level, value, invalid):
+    assert declaration(key).validate(level, None, value) is invalid
+
+
+def test_lelik_reads_an_old_stored_list_as_the_registry_keys_and_every_choice_is_labelled():
+    from src.domain.fact_domains import voice_open_default
+    decl = declaration("voice_fact_domains")
+    assert decl.read(["preference", "biographical"]) == list(voice_open_default())
+    assert decl.read(["medical_records", "typo"]) == ["health"]
+    assert set(decl.value_labels) == set(decl.allowed_values)
+    assert all(set(labels) == {"en", "uk", "fr", "es"} for labels in decl.value_labels.values())
+    assert declaration("voice_provider").read("xai") == "xai"

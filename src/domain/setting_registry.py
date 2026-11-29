@@ -17,9 +17,13 @@ Shape (what later slices add without changing it):
   model pin from the catalogue of the agent's resolved provider, checked by the write service).
 - **storage per level** — the level map (`UserProfile.config`, `BillingAccount.account_defaults`, the SYSTEM document),
   a field of the account entity itself (`ACCOUNT_ENTITY`), or the whitelist's own store.
-- **value kind and minimum** — what a row edits (`ValueKind`: a boolean, an integer, set membership) and, for an
-  integer, its lowest valid value; a stored value below the minimum is no setting (`honours`): the resolver skips it,
-  the write service refuses it, the strip tool removes it.
+- **value kind and minimum** — what a row edits (`ValueKind`: a boolean, an integer, a decimal amount, one choice,
+  several choices, set membership) and, for a number, its lowest valid value; a stored value below the minimum (or not
+  of the declared form: not a list of names for several choices) is no setting (`honours`): the resolver skips it, the
+  write service refuses it, the strip tool removes it.
+- **value labels and reading** — what the choices are called in each UI language (`value_labels`, when they are data
+  of another registry: the fact domains), and how the consumer reads a stored value when that differs from its stored
+  form (`reads_as`: an old fact-domain value maps to the registry keys that replace it), so the area shows what applies.
 - **effects**, **applies_when** and the **proof rule** (which direction of a change needs a fresh proof on the owner's
   session) are data the preview carries and the apply enforces.
 
@@ -29,10 +33,14 @@ types it is written in).
 from dataclasses import dataclass
 from enum import Enum
 from types import MappingProxyType
-from typing import Any, FrozenSet, Iterable, Mapping, Optional, Tuple
+import math
+from typing import Any, Callable, FrozenSet, Iterable, List, Mapping, Optional, Tuple
 
-from .user import PerformanceTier
+from .billing import DEFAULT_DAILY_COST_LIMIT
+from .fact_domains import FACT_DOMAINS, Domain
+from .user import DEFAULT_VOICE_FACT_DOMAINS, PerformanceTier, voice_domain_keys
 from .settings import DEFAULT_FACT_REVIEW_INTERVAL_DAYS, ConsolidationSettings, SearchConfig
+from .voice_provider_profile import DEFAULT_VOICE_PROVIDER, VOICE_PROVIDER_PROFILES
 
 
 class Level(str, Enum):
@@ -65,14 +73,17 @@ class AppliesWhen(str, Enum):
     NEXT_AGENT_BUILD = "next_agent_build"
     NEXT_CONSOLIDATION_CHECK = "next_consolidation_check"
     NEXT_SCHEDULED_RUN = "next_scheduled_run"
-    NEXT_CALL = "next_call"
+    NEXT_CALL = "next_call"                              # the next voice call
+    NEXT_USAGE_INCREMENT = "next_usage_increment"        # the next recorded usage of the account
 
 
 class ValueKind(str, Enum):
     """What a row of the area edits: the client picks its control from it."""
     BOOLEAN = "boolean"
     INTEGER = "integer"
+    DECIMAL = "decimal"                  # an amount (the cost alert threshold, in US dollars)
     CHOICE = "choice"                    # one of the allowed values (a tier, a provider, a model)
+    CHOICES = "choices"                  # a list of allowed values, inherited as a whole (Lelik's fact domains)
     SET = "set"                          # members added and removed
 
 
@@ -147,8 +158,10 @@ class SettingDeclaration:
     allowed_values: Optional[Tuple[Any, ...]] = None
     member_format: Optional[MemberFormat] = None    # SET only
     proof: ProofRule = ProofRule()
-    minimum: Optional[int] = None               # an integer's lowest valid value
+    minimum: Optional[float] = None             # a number's lowest valid value
     subfield: Optional[str] = None              # FAMILY only: the field of the member's stored object
+    value_labels: Optional[Mapping[str, Mapping[str, str]]] = None   # value -> UI language -> label
+    reads_as: Optional[Callable[[Any], Any]] = None    # a stored value as its consumer reads it (None: as stored)
 
     @property
     def value_kind(self) -> ValueKind:
@@ -156,15 +169,30 @@ class SettingDeclaration:
             return ValueKind.SET
         if self.value_type is str:
             return ValueKind.CHOICE
+        if self.value_type is list:
+            return ValueKind.CHOICES
+        if self.value_type is float:
+            return ValueKind.DECIMAL
         return ValueKind.BOOLEAN if self.value_type is bool else ValueKind.INTEGER
 
     def honours(self, stored: Any) -> bool:
-        """Whether a stored (not None) value is a setting the resolver takes. A value below the minimum, or not an
-        integer where one is declared, is invalid input: it is skipped and the key inherits (the strip tool removes
-        it). Without a minimum every stored value is taken."""
+        """Whether a stored (not None) value is a setting the resolver takes. A list of choices must be a list of
+        names; a number below the minimum, not an integer where one is declared, or not a finite number where an
+        amount is, is invalid input: it is skipped and the key inherits (the strip tool removes it). Without a minimum
+        every other stored value is taken."""
+        if self.value_type is list:
+            return isinstance(stored, list) and all(isinstance(value, str) for value in stored)
         if self.minimum is None:
             return True
-        return type(stored) is int and stored >= self.minimum
+        if self.value_type is float:
+            number = type(stored) in (int, float) and math.isfinite(stored)
+        else:
+            number = type(stored) is int
+        return number and stored >= self.minimum
+
+    def read(self, stored: Any) -> Any:
+        """A resolved value as its consumer reads it (`reads_as`), else as it is."""
+        return stored if self.reads_as is None else self.reads_as(stored)
 
     @property
     def inherited(self) -> bool:
@@ -207,6 +235,8 @@ class SettingDeclaration:
             return None if value is True or value is None else Invalid.BAD_VALUE
         if value is None:
             return None
+        if self.value_type is list:
+            return _choices_invalid(value, self.allowed_values)
         if type(value) is not self.value_type:
             return Invalid.BAD_VALUE
         if self.allowed_values is not None and value not in self.allowed_values:
@@ -216,6 +246,15 @@ class SettingDeclaration:
         if allowed is not None and value not in set(allowed):
             return Invalid.BAD_VALUE
         return None
+
+
+def _choices_invalid(value: Any, allowed: Optional[Tuple[Any, ...]]) -> Optional[Invalid]:
+    """A list of choices: names, none twice, each allowed (an empty list is a value: no choice)."""
+    if not isinstance(value, list) or not all(type(v) is str for v in value) or len(set(value)) != len(value):
+        return Invalid.BAD_VALUE
+    if allowed is not None and any(v not in allowed for v in value):
+        return Invalid.BAD_VALUE
+    return None
 
 
 def _member_ok(member_format: Optional[MemberFormat], member: str) -> bool:
@@ -365,8 +404,56 @@ COMPLEXITY_PROVIDER = _model_family("complexity_provider", field_name=COMPLEXITY
 MODEL_SETTINGS: Tuple[SettingDeclaration, ...] = (
     AGENT_TIERS, AGENT_PROVIDERS, AGENT_THINKING, MODEL_PINS, COMPLEXITY_TIER, COMPLEXITY_THINKING, COMPLEXITY_PROVIDER)
 
+# ---------------------------------------------------------------------------------------- voice and limits (S5)
+# Lelik's voice provider and call-start fact domains (read when the user's Lelik is built: the eviction makes it the
+# next call), the video duration cap (read when the video agent is built), and the cost alert threshold, a field of the
+# account entity (SYSTEM + ACCOUNT; read by the usage increment, advisory: crossing it alerts, never blocks).
+VOICE_GROUP = "admin.group.voice_limits"
+# The video agent's duration cap without a setting (VIDEO_GENERATION_RFC §3.11 decision #10).
+DEFAULT_MAX_VIDEO_DURATION_S = 10
+VOICE_PROVIDERS: Tuple[str, ...] = tuple(VOICE_PROVIDER_PROFILES)
+# The registry keys a voice list may name, in the registry's order: every life area but the standing directives, which
+# Lelik's call-start context never carries (decisions/lelik_warm_context.md).
+VOICE_DOMAIN_CHOICES: Tuple[str, ...] = tuple(e.key for e in FACT_DOMAINS if e.key != Domain.AGENT_DIRECTIVES)
+
+
+def _voice_keys(stored: Any) -> List[str]:
+    """A resolved voice list as Lelik reads it: registry keys (an old value mapped, an unknown one dropped)."""
+    return list(voice_domain_keys(stored)[0])
+
+
+def _voice_setting(key: str, *, value_type: type, built_in: Any, applies_when: AppliesWhen,
+                   levels: FrozenSet[Level] = _ALL_LEVELS, effects: Tuple[Effect, ...] = (Effect.EVICT_AGENT_SNAPSHOT,),
+                   storage: Optional[Mapping[Level, Storage]] = None, **extra: Any) -> SettingDeclaration:
+    return SettingDeclaration(
+        key=key, kind=SettingKind.SCALAR, field=key, value_type=value_type, group=VOICE_GROUP,
+        title_key=f"admin.{key}.title", hint_key=f"admin.{key}.hint", levels=levels,
+        storage=storage or MappingProxyType({level: Storage.LEVEL_MAP for level in levels}), effects=effects,
+        applies_when=applies_when, built_in=built_in, **extra)
+
+
+# A stored name no profile has keeps today's reading: the call runs on the default provider (the factory logs it).
+VOICE_PROVIDER = _voice_setting(
+    "voice_provider", value_type=str, built_in=DEFAULT_VOICE_PROVIDER, applies_when=AppliesWhen.NEXT_CALL,
+    allowed_values=VOICE_PROVIDERS)
+VOICE_FACT_DOMAINS = _voice_setting(
+    "voice_fact_domains", value_type=list, built_in=list(DEFAULT_VOICE_FACT_DOMAINS), applies_when=AppliesWhen.NEXT_CALL,
+    allowed_values=VOICE_DOMAIN_CHOICES, reads_as=_voice_keys,
+    value_labels=MappingProxyType({e.key: e.labels for e in FACT_DOMAINS if e.key in VOICE_DOMAIN_CHOICES}))
+MAX_VIDEO_DURATION_S = _voice_setting(
+    "max_video_duration_s", value_type=int, built_in=DEFAULT_MAX_VIDEO_DURATION_S, applies_when=AppliesWhen.NEXT_TURN,
+    minimum=1)
+# An amount in US dollars, at least one cent: a stored 0 or less is no setting (the key inherits).
+DAILY_COST_LIMIT = _voice_setting(
+    "daily_cost_limit", value_type=float, built_in=DEFAULT_DAILY_COST_LIMIT,
+    applies_when=AppliesWhen.NEXT_USAGE_INCREMENT, levels=_SYSTEM_AND_ACCOUNT, effects=(),
+    storage=MappingProxyType({Level.SYSTEM: Storage.LEVEL_MAP, Level.ACCOUNT: Storage.ACCOUNT_ENTITY}), minimum=0.01)
+VOICE_AND_LIMITS: Tuple[SettingDeclaration, ...] = (VOICE_PROVIDER, VOICE_FACT_DOMAINS, MAX_VIDEO_DURATION_S,
+                                                     DAILY_COST_LIMIT)
+
 REGISTRY: Tuple[SettingDeclaration, ...] = (
     INTENT_ACCESS, EXTERNAL_TASKS_ENABLED, WHITELIST_EMAILS, WHITELIST_DOMAINS, *MEMORY_AND_CONTEXT, *MODEL_SETTINGS,
+    *VOICE_AND_LIMITS,
 )
 
 _BY_KEY = {d.key: d for d in REGISTRY}

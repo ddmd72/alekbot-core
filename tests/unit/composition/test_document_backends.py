@@ -64,10 +64,11 @@ def _container(monkeypatch, *, bucket: str, backends):
               "CONSOLIDATION": ConsolidationSettings(), "GCS_MEDIA_BUCKET": bucket}
     db = MagicMock(name="firestore_db_client")
     users, quota = MagicMock(name="user_repo"), MagicMock(name="quota_service")
+    monkeypatch.setattr(service_container_module, "build_quota_service", lambda *args: quota)
     container = ServiceContainer(config=config, db_client=db, env_config=env_config,
                                  deploy_topology=build_deploy_topology({}, env_config),
                                  account_repo=AsyncMock(spec=AccountRepository), cipher=AesGcmTestCipher(),
-                                 user_repo=users, quota_service=quota, document_backends=backends)
+                                 user_repo=users, bill_usage=True, document_backends=backends)
     return container, db, users, quota
 
 

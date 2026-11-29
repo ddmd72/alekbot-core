@@ -14,6 +14,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from ..config.environment import EnvironmentConfig
 from . import cipher_setup
+from .operations_setup import build_quota_service
 from ..ports.account_repository import AccountRepository
 from ..ports.cipher_port import CipherPort
 from ..ports.llm_port import LLMPort
@@ -106,7 +107,6 @@ from .document_service_setup import DocumentBackends, build_document_service
 from .email_card_setup import attach_email_card_step
 from .email_classifier_runner import EmailClassifierRunner
 from .fact_profiler_runner import FactProfilerRunner, profiler_model
-from ..ports.quota_service import QuotaService
 from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
 
@@ -119,6 +119,8 @@ class ServiceContainer:
     Accepts infrastructure primitives (config, db_client, env_config) plus
     collaborator ports (account_repo, overflow_callback) and produces typed
     service instances for injection into UserAgentFactory via agent_services().
+    `bill_usage` (the main service): build the one quota service right after the configuration service, whose SYSTEM
+    level its budget alert reads (`operations_setup.build_quota_service`); False (scripts, tests): `quota_service` None.
     """
 
     def __init__(
@@ -132,7 +134,7 @@ class ServiceContainer:
         alert_webhook: Optional[Any] = None,
         cipher: Optional[CipherPort] = None,
         user_repo: Optional[UserRepository] = None,
-        quota_service: Optional[QuotaService] = None,
+        bill_usage: bool = False,
         document_backends: Optional[DocumentBackends] = None,
     ) -> None:
         # ------------------------------------------------------------------
@@ -293,21 +295,6 @@ class ServiceContainer:
                 deleted_sources=note_deleted_sources,
             )
 
-        # The note service: built whatever the kill switch says (off stops writes, reads answer, §3.6); not for memory (§1.4).
-        self.drive_note_service: Optional[DriveNoteService] = None
-        self.drive_notes_enabled: bool = drive_notes_switch_on(os.getenv(DRIVE_NOTES_ENABLED_ENV))
-        if self.user_drive is not None and self.drive_index_repo is not None \
-                and self.drive_connection_service is not None:
-            self.drive_note_service = build_drive_note_service(
-                db_client, env_config, notes=self.drive_note_repo, drive=self.user_drive, index=self.drive_index_repo,
-                embeddings=self.embedding_service, connections=self.drive_connection_service,
-                security_port=shared_security_port,
-                nudge_queue=self.drive_task_queue, access=self.user_drive_service, quota=quota_service,
-            )
-
-        self.notes_adapter = FirestoreAgentNoteAdapter(db_client, env_config)
-        self.recurrence_adapter = DateutilRecurrenceAdapter()
-
         # ------------------------------------------------------------------
         # Config + biographical context (shared; per-user limits resolved later)
         # ------------------------------------------------------------------
@@ -328,6 +315,23 @@ class ServiceContainer:
             built_in=build_built_in_config(config["CONSOLIDATION"], registry=self.registry),
             system_store=self.system_config_store,
         )
+        self.quota_service = build_quota_service(account_repo, alert_webhook, self.config_service) if bill_usage else None
+
+        # The note service: built whatever the kill switch says (off stops writes, reads answer, §3.6); not for memory (§1.4).
+        self.drive_note_service: Optional[DriveNoteService] = None
+        self.drive_notes_enabled: bool = drive_notes_switch_on(os.getenv(DRIVE_NOTES_ENABLED_ENV))
+        if self.user_drive is not None and self.drive_index_repo is not None \
+                and self.drive_connection_service is not None:
+            self.drive_note_service = build_drive_note_service(
+                db_client, env_config, notes=self.drive_note_repo, drive=self.user_drive, index=self.drive_index_repo,
+                embeddings=self.embedding_service, connections=self.drive_connection_service,
+                security_port=shared_security_port,
+                nudge_queue=self.drive_task_queue, access=self.user_drive_service, quota=self.quota_service,
+            )
+
+        self.notes_adapter = FirestoreAgentNoteAdapter(db_client, env_config)
+        self.recurrence_adapter = DateutilRecurrenceAdapter()
+
         self.repository = FirestoreFactRepository(
             db_client,
             env_config,
@@ -375,7 +379,7 @@ class ServiceContainer:
             context_builder=self.context_builder,
             user_repo=user_repo,
             prompt_builder=PromptBuilder(repo=None, assembly_service=self.assembly_service),
-            quota_service=quota_service,
+            quota_service=self.quota_service,
             prompt_content_store=self.prompt_content_store,
             effective_config=self.config_service.effective_for,
         )
@@ -395,7 +399,7 @@ class ServiceContainer:
             context_builder=self.context_builder,
             prompt_builder=PromptBuilder(repo=None, assembly_service=self.assembly_service),
             model=profiler_model(os.getenv("FACT_PROFILER_MODEL")),
-            quota_service=quota_service,
+            quota_service=self.quota_service,
             prompt_content_store=self.prompt_content_store,
         )
         self.email_indexing_service = EmailIndexingService(
@@ -463,7 +467,7 @@ class ServiceContainer:
             build_document_service(
                 context_builder=self.context_builder, users=user_repo, assembly_service=self.assembly_service,
                 effective_config=self.config_service.effective_for,
-                quota=quota_service, transcriber=document_backends.transcriber,
+                quota=self.quota_service, transcriber=document_backends.transcriber,
                 transcript_cache=FirestoreTranscriptCache(db_client, env_config.audio_transcripts_collection),
                 parser=document_backends.parser)
             if self.file_storage and document_backends is not None else None)
@@ -484,7 +488,7 @@ class ServiceContainer:
             if self.file_storage else None
         )
         attach_email_card_step(self.email_indexing_service, self, documents, db_client, env_config, user_repo,
-                               quota_service)
+                               self.quota_service)
         # The shared stateless port (built with the drive wiring above), not the assembly service's: that one is a
         # local inside build_prompt_assembly_service and _init_assembly_service may return None — widening its
         # return for skills would couple two unrelated features.

@@ -20,7 +20,7 @@ from .config_resolution import (
 from .model_settings import CodePin, as_name, catalogue_models, effective_provider
 from .setting_registry import (
     AGENT_PROVIDERS, AGENT_THINKING, AGENT_TIERS, COMPLEXITY_PROVIDER, COMPLEXITY_THINKING, COMPLEXITY_TIER, MODEL_PINS,
-    AppliesWhen, Effect, Invalid, Level, SettingDeclaration, SettingRef, Source, ValueKind,
+    AppliesWhen, Effect, Invalid, Level, SettingDeclaration, SettingKind, SettingRef, Source, ValueKind,
 )
 from .task_complexity import TaskComplexity
 from .user import PerformanceTier, UserBotConfig
@@ -193,10 +193,11 @@ class SettingRow:
     """One setting as the area shows it at a target: every level's stored value (None = not set there), the effective
     value with its source, and the drift of a SYSTEM override. For a SET: `members` (system only).
 
-    What the row edits: `value_kind` (a boolean, an integer, set membership), for an integer its `minimum` (the
-    editor refuses a lower value; None for the other kinds), and `levels`, the levels that accept the setting (most
-    general first: the levels a row's hint may name). A stored value below the minimum is shown at its level as stored
-    and is not the effective value (the resolver skips it)."""
+    What the row edits: `value_kind` (a boolean, an integer, a decimal amount, one choice, several choices, set
+    membership), for a number its `minimum` (the editor refuses a lower value; None for the other kinds), and `levels`,
+    the levels that accept the setting (most general first: the levels a row's hint may name). A stored value below the
+    minimum is shown at its level as stored and is not the effective value (the resolver skips it). What a choice row
+    offers is in `AdminView.options`."""
     ref: SettingRef
     title_key: str
     hint_key: str
@@ -211,8 +212,25 @@ class SettingRow:
     drift: Optional[Drift] = None
     members: Tuple[str, ...] = ()
     value_kind: ValueKind = ValueKind.BOOLEAN
-    minimum: Optional[int] = None
+    minimum: Optional[float] = None
     levels: Tuple[Level, ...] = ()
+
+
+@dataclass(frozen=True)
+class RowOptions:
+    """What a choice row of a scalar setting offers (the voice provider, Lelik's fact domains): its `allowed` values
+    in order, their `labels` per UI language (value -> language -> label; empty: the client names them), and, for a
+    setting whose consumer reads a stored value in another form (`SettingDeclaration.reads_as`: an old fact-domain value
+    as the registry keys that replace it), `reads_as`: by "built_in", "system", "account", "user" and "effective", the
+    value of the row there as its consumer reads it (a level that stores nothing is absent)."""
+    allowed: Tuple[Any, ...] = ()
+    labels: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+    reads_as: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "labels", MappingProxyType({k: MappingProxyType(dict(v))
+                                                             for k, v in self.labels.items()}))
+        object.__setattr__(self, "reads_as", MappingProxyType(dict(self.reads_as)))
 
 
 @dataclass(frozen=True)
@@ -254,16 +272,19 @@ class ComplexityRow:
 @dataclass(frozen=True)
 class AdminView:
     """`rows`: every registry setting at the target except the models group, which comes as its two tables (`models`
-    per agent, `complexity` per router complexity), built from the same rows."""
+    per agent, `complexity` per router complexity), built from the same rows. `options`: by row token, what each choice
+    row of a scalar offers (`RowOptions`)."""
     target: AdminTarget
     rows: Tuple[SettingRow, ...]
     read_only: Mapping[str, Any] = field(default_factory=dict)
     refusal: Optional[AdminRefusal] = None
     models: Tuple[AgentModelRow, ...] = ()
     complexity: Tuple[ComplexityRow, ...] = ()
+    options: Mapping[str, RowOptions] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "read_only", MappingProxyType(dict(self.read_only)))
+        object.__setattr__(self, "options", MappingProxyType(dict(self.options)))
 
 
 @dataclass(frozen=True)
@@ -336,6 +357,20 @@ def preview_change(decl: SettingDeclaration, change: SettingChange, target: Admi
         source_old=old.source, source_new=new.source, affected=affected, applies_when=decl.applies_when,
         effects=_effects(decl.effects, affected, moved_accounts), revert=SettingChange(change.ref, stored_old),
         requires_proof=decl.proof.required(old.value, new.value), affected_accounts=frozenset(moved_accounts))
+
+
+def row_options(decl: SettingDeclaration, row: SettingRow) -> Optional[RowOptions]:
+    """The options of a choice row of a scalar with closed allowed values; None for every other row."""
+    if decl.kind is not SettingKind.SCALAR or decl.value_kind not in (ValueKind.CHOICE, ValueKind.CHOICES) \
+            or decl.allowed_values is None:
+        return None
+    reads_as: Dict[str, Any] = {}
+    if decl.reads_as is not None:
+        for name, value in (("built_in", row.built_in), ("system", row.system), ("account", row.account),
+                            ("user", row.user), ("effective", row.effective)):
+            if value is not None:
+                reads_as[name] = decl.read(value)
+    return RowOptions(allowed=tuple(decl.allowed_values), labels=dict(decl.value_labels or {}), reads_as=reads_as)
 
 
 def preview_set_change(decl: SettingDeclaration, change: SettingChange, members: FrozenSet[str]) -> ChangePreview:

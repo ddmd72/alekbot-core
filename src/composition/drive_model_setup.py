@@ -21,7 +21,7 @@ no fallback (a primary outage defers model work, §24.8).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, Mapping, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple
 
 from ..adapters.claude_adapter import ClaudeAdapter
 from ..adapters.file_localization_adapter import FileLocalizationAdapter
@@ -30,7 +30,7 @@ from ..adapters.gemini_adapter import GeminiAdapter
 from ..adapters.gemini_batch_adapter import GeminiBatchAdapter
 from ..adapters.in_memory_provider_resilience import InMemoryProviderResilience
 from ..adapters.openai_adapter import OpenAIAdapter
-from ..domain.config_resolution import EffectiveFor
+from ..domain.config_resolution import EffectiveConfig, EffectiveFor
 from ..domain.document_extraction import PARSER, READER
 from ..domain.user import PerformanceTier
 from ..ports.account_repository import AccountRepository
@@ -115,13 +115,15 @@ class DriveModels:
 
 def build_drive_models(*, parser: Any, users: UserRepository, account_repo: AccountRepository,
                        assembly_service: Any, keys: Mapping[str, Optional[str]], effective_config: EffectiveFor,
-                       alert_sink: Optional[AlertSinkPort] = None) -> DriveModels:
+                       alert_sink: Optional[AlertSinkPort] = None,
+                       system_config: Optional[Callable[[], Awaitable[EffectiveConfig]]] = None) -> DriveModels:
     """The indexer's model runners. `parser` is the parse adapter (a ContentExtractorPort and a PdfSplitterPort):
     the sandbox's in the indexer. `effective_config` resolves each user's model settings per call (the indexer's
-    `ConfigurationService`, its SYSTEM level re-read after the bounded maximum age)."""
+    `ConfigurationService`, its SYSTEM level re-read after the bounded maximum age); `system_config` the SYSTEM level the
+    quota service takes the budget alert's inherited threshold from (None: the built-in)."""
     context_builder = build_drive_context_builder(keys)
     prompt_builder = _DrivePromptBuilder(repo=None, assembly_service=assembly_service)
-    quota = FirestoreQuotaService(account_repo, alert_sink=alert_sink)
+    quota = FirestoreQuotaService(account_repo, alert_sink=alert_sink, system_config=system_config)
     splitter: PdfSplitterPort = parser
     reader = DriveReaderRunner(context_builder, users, prompt_builder, splitter, quota_service=quota,
                                effective_config=effective_config)

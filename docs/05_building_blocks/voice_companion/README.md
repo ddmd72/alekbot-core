@@ -85,9 +85,13 @@ chat history, drive and billing.
 ### Preparing a call
 
 2. `session_config` fails closed: if the persona context or the prompt cannot be built the call does not open (no empty
-   prompt). The context is the ordinary facts of the user's `voice_fact_domains`, no standing directives and the primary
-   channel's recent history (`lelik_warm_context.md`).
-3. The provider is the user's `voice_provider` or the default (`resolve_voice_profile`). One `VoiceProviderProfile` carries
+   prompt). The context is the ordinary facts of the user's resolved `voice_fact_domains` (a registry setting at SYSTEM,
+   ACCOUNT and USER, CONFIG_OVERRIDE_HIERARCHY_RFC §5 S5: the user's list, else the account's, else the SYSTEM level, else
+   the registry's voice-open default; an old stored fact-domain value is read as the keys that replace it), no standing
+   directives and the primary channel's recent history (`lelik_warm_context.md`).
+3. The provider is the user's resolved `voice_provider` (the same three levels over the built-in
+   `DEFAULT_VOICE_PROVIDER`; a name no profile has runs on the default, logged; `resolve_voice_profile`). Both are read
+   when the user's Lelik is built, so an admin change evicts the snapshot and applies from the next call. One `VoiceProviderProfile` carries
    what differs per provider; its `VoiceSessionSpec` rides in the session config under `voice`, so the relay never guesses.
 4. The interpreter declares no tools; every other mode gets `delegate_to_specialist` and `send_to_chat`. With
    `LELIK_XAI_NATIVE_SEARCH` on, a natively searching provider loses the delegated light search.

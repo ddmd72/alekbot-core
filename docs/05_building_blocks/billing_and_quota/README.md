@@ -38,10 +38,13 @@ writes: `src/domain/billing.py::AccountUsageStats`.
   (`prev_daily_*` with `prev_daily_date`, `prev_monthly_*` with its month). Readers that run on the wall clock must go
   through `AccountUsageStats.usage_for_date` and `usage_for_month`, which resolve a day or month against those stamps
   instead of trusting the raw counters (an idle yesterday reads 0, not the last active day).
-- `daily_cost_limit` on the account (default `DEFAULT_DAILY_COST_LIMIT`): the alert threshold. `daily_token_limit` and
-  `monthly_cost_limit` are stored but nothing enforces them.
-- Written by `FirestoreAccountRepository.increment_account_usage`, only; read by the daily summary and by the increment
-  itself.
+- `daily_cost_limit` on the account: the alert threshold, a setting of the configuration registry stored on the account
+  entity (CONFIG_OVERRIDE_HIERARCHY_RFC §5 S5; SYSTEM and ACCOUNT levels, edited in the owner's administration area).
+  None = the account has no own threshold and inherits the SYSTEM level, else the built-in `DEFAULT_DAILY_COST_LIMIT`
+  ($5); a stored value under one cent is no setting and inherits. `daily_token_limit` and `monthly_cost_limit` are
+  stored but nothing enforces them.
+- The counters are written by `FirestoreAccountRepository.increment_account_usage`, only; read by the daily summary and
+  by the increment itself.
 
 **The price tables** are constants in `src/domain/billing.py`, the one place a price is changed: every price table and rate lives there (text and
 embedding models with their cache multipliers, image and video services, the realtime voice legs, audio transcription),
@@ -75,9 +78,15 @@ and written tokens from the prompt leg and logs a warning if they overlap.
    (the failover model after a cross-provider failover, not the one asked for).
 3. `BaseAgent._flush_billing` writes the ledger once at the end: `QuotaService.record_usage` with `TokenLedger.cost`
    (each model leg at its own rates, summed), `total_tokens`, and `dominant_model` as a label only.
-4. `src/adapters/firestore_quota_service.py::FirestoreQuotaService.record_usage` calls
-   `FirestoreAccountRepository.increment_account_usage` and, when the returned `UsageIncrement.crossed_daily_limit` is
-   true, posts to the alert sink (`AlertSinkPort`, wired in `src/composition/operations_setup.py`).
+4. `src/adapters/firestore_quota_service.py::FirestoreQuotaService.record_usage` resolves the threshold an account
+   without its own inherits (its `system_config`: `ConfigurationService.effective_for_system`, the SYSTEM level cached per
+   process; without it, or when it fails, the built-in), calls `FirestoreAccountRepository.increment_account_usage` with
+   it (the increment takes the account's own stored threshold first, read with the counters) and, when the returned
+   `UsageIncrement.crossed_daily_limit` is true, posts to the alert sink (`AlertSinkPort`). The main service's one quota
+   service is built by `ServiceContainer` (`bill_usage=True`) right after its configuration service
+   (`src/composition/operations_setup.py::build_quota_service`), and the billing agent over it by the graph
+   (`build_billing_agent`); the indexer passes its own configuration service, the research job one over the same
+   database (`job_main._system_config`).
 
 The write is awaited, never detached (Cloud Run throttles CPU after the response), and **swallows its errors**: a failed
 write loses that call's usage and is only logged.

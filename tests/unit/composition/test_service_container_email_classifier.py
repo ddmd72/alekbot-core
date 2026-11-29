@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 from src.composition.deploy_topology import build_deploy_topology
 from src.composition.email_classifier_runner import EmailClassifierRunner
+from src.composition import service_container
 from src.composition.service_container import ServiceContainer
 from src.config.environment import EnvironmentConfig
 from src.domain.settings import ConsolidationSettings
@@ -33,7 +34,8 @@ def test_the_indexing_service_classifies_through_the_runner_with_the_users_quota
     users = AsyncMock(spec=UserRepository)
     quota = AsyncMock(spec=QuotaService)
 
-    container = _container(monkeypatch, user_repo=users, quota_service=quota)
+    monkeypatch.setattr(service_container, "build_quota_service", lambda *args: quota)
+    container = _container(monkeypatch, user_repo=users, bill_usage=True)
 
     runner = container.email_indexing_service._classifier
     assert isinstance(runner, EmailClassifierRunner) and runner is container.email_classifier

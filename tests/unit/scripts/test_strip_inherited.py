@@ -460,3 +460,57 @@ async def test_a_level_plans_only_that_level(models_world):
     w = models_world
     _, lines = await w.run(apply=False, level=Level.USER)
     assert any(line.startswith("user ") for line in lines) and not any(line.startswith("account ") for line in lines)
+
+
+# ------------------------------------------------------------------------------------------- voice and limits (S5)
+# Live shapes (the S5 dry run): users storing Lelik's old default list or nothing, a video cap of 15; accounts storing no
+# voice value and no threshold. Plus an account storing the built-in threshold and one its own, and a user storing the
+# current default list, for the verdicts.
+
+async def voice_world() -> World:
+    w = World()
+    for account_id, threshold in (("acct-001-long", 5.0), ("acct-002-long", 9.0), ("acct-003-long", None)):
+        await w.accounts.create_account(BillingAccount(account_id=account_id, daily_cost_limit=threshold,
+                                                       account_defaults=UserBotConfig(semantic_search_limit=30)))
+    from src.domain.user import DEFAULT_VOICE_FACT_DOMAINS
+    configs = {
+        "user-001-long": UserBotConfig(voice_fact_domains=["biographical", "preference"]),
+        "user-002-long": UserBotConfig(voice_fact_domains=list(DEFAULT_VOICE_FACT_DOMAINS), max_video_duration_s=15),
+        "user-003-long": UserBotConfig(voice_fact_domains=["work"]),
+        "user-004-long": UserBotConfig(),
+    }
+    for user_id, config in configs.items():
+        await w.users.create_user(UserProfile(user_id=user_id, account_id="acct-001-long" if user_id < "user-003"
+                                              else "acct-003-long", email=f"{user_id}@example.com",
+                                              display_name=user_id, config=config))
+    return w
+
+
+async def test_the_voice_group_dry_run_reads_an_old_list_as_the_default_and_plans_the_account_threshold():
+    w = await voice_world()
+    before = w.snapshot()
+    code, lines = await w.run(group="voice_limits", apply=False)
+    assert code == 0 and w.snapshot() == before
+    text = "\n".join(lines)
+    assert "group voice_limits: keys voice_provider, voice_fact_domains, max_video_duration_s, daily_cost_limit" in text
+    user_1 = text[text.index("user user-001"):text.index("user user-002")]
+    assert "voice_fact_domains: stored ['biographical', 'preference']" in user_1 and "-> strip" in user_1
+    user_2 = text[text.index("user user-002"):]
+    assert "max_video_duration_s: stored 15, inherited 10 (built_in) -> keep (a real override)" in user_2
+    assert "voice_fact_domains: stored [" in user_2.split("user user-003")[0]
+    assert "voice_fact_domains: stored ['work'], inherited" in text and "-> keep (a real override)" in text
+    account_1 = text[text.index("account acct-001"):text.index("account acct-002")]
+    assert "daily_cost_limit: stored 5.0, inherited 5.0 (built_in) -> strip" in account_1
+    assert "daily_cost_limit: stored 9.0, inherited 5.0 (built_in) -> keep (a real override)" in text
+    assert "\naccount acct-003" not in text and "user user-004" not in text
+
+
+async def test_an_applied_strip_of_the_account_threshold_removes_the_entity_field_and_changes_no_resolution():
+    w = await voice_world()
+    before = await w.resolved()
+    code, _ = await w.run(group="voice_limits", level=Level.ACCOUNT, only={"daily_cost_limit"})
+    assert code == 0
+    docs = w.db.collection(ACCOUNTS).docs
+    assert "daily_cost_limit" not in docs["acct-001-long"] and docs["acct-002-long"]["daily_cost_limit"] == 9.0
+    assert await w.resolved() == before
+    assert (await w.configuration.effective_for_account("acct-001-long")).daily_cost_limit == 5.0

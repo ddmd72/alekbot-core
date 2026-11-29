@@ -545,25 +545,6 @@ class TestGetBioKeywords:
         assert result == SearchConfig().DEFAULT_BIO_KEYWORDS_QUERY3
 
 
-class TestGetMaxVideoDuration:
-    def test_user_override(self, config_service):
-        assert config_service.get_max_video_duration(_cfg(max_video_duration_s=20)) == 20
-
-    def test_account_default(self, config_service):
-        assert config_service.get_max_video_duration(
-            _cfg(), account_defaults=_cfg(max_video_duration_s=15)
-        ) == 15
-
-    def test_system_default(self, config_service):
-        from src.services.configuration_service import DEFAULT_MAX_VIDEO_DURATION_S
-        assert config_service.get_max_video_duration(_cfg()) == DEFAULT_MAX_VIDEO_DURATION_S
-
-    def test_user_override_takes_priority_over_account_default(self, config_service):
-        assert config_service.get_max_video_duration(
-            _cfg(max_video_duration_s=20), account_defaults=_cfg(max_video_duration_s=15)
-        ) == 20
-
-
 # ============================================================================
 # effective_for: the three levels read from the real user and account stores
 # ============================================================================

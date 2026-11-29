@@ -20,17 +20,19 @@ from types import MappingProxyType
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple
 
 from . import complexity_settings as _complexity
+from .account_level import AccountLevel
 from .complexity_settings import ComplexitySettings
 from .model_settings import CodePin, as_name, as_tier, default_tier
 from .provider_catalogue import ProviderCatalogue
 from .setting_registry import (
     AGENT_PROVIDERS, AGENT_THINKING, AGENT_TIERS, BIOGRAPHICAL_CACHE_LIMIT, COMPLEXITY_PROVIDER, COMPLEXITY_THINKING,
-    COMPLEXITY_TIER, CONSOLIDATION_BATCH_SIZE, CONSOLIDATION_THRESHOLD, EXTERNAL_TASKS_ENABLED, FACT_REVIEW_INTERVAL_DAYS,
-    HISTORY_RECENT_FULL_TURNS, INTENT_ACCESS, MODEL_PINS, PRINCIPLES_CACHE_LIMIT, REGISTRY, SEMANTIC_SEARCH_LIMIT, Level,
+    COMPLEXITY_TIER, CONSOLIDATION_BATCH_SIZE, CONSOLIDATION_THRESHOLD, DAILY_COST_LIMIT, EXTERNAL_TASKS_ENABLED,
+    FACT_REVIEW_INTERVAL_DAYS, HISTORY_RECENT_FULL_TURNS, INTENT_ACCESS, MAX_VIDEO_DURATION_S, MODEL_PINS,
+    PRINCIPLES_CACHE_LIMIT, REGISTRY, SEMANTIC_SEARCH_LIMIT, VOICE_FACT_DOMAINS, VOICE_PROVIDER, Level,
     SettingDeclaration, SettingKind, SettingRef, Source,
 )
 from .task_complexity import TaskComplexity
-from .user import _DEFAULT_AGENT_TIERS, PerformanceTier, UserBotConfig
+from .user import _DEFAULT_AGENT_TIERS, PerformanceTier, UserBotConfig, voice_domain_keys
 
 
 def _no_members() -> Any:
@@ -77,9 +79,14 @@ class BuiltInConfig:
         return [member for member in sorted(self.family(decl.key))]
 
     def value(self, decl: SettingDeclaration, member: Optional[str] = None) -> Any:
+        """The built-in of one setting. A list's is a new list (the form a level stores it in), so it compares equal
+        to the same list read from a document."""
         if decl.kind is SettingKind.FAMILY:
             return self.family(decl.key).get(member or "")
-        return self.scalars.get(decl.key, decl.built_in) if decl.kind is SettingKind.SCALAR else None
+        if decl.kind is not SettingKind.SCALAR:
+            return None
+        value = self.scalars.get(decl.key, decl.built_in)
+        return list(value) if decl.value_type is list and value is not None else value
 
     def allowed(self, decl: SettingDeclaration, member: Optional[str]) -> Optional[Tuple[str, ...]]:
         """A member's own allowed values (besides the declaration's), None when it has none: an agent's provider from
@@ -254,6 +261,34 @@ class EffectiveConfig:
             thinking_effort=default.thinking_effort if thinking is None else thinking,
             provider_override=default.provider_override if provider is None else provider)
 
+    # -- voice and limits (S5) ------------------------------------------------------------------------------------
+
+    def _scalar(self, decl: SettingDeclaration) -> Any:
+        resolved = self.values.get(SettingRef(decl.key))
+        return decl.built_in if resolved is None else resolved.value
+
+    @property
+    def voice_provider(self) -> Optional[str]:
+        """The realtime provider of the user's calls as resolved (a name no profile has stays: the factory logs it and
+        the call runs on the default provider, as before)."""
+        value = self._scalar(VOICE_PROVIDER)
+        return None if value is None else str(value)
+
+    def voice_domain_keys(self) -> Tuple[Tuple[str, ...], Tuple[str, ...]]:
+        """Lelik's call-start fact domains as registry keys, and the resolved values that map to none
+        (`user.voice_domain_keys`: an old fact-domain value mapped, the old default list read as the default)."""
+        return voice_domain_keys(self._scalar(VOICE_FACT_DOMAINS))
+
+    @property
+    def max_video_duration_s(self) -> int:
+        """The video agent's duration hard cap, in seconds."""
+        return self._count(MAX_VIDEO_DURATION_S)
+
+    @property
+    def daily_cost_limit(self) -> float:
+        """The account's budget alert threshold in US dollars (ACCOUNT-level; advisory: crossing it alerts)."""
+        return float(self._scalar(DAILY_COST_LIMIT))
+
 
 
 # The resolver's entry point as its consumers take it (`ConfigurationService.effective_for`).
@@ -276,8 +311,11 @@ def level_value(config: Optional[UserBotConfig], decl: SettingDeclaration, membe
 def with_level_value(config: Optional[UserBotConfig], decl: SettingDeclaration, member: Optional[str],
                      value: Any) -> UserBotConfig:
     """A copy of the level with the setting stored as `value` (None removes it); the level itself is untouched. A
-    missing level starts empty (every inherited field's model default is "not set")."""
+    missing level starts empty (every inherited field's model default is "not set"); a setting of the account entity
+    makes it the account's level shape (`AccountLevel`)."""
     base = config if config is not None else UserBotConfig()
+    if decl.field not in type(base).model_fields:
+        base = AccountLevel.model_validate(base.model_dump())
     if decl.kind is SettingKind.FAMILY:
         members: Dict[str, Any] = dict(getattr(base, decl.field) or {})
         if decl.subfield is not None:
