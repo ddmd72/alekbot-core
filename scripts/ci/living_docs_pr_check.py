@@ -12,9 +12,19 @@ import subprocess
 import sys
 from pathlib import Path
 
-from scripts.ci.living_docs import cover_matches, effective_covers, living_docs, parse_header, tracked_files
+from scripts.ci.living_docs import (
+    cover_matches,
+    effective_covers,
+    human_docs,
+    living_docs,
+    parse_header,
+    tracked_files,
+)
 
 _NOT_AFFECTED = re.compile(r"^\s*Docs not affected:\s*(\S+)\s+[—–-]\s*(.*)$")
+_HUMAN_DOCS_LINE = re.compile(r"^Human docs:\s*(.*)$", re.MULTILINE)
+_NONE_REASON = re.compile(r"^none\s+[—–-]\s*(\S.*)$")
+DECISIONS_DIR = "docs/04_solution_strategy/decisions/"
 
 
 def missing_doc_lines(changed: list[str], body: str, docs: dict[str, list[str]], tracked: list[str]) -> list[str]:
@@ -35,30 +45,77 @@ def missing_doc_lines(changed: list[str], body: str, docs: dict[str, list[str]],
     return missing
 
 
+def parse_human_docs_line(text: str) -> tuple[str, list[str]] | None:
+    """The record's `Human docs:` line: ("none", [reason]), ("paths", [path, ...]) or None when absent or empty."""
+    m = _HUMAN_DOCS_LINE.search(text)
+    if m is None:
+        return None
+    value = m.group(1).strip()
+    none = _NONE_REASON.match(value)
+    if none:
+        return "none", [none.group(1).strip()]
+    paths = [p.strip().strip("`") for p in value.split(",") if p.strip().strip("`")]
+    return ("paths", paths) if paths and value != "none" else None
+
+
+def human_docs_line_problems(name: str, text: str, human_pages: set[str]) -> list[str]:
+    """Problems of one record's `Human docs:` line against the set of human-doc pages (no changed-in-PR rule)."""
+    parsed = parse_human_docs_line(text)
+    if parsed is None:
+        return [f"{name}: needs a line `Human docs: none — <reason>` or `Human docs: <human page>[, <human page>]`"]
+    kind, values = parsed
+    if kind == "none":
+        return []
+    return [f"{name}: Human docs names {p}, which is not an existing human-doc page" for p in values
+            if p not in human_pages]
+
+
+def decision_record_problems(
+    added: list[str], changed: list[str], texts: dict[str, str], human_pages: set[str]
+) -> list[str]:
+    """For each decision record added by the PR: a valid `Human docs:` line whose named pages change in the PR."""
+    problems: list[str] = []
+    for record in sorted(a for a in added if a.startswith(DECISIONS_DIR) and a.endswith(".md")):
+        found = human_docs_line_problems(record, texts.get(record, ""), human_pages)
+        problems += found
+        parsed = parse_human_docs_line(texts.get(record, ""))
+        if not found and parsed is not None and parsed[0] == "paths":
+            problems += [f"{record}: Human docs names {p}, which this PR does not change" for p in parsed[1]
+                         if p not in changed]
+    return problems
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", required=True)
     args = parser.parse_args(argv)
     root = Path(__file__).resolve().parents[2]
-    changed = subprocess.run(
-        ["git", "diff", "--name-only", "--no-renames", f"{args.base}...HEAD"],
+    status = subprocess.run(
+        ["git", "diff", "--name-status", "--no-renames", f"{args.base}...HEAD"],
         cwd=root, capture_output=True, text=True, check=True,
-    ).stdout.split("\n")
-    changed = [c for c in changed if c]
+    ).stdout.splitlines()
+    entries = [line.split("\t", 1) for line in status if "\t" in line]
+    changed = [path for _, path in entries]
+    added = [path for code, path in entries if code == "A"]
     docs: dict[str, list[str]] = {}
     for path in living_docs(root):
         parsed = parse_header(path.read_text(encoding="utf-8"))
         if parsed is not None:
             docs[path.relative_to(root).as_posix()] = parsed[0]
     missing = missing_doc_lines(changed, os.environ.get("PR_BODY", ""), docs, tracked_files(root))
-    if not missing:
-        return 0
-    print("\n".join(missing))
-    print(
-        "A PR that changes code a living doc covers must change that doc or carry the line above in its description"
-        " (docs/04_solution_strategy/decisions/living_docs_contract.md)."
-    )
-    return 1
+    texts = {a: (root / a).read_text(encoding="utf-8") for a in added if (root / a).is_file()}
+    pages = {p.relative_to(root).as_posix() for p in human_docs(root)}
+    record_problems = decision_record_problems(added, changed, texts, pages)
+    if missing:
+        print("\n".join(missing))
+        print(
+            "A PR that changes code a living doc covers must change that doc or carry the line above in its"
+            " description (docs/04_solution_strategy/decisions/living_docs_contract.md)."
+        )
+    if record_problems:
+        print("\n".join(record_problems))
+        print("A new decision record names the human page it touches and that page changes in the same PR.")
+    return 1 if missing or record_problems else 0
 
 
 if __name__ == "__main__":
