@@ -243,3 +243,25 @@ async def test_a_held_receipt_whose_file_fails_posts_no_command_and_no_button():
         channel, InteractiveMessageRouter({"slack": SlackInteractiveMessageAdapter(slack)}))) is False
 
     assert channel.posts == [] and slack.chat_postMessage.call_count == 0
+
+
+async def test_with_no_stored_channel_a_receipt_posts_nothing_and_says_so():
+    channel, factory, state = CommandChannel(), MagicMock(), AsyncMock()
+    state.get_primary.return_value = None                           # no primary, no last active, no override
+    state.get.return_value = None
+    factory.create.return_value = channel
+    service = UserNotificationService(
+        state_repo=state, channel_factory=factory, coordinator=Bot("", []), notification_sla=NOTIFICATION_SLA,
+        localization=LocalizationService(FileLocalizationAdapter()))
+
+    assert await service.post_task_receipt("usr-1", "acc-1", HELD) is False
+    assert channel.posts == [] and factory.create.call_count == 0
+
+
+async def test_when_no_channel_can_be_made_for_the_platform_a_receipt_posts_nothing_and_says_so():
+    slack, channel = _slack_client(), CommandChannel()
+    service = _held_service(channel, InteractiveMessageRouter({"slack": SlackInteractiveMessageAdapter(slack)}))
+
+    assert await service.post_task_receipt("usr-1", "acc-1", HELD, channel_id_override="C-elsewhere",
+                                           platform_override="slack") is False      # the factory makes no channel
+    assert channel.posts == [] and slack.chat_postMessage.call_count == 0
