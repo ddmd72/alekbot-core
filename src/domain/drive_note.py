@@ -31,7 +31,7 @@ Public interface:
     next_version / closed_version / content_of / undo_source / state_after
     note_after_write(...) -> DriveNote;  erase_stub(note) -> DriveNote;  item_ref(note) -> str;  indexer_writer()
     searchability(indexing_enabled, record) -> str
-    drive_note_context_entry(receipt) -> str;  is_owner_turn(context) -> bool
+    drive_note_context_entry(receipt) -> str;  is_owner_turn(context, *, voice_call) -> bool
     constants: NOTE_WORDS_MAX, NOTE_CHARS_MAX, NOTE_KEYS_MAX, LIFE_AREAS_MAX, ERASE_CODE_TTL, NOTE_WRITES_PER_TURN,
                NOTES_PER_USER_MAX, ARCHIVE_SCAN_MAX, NOTE_KEYS_VERSION, delivery types, tool / skill names, prefixes
 """
@@ -56,7 +56,6 @@ from .drive_profile import LIFE_DOMAINS_MAX
 from . import drive_ref
 from .drive_ref import DriveRef, is_valid_tag
 from .user_drive import DriveItem
-from .voice_errand import VOICE_RUN_ORIGINS
 
 # -- parameters (§15) ---------------------------------------------------------------------------------------------
 
@@ -83,9 +82,6 @@ ERASE_COMMAND = "$drive-notes erase"
 ERASE_ALL_COMMAND = "$drive-notes erase-all"
 ERASE_SCOPE_ONE = "one"
 ERASE_SCOPE_ALL = "all"
-# §4.2 (D5 as amended by D18, N8): the run origins that are an owner turn besides a chat message. An explicit list,
-# never a prefix match: a future `voice:` origin is out until it is added on purpose.
-OWNER_TURN_RUN_ORIGINS: FrozenSet[str] = VOICE_RUN_ORIGINS
 
 # §4.4 step 7: how soon the note shows in search (the receipt's searchability line)
 STATUS_SOON = "soon"                 # a record whose card will carry the note within minutes
@@ -745,13 +741,13 @@ def drive_note_context_entry(receipt: NoteReceipt) -> str:
     return f"[Drive note: {receipt.path} ref={ref} v{receipt.version}]"
 
 
-def is_owner_turn(context: Mapping[str, Any]) -> bool:
-    """§4.2 (D5 amended by D18, N8): a chat message (`interactive_delivery`, set only by ConversationHandler) or a
-    call with Lelik (`run_origin` exactly one of OWNER_TURN_RUN_ORIGINS, set only by the Alek gateway)."""
-    if context.get("interactive_delivery"):
-        return True
-    origin = context.get("run_origin")
-    return isinstance(origin, str) and origin in OWNER_TURN_RUN_ORIGINS
+def is_owner_turn(context: Mapping[str, Any], *, voice_call: bool = False) -> bool:
+    """§4.2 (D5 amended by D18, N8): a chat message (`interactive_delivery`, set only by ConversationHandler) or the
+    owner's own request in a call with Lelik. `voice_call` is the caller's verdict from
+    `infrastructure.voice_call.is_voice_call` (a voice `run_origin` and a call chain that starts with Lelik and the Alek
+    gateway): the origin alone is stamped by the gateway on any run it routes, a nested one included. The chain lives in
+    infrastructure, so the verdict is passed in; absent, no call counts (fail-closed)."""
+    return bool(context.get("interactive_delivery")) or voice_call
 
 
 def item_ref(note: DriveNote) -> str:
@@ -772,7 +768,7 @@ __all__ = [
     "ERASE_COMMAND", "ERASE_SCOPE_ALL", "ERASE_SCOPE_ONE", "EraseRequestReceipt", "EraseResult", "LIFE_AREAS_MAX", "NOTES_PER_USER_MAX",
     "NOTE_CHARS_MAX", "NOTE_KEYS_MAX", "NOTE_KEYS_VERSION", "NOTE_REF_PREFIX", "NOTE_WORDS_MAX",
     "NOTE_WRITES_PER_TURN", "NoteAction", "NoteBinding", "NoteContent", "NoteOrigin", "NoteProvenance", "NoteReceipt",
-    "NoteRefusal", "NoteSnapshot", "NoteState", "NoteTarget", "NoteWriter", "OWNER_TURN_RUN_ORIGINS",
+    "NoteRefusal", "NoteSnapshot", "NoteState", "NoteTarget", "NoteWriter",
     "REF_KEY_PREFIX", "STATUS_ARCHIVED", "STATUS_INDEXING_OFF", "STATUS_OTHER_DRIVE", "STATUS_NOT_INDEXED", "STATUS_NO_CARD", "STATUS_SOON",
     "VERSIONS_SUBCOLLECTION", "check_note_text", "closed_version", "content_of",
     "deterministic_note_id", "drive_note_context_entry", "erase_stub", "is_owner_turn", "item_ref",

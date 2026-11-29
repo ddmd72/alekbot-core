@@ -10,8 +10,9 @@ Each handler makes exactly one `DriveNoteService` call: `get_note` → `get`; `c
 `replace_note_text`, `set_note_type`, `clear_note_type`, `add_life_areas`, `remove_life_areas` → `update` with one
 `NoteChange`; `delete_note` → `clear`; `undo_note` → `undo`; `erase_note` → `request_erase`.
 
-Gates, before any service call: the truncated-JSON refusal; a writer re-checks `is_owner_turn(context)` (the run's
-`message.context`, never the model's payload; the writers are declared only on an owner turn, §9.1); an empty
+Gates, before any service call: the truncated-JSON refusal; a writer re-checks `owner_turn(context)` (the run's
+`message.context`, never the model's payload; a call counts only with the call chain of a real call, `is_voice_call`;
+the writers are declared only on an owner turn, §9.1); an empty
 target (exactly one of `item_ref` and `whole_drive_name`, §11.10) or an empty change is refused (an empty field never
 writes); then, under the ordering lock,
 NOTE_WRITES_PER_TURN successful writes per execution (refusals do not count) and, for `replace_note_text`, a
@@ -29,6 +30,7 @@ the erase request's `DeliveryItem.data`. Logs carry ids, counts and reasons, nev
 Public interface:
     DRIVE_NOTE_CONTEXT_KEY
     note_provenance(context) -> NoteProvenance
+    owner_turn(context) -> bool        a chat message, or a genuine call with Lelik (`is_voice_call`)
     DriveNoteSession                  one execution's write count and read set
     DriveNoteToolRun(run, service, ops, context, user_id, account_id, provenance, *, writes, session=None)
         .handlers -> Dict[str, LocalToolHandler]     get_note always; the ten writers only when `writes`
@@ -49,7 +51,7 @@ from ..domain.agent import DeliveryItem
 from ..domain.drive_collected_result import CollectedResult
 from ..domain.drive_index import DriveIndexStoreUnavailable
 from ..domain.drive_note import (
-    DRIVE_NOTE_ERASE_DELIVERY, DRIVE_NOTE_RECEIPT_DELIVERY, NOTE_WRITES_PER_TURN, OWNER_TURN_RUN_ORIGINS,
+    DRIVE_NOTE_ERASE_DELIVERY, DRIVE_NOTE_RECEIPT_DELIVERY, NOTE_WRITES_PER_TURN,
     NOTE_REF_PREFIX, DriveNoteRefused, EraseRequestReceipt, NoteOrigin, NoteProvenance, NoteReceipt, NoteRefusal,
     drive_note_context_entry, is_owner_turn, note_content,
 )
@@ -70,6 +72,7 @@ from ..domain.llm import ToolCall
 from ..domain.turn_identity import TURN_ID_CONTEXT_KEY
 from ..utils.logger import logger
 from .delegation_engine import LocalToolHandler, ToolResult
+from .voice_call import is_voice_call
 
 if TYPE_CHECKING:
     from ..services.drive_note_service import DriveNoteService
@@ -104,14 +107,19 @@ _Service = Callable[[], Awaitable[Any]]
 
 
 def note_provenance(context: Mapping[str, Any]) -> NoteProvenance:
-    """Which owner turn writes (DRIVE_FILE_NOTES_RFC §3.2, §4.9): `voice` on a call with Lelik (`run_origin` one of
-    OWNER_TURN_RUN_ORIGINS), else `chat`; the session; and the turn id the entry point fixed before Smart ran
-    (TURN_ID_CONTEXT_KEY)."""
-    origin = context.get("run_origin")
-    voice = isinstance(origin, str) and origin in OWNER_TURN_RUN_ORIGINS
+    """Which owner turn writes (DRIVE_FILE_NOTES_RFC §3.2, §4.9): `voice` on a genuine call with Lelik
+    (`is_voice_call`: a voice `run_origin` and a call chain that starts with Lelik and the Alek gateway), else `chat`;
+    the session; and the turn id the entry point fixed before Smart ran (TURN_ID_CONTEXT_KEY)."""
+    voice = is_voice_call(context)
     return NoteProvenance(origin=(NoteOrigin.VOICE if voice else NoteOrigin.CHAT).value,
                           session_id=str(context.get("session_id") or ""),
                           turn_id=str(context.get(TURN_ID_CONTEXT_KEY) or ""))
+
+
+def owner_turn(context: Mapping[str, Any]) -> bool:
+    """`is_owner_turn` with the call verdict of `is_voice_call`: the one test the drive specialist declares the writers
+    by and each writer re-checks (DRIVE_FILE_NOTES_RFC §4.2, D18)."""
+    return is_owner_turn(context, voice_call=is_voice_call(context))
 
 
 class DriveNoteSession:
@@ -435,7 +443,7 @@ class DriveNoteToolRun:
         """The refusals decided before any service call: truncated arguments, not an owner turn (a writer), no ref."""
         if args.get("_parse_error") == "truncated_json":
             return self._early(tc, op, nt.TRUNCATED, OutcomeClass.REQUEST_ERROR, reason="truncated")
-        if writer and not is_owner_turn(self._context):
+        if writer and not owner_turn(self._context):
             return self._early(tc, op, nt.NOT_OWNER_TURN, OutcomeClass.REFUSED, reason="not_owner_turn")
         ref, drive = _targets(args)
         if bool(ref) == bool(drive):                            # §11.10: exactly one target, never both, never none
@@ -463,4 +471,5 @@ class DriveNoteToolRun:
         return ToolResult(name=tc.name, result_str=f"[{result.handle}]\n{result.outcome.text}")
 
 
-__all__ = ["DRIVE_NOTE_CONTEXT_KEY", "DriveNoteSession", "DriveNoteToolRun", "note_provenance", "read_note_for_connector"]
+__all__ = ["DRIVE_NOTE_CONTEXT_KEY", "DriveNoteSession", "DriveNoteToolRun", "note_provenance", "owner_turn",
+           "read_note_for_connector"]

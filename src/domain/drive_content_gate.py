@@ -4,8 +4,9 @@ The write gate after passages (docs/10_rfcs/USER_DRIVE_INDEXING_RFC.md §28.3 A1
 On a run that is not a chat turn (a reminder, the daily review, any `notify` run, a call, a run with no origin), a
 change is refused once passage text reached the model in an earlier step: passages are chosen by meaning, so an
 on-topic planted instruction ranks in. A change co-emitted with the first passages read was decided before the text
-was seen. Not `drive_note.is_owner_turn`, which counts a call as an owner turn: on a call the user is not reading what
-the specialist read. A run with no origin is gated (fail-closed): only ConversationHandler marks a chat turn.
+was seen. Not `drive_note.is_owner_turn`, which counts a call with Lelik as an owner turn: on a call the user is not
+reading what the specialist read. A run with no origin is gated (fail-closed): only ConversationHandler marks a chat
+turn.
 
 Public interface:
     content_gate_applies(context) -> bool

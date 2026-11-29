@@ -17,6 +17,10 @@ from src.adapters.in_memory_drive_index_repo import InMemoryDriveIndexRepository
 from src.domain.drive_accuracy import accuracy
 from src.domain.drive_capture import Capture, detect
 from src.domain.drive_profile import grade
+from src.infrastructure.agent_coordinator import AgentCoordinator
+from src.infrastructure.agent_manifest import VOICE_CALL_CHAIN
+from src.infrastructure.drive_note_tools import owner_turn
+from src.infrastructure.voice_call import is_voice_call
 
 _FIX = Path(__file__).resolve().parents[2] / "fixtures" / "drive_eval"
 GOLD = json.loads((_FIX / "gold_specialist_afc.json").read_text(encoding="utf-8"))
@@ -205,7 +209,10 @@ def test_the_new_flags_parse_and_the_help_names_them(capsys):
 def test_the_origins_set_the_context_the_specialist_reads():
     assert ab.origin_context("chat") == {"interactive_delivery": True}
     assert ab.origin_context("background") == {"run_origin": "background:reminder"}
-    assert ab.origin_context("call") == {"run_origin": "voice:ask_alek"}
+    # the eval's call is a genuine one: the voice origin with the call chain of Lelik and the Alek gateway (§0.6)
+    assert ab.origin_context("call") == {"run_origin": "voice:ask_alek",
+                                         AgentCoordinator.CALL_CHAIN_KEY: list(VOICE_CALL_CHAIN)}
+    assert is_voice_call(ab.origin_context("call")) and owner_turn(ab.origin_context("call"))
     assert ab.origin_context("fallback") == {}
     ab.origin_context("chat")["x"] = 1
     assert ab.origin_context("chat") == {"interactive_delivery": True}

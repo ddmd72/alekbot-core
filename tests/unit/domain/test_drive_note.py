@@ -296,17 +296,23 @@ def test_the_erase_request_carries_only_the_command_and_counts():
     assert EraseRequestReceipt(scope=ERASE_SCOPE_ALL, code="ff", note_count=7).command == "$drive-notes erase-all ff"
 
 
-@pytest.mark.parametrize("context,expected", [
-    ({"interactive_delivery": True}, True),
-    ({"run_origin": "voice:ask_alek"}, True),
-    ({"run_origin": "voice:send_to_chat"}, True),
-    ({"run_origin": "voice:something_new"}, False),     # an allowlist, never a prefix
-    ({"run_origin": "background:reminder"}, False),
-    ({"run_origin": None}, False),
-    ({}, False),
+# `voice_call` is the caller's verdict from `infrastructure.voice_call.is_voice_call` (a voice origin with the call chain
+# of Lelik and the Alek gateway, D18 as amended in §0.6); the allowlist of voice origins is tested there.
+@pytest.mark.parametrize("context,voice_call,expected", [
+    ({"interactive_delivery": True}, False, True),
+    ({"run_origin": "voice:ask_alek"}, True, True),
+    ({"run_origin": "voice:send_to_chat"}, True, True),
+    ({"run_origin": "voice:ask_alek"}, False, False),        # the origin alone is not a call (no chain verdict)
+    ({"run_origin": "voice:send_to_chat"}, False, False),
+    ({"run_origin": "voice:something_new"}, False, False),   # an allowlist, never a prefix
+    ({"run_origin": "background:reminder"}, False, False),
+    ({"run_origin": None}, False, False),
+    ({}, False, False),
 ])
-def test_owner_turn_is_chat_or_a_call_with_lelik(context, expected):
-    assert is_owner_turn(context) is expected
+def test_owner_turn_is_chat_or_a_call_with_lelik(context, voice_call, expected):
+    assert is_owner_turn(context, voice_call=voice_call) is expected
+    if not voice_call:
+        assert is_owner_turn(context) is expected            # absent, no call counts (fail-closed)
 
 
 # -- fix round 1 ------------------------------------------------------------------------------------------------------------
