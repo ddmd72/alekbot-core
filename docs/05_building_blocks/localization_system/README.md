@@ -99,6 +99,15 @@ profile's `LANG_MIRROR`.
 `LANG_MIRROR` is active again. The cache is invalidated and a "mirror" alert is sent, as above. `preferred_language` is
 still stored and still drives the UI language.
 
+### Background turns with no user words
+
+`LANG_MIRROR` follows the language of the user's message. A background turn whose only message is an English system
+alert (the daily email review) would then answer in English. Such a turn resolves the language in code and names it in
+the alert: `background_response_language` (`src/domain/language.py`) takes the stored `preferred_language` whatever
+`agent_mirror` is; with nothing stored, a mirroring user gets the UI language chain and a fixed one the system default
+(what `LANG_FIXED_*` gives the chat path). `DailyEmailReviewTask` reads it through `LanguageServicePort` and passes
+`LanguageCode.english_name` to `EmailReviewService.build_alert`.
+
 ### Cabinet API
 
 `GET /api/user/language` returns `{preferred_language, agent_mirror}` (`null` for no explicit preference).
