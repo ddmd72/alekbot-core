@@ -19,6 +19,7 @@ from scripts.ci.living_docs import (
     cover_matches,
     covers_conflicts,
     effective_covers,
+    has_required_header,
     living_docs,
     parse_header,
     required_living_docs,
@@ -364,13 +365,13 @@ def _without_header(root: Path) -> list[str]:
     return [
         p.relative_to(root).as_posix()
         for p in required_living_docs(root)
-        if not p.read_text(encoding="utf-8").startswith("<!-- living-doc")
+        if not has_required_header(p.read_text(encoding="utf-8"))
     ]
 
 
 def test_every_living_doc_starts_with_the_header():
     missing = _without_header(ROOT)
-    assert not missing, f"living docs without the `<!-- living-doc` header: {missing}"
+    assert not missing, f"required docs without the `<!-- living-doc` or `<!-- human-doc` header: {missing}"
 
 
 def test_required_living_docs_are_chosen_by_location_and_a_missing_header_is_named(tmp_path):
@@ -380,7 +381,7 @@ def test_required_living_docs_are_chosen_by_location_and_a_missing_header_is_nam
         "docs/05_building_blocks/memory/README.md": "# no header\n",
         "docs/06_runtime/API_REFERENCE.md": header,
         "docs/08_concepts/README.md": header,
-        "docs/08_concepts/other_concept.md": "# not required\n",
+        "docs/08_concepts/other_concept.md": "<!-- human-doc\nabout: none\n-->\n",
         "docs/04_solution_strategy/decisions/a_record.md": "# a decision record\n",
         "docs/10_rfcs/SOME_RFC.md": "# an RFC\n",
     }
@@ -393,6 +394,7 @@ def test_required_living_docs_are_chosen_by_location_and_a_missing_header_is_nam
         "docs/05_building_blocks/memory/README.md",
         "docs/06_runtime/API_REFERENCE.md",
         "docs/08_concepts/README.md",
+        "docs/08_concepts/other_concept.md",
         "docs/README.md",
     ]
     assert _without_header(tmp_path) == ["docs/05_building_blocks/memory/README.md"]
