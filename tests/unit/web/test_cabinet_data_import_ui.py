@@ -84,3 +84,60 @@ def test_a_locked_session_asks_for_the_pin_and_resumes_from_the_refused_batch():
 def test_every_refusal_the_route_answers_has_its_own_text(refusal):
     refusals = _HTML[_HTML.index("function importRefusalText"):_HTML.index("async function restoreFromArchive")]
     assert f'"{refusal.value}"' in refusals
+
+
+# ── The restore from an encrypted archive (cabinet-age.js, cabinet-consents.js) ─────────────────────────────────────
+_RESTORE_KEYS = ["data.restore_open_title", "data.restore_passphrase_desc", "data.restore_open_btn",
+                 "data.restore_cannot_decrypt", "data.restore_facts_done", "data.restore_facts_skipped",
+                 "data.restore_other_owner_parts", "data.restore_embedding_unavailable", "data.import_reason.id_taken",
+                 "data.import_reason.other_user", "data.enc_label"]
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_every_encrypted_restore_string_exists_in_every_language(lang):
+    dicts = _dicts()[lang]
+    assert [k for k in _RESTORE_KEYS if not dicts.get(k, "").strip()] == []
+    assert "{facts}" in dicts["data.restore_facts_done"] and "{reason}" in dicts["data.restore_facts_skipped"]
+    assert "{summary}" in dicts["data.restore_embedding_unavailable"]
+
+
+def test_every_data_restore_key_the_code_uses_is_declared():
+    used = set(re.findall(r'"(data\.restore_[a-z_]+)"', _HTML))
+    assert used and used <= set(_RESTORE_KEYS)
+
+
+def test_the_file_input_accepts_age_files():
+    picker = re.search(r'<input[^>]*id="data-import-input"[^>]*>', _SHELL).group(0)
+    assert ".age" in re.search(r'accept="([^"]*)"', picker).group(1).split(",")
+    assert ".zip" in re.search(r'accept="([^"]*)"', picker).group(1).split(",")
+    tag = '<script src="/cabinet/assets/{}"></script>'.format
+    assert _SHELL.index(tag("cabinet-zip.js")) < _SHELL.index(tag("cabinet-age.js")) < _SHELL.index(tag("cabinet-consents.js"))
+
+
+def test_an_encrypted_file_asks_for_the_passphrase_and_the_run_reads_it_through_the_archive_view():
+    body = _HTML[_HTML.index("async function restoreFromArchive"):_HTML.index("function askImportPin")]
+    assert "await ageIsEncrypted(picked)) { askImportPassphrase(picked); return; }" in body
+    assert "new AgeBlobView(picked, run.opened, ageFetch)" in body
+    opening = _HTML[_HTML.index("async function openEncryptedArchive"):_HTML.index("function cancelImportPin")]
+    assert "ageOpen(file, input.value, ageFetch)" in opening and 'input.value = ""' in opening
+    assert "_importRun = { file, opened, sent: 0, totals: emptyImportTotals() }" in opening
+    assert 'e.code === "cannot_decrypt"' in opening
+
+
+def test_a_busy_memory_service_stops_the_run_with_what_was_restored_and_how_to_continue():
+    body = _HTML[_HTML.index("async function restoreFromArchive"):_HTML.index("function askImportPin")]
+    assert 'res.status === 503 && answer && answer.error === "embedding_unavailable"' in body
+    assert 't("data.restore_embedding_unavailable").replace("{summary}", importSummary(run.totals))' in body
+
+
+def test_another_account_after_the_facts_came_back_says_so_and_the_totals_count_the_facts():
+    body = _HTML[_HTML.index("async function restoreFromArchive"):_HTML.index("function askImportPin")]
+    assert 'error === "wrong_user" || error === "wrong_account"' in body and "run.totals.facts.imported" in body
+    assert 't("data.restore_other_owner_parts")' in body
+    assert "facts: part()" in _HTML and "totals.facts.present" in _HTML and 't("data.restore_facts_done")' in _HTML
+
+
+def test_the_pin_cancel_drops_the_run_with_its_key():
+    assert 'onclick="cancelImportPin()"' in _HTML
+    cancel = _HTML[_HTML.index("function cancelImportPin"):]
+    assert cancel[:cancel.index("}")].count("_importRun = null") == 1
