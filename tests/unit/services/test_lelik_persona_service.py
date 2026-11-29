@@ -16,6 +16,7 @@ from src.services.lelik_persona_service import (
     MAX_ENTRY_CHARS,
     LelikPersonaService,
 )
+from tests.support.model_settings import resolved
 
 # Reviewer edit (FACT_PROFILE_RFC §6 row 4, PR 11): Lelik's filter reads the profile, so the cache carries one ordinary
 # fact per registry key (primary_domain) instead of one per old FactDomain value.
@@ -38,11 +39,13 @@ def _service(config=None, facts=None, history=None, channel=...):
     session_store.load_session.return_value = SessionState(session_id="s", history=history or [])
     notifications = MagicMock()
     notifications.resolve_channel = AsyncMock(return_value=_channel() if channel is ... else channel)
+    config = config or UserBotConfig(timezone="Europe/Madrid")
     service = LelikPersonaService(
         fact_repository=fact_repo,
         session_store=session_store,
         notification_service=notifications,
-        config=config or UserBotConfig(timezone="Europe/Madrid"),
+        config=config,
+        settings=resolved(config),
     )
     return service, fact_repo, session_store, notifications
 
@@ -164,5 +167,7 @@ async def test_primary_channel_is_the_notification_chain():
 
 def test_user_bot_config_allows_the_voice_open_domains_by_default():
     # Reviewer edit (FACT_PROFILE_RFC §6 row 4, PR 11): the stored default is the registry's voice_open keys.
-    default = UserBotConfig().voice_fact_domains
+    # S5: the field is unset by default; what a user with nothing stored resolves to is the voice_open keys
+    assert UserBotConfig().voice_fact_domains is None
+    default = resolved(UserBotConfig()).voice_domain_keys()[0]
     assert set(default) == VOICE_OPEN and len(default) == len(VOICE_OPEN)

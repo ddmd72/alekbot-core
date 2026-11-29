@@ -67,7 +67,9 @@ Firestore, `us-production` database, environment prefix on collection names (`En
   platform's user id), `account_id`.
 - **Accounts** (`EnvironmentConfig.account_collection_name`, `FirestoreAccountRepository`): the `BillingAccount`,
   its `iam_policy` (user id to the stored `Role` value) and `account_defaults` (the ACCOUNT level of the configuration
-  hierarchy; a new account stores none, and every reader treats a missing one as "no account level").
+  hierarchy; a new account stores none, and every reader treats a missing one as "no account level"). The ACCOUNT level
+  also holds the settings the registry stores on the account entity itself (`daily_cost_limit`, the budget alert
+  threshold): the resolver reads both as one level (`domain/account_level.py::account_level`).
 - **Whitelist** (`EnvironmentConfig.domain_whitelist_collection`, singleton document `config`,
   `FirestoreWhitelistRepository`): allowed emails and allowed domains. No cache; a missing document is an empty list,
   which allows nobody. The system owner edits it from the administration area (`FirestoreWhitelistRepository.apply_changes`,
@@ -163,7 +165,8 @@ records a deliberate disconnect. The drive's notice runs in the drive fan-out in
 
 **Configuration inheritance** (`services/configuration_service.py::ConfigurationService`). `ConfigurationService.effective_for(user_id)`
 resolves every setting of the registry (`domain/setting_registry.py`: per-intent availability, the external task flag, the
-memory and context limits) over user, account, the SYSTEM level and the built-in, read fresh on every call; the
+memory and context limits, the models group, voice and limits) over user, account, the SYSTEM level and the built-in,
+read fresh on every call; the
 account-wide readers (the biographical cache's limits) take `effective_for_account(account_id)`
 (`CONFIG_OVERRIDE_HIERARCHY_RFC.md` §3.3). The SYSTEM level is stored, not constant: one document in
 `{p}system_config_v1` over the built-in defaults, cached per process for at most `SYSTEM_LEVEL_MAX_AGE_S` and dropped at

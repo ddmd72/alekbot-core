@@ -860,8 +860,8 @@ call of its own:
 
 `LelikPersonaService.assemble` (`src/services/lelik_persona_service.py`) takes the baseline cache and keeps only the facts
 whose `primary_domain` is in the account's voice list **and** whose `sensitivity` is `ordinary`; a fact missing either
-field never reaches the call. The list is `UserBotConfig.voice_fact_domains` through `voice_domain_keys()` (default: the
-registry's `voice_open` domains). No standing directives. Anything else he reaches through `search_memory` or by asking
+field never reaches the call. The list is the resolved `voice_fact_domains` setting (USER → ACCOUNT → SYSTEM → built-in, `docs/10_rfcs/CONFIG_OVERRIDE_HIERARCHY_RFC.md` §4) read through `voice_domain_keys()`; unset at every level it is the
+registry's `voice_open` domains. No standing directives. Anything else he reaches through `search_memory` or by asking
 Alek. A failed cache read raises, and the call is not opened on an empty context.
 
 ### 4.7 The claude.ai connector (MCP)

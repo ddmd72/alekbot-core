@@ -838,7 +838,8 @@ overrides, and are not routed to. Each is built per call with the user's own con
 `DriveProfilerRunner` `DocumentProfilerPort`, `DrivePassageRunner` `PassageHintPort`) because services cannot import
 agents. `allow_provider_storage=False`. Limits live in `src/infrastructure/agent_config.py` (`DRIVE_READER`,
 `DRIVE_TRIAGE`, `DRIVE_PROFILER`, `DRIVE_PASSAGES`; one parse retry each). Calls are billed to the user through the
-runner's quota service.
+runner's quota service, whose budget alert takes an account's inherited threshold from the indexer's own SYSTEM level
+(`system_config`, `ConfigurationService.effective_for_system`).
 
 ### 4.17 Enrichment: the profile and the passage hints (Search v2)
 

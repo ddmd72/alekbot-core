@@ -231,6 +231,12 @@ one line with an ellipsis (the opened row shows it whole), so a long value never
   own cells with a reset) and Smart by complexity; a row opens the agent's fields (a provider only from its
   `allowed_providers`, a model only from `catalogue`, "by tier" = inherit); `provider_not_allowed` and
   `pin_outside_catalogue` are shown as warnings; the user card lists its agents with own values first.
+  The group Voice & limits (S5): the voice provider is a row opening to a segmented choice (`value_kind` choice, its
+  values from the view's `options`); Lelik's call-start life areas are a row ("n areas") opening to one pill per area
+  (`value_kind` choices, `aria-pressed`; a toggle stages the level's own list in the registry's order, reset = inherit;
+  the pills mark what Lelik reads, `options[...].reads_as`, and an old stored form is said with its stored values);
+  the video cap reuses the number row; the daily cost alert (`value_kind` decimal, SYSTEM and Account cards only) is a
+  number row in US dollars with cents (at least `minimum`, $0.01; a comma reads as the point).
 
 ### Devices and passkeys
 

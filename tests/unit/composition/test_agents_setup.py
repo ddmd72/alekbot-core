@@ -22,10 +22,10 @@ class _Factory:
 
 SERVICES = object()    # stands in for the container's typed AgentServices (S7); the factory must get this very object
 CONTAINER = SimpleNamespace(session_store=object(), profile_repo=object(), assembly_service=object(),
-                            agent_services=lambda: SERVICES)
+                            agent_services=lambda: SERVICES, quota_service=object())
 BOOT = SimpleNamespace(deploy_topology=object(), video_duration=object())
 IDENTITY = SimpleNamespace(user_repo=object(), account_repo=object())
-OPS = SimpleNamespace(task_queue=object(), quota_service=object(), alert_sink=object())
+OPS = SimpleNamespace(task_queue=object(), alert_sink=object())
 COMPANIONS = SimpleNamespace(context_assembler=object())
 LANGUAGES = SimpleNamespace(localization=object(), resolver=object())
 SEARCH = SimpleNamespace(fact_search=object())
@@ -56,7 +56,7 @@ def test_the_factory_gets_the_container_services_and_each_bundles_piece(build):
     expected = {"config": config, "fact_search": SEARCH.fact_search, "deploy_topology": BOOT.deploy_topology,
                 "coordinator": COORDINATOR, "user_repo": IDENTITY.user_repo,
                 "job_registry": JOBS, "image_registry": IMAGES, "video_registry": VIDEOS, "task_queue": OPS.task_queue,
-                "quota_service": OPS.quota_service, "companion_context_assembler": COMPANIONS.context_assembler,
+                "quota_service": CONTAINER.quota_service, "companion_context_assembler": COMPANIONS.context_assembler,
                 "notification_service": NOTIFY, "localization": LANGUAGES.localization,
                 "language_service": LANGUAGES.resolver, "alert_sink": OPS.alert_sink,
                 "video_duration": BOOT.video_duration}

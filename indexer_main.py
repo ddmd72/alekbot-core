@@ -159,6 +159,7 @@ def build_app() -> Quart:
         keys={key: os.environ.get(key) for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY")},
         effective_config=configuration.effective_for,
         alert_sink=SlackWebhookAdapter(billing_webhook) if billing_webhook else None,
+        system_config=configuration.effective_for_system,
     )
     onedrive = OneDriveAdapter(
         oauth_credentials=oauth_credentials,

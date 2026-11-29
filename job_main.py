@@ -62,6 +62,22 @@ def _build_account_repo() -> FirestoreAccountRepository:
     return FirestoreAccountRepository(db_client=db, collection_name=f"{prefix}domain_accounts_v2")
 
 
+def _system_config(account_repo: FirestoreAccountRepository):
+    """The SYSTEM level over the built-in on the account repository's database: the budget alert's threshold of an
+    account without its own (CONFIG_OVERRIDE_HIERARCHY_RFC §5 S5), as the main service resolves it."""
+    from src.adapters.firestore_system_config_store import FirestoreSystemConfigStore
+    from src.adapters.firestore_user_repo import FirestoreUserRepository
+    from src.composition.built_in_config import build_built_in_config
+    from src.config.environment import EnvironmentConfig
+    from src.services.configuration_service import ConfigurationService
+    env_config = EnvironmentConfig()
+    db = account_repo.db_client
+    return ConfigurationService(
+        user_repo=FirestoreUserRepository(db, env_config, account_repo), account_repo=account_repo,
+        built_in=build_built_in_config(),
+        system_store=FirestoreSystemConfigStore(db, env_config.system_config_collection)).effective_for_system
+
+
 async def _record_billing(account_id: str, model: str, result: dict) -> None:
     """Record deep research token usage to Firestore. Best-effort, non-raising."""
     if not account_id or not model:
@@ -85,7 +101,9 @@ async def _record_billing(account_id: str, model: str, result: dict) -> None:
         # Through the quota service, like the main service: a day's budget crossing caused by this job is announced
         # once (P11-G1-4). The sink is optional (no BILLING_SLACK_WEBHOOK_URL on the job: no alert, usage still counted).
         alert_url = os.getenv("BILLING_SLACK_WEBHOOK_URL")
-        quota = FirestoreQuotaService(_build_account_repo(), SlackWebhookAdapter(alert_url) if alert_url else None)
+        account_repo = _build_account_repo()
+        quota = FirestoreQuotaService(account_repo, SlackWebhookAdapter(alert_url) if alert_url else None,
+                                      system_config=_system_config(account_repo))
         await quota.record_usage(account_id, model, total_tokens, cost)
         logger.info(
             "[ResearchJob] Billing recorded: account=%s model=%s tokens=%d cache_read=%d cost=$%.4f",

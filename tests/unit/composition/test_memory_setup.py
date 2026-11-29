@@ -34,7 +34,8 @@ def _container():
     container = SimpleNamespace(
         repository=object(), embedding_service=object(), fact_lifecycle_counters=object(), fact_review_store=object(),
         indexed_email_repo=object(), session_store=object(), profile_answers=object(), confirmed_people=object(),
-        biographical_context_service=object(), fact_management_adapters=[], config_service=object())
+        biographical_context_service=object(), fact_management_adapters=[], config_service=object(),
+        quota_service=object())
 
     def create_fact_management_adapter(search):
         adapter = SimpleNamespace(search=search)
@@ -60,7 +61,7 @@ def build(monkeypatch):
 
     def run(*, queue="QUEUE", alert="ALERT", container=None):
         container = container or _container()
-        ops = SimpleNamespace(task_queue=queue, alert_sink=alert, quota_service=object())
+        ops = SimpleNamespace(task_queue=queue, alert_sink=alert)
         memory = build_memory(EvalDb(), env, container=container, coordinator=COORDINATOR, agent_factory=FACTORY,  # type: ignore[arg-type]
                               identity=IDENTITY, ops=ops, routing=ROUTING, memory_search=SEARCH,
                               notifications=NOTIFICATIONS, languages=LANGUAGES, cabinet_memory_url=URL)
@@ -77,7 +78,7 @@ def test_consolidation_the_janitor_and_the_review_share_the_zones_the_lease_and_
     assert consolidation._lease is review._lease
     assert consolidation._profile_step is step and review._profile_step is step
     assert (step.container, step.person_cards, step.atlas, step.quota) == (
-        container, SEARCH.person_cards, SEARCH.place_atlas, built.ops.quota_service)
+        container, SEARCH.person_cards, SEARCH.place_atlas, built.container.quota_service)
     assert consolidation._owner_zones._account_repo is IDENTITY.account_repo
 
 

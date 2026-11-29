@@ -1,5 +1,5 @@
-"""`build_operations`: the agent-task queue only with a GCP project, the ops alert sink only with its webhook knob, one
-quota service shared by the billing agent and the budget alert."""
+"""`build_operations`: the agent-task queue only with a GCP project, the ops alert sink only with its webhook knob; the
+one quota service (posting to that sink) and the billing agent over it are built by the container and the graph."""
 import importlib.util
 
 import pytest
@@ -24,7 +24,7 @@ def ops(monkeypatch):
     monkeypatch.delenv("BILLING_SLACK_WEBHOOK_URL", raising=False)
 
     def build(config=None):
-        return build_operations(config or {}, topology=TOPOLOGY, account_repo="ACCOUNTS")  # type: ignore[arg-type]
+        return build_operations(config or {}, topology=TOPOLOGY)
     return build
 
 
@@ -40,30 +40,47 @@ async def test_without_a_project_there_is_no_queue(ops):
     assert ops({}).task_queue is None
 
 
-async def test_the_webhook_knob_gives_one_alert_sink_the_quota_service_posts_to(ops, monkeypatch):
+async def test_the_webhook_knob_gives_one_alert_sink(ops, monkeypatch):
+    # S5: the quota service and the billing agent left the bundle; that the graph's quota service posts to this one
+    # sink is asserted on the graph (test_application_graph_wiring), the builders' own wiring below
     monkeypatch.setenv("BILLING_SLACK_WEBHOOK_URL", "https://hooks.example.test/ops")
 
     built = ops()
 
     assert isinstance(built.alert_sink, SlackWebhookAdapter)
     assert built.alert_sink._webhook_url == "https://hooks.example.test/ops"
-    assert built.quota_service.alert_sink is built.alert_sink
-    assert built.quota_service.account_repo == "ACCOUNTS"
-    assert built.billing_agent.quota_service is built.quota_service
 
 
 async def test_without_the_webhook_knob_there_is_no_alert_sink(ops):
-    built = ops()
-
-    assert built.alert_sink is None and built.quota_service.alert_sink is None
-
-
-async def test_the_agents_carry_their_ids(ops):
-    built = ops()
-
-    assert built.billing_agent.config.agent_id == "billing_agent"
+    assert ops().alert_sink is None
 
 
 async def test_operations_build_no_logging_agent(ops):
     assert not hasattr(ops(), "logger_agent")
     assert importlib.util.find_spec("src.adapters.gcp_log_sink") is None
+
+
+# The quota service and the billing agent: the container builds the one quota service right after its configuration
+# service (CONFIG_OVERRIDE_HIERARCHY_RFC §5 S5), the graph the billing agent over it.
+
+class _Configuration:
+    async def effective_for_system(self):
+        return "SYSTEM LEVEL"
+
+
+async def test_the_quota_service_posts_to_the_sink_and_reads_the_system_level_of_the_configuration_service():
+    from src.composition.operations_setup import build_quota_service
+    sink, configuration = SlackWebhookAdapter("https://hooks.example.test/ops"), _Configuration()
+    quota = build_quota_service("ACCOUNTS", sink, configuration)  # type: ignore[arg-type]
+    assert quota.account_repo == "ACCOUNTS" and quota.alert_sink is sink
+    assert await quota._system_config() == "SYSTEM LEVEL"
+    assert build_quota_service("ACCOUNTS", None, configuration).alert_sink is None  # type: ignore[arg-type]
+
+
+def test_the_billing_agent_records_through_the_quota_service_it_is_given_and_needs_one():
+    from src.composition.operations_setup import build_billing_agent
+    quota = object()
+    agent = build_billing_agent(quota)  # type: ignore[arg-type]
+    assert agent.quota_service is quota and agent.config.agent_id == "billing_agent"
+    with pytest.raises(RuntimeError, match="bill_usage=True"):
+        build_billing_agent(None)

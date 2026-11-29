@@ -124,6 +124,21 @@ async def test_the_platforms_the_workers_and_the_started_state_are_wired(prod_gr
 # ----------------------------------------------------------------------------- the checks fire on the real graph
 
 @pytest.mark.slow
+async def test_the_budget_alert_reads_the_threshold_from_the_containers_system_level(prod_graph):
+    """CONFIG_OVERRIDE_HIERARCHY_RFC §5 S5: the container builds the one quota service (the billing agent's too) right
+    after its configuration service, so an account's inherited threshold is that service's SYSTEM level (an admin write,
+    which invalidates it, reaches it)."""
+    from src.domain.config_resolution import SystemEntry
+    app = prod_graph.app
+    assert app.quota_service is app.container.quota_service is app.billing_agent.quota_service
+    assert app.quota_service.alert_sink is app.alert_sink is not None       # the one ops sink the budget alert posts to
+    assert await app.quota_service._inherited_limit() == 5.0
+    assert await app.container.system_config_store.compare_and_set({"daily_cost_limit": (None, SystemEntry(3.0, 5.0))})
+    app.container.config_service.invalidate_system_level()
+    assert await app.quota_service._inherited_limit() == 3.0
+
+
+@pytest.mark.slow
 async def test_a_dependency_lost_from_the_graph_is_reported_by_its_path(prod_graph):
     handler = prod_graph.app.slack_adapter.conversation_handler
     shared = prod_graph.app.notification_service._platform_rich_content["slack"]

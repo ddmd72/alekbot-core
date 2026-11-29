@@ -717,3 +717,82 @@ class TestModelsChanges:
         simple = rows["simple_analytics"]
         assert (simple.tier.user, simple.tier.source) == ("ultra", Source.USER)
         assert (simple.thinking.effective, simple.thinking.source) == ("low", Source.BUILT_IN)
+
+
+# ------------------------------------------------------------------------------------------- voice and limits (S5)
+
+PROVIDER, DOMAINS = SettingRef("voice_provider"), SettingRef("voice_fact_domains")
+VIDEO, COST = SettingRef("max_video_duration_s"), SettingRef("daily_cost_limit")
+
+
+class TestVoiceAndLimits:
+
+    async def test_the_cost_alert_is_a_row_of_system_and_account_cards_only_and_reads_the_account_entity(self, world):
+        world.db.collection(ACCOUNTS).docs["acct-alex"] = {**world.account_doc("acct-alex"), "daily_cost_limit": 12.5}
+        account = {r.ref: r for r in (await world.service.view(AdminTarget.account("acct-alex"))).rows}
+        assert (account[COST].account, account[COST].effective, account[COST].source) == (12.5, 12.5, Source.ACCOUNT)
+        assert (account[COST].value_kind, account[COST].minimum, account[COST].levels) == (
+            ValueKind.DECIMAL, 0.01, (Level.SYSTEM, Level.ACCOUNT))
+        system = {r.ref: r for r in (await world.service.view(AdminTarget.system())).rows}
+        assert (system[COST].effective, system[COST].source) == (5.0, Source.BUILT_IN)
+        user = {r.ref for r in (await world.service.view(AdminTarget.user(ALEX))).rows}
+        assert COST not in user and {PROVIDER, DOMAINS, VIDEO} <= user
+
+    async def test_a_choice_row_offers_its_values_with_labels_and_an_old_list_reads_as_the_default(self):
+        w = World()
+        await w.seed(alex=UserBotConfig(voice_fact_domains=["preference", "biographical"]))
+        view = await w.service.view(AdminTarget.user(ALEX))
+        domains = view.options[DOMAINS.token]
+        assert "agent_directives" not in domains.allowed and domains.allowed[0] == "biography"
+        assert domains.labels["food"]["fr"] and set(domains.labels) == set(domains.allowed)
+        row = next(r for r in view.rows if r.ref == DOMAINS)
+        assert (row.user, row.source) == (["preference", "biographical"], Source.USER)
+        assert domains.reads_as["user"] == domains.reads_as["built_in"] == domains.reads_as["effective"]
+        assert view.options[PROVIDER.token].allowed == ("xai", "openai") and VIDEO.token not in view.options
+
+    async def test_an_account_change_set_writes_the_entity_threshold_and_a_level_map_value_in_one_write(self, world):
+        result = await world.apply(AdminTarget.account("acct-alex"), SettingChange(COST, 8),
+                                   SettingChange(VIDEO, 20))
+        assert result.applied
+        doc = world.account_doc("acct-alex")
+        assert doc["daily_cost_limit"] == 8.0 and type(doc["daily_cost_limit"]) is float
+        assert doc["account_defaults"]["max_video_duration_s"] == 20
+        assert (await world.configuration.effective_for(CLARA)).max_video_duration_s == 20
+        assert (await world.configuration.effective_for_account("acct-alex")).daily_cost_limit == 8.0
+        assert ALEX not in world.agents.cached and CLARA not in world.agents.cached     # the video cap evicts
+        reset = await world.apply(AdminTarget.account("acct-alex"), SettingChange(COST, None))
+        assert reset.applied and "daily_cost_limit" not in world.account_doc("acct-alex")
+
+    async def test_a_system_threshold_reaches_the_users_of_accounts_without_their_own(self, world):
+        world.db.collection(ACCOUNTS).docs["acct-alex"] = {**world.account_doc("acct-alex"), "daily_cost_limit": 9.0}
+        (line,) = (await world.service.preview(AdminTarget.system(), [SettingChange(COST, 3.0)])).changes
+        assert line.affected.user_ids == (OWNER,) and line.effects == ()
+        assert line.applies_when.value == "next_usage_increment"
+
+    async def test_a_voice_list_is_stored_in_the_registry_order_and_an_invalid_one_is_refused(self, world):
+        result = await world.apply(AdminTarget.user(ALEX), SettingChange(DOMAINS, ["work", "food"]))
+        assert result.applied and world.user_doc(ALEX)["config"]["voice_fact_domains"] == ["food", "work"]
+        assert (await world.configuration.effective_for(ALEX)).voice_domain_keys() == (("food", "work"), ())
+        for bad in (["food", "food"], ["agent_directives"], ["biographical"], "food"):
+            preview = await world.service.preview(AdminTarget.user(ALEX), [SettingChange(DOMAINS, bad)])
+            assert preview.refusal is AdminRefusal.INVALID and preview.changes[0].invalid is Invalid.BAD_VALUE, bad
+        empty = await world.apply(AdminTarget.user(CLARA), SettingChange(DOMAINS, []))
+        assert empty.applied and (await world.configuration.effective_for(CLARA)).voice_domain_keys() == ((), ())
+
+    @pytest.mark.parametrize("ref, value, level", [
+        (PROVIDER, "grok", Level.SYSTEM), (VIDEO, 0, Level.SYSTEM), (COST, 0, Level.SYSTEM), (COST, 0.001, Level.ACCOUNT),
+        (COST, True, Level.ACCOUNT),
+    ])
+    async def test_a_value_outside_the_registry_is_refused(self, world, ref, value, level):
+        target = AdminTarget.system() if level is Level.SYSTEM else AdminTarget.account("acct-alex")
+        preview = await world.service.preview(target, [SettingChange(ref, value)])
+        assert preview.refusal is AdminRefusal.INVALID
+
+    async def test_the_threshold_is_refused_on_a_user(self, world):
+        preview = await world.service.preview(AdminTarget.user(ALEX), [SettingChange(COST, 3.0)])
+        assert preview.changes[0].invalid is Invalid.LEVEL_NOT_ACCEPTED
+
+    async def test_a_system_voice_provider_evicts_the_users_it_reaches(self, world):
+        result = await world.apply(AdminTarget.system(), SettingChange(PROVIDER, "openai"))
+        assert result.applied and world.agents.cached == set()
+        assert (await world.configuration.effective_for(ALEX)).voice_provider == "openai"

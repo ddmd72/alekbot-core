@@ -117,7 +117,6 @@ from ..utils.logger import logger
 
 if TYPE_CHECKING:
     from ..infrastructure.agent_coordinator import AgentCoordinator
-    from ..domain.user import UserBotConfig
     from ..services.localization_service import LocalizationService
     from ..ports.language_service_port import LanguageServicePort
 
@@ -128,12 +127,14 @@ if TYPE_CHECKING:
 _MAX_BUILD_ATTEMPTS = 3
 
 
-def _voice_profile_for(user_id: str, config: "UserBotConfig") -> VoiceProviderProfile:
-    if config.voice_provider and config.voice_provider not in VOICE_PROVIDER_PROFILES:
+def _voice_profile_for(user_id: str, settings: EffectiveConfig) -> VoiceProviderProfile:
+    """The profile of the user's resolved voice provider (USER → ACCOUNT → SYSTEM → built-in)."""
+    provider = settings.voice_provider
+    if provider and provider not in VOICE_PROVIDER_PROFILES:
         # A stale value must not fail the user's calls; the default takes over.
-        logger.error(f"[UserAgentFactory] Unknown voice_provider {config.voice_provider!r} for user "
+        logger.error(f"[UserAgentFactory] Unknown voice_provider {provider!r} for user "
                      f"{user_id}, using {DEFAULT_VOICE_PROVIDER}")
-    return resolve_voice_profile(config.voice_provider)
+    return resolve_voice_profile(provider)
 
 
 def _lelik_xai_native_search() -> bool:
@@ -1116,9 +1117,10 @@ class UserAgentFactory(AgentFactoryPort):
                 session_store=self.session_store,
                 notification_service=self.notification_service,
                 config=ctx.user_profile.config,
+                settings=ctx.model_settings,
             ),
             notifications=self.notification_service,
-            voice_profile=_voice_profile_for(user_id, ctx.user_profile.config),
+            voice_profile=_voice_profile_for(user_id, ctx.model_settings),
             native_web_search=_lelik_xai_native_search(),
             mcp_servers=voice_mcp_servers(self.config),
             user_config=ctx.user_profile.config,
@@ -1190,16 +1192,9 @@ class UserAgentFactory(AgentFactoryPort):
             )
             return None
 
-        # RFC §3.11 decision #10 — resolved ONCE at agent-construction time, not
-        # re-resolved per request, same pattern as history_recent_full_turns.
-        # USER-level only (no account_defaults) — matches _build_image_generation's
-        # own config resolution above, which never touches self.config_service either.
-        # Account-level override would need a new field on _UserContext (currently only
-        # user_profile/prompt_builder) — real plumbing, not a one-line change, and out
-        # of scope until an actual account-level need appears.
-        max_duration_s = self.config_service.get_max_video_duration(
-            user_config=ctx.user_profile.config,
-        )
+        # RFC §3.11 decision #10 — the cap resolved with the agent build (USER → ACCOUNT → SYSTEM → built-in,
+        # CONFIG_OVERRIDE_HIERARCHY_RFC §5 S5), not per request; an admin change evicts the snapshot.
+        max_duration_s = ctx.model_settings.max_video_duration_s
 
         return VideoGenerationAgent(
             config=AgentConfig(

@@ -1124,3 +1124,142 @@ def test_the_choices_mirror_the_registry_and_the_models_strings_exist_in_four_la
             assert _DICTS[lang].get(key), (lang, key)
     for form in ("few", "many"):
         assert _DICTS["uk"].get(f"admin.models.more_{form}")
+
+
+# ------------------------------------------------------------------------------------------------ S5: voice & limits
+
+_AREAS = ["biography", "family", "food", "sport", "work"]
+_OLD_LIST = ["biographical", "preference"]
+_DEFAULT_AREAS = ["biography", "food", "sport"]
+
+
+def _vrow(key, kind, levels=_ALL, **values):
+    base = _row(key, group="admin.group.voice_limits", applies_when="next_call", **values)
+    return {**base, "value_kind": kind, "minimum": {"integer": 1, "decimal": 0.01}.get(kind), "levels": levels}
+
+
+def _voice_view(level):
+    rows = [
+        _vrow("voice_provider", "choice", built_in="xai", effective="xai"),
+        _vrow("voice_fact_domains", "choices", built_in=_DEFAULT_AREAS, effective=_DEFAULT_AREAS),
+        _vrow("max_video_duration_s", "integer", built_in=10, effective=10),
+        _vrow("daily_cost_limit", "decimal", levels=["system", "account"], built_in=5.0, effective=5.0),
+    ]
+    reads = {"built_in": _DEFAULT_AREAS, "effective": _DEFAULT_AREAS}
+    if level == "user":
+        rows[0].update(system="openai", effective="openai", source="system")
+        rows[1].update(user=_OLD_LIST, source="user")
+        reads["user"] = _DEFAULT_AREAS
+    if level == "account":
+        rows[3].update(account=12.5, effective=12.5, source="account")
+    labels = {k: {"en": k.replace("_", " ").title(), "fr": f"fr-{k}", "uk": f"uk-{k}", "es": f"es-{k}"} for k in _AREAS}
+    options = {"voice_provider": {"allowed": ["xai", "openai"], "labels": {}, "reads_as": {}},
+               "voice_fact_domains": {"allowed": _AREAS, "labels": labels, "reads_as": reads}}
+    base = {"user": _USER_VIEW, "system": _SYSTEM_VIEW}.get(
+        level, {"target": {}, "rows": [], "read_only": {"members": {}, "usage": {}}, "refusal": None})
+    return {**base, "rows": base["rows"] + rows, "options": options}
+
+
+def _voice_routes(**extra):
+    return {"GET /api/admin/user%3Au-two/view": {"status": 200, "data": _voice_view("user")},
+            "GET /api/admin/system/view": {"status": 200, "data": _voice_view("system")},
+            "GET /api/admin/account%3Aacc-1/view": {"status": 200, "data": _voice_view("account")}, **extra}
+
+
+def _voice_group(html):
+    return _group(html, "Voice &#38; limits")
+
+
+@_node
+def test_the_voice_group_offers_the_provider_as_a_segmented_choice_and_the_cost_alert_only_above_the_user(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry();
+      await openAdmin("users", "user:u-two"); adminToggleValue("voice_provider"); const user = view();
+      await openAdmin("system", "system"); const system = view();
+      await openAdmin("accounts", "account:acc-1"); const account = view();
+      out({ user, system, account });""", routes=_voice_routes())
+    user = _voice_group(res["user"])
+    provider = user[user.index("Voice provider"):user.index("Facts Lelik knows")]
+    assert '<span class="c-src c-src-system">system</span><span class="c-set-value c-inh">OpenAI</span>' in provider
+    seg = provider[provider.index('class="c-seg"'):]
+    assert re.findall(r'data-value="([^"]*)"', seg[:seg.index("</div>")]) == ["", "xai", "openai"]
+    assert "Daily cost alert" not in user and "Video length cap, seconds" in user
+    for card in ("system", "account"):
+        assert "Daily cost alert" in _voice_group(res[card]), card
+    account = _voice_group(res["account"])
+    cost = account[account.index("Daily cost alert"):]
+    assert '<span class="c-src c-src-own">own</span><span class="c-set-value">$12.50</span>' in cost
+    assert "Without its own value: $5.00 · built-in" in cost
+
+
+@_node
+@pytest.mark.parametrize(("typed", "stored"), [("7.5", 7.5), ("7,50", 7.5), (" 12 ", 12)])
+def test_an_amount_is_typed_with_cents_and_the_review_sends_it(tmp_path, typed, stored):
+    res = _run(tmp_path, f"""await loadAdminEntry(); await openAdmin("system", "system");
+      adminToggleValue("daily_cost_limit"); const html = view();
+      stub("admin-num-daily_cost_limit").value = {json.dumps(typed)}; adminSetValue("daily_cost_limit");
+      await adminReview("settings"); out({{ html, post: calls.find((c) => c[1].endsWith("/preview")) }});""",
+               routes=_voice_routes(**{"POST /api/admin/system/preview": {"status": 200, "data": {"changes": [], "expected": {}}}}))
+    field = _voice_group(res["html"])
+    assert "Amount in US dollars (at least $0.01)" in field and 'inputmode="decimal"' in field
+    assert res["post"] == ["POST", "/api/admin/system/preview", {"changes": [{"ref": "daily_cost_limit", "value": stored}]}]
+
+
+@_node
+@pytest.mark.parametrize(("typed", "message"), [("0", "The smallest amount is $0.01."), ("0.001", "Enter an amount, such as 5 or 7.50."),
+                                                ("-2", "Enter an amount, such as 5 or 7.50."), ("abc", "Enter an amount, such as 5 or 7.50.")])
+def test_an_invalid_amount_is_said_under_the_field(tmp_path, typed, message):
+    res = _run(tmp_path, f"""await loadAdminEntry(); await openAdmin("system", "system");
+      stub("admin-num-daily_cost_limit").value = {json.dumps(typed)}; adminSetValue("daily_cost_limit");
+      out({{ pending: _adminPending, error: stub("admin-num-daily_cost_limit-err").textContent }});""", routes=_voice_routes())
+    assert res == {"pending": {}, "error": message}
+
+
+@_node
+def test_the_life_areas_are_pills_marked_as_lelik_reads_them_and_a_toggle_stages_the_list_in_registry_order(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two");
+      adminToggleValue("voice_fact_domains"); const html = view();
+      adminToggleChoice("voice_fact_domains", "work"); const added = JSON.parse(JSON.stringify(_adminPending));
+      adminToggleChoice("voice_fact_domains", "biography"); const both = JSON.parse(JSON.stringify(_adminPending));
+      _adminPending = {}; adminReset("voice_fact_domains"); const reset = view();
+      out({ html, added, both, reset });""", routes=_voice_routes())
+    group = _voice_group(res["html"])
+    marks = re.findall(r'class="c-pill" aria-pressed="(true|false)" data-ref="voice_fact_domains" data-value="([a-z_]+)"', group)
+    assert marks == [("true", "biography"), ("false", "family"), ("true", "food"), ("true", "sport"), ("false", "work")]
+    assert "Stored in an older form: biographical, preference. Lelik reads it as the areas marked." in group
+    assert ">3 areas</span>" in group and '<span class="c-src c-src-own">own</span>' in group
+    assert res["added"] == {"voice_fact_domains": {"value": ["biography", "food", "sport", "work"], "keep": False}}
+    assert res["both"] == {"voice_fact_domains": {"value": ["food", "sport", "work"], "keep": False}}
+    reset = _voice_group(res["reset"])
+    assert re.findall(r'class="c-pill" aria-pressed="true"[^>]*data-value="([a-z_]+)"', reset) == _DEFAULT_AREAS
+    assert "c-set-pending" in reset and "older form" not in reset
+
+
+@_node
+def test_the_review_names_the_areas_and_the_provider(tmp_path):
+    preview = {"target": {"level": "user", "id": "u-two"}, "changes": [{
+        **_PREVIEW["changes"][0], "ref": "voice_fact_domains", "title_key": "admin.voice_fact_domains.title",
+        "hint_key": "admin.voice_fact_domains.hint", "old": _OLD_LIST, "new": ["food", "work"], "source_old": "user",
+        "source_new": "user", "applies_when": "next_call", "requires_proof": False}, {
+        **_PREVIEW["changes"][0], "ref": "voice_provider", "title_key": "admin.voice_provider.title",
+        "hint_key": "admin.voice_provider.hint", "old": "openai", "new": "xai", "source_old": "system",
+        "source_new": "user", "applies_when": "next_call", "requires_proof": False}],
+        "expected": {}, "refusal": None}
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two");
+      adminToggleChoice("voice_fact_domains", "work"); await adminReview("settings"); out(modal().body);""",
+               routes=_voice_routes(**{"POST /api/admin/user%3Au-two/preview": {"status": 200, "data": preview}}))
+    assert "Food, Work" in res and "From the next call" in res
+    assert re.search(r"OpenAI <span[^>]*>system</span> → Grok", res)
+
+
+def test_the_voice_and_limits_strings_exist_in_the_four_languages():
+    keys = {f"admin.{key}.{part}" for key in ("voice_provider", "voice_fact_domains", "max_video_duration_s",
+                                              "daily_cost_limit") for part in ("title", "hint")}
+    keys |= {"admin.group.voice_limits", "admin.applies.next_usage_increment", "admin.num.label_amount",
+             "admin.num.not_amount", "admin.num.below_min_amount", "admin.choices.count_one", "admin.choices.count_other",
+             "admin.choices.label", "admin.choices.legacy"}
+    for key in sorted(keys):
+        for lang in LANGS:
+            assert _DICTS[lang].get(key), (lang, key)
+    for form in ("few", "many"):
+        assert _DICTS["uk"].get(f"admin.choices.count_{form}")
+    assert len({_DICTS[lang]["admin.daily_cost_limit.hint"] for lang in LANGS}) == len(LANGS)

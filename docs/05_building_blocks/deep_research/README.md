@@ -50,7 +50,8 @@ The block has **no Firestore collection of its own**. What it leaves behind:
   [`deep_research_drive_copy.md`](../../04_solution_strategy/decisions/deep_research_drive_copy.md)). Also the
   per-agent tier (`_DEFAULT_AGENT_TIERS["deep_research"]`) and an optional provider pin in `agent_providers`.
 - **Usage**: the job records the run's tokens and cost on the account (`FirestoreQuotaService.record_usage`), so the
-  day's budget accounting includes research.
+  day's budget accounting includes research; the alert threshold of an account without its own is the stored SYSTEM
+  level, read by the job over the same database (`job_main._system_config`).
 - **Prompt content**: when `DEBUG_PROMPTS` is on and `BIGQUERY_PROMPT_DATASET` is set, both passes are written to the
   BigQuery prompt-content table (`BigQueryPromptContentAdapter.record_dr_result`).
 

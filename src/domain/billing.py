@@ -93,7 +93,8 @@ class AccountUsageStats(BaseModel):
 # Daily spend that trips the budget alert. Advisory, NOT a gate: crossing it posts to
 # the ops channel and execution continues (the hard monthly cap was dropped 2026-07-26).
 # Sized against measured usage — a normal day is ~$3.75, so $5 flags an anomaly, not a
-# busy morning.
+# busy morning. The built-in of the `daily_cost_limit` setting (CONFIG_OVERRIDE_HIERARCHY_RFC §5 S5): the SYSTEM level
+# may replace it, an account may set its own (`BillingAccount.daily_cost_limit`).
 DEFAULT_DAILY_COST_LIMIT = 5.0
 
 
@@ -130,7 +131,10 @@ class BillingAccount(BaseModel):
 
     daily_token_limit: int = 100_000
     monthly_cost_limit: float = 50.0
-    daily_cost_limit: float = DEFAULT_DAILY_COST_LIMIT
+    # The account's own budget alert threshold (a registry setting stored on the account entity, SYSTEM + ACCOUNT):
+    # None = not set (the account inherits the SYSTEM level, else DEFAULT_DAILY_COST_LIMIT). The usage increment reads
+    # it in its own transaction and takes the resolved SYSTEM value for an account without one.
+    daily_cost_limit: Optional[float] = None
 
     # ========================================================================
     # OAuth Multi-Tenant Session 1: IAM Policy & Configuration Inheritance

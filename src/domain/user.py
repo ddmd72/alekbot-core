@@ -1,5 +1,5 @@
 from enum import Enum
-from typing import Dict, List, Optional, Any, Tuple, TYPE_CHECKING
+from typing import Dict, List, Optional, Any, Sequence, Tuple, TYPE_CHECKING
 from datetime import datetime, timezone
 from uuid import uuid4
 from pydantic import BaseModel, Field
@@ -61,11 +61,34 @@ class PromptPreferences(BaseModel):
     vibe: str = "friendly"  # friendly, professional, witty
 
 # Registry keys (fact_domains.py) Lelik's call-start prompt carries by default: the registry's
-# `voice_open` domains (FACT_PROFILE_RFC §6 row 4).
+# `voice_open` domains (FACT_PROFILE_RFC §6 row 4); the built-in of the `voice_fact_domains` setting.
 DEFAULT_VOICE_FACT_DOMAINS = voice_open_default()
 # The default stored before the registry (owner decision 2026-10-21); a stored list equal to it
-# reads as DEFAULT_VOICE_FACT_DOMAINS (UserBotConfig.voice_domain_keys).
+# reads as DEFAULT_VOICE_FACT_DOMAINS (voice_domain_keys).
 LEGACY_DEFAULT_VOICE_FACT_DOMAINS = ("biographical", "preference")
+
+
+def voice_domain_keys(stored: Optional[Sequence[str]]) -> Tuple[Tuple[str, ...], Tuple[str, ...]]:
+    """Lelik's voice list as registry keys, and the stored values that map to none (fact profile RFC §6 row 4): how
+    the resolved `voice_fact_domains` is read (`EffectiveConfig.voice_domain_keys`).
+
+    None (no level sets it) is the registry default; a stored list equal to the old default (in any order) reads as the
+    registry default; any other value maps through `config_key` (a registry key to itself, an old fact-domain value to
+    the keys that replace it). An empty list carries no fact.
+    """
+    if stored is None:
+        return voice_open_default(), ()
+    values = list(stored)
+    if sorted(values) == sorted(LEGACY_DEFAULT_VOICE_FACT_DOMAINS):
+        return voice_open_default(), ()
+    keys: List[str] = []
+    unknown: List[str] = []
+    for value in values:
+        mapped = config_key(value)
+        if not mapped:
+            unknown.append(value)
+        keys.extend(key for key in mapped if key not in keys)
+    return tuple(keys), tuple(unknown)
 
 # The built-in tier of each agent type: the tier family's built-in (`model_settings.model_built_ins`), under the
 # USER, ACCOUNT and SYSTEM levels; an agent type absent here runs at the stored `default_tier` (ECO unless set). Add new agent
@@ -297,11 +320,11 @@ class UserBotConfig(BaseModel):
     # ========================================================================
     # Video Generation Cost Safeguard (2026-08-23)
     # RFC: docs/10_rfcs/VIDEO_GENERATION_RFC.md §3.11 decision #10
-    # Purpose: per-user hard cap on generate_video's duration parameter,
-    # overriding the system default (see DEFAULT_MAX_VIDEO_DURATION_S in
-    # configuration_service.py) for a specific user.
+    # Purpose: a hard cap on generate_video's duration parameter. A setting of the registry
+    # (`max_video_duration_s`, CONFIG_OVERRIDE_HIERARCHY_RFC §5 S5: SYSTEM, ACCOUNT, USER; at least 1):
+    # None = not set at this level (the built-in is setting_registry.DEFAULT_MAX_VIDEO_DURATION_S).
     # ========================================================================
-    max_video_duration_s: Optional[int] = None  # video generation duration cap (default: 10)
+    max_video_duration_s: Optional[int] = None  # video generation duration cap (built-in: 10)
 
     # Timezone (IANA name, e.g. "Europe/Lisbon", "America/New_York")
     # Set via Cabinet UI. Used for: datetime injection in prompts, reminder due resolution, next_due computation.
@@ -326,14 +349,17 @@ class UserBotConfig(BaseModel):
 
     # Registry keys (fact_domains.py) whose ordinary facts reach Lelik's call-start context: an
     # ALLOWLIST (decisions/lelik_warm_context.md; FACT_PROFILE_RFC §6 row 4). Everything else is
-    # still reachable through his search_memory tool. A stored old fact-domain value is mapped when
-    # read (voice_domain_keys). Plain strings: a typo in a hand-edited Firestore doc must not fail
-    # the whole config load — LelikPersonaService warns and ignores it. A stored doc carrying the
+    # still reachable through his search_memory tool. A setting of the registry (`voice_fact_domains`,
+    # CONFIG_OVERRIDE_HIERARCHY_RFC §5 S5): None = not set at this level (inherits; the built-in is
+    # DEFAULT_VOICE_FACT_DOMAINS). Every consumer takes the resolved value, read by `voice_domain_keys`
+    # (a stored old fact-domain value is mapped). Plain strings: a typo in a hand-edited Firestore doc must
+    # not fail the whole config load — LelikPersonaService warns and ignores it. A stored doc carrying the
     # retired `voice_excluded_fact_domains` key still loads (pydantic ignores extra keys).
-    voice_fact_domains: List[str] = Field(default_factory=lambda: list(DEFAULT_VOICE_FACT_DOMAINS))
+    voice_fact_domains: Optional[List[str]] = None
 
     # Realtime provider for voice calls, a key of domain.voice_provider_profile.VOICE_PROVIDER_PROFILES
-    # ("xai" | "openai"). None = DEFAULT_VOICE_PROVIDER (VOICE_MULTI_PROVIDER_RFC §4.2).
+    # ("xai" | "openai"). A setting of the registry (`voice_provider`): None = not set at this level (inherits;
+    # the built-in is DEFAULT_VOICE_PROVIDER, VOICE_MULTI_PROVIDER_RFC §4.2); consumers take the resolved value.
     voice_provider: Optional[str] = None
 
     # Gmail auto-indexing schedule
@@ -393,23 +419,6 @@ class UserBotConfig(BaseModel):
     # ========================================================================
     prompt_preferences: PromptPreferences = Field(default_factory=PromptPreferences)
 
-    def voice_domain_keys(self) -> Tuple[Tuple[str, ...], Tuple[str, ...]]:
-        """Lelik's voice list as registry keys, and the stored values that map to none (fact profile RFC §6 row 4).
-
-        A stored list equal to the old default (in any order) reads as the registry default; any other value maps
-        through `config_key` (a registry key to itself, an old fact-domain value to the keys that replace it).
-        """
-        stored = list(self.voice_fact_domains)
-        if sorted(stored) == sorted(LEGACY_DEFAULT_VOICE_FACT_DOMAINS):
-            return voice_open_default(), ()
-        keys: List[str] = []
-        unknown: List[str] = []
-        for value in stored:
-            mapped = config_key(value)
-            if not mapped:
-                unknown.append(value)
-            keys.extend(key for key in mapped if key not in keys)
-        return tuple(keys), tuple(unknown)
 
 class UsageStats(BaseModel):
     """Resource usage tracking."""

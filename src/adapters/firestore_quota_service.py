@@ -1,5 +1,7 @@
-from typing import Optional
+from typing import Awaitable, Callable, Optional
 
+from ..domain.billing import DEFAULT_DAILY_COST_LIMIT
+from ..domain.config_resolution import EffectiveConfig
 from ..ports.account_repository import AccountRepository
 from ..ports.alert_sink import AlertSinkPort
 from ..ports.quota_service import QuotaService
@@ -21,20 +23,39 @@ class FirestoreQuotaService(QuotaService):
     the ops channel and nothing else. There is no gate here — the hard monthly cap was
     dropped 2026-07-26, and a miscounted quota that silently disables the bot is a worse
     failure than an overspent day.
+
+    The threshold is a registry setting (CONFIG_OVERRIDE_HIERARCHY_RFC §5 S5): the account's own value, read by the
+    increment, else the SYSTEM level, which `system_config` resolves (`ConfigurationService.effective_for_system`, cached
+    per process for its bounded maximum age). Without `system_config` (or when it fails) the built-in applies.
     """
 
     def __init__(
         self,
         account_repo: AccountRepository,
         alert_sink: Optional[AlertSinkPort] = None,
+        system_config: Optional[Callable[[], Awaitable[EffectiveConfig]]] = None,
     ):
         self.account_repo = account_repo
         self.alert_sink = alert_sink
+        self._system_config = system_config
+
+    async def _inherited_limit(self) -> float:
+        """The threshold of an account without its own: the resolved SYSTEM level, else the built-in."""
+        if self._system_config is None:
+            return DEFAULT_DAILY_COST_LIMIT
+        try:
+            return (await self._system_config()).daily_cost_limit
+        except Exception as e:
+            logger.warning(f"⚠️ Budget threshold: resolving the SYSTEM level failed ({type(e).__name__}); "
+                           f"the built-in ${DEFAULT_DAILY_COST_LIMIT:.2f} applies")
+            return DEFAULT_DAILY_COST_LIMIT
 
     async def record_usage(self, account_id: str, model: str, tokens: int, cost: float) -> None:
         """Record usage durably, awaited. Best-effort: repo errors are logged, not raised."""
+        inherited = await self._inherited_limit()
         try:
-            increment = await self.account_repo.increment_account_usage(account_id, tokens, cost)
+            increment = await self.account_repo.increment_account_usage(
+                account_id, tokens, cost, inherited_daily_cost_limit=inherited)
             logger.debug(f"📊 Usage recorded for account {account_id}: {tokens} tokens, ${cost:.6f}")
         except Exception as e:
             logger.error(f"❌ Failed to record usage for account {account_id}: {e}")

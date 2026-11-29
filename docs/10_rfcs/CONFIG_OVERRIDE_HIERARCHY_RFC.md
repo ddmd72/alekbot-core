@@ -312,6 +312,25 @@ administration area only: there, a change reaches other people. Actions go throu
   `--never-effective` strip (no code read an account's models values before S4); user-level values stay as stored.
 - **S5 Voice & limits:** voice provider, voice fact domains, the video cap (gains ACCOUNT), the cost alert threshold
   (an account-entity setting).
+  As built: four declarations in one group (`setting_registry.VOICE_AND_LIMITS`): `voice_provider` (a choice of the
+  voice profiles; built-in `DEFAULT_VOICE_PROVIDER`; a stored name no profile has is still read and runs on the default,
+  logged, as before), `voice_fact_domains` (a list of registry life areas, inherited as a whole, the standing directives
+  never offered; built-in the voice-open set; the declaration's `reads_as` keeps the old reading, so a stored old default
+  list or an old fact-domain value reads as before and the area shows what Lelik reads), `max_video_duration_s` (at
+  least 1; built-in 10), all three SYSTEM/ACCOUNT/USER, read when the user's agents are built (the eviction makes it the
+  next call or turn); and `daily_cost_limit` (an amount of at least one cent; built-in `DEFAULT_DAILY_COST_LIMIT`), SYSTEM
+  and ACCOUNT, stored on the account entity (`BillingAccount.daily_cost_limit`, now None unless set). The resolver reads
+  the account level as `account_defaults` plus the entity's settings (`domain/account_level.py`); one change set of an
+  account card may write both, one document. The usage increment reads the account's own threshold in its read and takes
+  the resolved SYSTEM level for an account without one (the quota service's `system_config`: in the main service the
+  container builds the one quota service right after its configuration service; the indexer's, the research job's own
+  over the same database). The getter
+  `get_max_video_duration` is retired; the persona service and the factory read `EffectiveConfig` accessors. No user's
+  behaviour changes (a golden test runs the retired readings against the resolver over every live stored shape); a stored
+  video cap below 1 or a threshold under one cent now inherits, and the dry run found none. The model default of
+  `voice_fact_domains` is None (a new user stores none); the users' stored lists stay as stored (owner rule: no
+  user-level strip), and no account stored a value of the group, so there was nothing never effective to remove. The
+  view carries each choice row's allowed values, labels and reading (`AdminView.options`).
 - **S6 Freshness and dead configuration.** An absolute maximum age for the agent snapshot instead of the sliding TTL
   (edits made outside the area reach a cached user); deletion of the `UserBotConfig` fields with no reader at any level
   and of the merge API, the list shown to the owner before the deleting pull request. Two fields still read are

@@ -187,7 +187,12 @@ class TestUsageIncrementCrossing:
 class TestDailyCostLimitDefault:
 
     def test_account_defaults_to_shared_constant(self):
-        assert BillingAccount().daily_cost_limit == DEFAULT_DAILY_COST_LIMIT
+        # S5: an account stores no threshold by default (inherits); with nothing stored it resolves to the constant
+        from src.domain.account_level import account_level
+        from src.domain.config_resolution import BuiltInConfig, resolve
+        assert BillingAccount().daily_cost_limit is None
+        assert resolve(BuiltInConfig(intent_access={}), account_level(BillingAccount()), None).daily_cost_limit \
+            == DEFAULT_DAILY_COST_LIMIT
 
     def test_default_is_five_dollars(self):
         """Sized against measured usage: a normal day is ~$3.75."""

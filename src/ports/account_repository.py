@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 from typing import List, Optional, Tuple
 
-from ..domain.billing import BillingAccount, UsageIncrement
+from ..domain.billing import DEFAULT_DAILY_COST_LIMIT, BillingAccount, UsageIncrement
 from ..domain.field_update import FieldUpdates
 
 
@@ -51,7 +51,7 @@ class AccountRepository(ABC):
 
     @abstractmethod
     async def increment_account_usage(
-        self, account_id: str, tokens: int, cost: float
+        self, account_id: str, tokens: int, cost: float, *, inherited_daily_cost_limit: float = DEFAULT_DAILY_COST_LIMIT
     ) -> UsageIncrement:
         """Add tokens, cost and one request to the account's total, daily and monthly counters.
 
@@ -61,8 +61,12 @@ class AccountRepository(ABC):
         prev_monthly_month) and this increment is applied to the new window.
         Returns the day's spend before and after this increment, so concurrent callers get disjoint, ordered slices
         and a caller can detect a budget limit crossing without re-reading the account.
-        Legacy: an account without `usage` starts its windows on this call; a missing daily_cost_limit is the default
-        ($5). A non-datetime reset stamp: no writer produces one; behaviour pending the data audit.
+        The returned `daily_cost_limit` is the account's own threshold (`BillingAccount.daily_cost_limit`, read in the
+        same read as the counters) when it stores one the registry honours (at least one cent), else
+        `inherited_daily_cost_limit`: what the account inherits (the resolved SYSTEM level, else the built-in $5;
+        CONFIG_OVERRIDE_HIERARCHY_RFC §5 S5).
+        Legacy: an account without `usage` starts its windows on this call. A non-datetime reset stamp: no writer
+        produces one; behaviour pending the data audit.
         Errors: ValueError, nothing written, for an absent account.
         """
         pass

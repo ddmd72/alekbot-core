@@ -6,24 +6,31 @@ from unittest.mock import patch
 
 import pytest
 
+from src.domain.config_resolution import SettingRef
 from src.domain.user import DEFAULT_VOICE_FACT_DOMAINS, UserBotConfig
+from tests.support.model_settings import resolved
 from tests.unit.services.test_lelik_persona_service import VOICE_OPEN, _service
 
 
 def test_default_allowlist_is_the_voice_open_set():
-    assert UserBotConfig().voice_fact_domains == list(DEFAULT_VOICE_FACT_DOMAINS)
+    # S5: nothing stored is unset (inherit); a user with nothing stored resolves to the voice-open set
+    assert UserBotConfig().voice_fact_domains is None
+    assert list(resolved(UserBotConfig()).voice_domain_keys()[0]) == list(DEFAULT_VOICE_FACT_DOMAINS)
     assert set(DEFAULT_VOICE_FACT_DOMAINS) == VOICE_OPEN and len(DEFAULT_VOICE_FACT_DOMAINS) == len(VOICE_OPEN)
 
 
 def test_default_list_is_not_shared_between_configs():
-    a, b = UserBotConfig(), UserBotConfig()
-    a.voice_fact_domains.append("work")
-    assert b.voice_fact_domains == list(DEFAULT_VOICE_FACT_DOMAINS) and "work" not in b.voice_fact_domains
+    # S5: the default list is the resolved built-in, a fresh list per resolution
+    a = resolved(UserBotConfig()).get(SettingRef("voice_fact_domains")).value
+    a.append("work")
+    b = resolved(UserBotConfig()).get(SettingRef("voice_fact_domains")).value
+    assert b == list(DEFAULT_VOICE_FACT_DOMAINS) and "work" not in b
 
 
 def test_stored_doc_with_the_retired_key_still_loads():
     config = UserBotConfig(voice_excluded_fact_domains=["finance"])
-    assert config.voice_fact_domains == list(DEFAULT_VOICE_FACT_DOMAINS)
+    assert config.voice_fact_domains is None                                      # S5: unset, the default resolves
+    assert list(resolved(config).voice_domain_keys()[0]) == list(DEFAULT_VOICE_FACT_DOMAINS)
 
 
 @pytest.mark.asyncio
