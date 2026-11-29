@@ -14,8 +14,7 @@ from tests.unit.web.test_cabinet_disclosure_collapsed import LANGS, _dicts
 _HTML = cabinet_source()
 _SHELL = (STATIC / "cabinet.html").read_text(encoding="utf-8")
 _KEYS = ["data.import_btn", "data.import_hint", "data.import_working", "data.import_failed", "data.import_too_large",
-         "data.import_bad_format", "data.import_wrong_owner", "data.import_pin_desc", "data.import_done",
-         "data.import_mail_skipped", "data.import_transcripts_skipped", "data.import_progress",
+         "data.import_bad_format", "data.import_wrong_owner", "data.import_pin_desc", "data.import_progress",
          *(f"data.import_reason.{r.value}" for r in SkipReason)]
 
 
@@ -28,8 +27,14 @@ def test_every_import_string_exists_in_every_language(lang):
 @pytest.mark.parametrize("lang", LANGS)
 def test_the_summary_strings_keep_their_placeholders(lang):
     dicts = _dicts()[lang]
-    assert all(p in dicts["data.import_done"] for p in ("{mail}", "{transcripts}", "{present}"))
-    assert "{reason}" in dicts["data.import_mail_skipped"] and "{reason}" in dicts["data.import_transcripts_skipped"]
+    # importSummary fills exactly these placeholders: each string holds every one of them and no other
+    for key, placeholders in (("data.restore_sum_line", {"{part}", "{imported}", "{present}", "{skipped}", "{invalid}"}),
+                              ("data.restore_sum_why", {"{reasons}"}),
+                              ("data.restore_sum_not", {"{part}", "{reason}"})):
+        assert set(re.findall(r"\{[a-z]+\}", dicts[key])) == placeholders, (lang, key)
+        filled = _HTML[_HTML.index(f't("{key}")'):]
+        filled = filled[:filled.index(";")]                       # the replace chain of that one string
+        assert set(re.findall(r'\.replace\("(\{[a-z]+\})"', filled)) == placeholders, (key, filled)
     assert "{percent}" in dicts["data.import_progress"]
 
 
