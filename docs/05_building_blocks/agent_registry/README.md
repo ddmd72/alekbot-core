@@ -114,7 +114,7 @@ The execution mode is the manifest's. The caller cannot choose it (`decisions/de
 2. `UserAgentFactory.create_agent_on_demand` looks up `_LAZY_BUILDERS[agent_type]`, then under the per-user lock builds, binds the
    runtime (`BaseAgent.bind_runtime` with `AgentRuntime`) before registering the agent, and records its id in
    `_lazy_agent_ids` for eviction.
-3. Eviction (`$admin_cache_reset`, the TTL sweep) takes no lock, so it bumps the user's generation. The eager build
+3. Eviction (`$admin_cache_reset`, the administration area's per-user cache reset, the TTL sweep) takes no lock, so it bumps the user's generation. The eager build
    (`_build_unless_overtaken`) is redone when an eviction overtook it, at most `_MAX_BUILD_ATTEMPTS` times, keeping the last.
    The lazy build re-reads the cache entry under the lock instead and returns `False` after `_MAX_BUILD_ATTEMPTS` evictions.
    An eager build that is cancelled (or interrupted by an error the preload does not swallow) after registering its agents and before writing the cache entry unregisters

@@ -134,7 +134,8 @@ mode, then clears the assembly cache. User-facing language policy: [`localizatio
 The static template is cached in a per-process dict with a TTL (the `cache_ttl` default of `PromptAssemblyService`) under the key
 `_build_cache_key` builds from agent type, account id and user id (the builder substitutes the anonymous ids for
 missing ones). `preload_cache` warms the agent types the factory lists (`_preload_agent_types`) when a user's agents are created. `invalidate_cache` clears all;
-`invalidate_assembled` drops one key (`PromptBuilder.invalidate_agent_prompt`). Callers: `$admin_cache_reset`
+`invalidate_assembled` drops one key (`PromptBuilder.invalidate_agent_prompt`); `invalidate_user` drops every key of one
+user (the administration area's per-user cache reset, through `AgentFactoryPort.invalidate_user_prompt_cache`). Callers: `$admin_cache_reset`
 (`src/agents/core/router_agent.py`, `src/handlers/conversation_handler.py`), the language change, and agents that
 drop a template that came out with required sections missing (tokens or profile not yet uploaded) so it is rebuilt
 after the upload (`email_card_agent.py`, `fact_profiler_agent.py`, `src/infrastructure/drive_model_call.py`).

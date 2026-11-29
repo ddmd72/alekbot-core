@@ -66,7 +66,8 @@ Firestore, `us-production` database, environment prefix on collection names (`En
   provider data; its `email` is what a session renewal re-checks), `platform_identities` (platform name to the
   platform's user id), `account_id`.
 - **Accounts** (`EnvironmentConfig.account_collection_name`, `FirestoreAccountRepository`): the `BillingAccount`,
-  its `iam_policy` (user id to the stored `Role` value) and `account_defaults`.
+  its `iam_policy` (user id to the stored `Role` value) and `account_defaults` (the ACCOUNT level of the configuration
+  hierarchy; a new account stores none, and every reader treats a missing one as "no account level").
 - **Whitelist** (`EnvironmentConfig.domain_whitelist_collection`, singleton document `config`,
   `FirestoreWhitelistRepository`): allowed emails and allowed domains. No cache; a missing document is an empty list,
   which allows nobody. The system owner edits it from the administration area (`FirestoreWhitelistRepository.apply_changes`,
