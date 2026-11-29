@@ -211,6 +211,16 @@ async def test_a_chat_entry_waits_for_confirmation_and_a_reminder_entry_is_queue
     assert claim is not None and claim.task_id == reminder.task_id     # the held task is offered to no worker
 
 
+async def test_a_voice_entry_waits_for_the_owners_confirmation_exactly_like_a_chat_entry(world):
+    voice = await world.create(entry=TaskEntry.VOICE)
+    stored = world.tasks.tasks[voice.task_id]
+    assert voice.status is S.HELD and voice.code is not None and stored.entry is TaskEntry.VOICE
+    assert stored.hold.hold_until == T0 + timedelta(seconds=HOLD_S)
+    assert [b["kind"] for b in world.jobs(EXTERNAL_TASK_TIMER)] == ["hold"]
+    assert await world.service.claim(world.alex) is None            # invisible to every worker until confirmed
+    assert (await world.service.confirm("usr-1", voice.code)).status is S.QUEUED
+    assert (await world.service.claim(world.alex)).task_id == voice.task_id
+
 @pytest.mark.parametrize("label, title, text, reason", [
     ("export", TITLE, TEXT, R.UNKNOWN_WORKER),
     ("Research", TITLE, TEXT, R.UNKNOWN_WORKER),

@@ -22,6 +22,7 @@ from ..domain.drive_note import DRIVE_NOTE_ERASE_DELIVERY
 from ..domain.drive_note_receipt import (
     drive_note_call_event, drive_note_call_posted, drive_note_late_event, render_drive_note_erase, render_drive_note_receipt,
 )
+from ..domain.external_task_receipt import SEND_BUTTON_PLATFORMS, send_button
 from ..domain.external_task_receipt import render as render_external_task_receipt
 from ..domain.language import LanguageCode
 from ..domain.literal_notice import LiteralNotice
@@ -33,6 +34,7 @@ from ..domain.request_context import RequestContext
 from ..domain.ui_messages import UIMessage
 from ..domain.user import PerformanceTier
 from ..domain.voice_call_note import CALL_NOTE_PREFIX
+from ..ports.interactive_message_port import InteractiveMessagePort
 from ..ports.notification_channel_factory_port import NotificationChannelFactoryPort
 from ..ports.language_service_port import LanguageServicePort
 from ..ports.notification_state_port import NotificationStatePort
@@ -69,6 +71,38 @@ class _SLA(Protocol):
 _SLACK = "slack"
 
 
+async def post_task_receipt_to(channel: Any, data: Mapping[str, Any], strings: Callable[[UIMessage], str],
+                               buttons: Optional[InteractiveMessagePort], thread_id: Optional[str] = None) -> None:
+    """Post an external task's receipt to `channel` (a `ResponseChannel`), the one implementation the chat turn
+    (`ConversationHandler`) and the create's own post (`UserNotificationService.post_task_receipt`) share
+    (EXTERNAL_TASK_QUEUE_RFC §5.3, "Every create is visible"): the literal notice (the FULL task text byte for byte in
+    `task-<id>.txt`, then the worker, the title and the id in a literal message), then, for a held task, its
+    `$task send` command alone. On a platform with buttons (`SEND_BUTTON_PLATFORMS`) and with `buttons` wired, the
+    command message is the interactive message of `send_button`: the same command text with one «Send» button whose
+    press releases the task as the pasted command does, in `thread_id` when there is one. Anywhere else, or when that
+    post fails (logged), the command is sent alone, as plain text: the command always reaches the owner. A failure of
+    the notice is raised and no command is sent: the owner never confirms text they were not shown."""
+    notice, command = render_external_task_receipt(data, strings)
+    await channel.send_file(content=notice.content, filename=notice.filename, title=notice.title, thread_id=thread_id)
+    await channel.send_literal(notice.message, thread_id)
+    if not command:
+        return
+    platform = getattr(channel, "platform", None)
+    if buttons is not None and platform in SEND_BUTTON_PLATFORMS:
+        message = send_button(data, strings(UIMessage.EXTERNAL_TASK_SEND_BUTTON))
+        if message is not None:
+            try:
+                if thread_id:
+                    await buttons.post_reply(platform, channel.channel_id, message, thread_id)
+                else:
+                    await buttons.post(platform, channel.channel_id, message)
+                return
+            except Exception as e:
+                logger.error("⚠️ [TaskReceipt] the Send button was not posted, the command goes alone: %s",
+                             type(e).__name__, exc_info=True)
+    await channel.send_message(command, thread_id)
+
+
 class UserNotificationService:
 
     def __init__(
@@ -83,6 +117,7 @@ class UserNotificationService:
         language: Optional[LanguageServicePort] = None,
         platform_rich_content: Optional[Mapping[str, "RichContentService"]] = None,
         inactive_users: Optional["InactiveUserCheck"] = None,
+        task_send_buttons: Optional[InteractiveMessagePort] = None,
     ):
         self._state_repo = state_repo
         self._channel_factory = channel_factory
@@ -102,6 +137,9 @@ class UserNotificationService:
         # The account lock (CABINET_DEVICE_SESSIONS_RFC §7.8): with it, an inactive user has no channel, so no background
         # path posts to them; the lock notice alone bypasses it (`notify_ui_notice_all_channels`). None: no check.
         self._inactive_users = inactive_users
+        # The «Send» button of a held external task's receipt that a create posts itself (a voice request,
+        # `post_task_receipt`); None: the command goes alone.
+        self._task_send_buttons = task_send_buttons
 
     def register_platform(self, platform: str, *, media: PlatformMediaPort, rich_content: "RichContentService") -> None:
         """Add a platform built after this service (its media port for `notify_file_bytes`, its rich-content delivery for
@@ -704,26 +742,35 @@ class UserNotificationService:
     async def post_task_receipt(self, user_id: str, account_id: str, data: Mapping[str, Any], *,
                                 channel_id_override: Optional[str] = None,
                                 platform_override: Optional[str] = None) -> bool:
-        """The show-only notice of an external task a reminder's run queued (EXTERNAL_TASK_CONFIRMATION_AND_ALERTS),
-        posted by the create itself the moment the task is queued, so the owner sees what their reminder handed over
-        whatever the rest of the run does: the receipt file, then its message literally, in the owner's UI language, to
-        the run's channel (the overrides; else `notify_raw`'s fallback chain). A queued task's receipt has no command.
-        Not written to history. Returns whether it was posted; without localization, or when the file fails, nothing
-        is posted (logged)."""
+        """The receipt of an external task that the create posts itself, the moment the task is stored
+        (EXTERNAL_TASK_CONFIRMATION_AND_ALERTS, decision record `external_task_voice_entry.md`), so the owner sees it
+        whatever the rest of the run does: a task a reminder's run queued gets the show-only notice (no command), a task
+        held at the owner's request in a voice call gets the notice and its command, with the «Send» button on Slack
+        (`post_task_receipt_to`, the chat turn's own path). In the owner's UI language, to the run's channel (the
+        overrides; else primary, then last active). Not written to history, like the chat turn's receipt. Returns
+        whether the notice was posted; without localization, without a channel, or when the file fails, nothing is
+        posted (logged)."""
         strings = await self.ui_strings(user_id)
         if strings is None:
             logger.error(f"[Notification] No localization wired: task notice not posted for {user_id[:8]}")
             return False
-        try:
-            notice, _ = render_external_task_receipt(data, strings)
-        except Exception as exc:
-            logger.error(f"[Notification] Task notice not rendered for {user_id[:8]}: {type(exc).__name__}")
+        channel_info = await self.resolve_channel(user_id, channel_id_override, platform_override)
+        if not channel_info:
+            logger.info(f"[Notification] No channel stored for user {user_id[:8]}, task notice not posted")
             return False
-        posted = await self.notify_raw(user_id, account_id, notice.message, channel_id_override=channel_id_override,
-                                       platform_override=platform_override, literal=True, attachment=notice)
-        if posted:
-            logger.info(f"📬 [Notification] Task notice posted for {user_id[:8]}")
-        return posted
+        response_channel = self._channel_factory.create(
+            platform=channel_info.platform, channel_id=channel_info.channel_id)
+        if not response_channel:
+            logger.warning(f"[Notification] Cannot create channel for a task notice: platform={channel_info.platform}")
+            return False
+        try:
+            await post_task_receipt_to(response_channel, data, strings, self._task_send_buttons)
+        except Exception as exc:
+            logger.error(f"[Notification] Task notice not posted for {user_id[:8]} "
+                         f"(platform={channel_info.platform} channel={channel_info.channel_id}): {type(exc).__name__}")
+            return False
+        logger.info(f"📬 [Notification] Task notice posted for {user_id[:8]}")
+        return True
 
     async def notify_document_link(
         self,

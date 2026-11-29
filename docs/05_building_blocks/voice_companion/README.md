@@ -144,7 +144,11 @@ is a channel, not a worker (decision `lelik_send_to_chat.md`).
    filter (`CONFIG_OVERRIDE_HIERARCHY_RFC.md` §3). It runs shielded from the HTTP handler, because the relay disconnects exactly when it stops
    waiting.
 3. `ask_alek` goes to `AlekGatewayAgent`: zero LLM, it routes the commission to the user's Router so Smart answers with
-   memory. Its timeout `ASK_ALEK_TIMEOUT_MS` deliberately outlasts the relay's wait.
+   memory, with the gateway's `run_origin` (`voice:ask_alek`, `voice:send_to_chat`; `src/domain/voice_errand.py`). Its
+   timeout `ASK_ALEK_TIMEOUT_MS` deliberately outlasts the relay's wait. A task Smart hands to the external task queue
+   on either path is held for the owner like a chat task, and the create posts its receipt and «Send» button to chat
+   itself; the gateway posts no task receipt ([`external_task_queue`](../external_task_queue/README.md), The three
+   entries).
 4. `send_to_chat` is the errand: ASYNC (a Cloud Task), the gateway posts Alek's whole answer to chat, Lelik hears only the
    acknowledgement. Errands are not abandoned and get no waiting notes; a failed one is reported by `AgentWorkerHandler`.
 5. A late answer (the caller spoke since dispatch) goes in as a system note on OpenAI, which drops a late

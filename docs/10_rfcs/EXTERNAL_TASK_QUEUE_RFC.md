@@ -155,7 +155,12 @@ Owner decisions. This RFC specifies them; it does not argue them again.
 - **D10 Result destination.** By default the result goes to the user's agent workspace. Optionally, a per-worker
   Cabinet setting sends it to the primary drive's Inbox instead (D13). The bot chooses the file name and the folder,
   never the worker.
-- **D11 No voice hand-off.** Lelik cannot create or read external tasks. This is out of scope (§4).
+- **D11 Voice hand-off, held like chat (reversed by the owner 2026-11-29; it read "No voice hand-off").** A request
+  the owner makes to Lelik during a call, which Smart hands to the queue (through `ask_alek` or `send_to_chat`), creates
+  the task exactly as a chat turn does: `held`, the same specialist and skills, and the literal receipt with the
+  `$task send <code>` command and the «Send» button posted to the owner's chat by the create itself; nothing leaves
+  until the owner sends it. Lelik itself has no queue intent, and his own `/voice/delegate` has no entry. Decision
+  record `external_task_voice_entry.md`.
 - **D12 The flag is set only by an operator**, by a direct database write (a script or the console). It is never a
   Cabinet switch and never self-service (§5.10).
   *Amended 2026-11-29:* the flag is set by the operator (the system owner) through the owner-only administration area, where turning it on needs a fresh passkey or Google proof, or by a direct write; never self-service. See [CONFIG_OVERRIDE_HIERARCHY_RFC.md](./CONFIG_OVERRIDE_HIERARCHY_RFC.md) §4.8, §6.2 item 12.
@@ -363,7 +368,7 @@ The security review's fixes are folded into §5–§7 and are not listed again h
 - No worker access to memory, drive, mail or other tasks through this surface. A task's own files (§5.12) are copies
   the user confirmed with the task, not access to the places they came from.
 - No scheduling of tasks by the bot itself: a task exists only because the user asked in a chat turn.
-- No voice hand-off: Lelik neither creates nor reads tasks (D11).
+- No confirmation by voice: a task from a call waits for the owner's confirmation in the chat, like a chat task (D11).
 - No task status in background runs (E2).
 - No user-facing switch for the feature (D12; *amended 2026-11-29: an operator-only switch exists in the owner-only administration area*).
 - No guarantee that any worker comes. The bot reports what happened (§7).
@@ -524,8 +529,10 @@ data.
 **Where the tools exist.**
 - All four exist only on interactive turns, gated on `interactive_delivery` as `draft_skill` and
   `propose_memory_facts` are, and only for a user with the flag.
-- A background run (the daily review, a voice errand, `/worker`) therefore cannot enqueue and cannot read status (E2);
-  a fired reminder's run is the one exception (`task_entry`, `EXTERNAL_TASK_CONFIRMATION_AND_ALERTS`: its create is queued). No task can spawn a task without the owner in the chat.
+- A background run (the daily review, `/worker`) therefore cannot enqueue and cannot read status (E2); a fired
+  reminder's run is one exception (`task_entry`, `EXTERNAL_TASK_CONFIRMATION_AND_ALERTS`: its create is queued), and the
+  owner's request in a voice call is the other (D11: its create is held for the owner's confirmation in the chat). No
+  task can spawn a task without the owner.
 - That gate alone does not answer the question of who asked. `interactive_delivery` means the user is present, not that
   the user asked for this call (§3). The taint rule below closes the gap.
 - None of the four tools sets `history_context`. Nothing they return is copied into the persisted turn's metadata
@@ -1027,13 +1034,17 @@ section follows). The owner's map: `docs/05_building_blocks/external_task_queue/
 - Smart writes the task text in a turn that may also hold outside content (an email, a file, a web page), and an
   instruction inside that content could steer Smart into handing a task with private data to a worker. The owner being
   present does not settle it: the owner did not ask for that call (§3).
-- Only two entries reach the queue, decided in code from the run's context, never by a model (`task_entry`): the
-  owner's own chat turn and a run of one of the owner's reminders. The daily review, a voice errand, a delegated Smart
-  and the delivery's alert turn have none; Smart has no queue tool of its own, and the task specialist refuses any run
-  it was not reached from directly.
-- **A chat task is held.** Whatever the turn read, a task created in a chat turn is `held`: the owner is shown its exact
-  text, its note and the files it carries in a literal receipt, and nothing leaves until the owner sends the
-  `$task send <code>` command or presses «Send». No model ever reads the code. An unsent hold expires silently.
+- Only three entries reach the queue, decided in code from the run's context, never by a model (`task_entry`): the
+  owner's own chat turn, the owner's request in a voice call (D11; the gateway's run origins `voice:ask_alek` and
+  `voice:send_to_chat`) and a run of one of the owner's reminders. The daily review, Lelik's own `/voice/delegate`, a
+  delegated Smart and the delivery's alert turn have none; Smart has no queue tool of its own, and the task specialist
+  refuses any run whose call chain is not exactly its entry's (itself alone; on a voice request Lelik, the Alek gateway
+  and itself).
+- **A chat task is held, and so is a voice task.** Whatever the turn read, a task created in a chat turn or at the
+  owner's request in a call is `held`: the owner is shown its exact text, its note and the files it carries in a
+  literal receipt (a voice task's is posted to the owner's chat by the create itself), and nothing leaves until the
+  owner sends the `$task send <code>` command or presses «Send». No model ever reads the code. An unsent hold expires
+  silently.
 - **A reminder's task goes out with a show-only notice.** The owner approved the reminder when it was set, so a task its
   run creates is queued at once (and its worker may be woken). The create posts the same literal receipt itself, with
   no command, the moment the task is queued, so the owner sees what left whatever the rest of the run does; `cancel`

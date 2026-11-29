@@ -21,6 +21,9 @@ AgentDescriptor instances:
 NATIVE_OPENING_INTENTS:
     The intents that open files, the only ones whose message keeps the native-format declaration.
 
+VOICE_CALL_CHAIN:
+    The call chain Smart receives on the owner's voice-call path (Lelik, then the Alek gateway).
+
 ALL_DESCRIPTORS:
     Specialist descriptors imported by build_application_graph and registered into AgentRegistry at startup.
     Orchestrator descriptors are NOT in ALL_DESCRIPTORS — they are not registered in the
@@ -32,7 +35,7 @@ To add a new specialist agent:
     3. Wire the agent class in user_agent_factory.py.
 """
 
-from typing import FrozenSet
+from typing import FrozenSet, Tuple
 
 from ..domain.companion_config import CompanionConfig
 from ..domain.drive_tool_texts import COPY_FILE_NAME
@@ -682,8 +685,9 @@ DRIVE_SPECIALIST = AgentDescriptor(
 
 
 # The owner's external task queue through one LLM specialist (EXTERNAL_TASK_QUEUE_RFC §5.3). Internal by design: the
-# intent is offered by Smart alone, which adds it to its own list only under its gate (an interactive top-level turn or a
-# reminder's run, of a user with the queue switched on); the specialist repeats that gate in code. It delegates nothing.
+# intent is offered by Smart alone, which adds it to its own list only under its gate (an interactive top-level turn, the
+# owner's request in a voice call reached through `VOICE_CALL_CHAIN`, or a reminder's run, of a user with the queue
+# switched on); the specialist repeats that gate in code. It delegates nothing.
 EXTERNAL_TASKS = AgentDescriptor(
     agent_id="external_task_agent",
     agent_type="external_tasks",
@@ -954,6 +958,12 @@ ALEK = AgentDescriptor(
     },
 )
 
+
+# The call chain (`AgentCoordinator.CALL_CHAIN_KEY`) of a run on the owner's voice-call path, as Smart receives it: Lelik
+# seeds itself (`LelikAgent.delegate_outcome`), the coordinator adds the gateway for `ask_alek` and `send_to_chat`, and
+# the Router and Smart are reached by `route_message`, which adds nothing. The external task queue's gates compare it
+# exactly (EXTERNAL_TASK_QUEUE_RFC D11, decision record `external_task_voice_entry.md`).
+VOICE_CALL_CHAIN: Tuple[str, ...] = (LELIK.agent_id, ALEK.agent_id)
 
 ALL_DESCRIPTORS = [
     MEMORY_SEARCH,
