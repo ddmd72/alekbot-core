@@ -162,20 +162,47 @@
         try { return ((JSON.parse(line) || {}).data || {}).content_key; } catch { return undefined; }
       }
 
+      // The parts a restore can bring back and the files each one reads. "mail" is the mail documents and the mail state.
+      const IMPORT_PART_FILES = {
+        facts: ["memory/facts.jsonl"],
+        mail: ["mail/indexing_state.jsonl", "mail/indexed_emails.jsonl"],
+        transcripts: ["drive/index_records.jsonl", "drive/transcripts.jsonl"],
+      };
+      const IMPORT_DEFAULT_PARTS = ["mail", "transcripts"];   // what a caller that names no parts gets: never the facts
+
+      // The manifest and the record counts of the restorable files: { manifest, counts: { facts, mail, transcripts } }.
+      // Only the central directory and manifest.json are read.
+      async function archiveOverview(blob) {
+        if (typeof blob.ready === "function") await blob.ready();
+        const entries = await zipEntries(blob);
+        if (!entries.has("manifest.json")) throw new Error("no manifest.json");
+        const manifest = JSON.parse(await zipEntryText(blob, entries.get("manifest.json")));
+        const records = {};
+        for (const f of Array.isArray(manifest.files) ? manifest.files : []) {
+          if (f && typeof f.name === "string" && Number.isSafeInteger(f.records)) records[f.name] = f.records;
+        }
+        return { manifest, counts: { facts: records["memory/facts.jsonl"] || 0, mail: records["mail/indexed_emails.jsonl"] || 0,
+                                     transcripts: records["drive/transcripts.jsonl"] || 0 } };
+      }
+
       // Every request of the restore, in order: { part, body, oversized }. `body` is null for a batch made only of
-      // records too large to send. `onProgress(fraction)` follows the inflated bytes of the six files.
-      async function* importRequests(blob, onProgress) {
+      // records too large to send. `parts` (an array or Set of "facts", "mail", "transcripts") is what to restore;
+      // without it only mail and transcripts, never facts. Files of unselected parts are not read. Facts come first.
+      // `onProgress(fraction)` follows the inflated bytes of the files read.
+      async function* importRequests(blob, onProgress, parts = IMPORT_DEFAULT_PARTS) {
+        const chosen = new Set(parts);
         if (typeof blob.ready === "function") await blob.ready();     // an encrypted archive: its last chunk first
         const entries = await zipEntries(blob);
         if (!entries.has("manifest.json")) throw new Error("no manifest.json");
         const manifest = JSON.parse(await zipEntryText(blob, entries.get("manifest.json")));
-        const files = IMPORT_FILES.filter((name) => name !== "manifest.json" && entries.has(name));
+        const wanted = new Set(Object.keys(IMPORT_PART_FILES).filter((p) => chosen.has(p)).flatMap((p) => IMPORT_PART_FILES[p]));
+        const files = IMPORT_FILES.filter((name) => wanted.has(name) && entries.has(name));
         const total = files.reduce((sum, name) => sum + entries.get(name).size, 0) || 1;
         let done = 0;
         const progress = (n) => { done += n; if (onProgress) onProgress(Math.min(1, done / total)); };
         const lines = (name) => zipEntryLines(blob, entries.get(name), progress);
 
-        if (entries.has("memory/facts.jsonl")) {
+        if (chosen.has("facts") && entries.has("memory/facts.jsonl")) {
           for await (const batch of importBatches(_strippedFacts(lines("memory/facts.jsonl")),
                                                   IMPORT_BATCH_BYTES, IMPORT_FACTS_LINES)) {
             yield { part: "facts", oversized: batch.oversized,
@@ -183,18 +210,18 @@
           }
         }
         const stateLines = [];
-        if (entries.has("mail/indexing_state.jsonl")) for await (const line of lines("mail/indexing_state.jsonl")) stateLines.push(line);
+        if (chosen.has("mail") && entries.has("mail/indexing_state.jsonl")) for await (const line of lines("mail/indexing_state.jsonl")) stateLines.push(line);
         const states = stateLines.slice(0, IMPORT_BATCH_LINES);   // the server picks the mail provider's line
-        if (entries.has("mail/indexed_emails.jsonl")) {
+        if (chosen.has("mail") && entries.has("mail/indexed_emails.jsonl")) {
           for await (const batch of importBatches(lines("mail/indexed_emails.jsonl"))) {
             yield { part: "mail", oversized: batch.oversized,
                     body: batch.lines.length ? { manifest, part: "mail", lines: batch.lines, states } : null };
           }
         }
-        if (stateLines.length) {
+        if (chosen.has("mail") && stateLines.length) {
           yield { part: "mail_state", oversized: 0, body: { manifest, part: "mail_state", lines: states } };
         }
-        if (entries.has("drive/transcripts.jsonl")) {
+        if (chosen.has("transcripts") && entries.has("drive/transcripts.jsonl")) {
           const mapping = entries.has("drive/index_records.jsonl") ? await transcriptMapping(lines("drive/index_records.jsonl")) : {};
           for await (const batch of importBatches(lines("drive/transcripts.jsonl"))) {
             const subset = {};

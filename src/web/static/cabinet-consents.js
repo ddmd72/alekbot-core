@@ -336,7 +336,7 @@
          closed by the facts PIN. The server keeps nothing between batches; this run keeps the file, how many batches
          were answered and the summed counts, so a PIN asked mid-way resumes from the batch that was refused. ── */
       let _importBusy = false;
-      let _importRun = null;    // { file, opened (an encrypted archive's open result, memory only), sent, totals }
+      let _importRun = null;    // { file, opened (an encrypted archive's open result, memory only), parts (the user's choice), sent, totals }
       let _importPending = null;   // the encrypted file waiting for its passphrase
 
       function pickImportArchive() {
@@ -368,21 +368,28 @@
         if (part === "transcripts" && answer.drives && answer.drives.length) totals.drives = answer.drives;
       }
 
-      // The summed counts as one line: what came back, what was there already, and why a part did not.
-      function importSummary(totals) {
-        const present = totals.mail.present + totals.transcripts.present + totals.mail_state.present + totals.facts.present;
-        const lines = [t("data.import_done").replace("{mail}", String(totals.mail.imported))
-          .replace("{transcripts}", String(totals.transcripts.imported)).replace("{present}", String(present))];
-        if (totals.mail.skipped) lines.push(t("data.import_mail_skipped").replace("{reason}", importReason(totals.mail.skipped)));
-        const counts = totals.transcripts.skipped_counts;
-        const why = totals.transcripts.skipped || Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
-        if (why && totals.transcripts.imported === 0) {
-          lines.push(t("data.import_transcripts_skipped").replace("{reason}", importReason(why)));
+      // The summed counts, one sentence per selected part: restored, already there, left out (with the reasons), not valid.
+      function importSummary(totals, parts) {
+        const lines = [];
+        for (const part of ["facts", "mail", "transcripts"]) {
+          if (!parts.includes(part)) continue;
+          const into = totals[part];
+          const name = t(`data.restore_part_${part}`);
+          if (into.skipped && !into.imported) {
+            lines.push(t("data.restore_sum_not").replace("{part}", name).replace("{reason}", importReason(into.skipped)));
+            continue;
+          }
+          const present = into.present + (part === "mail" ? totals.mail_state.present : 0);
+          const reasons = Object.entries(into.skipped_counts).sort((x, y) => y[1] - x[1]);
+          const left = reasons.reduce((sum, [, n]) => sum + n, 0);
+          let line = t("data.restore_sum_line").replace("{part}", name).replace("{imported}", String(into.imported))
+            .replace("{present}", String(present)).replace("{skipped}", String(left)).replace("{invalid}", String(into.invalid));
+          if (left) {
+            line += " " + t("data.restore_sum_why").replace("{reasons}",
+              reasons.map(([reason, n]) => `${importReason(reason)} (${n})`).join(", "));
+          }
+          lines.push(line);
         }
-        if (totals.facts.imported) lines.push(t("data.restore_facts_done").replace("{facts}", String(totals.facts.imported)));
-        const left = totals.facts.skipped_counts;
-        const factsWhy = totals.facts.skipped || Object.keys(left).sort((a, b) => left[b] - left[a])[0];
-        if (factsWhy) lines.push(t("data.restore_facts_skipped").replace("{reason}", importReason(factsWhy)));
         return lines.join(" ");
       }
 
@@ -408,16 +415,17 @@
         input.value = "";
         if (!picked || _importBusy) return;
         if (!resume && await ageIsEncrypted(picked)) { askImportPassphrase(picked); return; }
-        if (!resume || !_importRun) _importRun = { file: picked, opened: null, sent: 0, totals: emptyImportTotals() };
+        if (!resume || !_importRun) _importRun = { file: picked, opened: null, parts: null, sent: 0, totals: emptyImportTotals() };
         const run = _importRun;
         const file = run.opened ? new AgeBlobView(picked, run.opened, ageFetch) : picked;   // what the reader reads
+        if (!run.parts) { await offerImportChoice(run, file); return; }     // nothing is sent before the user chose
         const button = document.getElementById("data-import-btn");
         _importBusy = true;
         button.disabled = true;
         button.textContent = t("data.import_working");
         let index = 0;
         try {
-          for await (const request of importRequests(file, showImportProgress)) {
+          for await (const request of importRequests(file, showImportProgress, run.parts)) {
             if (index++ < run.sent) continue;
             const into = run.totals[request.part];
             addImportSkips(into, "too_large", request.oversized);
@@ -430,7 +438,7 @@
             try { answer = await res.json(); } catch { answer = null; }
             if (res.status === 503 && answer && answer.error === "embedding_unavailable") {
               _importRun = null;          // nothing of this batch was written; the same restore run again continues
-              const stopped = t("data.restore_embedding_unavailable").replace("{summary}", importSummary(run.totals));
+              const stopped = t("data.restore_embedding_unavailable").replace("{summary}", importSummary(run.totals, run.parts));
               showToast(stopped, "error");
               document.getElementById("data-import-hint").textContent = stopped;
               return;
@@ -442,13 +450,13 @@
                 && run.totals.facts.imported + run.totals.facts.present > 0;
               showToast(ownerParts ? t("data.restore_other_owner_parts") : importRefusalText(error), ownerParts ? "success" : "error");
               document.getElementById("data-import-hint").textContent =
-                ownerParts ? `${importSummary(run.totals)} ${t("data.restore_other_owner_parts")}` : t("data.import_hint");
+                ownerParts ? `${importSummary(run.totals, run.parts)} ${t("data.restore_other_owner_parts")}` : t("data.import_hint");
               return;
             }
             addImportAnswer(run.totals, request.part, answer);
             run.sent++;
           }
-          const summary = importSummary(run.totals);
+          const summary = importSummary(run.totals, run.parts);
           document.getElementById("data-import-hint").textContent = summary;
           showToast(summary, "success");
           _importRun = null;
@@ -498,7 +506,75 @@
         input.value = "";
         _importPending = null;
         closeModal();
-        _importRun = { file, opened, sent: 0, totals: emptyImportTotals() };
+        _importRun = { file, opened, parts: null, sent: 0, totals: emptyImportTotals() };
+        await restoreFromArchive(true);
+      }
+
+      // The choice of what to restore: the archive's manifest says what it holds and whose it is; the dialog shows a
+      // row for each part with records. Mail and transcripts start checked, the facts never do; an archive of another
+      // account offers the facts only. The run goes on in `startImportChoice`.
+      function restoreChoiceRow(part, count, checked, disabled, extra) {
+        const cons = extra ? `<ul class="c-hint">${extra.map((k) => `<li>${escapeHtml(t(k))}</li>`).join("")}</ul>` : "";
+        return `<div class="c-stack">
+          <label><input type="checkbox" id="restore-pick-${part}" onchange="restoreChoiceChanged()"${checked ? " checked" : ""}${disabled ? " disabled" : ""}>
+            <b>${escapeHtml(t(`data.restore_choice_${part}`).replace("{count}", String(count)))}</b></label>
+          <p class="c-hint">${escapeHtml(t(`data.restore_choice_${part}_desc`))}</p>${cons}</div>`;
+      }
+
+      async function offerImportChoice(run, file) {
+        let overview;
+        try {
+          overview = await archiveOverview(file);
+        } catch (e) {
+          _importRun = null;
+          showToast(e && e.name === "AgeRefusal"
+            ? t(e.code === "cannot_decrypt" ? "data.restore_cannot_decrypt" : "data.import_failed")
+            : t("data.import_bad_format"), "error");
+          return;
+        }
+        const { manifest, counts } = overview;
+        const other = manifest.user_id !== currentUser.user.user_id || manifest.account_id !== currentUser.account.account_id;
+        const rows = [];
+        if (counts.mail) rows.push(restoreChoiceRow("mail", counts.mail, !other, other));
+        if (counts.transcripts) rows.push(restoreChoiceRow("transcripts", counts.transcripts, !other, other));
+        const note = other && (counts.mail || counts.transcripts)
+          ? `<p class="c-hint">${escapeHtml(t("data.restore_choice_other_account"))}</p>` : "";
+        if (counts.facts) {
+          rows.push(restoreChoiceRow("facts", counts.facts, false, false,
+            ["data.restore_choice_facts_cons_1", "data.restore_choice_facts_cons_2", "data.restore_choice_facts_cons_3",
+             "data.restore_choice_facts_cons_4"]));
+        }
+        if (!rows.length) {
+          _importRun = null;
+          showToast(t("data.restore_choice_none"), "error");
+          return;
+        }
+        const when = new Date(manifest.exported_at);
+        const date = isNaN(when) ? String(manifest.exported_at || "") : when.toLocaleDateString();
+        _importRun = run;
+        renderModal("import-choice", escapeHtml(t("data.restore_choice_title").replace("{date}", date)),
+          note + rows.join(""),
+          `<button type="button" class="c-btn c-sec" onclick="cancelImportPin()">${escapeHtml(t("platform.cancel"))}</button>
+          <button type="button" class="c-btn c-pri" id="restore-choice-go" disabled onclick="startImportChoice()">${escapeHtml(t("data.restore_choice_go"))}</button>`);
+        restoreChoiceChanged();
+      }
+
+      function pickedImportParts() {
+        return ["facts", "mail", "transcripts"].filter((p) => {
+          const box = document.getElementById(`restore-pick-${p}`);
+          return box && box.checked && !box.disabled;
+        });
+      }
+
+      function restoreChoiceChanged() {
+        document.getElementById("restore-choice-go").disabled = pickedImportParts().length === 0;
+      }
+
+      async function startImportChoice() {
+        const parts = pickedImportParts();
+        if (!parts.length || !_importRun) return;
+        _importRun.parts = parts;
+        closeModal();
         await restoreFromArchive(true);
       }
 

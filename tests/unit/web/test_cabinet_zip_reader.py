@@ -203,6 +203,7 @@ def big_archive(facts: int = 450) -> bytes:
         z.writestr("manifest.json", manifest)
         z.writestr("mail/indexed_emails.jsonl", mail)
         z.writestr("memory/facts.jsonl", fact_lines)
+        z.writestr("settings.json", json.dumps({"padding": "x" * 100_000}))      # keeps the ZIP tail read off the two big files
     return out.getvalue()
 
 
@@ -227,7 +228,7 @@ COLLECT = """
 const view = new AgeBlobView(file, opened, fakeFetch);
 const parts = [];
 let error = null;
-try { for await (const r of importRequests(view)) parts.push(r); }
+try { for await (const r of importRequests(view, null, ["facts", "mail", "transcripts"])) parts.push(r); }
 catch (e) { error = { message: e.message, code: e.code, name: e.name }; }
 return { parts, error, log };
 """
@@ -253,7 +254,7 @@ def test_an_encrypted_archive_reads_last_chunk_first_in_runs_and_gives_the_plain
 def test_an_encrypted_archive_yields_exactly_what_the_plain_one_does(tmp_path):
     same = run_age(tmp_path, COLLECT.replace("return { parts, error, log };", """
 const plainParts = [];
-for await (const r of importRequests(new Blob([fs.readFileSync(cfg.plain)]))) plainParts.push(r);
+for await (const r of importRequests(new Blob([fs.readFileSync(cfg.plain)]), null, ["facts", "mail", "transcripts"])) plainParts.push(r);
 return { same: JSON.stringify(parts) === JSON.stringify(plainParts), n: parts.length };"""), big_archive())
     assert same["same"] and same["n"] > 3
 
@@ -261,7 +262,7 @@ return { same: JSON.stringify(parts) === JSON.stringify(plainParts), n: parts.le
 def test_a_plain_archive_yields_the_facts_first_without_vectors_in_batches_of_at_most_200_lines(tmp_path):
     path = tmp_path / "facts.zip"
     path.write_bytes(big_archive())
-    requests = run_node(path, REQUESTS)
+    requests = run_node(path, REQUESTS.replace("importRequests(blob)", 'importRequests(blob, null, ["facts", "mail", "transcripts"])'))
     assert [r["part"] for r in requests][:3] == ["facts", "facts", "facts"]
     for request in requests:
         if request["part"] != "facts":
@@ -327,3 +328,66 @@ return { phrases: [...seen], magic: await ageIsEncrypted(file), plain: await age
     assert len(found["phrases"]) == 50
     assert all(re.fullmatch(r"([a-z2-7]{4}-){6}[a-z2-7]{2}", p) for p in found["phrases"])
     assert found["magic"] is True and found["plain"] is False
+
+
+# ── The selection of parts: importRequests(blob, onProgress, parts) ────────────────────────────────────────────────
+
+def test_the_selection_yields_only_the_chosen_parts_and_no_third_argument_never_yields_facts(tmp_path):
+    plain = big_archive()
+    found = run_age(tmp_path, """
+const names = async (parts) => {
+  const out = [];
+  const iterator = parts === undefined ? importRequests(new Blob([fs.readFileSync(cfg.plain)]))
+                                       : importRequests(new Blob([fs.readFileSync(cfg.plain)]), null, parts);
+  for await (const r of iterator) out.push(r);
+  return out;
+};
+const key = (rs) => JSON.stringify(rs);
+const sets = (rs) => [...new Set(rs.map((r) => r.part))];
+const none = await names(undefined), facts = await names(["facts"]), both = await names(["mail", "transcripts"]);
+const all = await names(new Set(["facts", "mail", "transcripts"]));
+return { none: sets(none), facts: sets(facts), both: sets(both), all: sets(all),
+         same: key(none) === key(both), allStart: all.slice(0, facts.length).map((r) => r.part).every((p) => p === "facts") };
+""", plain)
+    assert found["facts"] == ["facts"] and found["none"] == ["mail"] and found["same"]
+    assert found["all"] == ["facts", "mail"] and found["allStart"]
+
+
+def test_a_selection_without_the_big_files_never_requests_their_chunks(tmp_path):
+    plain = big_archive()
+    (tmp_path / "x").mkdir()
+    # the archive is laid out manifest, mail, facts: find the byte ranges of the files to know their chunks
+    names = zipfile.ZipFile(io.BytesIO(plain))
+    ranges = {i.filename: (i.header_offset, i.header_offset + 30 + len(i.filename) + i.file_size) for i in names.infolist()}
+    found = run_age(tmp_path, """
+const view = new AgeBlobView(file, opened, fakeFetch);
+const out = [];
+for await (const r of importRequests(view, null, ["facts"])) out.push(r.part);
+return { log: log.map((l) => [l.first, l.count, l.final]), parts: [...new Set(out)] };
+""", plain)
+    mail_chunks = {c for c in range(ranges["mail/indexed_emails.jsonl"][0] // CHUNK + 1, ranges["mail/indexed_emails.jsonl"][1] // CHUNK)}
+    seen = {first + k for first, count, _ in found["log"] for k in range(count)}
+    assert found["parts"] == ["facts"] and len(mail_chunks) > 100 and not (seen & mail_chunks)
+
+    found = run_age(tmp_path, """
+const view = new AgeBlobView(file, opened, fakeFetch);
+for await (const r of importRequests(view, null, ["mail"])) {}
+return { log: log.map((l) => [l.first, l.count, l.final]) };
+""", plain)
+    facts_chunks = set(range(ranges["memory/facts.jsonl"][0] // CHUNK + 1, ranges["memory/facts.jsonl"][1] // CHUNK))
+    seen = {first + k for first, count, _ in found["log"][1:] for k in range(count)}
+    assert len(facts_chunks) > 20 and not (seen & facts_chunks)
+
+
+def test_the_overview_reads_the_manifest_and_the_record_counts_only(tmp_path):
+    out = io.BytesIO()
+    manifest = {"format": "alek-export", "version": 1, "exported_at": "2026-01-01T00:00:00Z", "user_id": "usr-1",
+                "account_id": "acc-1", "files": [{"name": "memory/facts.jsonl", "format": "jsonl", "records": 2},
+                                                 {"name": "mail/indexed_emails.jsonl", "format": "jsonl", "records": 1},
+                                                 {"name": "manifest.json", "format": "json"}]}
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
+        z.writestr("manifest.json", json.dumps(manifest))
+    path = tmp_path / "o.zip"
+    path.write_bytes(out.getvalue())
+    found = run_node(path, "const o = await archiveOverview(blob); return { counts: o.counts, user: o.manifest.user_id };")
+    assert found == {"counts": {"facts": 2, "mail": 1, "transcripts": 0}, "user": "usr-1"}

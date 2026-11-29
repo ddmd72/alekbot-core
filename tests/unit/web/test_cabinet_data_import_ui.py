@@ -88,7 +88,7 @@ def test_every_refusal_the_route_answers_has_its_own_text(refusal):
 
 # ── The restore from an encrypted archive (cabinet-age.js, cabinet-consents.js) ─────────────────────────────────────
 _RESTORE_KEYS = ["data.restore_open_title", "data.restore_passphrase_desc", "data.restore_open_btn",
-                 "data.restore_cannot_decrypt", "data.restore_facts_done", "data.restore_facts_skipped",
+                 "data.restore_cannot_decrypt",
                  "data.restore_other_owner_parts", "data.restore_embedding_unavailable", "data.import_reason.id_taken",
                  "data.import_reason.other_user", "data.enc_label"]
 
@@ -97,13 +97,12 @@ _RESTORE_KEYS = ["data.restore_open_title", "data.restore_passphrase_desc", "dat
 def test_every_encrypted_restore_string_exists_in_every_language(lang):
     dicts = _dicts()[lang]
     assert [k for k in _RESTORE_KEYS if not dicts.get(k, "").strip()] == []
-    assert "{facts}" in dicts["data.restore_facts_done"] and "{reason}" in dicts["data.restore_facts_skipped"]
     assert "{summary}" in dicts["data.restore_embedding_unavailable"]
 
 
 def test_every_data_restore_key_the_code_uses_is_declared():
     used = set(re.findall(r'"(data\.restore_[a-z_]+)"', _HTML))
-    assert used and used <= set(_RESTORE_KEYS)
+    assert used and used <= set(_RESTORE_KEYS) | set(_CHOICE_KEYS)
 
 
 def test_the_file_input_accepts_age_files():
@@ -120,24 +119,77 @@ def test_an_encrypted_file_asks_for_the_passphrase_and_the_run_reads_it_through_
     assert "new AgeBlobView(picked, run.opened, ageFetch)" in body
     opening = _HTML[_HTML.index("async function openEncryptedArchive"):_HTML.index("function cancelImportPin")]
     assert "ageOpen(file, input.value, ageFetch)" in opening and 'input.value = ""' in opening
-    assert "_importRun = { file, opened, sent: 0, totals: emptyImportTotals() }" in opening
+    assert "_importRun = { file, opened, parts: null, sent: 0, totals: emptyImportTotals() }" in opening
     assert 'e.code === "cannot_decrypt"' in opening
 
 
 def test_a_busy_memory_service_stops_the_run_with_what_was_restored_and_how_to_continue():
     body = _HTML[_HTML.index("async function restoreFromArchive"):_HTML.index("function askImportPin")]
     assert 'res.status === 503 && answer && answer.error === "embedding_unavailable"' in body
-    assert 't("data.restore_embedding_unavailable").replace("{summary}", importSummary(run.totals))' in body
+    assert 't("data.restore_embedding_unavailable").replace("{summary}", importSummary(run.totals, run.parts))' in body
 
 
 def test_another_account_after_the_facts_came_back_says_so_and_the_totals_count_the_facts():
     body = _HTML[_HTML.index("async function restoreFromArchive"):_HTML.index("function askImportPin")]
     assert 'error === "wrong_user" || error === "wrong_account"' in body and "run.totals.facts.imported" in body
     assert 't("data.restore_other_owner_parts")' in body
-    assert "facts: part()" in _HTML and "totals.facts.present" in _HTML and 't("data.restore_facts_done")' in _HTML
+    assert "facts: part()" in _HTML and 'importSummary(run.totals, run.parts)' in _HTML
 
 
 def test_the_pin_cancel_drops_the_run_with_its_key():
     assert 'onclick="cancelImportPin()"' in _HTML
     cancel = _HTML[_HTML.index("function cancelImportPin"):]
     assert cancel[:cancel.index("}")].count("_importRun = null") == 1
+
+
+# ── The choice of what to restore (offerImportChoice, before the first batch) ───────────────────────────────────────
+_CHOICE_KEYS = ["data.restore_choice_title", "data.restore_choice_mail", "data.restore_choice_mail_desc",
+                "data.restore_choice_transcripts", "data.restore_choice_transcripts_desc", "data.restore_choice_facts",
+                "data.restore_choice_facts_desc", *(f"data.restore_choice_facts_cons_{n}" for n in (1, 2, 3, 4)),
+                "data.restore_choice_other_account", "data.restore_choice_go", "data.restore_choice_none",
+                "data.restore_part_mail", "data.restore_part_transcripts", "data.restore_part_facts",
+                "data.restore_sum_line", "data.restore_sum_why", "data.restore_sum_not"]
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_every_restore_choice_string_exists_in_every_language(lang):
+    dicts = _dicts()[lang]
+    assert [k for k in _CHOICE_KEYS if not dicts.get(k, "").strip()] == []
+    assert "{date}" in dicts["data.restore_choice_title"]
+    assert all("{count}" in dicts[f"data.restore_choice_{p}"] for p in ("mail", "transcripts", "facts"))
+    assert all(p in dicts["data.restore_sum_line"] for p in ("{part}", "{imported}", "{present}", "{skipped}", "{invalid}"))
+
+
+def test_every_choice_key_the_code_uses_is_declared():
+    used = set(re.findall(r'"(data\.restore_[a-z_0-9]+)"', _HTML))
+    templated = {f"data.restore_choice_{p}" for p in ("mail", "transcripts", "facts")} | {f"data.restore_part_{p}" for p in ("mail", "transcripts", "facts")}
+    assert used <= set(_CHOICE_KEYS) | set(_RESTORE_KEYS)
+    assert "t(`data.restore_choice_${part}`)" in _HTML and "t(`data.restore_part_${part}`)" in _HTML and templated <= set(_CHOICE_KEYS)
+
+
+def test_the_facts_checkbox_is_never_checked_by_any_code_path():
+    assert 'restoreChoiceRow("facts", counts.facts, false, false,' in _HTML
+    assert 'restoreChoiceRow("mail", counts.mail, !other, other)' in _HTML
+    assert 'restoreChoiceRow("transcripts", counts.transcripts, !other, other)' in _HTML
+    assert _HTML.count("${checked ? \" checked\" : \"\"}") == 1           # the one place a box is made checked
+    source = (STATIC / "cabinet-consents.js").read_text(encoding="utf-8")
+    assert ".checked = true" not in source and "checked = true" not in source and 'checked>' not in source
+
+
+def test_the_dialog_comes_before_the_first_batch_and_a_resume_keeps_the_choice():
+    body = _HTML[_HTML.index("async function restoreFromArchive"):_HTML.index("function askImportPin")]
+    assert body.index("offerImportChoice(run, file)") < body.index("authFetch(`${API}/api/user/import/batch`")
+    assert "if (!run.parts)" in body and "importRequests(file, showImportProgress, run.parts)" in body
+    start = _HTML[_HTML.index("async function startImportChoice"):_HTML.index("function cancelImportPin")]
+    assert "_importRun.parts = parts" in start and "restoreFromArchive(true)" in start
+    unlock = _HTML[_HTML.index("async function unlockForImport"):]
+    assert "parts" not in unlock[:unlock.index("\n      }\n")]          # the PIN resume never touches the selection
+
+
+def test_another_account_disables_mail_and_transcripts_and_offers_only_the_facts():
+    assert "manifest.user_id !== currentUser.user.user_id || manifest.account_id !== currentUser.account.account_id" in _HTML
+    assert "!other, other)" in _HTML and 't("data.restore_choice_other_account")' in _HTML
+    pick = _HTML[_HTML.index("function pickedImportParts"):_HTML.index("function restoreChoiceChanged")]
+    assert "box.checked && !box.disabled" in pick
+    assert 'id="restore-choice-go" disabled' in _HTML and 'pickedImportParts().length === 0' in _HTML
+    assert 't("data.restore_choice_none")' in _HTML
