@@ -311,6 +311,7 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.FACTS_PIN_RESET_DONE_NOTICE.value: "Your facts PIN was reset, {time}. The facts tab opens without a PIN until you set a new one.",
     UIMessage.ACCOUNT_LOCKED_DURESS_NOTICE.value: "Your account is locked (duress code). Only the administrator can unlock it.",
     UIMessage.ACCOUNT_LOCKED_PIN_ATTEMPTS_NOTICE.value: "Your account is locked (five wrong facts PIN entries). Only the administrator can unlock it.",
+    UIMessage.ACCOUNT_LOCKED_OPERATOR_NOTICE.value: "Your account is locked by the administrator. Only the administrator can unlock it.",
     UIMessage.FACTS_PIN_CHAT_NO_PIN.value: "No facts PIN is set on your account, so this code was not checked. You can set a PIN in the Cabinet settings.",
     UIMessage.FACTS_PIN_CHAT_REAL_PIN.value: "That is your facts PIN. It does nothing in chat, and it is now in this chat's history: change it in the Cabinet settings.",
     UIMessage.FACTS_PIN_CHAT_WRONG.value: "Wrong code ({left} left).",

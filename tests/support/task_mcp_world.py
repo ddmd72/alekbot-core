@@ -38,6 +38,7 @@ from tests.support.recording_task_queue import make_task_queue
 from tests.support.task_file_fakes import InMemoryMediaStorage, ScriptedFileSource
 from tests.support.task_mcp_texts import RESULT_TOKEN, TOOL_TOKEN, TaskTokenStore
 from tests.support.external_task_world import NOTE
+from tests.support.effective_config import resolving
 
 T0 = UTC_MIDNIGHT.utc
 DIGEST_KEY = bytes(range(32))
@@ -72,7 +73,7 @@ class World:
         self.service = ExternalTaskService(self.tasks, self.workers, self.queue, self.users, self.inactive,
                                            digest_key=DIGEST_KEY, clock=lambda: self.now, new_id=self._new_id,
                                            random_bytes=self._random_bytes,
-                                           files=ExternalTaskFiles(self.source, self.bucket) if files else None)
+                                           files=ExternalTaskFiles(self.source, self.bucket) if files else None, effective_config=resolving(self.users))
         self.whitelist = FakeWhitelistRepo(emails=("alex@example.com", "other@example.com"))
         self.gate = ExternalWorkerUserGate(self.users, self.whitelist)
         self.limiter = ExternalTaskRateLimiter(

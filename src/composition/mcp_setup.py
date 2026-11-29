@@ -30,6 +30,8 @@ from ..adapters.firestore_mcp_client_repository import FirestoreMCPClientReposit
 from ..config.auth import AuthConfig
 from ..config.environment import EnvironmentConfig
 from ..agents.memory_search_agent import FactsMemoryAgent
+from ..domain.config_resolution import EffectiveConfig
+from ..domain.mcp import MCPTokenTtls
 from ..domain.mcp_resource import MCPResource, drive_resource_uri
 from ..ports.cipher_port import CipherPort
 from ..ports.user_repository import UserRepository
@@ -140,6 +142,7 @@ def build_mcp_components(
     digest_key: bytes,
     user_repo: UserRepository,
     whitelist_repo: WhitelistRepository,
+    effective_config: Callable[[str], Awaitable[EffectiveConfig]],
 ) -> MCPComponents:
     """
     Build the FastMCP server for the remote MCP endpoint.
@@ -154,6 +157,7 @@ def build_mcp_components(
             (never here: main.py swallows this build's errors, so a missing
             key would read as "MCP off", not as a failed start)
         digest_key: the verify-only digest key, built there too
+        effective_config: `ConfigurationService.effective_for`, the task queue's flag per user
         user_repo / whitelist_repo: read by the authorization service at every refresh rotation; the user is also
             read fresh at every tool call, which refuses a locked account (`inactive_users`)
 
@@ -182,10 +186,9 @@ def build_mcp_components(
         scope_of=SCOPE_OF,
         user_repo=user_repo,
         whitelist_repo=whitelist_repo,
-        access_token_ttl=auth_config.mcp_access_token_ttl,
-        refresh_token_ttl=auth_config.mcp_refresh_token_ttl,
-        auth_code_ttl=auth_config.mcp_auth_code_ttl,
-        consent_request_ttl=auth_config.mcp_consent_request_ttl,
+        effective_config=effective_config,
+        ttls=MCPTokenTtls(access_token=auth_config.mcp_access_token_ttl, refresh_token=auth_config.mcp_refresh_token_ttl,
+                          auth_code=auth_config.mcp_auth_code_ttl, consent_request=auth_config.mcp_consent_request_ttl),
     )
     sdk_provider = MCPSdkOAuthProvider(mcp_service)
     inactive_users = InactiveUserCheck(user_repo)

@@ -5,6 +5,10 @@ Stores whitelist configuration in Firestore with atomic operations.
 Swappable implementation - can be replaced with YAML, PostgreSQL, etc.
 """
 
+from typing import Any, Dict, Iterable, Set, Tuple
+
+from google.cloud import firestore
+
 from ..domain.whitelist import WhitelistEntry
 from ..ports.whitelist_repository import WhitelistRepository
 from ..config.environment import EnvironmentConfig
@@ -35,6 +39,8 @@ class FirestoreWhitelistRepository(WhitelistRepository):
     Implementation Notes:
     - No caching (always reads fresh from DB for security)
     - Returns empty whitelist if document doesn't exist (secure default)
+    - apply_changes reads the document, compares its normalized lists with the expected entry and writes both lists
+      back (sorted, lowercased) with `updated_at`, in one transaction
     """
     
     def __init__(self, db_client, env_config: EnvironmentConfig):
@@ -81,20 +87,48 @@ class FirestoreWhitelistRepository(WhitelistRepository):
                 allowed_domains=set()
             )
         
-        data = doc.to_dict()
-        
+        allowed_emails, allowed_domains = self._normalized(doc.to_dict())
+
+        logger.debug(
+            f"📋 Whitelist loaded: "
+            f"{len(allowed_emails)} emails, {len(allowed_domains)} domains"
+        )
+
+        return WhitelistEntry(
+            allowed_emails=allowed_emails,
+            allowed_domains=allowed_domains
+        )
+
+    @staticmethod
+    def _normalized(data: Dict[str, Any]) -> Tuple[Set[str], Set[str]]:
         # Convert lists to sets (domain model uses sets). Entries are lowercased and stripped on read, as the
         # writers do, because WhitelistEntry.is_allowed compares a lowercased email: an entry written in mixed
         # case outside this repository must still match.
         allowed_emails = {e.lower().strip() for e in data.get("allowed_emails", []) if e.strip()}
         allowed_domains = {d.lower().strip() for d in data.get("allowed_domains", []) if d.strip()}
-        
-        logger.debug(
-            f"📋 Whitelist loaded: "
-            f"{len(allowed_emails)} emails, {len(allowed_domains)} domains"
-        )
-        
-        return WhitelistEntry(
-            allowed_emails=allowed_emails,
-            allowed_domains=allowed_domains
-        )
+        return allowed_emails, allowed_domains
+
+    async def apply_changes(self, expected: WhitelistEntry, *, add_emails: Iterable[str] = (),
+                            remove_emails: Iterable[str] = (), add_domains: Iterable[str] = (),
+                            remove_domains: Iterable[str] = ()) -> bool:
+        def norm(values: Iterable[str]) -> Set[str]:
+            return {v.lower().strip() for v in values if v.strip()}
+
+        ref = self.collection.document(self.doc_id)
+        adds_e, rems_e, adds_d, rems_d = norm(add_emails), norm(remove_emails), norm(add_domains), norm(remove_domains)
+
+        @firestore.async_transactional
+        async def _apply(transaction: Any) -> bool:
+            snap = await ref.get(transaction=transaction)
+            emails, domains = self._normalized(snap.to_dict() or {}) if snap.exists else (set(), set())
+            if emails != set(expected.allowed_emails) or domains != set(expected.allowed_domains):
+                return False
+            transaction.set(ref, {"allowed_emails": sorted((emails | adds_e) - rems_e),
+                                  "allowed_domains": sorted((domains | adds_d) - rems_d),
+                                  "updated_at": firestore.SERVER_TIMESTAMP}, merge=True)
+            return True
+
+        written: bool = await _apply(self.db.transaction())
+        logger.info(f"📋 Whitelist changed: written={written} emails +{len(adds_e)} -{len(rems_e)} "
+                    f"domains +{len(adds_d)} -{len(rems_d)}")
+        return written

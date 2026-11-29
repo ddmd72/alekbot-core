@@ -18,6 +18,8 @@ from ..services.user_drive_service import UserDriveService
 from ..services.cabinet_fact_service import CabinetFactService
 from ..services.fact_answer_service import FactAnswerService
 from ..services.external_task_service import ExternalTaskService
+from ..domain.provider_catalogue import ProviderCatalogue
+from ..services.config_admin_service import ConfigAdminService
 from ..services.memory_inbox_service import MemoryInboxService
 from ..services.mcp_authorization_service import MCPAuthorizationService
 from ..services.facts_pin_service import FactsPinService
@@ -64,11 +66,13 @@ from ..utils.billed_scope import billed_scope
 from ..utils.logger import exc_brief, logger
 from .cabinet_auth import CabinetSessionVerifier, make_auth_required
 from .cabinet_external_workers import register_external_worker_routes
+from .cabinet_admin import register_admin_routes
 from .cabinet_memory_inbox import register_memory_inbox_routes
+from .cabinet_owner import make_owner_only, owner_user_id
 from .facts_pin_app import make_facts_unlock_required
 
 # Documentation owner (loaded from environment variable - Secret Manager)
-DOCS_OWNER_USER_ID = os.getenv('DOCS_OWNER_USER_ID')
+DOCS_OWNER_USER_ID = owner_user_id()
 
 # E.164: '+' + country code (1-9, never 0) + up to 14 more digits (max 15 digits
 # total, ITU-T E.164). `startswith("+")` alone is too weak for a security-relevant
@@ -94,6 +98,7 @@ CABINET_ASSETS: Dict[str, str] = {
     "cabinet-home.js": "application/javascript",
     "cabinet-memory.js": "application/javascript",
     "cabinet-reminders.js": "application/javascript",
+    "cabinet-admin.js": "application/javascript",
 }
 
 # The invite's confirm page (`/join`): its URL carries the code, so it sends no referrer and is never cached; it is
@@ -165,6 +170,8 @@ def create_user_cabinet_blueprint(
     external_tasks: Optional[ExternalTaskService] = None,
     mcp_authorization: Optional[MCPAuthorizationService] = None,
     memory_inbox: Optional[MemoryInboxService] = None,
+    config_admin: Optional[ConfigAdminService] = None,
+    provider_catalogue: Optional[ProviderCatalogue] = None,
     channel_links: Optional[ChannelLinkService] = None,
 ) -> Blueprint:
     """
@@ -180,6 +187,8 @@ def create_user_cabinet_blueprint(
     `external_tasks` serves the External workers routes (`cabinet_external_workers.py`); without it they answer as a user
     without the flag. `mcp_authorization` lists and revokes the workers' OAuth grants there; without it they have none.
     `memory_inbox` serves the memory-inbox routes (`cabinet_memory_inbox.py`, MCP_MEMORY_SUBMISSIONS_RFC §8.2).
+    `config_admin` serves the owner's administration area (`cabinet_admin.py`, owner gate `cabinet_owner.py`; 501
+    without it); `provider_catalogue` is the read-only data its system view adds.
     `channel_links` guards the routes that link a new chat account or phone number (Slack, Telegram, the phone code
     check): a fresh proof on this session, plus open facts for a user with a facts PIN, and a chat notice on success;
     without it the routes add no proof or PIN check.
@@ -240,23 +249,9 @@ def create_user_cabinet_blueprint(
             await channel_links.announce(g.user_id, g.account_id, platform)
     facts_unlock_required = make_facts_unlock_required(facts_pin)
 
-    # Owner-only Middleware (for internal features like docs)
-    def owner_only(func):
-        """Decorator: Only specific user (by user_id from Secret Manager) can access."""
-        @wraps(func)
-        async def wrapper(*args, **kwargs):
-            # If secret not configured - feature disabled
-            if not DOCS_OWNER_USER_ID:
-                abort(404)  # Pretend page doesn't exist
-            
-            # A live Cabinet session (Bearer header or cookie, the one verifier); anything else pretends the page
-            # does not exist (it does not reveal that it requires auth).
-            identity = await cabinet_sessions.identify()
-            if identity is None or identity.user_id != DOCS_OWNER_USER_ID:
-                abort(404)
-            g.user_id = identity.user_id
-            return await func(*args, **kwargs)
-        return wrapper
+    # Owner-only gate (the internal docs, the administration area): one shared decorator, `cabinet_owner.py`. The id is
+    # read per request from this module's constant, so a deployment (and a test) sets it in one place.
+    owner_only = make_owner_only(cabinet_sessions, lambda: DOCS_OWNER_USER_ID)
 
     @bp.route("/health", methods=["GET"])
     async def health():
@@ -2293,4 +2288,5 @@ def create_user_cabinet_blueprint(
 
     register_external_worker_routes(bp, auth_required, external_tasks, mcp_authorization)
     register_memory_inbox_routes(bp, auth_required, facts_unlock_required, memory_inbox, user_repo, mcp_authorization)
+    register_admin_routes(bp, owner_only, config_admin, provider_catalogue)
     return bp

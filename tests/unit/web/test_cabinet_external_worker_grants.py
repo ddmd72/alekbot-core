@@ -22,6 +22,7 @@ from tests.support.aes_gcm_cipher import AesGcmTestCipher
 from tests.support.firestore_eval import EvalDb
 from tests.support.mcp_gate_fakes import FakeWhitelistRepo
 from tests.unit.web.test_cabinet_external_workers import BODY, Site
+from tests.support.effective_config import resolving
 
 FACTS = "https://mcp.example.test/mcp"
 TASKS = "https://mcp.example.test/tasks-mcp"
@@ -39,7 +40,7 @@ class GrantSite(Site):
             self.repo, jwt_secret="grants-jwt-secret-0123456789abcdef-xyz", mcp_resource_uri=FACTS,
             drive_resource_uri="https://mcp.example.test/drive-mcp", scope_of=SCOPE_OF,
             consent_base_url="https://mcp.example.test/mcp/consent", allowed_redirect_hosts=("claude.ai",),
-            user_repo=self.users, whitelist_repo=FakeWhitelistRepo(emails=("usr-1@example.com", "usr-2@example.com")))
+            user_repo=self.users, whitelist_repo=FakeWhitelistRepo(emails=("usr-1@example.com", "usr-2@example.com")), effective_config=resolving(self.users))
         self.app = Quart("grants")
         self.app.register_blueprint(create_user_cabinet_blueprint(
             invite_service=MagicMock(), cabinet_sessions=self.kit.verifier, user_repo=MagicMock(),

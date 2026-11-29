@@ -84,6 +84,7 @@
           loadTasksStatus();
           loadExternalWorkers();
           renderInbox();   // from what it read: the language alone needs no new read
+          renderAdminLanguage();   // the administration view, from what it read
         }
         if (changed && active && active.id === "section-drives") loadDriveStatus();
         if (changed && active && active.id === "section-home") loadHome();
@@ -118,8 +119,9 @@
       // The menu's five sections, in its order (header and phone bar alike).
       const SECTIONS = ["home", "memory", "drives", "reminders", "settings"];
       // Old ?tab= values keep working: the call pages' "← Cabinet" link is ?tab=integrations, and bookmarks hold the
-      // rest. Their content now sits in these sections.
-      const SECTION_ALIASES = { integrations: "drives", devices: "settings", team: "settings" };
+      // rest. Their content now sits in these sections. The administration view is a view of Settings with its own
+      // address (?tab=admin, drawn by cabinet-admin.js; CONFIG_OVERRIDE_HIERARCHY_RFC §4.9).
+      const SECTION_ALIASES = { integrations: "drives", devices: "settings", team: "settings", admin: "settings" };
       // Home on a phone and a computer alike (RFC §4): no tab and an unknown tab open it.
       const DEFAULT_SECTION = "home";
 

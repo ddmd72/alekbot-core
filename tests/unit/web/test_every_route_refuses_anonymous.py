@@ -66,6 +66,7 @@ from tests.support.firestore_eval import EvalDb
 from tests.support.mcp_gate_fakes import allowing_repos
 from tests.unit.web.gate_fakes import SESSION_SECRET, Tripwire, cabinet_sessions
 from src.composition.connector_registry import ConnectorRegistry
+from tests.support.effective_config import resolving
 
 ROOT = Path(__file__).resolve().parents[3]
 SA = frozenset({"caller@example.test"})
@@ -111,6 +112,7 @@ def _cabinet(p: Probe):
         fact_review_store=w("fact_review_store"), fact_answer_service=w("fact_answer_service"),
         localization=w("localization"), connectors=ConnectorRegistry(),
         memory_inbox=w("memory_inbox"),   # memory inbox U5: main.py passes it (the three memory-inbox routes)
+        config_admin=w("config_admin"),   # owner administration area: main.py passes it (the /api/admin routes)
     ), {}
 
 
@@ -506,7 +508,7 @@ def _mcp_world():
                                     mcp_consent_request_ttl=600),
         memory_search=MagicMock(side_effect=AssertionError("search reached anonymously")),
         cipher=AesGcmTestCipher(), digest_key=bytes(range(32)),
-        user_repo=allowing_repos("u1")[0], whitelist_repo=allowing_repos("u1")[1])
+        user_repo=allowing_repos("u1")[0], whitelist_repo=allowing_repos("u1")[1], effective_config=resolving(allowing_repos("u1")[0]))
     return db, components.fastmcp.streamable_http_app()
 
 

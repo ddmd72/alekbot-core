@@ -1,0 +1,235 @@
+"""The setting registry (CONFIG_OVERRIDE_HIERARCHY_RFC §4.2): one pure table declaring every setting the owner's
+administration area knows. The resolver walks it (`config_resolution.resolve`), the write service validates against it
+and computes its preview from it (`services/config_admin_service.py`); a key it does not declare is not a setting.
+
+A declaration says what a setting is, never what it is worth: the built-in default of a family comes from
+`BuiltInConfig` (built in composition from the code that owns it, e.g. the agent declarations for intent
+availability), a scalar's from the constant next to its declaration; titles and hints are string keys of the Cabinet's
+string table, rendered by the client.
+
+Shape (what later slices add without changing it):
+- **kind** — `SCALAR` (one value at `field`), `FAMILY` (one value per member at `field.<member>`; the members and their
+  built-ins are `BuiltInConfig.family(field)`, so a family keyed by agent type or by `TaskComplexity` is one more
+  declaration plus one more `BuiltInConfig` field), `SET` (members added and removed, never inherited: the whitelist).
+- **storage per level** — the level map (`UserProfile.config`, `BillingAccount.account_defaults`, the SYSTEM document),
+  a field of the account entity itself (`ACCOUNT_ENTITY`), or the whitelist's own store.
+- **effect**, **applies_when** and the **proof rule** (which direction of a change needs a fresh proof on the owner's
+  session) are data the preview carries and the apply enforces.
+
+This module is the registry's vocabulary: its enums and value objects live together on purpose (one public table, the
+types it is written in).
+"""
+from dataclasses import dataclass
+from enum import Enum
+from types import MappingProxyType
+from typing import Any, FrozenSet, Iterable, Mapping, Optional, Tuple
+
+
+class Level(str, Enum):
+    """An editable level, most general first."""
+    SYSTEM = "system"
+    ACCOUNT = "account"
+    USER = "user"
+
+
+class Source(str, Enum):
+    """Where a resolved value came from."""
+    USER = "user"
+    ACCOUNT = "account"
+    SYSTEM = "system"
+    BUILT_IN = "built_in"
+
+
+class Effect(str, Enum):
+    """What a change must do to the running system beyond the write."""
+    NONE = "none"
+    EVICT_AGENT_SNAPSHOT = "evict_agent_snapshot"       # the affected users' agents rebuild on their next turn
+    REBUILD_BIOGRAPHY = "rebuild_biography"             # the affected accounts' biographical caches are rebuilt
+
+
+class AppliesWhen(str, Enum):
+    """When a written change reaches its readers (RFC §4.2)."""
+    IMMEDIATELY = "immediately"
+    NEXT_TURN = "next_turn"
+    NEXT_AGENT_BUILD = "next_agent_build"
+    NEXT_CONSOLIDATION_CHECK = "next_consolidation_check"
+    NEXT_SCHEDULED_RUN = "next_scheduled_run"
+    NEXT_CALL = "next_call"
+
+
+class SettingKind(str, Enum):
+    SCALAR = "scalar"
+    FAMILY = "family"
+    SET = "set"
+
+
+class Storage(str, Enum):
+    """Where a level stores a setting."""
+    LEVEL_MAP = "level_map"              # UserProfile.config / BillingAccount.account_defaults / the SYSTEM document
+    ACCOUNT_ENTITY = "account_entity"    # a field of BillingAccount itself (ACCOUNT level only)
+    WHITELIST = "whitelist"              # the access whitelist's store (SYSTEM only)
+
+
+class MemberFormat(str, Enum):
+    """The form of a SET member; members are stored lowercased and stripped."""
+    EMAIL = "email"
+    DOMAIN = "domain"
+
+
+class Invalid(str, Enum):
+    """Why a change is not a valid change of the registry (the write service refuses it, nothing written)."""
+    UNKNOWN_KEY = "unknown_key"
+    LEVEL_NOT_ACCEPTED = "level_not_accepted"
+    MEMBER_REQUIRED = "member_required"
+    UNKNOWN_MEMBER = "unknown_member"
+    BAD_MEMBER = "bad_member"
+    BAD_VALUE = "bad_value"
+    DUPLICATE = "duplicate"              # the same setting twice in one change set
+
+
+@dataclass(frozen=True)
+class ProofRule:
+    """Which direction of a change needs a fresh proof on the owner's session (RFC §4.5a, §4.8): a change whose value
+    at the target becomes `turned_to` from anything else. For a SET the value is membership, so `turned_to=True` is an
+    add. `None` = no change of this setting needs a proof."""
+    turned_to: Optional[Any] = None
+
+    def required(self, old: Any, new: Any) -> bool:
+        return self.turned_to is not None and new == self.turned_to and old != self.turned_to
+
+
+@dataclass(frozen=True)
+class SettingRef:
+    """One setting address: a key, and for a FAMILY or a SET the member."""
+    key: str
+    member: Optional[str] = None
+
+    @property
+    def token(self) -> str:
+        """A stable string form (`key` or `key:member`), the key of a preview's expected values."""
+        return self.key if self.member is None else f"{self.key}:{self.member}"
+
+
+@dataclass(frozen=True)
+class SettingDeclaration:
+    key: str
+    kind: SettingKind
+    field: str                                  # the field name in the level shape (UserBotConfig / the SYSTEM doc)
+    value_type: type                            # of a value; of a member for a SET
+    group: str                                  # the UI group's string key
+    title_key: str
+    hint_key: str
+    levels: FrozenSet[Level]
+    storage: Mapping[Level, Storage]
+    effect: Effect
+    applies_when: AppliesWhen
+    built_in: Any = None                        # SCALAR only; a FAMILY's come from BuiltInConfig.family(field)
+    allowed_values: Optional[Tuple[Any, ...]] = None
+    member_format: Optional[MemberFormat] = None    # SET only
+    proof: ProofRule = ProofRule()
+
+    @property
+    def inherited(self) -> bool:
+        """Resolved per user over the levels (a SET is one global value, never resolved)."""
+        return self.kind is not SettingKind.SET
+
+    def path(self, member: Optional[str] = None) -> str:
+        """The path inside a level's shape: `field`, or `field.<member>` for a FAMILY."""
+        return self.field if self.kind is not SettingKind.FAMILY else f"{self.field}.{member}"
+
+    def stored_path(self, level: Level, member: Optional[str] = None) -> str:
+        """The dotted path a write at `level` uses on that level's document."""
+        storage = self.storage[level]
+        if storage is Storage.LEVEL_MAP and level is Level.USER:
+            return f"config.{self.path(member)}"
+        if storage is Storage.LEVEL_MAP and level is Level.ACCOUNT:
+            return f"account_defaults.{self.path(member)}"
+        return self.path(member)
+
+    @staticmethod
+    def normalize_member(member: str) -> str:
+        return member.strip().lower()
+
+    def validate(self, level: Level, member: Optional[str], value: Any,
+                 family_members: Iterable[str] = ()) -> Optional[Invalid]:
+        """None when setting `value` (None = remove, inherit) at `level` is a valid change; otherwise why not. A SET
+        change's value is membership: True adds the member, None removes it."""
+        if level not in self.levels:
+            return Invalid.LEVEL_NOT_ACCEPTED
+        if self.kind is not SettingKind.SCALAR and not member:
+            return Invalid.MEMBER_REQUIRED
+        if self.kind is SettingKind.FAMILY and member not in set(family_members):
+            return Invalid.UNKNOWN_MEMBER
+        if self.kind is SettingKind.SET:
+            if member is None or not _member_ok(self.member_format, member):
+                return Invalid.BAD_MEMBER
+            return None if value is True or value is None else Invalid.BAD_VALUE
+        if value is None:
+            return None
+        if type(value) is not self.value_type:
+            return Invalid.BAD_VALUE
+        if self.allowed_values is not None and value not in self.allowed_values:
+            return Invalid.BAD_VALUE
+        return None
+
+
+def _member_ok(member_format: Optional[MemberFormat], member: str) -> bool:
+    if member != SettingDeclaration.normalize_member(member) or not member or any(c.isspace() for c in member) \
+            or ":" in member:
+        return False
+    if member_format is MemberFormat.EMAIL:
+        local, at, domain = member.partition("@")
+        return bool(local) and bool(at) and "@" not in domain and "." in domain.strip(".")
+    if member_format is MemberFormat.DOMAIN:
+        return "@" not in member and "." in member.strip(".")
+    return True
+
+
+_ALL_LEVELS = frozenset(Level)
+_IN_LEVEL_MAPS = MappingProxyType({level: Storage.LEVEL_MAP for level in Level})
+
+# The external task queue is off unless the operator turns it on (EXTERNAL_TASK_QUEUE_RFC D12).
+EXTERNAL_TASKS_BUILT_IN = False
+
+INTENT_ACCESS = SettingDeclaration(
+    key="intent_access", kind=SettingKind.FAMILY, field="intent_access", value_type=bool,
+    group="admin.group.access", title_key="admin.intent_access.title", hint_key="admin.intent_access.hint",
+    levels=_ALL_LEVELS, storage=_IN_LEVEL_MAPS,
+    # The gate asks a fresh effective_for on every delegation, and the declaration filter is built per turn.
+    effect=Effect.NONE, applies_when=AppliesWhen.NEXT_TURN)
+
+EXTERNAL_TASKS_ENABLED = SettingDeclaration(
+    key="external_tasks_enabled", kind=SettingKind.SCALAR, field="external_tasks_enabled", value_type=bool,
+    group="admin.group.access", title_key="admin.external_tasks_enabled.title",
+    hint_key="admin.external_tasks_enabled.hint",
+    levels=_ALL_LEVELS, storage=_IN_LEVEL_MAPS, built_in=EXTERNAL_TASKS_BUILT_IN,
+    # Smart offers the task specialist from its agent snapshot; the eviction makes that the next turn.
+    effect=Effect.EVICT_AGENT_SNAPSHOT, applies_when=AppliesWhen.NEXT_TURN,
+    # Turning it on starts sending a user's tasks, quotes and files to outside workers.
+    proof=ProofRule(turned_to=True))
+
+WHITELIST_EMAILS = SettingDeclaration(
+    key="whitelist_emails", kind=SettingKind.SET, field="allowed_emails", value_type=str,
+    group="admin.group.system_access", title_key="admin.whitelist_emails.title",
+    hint_key="admin.whitelist_emails.hint",
+    levels=frozenset({Level.SYSTEM}), storage=MappingProxyType({Level.SYSTEM: Storage.WHITELIST}),
+    effect=Effect.NONE, applies_when=AppliesWhen.IMMEDIATELY, member_format=MemberFormat.EMAIL,
+    # An added address admits a person who then spends the system's keys.
+    proof=ProofRule(turned_to=True))
+
+WHITELIST_DOMAINS = SettingDeclaration(
+    key="whitelist_domains", kind=SettingKind.SET, field="allowed_domains", value_type=str,
+    group="admin.group.system_access", title_key="admin.whitelist_domains.title",
+    hint_key="admin.whitelist_domains.hint",
+    levels=frozenset({Level.SYSTEM}), storage=MappingProxyType({Level.SYSTEM: Storage.WHITELIST}),
+    effect=Effect.NONE, applies_when=AppliesWhen.IMMEDIATELY, member_format=MemberFormat.DOMAIN,
+    proof=ProofRule(turned_to=True))
+
+REGISTRY: Tuple[SettingDeclaration, ...] = (INTENT_ACCESS, EXTERNAL_TASKS_ENABLED, WHITELIST_EMAILS, WHITELIST_DOMAINS)
+
+_BY_KEY = {d.key: d for d in REGISTRY}
+
+
+def declaration(key: str) -> Optional[SettingDeclaration]:
+    """The declaration of `key`; None for a key that is not a setting."""
+    return _BY_KEY.get(key)

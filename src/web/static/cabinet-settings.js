@@ -358,6 +358,9 @@
 
       async function loadSettings() {
         openSettingsRow("");
+        // The Administration group: shown only when the owner-only probe answers (cabinet-admin.js), in parallel
+        closeAdminView();
+        loadAdminEntry();
         try {
           const res = await authFetch(`${API}/api/user/timezone`, { credentials: "include" });
           if (!res.ok) throw new Error();

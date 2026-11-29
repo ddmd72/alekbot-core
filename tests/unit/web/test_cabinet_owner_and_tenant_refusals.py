@@ -189,3 +189,44 @@ class TestForeignFact:
         assert resp.status_code == 200
         doc = w.facts.docs[fact_id]
         assert doc["state"] == "invalidated" and doc["valid_to"] is not None
+
+
+# --------------------------------------------------------------------------- /api/admin/* (the owner's administration area)
+
+_ADMIN = [("GET", "/api/admin/probe"), ("GET", "/api/admin/users"), ("GET", "/api/admin/accounts"),
+          ("GET", "/api/admin/system/view"), ("POST", "/api/admin/system/preview"),
+          ("POST", "/api/admin/system/apply"), ("POST", "/api/admin/user:user-b/actions/unlock/preview"),
+          ("POST", "/api/admin/user:user-b/actions/unlock/apply")]
+
+
+class TestAdminOwnerOnly:
+    @pytest.mark.parametrize("method,path", _ADMIN)
+    @pytest.mark.parametrize("headers", [
+        {},                                                   # no token
+        {"Authorization": "Bearer not-a-jwt"},                # invalid
+        {"Authorization": f"Bearer {forged_token(user_id=OWNER[0])}"},  # the owner's id, wrong key
+        "stranger",                                           # another user's valid token
+        "stranger_account_owner",                             # another user who owns an account: still nothing
+    ], ids=["no_token", "invalid", "forged_owner", "stranger", "account_owner"])
+    async def test_everyone_else_gets_404(self, monkeypatch, method, path, headers):
+        monkeypatch.setattr(user_cabinet_app, "DOCS_OWNER_USER_ID", OWNER[0])
+        if headers == "stranger":
+            headers = _bearer(STRANGER)
+        elif headers == "stranger_account_owner":
+            headers = {"Authorization": f"Bearer {access_token(*STRANGER, role='owner')}"}
+        resp = await World().client.open(path, method=method, headers=headers, json={"changes": [], "expected": {}})
+        assert resp.status_code == 404
+
+    @pytest.mark.parametrize("method,path", _ADMIN)
+    async def test_the_owner_passes_the_gate(self, monkeypatch, method, path):
+        """Positive control: the owner reaches the route (this world has no administration service: 501, not 404)."""
+        monkeypatch.setattr(user_cabinet_app, "DOCS_OWNER_USER_ID", OWNER[0])
+        resp = await World().client.open(path, method=method, headers=_bearer(OWNER),
+                                         json={"changes": [], "expected": {}})
+        assert resp.status_code == (200 if path.endswith("/probe") else 501)
+
+    @pytest.mark.parametrize("method,path", _ADMIN)
+    async def test_an_unset_owner_hides_the_area_even_from_the_owner(self, monkeypatch, method, path):
+        monkeypatch.setattr(user_cabinet_app, "DOCS_OWNER_USER_ID", None)
+        resp = await World().client.open(path, method=method, headers=_bearer(OWNER), json={})
+        assert resp.status_code == 404

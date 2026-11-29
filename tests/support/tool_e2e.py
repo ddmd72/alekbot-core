@@ -97,6 +97,7 @@ def smart_rig(
     memory_fact_service: Optional[Any] = None,
     workspace_service: Optional[Any] = None,
     turn_key_source: Optional[Any] = None,
+    external_tasks_enabled: Optional[Any] = None,
 ) -> SmartResponseAgent:
     """A real Smart over `llm`; see the module docstring for what each None means."""
     ctx = execution_context if execution_context is not None else _execution_context(llm, "smart")
@@ -121,6 +122,9 @@ def smart_rig(
         memory_fact_service=memory_fact_service,
         workspace_service=workspace_service,
         turn_key_source=turn_key_source,
+        # what the agent factory resolves at build: here the flag the test put on the profile it passes
+        external_tasks_enabled=(external_tasks_enabled if external_tasks_enabled is not None
+                                else bool(getattr(user_config, "external_tasks_enabled", False))),
     )
 
 

@@ -15,6 +15,7 @@ from google.api_core.exceptions import NotFound
 
 import src.adapters.firestore_user_repo as user_module
 from src.adapters.firestore_user_repo import FirestoreUserRepository
+from src.domain.field_update import UNSET
 from src.domain.task_complexity import TaskComplexity
 from src.domain.user import PerformanceTier, UserProfile
 from tests.support.clock_instants import pin_datetime
@@ -218,3 +219,54 @@ async def test_link_runs_its_conflict_query_inside_its_transaction(repo):
     repo.db.interfere_on_txn_query(USERS, "u1", {"display_name": "Alex"})
     user = await repo.link_platform_identity("u1", "telegram", "777")
     assert docs(repo)["u1"]["display_name"] == "Alex" == user.display_name
+
+
+class TestCompareAndSetFields:
+    """`compare_and_set_fields` and the two listings (CONFIG_OVERRIDE_HIERARCHY_RFC §4.3: a write touches one document
+    and only the changed keys, compared with what the preview saw)."""
+
+    async def test_matching_expectations_write_only_the_named_paths(self, repo):
+        await repo.create_user(alex(config={"intent_access": {"tutor_chat": False}}))
+        before = docs(repo)["u1"]
+
+        assert await repo.compare_and_set_fields("u1", {
+            "config.intent_access.generate_image": (None, False),
+            "config.intent_access.tutor_chat": (False, UNSET),
+            "config.external_tasks_enabled": (None, True)})
+
+        after = docs(repo)["u1"]
+        assert after["config"]["intent_access"] == {"generate_image": False}
+        assert after["config"]["external_tasks_enabled"] is True
+        assert {k for k in after if after[k] != before[k]} == {"config", "updated_at"}
+        assert {k for k in after["config"] if after["config"][k] != before["config"][k]} == {
+            "intent_access", "external_tasks_enabled"}
+
+    async def test_one_differing_expectation_writes_nothing(self, repo):
+        await repo.create_user(alex(config={"intent_access": {"tutor_chat": False}}))
+        before = docs(repo)["u1"]
+
+        assert not await repo.compare_and_set_fields("u1", {
+            "config.intent_access.generate_image": (None, False),
+            "config.intent_access.tutor_chat": (True, UNSET)})
+
+        assert docs(repo)["u1"] == before
+
+    async def test_a_missing_user_is_false_and_nothing_is_created(self, repo):
+        assert not await repo.compare_and_set_fields("u9", {"is_active": (True, False)})
+        assert "u9" not in docs(repo)
+
+    async def test_an_absent_field_and_a_null_one_both_read_as_none(self, repo):
+        await repo.create_user(alex())
+        assert docs(repo)["u1"]["inactive_reason"] is None and "intent_access" in docs(repo)["u1"]["config"]
+        assert await repo.compare_and_set_fields("u1", {"inactive_reason": (None, "operator"),
+                                                        "config.no_such.path": (None, UNSET)})
+        assert docs(repo)["u1"]["inactive_reason"] == "operator"
+
+    async def test_the_listings_return_every_user_and_the_members_of_one_account(self, repo):
+        await repo.create_user(alex())
+        await repo.create_user(clara())
+        await repo.create_user(clara(user_id="u3", account_id="a1", is_active=False))
+
+        assert sorted(u.user_id for u in await repo.list_users()) == ["u1", "u2", "u3"]
+        assert sorted(u.user_id for u in await repo.list_users_of_account("a1")) == ["u1", "u3"]
+        assert await repo.list_users_of_account("a9") == []

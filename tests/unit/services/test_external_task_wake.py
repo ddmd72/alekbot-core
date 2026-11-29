@@ -32,6 +32,7 @@ from src.services.inactive_user_check import InactiveUserCheck
 from tests.support.aes_gcm_cipher import AesGcmTestCipher
 from tests.unit.services.test_external_task_service import DIGEST_KEY, ORIGIN, TEXT, TITLE, World as TaskWorld
 from tests.support.external_task_world import NOTE
+from tests.support.effective_config import resolving
 
 S = ExternalTaskStatus
 URL = "https://hooks.example.com/wake?token=s3cret-query"
@@ -57,7 +58,7 @@ class World(TaskWorld):
             self.tasks, self.workers, self.queue, self.users, InactiveUserCheck(self.users), digest_key=DIGEST_KEY,
             clock=lambda: self.now, new_id=self._new_id, random_bytes=self._random_bytes,
             wake=WakeKit(cipher=self.cipher if cipher else None, webhook=self.webhook if webhook else None,
-                         own_hosts=("SVC.example.org",)))
+                         own_hosts=("SVC.example.org",)), effective_config=resolving(self.users))
 
     async def target(self, worker_id: Optional[str] = None) -> None:
         await self.service.save_wake_target("usr-1", worker_id or self.research.worker_id, URL, HEADERS)

@@ -13,6 +13,7 @@ from src.ports.image_generation_port import GeneratedImage, ImageGenerationPort
 from src.ports.video_generation_port import VideoGenerationPort, VideoPollResult
 from src.services.provider_registry import ProviderRegistry
 from tests.support.agent_services_kit import user_agent_factory_kwargs
+from tests.support.effective_config import built_in_only
 
 
 @pytest.fixture
@@ -261,6 +262,7 @@ async def test_smart_agent_built_with_injected_skill_service(mock_dependencies):
     mock_dependencies["config_service"].get_biographical_cache_limit = Mock(return_value=10)
     mock_dependencies["config_service"].get_principles_cache_limit = Mock(return_value=10)
     mock_dependencies["config_service"].get_history_recent_full_turns = Mock(return_value=2)
+    mock_dependencies["config_service"].effective_for = built_in_only()
 
     factory_with_skills = UserAgentFactory(**user_agent_factory_kwargs(**mock_dependencies, skill_service=sentinel))
 

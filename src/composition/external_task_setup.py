@@ -12,13 +12,14 @@ settings dict, or `getenv` for the two optional knobs); no host is written in co
 one of those URLs.
 """
 import os
-from typing import Any, Callable, FrozenSet, Mapping, Optional
+from typing import Any, Awaitable, Callable, FrozenSet, Mapping, Optional
 
 from ..adapters.firestore_external_task_store import FirestoreExternalTaskStore
 from ..adapters.firestore_external_worker_store import FirestoreExternalWorkerStore
 from ..adapters.outbound_webhook.guarded_webhook_adapter import GuardedWebhookAdapter
 from ..config.auth import AuthConfig
 from ..config.environment import EnvironmentConfig
+from ..domain.config_resolution import EffectiveConfig
 from ..domain.wake_target import own_hosts_of
 from ..ports.cipher_port import CipherPort
 from ..ports.media_storage_port import MediaStoragePort
@@ -53,6 +54,7 @@ def build_task_files(file_source: Optional[TaskFileSource],
 def build_external_task_service(db_client: Any, env_config: EnvironmentConfig, *, task_queue: Optional[TaskQueue],
                                 user_repo: UserRepository, inactive_users: InactiveUserCheck,
                                 digest_key: bytes, cipher: CipherPort, own_hosts: FrozenSet[str],
+                                effective_config: Callable[[str], Awaitable[EffectiveConfig]],
                                 files: Optional[ExternalTaskFiles] = None) -> Optional[ExternalTaskService]:
     """The service over its stores; None without a task queue (a local run with no GCP project): every timer, notice
     and wake-up of the queue is a Cloud Task, so there is nothing to run it on. `files` (`build_task_files`) serves
@@ -62,4 +64,5 @@ def build_external_task_service(db_client: Any, env_config: EnvironmentConfig, *
     return ExternalTaskService(
         FirestoreExternalTaskStore(db_client, env_config), FirestoreExternalWorkerStore(db_client, env_config),
         task_queue, user_repo, inactive_users, digest_key=digest_key,
+        effective_config=effective_config,
         wake=WakeKit(cipher=cipher, webhook=GuardedWebhookAdapter(own_hosts), own_hosts=own_hosts), files=files)

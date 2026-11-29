@@ -23,6 +23,7 @@ from src.domain.mcp_resource import MCPResource
 from src.domain.voice_mcp_token import McpTokenKind
 from tests.support.aes_gcm_cipher import AesGcmTestCipher
 from tests.support.mcp_gate_fakes import allowing_repos
+from tests.support.effective_config import resolving
 
 _RESOURCE_URI = "https://mcp.example.test/mcp"
 _NO_QUERIES = "No search phrases supplied. Pass one to four English phrases as queries, most important first."
@@ -77,6 +78,7 @@ def _build_components(resolver):
         db_client=MagicMock(), env_config=MagicMock(), auth_config=_auth_config(), memory_search=resolver,
         cipher=AesGcmTestCipher(), digest_key=bytes(range(32)),
         user_repo=allowing_repos("u1")[0], whitelist_repo=allowing_repos("u1")[1],
+        effective_config=resolving(allowing_repos("u1")[0]),
     )
 
 
@@ -235,7 +237,7 @@ class TestAccountLock:
         components = build_mcp_components(
             db_client=MagicMock(), env_config=MagicMock(), auth_config=_auth_config(), memory_search=resolver,
             cipher=AesGcmTestCipher(), digest_key=bytes(range(32)), user_repo=store.users,
-            whitelist_repo=FakeWhitelistRepo())
+            whitelist_repo=FakeWhitelistRepo(), effective_config=resolving(store.users))
         components.authorization_service.grant_allowed = _granted   # the grant re-check is tested on its own
         return components.fastmcp._tool_manager.get_tool(FACTS_TOOL), agent, store
 

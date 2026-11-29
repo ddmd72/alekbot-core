@@ -34,7 +34,7 @@ async def set_flag(user_repo: UserRepository, user_id: str, *, enabled: bool, ap
     if user is None:
         out(f"user {who} not found; nothing written")
         return 1
-    current = user.config.external_tasks_enabled
+    current = user.config.external_tasks_enabled is True      # not set (None) reads as off, as it does everywhere
     out(f"user {who}: external_tasks_enabled is {current}, target {enabled}")
     if not apply:
         out("dry run: nothing written; pass --apply to write")

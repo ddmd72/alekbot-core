@@ -620,10 +620,13 @@ def test_the_to_do_row_offers_connect_reconnect_or_disconnect(data, chip, action
     ("en", 1, "1 key"), ("en", 3, "3 keys"), ("uk", 1, "1 ключ"), ("uk", 3, "3 ключі"), ("uk", 5, "5 ключів"),
     ("fr", 2, "2 clés"), ("es", 1, "1 llave"),
 ])
-def test_the_counts_of_the_security_rows_take_the_plural_form_of_the_language(lang, n, text):
+def test_the_counts_of_the_security_rows_take_the_plural_form_of_the_language(lang, n, text, tmp_path):
     script = (f"const LANG = {json.dumps(_dict(lang))};\nlet _currentLang = {json.dumps(lang)};\n"
               "const t = (k) => LANG[k] || k;\n" + _function("plural") +
               f"\nprocess.stdout.write(JSON.stringify(plural('passkeys.count', {n})));")
-    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
+    # From a file, not `node -e`: a whole language's strings exceed Linux's 128 KB limit on one argument (E2BIG).
+    path = tmp_path / "plural.js"
+    path.write_text(script, encoding="utf-8")
+    out = subprocess.run(["node", str(path)], capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
     assert json.loads(out.stdout) == text

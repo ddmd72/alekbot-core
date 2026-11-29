@@ -24,6 +24,7 @@ from tests.support.external_task_stores import FakeExternalTaskStore, FakeExtern
 from tests.support.firestore_eval import EvalDb
 from tests.support.recording_task_queue import make_task_queue
 from tests.support.task_file_fakes import InMemoryMediaStorage, ScriptedFileSource
+from tests.support.effective_config import resolving
 
 USERS = "users"
 DIGEST_KEY = bytes(range(32))
@@ -52,7 +53,7 @@ class ExternalTaskWorld:
         self.service = ExternalTaskService(
             self.tasks, self.workers, self.queue, self.users, InactiveUserCheck(self.users), digest_key=DIGEST_KEY,
             clock=lambda: datetime(2026, 11, 23, 9, 0, tzinfo=timezone.utc), random_bytes=self._random_bytes,
-            files=ExternalTaskFiles(self.source, self.bucket) if files else None)
+            files=ExternalTaskFiles(self.source, self.bucket) if files else None, effective_config=resolving(self.users))
 
     def _random_bytes(self, n: int) -> bytes:
         self._bytes += 1

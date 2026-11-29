@@ -28,6 +28,7 @@ from tests.support.aes_gcm_cipher import AesGcmTestCipher
 from tests.support.firestore_eval import EvalDb
 from tests.support.task_mcp_texts import marker
 from tests.support.task_mcp_world import BASE, RESULT, TASKS_URI, USERS, World, err, ok
+from tests.support.effective_config import resolving
 
 FACTS = f"{BASE}/mcp"
 DRIVE = f"{BASE}/drive-mcp"
@@ -49,7 +50,7 @@ class OAuthWorld(World):
         self.mcp = MCPAuthorizationService(
             self.repo, jwt_secret=SECRET, mcp_resource_uri=FACTS, drive_resource_uri=DRIVE, scope_of=SCOPE_OF,
             consent_base_url=f"{BASE}/mcp/consent", allowed_redirect_hosts=("claude.ai",), user_repo=self.users,
-            whitelist_repo=self.whitelist)
+            whitelist_repo=self.whitelist, effective_config=resolving(self.users))
 
     def app(self, inactive_users=None):
         return tms.build_tasks_mcp_app(external_tasks=self.service, limiter=self.limiter, gate=self.gate,

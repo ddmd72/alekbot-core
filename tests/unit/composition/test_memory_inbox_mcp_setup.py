@@ -47,6 +47,7 @@ from tests.support.mcp_gate_fakes import ALLOWED_EMAIL, FakeWhitelistRepo
 from tests.support.memory_inbox_mcp_texts import RESULT_TOKEN, TOOL_TOKEN, InboxTokenStore, marker
 from tests.support.memory_inbox_store import inbox_store
 from tests.support.recording_task_queue import make_task_queue
+from tests.support.effective_config import resolving
 
 UTC = timezone.utc
 NOW = datetime(2026, 11, 25, 11, 30, tzinfo=UTC)
@@ -96,7 +97,7 @@ class World:
         self.mcp = MCPAuthorizationService(
             self.clients, jwt_secret=SECRET, mcp_resource_uri=FACTS, drive_resource_uri=DRIVE, scope_of=SCOPE_OF,
             consent_base_url=f"{BASE}/mcp/consent", allowed_redirect_hosts=("claude.ai",),
-            user_repo=self.users, whitelist_repo=self.whitelist)  # type: ignore[arg-type]
+            user_repo=self.users, whitelist_repo=self.whitelist, effective_config=resolving(self.users))  # type: ignore[arg-type]
         self.inactive = InactiveUserCheck(self.users)  # type: ignore[arg-type]
         self.store = InboxTokenStore()
         self.texts: Any = ConnectorTextService(self.store, tool_token_id=TOOL_TOKEN, result_token_id=RESULT_TOKEN,

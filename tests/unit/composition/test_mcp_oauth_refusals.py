@@ -33,6 +33,7 @@ from tests.support.mcp_gate_fakes import allowing_repos, SCOPE_OF
 from tests.support.aes_gcm_cipher import AesGcmTestCipher
 from src.web.cabinet_auth import ACCESS_COOKIE
 from tests.unit.web.gate_fakes import access_token, cabinet_sessions, forged_token
+from tests.support.effective_config import resolving
 
 RESOURCE = "https://mcp.example.test/mcp"
 BASE = "https://mcp.example.test"
@@ -53,7 +54,7 @@ class World:
         self.db = EvalDb()
         self.components = build_mcp_components(db_client=self.db, env_config=ENV, auth_config=_auth_config(),
                                                memory_search=MagicMock(), cipher=AesGcmTestCipher(), digest_key=bytes(range(32)),
-                                               user_repo=allowing_repos("u1")[0], whitelist_repo=allowing_repos("u1")[1])
+                                               user_repo=allowing_repos("u1")[0], whitelist_repo=allowing_repos("u1")[1], effective_config=resolving(allowing_repos("u1")[0]))
         self.service = self.components.authorization_service
         self.asgi = self.components.fastmcp.streamable_http_app()
 
@@ -139,7 +140,8 @@ class TestConsentPost:
                                   consent_base_url=f"{BASE}/mcp/consent", allowed_redirect_hosts=("claude.ai",),
                                   drive_resource_uri="https://mcp.example.test/drive-mcp",
                                   scope_of=SCOPE_OF,
-                                  user_repo=allowing_repos("u1")[0], whitelist_repo=allowing_repos("u1")[1])
+                                  user_repo=allowing_repos("u1")[0], whitelist_repo=allowing_repos("u1")[1],
+                                  effective_config=resolving(allowing_repos("u1")[0]))
         client = _consent_app(service)
         client.set_cookie("localhost", ACCESS_COOKIE, access_token())
         resp = await client.post("/mcp/consent", form={"req": await _consent_req(service), "action": "approve"})
@@ -182,7 +184,7 @@ class TestMcpBearer:
         other = build_mcp_components(db_client=EvalDb(), env_config=ENV,
                                      auth_config=_auth_config("https://other.example.test/mcp"),
                                      memory_search=MagicMock(), cipher=AesGcmTestCipher(), digest_key=bytes(range(32)),
-                                     user_repo=allowing_repos("u1")[0], whitelist_repo=allowing_repos("u1")[1])
+                                     user_repo=allowing_repos("u1")[0], whitelist_repo=allowing_repos("u1")[1], effective_config=resolving(allowing_repos("u1")[0]))
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=other.fastmcp.streamable_http_app()),
                                      base_url="https://other.example.test") as other_http:
             # Same signing secret, so only the audience tells the two servers' tokens apart.
@@ -309,7 +311,8 @@ class TestRegister:
                                                 allowed_redirect_hosts=("claude.ai",),
                                                 drive_resource_uri="https://mcp.example.test/drive-mcp",
                                                 scope_of=SCOPE_OF,
-                                                user_repo=allowing_repos("u1")[0], whitelist_repo=allowing_repos("u1")[1]))
+                                                user_repo=allowing_repos("u1")[0], whitelist_repo=allowing_repos("u1")[1],
+                                                effective_config=resolving(allowing_repos("u1")[0])))
         info = OAuthClientMetadata(redirect_uris=[AnyUrl(REDIRECT)])
         with pytest.raises(RegistrationError) as raised:
             await provider.register_client(OAuthClientInformationFull(client_id="c9", **info.model_dump()))
@@ -347,4 +350,4 @@ def test_service_refuses_a_31_character_secret():
                                 consent_base_url=f"{BASE}/mcp/consent", allowed_redirect_hosts=("claude.ai",),
                                 drive_resource_uri="https://mcp.example.test/drive-mcp",
                                 scope_of=SCOPE_OF,
-                                user_repo=allowing_repos("u1")[0], whitelist_repo=allowing_repos("u1")[1])
+                                user_repo=allowing_repos("u1")[0], whitelist_repo=allowing_repos("u1")[1], effective_config=resolving(allowing_repos("u1")[0]))

@@ -19,6 +19,7 @@ import pytest
 from src.domain.mcp import MCPAuthCode, MCPClient, MCPRefreshToken
 from src.ports.mcp_client_repository import MCPClientRepository
 from tests.support.mcp_gate_fakes import ALLOWED_EMAIL, FakeUserRepo, FakeWhitelistRepo, SCOPE_OF
+from src.domain.mcp import MCPTokenTtls
 from src.services.mcp_authorization_service import (
     AuthorizationParams,
     MCPAuthError,
@@ -26,6 +27,7 @@ from src.services.mcp_authorization_service import (
     MCPInvalidGrant,
     MCPInvalidRedirectURI,
 )
+from tests.support.effective_config import resolving
 
 
 _TEST_SECRET = "test-secret-that-is-32-characters-long-ok"
@@ -110,10 +112,8 @@ def service(repo):
         scope_of=SCOPE_OF,
         user_repo=FakeUserRepo({"user-1": ALLOWED_EMAIL}),
         whitelist_repo=FakeWhitelistRepo(),
-        access_token_ttl=3600,
-        refresh_token_ttl=2592000,
-        auth_code_ttl=600,
-        consent_request_ttl=600,
+        ttls=MCPTokenTtls(access_token=3600, refresh_token=2592000, auth_code=600, consent_request=600),
+        effective_config=resolving(FakeUserRepo({"user-1": ALLOWED_EMAIL})),
     )
 
 
@@ -464,8 +464,7 @@ class TestAccountLock:
             repo=repo, jwt_secret=_TEST_SECRET, mcp_resource_uri=_TEST_RESOURCE_URI,
             consent_base_url="https://dev.alekbot.app/mcp/consent", allowed_redirect_hosts=_TEST_ALLOWED_HOSTS,
             drive_resource_uri="https://mcp.example.test/drive-mcp", scope_of=SCOPE_OF, user_repo=users,
-            whitelist_repo=FakeWhitelistRepo(), access_token_ttl=3600, refresh_token_ttl=2592000, auth_code_ttl=600,
-            consent_request_ttl=600)
+            whitelist_repo=FakeWhitelistRepo(), ttls=MCPTokenTtls(access_token=3600, refresh_token=2592000, auth_code=600, consent_request=600), effective_config=resolving(users))
         return repo, users, service
 
     @staticmethod

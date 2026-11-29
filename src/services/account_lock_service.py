@@ -2,7 +2,8 @@
 
 The lock itself (step 1: `UserProfile.is_active = false` and `inactive_reason`) is written by the facts PIN transaction
 (`FactsPinRepository.check`), on the duress code or the fifth wrong PIN in a row, so the flag and the counter are never
-seen apart. `lock` then, in order:
+seen apart; or by the system owner's lock in the administration area (`ConfigAdminService`, reason `OPERATOR`).
+`lock` then, in order:
 2. revokes every device session and passkey of the user and cancels a pending PIN reset, in one transaction, and
 3. revokes every MCP refresh token of the user: both are `DeviceSessionService.revoke_all` (reason `account_lock`),
    whose connector-grant step runs even when the session step raised;
@@ -10,8 +11,9 @@ seen apart. `lock` then, in order:
    check of channel resolution (`UserNotificationService.notify_ui_notice_all_channels`).
 
 Every step runs whatever the previous one did: a failure is logged at ERROR and the next step still runs. The account
-stays locked in any case (the flag is already written); unlocking is an operator's hand edit in Firestore, never a
-route, a command or a script. Facts and the account document are untouched.
+stays locked in any case (the flag is already written); unlocking is the system owner's unlock action in the
+administration area (`ConfigAdminService`, CONFIG_OVERRIDE_HIERARCHY_RFC §4.8), or an operator's hand edit in
+Firestore for the owner's own account; never a user-facing route. Facts and the account document are untouched.
 """
 from typing import TYPE_CHECKING
 
@@ -27,6 +29,7 @@ if TYPE_CHECKING:
 _NOTICE = {
     InactiveReason.DURESS: UIMessage.ACCOUNT_LOCKED_DURESS_NOTICE,
     InactiveReason.PIN_ATTEMPTS: UIMessage.ACCOUNT_LOCKED_PIN_ATTEMPTS_NOTICE,
+    InactiveReason.OPERATOR: UIMessage.ACCOUNT_LOCKED_OPERATOR_NOTICE,
 }
 
 
@@ -48,7 +51,7 @@ class AccountLockService:
                          exc_info=True)
 
     async def lock(self, user_id: str, reason: InactiveReason) -> None:
-        """Steps 2–4 for a user whose flag the PIN transaction has just written."""
+        """Steps 2–4 for a user whose flag the PIN transaction or the owner's lock has just written."""
         logger.warning(f"🔒 Account lock: user={user_id[:8]} reason={reason.value}")
         await self.revoke(user_id)
         try:
