@@ -354,9 +354,10 @@ class UserBotConfig(BaseModel):
 
     # External task queue (EXTERNAL_TASK_QUEUE_RFC §5.10, D7, D12): set only by the operator, through the owner-only
     # administration area or a direct database write, never self-service. None = not set at this level (inherits; the
-    # built-in is off, `setting_registry.EXTERNAL_TASKS_BUILT_IN`). Until its readers move onto the resolver they read
-    # this field directly, and None reads as off exactly as False does. ExternalTaskService reads it fresh on every
-    # operation.
+    # built-in is off, `setting_registry.EXTERNAL_TASKS_BUILT_IN`). Every consumer takes the resolved value
+    # (`ConfigurationService.effective_for`), never this field; ExternalTaskService resolves it fresh on every operation.
+    # A creation path leaves it None, and `scripts/config/strip_inherited.py` removes a stored value equal to the
+    # inherited one.
     external_tasks_enabled: Optional[bool] = None
     
     # ========================================================================

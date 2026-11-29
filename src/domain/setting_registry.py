@@ -44,6 +44,7 @@ class Effect(str, Enum):
     """What a change must do to the running system beyond the write."""
     NONE = "none"
     EVICT_AGENT_SNAPSHOT = "evict_agent_snapshot"       # the affected users' agents rebuild on their next turn
+    DROP_USER_PROMPTS = "drop_user_prompts"             # the affected users' assembled prompts are assembled again
     REBUILD_BIOGRAPHY = "rebuild_biography"             # the affected accounts' biographical caches are rebuilt
 
 

@@ -42,8 +42,13 @@ class AgentFactoryPort(ABC):
 
     def invalidate_user_cache(self, user_id: str) -> None:
         """Drop the user's cached profile and agents in this process, so the next request rebuilds them from the
-        stored profile (the administration area's "reset agent snapshot" and the eviction effect of a setting).
+        stored profile (the administration area's "reset user cache" and the eviction effect of a setting).
         A factory that caches nothing has nothing to drop and does not implement it."""
+        raise NotImplementedError
+
+    def invalidate_user_prompt_cache(self, user_id: str) -> None:
+        """Drop the user's assembled prompt templates in this process (the area's "reset user cache"); every other
+        user's stay."""
         raise NotImplementedError
 
     def invalidate_prompt_cache(self) -> None:

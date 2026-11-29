@@ -259,7 +259,7 @@ tests/unit/utils/test_circuit_breaker.py :: marker :: slow  # ci-slow: skipped u
 tests/unit/utils/test_rate_limiter.py :: marker :: timing  # timing: skipped unless RUN_TIMING_TESTS=1: `make test-timing`, CI job `timing` after a merge to main
 tests/unit/utils/test_telemetry_backend.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/web/call_page_harness.py :: skipif :: shutil.which('node') is None :: x1  # ci: node is on the ubuntu-latest runner image
-tests/unit/web/test_cabinet_admin_page.py :: skipif :: shutil.which('node') is None :: x20  # ci: node is on the ubuntu-latest runner image
+tests/unit/web/test_cabinet_admin_page.py :: skipif :: shutil.which('node') is None :: x30  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_connect_links.py :: skipif :: shutil.which('node') is None :: x3  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_devices_ui.py :: skipif :: _NODE :: x4  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_devices_ui.py :: skipif :: shutil.which('node') is None :: x1  # ci: node is on the ubuntu-latest runner image

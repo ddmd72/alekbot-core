@@ -1,0 +1,219 @@
+"""The strip tool for dense residue (CONFIG_OVERRIDE_HIERARCHY_RFC §4.3, `scripts/config/strip_inherited.py`), run over
+the real Firestore user and account repositories on one evaluating fake, the SYSTEM store twin and the real
+`ConfigurationService`. Assertions are on the stored documents, the printed verdicts, and what readers resolve.
+
+The cast (neutral ids, each longer than the 8 characters the tool prints): accounts `acct-001-long` (stores the flag
+as the built-in `False`), `acct-002-long` (turns `generate_video` on, a real override), `acct-003-long` (stores
+`generate_video` as the built-in `False`); users 001 and 002 in account 001, 003 and 004 in account 002, 005 and 006 in
+account 003.
+"""
+from types import SimpleNamespace
+from typing import Dict, List
+
+import pytest
+
+from scripts.config.strip_inherited import strip_inherited
+from src.adapters.firestore_account_repo import FirestoreAccountRepository
+from src.adapters.firestore_user_repo import FirestoreUserRepository
+from src.domain.billing import BillingAccount
+from src.domain.config_resolution import BuiltInConfig, SystemEntry
+from src.domain.user import UserBotConfig, UserProfile
+from src.services.configuration_service import ConfigurationService
+from tests.support.firestore_eval import EvalDb
+from tests.support.system_config_store import FakeSystemConfigStore
+
+USERS, ACCOUNTS = "strip_users", "strip_accounts"
+BUILT_IN = BuiltInConfig(intent_access={"tutor_chat": True, "generate_video": False})
+VIDEO = "generate_video"
+
+CAST = {
+    "user-001-long": ("acct-001-long", UserBotConfig(external_tasks_enabled=False)),
+    "user-002-long": ("acct-001-long", UserBotConfig(external_tasks_enabled=True, provider_preference="claude")),
+    "user-003-long": ("acct-002-long", UserBotConfig(intent_access={VIDEO: True})),
+    "user-004-long": ("acct-002-long", UserBotConfig(intent_access={VIDEO: False, "tutor_chat": True})),
+    "user-005-long": ("acct-003-long", UserBotConfig(intent_access={VIDEO: True})),
+    "user-006-long": ("acct-003-long", UserBotConfig(intent_access={VIDEO: False})),
+}
+ACCOUNT_DEFAULTS = {
+    "acct-001-long": UserBotConfig(external_tasks_enabled=False),
+    "acct-002-long": UserBotConfig(external_tasks_enabled=False, intent_access={VIDEO: True}),
+    "acct-003-long": UserBotConfig(intent_access={VIDEO: False}),
+}
+
+
+class World:
+    def __init__(self) -> None:
+        self.db = EvalDb()
+        self.accounts = FirestoreAccountRepository(self.db, ACCOUNTS)
+        self.users = FirestoreUserRepository(
+            self.db, SimpleNamespace(domain_users_collection=USERS, is_production=False), self.accounts)
+        self.system = FakeSystemConfigStore()
+        self.configuration = ConfigurationService(
+            user_repo=self.users, account_repo=self.accounts, built_in=BUILT_IN, system_store=self.system)
+
+    async def seed(self) -> None:
+        for account_id, defaults in ACCOUNT_DEFAULTS.items():
+            await self.accounts.create_account(BillingAccount(account_id=account_id, account_defaults=defaults))
+        for user_id, (account_id, config) in CAST.items():
+            await self.users.create_user(UserProfile(
+                user_id=user_id, account_id=account_id, email=f"{user_id}@example.com", display_name=user_id,
+                config=config))
+
+    def user_config(self, user_id: str) -> Dict:
+        return self.db.collection(USERS).docs[user_id]["config"]
+
+    def account_defaults(self, account_id: str) -> Dict:
+        return self.db.collection(ACCOUNTS).docs[account_id]["account_defaults"]
+
+    def snapshot(self) -> Dict:
+        return {name: {k: dict(v) for k, v in self.db.collection(name).docs.items()} for name in (USERS, ACCOUNTS)}
+
+    async def run(self, **kw) -> tuple:
+        lines: List[str] = []
+        kw.setdefault("group", "access")
+        kw.setdefault("apply", True)
+        code = await strip_inherited(self.users, self.accounts, self.system, BUILT_IN, out=lines.append, **kw)
+        return code, lines
+
+    async def resolved(self) -> Dict:
+        """Every user's resolved values (the sources move: a stripped key now comes from the level below)."""
+        return {user_id: {ref: v.value for ref, v in (await self.configuration.effective_for(user_id)).values.items()}
+                for user_id in CAST}
+
+
+@pytest.fixture
+async def world() -> World:
+    w = World()
+    await w.seed()
+    return w
+
+
+def block(lines: List[str], head: str) -> List[str]:
+    """The verdict lines printed under the document whose header starts with `head`."""
+    start = next(i for i, line in enumerate(lines) if line.startswith(head))
+    rest = lines[start + 1:]
+    end = next((i for i, line in enumerate(rest) if not line.startswith("  ")), len(rest))
+    return rest[:end]
+
+
+async def test_apply_strips_every_value_equal_to_what_it_inherits_and_keeps_every_real_override(world):
+    code, _ = await world.run()
+    assert code == 0
+    # ACCOUNT level, over SYSTEM (empty) and the built-in.
+    assert "external_tasks_enabled" not in world.account_defaults("acct-001-long")       # False == built-in
+    assert "external_tasks_enabled" not in world.account_defaults("acct-002-long")
+    assert world.account_defaults("acct-002-long")["intent_access"] == {VIDEO: True}       # True != built-in False
+    assert world.account_defaults("acct-003-long")["intent_access"] == {}                  # False == built-in
+    # USER level, over the account as it stands after its own strip.
+    assert "external_tasks_enabled" not in world.user_config("user-001-long")
+    assert world.user_config("user-002-long")["external_tasks_enabled"] is True
+    assert world.user_config("user-003-long")["intent_access"] == {}                     # True == acct-002-long's
+    assert world.user_config("user-004-long")["intent_access"] == {VIDEO: False}          # False != acct-002-long's
+    assert world.user_config("user-005-long")["intent_access"] == {VIDEO: True}           # True != built-in (acct stripped)
+    assert world.user_config("user-006-long")["intent_access"] == {}                     # False == built-in
+
+
+async def test_a_users_value_is_compared_with_its_account_after_the_accounts_strip(world):
+    """Account 002 keeps `generate_video` on, so user 003's `True` is what it inherits and goes, user 004's `False`
+    stays; account 003's `False` is stripped, so user 005's `True` now differs from the built-in and stays."""
+    _, lines = await world.run(apply=False)
+    assert any("(account)" in line and "-> strip" in line for line in block(lines, "user user-003"))
+    assert any("keep" in line for line in block(lines, "user user-004") if VIDEO in line)
+    assert any("(built_in)" in line and "keep" in line for line in block(lines, "user user-005"))
+    assert any("(built_in)" in line and "-> strip" in line for line in block(lines, "user user-006"))
+    assert any("keep" in line for line in block(lines, "account acct-002") if VIDEO in line)
+    assert any("-> strip" in line for line in block(lines, "account acct-003"))
+
+
+async def test_the_inherited_value_includes_the_stored_system_level(world):
+    world.system.entries["external_tasks_enabled"] = SystemEntry(value=True, set_over=False)
+    await world.run()
+    # Against SYSTEM True the accounts' stored False is a real override; a user under it inherits False from the account.
+    assert world.account_defaults("acct-001-long")["external_tasks_enabled"] is False
+    assert world.account_defaults("acct-002-long")["external_tasks_enabled"] is False
+    assert "external_tasks_enabled" not in world.user_config("user-001-long")             # False == acct-001-long's
+    assert world.user_config("user-002-long")["external_tasks_enabled"] is True          # True != acct-001-long's
+
+
+async def test_a_dry_run_prints_every_verdict_and_writes_nothing(world):
+    before = world.snapshot()
+    code, lines = await world.run(apply=False)
+    assert code == 0 and world.snapshot() == before
+    assert block(lines, "account acct-001") == [
+        "  external_tasks_enabled: stored False, inherited False (built_in) -> strip"]
+    assert "  external_tasks_enabled: stored True, inherited False (built_in) -> keep (a real override)" in \
+        block(lines, "user user-002")
+    summary = next(line for line in lines if line.startswith("summary:"))
+    assert "9 documents store a value of the group" in summary
+    assert "7 keys to strip, 4 kept as real overrides" in summary
+    assert lines[-1].startswith("dry run: nothing written")
+
+
+async def test_stripping_changes_no_resolved_value_for_any_user(world):
+    world.system.entries[f"intent_access.{VIDEO}"] = SystemEntry(value=True, set_over=False)
+    before = await world.resolved()
+    await world.run()
+    assert await world.resolved() == before
+    assert world.user_config("user-003-long")["intent_access"] == {}                     # strips did happen
+    assert world.account_defaults("acct-002-long")["intent_access"] == {}
+
+
+async def test_only_strips_just_the_approved_tokens(world):
+    await world.run(only={"external_tasks_enabled"})
+    assert "external_tasks_enabled" not in world.account_defaults("acct-001-long")
+    assert world.account_defaults("acct-003-long")["intent_access"] == {VIDEO: False}
+    assert world.user_config("user-006-long")["intent_access"] == {VIDEO: False}
+
+
+async def test_a_compare_and_set_refusal_is_reported_and_that_document_is_left_as_it_is(world, monkeypatch):
+    real = world.users.compare_and_set_fields
+
+    async def a_writer_got_there_first(user_id, updates):
+        if user_id == "user-001-long":
+            user = await world.users.get_user(user_id)
+            user.config.external_tasks_enabled = True
+            await world.users.update_user_fields(user, ["config.external_tasks_enabled"])
+        return await real(user_id, updates)
+
+    monkeypatch.setattr(world.users, "compare_and_set_fields", a_writer_got_there_first)
+    code, lines = await world.run()
+    assert code == 2
+    assert world.user_config("user-001-long")["external_tasks_enabled"] is True
+    assert any(line.startswith("  refused:") for line in block(lines, "user user-001"))
+    assert world.user_config("user-006-long")["intent_access"] == {}                     # the others still written
+    assert "1 documents refused" in lines[-1]
+
+
+async def test_provider_preference_is_reported_and_never_stripped(world):
+    _, lines = await world.run()
+    assert "  provider_preference: stored 'claude' -> reported (not stripped here)" in block(lines, "user user-002")
+    assert world.user_config("user-002-long")["provider_preference"] == "claude"
+
+
+async def test_an_unknown_group_is_refused_with_nothing_written(world):
+    before = world.snapshot()
+    code, lines = await world.run(group="voice")
+    assert code == 1 and world.snapshot() == before
+    assert "access" in lines[0]
+
+
+async def test_only_the_first_eight_characters_of_an_id_are_printed(world):
+    _, lines = await world.run(apply=False)
+    text = "\n".join(lines)
+    for user_id, (account_id, _) in CAST.items():
+        assert user_id not in text and account_id not in text
+        assert f"user {user_id[:8]}" in text
+
+
+async def test_a_listed_account_stored_under_another_document_id_is_skipped_and_reported(world):
+    """The listing returns an account's `account_id` field; a document whose field differs from its id is reached by
+    no read or write under that field, so the tool reports it and plans nothing for it."""
+    stray = BillingAccount(account_id="acct-004-long", account_defaults=UserBotConfig(external_tasks_enabled=False))
+    world.db.collection(ACCOUNTS).docs["acct-doc-elsewhere"] = stray.model_dump()
+    before = world.snapshot()["strip_accounts"]["acct-doc-elsewhere"]
+    code, lines = await world.run()
+    assert code == 0
+    assert world.snapshot()["strip_accounts"]["acct-doc-elsewhere"] == before
+    assert "account acct-004: listed, but its document is stored under another id; skipped" in lines
+    assert "summary: 3 accounts (1 more listed under another document id, skipped)" in \
+        next(line for line in lines if line.startswith("summary:"))

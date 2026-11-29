@@ -271,6 +271,12 @@ class UserAgentFactory(AgentFactoryPort):
         if self.assembly_service and hasattr(self.assembly_service, "invalidate_cache"):
             self.assembly_service.invalidate_cache()
 
+    def invalidate_user_prompt_cache(self, user_id: str) -> None:
+        """Drop the user's assembled prompt templates (every agent type); other users' stay. Facade like
+        invalidate_prompt_cache."""
+        if self.assembly_service and hasattr(self.assembly_service, "invalidate_user"):
+            self.assembly_service.invalidate_user(user_id)
+
     def invalidate_user_cache(self, user_id: str) -> None:
         """Drop a user's cached profile + agents, forcing a fresh Firestore read next request.
 

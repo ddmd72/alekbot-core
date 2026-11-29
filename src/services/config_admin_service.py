@@ -1,6 +1,7 @@
 """ConfigAdminService — the write service of the system owner's administration area (CONFIG_OVERRIDE_HIERARCHY_RFC §4.7,
 §4.8): view, preview and apply a change set on one target (the system, one account, one user), and preview and apply
-the area's actions (lock, unlock, reset agent snapshot, reset prompt cache, rebuild biography).
+the area's actions (lock, unlock, reset user cache — the user's agent snapshot and assembled prompts —, reset prompt
+cache, rebuild biography).
 
 Public interface:
 - `list_users()` / `list_accounts()` — the two lists the area opens cards from.
@@ -217,8 +218,9 @@ class ConfigAdminService:
             return ActionPreview(action, target, AffectedUsers(0), refusal=AdminRefusal.NOT_FOUND)
         one = AffectedUsers(1, (user.user_id,))
         evict = (EffectPreview(Effect.EVICT_AGENT_SNAPSHOT, users=1),)
-        if action is AdminAction.RESET_AGENT_SNAPSHOT:
-            return ActionPreview(action, target, one, effects=evict)
+        if action is AdminAction.RESET_USER_CACHE:
+            return ActionPreview(action, target, one,
+                                 effects=evict + (EffectPreview(Effect.DROP_USER_PROMPTS, users=1),))
         if action is AdminAction.LOCK:
             refusal = (AdminRefusal.OWNER_LOCK_REFUSED if user.user_id == self._owner
                        else AdminRefusal.ALREADY_LOCKED if not user.is_active else None)
@@ -251,8 +253,9 @@ class ConfigAdminService:
         elif action is AdminAction.UNLOCK:
             if not await self._facts_pins.operator_unlock(user_id, self._clock()):
                 return self._refused(actor, target, AdminRefusal.STALE, preview)
-        elif action is AdminAction.RESET_AGENT_SNAPSHOT:
+        elif action is AdminAction.RESET_USER_CACHE:
             self._evict([user_id])
+            self._drop_prompts(user_id)
         elif action is AdminAction.RESET_PROMPT_CACHE:
             self._agents.invalidate_prompt_cache()
         else:
@@ -395,6 +398,12 @@ class ConfigAdminService:
         self._evict(sorted(evict))
         for account_id in sorted(rebuild):
             await self._biography.refresh_cache(account_id)
+
+    def _drop_prompts(self, user_id: str) -> None:
+        try:
+            self._agents.invalidate_user_prompt_cache(user_id)
+        except Exception as exc:
+            logger.error(f"💥 Admin: dropping the assembled prompts of {user_id[:8]} failed: {exc}", exc_info=True)
 
     def _evict(self, user_ids: Sequence[str]) -> None:
         for user_id in user_ids:

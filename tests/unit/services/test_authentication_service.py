@@ -4,6 +4,7 @@ Unit tests for AuthenticationService (OAuth Multi-Tenant Session 4).
 RFC: docs/10_rfcs/MULTI_TENANT_OAUTH_RFC.md
 """
 import pytest
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 from datetime import datetime
 
@@ -13,6 +14,12 @@ from src.ports.auth_port import TokenClaims, OAuthTokens, OAuthUserInfo
 from src.domain.user import UserProfile, UserBotConfig
 from src.domain.billing import BillingAccount, AccountTier
 from src.domain.whitelist import WhitelistEntry
+from src.adapters.firestore_account_repo import FirestoreAccountRepository
+from src.adapters.firestore_user_repo import FirestoreUserRepository
+from src.domain.config_resolution import BuiltInConfig, level_value
+from src.domain.field_update import stored_at
+from src.domain.setting_registry import REGISTRY, Level
+from tests.support.firestore_eval import EvalDb
 
 
 # ============================================================================
@@ -231,6 +238,34 @@ async def test_register_new_user(auth_service, mock_user_repo, mock_account_repo
     (reg_user_arg,), _ = mock_user_repo.create_user.call_args
     assert reg_user_arg.email == "test@example.com"
     assert reg_user_arg.external_user_id == "firebase|firebase-789"
+
+
+@pytest.mark.asyncio
+async def test_register_new_user_stores_no_account_level_and_no_inherited_user_value(mock_auth_registry, mock_whitelist_repo):
+    """Creation is sparse (CONFIG_OVERRIDE_HIERARCHY_RFC §4.3): the new account has no account_defaults, and the new
+    user's stored config holds no value for any inherited registry key, so a SYSTEM or ACCOUNT value reaches them."""
+    db = EvalDb()
+    accounts = FirestoreAccountRepository(db, "reg_accounts")
+    users = FirestoreUserRepository(db, SimpleNamespace(domain_users_collection="reg_users", is_production=False),
+                                    accounts)
+    registry, _ = mock_auth_registry
+    service = AuthenticationService(registry, users, accounts, mock_whitelist_repo)
+    claims = TokenClaims(sub="firebase-790", iss="https://securetoken.google.com/test", aud="test",
+                         exp=datetime.now(), iat=datetime.now(), email="robin@example.net")
+
+    user = await service.register_new_user("firebase|firebase-790", OAuthUserInfo(sub="firebase-790",
+                                           email="robin@example.net", name="Robin"), claims)
+
+    account_doc = db.collection("reg_accounts").docs[user.account_id]
+    assert account_doc["account_defaults"] is None
+    user_doc = db.collection("reg_users").docs[user.user_id]
+    built_in = BuiltInConfig(intent_access={"generate_image": True, "tutor_chat": True})
+    stored_user = await users.get_user(user.user_id)
+    for decl in (d for d in REGISTRY if d.inherited and Level.USER in d.levels):
+        for member in built_in.members(decl):
+            assert stored_at(user_doc, decl.stored_path(Level.USER, member)) is None, decl.key
+            assert level_value(stored_user.config, decl, member) is None, decl.key
+    assert not user_doc["config"]["intent_access"]
 
 
 # ============================================================================

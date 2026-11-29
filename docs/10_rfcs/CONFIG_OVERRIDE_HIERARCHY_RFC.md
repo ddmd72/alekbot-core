@@ -162,13 +162,17 @@ Invariants:
   (`None` or an empty map), never the built-in value: `agent_tiers` defaults to `{}`, `external_tasks_enabled` to
   `None`.
 - Creation paths store nothing inherited: a new account has no `account_defaults`, a new user's config holds no
-  inheritable value.
+  inheritable value (it stores the model defaults, which are "unset": null, an empty map).
 - A write touches one target document (the SYSTEM document, one account, or one user) and only the changed keys, in
   one transaction that compares each key's stored value with the value the preview saw (§4.7).
-- **Dense residue** is removed by one registry-driven strip tool: per key, a stored value equal to the current built-in
-  is removed; a stored value that differs is listed per user / account for the owner, who keeps or strips each (a
-  differing tier is often a default frozen on the save date). The tool runs as a dry run with that diff first, and
-  strips a key only after the key's readers resolve absence to the built-in (so each group runs it in its own slice).
+- **Dense residue** is removed by one registry-driven strip tool (`scripts/config/strip_inherited.py --group <g>`): per
+  key, a stored value equal to what the key would inherit without it is removed (an account's: the SYSTEM level, else
+  the built-in; a user's: the account after its own strip, else SYSTEM, else the built-in; accounts run first), so a
+  strip changes no resolved value (`--only` limits it to the keys the owner approved). A stored value that differs is
+  a real override: the tool keeps it and lists it per user / account for the owner, who keeps it or removes it in the
+  administration area (a differing tier is often a default frozen on the save date).
+  The tool runs as a dry run with that diff first, and strips a key only after the key's readers resolve absence to
+  the built-in (so each group runs it in its own slice).
 
 ### 4.4 The resolver
 `resolve` walks, per registry key, USER → ACCOUNT → SYSTEM → built-in and returns `EffectiveConfig` with the value and

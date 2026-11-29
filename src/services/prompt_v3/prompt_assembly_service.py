@@ -745,6 +745,17 @@ class PromptAssemblyService:
             logger.info(f"🔥 Cache entry dropped: {key}")
         return dropped
 
+    def invalidate_user(self, user_id: str) -> int:
+        """Drop every cached static template of one user (every agent type and account); other users' entries stay.
+        Advances the epoch like every invalidation, so an assembly of that user in flight does not save its template
+        back. Returns how many entries were dropped."""
+        self._cache_epoch += 1
+        keys = [key for key in self._assembled_cache if key.rpartition(":usr:")[2] == user_id]
+        for key in keys:
+            del self._assembled_cache[key]
+        logger.info(f"🔥 Cache entries of user {user_id[:8]} dropped: {len(keys)}")
+        return len(keys)
+
     async def preload_cache(
         self,
         agent_type: str,
