@@ -308,7 +308,7 @@ class AuthenticationService:
         1. Create new BillingAccount (tenant)
         2. Create UserProfile linked to account
         3. Assign OWNER role in account's IAM policy
-        4. Initialize account defaults (UserBotConfig)
+        4. No account defaults: the account stores no account level (members inherit the SYSTEM level)
 
         Args:
             external_user_id: OAuth identity ("firebase|abc123")
@@ -332,7 +332,8 @@ class AuthenticationService:
             account_id=f"account-{uuid4()}",
             tier=AccountTier.FREE,  # Default tier for new accounts
             iam_policy={},  # Will be populated with OWNER role below
-            account_defaults=UserBotConfig(),  # Default bot config
+            # No account_defaults: a new account stores no account level, so every member inherits the SYSTEM level
+            # and the built-ins (CONFIG_OVERRIDE_HIERARCHY_RFC §4.3; every reader treats None as "no account level").
         )
 
         # Step 2: Create user profile

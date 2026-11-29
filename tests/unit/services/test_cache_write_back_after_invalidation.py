@@ -139,3 +139,38 @@ class TestPromptAssemblyWriteBack:
         await service.assemble("smart", user_id="u1", account_id="a1")
 
         assert gate["reads"] == 1
+
+
+class TestPromptAssemblyUserInvalidation:
+    """`invalidate_user` drops every template of one user and keeps the epoch guard of every invalidation."""
+
+    async def test_every_entry_of_the_user_goes_and_other_users_stay(self):
+        source = {"smart": "S", "quick": "Q"}
+        service, gate = _assembly(source)
+        gate["armed"] = False
+        for agent, user, account in (("smart", "u1", "a1"), ("quick", "u1", "a2"), ("smart", "u2", "a1"),
+                                     ("smart", "u10", "a1")):
+            await service.assemble(agent, user_id=user, account_id=account)
+        reads = gate["reads"]
+
+        assert service.invalidate_user("u1") == 2
+
+        for agent, user, account in (("smart", "u2", "a1"), ("smart", "u10", "a1")):
+            await service.assemble(agent, user_id=user, account_id=account)
+        assert gate["reads"] == reads                                   # the other users' entries were served
+        await service.assemble("smart", user_id="u1", account_id="a1")
+        await service.assemble("quick", user_id="u1", account_id="a2")
+        assert gate["reads"] == reads + 2                               # both of u1's were assembled again
+
+    async def test_an_assembly_straddling_invalidate_user_is_not_served_afterwards(self):
+        source = {"smart": "OLD"}
+        service, gate = _assembly(source)
+
+        first = asyncio.create_task(service.assemble("smart", user_id="u1", account_id="a1"))
+        await asyncio.wait_for(gate["reached"].wait(), GATE_TIMEOUT_S)
+        source["smart"] = "NEW"
+        assert service.invalidate_user("u1") == 0                       # nothing cached yet: only the epoch moves
+        gate["release"].set()
+
+        assert await first == "OLD"
+        assert await service.assemble("smart", user_id="u1", account_id="a1") == "NEW"

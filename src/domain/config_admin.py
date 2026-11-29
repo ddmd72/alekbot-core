@@ -146,7 +146,7 @@ class Preview:
 class AdminAction(str, Enum):
     LOCK = "lock"                                   # a user
     UNLOCK = "unlock"                               # a user
-    RESET_AGENT_SNAPSHOT = "reset_agent_snapshot"   # a user
+    RESET_USER_CACHE = "reset_user_cache"           # a user: the agent snapshot and the assembled prompts
     RESET_PROMPT_CACHE = "reset_prompt_cache"       # the system (this process)
     REBUILD_BIOGRAPHY = "rebuild_biography"         # an account
 
@@ -154,7 +154,7 @@ class AdminAction(str, Enum):
 ACTION_LEVEL: Mapping[AdminAction, Level] = MappingProxyType({
     AdminAction.LOCK: Level.USER,
     AdminAction.UNLOCK: Level.USER,
-    AdminAction.RESET_AGENT_SNAPSHOT: Level.USER,
+    AdminAction.RESET_USER_CACHE: Level.USER,
     AdminAction.RESET_PROMPT_CACHE: Level.SYSTEM,
     AdminAction.REBUILD_BIOGRAPHY: Level.ACCOUNT,
 })

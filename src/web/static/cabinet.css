@@ -2413,4 +2413,72 @@
           gap: 6px;
         }
       }
+      /* A read-only table (the provider catalogue): it scrolls sideways inside its box, never the page */
+      .c-table-wrap {
+        width: 100%;
+        max-width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        margin-top: var(--c-s2);
+        border-radius: var(--c-r2);
+        background: var(--c-inset);
+      }
+      .c-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 14px;
+        color: var(--c-text);
+      }
+      .c-table th,
+      .c-table td {
+        padding: var(--c-s2) var(--c-s3);
+        text-align: left;
+        white-space: nowrap;
+        border-bottom: 1px solid var(--c-sep);
+      }
+      .c-table tbody tr:last-child th,
+      .c-table tbody tr:last-child td {
+        border-bottom: 0;
+      }
+      .c-table thead th {
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        color: var(--c-text-2);
+      }
+      .c-table tbody th {
+        font-weight: 600;
+      }
+      .c-table .c-table-yes,
+      .c-table .c-table-no {
+        text-align: center;
+      }
+      .c-table-yes {
+        color: var(--c-ok-text);
+        font-weight: 700;
+      }
+      .c-table-no {
+        color: var(--c-text-3);
+      }
+      /* A collapsed line under a block (the catalogue's reserved slots) */
+      .c-details {
+        margin-top: var(--c-s2);
+        font-size: 14px;
+        color: var(--c-text-2);
+      }
+      .c-details summary {
+        cursor: pointer;
+        min-height: 32px;
+        display: flex;
+        align-items: center;
+        font-weight: 500;
+        color: var(--c-link);
+      }
+      .c-details-list {
+        margin: var(--c-s1) 0 0;
+        padding-left: 18px;
+        line-height: 1.6;
+        color: var(--c-text);
+        overflow-wrap: anywhere;
+      }
       /* ─── end Administration ─── */

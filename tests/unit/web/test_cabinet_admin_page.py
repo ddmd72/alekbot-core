@@ -92,7 +92,9 @@ def test_the_gate_is_the_owner_only_probe_never_the_account_role():
 
 def test_the_view_has_its_own_address_through_the_settings_alias():
     assert re.search(r'SECTION_ALIASES = \{[^}]*\badmin: "settings"', _SHELL_JS)
-    assert 'qs.set("tab", "admin")' in _ADMIN_JS and "history.replaceState(" in _function("writeAdminAddress", _ADMIN_JS)
+    # every move is a browser history step now (owner decision, admin fix batch): the address is written with a push
+    assert 'qs.set("tab", "admin")' in _function("adminAddressQuery", _ADMIN_JS)
+    assert "history.pushState({ admin: step }, \"\", url)" in _function("adminWriteStep", _ADMIN_JS)
 
 
 @pytest.mark.parametrize("path", [
@@ -373,9 +375,10 @@ def test_the_users_list_marks_the_owner_and_a_locked_user_and_escapes_names(tmp_
 def test_a_user_card_shows_value_source_and_the_inherited_default_as_a_hint(tmp_path):
     res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two");
       adminToggleFamily("intent_access"); out(view());""")
-    # the scalar inherits from the account: grey switch, account chip, the hint names what applies without own
+    # the scalar inherits from the account: grey switch, account chip, the hint names the value, its source and that
+    # the switch overrides it (owner decision, admin fix batch)
     ext = res[res.index("External task queue"):]
-    assert "Without its own value: off · account" in ext
+    assert "Applies from the account: off. Switch it to set one for this user." in ext
     assert '<span class="c-src c-src-account">account</span>' in ext and 'class="c-switch c-inh"' in ext
     # the family is one row, opened to its members, each with its chip; an own value carries a reset
     assert "1 of 2 on · 1 own" in res
@@ -384,7 +387,7 @@ def test_a_user_card_shows_value_source_and_the_inherited_default_as_a_hint(tmp_
     assert '<span class="c-src c-src-own">own</span>' in html_page and "adminReset(this.dataset.ref)" in html_page
     # read-only blocks and the actions of a user card
     assert "Decided by the user · view only" in res and "Europe/Lisbon · city set" in res and "somewhere" not in res
-    assert 'data-action="unlock"' in res and 'data-action="reset_agent_snapshot"' in res and 'data-action="lock"' not in res
+    assert 'data-action="unlock"' in res and 'data-action="reset_user_cache"' in res and 'data-action="lock"' not in res
 
 
 @_node
@@ -562,8 +565,11 @@ def test_the_system_card_shows_the_provider_catalogue_read_only(tmp_path):
     res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("system", "system"); out(view());""")
     ref = res[res.index("Reference · changed in code"):]
     assert "Model catalogue" in ref and "Allowed providers per agent" in ref
-    assert ">claude<" in ref and "eco: model-a-small · performance: model-a-large" in ref
-    assert ">smart<" in ref and "claude, openai" in ref
+    # a table per block with the providers' names, tiers in order (owner decision, admin fix batch)
+    assert re.search(r'<th scope="row">Claude</th><td class="c-mono">model-a-small</td><td class="c-mono">—</td>'
+                     r'<td class="c-mono">model-a-large</td>', ref)
+    smart = ref[ref.index(">smart<"):ref.index("</tr>", ref.index(">smart<"))]
+    assert re.findall(r'<td class="c-table-(yes|no)"', smart) == ["yes", "no", "yes"]          # Claude, Gemini, OpenAI
     assert "<input" not in ref                                       # nothing there is editable
 
 
@@ -598,10 +604,216 @@ def test_a_language_switch_redraws_the_open_view_and_the_entry(tmp_path):
     res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two");
       _currentLang = "uk"; renderAdminLanguage();
       out({ html: view(), entry: nodes["admin-entry-value"].textContent });""")
-    assert "Без власного" in res["html"] and "Користувач" in res["html"]
+    assert "Діє значення з акаунта" in res["html"] and "Користувач" in res["html"]
     assert res["entry"] == "2 користувачі · 1 акаунт"
 
 
 def test_the_shell_redraws_the_admin_view_on_a_language_change():
     block = _SHELL_JS[_SHELL_JS.index("if (changed && active && active.id === \"section-settings\")"):]
     assert "renderAdminLanguage();" in block[:block.index("}")]
+
+
+# ------------------------------------------------------------------------------------------------ the owner's fix batch
+
+# A browser history for the node harness: entries with state and address, push / replace / back, and the popstate
+# listener the page registers (fired asynchronously, as a browser does).
+_HISTORY_JS = r"""
+const H = { entries: [{ state: null, url: "/cabinet?tab=settings" }], i: 0, backs: 0 };
+let popHandler = null;
+const setUrl = (url) => { window.location.search = url.slice(url.indexOf("?")); };
+window.addEventListener = (type, fn) => { if (type === "popstate") popHandler = fn; };
+history.replaceState = (state, title, url) => { H.entries[H.i] = { state, url }; history.state = state; setUrl(url); addresses.push(url); };
+history.pushState = (state, title, url) => { H.entries = H.entries.slice(0, H.i + 1); H.entries.push({ state, url }); H.i += 1;
+  history.state = state; setUrl(url); };
+history.back = () => { H.backs += 1; if (H.i === 0) return; H.i -= 1; const e = H.entries[H.i]; history.state = e.state; setUrl(e.url);
+  setTimeout(() => popHandler && popHandler({ state: e.state }), 0); };
+const tick = () => new Promise((r) => setTimeout(r, 30));
+globalThis.resolveSection = (name) => (["home", "memory", "drives", "reminders", "settings"].includes(name) ? name
+  : name === "admin" ? "settings" : "home");
+globalThis.navigate = (name) => { calls.push(["navigate", name]); _activeSection = resolveSection(name); };
+const backLabel = () => (view().match(/onclick="adminBack\(\)">‹ ([^<]*)</) || [])[1];
+const where = () => ({ target: _adminTarget, tab: _adminTab, open: !nodes["admin-view"].classList.contains("hidden"),
+  url: H.entries[H.i].url, label: backLabel() });
+"""
+
+
+@_node
+def test_a_card_opened_from_a_card_goes_back_to_that_card_and_on_to_settings(tmp_path):
+    res = _run(tmp_path, _HISTORY_JS + """await loadAdminEntry();
+      await openAdmin("users", ""); const list = where();
+      await adminOpenUser("u-two"); const user = where();
+      await adminOpenAccount("acc-1"); const account = where();
+      await adminBack(); await tick(); const back1 = where();
+      await adminBack(); await tick(); const back2 = where();
+      await adminBack(); await tick(); const back3 = where();
+      out({ list, user, account, back1, back2, back3, backs: H.backs });""")
+    assert res["list"]["label"] == "Settings" and res["list"]["url"] == "/cabinet?tab=admin&view=users"
+    assert res["user"]["label"] == "Users"
+    assert res["account"]["label"] == "Sample User"
+    assert res["account"]["url"] == "/cabinet?tab=admin&view=accounts&id=acc-1"
+    assert res["back1"]["target"] == "user:u-two" and res["back1"]["label"] == "Users"
+    assert res["back1"]["url"] == "/cabinet?tab=admin&view=users&id=u-two"
+    assert res["back2"]["target"] == "" and res["back2"]["tab"] == "users" and res["back2"]["label"] == "Settings"
+    assert res["back3"]["open"] is False and res["back3"]["url"] == "/cabinet?tab=settings"
+    assert res["backs"] == 3                                          # the in-page back is the browser's back
+
+
+@_node
+def test_a_direct_link_goes_one_level_up_in_place(tmp_path):
+    res = _run(tmp_path, _HISTORY_JS + """H.entries[0].url = "/cabinet?tab=admin&view=accounts&id=acc-1";
+      await loadAdminEntry(); const card = where();
+      await adminBack(); const list = where();
+      await adminBack(); const settings = where();
+      out({ card, list, settings, backs: H.backs, entries: H.entries.length });""",
+               entry="tab=admin&view=accounts&id=acc-1",
+               routes={"GET /api/admin/account%3Aacc-1/view": {"status": 200, "data": {
+                   "target": {}, "rows": [], "read_only": {"members": {}, "usage": {}}, "refusal": None}}})
+    assert res["card"]["label"] == "Accounts" and res["card"]["target"] == "account:acc-1"
+    assert res["list"]["target"] == "" and res["list"]["tab"] == "accounts" and res["list"]["label"] == "Settings"
+    assert res["list"]["url"] == "/cabinet?tab=admin&view=accounts"
+    assert res["settings"]["open"] is False and res["settings"]["url"] == "/cabinet?tab=settings"
+    assert res["backs"] == 0 and res["entries"] == 1                  # nothing pushed, nothing left behind
+
+
+@_node
+def test_the_browser_back_and_a_tab_switch_are_history_steps(tmp_path):
+    res = _run(tmp_path, _HISTORY_JS + """await loadAdminEntry();
+      await openAdmin("users", ""); await adminSelectTab("system"); await adminSelectTab("accounts");
+      const pushed = H.entries.map((e) => e.state && e.state.admin && [e.state.admin.tab, e.state.admin.target]);
+      history.back(); await tick(); const first = where();
+      history.back(); await tick(); const second = where();
+      history.back(); await tick(); const third = where();
+      out({ pushed, first, second, third });""")
+    assert res["pushed"] == [None, ["users", ""], ["system", "system"], ["accounts", ""]]
+    assert res["first"]["tab"] == "system" and res["first"]["target"] == "system" and res["first"]["label"] == "Users"
+    assert res["second"]["tab"] == "users" and res["second"]["label"] == "Settings"
+    assert res["third"]["open"] is False
+
+
+@_node
+def test_the_browser_back_asks_before_dropping_pending_changes_and_a_no_keeps_the_card(tmp_path):
+    res = _run(tmp_path, _HISTORY_JS + """await loadAdminEntry();
+      await openAdmin("users", ""); await adminOpenUser("u-two");
+      adminToggle({ dataset: { ref: "external_tasks_enabled" }, checked: true });
+      let asked = 0; globalThis.confirm = () => { asked += 1; return false; };
+      history.back(); await tick();
+      const kept = { ...where(), pending: Object.keys(_adminPending), asked };
+      globalThis.confirm = () => true;
+      history.back(); await tick();
+      out({ kept, left: { ...where(), pending: Object.keys(_adminPending) } });""")
+    assert res["kept"]["target"] == "user:u-two" and res["kept"]["pending"] == ["external_tasks_enabled"]
+    assert res["kept"]["asked"] == 1 and res["kept"]["url"] == "/cabinet?tab=admin&view=users&id=u-two"
+    assert res["left"]["target"] == "" and res["left"]["pending"] == []
+
+
+@_node
+def test_a_popped_entry_of_another_section_opens_that_section(tmp_path):
+    res = _run(tmp_path, _HISTORY_JS + """await loadAdminEntry();
+      await openAdmin("users", "");
+      H.entries[0] = { state: null, url: "/cabinet?tab=memory" };
+      history.back(); await tick();
+      out({ calls: calls.filter((c) => c[0] === "navigate"), open: where().open });""")
+    assert res["calls"] == [["navigate", "memory"]]
+
+
+_CATALOGUE = {"allowed_providers": {"smart": ["openai", "anthropic", "gemini"], "router": ["gemini"]},
+              "models": {"openai": {"eco": "o-s", "performance": "o-l", "tier2": "o-r"},
+                         "anthropic": {"ultra": "a-xl", "eco": "a-s", "balanced": "a-m", "tier1": "a-r"},
+                         "grok": {"eco": "x-s"}, "gemini": {"balanced": "g-m"}}}
+
+
+@_node
+def test_the_model_catalogue_is_a_table_of_providers_by_tier_with_the_reserved_slots_apart(tmp_path):
+    view = {**_SYSTEM_VIEW, "read_only": {"provider_catalogue": _CATALOGUE}}
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("system", "system"); out(view());""",
+               routes={"GET /api/admin/system/view": {"status": 200, "data": view}})
+    models = res[res.index("Model catalogue"):res.index("Allowed providers per agent")]
+    table = models[models.index("<table"):models.index("</table>")]
+    assert re.findall(r'<th scope="col">([^<]*)</th>', table) == ["Provider", "ECO", "BALANCED", "PERFORMANCE", "ULTRA"]
+    assert re.findall(r'<th scope="row">([^<]*)</th>', table) == ["Claude", "Gemini", "Grok", "OpenAI"]
+    claude = table[table.index(">Claude<"):table.index(">Gemini<")]
+    assert re.findall(r'<td class="c-mono">([^<]*)</td>', claude) == ["a-s", "a-m", "—", "a-xl"]
+    assert "tier" not in table
+    reserved = models[models.index('<details class="c-details">'):]
+    assert "Reserved slots" in reserved and "tier1: a-r" in reserved and "tier2: o-r" in reserved
+    assert 'class="c-table-wrap"' in models                         # it scrolls inside its box
+
+
+@_node
+def test_the_allowed_providers_are_a_table_of_agents_with_marks(tmp_path):
+    view = {**_SYSTEM_VIEW, "read_only": {"provider_catalogue": _CATALOGUE}}
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("system", "system"); out(view());""",
+               routes={"GET /api/admin/system/view": {"status": 200, "data": view}})
+    table = res[res.index("Allowed providers per agent"):]
+    assert re.findall(r'<th scope="col">([^<]*)</th>', table) == ["Agent", "Claude", "Gemini", "OpenAI"]
+    router = table[table.index(">router<"):table.index("</tr>", table.index(">router<"))]
+    assert re.findall(r'<td class="c-table-(yes|no)"', router) == ["no", "yes", "no"]
+    smart = table[table.index(">smart<"):table.index("</tr>", table.index(">smart<"))]
+    assert re.findall(r'<td class="c-table-(yes|no)"', smart) == ["yes", "yes", "yes"]
+
+
+@_node
+def test_an_inherited_row_says_where_it_comes_from_and_that_the_switch_sets_it_here(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("system", "system"); const system = view();
+      await openAdmin("users", "user:u-two"); out({ system, user: view() });""")
+    assert "Applies from the code: off. Switch it to set a system value." in res["system"]
+    assert '<span class="c-src c-src-built_in">built-in</span>' in res["system"]          # the chip stays as it was
+    assert "Applies from the account: off. Switch it to set one for this user." in res["user"]
+
+
+@_node
+def test_the_user_card_has_one_cache_reset_whose_review_names_agents_and_prompts(tmp_path):
+    preview = {"action": "reset_user_cache", "target": {"level": "user", "id": "u-two"},
+               "affected": {"count": 1, "user_ids": ["u-two"]}, "expected": {}, "refusal": None,
+               "effects": [{"effect": "evict_agent_snapshot", "users": 1}, {"effect": "drop_user_prompts", "users": 1}]}
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two"); const card = view();
+      await adminAction("reset_user_cache"); out({ card, modal: modal() });""",
+               routes={"POST /api/admin/user%3Au-two/actions/reset_user_cache/preview": {"status": 200, "data": preview}})
+    assert res["card"].count('data-action="reset_') == 1 and 'data-action="reset_user_cache"' in res["card"]
+    assert res["modal"]["title"] == "Reset cache"
+    body = res["modal"]["body"]
+    assert "agents and assembled prompts" in body
+    assert "the agents of 1 user are rebuilt on their next turn; the assembled prompts of 1 user are dropped" in body
+
+
+def test_the_fix_batch_strings_exist_in_the_four_languages():
+    keys = {"admin.applies_from", "admin.ref.reserved", "admin.ref.reserved_hint", "admin.ref.provider",
+            "admin.ref.agent", "admin.ref.allowed", "admin.ref.not_allowed", "admin.u.reset_hint",
+            "admin.s.reset_prompt_hint", "admin.action.reset_prompt_cache.what"}
+    keys |= {f"admin.from.{s}" for s in ("built_in", "system", "account")}
+    keys |= {f"admin.set_here.{level}" for level in ("system", "account", "user")}
+    keys |= {f"admin.action.reset_user_cache.{part}" for part in ("title", "what", "revert")}
+    keys |= {f"admin.effect.drop_user_prompts_{form}" for form in ("one", "other")}
+    for key in sorted(keys):
+        for lang in LANGS:
+            assert _DICTS[lang].get(key), (lang, key)
+    for form in ("few", "many"):
+        assert _DICTS["uk"].get(f"admin.effect.drop_user_prompts_{form}")
+    assert _DICTS["uk"]["admin.set_here.system"] == "Перемкни, щоб задати системне."
+    assert "лише для цього процесу" not in _DICTS["uk"]["admin.s.reset_prompt_hint"]
+    assert _DICTS["uk"]["admin.s.reset_prompt_hint"] == ("Скидає зібрані промпти всіх користувачів. "
+                                                          "Потрібно після завантаження токенів.")
+    for key in ("admin.set_here.user", "admin.applies_from", "admin.ref.reserved"):
+        assert len({_DICTS[lang][key] for lang in LANGS}) == len(LANGS), key
+
+
+def test_the_only_history_writes_of_the_area_carry_its_step_and_the_sections_keep_replacing():
+    assert "history.pushState({ admin: step }" in _ADMIN_JS
+    assert 'window.addEventListener("popstate", adminOnPop)' in _ADMIN_JS
+    assert "pushState" not in _SHELL_JS and "history.replaceState(history.state" in _SHELL_JS
+
+
+@_node
+@pytest.mark.parametrize("lang", LANGS)
+def test_no_rendered_hint_carries_a_doubled_full_stop(tmp_path, lang):
+    user_view = {**_USER_VIEW, "rows": _USER_VIEW["rows"] + [
+        _row("intent_access:create_doc", built_in=True, effective=True, source="built_in"),
+        _row("intent_access:read_mail", system=False, effective=False, source="system")]}
+    res = _run(tmp_path, f"""_currentLang = {json.dumps(lang)}; await loadAdminEntry();
+      await openAdmin("system", "system"); const system = view();
+      await openAdmin("users", "user:u-two"); adminToggleFamily("intent_access"); const user = view();
+      out([system, user]);""", routes={"GET /api/admin/user%3Au-two/view": {"status": 200, "data": user_view}})
+    hints = [h for page in res for h in re.findall(r'<span class="c-row-sub">([^<]*)</span>', page)]
+    applies = [h for h in hints if _DICTS[lang]["admin.applies_from"].split("{")[0] in h]
+    assert len(applies) >= 4, applies                                 # on and off values, system and user cards
+    assert [h for h in hints if ".." in h] == []

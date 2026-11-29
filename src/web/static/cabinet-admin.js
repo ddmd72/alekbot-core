@@ -22,7 +22,13 @@
       const ADMIN_TAB_OF = { system: "system", account: "accounts", user: "users" };
       const ADMIN_RESUME_KEY = "alek.pendingAdmin";
       const ADMIN_REVIEW_KINDS = ["settings", "access", "action"];
-      const ADMIN_ACTIONS = ["lock", "unlock", "reset_agent_snapshot", "reset_prompt_cache", "rebuild_biography"];
+      const ADMIN_ACTIONS = ["lock", "unlock", "reset_user_cache", "reset_prompt_cache", "rebuild_biography"];
+      // The catalogue table: providers by their proper names, tiers in their order; tier1–3 are reserved slots.
+      const ADMIN_PROVIDER_NAMES = { anthropic: "Claude", claude: "Claude", gemini: "Gemini", google: "Gemini", grok: "Grok",
+        xai: "Grok", openai: "OpenAI" };
+      const ADMIN_PROVIDER_ORDER = ["Claude", "Gemini", "Grok", "OpenAI"];
+      const ADMIN_TIERS = ["eco", "balanced", "performance", "ultra"];
+      const ADMIN_RESERVED_TIERS = ["tier1", "tier2", "tier3"];
       const ADMIN_NAMES_SHOWN = 8;        // names listed under "who is affected" before "and n more"
       const ADMIN_FILTER_FROM = 8;        // a family longer than this gets a filter field
       let _adminOk = false;
@@ -201,6 +207,7 @@
         document.getElementById("admin-entry").classList.toggle("hidden", !_adminOk);
         if (!_adminOk) return;
         adminGuardUnload();
+        adminListenHistory();
         await loadAdminLists();
         renderAdminEntry();
         if (!_adminEntryRead) {
@@ -236,20 +243,48 @@
         });
       }
 
-      /* ── The view and its address ──────────────────────────────── */
-      // ?tab=admin&view=<tab>[&id=<user or account id>]; reload and back keep the place, like the sections.
-      function adminAddressQuery() {
+      /* ── The view, its address and its history ──────────────────── */
+      // Every move inside the area is a browser history step (unlike the sections, which replace the address): a step
+      // is { tab, target, prev } in history.state.admin, with the address ?tab=admin&view=<tab>[&id=<id>]. `prev` is
+      // the step it was opened from ("settings" when opened from the Settings row, null when opened by a direct link),
+      // so the in-page back goes to it through history.back() and the browser's back (or a swipe) does the same; with
+      // no previous step the in-page back goes one level up and replaces the entry. Before this, every move replaced
+      // the one entry of the Cabinet, so a browser back from anywhere in the area left the page for the entry before
+      // it: usually the Cabinet's earlier load, the Home section.
+      let _adminStep = null;
+      let _adminPopGuard = false;
+
+      function adminAddressQuery(step) {
+        const at = step || { tab: _adminTab, target: _adminTarget };
         const qs = new URLSearchParams();
         qs.set("tab", "admin");
-        qs.set("view", _adminTab);
-        if (_adminTarget && _adminTarget !== "system") qs.set("id", adminTargetId(_adminTarget));
+        qs.set("view", at.tab);
+        if (at.target && at.target !== "system") qs.set("id", adminTargetId(at.target));
         return qs.toString();
       }
 
-      function writeAdminAddress() {
+      function adminWriteStep(step, push) {
+        _adminStep = step;
         try {
-          history.replaceState(history.state, "", `${window.location.pathname}?${adminAddressQuery()}`);
+          const url = `${window.location.pathname}?${adminAddressQuery(step)}`;
+          if (push) history.pushState({ admin: step }, "", url);
+          else history.replaceState({ admin: step }, "", url);
         } catch { /* the address stays as it was; the view works the same */ }
+      }
+
+      // The step that the in-page back returns to, by name: the previous step, else the level above.
+      function adminStepName(step) {
+        if (!step || step === "settings") return t("nav.settings");
+        if (!step.target) return t(`admin.tab.${step.tab}`);
+        return step.target === "system" ? t("admin.tab.system") : adminTargetName(step.target);
+      }
+
+      function adminUpStep() {
+        return _adminTarget && _adminTarget !== "system" ? { tab: _adminTab, target: "" } : "settings";
+      }
+
+      function adminBackLabel() {
+        return adminStepName(_adminStep && _adminStep.prev ? _adminStep.prev : adminUpStep());
       }
 
       async function openAdminFromAddress() {
@@ -259,19 +294,19 @@
         let target = "";
         if (tab === "system") target = "system";
         else if (id) target = `${tab === "users" ? "user" : "account"}:${id}`;
-        await openAdmin(tab, target);
+        await openAdmin(tab, target, "address");
         if (SETTINGS_ENTRY.get("resume") === "admin_apply") await adminResume();
       }
 
-      // From the Settings row: the place the owner left, else the users' list.
-      async function openAdmin(tab, target) {
+      // From the Settings row: the place the owner left, else the users' list; a step after Settings. A direct link
+      // (`how` = "address") replaces its own entry and has no previous step.
+      async function openAdmin(tab, target, how) {
         if (!_adminOk) return;
-        if (tab !== undefined) _adminTab = ADMIN_TABS.includes(tab) ? tab : "users";
-        if (target === undefined) target = _adminTarget || (_adminTab === "system" ? "system" : "");
-        document.getElementById("settings-main").classList.add("hidden");
-        document.getElementById("admin-view").classList.remove("hidden");
-        await adminOpenTarget(target, true);
-        if (window.scrollTo) window.scrollTo(0, 0);
+        const nextTab = tab !== undefined ? (ADMIN_TABS.includes(tab) ? tab : "users") : _adminTab;
+        if (target === undefined) target = _adminTarget || (nextTab === "system" ? "system" : "");
+        if (!adminLeaveOk(target)) return;
+        adminWriteStep({ tab: nextTab, target, prev: how === "address" ? null : "settings" }, how !== "address");
+        await adminShow(nextTab, target);
       }
 
       // Settings opens with its own column; the admin view's state stays in memory for the next visit.
@@ -282,58 +317,119 @@
         if (main) main.classList.remove("hidden");
       }
 
-      function leaveAdmin() {
-        closeAdminView();
-        writeAddress("settings");
-        if (window.scrollTo) window.scrollTo(0, 0);
+      function adminViewOpen() {
+        const view = document.getElementById("admin-view");
+        return !!view && !view.classList.contains("hidden");
+      }
+
+      // A forward move: a new history step whose previous step is the one shown now.
+      async function adminMove(tab, target) {
+        if (!ADMIN_TABS.includes(tab) || (tab === _adminTab && target === _adminTarget)) return false;
+        if (!adminLeaveOk(target)) return false;
+        adminWriteStep({ tab, target, prev: _adminStep ? { tab: _adminTab, target: _adminTarget } : "settings" }, true);
+        await adminShow(tab, target);
+        return true;
       }
 
       function adminSelectTab(tab) {
-        if (!ADMIN_TABS.includes(tab)) return;
-        const target = tab === "system" ? "system" : "";
-        if (tab === _adminTab && target === _adminTarget) return;
-        const before = _adminTab;
-        _adminTab = tab;
-        adminOpenTarget(target).then((moved) => { if (!moved) { _adminTab = before; renderAdmin(); } });
+        return adminMove(tab, tab === "system" ? "system" : "");
       }
 
       function adminOpenUser(id) {
-        if (!id) return;
-        const before = _adminTab;
-        _adminTab = "users";
-        adminOpenTarget(`user:${id}`).then((moved) => { if (!moved) _adminTab = before; });
+        return id ? adminMove("users", `user:${id}`) : false;
       }
 
       function adminOpenAccount(id) {
-        if (!id) return;
-        const before = _adminTab;
-        _adminTab = "accounts";
-        adminOpenTarget(`account:${id}`).then((moved) => { if (!moved) _adminTab = before; });
+        return id ? adminMove("accounts", `account:${id}`) : false;
       }
 
-      function adminBack() {
-        adminOpenTarget("");
+      // The in-page back: the previous step when there is one (the browser's back, so both behave the same), else one
+      // level up in place of this entry (a card -> its list -> Settings).
+      async function adminBack() {
+        if (_adminStep && _adminStep.prev) {
+          history.back();
+          return;
+        }
+        const up = adminUpStep();
+        if (!adminLeaveOk(up === "settings" ? "" : up.target)) return;
+        if (up === "settings") {
+          adminDropPending("");
+          closeAdminView();
+          _adminStep = null;
+          try { history.replaceState(null, "", `${window.location.pathname}?tab=settings`); } catch { /* as it was */ }
+          if (window.scrollTo) window.scrollTo(0, 0);
+          return;
+        }
+        adminWriteStep({ ...up, prev: null }, false);
+        await adminShow(up.tab, up.target);
+      }
+
+      // The browser's back and forward (and the in-page back, through it). An admin step is shown again; an entry that
+      // is not one closes the view (Settings) or opens its section. Leaving a card with changes not applied asks first;
+      // a "no" puts the step back on top of the history.
+      async function adminOnPop(event) {
+        const step = event && event.state && event.state.admin;
+        const tab = new URLSearchParams(window.location.search).get("tab");
+        const ours = step && tab === "admin";
+        if (!ours && !adminViewOpen()) return;
+        if (!adminLeaveOk(ours ? step.target : "")) {
+          if (_adminStep) adminWriteStep(_adminStep, true);
+          return;
+        }
+        if (document.getElementById("admin-review-dialog")) closeAdminReview();
+        if (!ours) {
+          adminDropPending("");
+          _adminStep = null;
+          if (resolveSection(tab) === "settings") closeAdminView();
+          else navigate(resolveSection(tab));
+          return;
+        }
+        if (_activeSection !== "settings") navigate("settings");
+        _adminStep = step;
+        try { history.replaceState({ admin: step }, "", `${window.location.pathname}?${adminAddressQuery(step)}`); } catch { /* as it was */ }
+        await adminShow(step.tab, step.target);
+      }
+
+      function adminListenHistory() {
+        if (_adminPopGuard || !window.addEventListener) return;
+        _adminPopGuard = true;
+        window.addEventListener("popstate", adminOnPop);
+      }
+
+      // A move to `target` in its own tab (a list keeps the open tab).
+      function adminOpenTarget(target) {
+        const tab = target ? ADMIN_TAB_OF[adminLevel(target)] : _adminTab;
+        return adminMove(tab, target);
       }
 
       // Leaving a card drops its change sets, after asking; the same card keeps them.
-      async function adminOpenTarget(target, keepScroll) {
-        const leaving = target !== _adminPendingTarget;
-        if (leaving && adminPendingCount() + adminListCount() > 0 && !confirm(t("admin.discard_confirm"))) return false;
-        if (leaving) {
-          _adminPending = {};
-          _adminList = {};
-          _adminPendingTarget = target;
-        }
+      function adminLeaveOk(target) {
+        if (target === _adminPendingTarget || adminPendingCount() + adminListCount() === 0) return true;
+        return confirm(t("admin.discard_confirm"));
+      }
+
+      function adminDropPending(target) {
+        if (target === _adminPendingTarget) return;
+        _adminPending = {};
+        _adminList = {};
+        _adminPendingTarget = target;
+      }
+
+      // Shows a step: the view in place of the Settings column, its rows read afresh. No address is written here.
+      async function adminShow(tab, target) {
+        adminDropPending(target);
         if (target !== _adminTarget) {
           _adminOpenFamily = "";
           _adminFamilyFilter = "";
           _adminView = null;
         }
+        _adminTab = tab;
         _adminTarget = target;
         _adminViewError = "";
-        writeAdminAddress();
+        document.getElementById("settings-main").classList.add("hidden");
+        document.getElementById("admin-view").classList.remove("hidden");
         renderAdmin();
-        if (!keepScroll && window.scrollTo) window.scrollTo(0, 0);
+        if (window.scrollTo) window.scrollTo(0, 0);
         if (target) await loadAdminView();
         else if (await loadAdminLists()) { renderAdminEntry(); renderAdmin(); }
         return true;
@@ -366,8 +462,8 @@
       }
 
       function adminHeadHtml() {
+        const back = adminBackLabel();
         if (_adminTarget && _adminTarget !== "system") {
-          const back = t(`admin.tab.${_adminTab}`);
           const level = adminLevel(_adminTarget);
           const user = level === "user" ? adminUser(adminTargetId(_adminTarget)) : null;
           const me = user && user.user_id === adminMe() ? ` <span class="c-chip c-chip-off">${escapeHtml(t("admin.you"))}</span>` : "";
@@ -383,7 +479,7 @@
         }).join("");
         const lead = _adminTab === "system" ? `<p class="c-lead">${escapeHtml(t("admin.lead.system"))}</p>` : "";
         return `<div class="c-admin-head">
-          <button type="button" class="c-lnk c-back" onclick="leaveAdmin()">‹ ${escapeHtml(t("nav.settings"))}</button>
+          <button type="button" class="c-lnk c-back" onclick="adminBack()">‹ ${escapeHtml(back)}</button>
           <h1 class="c-title">${escapeHtml(t("admin.title"))}</h1>
           <div class="c-seg" role="group" aria-label="${escapeHtml(t("admin.title"))}">${tabs}</div>
           ${lead}
@@ -495,8 +591,8 @@
         if (self) statusSub += ` ${t("admin.u.self")}`;
         else button = active ? adminActionButton("lock", "admin.u.lock", true) : adminActionButton("unlock", "admin.u.unlock", false);
         rows += adminInfoRow(t("admin.u.status"), statusSub, chip + button);
-        rows += adminInfoRow(t("admin.action.reset_agent_snapshot.title"), t("admin.u.reset_hint"),
-          adminActionButton("reset_agent_snapshot", "admin.reset_btn", false));
+        rows += adminInfoRow(t("admin.action.reset_user_cache.title"), t("admin.u.reset_hint"),
+          adminActionButton("reset_user_cache", "admin.reset_btn", false));
         return `<h2 class="c-glabel">${escapeHtml(t("admin.group.user"))}</h2><div class="c-group">${rows}</div>`;
       }
 
@@ -565,17 +661,60 @@
 
       // The model catalogue and each agent's allowed providers stay in code (owner decision 7): the system view carries
       // them as read_only.provider_catalogue = { allowed_providers: agent -> [provider], models: provider -> tier -> model }.
+      // Two tables (they scroll sideways inside their box on a phone): providers × ECO → ULTRA, with the reserved slots
+      // tier1–3 in a collapsed line under it; agents × providers with a mark where the agent may run.
+      function adminProviderName(key) {
+        const k = String(key || "").toLowerCase();
+        return ADMIN_PROVIDER_NAMES[k] || (k ? k.charAt(0).toUpperCase() + k.slice(1) : "");
+      }
+
+      function adminProviderSort(a, b) {
+        const ia = ADMIN_PROVIDER_ORDER.indexOf(adminProviderName(a));
+        const ib = ADMIN_PROVIDER_ORDER.indexOf(adminProviderName(b));
+        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || adminProviderName(a).localeCompare(adminProviderName(b));
+      }
+
+      function adminModelsTableHtml(models) {
+        const providers = Object.keys(models).sort(adminProviderSort);
+        const head = ADMIN_TIERS.map((tier) => `<th scope="col">${escapeHtml(tier.toUpperCase())}</th>`).join("");
+        const body = providers.map((p) => `<tr><th scope="row">${escapeHtml(adminProviderName(p))}</th>${ADMIN_TIERS.map((tier) =>
+          `<td class="c-mono">${escapeHtml((models[p] || {})[tier] || "—")}</td>`).join("")}</tr>`).join("");
+        const reserved = providers.map((p) => {
+          const slots = ADMIN_RESERVED_TIERS.filter((tier) => (models[p] || {})[tier]).map((tier) => `${tier}: ${models[p][tier]}`);
+          return slots.length ? `<li><strong>${escapeHtml(adminProviderName(p))}</strong> <span class="c-mono">${escapeHtml(slots.join(" · "))}</span></li>` : "";
+        }).join("");
+        const more = reserved ? `<details class="c-details"><summary>${escapeHtml(t("admin.ref.reserved"))}</summary>
+            <p class="c-hint">${escapeHtml(t("admin.ref.reserved_hint"))}</p><ul class="c-details-list">${reserved}</ul></details>` : "";
+        return `<div class="c-table-wrap"><table class="c-table"><thead><tr><th scope="col">${escapeHtml(t("admin.ref.provider"))}</th>${head}</tr></thead>
+          <tbody>${body}</tbody></table></div>${more}`;
+      }
+
+      function adminProvidersTableHtml(allowed) {
+        const agents = Object.keys(allowed).sort();
+        const providers = [];
+        for (const agent of agents) for (const p of allowed[agent] || []) if (!providers.includes(p)) providers.push(p);
+        providers.sort(adminProviderSort);
+        const head = providers.map((p) => `<th scope="col">${escapeHtml(adminProviderName(p))}</th>`).join("");
+        const body = agents.map((agent) => `<tr><th scope="row" class="c-mono">${escapeHtml(agent)}</th>${providers.map((p) =>
+          ((allowed[agent] || []).includes(p)
+            ? `<td class="c-table-yes" aria-label="${escapeHtml(t("admin.ref.allowed"))}">✓</td>`
+            : `<td class="c-table-no" aria-label="${escapeHtml(t("admin.ref.not_allowed"))}">·</td>`)).join("")}</tr>`).join("");
+        return `<div class="c-table-wrap"><table class="c-table"><thead><tr><th scope="col">${escapeHtml(t("admin.ref.agent"))}</th>${head}</tr></thead>
+          <tbody>${body}</tbody></table></div>`;
+      }
+
       function adminReferenceHtml() {
         const ro = (_adminView && _adminView.read_only) || {};
         const catalogue = ro.provider_catalogue && typeof ro.provider_catalogue === "object" ? ro.provider_catalogue : {};
-        const blocks = [["model_catalogue", catalogue.models], ["allowed_providers", catalogue.allowed_providers]]
-          .filter(([, data]) => data && typeof data === "object" && Object.keys(data).length);
-        if (!blocks.length) return "";
-        const rows = blocks.map(([name, data]) => {
-          const entries = Object.entries(data).map(([k, v]) => `<div class="c-member"><span class="c-member-name c-mono">${escapeHtml(k)}</span><span class="c-row-sub c-mono">${escapeHtml(adminValueText(v))}</span></div>`).join("");
-          return `<div class="c-row c-set"><div class="c-set-main"><span class="c-set-title">${escapeHtml(t(`admin.ref.${name}`))}</span><div class="c-set-list">${entries}</div></div></div>`;
-        }).join("");
-        return `<h2 class="c-glabel">${escapeHtml(t("admin.group.reference"))}</h2><div class="c-group">${rows}</div>`;
+        const filled = (data) => data && typeof data === "object" && Object.keys(data).length;
+        let rows = "";
+        if (filled(catalogue.models)) {
+          rows += `<div class="c-row c-set"><div class="c-set-main"><span class="c-set-title">${escapeHtml(t("admin.ref.model_catalogue"))}</span>${adminModelsTableHtml(catalogue.models)}</div></div>`;
+        }
+        if (filled(catalogue.allowed_providers)) {
+          rows += `<div class="c-row c-set"><div class="c-set-main"><span class="c-set-title">${escapeHtml(t("admin.ref.allowed_providers"))}</span>${adminProvidersTableHtml(catalogue.allowed_providers)}</div></div>`;
+        }
+        return rows ? `<h2 class="c-glabel">${escapeHtml(t("admin.group.reference"))}</h2><div class="c-group">${rows}</div>` : "";
       }
 
       /* ── Setting rows ──────────────────────────────────────────── */
@@ -641,11 +780,25 @@
           <div class="c-set-main">
             <span class="c-set-title${inFamily ? " c-mono" : ""}">${escapeHtml(label)}</span>
             ${inFamily ? "" : `<span class="c-row-sub">${escapeHtml(t(row.hint_key))}</span>`}
-            <span class="c-row-sub">${escapeHtml(adminFill("admin.without_own", { v: adminValueText(inherited.value), src: t(`admin.src.${inherited.source}`) }))}</span>
+            <span class="c-row-sub">${escapeHtml(adminInheritHint(shown, inherited, level))}</span>
             ${links.length ? `<span class="c-set-links">${links.join("")}</span>` : ""}
           </div>
           <div class="c-set-side">${changed}${adminChip(shown.source, level)}${control}</div>
         </div>`;
+      }
+
+      // Under the title: with an own value, what applies without it; without one, where the value comes from and that
+      // the switch sets one here (owner: a built-in value must not read as fixed).
+      function adminInheritHint(shown, inherited, level) {
+        if (shown.source === level) {
+          return adminFill("admin.without_own", { v: adminValueText(inherited.value), src: t(`admin.src.${inherited.source}`) });
+        }
+        // A value that already ends a sentence ("вимк.") takes no second full stop from the template.
+        const v = adminValueText(shown.value);
+        let sentence = t("admin.applies_from");
+        if (/[.!?…]$/.test(v)) sentence = sentence.split("{v}.").join("{v}");
+        sentence = sentence.split("{from}").join(t(`admin.from.${shown.source}`)).split("{v}").join(v);
+        return `${sentence} ${t(`admin.set_here.${level}`)}`;
       }
 
       // A family (intent access) is one row, "n of m on · k own", that opens the list of its members.
@@ -947,10 +1100,13 @@
         return escapeHtml(text);
       }
 
+      // Each effect counts users, but a biography rebuild counts accounts.
       function adminEffectsHtml(effects) {
-        const lines = (effects || []).filter((e) => e.effect && e.effect !== "none").map((e) =>
-          e.effect === "rebuild_biography" ? plural("admin.effect.rebuild_biography", e.accounts || 0)
-            : e.effect === "evict_agent_snapshot" ? plural("admin.effect.evict_agent_snapshot", e.users || 0) : e.effect);
+        const lines = (effects || []).filter((e) => e.effect && e.effect !== "none").map((e) => {
+          const key = `admin.effect.${e.effect}`;
+          const n = e.effect === "rebuild_biography" ? e.accounts || 0 : e.users || 0;
+          return t(`${key}_other`) === `${key}_other` ? e.effect : plural(key, n);
+        });
         return escapeHtml(lines.length ? lines.join("; ") : t("admin.review.no_effects"));
       }
 

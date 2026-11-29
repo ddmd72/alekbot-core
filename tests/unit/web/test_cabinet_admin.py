@@ -50,6 +50,9 @@ class _Agents(AgentFactoryPort):
     def invalidate_user_cache(self, user_id: str) -> None:
         pass
 
+    def invalidate_user_prompt_cache(self, user_id: str) -> None:
+        pass
+
     def invalidate_prompt_cache(self) -> None:
         pass
 

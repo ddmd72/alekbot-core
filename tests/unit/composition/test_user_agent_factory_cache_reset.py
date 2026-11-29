@@ -92,3 +92,18 @@ async def test_other_users_agents_survive_a_reset():
     factory.invalidate_user_cache(USER)
 
     assert factory.coordinator.get_agent("smart_agent_u2") is not None
+
+
+def test_the_user_prompt_reset_reaches_the_assembly_service_for_that_user_only():
+    class Assembly:
+        def __init__(self):
+            self.dropped = []
+
+        def invalidate_user(self, user_id):
+            self.dropped.append(user_id)
+            return 1
+
+    factory = _factory()
+    factory.assembly_service = Assembly()
+    factory.invalidate_user_prompt_cache(USER)
+    assert factory.assembly_service.dropped == [USER]

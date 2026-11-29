@@ -44,12 +44,16 @@ class Agents(AgentFactoryPort):
     def __init__(self, cached: Set[str]) -> None:
         self.cached = set(cached)
         self.prompt_resets = 0
+        self.prompts_dropped: List[str] = []
 
     async def create_agent_on_demand(self, agent_type: str, user_id: str) -> bool:
         return True
 
     def invalidate_user_cache(self, user_id: str) -> None:
         self.cached.discard(user_id)
+
+    def invalidate_user_prompt_cache(self, user_id: str) -> None:
+        self.prompts_dropped.append(user_id)
 
     def invalidate_prompt_cache(self) -> None:
         self.prompt_resets += 1
@@ -381,7 +385,7 @@ class TestActions:
         assert result.refusal is AdminRefusal.NOT_LOCKED
 
     async def test_the_cache_actions_reach_the_factory_and_the_rebuild_the_account(self, world):
-        assert (await self.apply(world, AdminTarget.user(CLARA), AdminAction.RESET_AGENT_SNAPSHOT)).applied
+        assert (await self.apply(world, AdminTarget.user(CLARA), AdminAction.RESET_USER_CACHE)).applied
         assert (await self.apply(world, AdminTarget.system(), AdminAction.RESET_PROMPT_CACHE)).applied
         assert (await self.apply(world, AdminTarget.account("acct-alex"), AdminAction.REBUILD_BIOGRAPHY)).applied
         assert world.agents.cached == {OWNER, ALEX} and world.agents.prompt_resets == 1
@@ -429,3 +433,21 @@ class TestView:
         assert [u.user_id for u in await world.service.list_users()] == [ALEX, CLARA, OWNER]
         assert {(a.account_id, a.members) for a in await world.service.list_accounts()} == {
             ("acct-alex", 2), ("acct-owner", 1)}
+
+
+class TestResetUserCache:
+    """`reset_user_cache` (owner decision): the user card's cache action resets both of that user's caches."""
+
+    async def test_the_preview_lists_both_effects(self, world):
+        preview = await world.service.preview_action(AdminTarget.user(CLARA), AdminAction.RESET_USER_CACHE)
+        assert [(e.effect, e.users) for e in preview.effects] == [
+            (Effect.EVICT_AGENT_SNAPSHOT, 1), (Effect.DROP_USER_PROMPTS, 1)]
+        assert preview.affected.user_ids == (CLARA,) and preview.refusal is None
+
+    async def test_the_apply_evicts_the_snapshot_and_drops_only_that_users_prompts(self, world):
+        preview = await world.service.preview_action(AdminTarget.user(CLARA), AdminAction.RESET_USER_CACHE)
+        result = await world.service.apply_action(world.owner, AdminTarget.user(CLARA), AdminAction.RESET_USER_CACHE,
+                                                  preview.expected)
+        assert result.applied
+        assert world.agents.cached == {OWNER, ALEX} and world.agents.prompts_dropped == [CLARA]
+        assert world.agents.prompt_resets == 0

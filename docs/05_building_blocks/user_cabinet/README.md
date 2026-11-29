@@ -32,7 +32,10 @@ Memory, Drives, Reminders, Settings
 collapsed rows (Account, Profile, Connections, Security, Voice, More), one row open at a time; a switch or a select
 saves at once, City alone has a Save button. A seventh group, Administration, is shown to the system owner only (the owner-only
 probe `GET /api/admin/probe`, never the account role); its one row opens the administration view (`cabinet-admin.js`,
-`?tab=admin&view=system|accounts|users[&id=…]`), where nothing saves at once (§ Settings below).
+`?tab=admin&view=system|accounts|users[&id=…]`), where nothing saves at once (§ Settings below). Addresses: the
+sections replace the one history entry (`history.replaceState`); the administration view alone makes every move a
+history step (`pushState`, the step in `history.state.admin`, restored on `popstate`), so its in-page back and the
+browser's back go to the previous step, and with none (a direct link) the in-page back goes one level up.
 Reminders is its own section of rows (label, next run in the user's timezone, repeat); a row opens to Edit and Delete, and
 "+ New" and Edit open the one form (`#reminder-form`), which `cabinet-reminders.js` moves into the row's body or above the
 list, so one form is open at a time. The preset rules are named in words, any other rule is shown raw.
