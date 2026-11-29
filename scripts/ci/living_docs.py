@@ -12,7 +12,9 @@ from datetime import date
 from pathlib import Path
 
 HEADER = "<!-- living-doc"
+HUMAN_HEADER = "<!-- human-doc"
 NO_COVERS = "none"
+NO_ABOUT = "none"
 
 
 def tracked_files(root: Path) -> list[str]:
@@ -63,6 +65,35 @@ def parse_header(text: str) -> tuple[list[str], str | None, str] | None:
     return covers, audited, body
 
 
+def parse_human_header(text: str) -> tuple[list[str], str] | None:
+    """(about lines, body without the header) for a doc with the human-doc header; else None.
+
+    `about:` lines have the syntax of `covers:` (path, directory with a trailing `/`, glob); an index page that
+    describes no code writes `about: none`. They feed only the "system grew" test, never the per-PR check.
+    """
+    if not text.startswith(HUMAN_HEADER):
+        return None
+    end = text.find("-->")
+    if end == -1:
+        return [], text
+    header, body = text[:end], text[end + 3:]
+    about: list[str] = []
+    in_about = False
+    for line in header.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("about:"):
+            in_about = True
+            stripped = stripped[len("about:"):].strip()
+        if in_about and stripped:
+            about.append(stripped)
+    return about, body
+
+
+def effective_about(about: list[str]) -> list[str]:
+    """The about lines that match files: none for the `about: none` form."""
+    return [] if about == [NO_ABOUT] else about
+
+
 def effective_covers(covers: list[str]) -> list[str]:
     """The cover lines that match files: none for the `covers: none` form."""
     return [] if covers == [NO_COVERS] else covers
@@ -89,8 +120,26 @@ def living_docs(root: Path) -> list[Path]:
     ]
 
 
-# Living docs by location; decision records and RFCs are never living docs.
+def human_docs(root: Path) -> list[Path]:
+    """Every `docs/**/*.md` whose text starts with the human-doc marker, sorted (living docs are not included)."""
+    return [
+        p for p in sorted((root / "docs").rglob("*.md"))
+        if p.is_file() and p.read_text(encoding="utf-8").startswith(HUMAN_HEADER)
+    ]
+
+
+def has_required_header(text: str) -> bool:
+    """A required doc starts with exactly one of the two headers."""
+    return text.startswith(HEADER) or text.startswith(HUMAN_HEADER)
+
+
+# Docs that must carry a header (living or human) by location; decision records and RFCs never do.
 _REQUIRED_GLOBS = (
+    "docs/01_introduction/*.md",
+    "docs/02_constraints/*.md",
+    "docs/03_context/*.md",
+    "docs/08_concepts/*.md",
+    "docs/13_glossary/*.md",
     "docs/05_building_blocks/**/*.md",
     "docs/06_runtime/*.md",
     "docs/07_deployment/*.md",
@@ -101,15 +150,11 @@ _REQUIRED_GLOBS = (
 _REQUIRED_FILES = (
     "docs/README.md",
     "docs/04_solution_strategy/README.md",
-    "docs/08_concepts/README.md",
-    "docs/08_concepts/DATABASE_SCHEMA.md",
-    "docs/08_concepts/multi_vector_rrf_search.md",
-    "docs/08_concepts/groovy_prompt_pattern.md",
 )
 
 
 def required_living_docs(root: Path) -> list[Path]:
-    """The docs that must start with the living-doc header, by location (docs/README.md names the same set)."""
+    """The docs that must start with a living-doc or human-doc header, by location (docs/README.md names the same set)."""
     found = {p for pattern in _REQUIRED_GLOBS for p in root.glob(pattern) if p.is_file()}
     found.update(root / f for f in _REQUIRED_FILES if (root / f).is_file())
     return sorted(found)
