@@ -1160,11 +1160,10 @@ def create_user_cabinet_blueprint(
             return too_large
         key_text, index_text, final_text = form.get("key"), form.get("first_index"), form.get("final")
         sealed_part = files.get("sealed")
-        key = None
         try:
             key = base64.b64decode(key_text or "", validate=True)
         except (binascii.Error, ValueError):
-            pass
+            key = None
         if (sealed_part is None or key is None or len(key) != 32 or index_text is None
                 or not _FIRST_INDEX.fullmatch(index_text) or final_text not in ("0", "1")):
             return jsonify({"error": "bad_request"}), 400
