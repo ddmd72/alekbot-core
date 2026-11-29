@@ -1,7 +1,7 @@
 """Passphrase file encryption in the public age v1 format (https://age-encryption.org/v1, scrypt recipient).
 
 A facts backup the server encrypts with `age_encrypt` opens with the standard `age -d` tool, and a file made by `age -p`
-opens with `age_decrypt`. The format is implemented here, not shelled out to: only `cryptography` and the stdlib.
+opens through `age_open` and `age_decrypt_chunks`. The format is implemented here, not shelled out to: only `cryptography` and the stdlib.
 
 File layout: a text header (`age-encryption.org/v1`, one `-> scrypt <salt> <log2 N>` stanza carrying the wrapped file key,
 `--- <mac>`), then a 16-byte nonce and the STREAM payload: 64 KiB chunks sealed with ChaCha20-Poly1305, the last one
@@ -9,9 +9,13 @@ flagged final in its nonce. The final flag is what makes a cut file fail instead
 
 `age_encrypt` yields the file while its source is consumed and holds about one chunk. If the source raises, the exception
 propagates and the final chunk is never written, so what was emitted does not decrypt.
-`age_decrypt` works on bytes in memory; every failure is an `AgeDecryptError` with a short fixed reason that never
-carries the passphrase or any plaintext. A wrong passphrase and a damaged wrapped key are deliberately the same error.
-scrypt blocks the CPU (about a second at the largest work factor): `age_encrypt` runs it in a thread, `age_decrypt` is
+Decryption is stateless so that a large file can be opened in slices: `age_open(head, passphrase)` turns the header and
+passphrase into the payload key and the offset of the first sealed chunk; `age_decrypt_chunks(key, first_index, sealed,
+final=...)` then opens a run of whole chunks by key and counter. The caller must send the file's last chunk with
+final=True and every earlier chunk with final=False: that flag is what exposes a truncated file. Every failure is an
+`AgeDecryptError` with a short fixed reason that never carries the passphrase, the key or any plaintext. A wrong
+passphrase and a damaged wrapped key are deliberately the same error.
+scrypt blocks the CPU (about a second at the largest work factor): `age_encrypt` runs it in a thread, `age_open` is
 synchronous and its caller threads it.
 """
 import asyncio
@@ -20,6 +24,7 @@ import binascii
 import hashlib
 import hmac
 import os
+from dataclasses import dataclass
 from typing import AsyncIterator, List, Tuple
 
 from cryptography.exceptions import InvalidTag
@@ -29,16 +34,24 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 WORK_FACTOR = 18  # scrypt log2(N) we write; also the largest we accept (2**18 * 8 * 128 B = 256 MiB)
 CHUNK_SIZE = 64 * 1024
+SEALED_CHUNK_SIZE = CHUNK_SIZE + 16  # public: the slicing arithmetic of callers
 
 _MAGIC = b"age-encryption.org/v1"
 _SCRYPT_LABEL = b"age-encryption.org/v1/scrypt"
 _TAG = 16
+_MAX_COUNTER = 2 ** 88
 _SALT_LEN = 16
 _NONCE_LEN = 16
 _FILE_KEY_LEN = 16
 _WRAPPED_KEY_LEN = _FILE_KEY_LEN + _TAG
 _BODY_COLUMNS = 64
 _MAX_HEADER = 1024
+
+
+@dataclass(frozen=True)
+class AgeOpened:
+    payload_key: bytes  # 32 bytes
+    payload_offset: int  # header length + the 16-byte nonce: where the first sealed chunk starts
 
 
 class AgeDecryptError(Exception):
@@ -167,17 +180,11 @@ def _parse_header(data: bytes) -> Tuple[bytes, int, bytes, bytes, int]:
     return salt, work_factor, wrapped, mac, pos
 
 
-def age_decrypt(data: bytes, passphrase: str, *, max_plaintext: int) -> bytes:
-    """The whole plaintext, or AgeDecryptError. Refuses (before running scrypt) a work factor above WORK_FACTOR, and refuses a payload whose plaintext would exceed max_plaintext."""
-    salt, work_factor, wrapped, mac, header_len = _parse_header(data)
-    sealed = len(data) - header_len - _NONCE_LEN
-    if sealed < _TAG:
+def age_open(head: bytes, passphrase: str) -> AgeOpened:
+    """Sync, ~1 s of scrypt (callers thread it). `head` is the first bytes of the file (at least header + nonce; extra bytes after them are ignored). Parses the header, refuses a work factor above WORK_FACTOR before scrypt, unwraps the file key, checks the header MAC, derives the payload key. AgeDecryptError with fixed reasons; a head that ends before the nonce is complete is refused."""
+    salt, work_factor, wrapped, mac, header_len = _parse_header(head)
+    if len(head) < header_len + _NONCE_LEN:
         raise AgeDecryptError("payload is truncated")
-    stride = CHUNK_SIZE + _TAG
-    chunks = -(-sealed // stride)
-    if sealed - chunks * _TAG > max_plaintext:
-        raise AgeDecryptError("plaintext is larger than the allowed maximum")
-
     try:
         secret = _passphrase_bytes(passphrase)
     except ValueError:
@@ -187,24 +194,37 @@ def age_decrypt(data: bytes, passphrase: str, *, max_plaintext: int) -> bytes:
         file_key = ChaCha20Poly1305(wrap_key).decrypt(bytes(12), wrapped, None)
     except InvalidTag:
         raise AgeDecryptError("wrong passphrase or damaged file") from None
-    through_dashes = data[: header_len - len(b" ") - len(_b64(mac)) - 1]
+    through_dashes = head[: header_len - len(b" ") - len(_b64(mac)) - 1]
     if not hmac.compare_digest(_header_mac(file_key, through_dashes), mac):
         raise AgeDecryptError("header check failed")
+    nonce = head[header_len:header_len + _NONCE_LEN]
+    return AgeOpened(payload_key=_hkdf(file_key, nonce, b"payload"), payload_offset=header_len + _NONCE_LEN)
 
-    nonce = data[header_len:header_len + _NONCE_LEN]
-    payload = ChaCha20Poly1305(_hkdf(file_key, nonce, b"payload"))
-    body = memoryview(data)[header_len + _NONCE_LEN:]
+
+def age_decrypt_chunks(payload_key: bytes, first_index: int, sealed: bytes, *, final: bool) -> bytes:
+    """Decrypts a run of whole sealed chunks whose first has counter `first_index`. Every chunk of the run except a final one must be exactly SEALED_CHUNK_SIZE; with final=False every chunk is full and none is opened as final; with final=True the LAST chunk of the run is opened with the final flag (it may be shorter, at least 16 bytes) and the others as non-final. An empty final chunk (16 bytes) is accepted only when its counter is 0. Refuses: an empty `sealed`, a key that is not 32 bytes, a negative index, a counter reaching 2**88, any tag failure. AgeDecryptError, fixed reasons, never key or plaintext in the message."""
+    if not isinstance(payload_key, bytes) or len(payload_key) != 32:
+        raise AgeDecryptError("payload key is invalid")
+    if type(first_index) is not int or first_index < 0:
+        raise AgeDecryptError("chunk index is invalid")
+    if not sealed:
+        raise AgeDecryptError("payload is truncated")
+    chunks = -(-len(sealed) // SEALED_CHUNK_SIZE)
+    if first_index + chunks > _MAX_COUNTER:
+        raise AgeDecryptError("chunk index is invalid")
+    last_len = len(sealed) - (chunks - 1) * SEALED_CHUNK_SIZE
+    if (not final and last_len != SEALED_CHUNK_SIZE) or last_len < _TAG:
+        raise AgeDecryptError("payload is damaged or truncated")
+    aead = ChaCha20Poly1305(payload_key)
+    view = memoryview(sealed)
     out = bytearray()
-    last = 0
     try:
-        for counter in range(chunks):
-            final = counter == chunks - 1
-            piece = bytes(body[counter * stride:(counter + 1) * stride])
-            opened = payload.decrypt(_chunk_nonce(counter, final), piece, None)
-            last = len(opened)
-            out += opened
+        for i in range(chunks):
+            is_final = final and i == chunks - 1
+            piece = bytes(view[i * SEALED_CHUNK_SIZE:(i + 1) * SEALED_CHUNK_SIZE])
+            out += aead.decrypt(_chunk_nonce(first_index + i, is_final), piece, None)
     except InvalidTag:
         raise AgeDecryptError("payload is damaged or truncated") from None
-    if last == 0 and chunks > 1:  # an empty final chunk is only valid as the whole file
+    if final and last_len == _TAG and first_index + chunks - 1 != 0:  # an empty final chunk is only valid as the whole file
         raise AgeDecryptError("payload is damaged or truncated")
     return bytes(out)

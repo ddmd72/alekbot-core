@@ -10,11 +10,18 @@ from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 import src.utils.age_stream as age_module
-from src.utils.age_stream import CHUNK_SIZE, WORK_FACTOR, AgeDecryptError, age_decrypt, age_encrypt
+from src.utils.age_stream import (
+    CHUNK_SIZE,
+    SEALED_CHUNK_SIZE,
+    WORK_FACTOR,
+    AgeDecryptError,
+    age_decrypt_chunks,
+    age_encrypt,
+    age_open,
+)
 
 PASSPHRASE = "test-passphrase-0000"
 FAST = 10
-BIG = 1 << 30
 
 # Made once by `age -p` (age 1.1.1), work factor 18, passphrase PASSPHRASE; the plaintext is bytes(range(256)) * 3.
 _REAL_AGE_FILE = base64.b64decode(
@@ -60,6 +67,22 @@ def _plain(n: int) -> bytes:
     return (bytes(range(256)) * (n // 256 + 1))[:n]
 
 
+def _decrypt_whole(data: bytes, passphrase: str, *, run: int = 0) -> bytes:
+    """What a client does: open on the head, the LAST chunk first with final=True, then runs of earlier chunks."""
+    opened = age_open(data[:4096], passphrase)
+    body = data[opened.payload_offset:]
+    n = max(1, -(-len(body) // SEALED_CHUNK_SIZE))
+    last = age_decrypt_chunks(opened.payload_key, n - 1, body[(n - 1) * SEALED_CHUNK_SIZE:], final=True)
+    step = run or n
+    parts: List[bytes] = []
+    i = 0
+    while i < n - 1:
+        j = min(i + step, n - 1)
+        parts.append(age_decrypt_chunks(opened.payload_key, i, body[i * SEALED_CHUNK_SIZE:j * SEALED_CHUNK_SIZE], final=False))
+        i = j
+    return b"".join(parts) + last
+
+
 def _flip(data: bytes, at: int) -> bytes:
     return data[:at] + bytes([data[at] ^ 1]) + data[at + 1:]
 
@@ -69,11 +92,12 @@ async def three_chunks() -> bytes:
     return await _encrypt(_plain(3 * CHUNK_SIZE + 7))
 
 
+@pytest.mark.parametrize("run", [1, 2, 0])
 @pytest.mark.parametrize("n", [0, 1, 65535, 65536, 65537, 3 * 65536 + 7])
-async def test_round_trip_with_irregular_parts(n):
+async def test_round_trip_with_irregular_parts(n, run):
     plain = _plain(n)
     encrypted = await _encrypt(plain)
-    assert age_decrypt(encrypted, PASSPHRASE, max_plaintext=BIG) == plain
+    assert _decrypt_whole(encrypted, PASSPHRASE, run=run) == plain
 
 
 async def test_header_shape_and_fresh_randomness():
@@ -93,7 +117,7 @@ async def test_header_shape_and_fresh_randomness():
 async def test_wrong_passphrase_is_refused():
     encrypted = await _encrypt(_plain(10))
     with pytest.raises(AgeDecryptError):
-        age_decrypt(encrypted, "other-passphrase-0000", max_plaintext=BIG)
+        _decrypt_whole(encrypted, "other-passphrase-0000")
 
 
 async def test_flipped_bytes_are_refused(three_chunks):
@@ -104,7 +128,7 @@ async def test_flipped_bytes_are_refused(three_chunks):
     payload_start = three_chunks.index(b"\n", header_end) + 1 + 16
     for at in (stanza_body, mac_byte, payload_start + stride + 100, len(three_chunks) - 3):
         with pytest.raises(AgeDecryptError):
-            age_decrypt(_flip(three_chunks, at), PASSPHRASE, max_plaintext=BIG)
+            _decrypt_whole(_flip(three_chunks, at), PASSPHRASE)
 
 
 async def test_truncation_and_trailing_bytes_are_refused(three_chunks):
@@ -114,9 +138,9 @@ async def test_truncation_and_trailing_bytes_are_refused(three_chunks):
     cuts = [payload_start + 3 * stride, len(three_chunks) - 5, payload_start + stride + 10, 30, 3]
     for cut in cuts:
         with pytest.raises(AgeDecryptError):
-            age_decrypt(three_chunks[:cut], PASSPHRASE, max_plaintext=BIG)
+            _decrypt_whole(three_chunks[:cut], PASSPHRASE)
     with pytest.raises(AgeDecryptError):
-        age_decrypt(three_chunks + b"\x00", PASSPHRASE, max_plaintext=BIG)
+        _decrypt_whole(three_chunks + b"\x00", PASSPHRASE)
 
 
 def _split(encrypted: bytes):
@@ -145,9 +169,10 @@ def _reseal(encrypted: bytes, chunks: List[tuple]) -> bytes:
 async def test_empty_final_chunk_after_a_full_chunk_is_refused():
     base = await _encrypt(b"x")
     full = _plain(CHUNK_SIZE)
-    assert age_decrypt(_reseal(base, [(full, True)]), PASSPHRASE, max_plaintext=BIG) == full  # sanity: the helper seals validly
+    assert _decrypt_whole(_reseal(base, [(full, True)]), PASSPHRASE) == full  # sanity: the helper seals validly
+    assert _decrypt_whole(_reseal(base, [(b"", True)]), PASSPHRASE) == b""  # counter 0: the empty file
     with pytest.raises(AgeDecryptError, match="damaged or truncated"):
-        age_decrypt(_reseal(base, [(full, False), (b"", True)]), PASSPHRASE, max_plaintext=BIG)
+        _decrypt_whole(_reseal(base, [(full, False), (b"", True)]), PASSPHRASE)
 
 
 async def test_cut_at_the_header_nonce_and_first_tag_is_refused():
@@ -155,8 +180,8 @@ async def test_cut_at_the_header_nonce_and_first_tag_is_refused():
     header, _, _ = _split(encrypted)
     for cut in (len(header), len(header) + 5, len(header) + 16, len(header) + 16 + 15):
         with pytest.raises(AgeDecryptError):
-            age_decrypt(encrypted[:cut], PASSPHRASE, max_plaintext=BIG)
-    assert age_decrypt(encrypted, PASSPHRASE, max_plaintext=BIG) == b""
+            _decrypt_whole(encrypted[:cut], PASSPHRASE)
+    assert _decrypt_whole(encrypted, PASSPHRASE) == b""
 
 
 async def test_mac_that_is_valid_base64_but_wrong_is_refused_by_the_mac_check():
@@ -167,21 +192,72 @@ async def test_mac_that_is_valid_base64_but_wrong_is_refused_by_the_mac_check():
     forged = encrypted.replace(mac_line, b"--- " + forged_mac, 1)
     assert forged != encrypted
     with pytest.raises(AgeDecryptError, match="header check failed"):
-        age_decrypt(forged, PASSPHRASE, max_plaintext=BIG)
+        _decrypt_whole(forged, PASSPHRASE)
 
 
-async def test_refusals_happen_before_scrypt_runs(monkeypatch):
+async def test_open_reports_the_real_offset_and_ignores_bytes_after_the_nonce():
+    encrypted = await _encrypt(_plain(3 * CHUNK_SIZE + 7))
+    header, _, _ = _split(encrypted)
+    opened = age_open(encrypted[:len(header) + 16], PASSPHRASE)
+    assert opened.payload_offset == len(header) + 16
+    assert len(opened.payload_key) == 32
+    assert age_open(encrypted, PASSPHRASE) == opened
+
+
+async def test_open_refuses_a_head_that_ends_before_the_nonce_is_complete():
+    encrypted = await _encrypt(b"abc")
+    header, _, _ = _split(encrypted)
+    for cut in (len(header), len(header) + 15):
+        with pytest.raises(AgeDecryptError, match="truncated"):
+            age_open(encrypted[:cut], PASSPHRASE)
+
+
+async def test_runs_with_wrong_flags_sizes_or_indexes_are_refused():
+    encrypted = await _encrypt(_plain(3 * CHUNK_SIZE + 7))
+    opened = age_open(encrypted, PASSPHRASE)
+    body = encrypted[opened.payload_offset:]
+    key, size = opened.payload_key, SEALED_CHUNK_SIZE
+    first_two, last = body[:2 * size], body[3 * size:]
+    assert len(age_decrypt_chunks(key, 0, first_two, final=False)) == 2 * CHUNK_SIZE  # sanity
+    assert len(age_decrypt_chunks(key, 3, last, final=True)) == 7
+    with pytest.raises(AgeDecryptError):  # a run ending on a non-final chunk sent as final
+        age_decrypt_chunks(key, 0, first_two, final=True)
+    with pytest.raises(AgeDecryptError):  # the real last chunk sent as non-final (and short)
+        age_decrypt_chunks(key, 3, last, final=False)
+    with pytest.raises(AgeDecryptError):  # a short chunk inside a final=False run
+        age_decrypt_chunks(key, 2, body[2 * size:], final=False)
+    with pytest.raises(AgeDecryptError):  # wrong first index
+        age_decrypt_chunks(key, 1, first_two, final=False)
+    with pytest.raises(AgeDecryptError):  # the last chunk under another counter
+        age_decrypt_chunks(key, 2, last, final=True)
+
+
+async def test_chunk_calls_refuse_bad_arguments():
+    encrypted = await _encrypt(b"abc")
+    opened = age_open(encrypted, PASSPHRASE)
+    sealed = encrypted[opened.payload_offset:]
+    assert age_decrypt_chunks(opened.payload_key, 0, sealed, final=True) == b"abc"
+    for key in (opened.payload_key[:31], opened.payload_key + b"\x00", b""):
+        with pytest.raises(AgeDecryptError):
+            age_decrypt_chunks(key, 0, sealed, final=True)
+    for index in (-1, 2 ** 88, "0", 1.0, True):
+        with pytest.raises(AgeDecryptError):
+            age_decrypt_chunks(opened.payload_key, index, sealed, final=True)
+    with pytest.raises(AgeDecryptError):
+        age_decrypt_chunks(opened.payload_key, 0, b"", final=True)
+    with pytest.raises(AgeDecryptError):
+        age_decrypt_chunks(opened.payload_key, 0, b"", final=False)
+
+
+async def test_work_factor_refusal_happens_before_scrypt_runs(monkeypatch):
     big_wf = (await _encrypt(b"x")).replace(b" %d\n" % FAST, b" %d\n" % (WORK_FACTOR + 1), 1)
-    small = await _encrypt(_plain(5000))
 
     def boom(*args, **kwargs):
         raise AssertionError("scrypt must not run")
 
     monkeypatch.setattr(age_module.hashlib, "scrypt", boom)
     with pytest.raises(AgeDecryptError, match="work factor"):
-        age_decrypt(big_wf, PASSPHRASE, max_plaintext=BIG)
-    with pytest.raises(AgeDecryptError, match="larger"):
-        age_decrypt(small, PASSPHRASE, max_plaintext=10)
+        age_open(big_wf, PASSPHRASE)
 
 
 _SALT = base64.b64encode(bytes(16)).rstrip(b"=")
@@ -209,14 +285,14 @@ def _stanza(factor: bytes) -> bytes:
 def test_malformed_headers_are_refused_as_headers(lines):
     forged = b"age-encryption.org/v1\n" + b"\n".join(lines) + b"\n" + bytes(16) + bytes(40)
     with pytest.raises(AgeDecryptError, match="malformed|passphrase \\(scrypt\\)|truncated"):
-        age_decrypt(forged, PASSPHRASE, max_plaintext=BIG)
+        age_open(forged, PASSPHRASE)
 
 
 async def test_lone_surrogate_passphrase_is_refused_without_leaking_it():
     secret = "\ud800-secret-0000"
     encrypted = await _encrypt(b"abc")
     with pytest.raises(AgeDecryptError) as dec:
-        age_decrypt(encrypted, secret, max_plaintext=BIG)
+        _decrypt_whole(encrypted, secret)
     assert "secret-0000" not in str(dec.value) and "secret-0000" not in repr(dec.value.args)
     assert dec.value.__cause__ is None and dec.value.__suppress_context__
     emitted: List[bytes] = []
@@ -238,21 +314,14 @@ async def test_work_factor_must_be_a_real_in_range_int(bad):
 async def test_non_ascii_passphrase_round_trip():
     secret = "p\u00e4ssw\u00f6rd-\u043a\u043b\u044e\u0447-\u00e9"
     encrypted = b"".join([c async for c in age_encrypt(_source(b"abc", [2]), secret, work_factor=FAST)])
-    assert age_decrypt(encrypted, secret, max_plaintext=BIG) == b"abc"
+    assert _decrypt_whole(encrypted, secret) == b"abc"
 
 
 async def test_work_factor_above_maximum_is_refused_by_name():
     encrypted = await _encrypt(b"x")
     forged = encrypted.replace(b" %d\n" % FAST, b" %d\n" % (WORK_FACTOR + 1), 1)
     with pytest.raises(AgeDecryptError, match="work factor"):
-        age_decrypt(forged, PASSPHRASE, max_plaintext=BIG)
-
-
-async def test_plaintext_over_the_limit_is_refused():
-    encrypted = await _encrypt(_plain(5000))
-    assert age_decrypt(encrypted, PASSPHRASE, max_plaintext=5000) == _plain(5000)
-    with pytest.raises(AgeDecryptError, match="larger"):
-        age_decrypt(encrypted, PASSPHRASE, max_plaintext=4999)
+        _decrypt_whole(forged, PASSPHRASE)
 
 
 async def test_failing_source_propagates_and_leaves_an_unreadable_file():
@@ -262,12 +331,12 @@ async def test_failing_source_propagates_and_leaves_an_unreadable_file():
             emitted.append(piece)
     assert emitted
     with pytest.raises(AgeDecryptError):
-        age_decrypt(b"".join(emitted), PASSPHRASE, max_plaintext=BIG)
+        _decrypt_whole(b"".join(emitted), PASSPHRASE)
 
 
 @pytest.mark.slow
 def test_file_made_by_the_real_age_tool_decrypts():
-    assert age_decrypt(_REAL_AGE_FILE, PASSPHRASE, max_plaintext=BIG) == bytes(range(256)) * 3
+    assert _decrypt_whole(_REAL_AGE_FILE, PASSPHRASE) == bytes(range(256)) * 3
 
 
 @pytest.mark.slow
@@ -275,4 +344,4 @@ async def test_default_work_factor_round_trip():
     plain = _plain(70_000)
     encrypted = await _encrypt(plain, work_factor=WORK_FACTOR)
     assert encrypted.split(b"\n")[1].endswith(b" %d" % WORK_FACTOR)
-    assert age_decrypt(encrypted, PASSPHRASE, max_plaintext=BIG) == plain
+    assert _decrypt_whole(encrypted, PASSPHRASE) == plain
