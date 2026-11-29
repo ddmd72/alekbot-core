@@ -129,3 +129,18 @@ async def test_a_session_is_required():
     client, _ = await client_for(world.service, None)
     assert (await client.post(PATH, json=bodies["mail"])).status_code == 401
     assert world.mail_docs() == {}
+
+
+async def test_a_batch_the_embedding_service_could_not_take_is_503_embedding_unavailable():
+    from src.domain.user_data_import import ImportRefusal, ImportRefused
+
+    class Unavailable:
+        async def import_batch(self, *args: Any) -> None:
+            raise ImportRefused(ImportRefusal.EMBEDDING_UNAVAILABLE, "embedding service down")
+
+    _, bodies = await reconnected_world()
+    client, headers = await client_for(Unavailable(), Pin(True))
+
+    response = await client.post(PATH, headers=headers, json=bodies["mail"])
+
+    assert response.status_code == 503 and (await response.get_json()) == {"error": "embedding_unavailable"}

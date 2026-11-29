@@ -108,6 +108,7 @@ POST /api/tasks/microsoft/reindex
 POST /api/user/devices/<sid>/logout
 POST /api/user/devices/logout-all
 POST /api/user/devices/logout-others
+POST /api/user/export/encrypted
 POST /api/user/facts-pin/change
 POST /api/user/facts-pin/relock
 POST /api/user/facts-pin/remove
@@ -119,6 +120,8 @@ POST /api/user/facts/<fact_id>/invalidate
 POST /api/user/facts/review-answers
 POST /api/user/facts/search
 POST /api/user/import/batch
+POST /api/user/import/decrypt/chunks
+POST /api/user/import/decrypt/open
 POST /api/user/invite-codes
 POST /api/user/join-team
 POST /api/user/language

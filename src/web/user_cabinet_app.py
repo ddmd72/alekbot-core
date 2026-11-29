@@ -4,6 +4,8 @@ from functools import wraps
 from typing import Any, Dict, Optional
 from datetime import datetime, timezone
 from urllib.parse import urlencode
+import base64
+import binascii
 import json
 import asyncio
 import os
@@ -28,7 +30,9 @@ from ..services.facts_pin_service import FactsPinService
 from ..services.channel_link_service import ChannelLinkService
 from ..services.user_data_export_service import UserDataExportService
 from ..services.user_data_import_service import UserDataImportService
+from ..domain.user_data_export import PASSPHRASE_MIN_LENGTH
 from ..domain.user_data_import import IMPORT_BATCH_CAP_BYTES, ImportRefusal, ImportRefused, parse_batch
+from ..utils.age_stream import CHUNK_SIZE, SEALED_CHUNK_SIZE, AgeDecryptError, age_decrypt_chunks, age_encrypt, age_open
 from ..utils.zip_stream import zip_stream
 from ..services.localization_service import LocalizationService
 from ..services.language_preference_service import LanguagePreferenceService
@@ -142,6 +146,27 @@ def _domain_fields(fact: Any) -> Dict[str, Optional[str]]:
     """The domain field of a fact in a Cabinet list: the badge shows the registry label of `primary_domain`, none while
     the fact has no profile yet (fact profile RFC §6 row 9)."""
     return {"primary_domain": fact.primary_domain or None}
+
+
+# Each scrypt run holds about 256 MiB of a 2 GiB instance: at most two run at once (open route, encrypted export).
+_SCRYPT_SLOTS = asyncio.Semaphore(2)
+_DECRYPT_OPEN_CAP_BYTES = 16 * 1024
+_FIRST_INDEX = re.compile(r"^[0-9]{1,27}$")
+
+
+async def _guarded_first_chunk(encrypted):
+    """Re-yields `age_encrypt`'s stream; the scrypt slot is held only until its first chunk exists (the key derivation
+    runs before the first yield), not for the download."""
+    first = None
+    async with _SCRYPT_SLOTS:
+        async for chunk in encrypted:
+            first = chunk
+            break
+    if first is None:
+        return
+    yield first
+    async for chunk in encrypted:
+        yield chunk
 
 
 def create_user_cabinet_blueprint(
@@ -1029,6 +1054,17 @@ def create_user_cabinet_blueprint(
             logger.error(f"Error fetching facts: {e}", exc_info=True)
             return jsonify({"error": "Internal server error"}), 500
 
+    def _export_parts(user_id: str, account_id: str):
+        """The archive's (name, bytes) parts, shared by the plain and the encrypted export."""
+        async def parts():
+            try:
+                async for chunk in user_data_export.export(user_id, account_id):
+                    yield chunk.name, chunk.data
+            except Exception as exc:
+                logger.error(f"💥 Data export failed mid-stream: user={user_id[:8]}: {exc}", exc_info=True)
+                raise
+        return parts
+
     @bp.route("/api/user/export", methods=["GET"])
     @auth_required
     @facts_unlock_required
@@ -1038,19 +1074,108 @@ def create_user_cabinet_blueprint(
         byte aborts the transfer: the archive then has no central directory and no tool opens it."""
         if user_data_export is None:
             return jsonify({"error": "Export not configured"}), 501
-        user_id, account_id = g.user_id, g.account_id
-
-        async def parts():
-            try:
-                async for chunk in user_data_export.export(user_id, account_id):
-                    yield chunk.name, chunk.data
-            except Exception as exc:
-                logger.error(f"💥 Data export failed mid-stream: user={user_id[:8]}: {exc}", exc_info=True)
-                raise
+        parts = _export_parts(g.user_id, g.account_id)
 
         filename = f"alek-export-{datetime.now(timezone.utc).date().isoformat()}.zip"
         return Response(zip_stream(parts()), mimetype="application/zip", headers={
             "Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"})
+
+    @bp.route("/api/user/export/encrypted", methods=["POST"])
+    @auth_required
+    @facts_unlock_required
+    async def export_user_data_encrypted():
+        """The same archive as the plain export, encrypted in the age format with the passphrase of the JSON body
+        `{"passphrase": str}`. Every refusal is a JSON `{"error": code}` answered before the stream starts."""
+        if user_data_export is None:
+            return jsonify({"error": "Export not configured"}), 501
+        body = await request.get_json(silent=True)
+        passphrase = body.get("passphrase") if isinstance(body, dict) else None
+        if not isinstance(passphrase, str):
+            return jsonify({"error": "bad_request"}), 400
+        if len(passphrase) < PASSPHRASE_MIN_LENGTH:
+            return jsonify({"error": "weak_passphrase", "min_length": PASSPHRASE_MIN_LENGTH}), 400
+        valid_text = True
+        try:
+            passphrase.encode("utf-8")
+        except UnicodeEncodeError:
+            valid_text = False
+        if not valid_text:
+            return jsonify({"error": "bad_passphrase"}), 400
+        parts = _export_parts(g.user_id, g.account_id)
+        filename = f"alek-export-{datetime.now(timezone.utc).date().isoformat()}.zip.age"
+        stream = _guarded_first_chunk(age_encrypt(zip_stream(parts()), passphrase))
+        return Response(stream, mimetype="application/octet-stream", headers={
+            "Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"})
+
+    @bp.route("/api/user/import/decrypt/open", methods=["POST"])
+    @auth_required
+    @facts_unlock_required
+    async def import_decrypt_open():
+        """Opens the head of an age file: multipart `passphrase` (text) and `head` (file part). Answers the payload key
+        and where the sealed chunks start; the browser then sends the chunks to `/import/decrypt/chunks`."""
+        too_large = jsonify({"error": ImportRefusal.TOO_LARGE.value, "limit_bytes": _DECRYPT_OPEN_CAP_BYTES}), 413
+        if (request.content_length or 0) > _DECRYPT_OPEN_CAP_BYTES:
+            return too_large
+        request.max_content_length = _DECRYPT_OPEN_CAP_BYTES
+        try:
+            form, files = await request.form, await request.files
+        except RequestEntityTooLarge:
+            return too_large
+        passphrase, head_part = form.get("passphrase"), files.get("head")
+        if passphrase is None or head_part is None:
+            return jsonify({"error": "bad_request"}), 400
+        head = head_part.read()
+        try:
+            opened = await _open_under_slot(head, passphrase)
+        except AgeDecryptError:
+            return jsonify({"error": "cannot_decrypt"}), 400
+        except Exception as exc:
+            logger.error(f"💥 Import decrypt open failed: user={g.user_id[:8]}: {type(exc).__name__}")
+            return jsonify({"error": "Internal server error"}), 500
+        return jsonify({
+            "payload_key": base64.b64encode(opened.payload_key).decode("ascii"),
+            "payload_offset": opened.payload_offset,
+            "chunk_size": CHUNK_SIZE,
+            "sealed_chunk_size": SEALED_CHUNK_SIZE,
+        }), 200, {"Cache-Control": "no-store"}
+
+    async def _open_under_slot(head: bytes, passphrase: str):
+        async with _SCRYPT_SLOTS:
+            return await asyncio.to_thread(age_open, head, passphrase)
+
+    @bp.route("/api/user/import/decrypt/chunks", methods=["POST"])
+    @auth_required
+    @facts_unlock_required
+    async def import_decrypt_chunks():
+        """Opens a run of whole sealed chunks: multipart `key` (base64), `first_index` (decimal), `final` ("0"/"1") and
+        `sealed` (file part). Stateless: the key comes with every call. Answers the plaintext bytes."""
+        too_large = jsonify({"error": ImportRefusal.TOO_LARGE.value, "limit_bytes": IMPORT_BATCH_CAP_BYTES}), 413
+        if (request.content_length or 0) > IMPORT_BATCH_CAP_BYTES:
+            return too_large
+        request.max_content_length = IMPORT_BATCH_CAP_BYTES
+        try:
+            form, files = await request.form, await request.files
+        except RequestEntityTooLarge:
+            return too_large
+        key_text, index_text, final_text = form.get("key"), form.get("first_index"), form.get("final")
+        sealed_part = files.get("sealed")
+        key = None
+        try:
+            key = base64.b64decode(key_text or "", validate=True)
+        except (binascii.Error, ValueError):
+            pass
+        if (sealed_part is None or key is None or len(key) != 32 or index_text is None
+                or not _FIRST_INDEX.fullmatch(index_text) or final_text not in ("0", "1")):
+            return jsonify({"error": "bad_request"}), 400
+        sealed = sealed_part.read()
+        try:
+            plain = await asyncio.to_thread(age_decrypt_chunks, key, int(index_text), sealed, final=final_text == "1")
+        except AgeDecryptError:
+            return jsonify({"error": "cannot_decrypt"}), 400
+        except Exception as exc:
+            logger.error(f"💥 Import decrypt chunks failed: user={g.user_id[:8]}: {type(exc).__name__}")
+            return jsonify({"error": "Internal server error"}), 500
+        return Response(plain, mimetype="application/octet-stream", headers={"Cache-Control": "no-store"})
 
     @bp.route("/api/user/import/batch", methods=["POST"])
     @auth_required
@@ -1079,7 +1204,8 @@ def create_user_cabinet_blueprint(
                 raise ImportRefused(ImportRefusal.BAD_FORMAT, "not JSON") from exc
             report = await user_data_import.import_batch(g.user_id, g.account_id, parse_batch(body))
         except ImportRefused as exc:
-            status = {ImportRefusal.TOO_LARGE: 413, ImportRefusal.INACTIVE: 403}.get(exc.reason, 400)
+            status = {ImportRefusal.TOO_LARGE: 413, ImportRefusal.INACTIVE: 403,
+                                                         ImportRefusal.EMBEDDING_UNAVAILABLE: 503}.get(exc.reason, 400)
             logger.warning(f"📥 Data import batch refused: user={g.user_id[:8]} reason={exc.reason.value}")
             return jsonify({"error": exc.reason.value}), status
         except Exception as exc:
