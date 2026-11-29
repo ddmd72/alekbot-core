@@ -26,6 +26,8 @@ about:
   src/ports/mail_index_restore_port.py
   src/composition/user_data_export_setup.py
   src/utils/zip_stream.py
+  src/utils/age_stream.py
+  src/web/static/cabinet-age.js
   src/web/static/privacy.html
   src/web/static/terms.html
 -->
@@ -112,13 +114,29 @@ to change them.
     sent, so it is never held whole in memory, and an archive cut short is visibly broken rather than looking complete.
     Secrets and anything about other people never go in: credentials and tokens, encrypted fields, PIN and passkey
     data, device sessions, outside-assistant clients and worker keys, and the account's member list. A user whose
-    memory is PIN-locked must unlock it first, because the archive holds the facts.
-13. **Restore the index.** After a disconnect deleted the mail index or the drive transcripts, the owner can load such an
-    archive back once the same mailbox or drive is connected again, so the long and costly part of indexing is not
-    redone. The archive is read in the browser and sent in small pieces; the server accepts only the mail index and the
-    transcripts, only for the same user and account, only for a mailbox or drive that is connected now and not in a
-    deletion window, and never overwrites what already exists. Facts, conversations and everything else in an archive
-    are for the owner to keep, not to import.
+    memory is PIN-locked must unlock it first, because the archive holds the facts. The dialog offers two choices: an
+    archive protected with a password the owner picks (a minimum length applies), or the plain archive. The protected
+    file is in a public, standard format (age), so the standard tool of that name opens it without this system. The
+    password is used for that one download and is never stored or logged; if it is lost, nobody can open the file.
+13. **Restore from an archive.** The owner loads an archive back; a protected one asks for its password first. The
+    archive is read in the browser and sent in small pieces, and a protected file is opened on the server one slice at
+    a time, so neither side holds it whole; a file that was cut short is refused before anything is read. Then the
+    dialog asks what to restore. The mail index and the drive transcripts are ticked at the start, memory facts never.
+    - **Mail index and transcripts** serve the case where a disconnect deleted them: once the same mailbox or drive is
+      connected again, the long and costly part of indexing is not redone. They are accepted only for the same user
+      and account, only for a mailbox or drive that is connected now and not in a deletion window, and never overwrite
+      what already exists.
+    - **Memory facts** are added only where the fact is not in memory now; one that exists is never changed, and the
+      live memory always wins. The archive may come from another account of the owner, so a new account can start with
+      the old memory. A private fact of another member is left out, and so is a fact whose identity already belongs to
+      another account. The search data of a restored fact is computed again, never taken from the archive; if that
+      fails, the batch is refused whole and can be sent again. The dialog states four consequences before the owner
+      ticks it: it cannot be undone, and anything unwanted must be removed by hand; duplicates appear when memory
+      already holds the same information written again later; the search data is computed again, which takes time and
+      counts as use on the account; the list of confirmed people and the profile answers are not restored. Cards of
+      people and the summary of the owner's life are derived, and are rebuilt from the restored facts.
+
+    Conversations and everything else in an archive are for the owner to keep, not to import.
 14. **Team.** Only an account owner creates an invitation, for a named email. The link opens a confirmation page, and only
     its button joins.
 15. **Administration.** Visible only to the system owner. It lets him see and change settings of the system, of accounts
@@ -132,7 +150,8 @@ to change them.
   and drives by its user. A drive id of someone else answers "not found".
 - **A delete never removes text the owner did not see.** If the fact changed since the page loaded, the delete is
   refused and the list reloads.
-- **The Cabinet never writes a fact's text.** Only chat and the owner-confirmed paths do.
+- **The Cabinet never writes a fact's text.** Only chat and the owner-confirmed paths do; a restore adds the owner's own
+  archived facts, never edits one.
 - **Safety settings change only here.** Anything that widens what the system reads or sends is the owner's decision made
   at a screen, not something a conversation can do.
 - **Rules live in the route layer, and moving them breaks them silently.** For example, only an owner may invite, a drive
@@ -147,7 +166,9 @@ to change them.
 - **A connect needs a current agreement, and the agreement is recorded with its version.** The server refuses the
   connect, not just the page.
 - **An export never contains a secret, and a partial export never looks whole.**
-- **An import only restores what was thrown away, for the same user, and never over live data.**
+- **An import only restores what was thrown away, and never over live data.** Mail and transcripts only for the same user
+  and account; memory facts also from another account of the owner, and only when the owner ticked them.
+- **A password is never kept.** It is used for one export or one restore and leaves no trace on the server.
 - **Indexes before deploy.** Browsing and counting facts need their composite indexes to exist before the code that
   uses them is deployed.
 
@@ -165,6 +186,8 @@ to change them.
 - [Consent records and the legal pages](../../04_solution_strategy/decisions/consent_records_and_legal_pages.md).
 - [The 24-hour deletion window](../../04_solution_strategy/decisions/disconnect_purge_24h.md): why a disconnect deletes
   after a day and not at once, and why the data export exists.
+- [Encrypted export and restore of facts](../../04_solution_strategy/decisions/encrypted_export_and_fact_restore.md): why
+  the file is in a standard format, why the server opens it, and why facts are restored only when chosen.
 - [Configuration override hierarchy](../../10_rfcs/CONFIG_OVERRIDE_HIERARCHY_RFC.md): the administration area.
 
 ## Where to start reading
@@ -176,4 +199,5 @@ to change them.
 - `src/web/cabinet_memory_inbox.py`: the memory inbox routes.
 - `src/web/cabinet_consents.py` and `src/web/static/cabinet-consents.js`: the agreement sheets and the Data & privacy row.
 - `src/services/user_data_export_service.py` and `src/services/user_data_import_service.py`: the export and the restore.
+- `src/utils/age_stream.py` and `src/web/static/cabinet-age.js`: the protected file, written and opened in slices.
 - `src/web/static/cabinet.html`: the page shell and its sections.

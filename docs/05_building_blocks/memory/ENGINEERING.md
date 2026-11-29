@@ -905,7 +905,8 @@ can show twice or be missed once at a page boundary; reload the list.
 
 The bot never writes facts. The consolidator reads every user message as the owner's own words, so a bot-written save let
 procedures and file notes become facts and directives (`docs/04_solution_strategy/decisions/memory_facts_owner_confirmed.md`). The owner-confirmed path for text that is not the owner's
-own words to this bot, an outside assistant's, is the memory inbox (§5.7), never this session pair.
+own words to this bot, an outside assistant's, is the memory inbox (§5.7), never this session pair. The third path
+is the Cabinet's restore of facts from the owner's own data export (§5.8).
 
 1. On interactive turns only, Smart has the local tool `propose_memory_facts` (`src/agents/core/smart_response_agent.py`).
    Up to `MAX_FACTS_PER_DRAFT` facts, each one line of at most `MAX_FACT_CHARS` plus a source
@@ -1319,6 +1320,34 @@ deadlines: `docs/07_deployment/SCHEDULERS.md`. Wiring: `src/composition/memory_i
 `build_memory`) and `build_worker_tasks`; without a task queue there is no inbox and the three task types answer 501.
 
 **Logs** `[MemoryInbox] …` carry ids and counts, never a submission's or candidate's text, and never a time field's text.
+
+### 5.8 Facts restore from a data export
+
+The third owner-confirmed path into facts (`docs/04_solution_strategy/decisions/encrypted_export_and_fact_restore.md`). The
+owner restores `memory/facts.jsonl` of an export of this system from the Cabinet's "Restore" dialog; the part is
+never pre-selected, and a caller that names no parts sends no facts (`cabinet-zip.js` `importRequests`). Route
+`POST /api/user/import/batch` with `part: "facts"`, at most `IMPORT_FACTS_BATCH_LINES` (200) records per batch
+(`src/domain/user_data_import.py`, `src/services/user_data_import_service.py::UserDataImportService._facts_batch`).
+
+- **Which archives.** Any `alek-export` v1 (`check_format`), also another account's; mail and transcripts still use
+  `check_manifest` (same user and account). `archived_fact` rewrites `account_id` and `created_by_user_id` to the
+  caller's when the archive is from another user or account. It skips a user-private fact whose creator is not the
+  archive's user (`other_user`), and counts a record that is not a valid fact as `invalid` (id mismatch, a missing clock
+  field, a failed `FactEntity` validation, a record of another account in a same-account archive).
+- **Create-only by id.** `FactRepository.stored_account_ids` reads the ids; one stored under the caller's account is
+  `present`, one under another account is skipped `id_taken`; the rest go to `create_absent` (one transaction per chunk of
+  at most 100, a document written meanwhile counts as present). An existing fact is never changed, whatever its state.
+- **Vectors.** The archive's `vector`, `tags_vector`, `metadata_vector`, `label_vector` and rank are dropped (the browser
+  strips them too). `_embed_facts` computes them in one `RETRIEVAL_DOCUMENT` call per batch with the texts of a new fact
+  (`fact_embedding_texts`, §2.6) and the label text of the profile step (`label_text`), billed to the account as
+  "fact restore". A failed call, or a wrong count, refuses the batch (`embedding_unavailable`, HTTP 503): nothing is
+  written, and the same batch can be sent again. No fact text is logged.
+- **After a batch that created something** the biographical cache of the account is refreshed (§4.1). Cards of people are
+  rebuilt by the next profile run.
+- **Not restored.** The confirmed people list and the profile answers (both are in the archive), and anything derived
+  (person cards, the baseline cache).
+- **Safe re-run.** Every ingredient is idempotent: a batch sent twice reports the second time `present` and writes
+  nothing; an interrupted restore is finished by sending the whole archive again.
 
 ---
 

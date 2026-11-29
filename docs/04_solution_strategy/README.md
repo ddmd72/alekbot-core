@@ -50,6 +50,7 @@ is held until the owner confirms it, word for word.
 
 Decisions: [memory facts are owner-confirmed](./decisions/memory_facts_owner_confirmed.md),
 [the memory inbox for outside assistants](./decisions/memory_inbox_external_submissions.md),
+[encrypted export and restore of facts](./decisions/encrypted_export_and_fact_restore.md),
 [standing directives](./decisions/standing_directives.md),
 [fact versions and one writer per account](./decisions/fact_versions_one_writer.md),
 [when unsure, keep the fact and ask](./decisions/fact_review_and_owner_questions.md),
