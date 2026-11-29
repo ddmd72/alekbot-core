@@ -45,13 +45,7 @@ from ..domain.device_session import SessionRevokeReason
 from ..domain.facts_pin_chat import is_code_command, reply_for
 from ..domain.facts_pin_policy import PinSurface
 from ..domain.drive_note_receipt import render_drive_note_erase, render_drive_note_erased, render_drive_note_receipt
-from ..domain.external_task_receipt import (
-    EXTERNAL_TASK_RECEIPT_DELIVERY,
-    SEND_BUTTON_PLATFORMS,
-    render as render_external_task_receipt,
-    send_button,
-    send_refusal_reply,
-)
+from ..domain.external_task_receipt import EXTERNAL_TASK_RECEIPT_DELIVERY, send_refusal_reply
 from ..domain.external_task_refusal import ExternalTaskRefused
 from ..domain.memory_fact import (
     MEMORY_PREVIEW_DELIVERY,
@@ -91,7 +85,7 @@ from ..utils.telemetry import start_span
 from ..utils.logging_context import set_log_context
 from ..domain.settings import ConsolidationSettings
 from ..services.rich_content_service import RichContentService
-from ..services.user_notification_service import UserNotificationService
+from ..services.user_notification_service import UserNotificationService, post_task_receipt_to
 from ..services.document_delivery_service import DocumentDeliveryService
 from ..services.channel_binding_service import ChannelBindingService
 from ..domain.channel_binding import ChannelBinding
@@ -480,22 +474,18 @@ class ConversationHandler(ConversationHandlerPort):
         response_channel: ResponseChannel,
         thread_id: Optional[str],
     ) -> None:
-        """Deliver an external task's receipt (EXTERNAL_TASK_QUEUE_RFC §5.3, "Every create is visible"): a literal
-        notice — the FULL task text byte for byte in `task-<id>.txt`, then the worker, the title and the id in a literal
-        message. A held task then gets its `$task send` command alone as a third message.
-        On Slack, with the Send button wired, that message carries the button too (`_post_task_command`). When the
-        receipt fails the command is not sent: the owner never confirms text they were not shown. A failed post never
-        fails the turn: the task is stored."""
+        """Deliver an external task's receipt (EXTERNAL_TASK_QUEUE_RFC §5.3, "Every create is visible") through
+        `post_task_receipt_to`, the one implementation the create's own post (a voice request) shares: the literal
+        notice, then a held task's `$task send` command alone, which on Slack, with the Send button wired, carries the
+        button too, in the receipt's thread when it has one. When the receipt fails the command is not sent: the owner
+        never confirms text they were not shown. A failed post never fails the turn: the task is stored."""
         language = getattr(response_channel, "language", None)
 
         def strings(message: UIMessage) -> str:
             return self._ui_string_for_language(language, message)
 
         try:
-            notice, command = render_external_task_receipt(item.data, strings)
-            await self._send_literal_notice(notice, response_channel, thread_id)
-            if command:
-                await self._post_task_command(item, command, strings, response_channel, thread_id)
+            await post_task_receipt_to(response_channel, item.data, strings, self._task_send_buttons, thread_id)
         except Exception as e:
             logger.error("⚠️ [ConversationHandler] %s delivery failed: %s", item.type, e, exc_info=True)
 
@@ -509,36 +499,6 @@ class ConversationHandler(ConversationHandlerPort):
             content=notice.content, filename=notice.filename, title=notice.title, thread_id=thread_id,
         )
         await response_channel.send_literal(notice.message, thread_id)
-
-    async def _post_task_command(
-        self,
-        item: DeliveryItem,
-        command: str,
-        strings: Callable[[UIMessage], str],
-        response_channel: ResponseChannel,
-        thread_id: Optional[str],
-    ) -> None:
-        """The command message of a held task. On a platform with buttons (`SEND_BUTTON_PLATFORMS`) and with the click
-        path wired, it is the interactive message of `send_button`: the same command text with one «Send» button whose
-        press releases the task as the pasted command does; it goes in the receipt's thread when the receipt has one.
-        Anywhere else, or when that post fails (logged), the command is sent alone, as plain text: the command always
-        reaches the owner."""
-        buttons = self._task_send_buttons
-        platform = getattr(response_channel, "platform", None)
-        if buttons is not None and platform in SEND_BUTTON_PLATFORMS:
-            message = send_button(item.data, strings(UIMessage.EXTERNAL_TASK_SEND_BUTTON))
-            if message is not None:
-                channel_id = response_channel.channel_id
-                try:
-                    if thread_id:
-                        await buttons.post_reply(platform, channel_id, message, thread_id)
-                    else:
-                        await buttons.post(platform, channel_id, message)
-                    return
-                except Exception as e:
-                    logger.error("⚠️ [ConversationHandler] the Send button was not posted, the command goes alone: %s",
-                                 type(e).__name__, exc_info=True)
-        await response_channel.send_message(command, thread_id)
 
     def _render_skill_change_line(self, language: Optional[str], line: dict) -> str:
         """Localize one `FileChangeLine` dict (Task 6's `change_summary`) for the channel's

@@ -9,8 +9,9 @@ import pytest
 from src.domain.agent import AgentResponse, AgentStatus
 from src.domain.external_task_entry import REMINDER_RUN_ORIGIN
 from src.domain.user import UserBotConfig
+from src.domain.voice_errand import ASK_ALEK_RUN_ORIGIN, SEND_TO_CHAT_RUN_ORIGIN
 from src.infrastructure.agent_coordinator import AgentCoordinator
-from src.infrastructure.agent_manifest import ALL_DESCRIPTORS, QUICK_RESPONSE, Intent
+from src.infrastructure.agent_manifest import ALL_DESCRIPTORS, QUICK_RESPONSE, VOICE_CALL_CHAIN, Intent
 from src.infrastructure.agent_registry import AgentRegistry
 from tests.support.scripted_llm import ScriptedLLM, text, tools
 from tests.support.tool_e2e import smart_message, smart_rig
@@ -97,3 +98,26 @@ async def test_a_reminders_run_is_offered_the_queue_but_not_the_interactive_only
 
 def test_quick_never_sees_the_intent():
     assert QUEUE not in {i["name"] for i in registry().get_available_intents_for(QUICK_RESPONSE)}
+
+
+# --- a voice request (decision record external_task_voice_entry) ------------------------------------------------------
+
+VOICE_CHAIN = list(VOICE_CALL_CHAIN)
+
+
+@pytest.mark.parametrize("flag,context,expected", [
+    (True, {"interactive": False, "run_origin": ASK_ALEK_RUN_ORIGIN, "_call_chain": VOICE_CHAIN}, True),
+    (True, {"interactive": False, "run_origin": SEND_TO_CHAT_RUN_ORIGIN, "_call_chain": VOICE_CHAIN}, True),
+    (False, {"interactive": False, "run_origin": ASK_ALEK_RUN_ORIGIN, "_call_chain": VOICE_CHAIN}, False),   # the flag
+    (True, {"interactive": False, "run_origin": ASK_ALEK_RUN_ORIGIN}, False),                     # no call chain
+    (True, {"interactive": False, "run_origin": ASK_ALEK_RUN_ORIGIN,
+            "_call_chain": [*VOICE_CHAIN, "smart_response_agent"]}, False),                     # one more hop
+    (True, {"interactive": False, "run_origin": ASK_ALEK_RUN_ORIGIN, "_call_chain": VOICE_CHAIN[:1]}, False),
+    (True, {"interactive": False, "run_origin": "voice:delegate", "_call_chain": VOICE_CHAIN}, False),
+    (True, {"interactive": False, "run_origin": REMINDER_RUN_ORIGIN, "_call_chain": VOICE_CHAIN}, False),
+])
+async def test_the_intent_is_offered_on_a_voice_request_only_to_the_smart_the_gateway_reached(flag, context, expected):
+    llm, _, _ = await run([text("ok")], flag=flag, **context)
+    intents = offered(llm)
+    assert (QUEUE in intents) is expected
+    assert not QUEUE_TOOLS & {t["name"] for t in llm.requests[0].tools}                      # never a local queue tool

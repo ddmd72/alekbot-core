@@ -30,7 +30,9 @@ from src.domain.external_task_texts import (
     ERROR_NOT_THE_BRIEF,
     CREATE_DESCRIPTION_CHAT,
     CREATE_DESCRIPTION_REMINDER,
+    CREATE_DESCRIPTION_VOICE,
     NOTE_PENDING,
+    NOTE_PENDING_VOICE,
     NOTE_QUEUED,
 )
 from src.domain.llm import PROMPT_CACHE_BOUNDARY, LLMRequest, LLMResponse
@@ -39,7 +41,9 @@ from src.domain.untrusted_text import EXTERNAL_REMINDER
 from src.domain.run_deadline import CURRENT_RUN_DEADLINE
 from src.domain.turn_clock import CURRENT_TURN_CLOCK, TurnClock
 from src.domain.user import InactiveReason
+from src.domain.voice_errand import ASK_ALEK_RUN_ORIGIN, SEND_TO_CHAT_RUN_ORIGIN
 from src.infrastructure import agent_config
+from src.infrastructure.agent_manifest import EXTERNAL_TASKS, VOICE_CALL_CHAIN
 from src.infrastructure.notification_sla import NOTIFICATION_SLA
 from src.services.localization_service import LocalizationService
 from src.services.user_notification_service import UserNotificationService
@@ -475,3 +479,69 @@ async def test_a_reminders_receipt_that_cannot_be_posted_leaves_the_task_queued_
     assert task.status is S.QUEUED and channel.posts == []      # no message without its file
     queued = NOTE_QUEUED.format(task_id=task.task_id, worker="research", title=TITLE)
     assert response.status is AgentStatus.SUCCESS and queued in response.result and response.delivery_items == []
+
+
+# --- a request from a voice call: held like a chat create, its receipt posted to the owner's chat by the create --------
+
+PUMPS_TITLE = "Heat pumps in Springfield"
+PUMPS_TEXT = "Find heat pump installers in Springfield and what each charges"
+PUMPS_NOTE = "Alex asked for this during a call; list the installers with prices, cheapest first."
+PUMPS = ("create_external_task", {"worker": "research", "title": PUMPS_TITLE, "text": PUMPS_TEXT, "note": PUMPS_NOTE})
+PUMPS_INSTRUCTION = f"{STAMP} Hand this to research, word for word:\n\n{PUMPS_TEXT}"
+VOICE_CHAIN = [*VOICE_CALL_CHAIN, EXTERNAL_TASKS.agent_id]
+
+
+def voice_run(origin=ASK_ALEK_RUN_ORIGIN, chain=VOICE_CHAIN):
+    """The specialist's context on the voice path: no interactive turn, the gateway's origin, Lelik's chain."""
+    return {"interactive_delivery": None, "run_origin": origin, "_call_chain": list(chain)}
+
+
+@pytest.mark.parametrize("origin", [ASK_ALEK_RUN_ORIGIN, SEND_TO_CHAT_RUN_ORIGIN])
+async def test_a_voice_request_creates_a_held_task_and_posts_its_receipt_with_the_command_itself(world, origin):
+    llm, notifications = ScriptedLLM([tools(PUMPS), text("Waits for Alex in the chat.")]), RecordingReceipts()
+    response = await specialist_rig(llm, world, notifications=notifications).execute(
+        specialist_message(PUMPS_INSTRUCTION, **voice_run(origin)))
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+    [task] = world.tasks.tasks.values()
+    assert (task.status, task.entry, task.text, task.origin) == (S.HELD, TaskEntry.VOICE, PUMPS_TEXT, ORIGIN)
+    assert task.hold is not None and [j["kind"] for j in world.jobs("external_task_timer")] == ["hold"]
+    assert response.status is AgentStatus.SUCCESS and response.delivery_items == []    # nothing for the gateway to drop
+    [(user_id, account_id, data, channel)] = notifications.posted
+    assert (user_id, account_id) == (USER_ID, ACCOUNT_ID)
+    assert channel == {"channel_id_override": ORIGIN.channel_id, "platform_override": ORIGIN.platform}
+    assert data["status"] == "held" and data["text"] == PUMPS_TEXT and data["command"].startswith("$task send ")
+    held = NOTE_PENDING_VOICE.format(task_id=task.task_id, worker="research", hours=HOURS)
+    assert response.result == "\n\n".join([ANSWER_RESULTS_HEAD, held]) + (
+        f"\n\n{ANSWER_NOTE_HEAD}\nWaits for Alex in the chat.")
+    assert create_declaration(llm)["description"] == CREATE_DESCRIPTION_VOICE
+    code = data["command"].split()[-1]
+    assert all(code not in str(r) for _, r in tool_results(llm)) and code not in response.result
+
+
+@pytest.mark.parametrize("context", [
+    voice_run(chain=[EXTERNAL_TASKS.agent_id]),                                        # voice origin, chat-shaped chain
+    {"_call_chain": VOICE_CHAIN},                                                      # a chat turn, a voice chain
+    voice_run(chain=[*VOICE_CALL_CHAIN, "smart_response_agent", EXTERNAL_TASKS.agent_id]),   # a nested Smart on a call
+    voice_run(chain=[VOICE_CALL_CHAIN[0], EXTERNAL_TASKS.agent_id]),                   # no gateway hop
+    voice_run(chain=[*VOICE_CALL_CHAIN]),                                              # not through the coordinator
+    voice_run(origin="voice:delegate"),                                                # Lelik's own delegate
+], ids=["voice_chat_chain", "chat_voice_chain", "voice_nested_smart", "voice_no_gateway", "voice_no_hop",
+        "voice_delegate"])
+async def test_every_mixed_voice_case_is_refused_with_the_code_line_and_no_model_call(world, context):
+    llm, notifications = ScriptedLLM([]), RecordingReceipts()
+    response = await specialist_rig(llm, world, notifications=notifications).execute(
+        specialist_message(PUMPS_INSTRUCTION, **context))
+    assert response.status is AgentStatus.SUCCESS and response.result == ANSWER_UNAVAILABLE_TURN
+    assert llm.requests == [] and world.tasks.tasks == {} and response.delivery_items == []
+    assert notifications.posted == []
+
+
+async def test_a_voice_receipt_that_cannot_be_posted_leaves_the_task_held_and_the_answer_standing(world):
+    channel = ReceiptChannel(broken_file=True)
+    response, _ = await run_notified(world, [tools(CREATE), text("Held.")], channel, **voice_run())
+
+    [task] = world.tasks.tasks.values()
+    assert task.status is S.HELD and channel.posts == []         # no message, no command without its file
+    held = NOTE_PENDING_VOICE.format(task_id=task.task_id, worker="research", hours=HOURS)
+    assert response.status is AgentStatus.SUCCESS and held in response.result and response.delivery_items == []

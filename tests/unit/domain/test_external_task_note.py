@@ -185,3 +185,12 @@ def test_a_task_without_a_note_or_without_its_entry_gets_the_alert_of_old(status
 def test_braces_in_a_note_stay_text():
     note = "Present {path} and {task_id} as written; {unknown} too."
     assert f"\n\n{note}\n\n---\n" in render_alert(K.DONE, task(note=note), PATH)
+
+
+@pytest.mark.parametrize("status,failure,path,kind", CASES)
+def test_a_voice_tasks_alert_says_it_came_from_a_call_and_was_confirmed_in_the_chat(status, failure, path, kind):
+    framing = render_alert(kind, task(status, failure=failure, entry=TaskEntry.VOICE), path).partition("\n\n---\n")[0]
+    assert "at the owner's request during a voice call" in framing
+    assert "the owner confirmed the note together with the brief in the chat before the task left" in framing
+    assert "reminders" not in framing and "in a chat turn" not in framing
+    assert framing.endswith(f"{OWN_INTENT}\n\n{NOTE}")

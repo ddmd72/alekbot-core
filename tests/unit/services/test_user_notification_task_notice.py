@@ -10,7 +10,10 @@ Alex Doe is `usr-1`; the worker is `research`.
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
 from src.adapters.file_localization_adapter import FileLocalizationAdapter
+from src.adapters.slack.interactive_message_adapter import SlackInteractiveMessageAdapter
 from src.domain.agent import AgentResponse, DeliveryItem
 from src.domain.external_task import ExternalTaskStatus
 from src.domain.external_task_receipt import EXTERNAL_TASK_RECEIPT_DELIVERY, receipt_data
@@ -18,6 +21,11 @@ from src.domain.external_task_views import CreatedTask
 from src.domain.messaging import SmartResponse
 from src.domain.notification import NotificationChannel
 from src.domain.notification_kind import NotificationKind
+from src.domain.settings import ConsolidationSettings
+from src.domain.ui_messages import UIMessage
+from src.handlers.command_services import CommandServices
+from src.handlers.conversation_handler import ConversationHandler
+from src.infrastructure.interactive_message_router import InteractiveMessageRouter
 from src.infrastructure.notification_sla import NOTIFICATION_SLA
 from src.services.localization_service import LocalizationService
 from src.services.user_notification_service import UserNotificationService
@@ -138,3 +146,100 @@ async def test_a_receipt_that_cannot_be_rendered_is_not_posted_and_its_text_is_n
     assert channel.posts == []                                  # nothing is posted
     [logged] = errors
     assert "ValueError" in logged and TEXT not in logged and TITLE not in logged
+
+
+# --- a voice request's held receipt: the notice, then the command with the «Send» button, the chat turn's own path ------
+# The real `InteractiveMessageRouter` and `SlackInteractiveMessageAdapter`, mocked at the slack_sdk client only; the same
+# receipt delivered by the real `ConversationHandler` is the reference. The task is Alex's heat-pump search (`t2`).
+
+HELD = receipt_data(CreatedTask(task_id="t2", status=ExternalTaskStatus.HELD, label="research",
+                                title="Heat pumps in Springfield",
+                                text="Find heat pump installers in Springfield and what each charges",
+                                note="Alex asked for this during a call; list the shops with prices.", code="c0ffee"))
+SEND_EN = FileLocalizationAdapter().get_ui_string("en", UIMessage.EXTERNAL_TASK_SEND_BUTTON)
+
+
+class CommandChannel(Channel):
+    """A recording channel that also takes the command message: platform, id and language as a chat turn's channel."""
+
+    def __init__(self, platform: str = "slack") -> None:
+        super().__init__()
+        self.platform, self.channel_id, self.language = platform, "C-garden", "en"
+
+    async def send_message(self, text: str, thread_id=None, link_list=None) -> None:
+        self.posts.append(("message", text))
+
+
+def _slack_client() -> MagicMock:
+    client = MagicMock()
+    client.chat_postMessage = AsyncMock(return_value={"ok": True, "channel": "C-garden", "ts": "1764400000.000100"})
+    return client
+
+
+def _held_service(channel: CommandChannel, buttons, *, sessions=None) -> UserNotificationService:
+    factory = MagicMock()
+    factory.create.side_effect = lambda platform, channel_id: channel if channel_id == "C-garden" else None
+    return UserNotificationService(
+        state_repo=AsyncMock(), channel_factory=factory, coordinator=Bot("", []), notification_sla=NOTIFICATION_SLA,
+        session_store=sessions, localization=LocalizationService(FileLocalizationAdapter()), task_send_buttons=buttons)
+
+
+async def _post_held(service: UserNotificationService, platform: str = "slack") -> bool:
+    return await service.post_task_receipt("usr-1", "acc-1", HELD, channel_id_override="C-garden",
+                                           platform_override=platform)
+
+
+async def test_a_held_receipt_posts_its_notice_then_the_button_message_the_chat_turn_posts_for_the_same_task():
+    voice_client, chat_client = _slack_client(), _slack_client()
+    sessions = MagicMock()
+    sessions.append_messages_batch = AsyncMock()
+    voice = CommandChannel()
+
+    posted = await _post_held(_held_service(
+        voice, InteractiveMessageRouter({"slack": SlackInteractiveMessageAdapter(voice_client)}), sessions=sessions))
+
+    assert posted is True
+    [(filed, filename), (lit, message)] = voice.posts               # the command went as the button message
+    assert (filed, filename, lit) == ("file", "task-t2.txt", "literal") and "t2" in message
+    assert "c0ffee" not in message
+    chat = CommandChannel()
+    handler = ConversationHandler(
+        coordinator=MagicMock(), agent_factory=MagicMock(), global_config=ConsolidationSettings(threshold=50, batch_size=30),
+        localization=LocalizationService(FileLocalizationAdapter()),
+        commands=CommandServices(task_send_buttons=InteractiveMessageRouter(
+            {"slack": SlackInteractiveMessageAdapter(chat_client)})))
+    await handler._deliver_item(DeliveryItem(EXTERNAL_TASK_RECEIPT_DELIVERY, HELD), chat, None, "usr-1")
+    assert chat.posts == voice.posts                                 # the same notice, byte for byte
+    assert voice_client.chat_postMessage.call_args == chat_client.chat_postMessage.call_args
+    blocks = voice_client.chat_postMessage.call_args.kwargs["blocks"]
+    assert blocks[0]["text"]["text"] == "`$task send c0ffee`"
+    assert [(b["action_id"], b["text"]["text"]) for b in blocks[1]["elements"]] == [("c0ffee", SEND_EN)]
+    sessions.append_messages_batch.assert_not_awaited()             # not in history, like the chat turn's receipt
+
+
+@pytest.mark.parametrize("platform,buttons,client", [
+    ("telegram", True, None),       # no buttons on Telegram
+    ("slack", False, None),         # no button port wired
+    ("slack", True, "broken"),      # the button post fails
+], ids=["telegram", "no_port", "button_failed"])
+async def test_without_a_button_the_held_receipt_posts_the_plain_command_after_its_notice(platform, buttons, client):
+    slack = _slack_client()
+    if client == "broken":
+        slack.chat_postMessage.side_effect = RuntimeError("slack down")
+    channel = CommandChannel(platform)
+    router = InteractiveMessageRouter({"slack": SlackInteractiveMessageAdapter(slack)}) if buttons else None
+
+    assert await _post_held(_held_service(channel, router), platform) is True
+
+    assert [kind for kind, _ in channel.posts] == ["file", "literal", "message"]
+    assert channel.posts[-1] == ("message", "`$task send c0ffee`")
+
+
+async def test_a_held_receipt_whose_file_fails_posts_no_command_and_no_button():
+    slack, channel = _slack_client(), CommandChannel()
+    channel.broken_file = True
+
+    assert await _post_held(_held_service(
+        channel, InteractiveMessageRouter({"slack": SlackInteractiveMessageAdapter(slack)}))) is False
+
+    assert channel.posts == [] and slack.chat_postMessage.call_count == 0

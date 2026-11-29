@@ -56,6 +56,7 @@ from .drive_profile import LIFE_DOMAINS_MAX
 from . import drive_ref
 from .drive_ref import DriveRef, is_valid_tag
 from .user_drive import DriveItem
+from .voice_errand import VOICE_RUN_ORIGINS
 
 # -- parameters (§15) ---------------------------------------------------------------------------------------------
 
@@ -84,7 +85,7 @@ ERASE_SCOPE_ONE = "one"
 ERASE_SCOPE_ALL = "all"
 # §4.2 (D5 as amended by D18, N8): the run origins that are an owner turn besides a chat message. An explicit list,
 # never a prefix match: a future `voice:` origin is out until it is added on purpose.
-OWNER_TURN_RUN_ORIGINS: FrozenSet[str] = frozenset({"voice:ask_alek", "voice:send_to_chat"})
+OWNER_TURN_RUN_ORIGINS: FrozenSet[str] = VOICE_RUN_ORIGINS
 
 # §4.4 step 7: how soon the note shows in search (the receipt's searchability line)
 STATUS_SOON = "soon"                 # a record whose card will carry the note within minutes

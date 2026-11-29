@@ -3,7 +3,7 @@
 late by `register_late_platform`, once its adapter exists.
 
 The Slack app is built here, before the notification service and the memory review, whose questions are posted through
-its client; the Slack adapter is built later over the same app.
+its client, and so is the one interactive-message router over it; the Slack adapter is built later over the same app.
 """
 from dataclasses import dataclass
 from typing import Any, Optional
@@ -13,12 +13,15 @@ from slack_bolt.async_app import AsyncApp
 from ..adapters.firestore_notification_state_adapter import FirestoreNotificationStateAdapter
 from ..adapters.gcs_media_adapter import GcsMediaAdapter
 from ..adapters.notification_channel_factory import NotificationChannelFactory
+from ..adapters.plain_text_interactive_message_adapter import PlainTextInteractiveMessageAdapter
 from ..adapters.playwright_html_renderer import PlaywrightHtmlRenderer
 from ..adapters.slack.interactive_message_adapter import PLATFORM as SLACK_PLATFORM
+from ..adapters.slack.interactive_message_adapter import SlackInteractiveMessageAdapter
 from ..adapters.slack.media_adapter import SlackMediaAdapter
 from ..adapters.slack.response_channel import SlackResponseChannel
 from ..config.environment import EnvironmentConfig
 from ..infrastructure.agent_coordinator import AgentCoordinator
+from ..infrastructure.interactive_message_router import InteractiveMessageRouter
 from ..infrastructure.notification_sla import NOTIFICATION_SLA
 from ..ports.html_renderer_port import HtmlRendererPort
 from ..services.file_link_service import FileLinkService
@@ -33,7 +36,10 @@ from .sandbox_client_setup import build_html_renderer
 
 @dataclass(frozen=True)
 class Notifications:
-    """`html_renderer` None: ENABLE_HTML_RENDERER is off (no widget images, on either platform)."""
+    """`html_renderer` None: ENABLE_HTML_RENDERER is off (no widget images, on either platform). `interactive` is the
+    one interactive-message router (Facts S4 plan §3.20: buttons on Slack, numbered text on Telegram): the memory review
+    and the click path post through it, and the notification service posts the «Send» button of a held external task's
+    receipt through it."""
 
     slack_app: AsyncApp
     html_renderer: Optional[HtmlRendererPort]
@@ -41,6 +47,7 @@ class Notifications:
     channel_factory: NotificationChannelFactory
     state_repo: FirestoreNotificationStateAdapter
     service: UserNotificationService
+    interactive: InteractiveMessageRouter
 
 
 def build_notifications(config: dict, db_client: Any, env_config: EnvironmentConfig, *, coordinator: AgentCoordinator,
@@ -72,6 +79,10 @@ def build_notifications(config: dict, db_client: Any, env_config: EnvironmentCon
                                                         bot_token=bot_token),
     )
     channel_factory = NotificationChannelFactory({slack_kit.platform: slack_kit.channel})
+    interactive = InteractiveMessageRouter({
+        SLACK_PLATFORM: SlackInteractiveMessageAdapter(app.client),
+        "telegram": PlainTextInteractiveMessageAdapter(channel_factory),
+    })
     service = UserNotificationService(
         state_repo=state_repo,
         channel_factory=channel_factory,
@@ -84,6 +95,9 @@ def build_notifications(config: dict, db_client: Any, env_config: EnvironmentCon
         localization=languages.localization,
         language=languages.resolver,
         inactive_users=inactive_users,
+        # The «Send» button of a held task's receipt that a voice request's create posts itself (external task queue).
+        task_send_buttons=interactive,
     )
     return Notifications(slack_app=app, html_renderer=html_renderer, slack_kit=slack_kit,
-                         channel_factory=channel_factory, state_repo=state_repo, service=service)
+                         channel_factory=channel_factory, state_repo=state_repo, service=service,
+                         interactive=interactive)

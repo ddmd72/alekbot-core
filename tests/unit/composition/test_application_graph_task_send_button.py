@@ -29,3 +29,8 @@ async def test_the_chat_handlers_post_the_button_through_the_click_services_rout
 
     for adapter in (app.slack_adapter, app.telegram_adapter):
         assert adapter.conversation_handler._task_send_buttons is router
+
+
+async def test_the_notification_service_posts_a_voice_receipts_button_through_the_same_router(prod_graph: ProdGraph):
+    app = prod_graph.app
+    assert app.notification_service._task_send_buttons is app.worker_handler._interactive_choice._interactive
