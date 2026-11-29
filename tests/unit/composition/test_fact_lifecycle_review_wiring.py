@@ -20,7 +20,11 @@ async def test_the_janitor_reads_the_owner_and_the_interval_through_the_graphs_o
     app = prod_graph.app
     sweep = app.worker_handler._fact_lifecycle_sweep
 
-    assert sweep._account_repo is app.account_repo and sweep._user_repo is app.user_repo
+    # S3: the review interval is resolved by the graph's one ConfigurationService (effective_for), which reads the
+    # graph's own user and account stores; the owner comes from the review's timezone resolver
+    configuration = sweep._configuration
+    assert configuration is not None and configuration is app.container.config_service
+    assert configuration._account_repo is app.account_repo and configuration._user_repo is app.user_repo
     assert sweep._owner_zones is app.worker_handler._fact_review._owner_zones
 
 
