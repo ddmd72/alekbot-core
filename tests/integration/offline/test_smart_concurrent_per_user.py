@@ -51,6 +51,7 @@ from src.ports.llm_port import (
     UsageMetadata,
 )
 from src.adapters.in_memory_provider_resilience import InMemoryProviderResilience
+from tests.support.model_settings import resolved
 
 
 # Time each LLM call takes (in the mock). Two concurrent calls on the SAME
@@ -176,7 +177,7 @@ def smart_agent_with_concurrent_providers():
         session_store=session_store,
         prompt_builder=prompt_builder,
         resolver=resolver,
-        user_config=UserBotConfig(),
+        user_config=resolved(UserBotConfig()),
         coordinator=coordinator,
     )
 

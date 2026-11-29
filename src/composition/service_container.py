@@ -111,6 +111,7 @@ from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
 
 
+
 class ServiceContainer:
     """
     Owns all shared (singleton-per-worker) services and adapters.
@@ -310,13 +311,21 @@ class ServiceContainer:
         # ------------------------------------------------------------------
         # Config + biographical context (shared; per-user limits resolved later)
         # ------------------------------------------------------------------
+        # The text LLM registry first: the config service's built-in floor carries the catalogue of its tier models.
+        self.registry = ProviderRegistry()
+        self.registry.register("gemini", self.llm_port)
+        self.registry.register("claude", self.claude_service)
+        if self.grok_service:
+            self.registry.register("grok", self.grok_service)
+        if self.openai_service:
+            self.registry.register("openai", self.openai_service)
         # The graph passes its user store; a container built without one (scripts, tests) reads users through a store
         # of its own over the same database.
         self.system_config_store = FirestoreSystemConfigStore(db_client, env_config.system_config_collection)
         self.config_service = ConfigurationService(
             user_repo=user_repo if user_repo is not None else FirestoreUserRepository(db_client, env_config, account_repo),
             account_repo=account_repo,
-            built_in=build_built_in_config(config["CONSOLIDATION"]),
+            built_in=build_built_in_config(config["CONSOLIDATION"], registry=self.registry),
             system_store=self.system_config_store,
         )
         self.repository = FirestoreFactRepository(
@@ -333,17 +342,7 @@ class ServiceContainer:
         # Shared fact write service (no per-user deps)
         self.fact_write_service = FactWriteService(embedding_service=self.embedding_service)
 
-        # ------------------------------------------------------------------
-        # Provider registry + context builder
-        # ------------------------------------------------------------------
-        self.registry = ProviderRegistry()
-        self.registry.register("gemini", self.llm_port)
-        self.registry.register("claude", self.claude_service)
-        if self.grok_service:
-            self.registry.register("grok", self.grok_service)
-        if self.openai_service:
-            self.registry.register("openai", self.openai_service)
-
+        # Context builder (over the provider registry built above) ----------
         self.cache_strategy = PromptCacheStrategy()
         # Alerting proxy factory — only when an alert sink (Slack webhook) is wired.
         # Wraps every agent's provider so any LLMClientError (4xx) pushes an alert.
@@ -378,6 +377,7 @@ class ServiceContainer:
             prompt_builder=PromptBuilder(repo=None, assembly_service=self.assembly_service),
             quota_service=quota_service,
             prompt_content_store=self.prompt_content_store,
+            effective_config=self.config_service.effective_for,
         )
         # The owner-confirmed people list (FACT_PROFILE_RFC §4.5): on the container so every builder of the profile
         # step reads the same list; a step built without it would fingerprint facts without the entries they name.
@@ -462,6 +462,7 @@ class ServiceContainer:
         documents: Optional[DocumentService] = (
             build_document_service(
                 context_builder=self.context_builder, users=user_repo, assembly_service=self.assembly_service,
+                effective_config=self.config_service.effective_for,
                 quota=quota_service, transcriber=document_backends.transcriber,
                 transcript_cache=FirestoreTranscriptCache(db_client, env_config.audio_transcripts_collection),
                 parser=document_backends.parser)

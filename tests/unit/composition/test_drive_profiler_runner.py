@@ -21,6 +21,7 @@ from src.adapters.in_memory_provider_resilience import InMemoryProviderResilienc
 from src.domain.llm import ProviderCapabilities
 from tests.unit.agents.drive_model_fakes import ScriptedLLM, prompt_builder, reply
 from tests.unit.agents.test_drive_profiler_agent import ANSWER
+from tests.support.model_settings import resolving
 
 
 def _request(kind="pdf"):
@@ -40,11 +41,11 @@ def _runner(script, fallback_script=None, user_missing=False, build_error=None, 
     llm = ScriptedLLM(script)
     fallback = ScriptedLLM(fallback_script) if fallback_script is not None else None
     users = AsyncMock()
-    users.get_user.return_value = None if user_missing else SimpleNamespace(config=UserBotConfig())
+    users.get_user.return_value = None if user_missing else SimpleNamespace(account_id=None, config=UserBotConfig())
     contexts = MagicMock()
     contexts.build.side_effect = build_error
     contexts.build.return_value = _ctx(llm, fallback)
-    return DriveProfilerRunner(contexts, users, builder or prompt_builder(), quota_service=quota), llm, contexts
+    return DriveProfilerRunner(contexts, users, builder or prompt_builder(), quota_service=quota, effective_config=resolving(users)), llm, contexts
 
 
 def test_it_is_the_port():

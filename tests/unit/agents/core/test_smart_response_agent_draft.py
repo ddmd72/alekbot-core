@@ -12,6 +12,7 @@ from src.ports.llm_port import (
     LLMPort, LLMResponse, Message, MessagePart, ProviderCapabilities, ToolCall, UsageMetadata,
 )
 from src.services.agent_context_builder import AgentExecutionContext
+from tests.support.model_settings import resolved
 
 SKILL = Skill(name="flight-status", description="Use when a flight is asked about.", body="1. Open.", version=1)
 
@@ -44,7 +45,7 @@ def _agent(skill_service, history=None):
         config=AgentConfig(agent_id="smart_response_agent_u1", agent_type="smart_response",
                            llm_model="m", timeout_ms=60000, metadata={"user_id": "u1"}),
         execution_context=ctx, session_store=store, prompt_builder=builder, resolver=resolver,
-        user_config=UserBotConfig(), coordinator=coordinator, skill_service=skill_service,
+        user_config=resolved(UserBotConfig()), coordinator=coordinator, skill_service=skill_service,
     )
     return agent, llm, builder
 

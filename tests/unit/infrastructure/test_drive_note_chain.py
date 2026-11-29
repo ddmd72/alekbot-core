@@ -49,6 +49,7 @@ from tests.support.tool_e2e import StubPromptBuilder, smart_rig
 from tests.unit.agents.test_drive_agent_note_tool_fields_e2e import World as NoteWorld
 from tests.unit.agents.test_drive_agent_note_tool_fields_e2e import specialist
 from tests.unit.services.test_drive_note_service import ACC, U, Env
+from tests.support.model_settings import resolved
 
 REPAIR = "the bathroom repair invoice from Reformas Exemplo"
 CHAT = {"user_id": U, "account_id": ACC, "session_id": f"{U}:C1", "turn_id": "turn-7", "interactive_delivery": True,
@@ -76,7 +77,7 @@ def _world(monkeypatch, env: Env):
     profile.config = UserBotConfig(timezone="Europe/Madrid")
     context_builder = MagicMock()
     context_builder.build.return_value = MagicMock(provider=MagicMock(), model_name="claude-sonnet-5-5")
-    ctx = _UserContext(user_profile=profile, prompt_builder=prompts)
+    ctx = _UserContext(user_profile=profile, prompt_builder=prompts, model_settings=resolved(profile.config))
     fake = SimpleNamespace(
         _cache={U: {"_user_context": ctx, "_lazy_agent_ids": [], "last_used": time.time()}}, _creation_locks={},
         _LAZY_BUILDERS=UserAgentFactory._LAZY_BUILDERS, _LAZY_AGENT_IDS=UserAgentFactory._LAZY_AGENT_IDS,

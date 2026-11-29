@@ -30,6 +30,7 @@ from ..adapters.gemini_adapter import GeminiAdapter
 from ..adapters.gemini_batch_adapter import GeminiBatchAdapter
 from ..adapters.in_memory_provider_resilience import InMemoryProviderResilience
 from ..adapters.openai_adapter import OpenAIAdapter
+from ..domain.config_resolution import EffectiveFor
 from ..domain.document_extraction import PARSER, READER
 from ..domain.user import PerformanceTier
 from ..ports.account_repository import AccountRepository
@@ -113,20 +114,25 @@ class DriveModels:
 
 
 def build_drive_models(*, parser: Any, users: UserRepository, account_repo: AccountRepository,
-                       assembly_service: Any, keys: Mapping[str, Optional[str]],
+                       assembly_service: Any, keys: Mapping[str, Optional[str]], effective_config: EffectiveFor,
                        alert_sink: Optional[AlertSinkPort] = None) -> DriveModels:
     """The indexer's model runners. `parser` is the parse adapter (a ContentExtractorPort and a PdfSplitterPort):
-    the sandbox's in the indexer."""
+    the sandbox's in the indexer. `effective_config` resolves each user's model settings per call (the indexer's
+    `ConfigurationService`, its SYSTEM level re-read after the bounded maximum age)."""
     context_builder = build_drive_context_builder(keys)
     prompt_builder = _DrivePromptBuilder(repo=None, assembly_service=assembly_service)
     quota = FirestoreQuotaService(account_repo, alert_sink=alert_sink)
     splitter: PdfSplitterPort = parser
-    reader = DriveReaderRunner(context_builder, users, prompt_builder, splitter, quota_service=quota)
+    reader = DriveReaderRunner(context_builder, users, prompt_builder, splitter, quota_service=quota,
+                               effective_config=effective_config)
     return DriveModels(
         extractors={PARSER: parser, READER: reader},
-        triage=DriveTriageRunner(context_builder, users, prompt_builder, quota_service=quota),
-        profiler=DriveProfilerRunner(context_builder, users, prompt_builder, quota_service=quota),
-        passages=DrivePassageRunner(context_builder, users, prompt_builder, quota_service=quota),
+        triage=DriveTriageRunner(context_builder, users, prompt_builder, quota_service=quota,
+                                 effective_config=effective_config),
+        profiler=DriveProfilerRunner(context_builder, users, prompt_builder, quota_service=quota,
+                                     effective_config=effective_config),
+        passages=DrivePassageRunner(context_builder, users, prompt_builder, quota_service=quota,
+                                    effective_config=effective_config),
         prompt_builder=prompt_builder, quota=quota)
 
 
@@ -184,9 +190,10 @@ def build_drive_mirror(*, enabled: bool, repo: DriveIndexRepository, mirror_repo
 
 def build_drive_model_extractors(*, parser: Any, users: UserRepository, account_repo: AccountRepository,
                                  assembly_service: Any, keys: Mapping[str, Optional[str]],
-                                 alert_sink: Optional[AlertSinkPort] = None,
+                                 effective_config: EffectiveFor, alert_sink: Optional[AlertSinkPort] = None,
                                  ) -> Tuple[Dict[str, ContentExtractorPort], ImageTriagePort]:
     """The extractor registry and the triage port for DriveIndexingService (the v1 shape of `build_drive_models`)."""
     models = build_drive_models(parser=parser, users=users, account_repo=account_repo,
-                                assembly_service=assembly_service, keys=keys, alert_sink=alert_sink)
+                                assembly_service=assembly_service, keys=keys, effective_config=effective_config,
+                                alert_sink=alert_sink)
     return models.extractors, models.triage

@@ -19,6 +19,7 @@ from src.ports.llm_port import (
     ProviderCapabilities,
     UsageMetadata,
 )
+from tests.support.model_settings import resolved
 
 
 # --------------------------------------------------------------------------- #
@@ -71,7 +72,7 @@ def _make_smart(ctx: AgentExecutionContext) -> SmartResponseAgent:
         session_store=session_store,
         prompt_builder=prompt_builder,
         resolver=resolver,
-        user_config=UserBotConfig(),
+        user_config=resolved(UserBotConfig()),
         coordinator=coordinator,
         thinking_effort="medium",
     )

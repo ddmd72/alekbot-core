@@ -74,6 +74,7 @@ from tests.support.redelivery_world import (
     make_failing_queue, require,
 )
 from tests.support.effective_config import consolidation_settings_service
+from tests.support.model_settings import resolving
 
 __all__ = [
     "ACCOUNT", "BUCKET", "ChatChannel", "OTHER_SLACK", "PRIMARY", "SECRET", "T0", "TELEGRAM", "USER",
@@ -440,7 +441,7 @@ class SeamWorld:
             gmail_reconnect_flag=GmailReconnectFlag(
                 oauth_credentials=None, mail_connector=None, ensure_agents=self.factory.ensure_agents_for_user,
                 notification_service=self.notifier),
-            account_repo=None,
+            account_repo=None, effective_config=resolving(self.users),
             **{name: moved.get(name) for name in _RUNNER_DEPS})
         self.handler = WorkerHandler(**keywords)
         self._agents: Dict[str, StandInAgent] = {}

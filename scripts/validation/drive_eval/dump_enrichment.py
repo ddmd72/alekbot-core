@@ -90,11 +90,15 @@ def real_runners(keys: Dict[str, Optional[str]], assembly: Any, splitter: Any) -
 
     builder = drive_model_setup.build_drive_context_builder(keys)
     prompts = PromptBuilder(repo=None, assembly_service=assembly)
+    from scripts.validation.user_level_settings import resolving_user_level
+
     users = _Users()
-    return {"profiler": DriveProfilerRunner(builder, users, prompts),  # type: ignore[arg-type]
-            "passages": DrivePassageRunner(builder, users, prompts),  # type: ignore[arg-type]
-            "triage": DriveTriageRunner(builder, users, prompts),  # type: ignore[arg-type]
-            "reader": DriveReaderRunner(builder, users, prompts, splitter=splitter)}  # type: ignore[arg-type]
+    settings = resolving_user_level(users)
+    return {"profiler": DriveProfilerRunner(builder, users, prompts, effective_config=settings),  # type: ignore[arg-type]
+            "passages": DrivePassageRunner(builder, users, prompts, effective_config=settings),  # type: ignore[arg-type]
+            "triage": DriveTriageRunner(builder, users, prompts, effective_config=settings),  # type: ignore[arg-type]
+            "reader": DriveReaderRunner(builder, users, prompts, splitter=splitter,  # type: ignore[arg-type]
+                                        effective_config=settings)}
 
 
 async def record_fixture(cap_usd: float, out: Path) -> int:

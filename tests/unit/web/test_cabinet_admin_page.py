@@ -959,3 +959,168 @@ def test_the_memory_strings_exist_in_the_four_languages():
     for key in ("admin.num.below_min", "admin.num.label"):
         for lang in LANGS:
             assert "{min}" in _DICTS[lang][key], (lang, key)
+
+
+# ------------------------------------------------------------------------------------------------ S4: the models tables
+
+def _mrow(key, member, built_in, **levels):
+    row = _row(f"{key}:{member}", group="admin.group.models", applies_when="next_turn", built_in=built_in,
+               effective=built_in, source="built_in")
+    row.update({"title_key": f"admin.{key}.title", "hint_key": f"admin.{key}.hint", "value_kind": "choice",
+                "minimum": None, "levels": _ALL})
+    row.update(levels)
+    return row
+
+
+def _agent(agent, tier="eco", provider="gemini", allowed=("gemini",), catalogue=("g-small", "g-large"),
+           effective_model="g-small", thinking=True, model=True, **extra):
+    return {"agent_type": agent, "tier": _mrow("agent_tiers", agent, tier), "provider": _mrow("agent_providers", agent, provider),
+            "thinking": _mrow("agent_thinking", agent, None) if thinking else None,
+            "model": _mrow("model_overrides", agent, None) if model else None,
+            "allowed_providers": list(allowed), "effective_tier": tier, "effective_provider": provider,
+            "provider_not_allowed": False, "catalogue": list(catalogue), "effective_model": effective_model,
+            "code_pin": None, "pin_outside_catalogue": False, **extra}
+
+
+def _models_view(level):
+    smart = _agent("smart", tier="performance", provider="anthropic", allowed=("anthropic", "openai"),
+                   catalogue=("c-medium", "c-large"), effective_model="c-large")
+    if level == "user":
+        smart["provider"].update({"user": "openai", "effective": "openai", "source": "user"})
+        smart["effective_provider"] = "openai"
+        smart["model"].update({"user": "model-z", "effective": "model-z", "source": "user"})
+        smart.update({"catalogue": ["o-small", "o-large"], "effective_model": "model-z", "pin_outside_catalogue": True})
+    else:
+        smart["tier"].update({"system": "ultra", "effective": "ultra", "source": "system"})
+        smart["effective_tier"] = "ultra"
+    reader = _agent("drive_reader", provider="gemini", allowed=("gemini",), provider_not_allowed=True)
+    reader["provider"].update({"system": "grok", "effective": "grok", "source": "system"})
+    agents = [_agent("zeta_agent"), reader, _agent("router", thinking=False), smart]
+    complexity = [{"complexity": c, "tier": _mrow("complexity_tier", c, tier),
+                   "thinking": _mrow("complexity_thinking", c, None), "provider": _mrow("complexity_provider", c, None)}
+                  for c, tier in (("small_talk", "eco"), ("deep_reasoning", "performance"))]
+    base = _USER_VIEW if level == "user" else _SYSTEM_VIEW
+    return {**base, "models": agents, "complexity": complexity}
+
+
+def _models_routes():
+    return {"GET /api/admin/user%3Au-two/view": {"status": 200, "data": _models_view("user")},
+            "GET /api/admin/system/view": {"status": 200, "data": _models_view("system")}}
+
+
+def _models_group(html):
+    return _group(html, "Models")
+
+
+@_node
+def test_the_system_card_shows_one_table_per_area_with_inherited_and_own_cells(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("system", "system"); out(view());""",
+               routes=_models_routes())
+    group = _models_group(res)
+    areas = re.findall(r'<div class="c-row c-set c-models-area"><div class="c-set-main"><span class="c-set-title">([^<]*)</span>', group)
+    assert areas == ["Dialogue", "Drive", "Other"]
+    assert re.findall(r'<th scope="col">([^<]*)</th>', group)[:5] == ["Agent", "Tier", "Provider", "Thinking", "Model"]
+    dialogue = group[group.index(">Dialogue<"):group.index(">Drive<")]
+    assert dialogue.index(">router<") < dialogue.index(">smart<")                      # the area's own order
+    smart = dialogue[dialogue.index('data-agent="smart"'):dialogue.index("</tr>", dialogue.index('data-agent="smart"'))]
+    tier, provider = re.findall(r"<td[^>]*>.*?</td>", smart, re.S)[:2]
+    assert "ULTRA" in tier and 'c-src c-src-own">own<' in tier and 'onclick="event.stopPropagation(); adminReset(this.dataset.ref)"' in tier
+    assert provider.startswith('<td class="c-inh">') and "Claude" in provider and "c-src-built_in" in provider
+    assert "by tier — c-large" in smart
+    reader = group[group.index('data-agent="drive_reader"'):]
+    reader = reader[:reader.index("</tr>")]
+    assert "Gemini" in reader and ">!</span>" in reader                 # the provider it runs on, marked to look at
+
+
+@_node
+def test_the_user_card_lists_its_own_agents_first_and_the_rest_behind_one_row(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two"); const short = view();
+      adminShowAllModels(true); out({ short, all: view() });""", routes=_models_routes())
+    short = _models_group(res["short"])
+    assert 'data-agent="smart"' in short and 'data-agent="router"' not in short
+    assert "3 more agents, all inherited" in short and 'onclick="adminShowAllModels(true)"' in short
+    full = _models_group(res["all"])
+    assert all(f'data-agent="{a}"' in full for a in ("smart", "router", "drive_reader", "zeta_agent"))
+    assert "Show only the agents with own values" in full
+
+
+@_node
+def test_opening_an_agent_shows_its_fields_with_only_its_providers_and_the_pin_warning(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two");
+      adminToggleAgent("smart"); out(view());""", routes=_models_routes())
+    edit = res[res.index('<div class="c-models-edit"'):]
+    assert "The model pin model-z is not in the catalogue of OpenAI" in edit
+    tier = edit[edit.index('id="admin-choice-agent_tiers:smart"'):edit.index("</select>")]
+    assert re.findall(r'<option value="([^"]*)"', tier) == ["", "eco", "balanced", "performance", "ultra", "tier1", "tier2", "tier3"]
+    assert '<optgroup label="Reserved slots">' in tier and "Inherit — PERFORMANCE · built-in" in tier
+    provider = edit[edit.index('aria-label="Provider"'):]
+    provider = provider[:provider.index("</div>")]
+    assert re.findall(r'data-value="([^"]*)"', provider) == ["", "anthropic", "openai"]   # segmented: inherit + allowed
+    assert 'aria-pressed="true" data-ref="agent_providers:smart" data-value="openai"' in provider
+    model = edit[edit.index('id="admin-choice-model_overrides:smart"'):]
+    model = model[:model.index("</select>")]
+    assert re.findall(r'<option value="([^"]*)"', model) == ["", "o-small", "o-large", "model-z"]
+    assert "by tier — model-z" in model and "model-z (not in the catalogue)" in model
+    assert 'value="model-z" selected' in model
+
+
+@_node
+def test_a_provider_outside_the_agents_set_is_a_warning_and_never_offered(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("system", "system");
+      adminToggleAgent("drive_reader"); out(view());""", routes=_models_routes())
+    edit = res[res.index('<div class="c-models-edit"'):]
+    assert "The stored provider Grok is not one drive_reader may run on, so it runs on Gemini." in edit
+    provider = edit[edit.index('aria-label="Provider"'):]
+    provider = provider[:provider.index("</div>")]
+    assert re.findall(r'data-value="([^"]*)"', provider) == ["", "gemini"]
+
+
+@_node
+def test_a_choice_enters_the_pending_set_and_the_review_sends_it(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("system", "system");
+      adminChoose("agent_tiers:router", "balanced"); adminChoose("agent_thinking:router", "");
+      const staged = JSON.parse(JSON.stringify(_adminPending));
+      adminChoose("agent_tiers:smart", "ultra");                   // the stored value: no change
+      adminChoose("agent_tiers:smart", "");                         // inherit: removes the system value
+      const html = view();
+      await adminReview("settings");
+      out({ staged, pending: _adminPending, html, post: calls.find((c) => c[1].endsWith("/preview")) });""",
+               routes={**_models_routes(), "POST /api/admin/system/preview": {"status": 200, "data": {"changes": [], "expected": {}}}})
+    assert res["staged"] == {"agent_tiers:router": {"value": "balanced", "keep": False}}
+    assert res["pending"] == {"agent_tiers:router": {"value": "balanced", "keep": False},
+                              "agent_tiers:smart": {"value": None, "keep": False}}
+    router = res["html"][res["html"].index('data-agent="router"'):]
+    assert 'class="c-cell-pending"' in router[:router.index("</tr>")] and "BALANCED" in router[:router.index("</tr>")]
+    assert res["post"] == ["POST", "/api/admin/system/preview", {"changes": [
+        {"ref": "agent_tiers:router", "value": "balanced"}, {"ref": "agent_tiers:smart", "value": None}]}]
+
+
+@_node
+def test_smart_by_complexity_is_its_own_table_with_smarts_providers(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("system", "system");
+      adminToggleAgent("cx:deep_reasoning"); out(view());""", routes=_models_routes())
+    group = _group(res, "Smart by complexity")
+    assert re.findall(r'<th scope="col">([^<]*)</th>', group) == ["Request kind", "Tier", "Thinking", "Provider"]
+    assert group.index("Small talk") < group.index("Deep reasoning") and "as Smart" in group
+    provider = group[group.index('aria-label="Provider"'):]
+    provider = provider[:provider.index("</div>")]
+    assert re.findall(r'data-value="([^"]*)"', provider) == ["", "anthropic", "openai"]
+
+
+def test_the_choices_mirror_the_registry_and_the_models_strings_exist_in_four_languages():
+    from src.domain.setting_registry import THINKING_EFFORTS, TIER_VALUES
+    tiers = json.loads(re.search(r"const ADMIN_TIER_CHOICES = (\[[^\]]*\]);", _ADMIN_JS).group(1))
+    thinking = json.loads(re.search(r"const ADMIN_THINKING_CHOICES = (\[[^\]]*\]);", _ADMIN_JS).group(1))
+    assert tiers == list(TIER_VALUES) and thinking == list(THINKING_EFFORTS)
+    keys = {f"admin.models.{k}" for k in ("agent", "tier", "provider", "thinking", "model", "complexity", "model_of",
+                                          "by_tier", "inherit", "as_smart", "by_complexity", "by_complexity_hint",
+                                          "show_own", "close", "warn", "not_allowed", "pin_outside", "outside_option",
+                                          "more_one", "more_other")}
+    keys |= {f"admin.area.{a}" for a in ("dialogue", "memory", "mail", "drive", "search", "documents", "media", "voice", "other")}
+    keys |= {f"admin.cx.{c}" for c in ("small_talk", "info_search", "simple_analytics", "deep_reasoning")}
+    keys.add("admin.group.models")
+    for key in sorted(keys):
+        for lang in LANGS:
+            assert _DICTS[lang].get(key), (lang, key)
+    for form in ("few", "many"):
+        assert _DICTS["uk"].get(f"admin.models.more_{form}")

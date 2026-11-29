@@ -291,3 +291,172 @@ async def test_the_memory_dry_run_writes_nothing():
     assert await strip_inherited(w.users, w.accounts, w.system, MEMORY_BUILT_IN, group="memory", apply=False,
                                  out=out.append) == 0
     assert w.snapshot() == snapshot and out[-1].startswith("dry run")
+
+
+# ------------------------------------------------------------------------------------------- the models group (S4)
+# Accounts: `acct-m01-long` stores the dense tiers of its creation date (equal to today's built-ins but for one stale
+# `smart` tier) and a provider equal to the strategy's default; `acct-m02-long` stores nothing. Users: m01 (in m01)
+# stores the same dense tiers, a pin, a provider preference and a `default_tier` of BALANCED; m02 (in m02) stores the
+# built-in tiers, a complexity entry whose tier is the built-in and whose thinking is its own, a tier other than its
+# default for an agent type no family has (the card writer), and an intent remap. The dense maps also hold the tiers of
+# the agent types no family has at their defaults (dead residue, stripped).
+
+from src.composition.built_in_config import build_built_in_config  # noqa: E402
+from src.domain.complexity_settings import ComplexitySettings  # noqa: E402
+from src.domain.task_complexity import TaskComplexity  # noqa: E402
+from src.domain.user import PerformanceTier, _DEFAULT_AGENT_TIERS  # noqa: E402
+
+MODELS_BUILT_IN = build_built_in_config()
+DENSE = dict(_DEFAULT_AGENT_TIERS)
+STALE = {**DENSE, "smart": PerformanceTier.BALANCED}
+
+
+class ModelsWorld(World):
+    def __init__(self) -> None:
+        super().__init__()
+        self.configuration = ConfigurationService(
+            user_repo=self.users, account_repo=self.accounts, built_in=MODELS_BUILT_IN, system_store=self.system)
+
+    async def seed(self) -> None:
+        await self.accounts.create_account(BillingAccount(account_id="acct-m01-long", account_defaults=UserBotConfig(
+            agent_tiers=STALE, agent_providers={"quick": "claude"})))
+        await self.accounts.create_account(BillingAccount(account_id="acct-m02-long"))
+        users = {
+            "user-m01-long": ("acct-m01-long", UserBotConfig(
+                agent_tiers=STALE, model_overrides={"quick": "pinned-quick"}, provider_preference="openai",
+                default_tier=PerformanceTier.BALANCED)),
+            "user-m02-long": ("acct-m02-long", UserBotConfig(
+                agent_tiers={**DENSE, "email_card": PerformanceTier.ULTRA},
+                complexity_settings_overrides={TaskComplexity.DEEP_REASONING: ComplexitySettings(
+                    tier=PerformanceTier.PERFORMANCE, thinking_effort="medium", intent_remap={"a": "b"})})),
+        }
+        for user_id, (account_id, config) in users.items():
+            await self.users.create_user(UserProfile(
+                user_id=user_id, account_id=account_id, email=f"{user_id}@example.com", display_name=user_id,
+                config=config))
+
+    async def run(self, **kw) -> tuple:
+        lines: List[str] = []
+        kw.setdefault("group", "models")
+        kw.setdefault("apply", True)
+        code = await strip_inherited(self.users, self.accounts, self.system, MODELS_BUILT_IN, out=lines.append, **kw)
+        return code, lines
+
+    async def resolved(self) -> Dict:
+        return {user_id: {ref: v.value for ref, v in (await self.configuration.effective_for(user_id)).values.items()}
+                for user_id in ("user-m01-long", "user-m02-long")}
+
+
+@pytest.fixture
+async def models_world() -> ModelsWorld:
+    w = ModelsWorld()
+    await w.seed()
+    return w
+
+
+async def test_models_strips_the_dense_tiers_and_keeps_a_stale_one_for_the_owner(models_world):
+    w = models_world
+    before = await w.resolved()
+    code, _ = await w.run()
+    assert code == 0
+    assert w.account_defaults("acct-m01-long")["agent_tiers"] == {"smart": "balanced"}     # stale: differs, kept
+    assert w.account_defaults("acct-m01-long")["agent_providers"] == {}                   # == the strategy default
+    assert w.user_config("user-m01-long")["agent_tiers"] == {}                            # == the account after its strip
+    assert w.user_config("user-m01-long")["model_overrides"] == {"quick": "pinned-quick"}  # a real override
+    assert w.user_config("user-m02-long")["agent_tiers"] == {"email_card": "ultra"}       # no member, not its default
+    assert w.user_config("user-m02-long")["complexity_settings_overrides"]["deep_reasoning"] == {
+        "thinking_effort": "medium", "intent_remap": {"a": "b"}, "provider_override": None}
+    assert await w.resolved() == before                                                    # no resolved value moved
+
+
+async def test_models_dry_run_prints_the_verdicts_and_reports_what_it_leaves(models_world):
+    w = models_world
+    before = w.snapshot()
+    _, lines = await w.run(apply=False)
+    assert w.snapshot() == before
+    account = block(lines, "account acct-m01")
+    assert "  agent_tiers:smart: stored 'balanced', inherited 'performance' (built_in) -> keep (a real override)" \
+        in account
+    assert "  agent_tiers:quick: stored 'eco', inherited 'eco' (built_in) -> strip" in account
+    user_m01 = block(lines, "user user-m01")
+    assert "  agent_tiers:smart: stored 'balanced', inherited 'balanced' (account) -> strip" in user_m01
+    assert "  provider_preference: stored 'openai' -> reported (not stripped here)" in user_m01
+    assert "  default_tier: stored 'balanced' -> reported (not stripped here)" in user_m01
+    user_m02 = block(lines, "user user-m02")
+    assert "  complexity_tier:deep_reasoning: stored 'performance', inherited 'performance' (built_in) -> strip" \
+        in user_m02
+    assert any(line.startswith("  complexity_thinking:deep_reasoning: stored 'medium'") and "keep" in line
+               for line in user_m02)
+    assert "  agent_tiers.email_card: stored 'ultra' -> reported (not stripped here)" in user_m02
+    assert "  agent_tiers:fact_profiler: stored 'balanced', inherited 'balanced' (no setting) -> strip" in account
+    assert "  complexity_settings_overrides.deep_reasoning.intent_remap: stored {'a': 'b'} -> reported " \
+        "(not stripped here)" in user_m02
+
+
+# --never-effective at the account level: before S4 no code read a models value from `account_defaults` (the agents
+# read `UserProfile.config` alone), so every account value of the group goes, equal or not, and the members resolve
+# what their own level alone resolved.
+
+from src.domain.config_resolution import resolve  # noqa: E402
+from src.domain.setting_registry import Level  # noqa: E402
+
+
+async def _with_a_pinning_account(w: ModelsWorld) -> None:
+    await w.accounts.create_account(BillingAccount(account_id="acct-m03-long", account_defaults=UserBotConfig(
+        model_overrides={"quick": "pinned-quick"}, agent_thinking={"smart": "high"},
+        complexity_settings_overrides={TaskComplexity.DEEP_REASONING: ComplexitySettings(
+            tier=PerformanceTier.ULTRA, thinking_effort="medium", intent_remap={"a": "b"})})))
+
+
+async def test_never_effective_dry_run_lists_every_account_value_and_plans_no_user(models_world):
+    w = models_world
+    await _with_a_pinning_account(w)
+    before = w.snapshot()
+    code, lines = await w.run(apply=False, level=Level.ACCOUNT, never_effective=True)
+    assert code == 0 and w.snapshot() == before
+    stale = block(lines, "account acct-m01")
+    assert "  agent_tiers:smart: stored 'balanced', inherited 'performance' (built_in) -> strip (never effective)" \
+        in stale
+    assert "  agent_tiers:quick: stored 'eco', inherited 'eco' (built_in) -> strip (never effective)" in stale
+    assert "  agent_tiers:email_card: stored 'eco', inherited None (no setting) -> strip (never effective)" in stale
+    assert "  agent_providers:quick: stored 'claude', inherited 'claude' (built_in) -> strip (never effective)" in stale
+    pinning = block(lines, "account acct-m03")
+    assert "  model_overrides:quick: stored 'pinned-quick', inherited None (built_in) -> strip (never effective)" \
+        in pinning
+    assert any(line.startswith("  complexity_tier:deep_reasoning: stored 'ultra'") for line in pinning)
+    assert any(line.startswith("  complexity_settings_overrides:deep_reasoning.intent_remap: stored {'a': 'b'}")
+               for line in pinning)
+    assert not any(line.startswith("user ") for line in lines)
+
+
+async def test_never_effective_apply_empties_the_accounts_and_members_resolve_their_own_level_alone(models_world):
+    w = models_world
+    await _with_a_pinning_account(w)
+    users_before = {u: w.user_config(u) for u in ("user-m01-long", "user-m02-long")}
+    code, _ = await w.run(level=Level.ACCOUNT, never_effective=True)
+    assert code == 0
+    stale = w.account_defaults("acct-m01-long")
+    assert stale["agent_tiers"] == {} and stale["agent_providers"] == {}
+    pinning = w.account_defaults("acct-m03-long")
+    assert pinning["model_overrides"] == {} and pinning["agent_thinking"] == {}
+    assert {k: v for k, v in pinning["complexity_settings_overrides"]["deep_reasoning"].items() if v} == {}
+    assert {u: w.user_config(u) for u in users_before} == users_before                     # no user touched
+    for user_id in users_before:
+        own = (await w.users.get_user(user_id)).config
+        alone = {ref: v.value for ref, v in resolve(MODELS_BUILT_IN, None, own).values.items()}
+        assert (await w.resolved())[user_id] == alone
+
+
+async def test_never_effective_is_refused_for_any_level_but_the_account(models_world):
+    w = models_world
+    before = w.snapshot()
+    for level in (None, Level.USER):
+        code, lines = await w.run(level=level, never_effective=True)
+        assert code == 1 and "--level account" in lines[0]
+    assert w.snapshot() == before
+
+
+async def test_a_level_plans_only_that_level(models_world):
+    w = models_world
+    _, lines = await w.run(apply=False, level=Level.USER)
+    assert any(line.startswith("user ") for line in lines) and not any(line.startswith("account ") for line in lines)

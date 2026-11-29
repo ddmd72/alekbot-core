@@ -10,6 +10,7 @@ from src.domain.user import _DEFAULT_AGENT_TIERS, PerformanceTier, UserBotConfig
 from src.infrastructure.agent_config import DRIVE
 from src.services.agent_context_builder import AgentContextBuilder, AgentProviderStrategy
 from src.services.provider_registry import ProviderRegistry
+from tests.support.model_settings import resolved
 
 
 def _builder(monkeypatch):
@@ -25,13 +26,13 @@ def _builder(monkeypatch):
 
 
 def test_the_default_is_claude_sonnet_at_balanced_with_the_sol_fallback(monkeypatch):
-    ctx = _builder(monkeypatch).build("drive", UserBotConfig())
+    ctx = _builder(monkeypatch).build("drive", resolved(UserBotConfig()))
     assert (ctx.provider_name, ctx.tier, ctx.model_name) == ("claude", PerformanceTier.BALANCED, "claude-sonnet-5-5")
     assert (ctx.fallback_provider_name, ctx.fallback_model_name) == ("openai", "gpt-6.1-sol")
 
 
 def test_a_user_switch_to_openai_has_no_fallback_to_itself(monkeypatch):
-    ctx = _builder(monkeypatch).build("drive", UserBotConfig(agent_providers={"drive": "openai"}))
+    ctx = _builder(monkeypatch).build("drive", resolved(UserBotConfig(agent_providers={"drive": "openai"})))
     assert (ctx.provider_name, ctx.model_name) == ("openai", "gpt-6-luna")
     assert ctx.fallback_provider is None
 
@@ -49,5 +50,5 @@ def test_the_default_tier_is_balanced_for_users_whose_stored_tiers_predate_it(mo
     """A stored `agent_tiers` without a "drive" key still resolves the specialist at BALANCED (the default fills in)."""
     config = UserBotConfig(agent_tiers={"smart": PerformanceTier.ECO, "router": PerformanceTier.ECO})
     assert "drive" not in config.agent_tiers
-    ctx = _builder(monkeypatch).build("drive", config)
+    ctx = _builder(monkeypatch).build("drive", resolved(config))
     assert ctx.tier is PerformanceTier.BALANCED and ctx.model_name == "claude-sonnet-5-5"

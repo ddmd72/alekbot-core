@@ -226,6 +226,11 @@ one line with an ellipsis (the opened row shows it whole), so a long value never
   the pending set only a whole number at or above the row's `minimum` (anything else is said under the field), reset
   = inherit; a row whose `levels` omit the card's level is not shown, and the user card points to its account for
   the biography limits.
+  The models group comes as two tables of the view (`models` per agent, `complexity` per router complexity), drawn
+  as one dense table per area (agent | tier | provider | thinking | model; inherited cells grey with their source,
+  own cells with a reset) and Smart by complexity; a row opens the agent's fields (a provider only from its
+  `allowed_providers`, a model only from `catalogue`, "by tier" = inherit); `provider_not_allowed` and
+  `pin_outside_catalogue` are shown as warnings; the user card lists its agents with own values first.
 
 ### Devices and passkeys
 

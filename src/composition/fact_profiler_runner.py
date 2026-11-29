@@ -19,7 +19,7 @@ from ..agents.agent_runtime import AgentRuntime
 from ..domain.agent import AgentConfig
 from ..domain.confirmed_people import ConfirmedPerson
 from ..domain.fact_profiler_reply import FactProfilerReply
-from ..domain.user import UserBotConfig
+from ..domain.config_resolution import EffectiveConfig
 from ..infrastructure.agent_config import FACT_PROFILER
 from ..ports.fact_profiler_port import FactProfilerPort
 from ..ports.prompt_builder_port import PromptBuilderPort
@@ -70,7 +70,9 @@ class FactProfilerRunner(FactProfilerPort):
             return self._agent
 
     def _build(self) -> FactProfilerAgent:
-        context = self._context_builder.build(AGENT_TYPE, UserBotConfig())
+        # No user: the built-in model settings (the strategy's one provider; the model is the pinned one below). The
+        # agent is no member of the models group, so no level reaches it.
+        context = self._context_builder.build(AGENT_TYPE, EffectiveConfig({}))
         context = context.model_copy(update={"model_name": self._model})
         agent = FactProfilerAgent(
             config=AgentConfig(agent_id=AGENT_TYPE, agent_type=AGENT_TYPE),

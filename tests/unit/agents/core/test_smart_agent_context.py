@@ -11,6 +11,7 @@ from src.services.agent_context_builder import AgentExecutionContext
 from src.domain.user import PerformanceTier, UserBotConfig
 from src.infrastructure.task_execution_resolver import TaskExecutionResolver
 from src.adapters.in_memory_provider_resilience import InMemoryProviderResilience
+from tests.support.model_settings import resolved
 
 
 def _read_env_value(key: str) -> str:
@@ -66,7 +67,7 @@ async def test_smart_agent_stores_and_passes_user_id(mock_deps):
         session_store=session_store,
         prompt_builder=prompt_builder,
         resolver=MagicMock(spec=TaskExecutionResolver),
-        user_config=UserBotConfig()
+        user_config=resolved(UserBotConfig())
     )
     
     assert agent.user_id == user_id

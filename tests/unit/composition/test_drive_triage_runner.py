@@ -21,6 +21,7 @@ from src.domain.drive_index_params import TRIAGE_BATCH
 from src.domain.exceptions import LLMClientError, LLMServerError
 from src.domain.user import UserBotConfig
 from tests.unit.agents.drive_model_fakes import RoutedLLM, context, prompt_builder, reply
+from tests.support.model_settings import resolved, resolving
 
 TEXT, PHOTO = TriageVerdict.TEXT, TriageVerdict.PHOTO
 JPEG = b"\xff\xd8\xff\xe0"
@@ -55,10 +56,10 @@ S = ModelReplyStatus
 def _runner(handler, config=None, quota=None, builder=None, user_missing=False):
     llm = RoutedLLM(handler)
     users = AsyncMock()
-    users.get_user.return_value = None if user_missing else SimpleNamespace(config=config or UserBotConfig())
+    users.get_user.return_value = None if user_missing else SimpleNamespace(account_id=None, config=config or UserBotConfig())
     contexts = MagicMock()
     contexts.build.return_value = context(llm)
-    return DriveTriageRunner(contexts, users, builder or prompt_builder(), quota_service=quota), llm, contexts
+    return DriveTriageRunner(contexts, users, builder or prompt_builder(), quota_service=quota, effective_config=resolving(users)), llm, contexts
 
 
 async def test_one_result_per_image_by_item_id():
@@ -150,7 +151,9 @@ async def test_built_from_the_users_config_and_billed_to_the_account():
     quota = AsyncMock()
     runner, _, contexts = _runner(_all_photos, config=config, quota=quota)
     await runner.triage("user-1", "acc-9", [_image(1)])
-    contexts.build.assert_called_once_with("drive_triage", config)
+    # S4: the builder takes the user's resolved configuration, holding the profile's values at the user level
+    contexts.build.assert_called_once_with("drive_triage", resolved(config))
+    assert contexts.build.call_args.args[1].agent_provider("drive_triage") == "openai"
     assert quota.record_usage.await_args.kwargs["account_id"] == "acc-9"
 
 

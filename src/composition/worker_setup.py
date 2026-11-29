@@ -40,6 +40,7 @@ from ..services.user_notification_service import UserNotificationService
 from ..services.video_generation_delivery import deliver_video
 from ..services.video_generation_polling_task import VideoGenerationPollingTask
 from ..services.workspace_service import WorkspaceService
+from ..domain.config_resolution import EffectiveFor
 from .memory_inbox_setup import MemoryInbox
 
 
@@ -57,6 +58,7 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
                        external_tasks: Optional[ExternalTaskService] = None,
                        workspace: Optional[WorkspaceService] = None,
                        memory_inbox: Optional[MemoryInbox] = None,
+                       effective_config: Optional[EffectiveFor] = None,
                        ) -> Mapping[str, WorkerTask]:
     """Task type -> runner for every task served outside `WorkerHandler`. `geo_mark_turn` is the platform's runner of
     a queued `$geo` question (the Slack adapter's entry); None: the task answers 501. `external_tasks` None (no task
@@ -70,7 +72,7 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
     else:
         tasks["execute_reminder"] = ExecuteReminderTask(
             notes_port=notes_port, user_repo=user_repo, ensure_agents=ensure_agents,
-            notification_service=notification_service)
+            notification_service=notification_service, effective_config=effective_config)
     if video_registry is None or task_dispatch is None:
         tasks["video_generation_polling"] = DisabledTask(
             "video_generation_polling: video_registry or task_dispatch not configured", 500,

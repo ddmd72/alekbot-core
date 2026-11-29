@@ -18,7 +18,7 @@ from ..agents.email_card_agent import AGENT_TYPE, EmailCardAgent
 from ..agents.agent_runtime import AgentRuntime
 from ..domain.agent import AgentConfig
 from ..domain.email_card_reply import CardWriterReply
-from ..domain.user import UserBotConfig
+from ..domain.config_resolution import EffectiveConfig
 from ..infrastructure.agent_config import EMAIL_CARD
 from ..ports.email_card_writer_port import EmailCardWriterPort
 from ..ports.prompt_builder_port import PromptBuilderPort
@@ -60,7 +60,9 @@ class EmailCardRunner(EmailCardWriterPort):
             return self._agent
 
     def _build(self) -> EmailCardAgent:
-        context = self._context_builder.build(AGENT_TYPE, UserBotConfig())
+        # No user: the built-in model settings (the strategy's one provider; the model is the pinned one below). The
+        # agent is no member of the models group, so no level reaches it.
+        context = self._context_builder.build(AGENT_TYPE, EffectiveConfig({}))
         context = context.model_copy(update={"model_name": self._model})
         agent = EmailCardAgent(
             config=AgentConfig(agent_id=AGENT_TYPE, agent_type=AGENT_TYPE),

@@ -17,43 +17,79 @@ This module is the resolver's vocabulary: its value objects live together on pur
 """
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple
 
+from . import complexity_settings as _complexity
+from .complexity_settings import ComplexitySettings
+from .model_settings import CodePin, as_name, as_tier, default_tier
+from .provider_catalogue import ProviderCatalogue
 from .setting_registry import (
-    BIOGRAPHICAL_CACHE_LIMIT, CONSOLIDATION_BATCH_SIZE, CONSOLIDATION_THRESHOLD, EXTERNAL_TASKS_ENABLED,
-    FACT_REVIEW_INTERVAL_DAYS, HISTORY_RECENT_FULL_TURNS, INTENT_ACCESS, PRINCIPLES_CACHE_LIMIT, REGISTRY,
-    SEMANTIC_SEARCH_LIMIT, Level, SettingDeclaration, SettingKind, SettingRef, Source,
+    AGENT_PROVIDERS, AGENT_THINKING, AGENT_TIERS, BIOGRAPHICAL_CACHE_LIMIT, COMPLEXITY_PROVIDER, COMPLEXITY_THINKING,
+    COMPLEXITY_TIER, CONSOLIDATION_BATCH_SIZE, CONSOLIDATION_THRESHOLD, EXTERNAL_TASKS_ENABLED, FACT_REVIEW_INTERVAL_DAYS,
+    HISTORY_RECENT_FULL_TURNS, INTENT_ACCESS, MODEL_PINS, PRINCIPLES_CACHE_LIMIT, REGISTRY, SEMANTIC_SEARCH_LIMIT, Level,
+    SettingDeclaration, SettingKind, SettingRef, Source,
 )
-from .user import UserBotConfig
+from .task_complexity import TaskComplexity
+from .user import _DEFAULT_AGENT_TIERS, PerformanceTier, UserBotConfig
+
+
+def _no_members() -> Any:
+    return field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class BuiltInConfig:
-    """The built-in floor: per FAMILY field, its members and their defaults (the gated intents and their default
-    availability); a SCALAR's built-in is on its declaration unless `scalars` replaces it by key for this process (the
-    consolidation threshold and batch size, which differ per environment: composition passes the global
-    consolidation settings in, the domain reads no environment)."""
+    """The built-in floor: per FAMILY (by its key), its members and their defaults: the gated intents and their default
+    availability, and the models group (`model_settings`). A SCALAR's built-in is on its declaration unless `scalars`
+    replaces it by key for this process (the consolidation threshold and batch size, which differ per environment:
+    composition passes the global consolidation settings in, the domain reads no environment). The model families
+    default to no members (a floor built for the gated intents only resolves no model setting, and the accessors then
+    read the domain's built-ins); composition passes them (`model_built_ins`: the strategy's providers, the default
+    tiers, which agents read thinking and pins, the catalogue). `catalogue` carries the allowed providers per agent and
+    the models per provider (empty: nothing is restricted); `code_pins` the models the code pins per agent (shown,
+    applied by the agent's wiring)."""
     intent_access: Mapping[str, bool]
     scalars: Mapping[str, Any] = field(default_factory=dict)
+    agent_tiers: Mapping[str, str] = _no_members()
+    agent_providers: Mapping[str, Optional[str]] = _no_members()
+    agent_thinking: Mapping[str, Optional[str]] = _no_members()
+    model_overrides: Mapping[str, Optional[str]] = _no_members()
+    complexity_tier: Mapping[str, Optional[str]] = _no_members()
+    complexity_thinking: Mapping[str, Optional[str]] = _no_members()
+    complexity_provider: Mapping[str, Optional[str]] = _no_members()
+    catalogue: ProviderCatalogue = field(default_factory=ProviderCatalogue)
+    code_pins: Mapping[str, CodePin] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "intent_access", MappingProxyType(dict(self.intent_access)))
-        object.__setattr__(self, "scalars", MappingProxyType(dict(self.scalars)))
+        for name in ("intent_access", "scalars", "agent_tiers", "agent_providers", "agent_thinking", "model_overrides",
+                     "complexity_tier", "complexity_thinking", "complexity_provider", "code_pins"):
+            object.__setattr__(self, name, MappingProxyType(dict(getattr(self, name))))
 
-    def family(self, family_field: str) -> Mapping[str, Any]:
-        members: Mapping[str, Any] = getattr(self, family_field)
+    def family(self, key: str) -> Mapping[str, Any]:
+        """A FAMILY's members and their built-ins, by the declaration's key."""
+        members: Mapping[str, Any] = getattr(self, key)
         return members
 
     def members(self, decl: SettingDeclaration) -> List[Optional[str]]:
         """The members a declaration resolves: a FAMILY's built-in keys, sorted; [None] for a SCALAR."""
         if decl.kind is not SettingKind.FAMILY:
             return [None]
-        return [member for member in sorted(self.family(decl.field))]
+        return [member for member in sorted(self.family(decl.key))]
 
     def value(self, decl: SettingDeclaration, member: Optional[str] = None) -> Any:
         if decl.kind is SettingKind.FAMILY:
-            return self.family(decl.field).get(member or "")
+            return self.family(decl.key).get(member or "")
         return self.scalars.get(decl.key, decl.built_in) if decl.kind is SettingKind.SCALAR else None
+
+    def allowed(self, decl: SettingDeclaration, member: Optional[str]) -> Optional[Tuple[str, ...]]:
+        """A member's own allowed values (besides the declaration's), None when it has none: an agent's provider from
+        its allowed providers, Smart's complexity provider from Smart's. A model pin's depend on the resolved provider
+        (`EffectiveConfig.allowed_pins`)."""
+        if decl.key == AGENT_PROVIDERS.key:
+            return self.catalogue.allowed_providers.get(member or "")
+        if decl.key == COMPLEXITY_PROVIDER.key:
+            return self.catalogue.allowed_providers.get("smart")
+        return None
 
 
 @dataclass(frozen=True)
@@ -99,8 +135,12 @@ class Drift:
 
 @dataclass(frozen=True)
 class EffectiveConfig:
-    """The resolved configuration of one user: every inherited registry key, its value and its source."""
+    """The resolved configuration of one user: every inherited registry key, its value and its source.
+    `stored_default_tier`: the `UserBotConfig.default_tier` the user's level stores (else the account's), the tier of
+    an agent type with no built-in tier that no level sets (`agent_tier`; the getter's fallback before the registry,
+    kept so the move changes no user's tier)."""
     values: Mapping[SettingRef, ResolvedValue]
+    stored_default_tier: Optional[PerformanceTier] = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "values", MappingProxyType(dict(self.values)))
@@ -165,6 +205,60 @@ class EffectiveConfig:
         """Owner-local days between memory reviews."""
         return self._count(FACT_REVIEW_INTERVAL_DAYS)
 
+    # -- the models group (reading rules: domain/model_settings.py) ----------------------------------------------
+
+    def _value(self, decl: SettingDeclaration, member: str) -> Any:
+        resolved = self.values.get(SettingRef(decl.key, member))
+        return None if resolved is None else resolved.value
+
+    def agent_tier(self, agent_type: str) -> PerformanceTier:
+        """The tier the agent runs at: the value a level sets, else the built-in `_DEFAULT_AGENT_TIERS` entry, else
+        (an agent type with none) the stored `default_tier`, else ECO."""
+        fallback = (_DEFAULT_AGENT_TIERS[agent_type] if agent_type in _DEFAULT_AGENT_TIERS
+                    else self.stored_default_tier or default_tier(agent_type))
+        resolved = self.values.get(SettingRef(AGENT_TIERS.key, agent_type))
+        if resolved is None or resolved.source is Source.BUILT_IN or resolved.value is None:
+            return fallback
+        return as_tier(resolved.value, fallback)
+
+    def agent_provider(self, agent_type: str) -> Optional[str]:
+        """The provider the levels or the strategy name for the agent, lowercased; None = the strategy's default."""
+        name = as_name(self._value(AGENT_PROVIDERS, agent_type))
+        return name.lower() if name else None
+
+    def agent_thinking(self, agent_type: str) -> Optional[str]:
+        """The agent's thinking effort as stored (an empty string too: the agents tell it from None); None = its own
+        default."""
+        value = self._value(AGENT_THINKING, agent_type)
+        return None if value is None else str(value)
+
+    def model_pin(self, agent_type: str) -> Optional[str]:
+        """The model pinned for the agent at a level, as stored; None (or empty) = its provider's model for its tier
+        (or a code pin)."""
+        value = self._value(MODEL_PINS, agent_type)
+        return str(value) if value else None
+
+    def complexity_settings(self, complexity: TaskComplexity) -> Optional[ComplexitySettings]:
+        """Smart's settings for one router complexity, field by field over the levels and the built-in table (a level
+        that sets only the tier keeps the inherited thinking effort); None for a complexity with no built-in entry."""
+        default = _complexity.DEFAULT_COMPLEXITY_SETTINGS.get(complexity)    # read at call time: the table's module owns it
+        if default is None:
+            return None
+        member = complexity.value
+        tier = self._value(COMPLEXITY_TIER, member)
+        thinking = self._value(COMPLEXITY_THINKING, member)
+        provider = self._value(COMPLEXITY_PROVIDER, member)
+        fallback_tier = default.tier or PerformanceTier.ECO
+        return ComplexitySettings(
+            tier=fallback_tier if tier is None else as_tier(tier, fallback_tier),
+            thinking_effort=default.thinking_effort if thinking is None else thinking,
+            provider_override=default.provider_override if provider is None else provider)
+
+
+
+# The resolver's entry point as its consumers take it (`ConfigurationService.effective_for`).
+EffectiveFor = Callable[[str], Awaitable[EffectiveConfig]]
+
 
 def level_value(config: Optional[UserBotConfig], decl: SettingDeclaration, member: Optional[str] = None) -> Any:
     """The value an ACCOUNT or USER level stores for the setting; None when it does not set it."""
@@ -172,7 +266,10 @@ def level_value(config: Optional[UserBotConfig], decl: SettingDeclaration, membe
         return None
     stored = getattr(config, decl.field, None)
     if decl.kind is SettingKind.FAMILY:
-        return stored.get(member) if isinstance(stored, Mapping) else None
+        entry = stored.get(member) if isinstance(stored, Mapping) else None
+        if decl.subfield is None or entry is None:
+            return entry
+        return entry.get(decl.subfield) if isinstance(entry, Mapping) else getattr(entry, decl.subfield, None)
     return stored
 
 
@@ -183,7 +280,13 @@ def with_level_value(config: Optional[UserBotConfig], decl: SettingDeclaration, 
     base = config if config is not None else UserBotConfig()
     if decl.kind is SettingKind.FAMILY:
         members: Dict[str, Any] = dict(getattr(base, decl.field) or {})
-        if value is None:
+        if decl.subfield is not None:
+            entry = members.get(member or "")
+            fields = dict(entry) if isinstance(entry, Mapping) else (entry.model_dump() if entry is not None else {})
+            fields[decl.subfield] = value
+            # The one object-valued family today: Smart's per-complexity entry (`ComplexitySettings`, sparse).
+            members[member or ""] = ComplexitySettings.model_validate(fields)
+        elif value is None:
             members.pop(member or "", None)
         else:
             members[member or ""] = value
@@ -215,11 +318,13 @@ def resolve(built_in: BuiltInConfig, account: Optional[UserBotConfig], user: Opt
             system: Optional[SystemLevel] = None) -> EffectiveConfig:
     """Every inherited registry key resolved over USER → ACCOUNT → SYSTEM → built-in. A level that is None is absent."""
     level = system if system is not None else SystemLevel()
+    stored_default_tier = user.default_tier if user is not None else account.default_tier if account is not None \
+        else None
     return EffectiveConfig(values={
         SettingRef(decl.key, member): resolve_one(decl, member, built_in, level, account, user)
         for decl in REGISTRY if decl.inherited
         for member in built_in.members(decl)
-    })
+    }, stored_default_tier=stored_default_tier)
 
 
 def drift(decl: SettingDeclaration, member: Optional[str], system: SystemLevel,

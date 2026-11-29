@@ -36,6 +36,7 @@ from src.services.user_drive_service import UserDriveService
 from tests.support.scripted_llm import ScriptedLLM, calls, execution_context, script
 from tests.support.tool_e2e import StubPromptBuilder
 from tests.unit.services.test_drive_note_service import ACC, U, Env
+from tests.support.model_settings import resolved
 
 REPAIR = "the bathroom repair invoice from Reformas Exemplo"
 PATH = "Home/bathroom-invoice.pdf"
@@ -223,7 +224,7 @@ def _factory(**over: Any) -> SimpleNamespace:
 def _ctx() -> _UserContext:
     profile = MagicMock()
     profile.config = UserBotConfig()
-    return _UserContext(user_profile=profile, prompt_builder=AsyncMock(name="prompt_builder"))
+    return _UserContext(user_profile=profile, prompt_builder=AsyncMock(name="prompt_builder"), model_settings=resolved(profile.config))
 
 
 def test_the_factory_gives_the_specialist_the_service_and_the_switch():

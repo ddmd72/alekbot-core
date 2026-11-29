@@ -13,6 +13,7 @@ from src.domain.user import PerformanceTier, UserBotConfig
 from src.infrastructure.agent_config import DRIVE_READER, DRIVE_TRIAGE
 from src.services.agent_context_builder import AgentContextBuilder, AgentProviderStrategy
 from src.services.provider_registry import ProviderRegistry
+from tests.support.model_settings import resolved
 
 AGENTS = ["drive_reader", "drive_triage"]
 
@@ -31,20 +32,20 @@ def _builder(monkeypatch):
 
 @pytest.mark.parametrize("agent_type", AGENTS)
 def test_default_is_openai_gpt_6_luna_at_eco(monkeypatch, agent_type):
-    ctx = _builder(monkeypatch).build(agent_type, UserBotConfig())
+    ctx = _builder(monkeypatch).build(agent_type, resolved(UserBotConfig()))
     assert (ctx.provider_name, ctx.tier, ctx.model_name) == ("openai", PerformanceTier.ECO, "gpt-6-luna")
 
 
 @pytest.mark.parametrize("agent_type", AGENTS)
 def test_a_user_switch_to_openai_resolves_gpt_6_luna(monkeypatch, agent_type):
     config = UserBotConfig(agent_providers={agent_type: "openai"})
-    ctx = _builder(monkeypatch).build(agent_type, config)
+    ctx = _builder(monkeypatch).build(agent_type, resolved(config))
     assert (ctx.provider_name, ctx.model_name) == ("openai", "gpt-6-luna")
 
 
 @pytest.mark.parametrize("agent_type", AGENTS)
 def test_gemini_is_never_used_even_as_a_global_preference(monkeypatch, agent_type):
-    ctx = _builder(monkeypatch).build(agent_type, UserBotConfig(provider_preference="gemini"))
+    ctx = _builder(monkeypatch).build(agent_type, resolved(UserBotConfig(provider_preference="gemini")))
     assert (ctx.provider_name, ctx.model_name) == ("openai", "gpt-6-luna")
 
 
@@ -53,7 +54,7 @@ def test_gemini_is_the_fallback_only_at_balanced(monkeypatch, agent_type):
     strategy = AgentProviderStrategy.get_strategy(agent_type)
     assert strategy["allowed_providers"] == ["claude", "openai"] and strategy["fallback"] == "gemini"
     assert strategy["fallback_tier"] is PerformanceTier.BALANCED
-    ctx = _builder(monkeypatch).build(agent_type, UserBotConfig())
+    ctx = _builder(monkeypatch).build(agent_type, resolved(UserBotConfig()))
     assert (ctx.fallback_provider_name, ctx.fallback_model_name) == ("gemini", "gemini-3.8-flash")
     assert isinstance(ctx.fallback_provider, GeminiAdapter)
 

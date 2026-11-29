@@ -3,7 +3,8 @@ EmailClassifierRunner — the email classifier as an EmailClassifierPort, built 
 (docs/05_building_blocks/gmail_email_indexing/README.md).
 
 Public interface:
-    EmailClassifierRunner(context_builder, user_repo, prompt_builder, quota_service=None, prompt_content_store=None)
+    EmailClassifierRunner(context_builder, user_repo, prompt_builder, quota_service=None, prompt_content_store=None,
+                          *, effective_config)
         async classify_batch(emails, user_id, *, account_id) -> List[EmailClassificationResult]
             an empty `account_id` logs one WARNING (the batch runs, unbilled: the ledger has no account to flush to);
             raises RuntimeError when the user is unknown or the classifier cannot be built (the indexing job fails
@@ -29,6 +30,7 @@ from ..ports.quota_service import QuotaService
 from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
 from ..utils.telemetry import request_user_scope
+from ..domain.config_resolution import EffectiveFor
 
 AGENT_TYPE = "email_classifier"
 
@@ -42,9 +44,13 @@ class EmailClassifierRunner(EmailClassifierPort):
         prompt_builder: PromptBuilderPort,
         quota_service: Optional[QuotaService] = None,
         prompt_content_store: Optional[PromptContentStore] = None,
+        *,
+        effective_config: EffectiveFor,
     ) -> None:
         self._context_builder = context_builder
         self._user_repo = user_repo
+        # The user's resolved configuration (ConfigurationService.effective_for): the classifier's tier, provider, pin.
+        self._effective_config = effective_config
         self._prompt_builder = prompt_builder
         self._quota_service = quota_service
         self._prompt_content_store = prompt_content_store
@@ -73,8 +79,9 @@ class EmailClassifierRunner(EmailClassifierPort):
         if user is None:
             logger.error(f"[EmailClassifier] user {user_id[:8]} not found")
             raise RuntimeError(f"email classifier: user {user_id[:8]} not found")
+        settings = await self._effective_config(user_id)
         try:
-            context = self._context_builder.build(AGENT_TYPE, user.config)
+            context = self._context_builder.build(AGENT_TYPE, settings)
         except Exception as exc:
             logger.error(f"[EmailClassifier] cannot build the classifier for user {user_id[:8]}: "
                          f"{type(exc).__name__}: {exc}")

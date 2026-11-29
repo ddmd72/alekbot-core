@@ -60,9 +60,11 @@ Two separate lookups, both silent when skipped:
 1. **Provider.** Add an entry to `src/services/agent_context_builder.py::AgentProviderStrategy.STRATEGIES`
    (mirror a neighbour). An agent type with no entry resolves
    to the `quick` strategy (`AgentProviderStrategy.get_strategy`), so it silently runs on Quick's provider.
-2. **Tier.** `UserBotConfig.get_tier_for_agent` falls through to the user's `default_tier` when the type is not in
+2. **Tier.** `EffectiveConfig.agent_tier` falls through to the user's stored `default_tier` (ECO unless set) when the type is not in
    `src/domain/user.py::_DEFAULT_AGENT_TIERS`, with no error and no log line. Add the Phase 0 answer there with a
-   one-line reason (`decisions/agent_tier_default_enforcement.md`).
+   one-line reason (`decisions/agent_tier_default_enforcement.md`). An agent that reads a thinking effort, or whose
+   context is not built from a user's settings, is also listed in `src/composition/built_in_config.py`, so the
+   administration area's models table offers exactly what its wiring reads.
    An agent with no LLM call goes into `_ZERO_LLM_AGENT_TYPES` in `tests/unit/domain/test_user.py` instead, with a reason.
    `test_every_llm_agent_has_a_default_tier` enumerates `ALL_DESCRIPTORS` and fails on a type that is in neither.
 

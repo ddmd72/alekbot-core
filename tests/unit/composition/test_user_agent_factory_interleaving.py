@@ -22,6 +22,7 @@ from src.domain.agent import AgentResponse, AgentStatus
 from src.infrastructure.agent_coordinator import AgentCoordinator
 from src.infrastructure.agent_manifest import ALL_DESCRIPTORS, Intent
 from src.infrastructure.agent_registry import AgentRegistry
+from tests.support.model_settings import resolved
 
 USER = "u1"
 LAZY_TYPE = "stub_lazy"
@@ -109,7 +110,7 @@ def _factory(registry: Optional[AgentRegistry] = None) -> UserAgentFactory:
         factory._register_agents(list(agents.values()))
         entry = {
             "last_used": time.time(),
-            "_user_context": _UserContext(user_profile=profile, prompt_builder=object()),
+            "_user_context": _UserContext(user_profile=profile, prompt_builder=object(), model_settings=resolved()),
             "_lazy_agent_ids": [],
             **agents,
         }

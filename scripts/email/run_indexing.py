@@ -145,7 +145,9 @@ async def main(args):
     from src.adapters.firestore_quota_service import FirestoreQuotaService
     from src.adapters.firestore_user_repo import FirestoreUserRepository
     from src.adapters.in_memory_provider_resilience import InMemoryProviderResilience
+    from src.composition.built_in_config import build_built_in_config
     from src.composition.email_classifier_runner import EmailClassifierRunner
+    from src.services.configuration_service import ConfigurationService
     from src.domain.user import PerformanceTier
     from src.composition.connector_registry import GMAIL, ConnectorRegistry
     from src.services.email_indexing_service import EmailIndexingService, GMAIL_DEFAULT_QUERY
@@ -262,6 +264,9 @@ async def main(args):
         prompt_builder=prompt_builder,
         quota_service=FirestoreQuotaService(account_repo),
         prompt_content_store=None,
+        # The overridden users resolved as production resolves them (USER → ACCOUNT → SYSTEM → built-in).
+        effective_config=ConfigurationService(user_repo=users, account_repo=account_repo,
+                                              built_in=build_built_in_config()).effective_for,
     )
     indexer = EmailIndexingService(
         gmail=gmail,

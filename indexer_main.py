@@ -68,6 +68,7 @@ from quart import Quart
 
 from src.adapters.firestore_account_repo import FirestoreAccountRepository
 from src.adapters.firestore_credential_store import FirestoreCredentialStore
+from src.adapters.firestore_system_config_store import FirestoreSystemConfigStore
 from src.adapters.firestore_user_repo import FirestoreUserRepository
 from src.adapters.gemini_embedding_adapter import GeminiEmbeddingAdapter
 from src.adapters.google.google_drive_adapter import GoogleDriveAdapter
@@ -82,6 +83,7 @@ from src.composition.drive_indexing_setup import (
     build_drive_index_repository, build_drive_mirror_repository, build_drive_task_queue,
     build_place_lookup,
 )
+from src.composition.built_in_config import build_built_in_config
 from src.composition.drive_model_setup import build_drive_mirror, build_drive_models, build_drive_transcription
 from src.composition.drive_note_setup import (
     DRIVE_NOTES_ENABLED_ENV, build_drive_note_lifecycle, build_drive_note_repository, drive_notes_switch_on,
@@ -92,6 +94,7 @@ from src.composition.sandbox_media_setup import build_sandbox_media
 from src.composition.sandbox_parse_setup import build_sandbox_parser
 from src.config.environment import EnvironmentConfig
 from src.domain.drive_transcript_plan import effective_monthly_cap
+from src.services.configuration_service import ConfigurationService
 from src.services.drive_indexing_service import DriveIndexingService
 from src.utils.logger import logger, quiet_third_party_loggers
 
@@ -143,12 +146,18 @@ def build_app() -> Quart:
     # The reader and triage prompts live in Firestore (§24.2); a failure here fails the start, never a fallback prompt.
     assembly_service, profile_repo = build_prompt_assembly_service(db, env_config)
     billing_webhook = (os.environ.get("BILLING_SLACK_WEBHOOK_URL") or "").strip()
+    # The drive agents' model settings resolve USER → ACCOUNT → SYSTEM → built-in per call; this process never sees the
+    # main service's admin writes, so its SYSTEM level is re-read after the bounded maximum age (RFC §4.3).
+    configuration = ConfigurationService(
+        user_repo=users, account_repo=account_repo, built_in=build_built_in_config(),
+        system_store=FirestoreSystemConfigStore(db, env_config.system_config_collection))
     models = build_drive_models(
         parser=parser,
         users=users,
         account_repo=account_repo,
         assembly_service=assembly_service,
         keys={key: os.environ.get(key) for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY")},
+        effective_config=configuration.effective_for,
         alert_sink=SlackWebhookAdapter(billing_webhook) if billing_webhook else None,
     )
     onedrive = OneDriveAdapter(

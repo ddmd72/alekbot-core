@@ -6,12 +6,13 @@ import pytest
 from src.agents.lelik_agent import LelikAgent
 from src.composition.user_agent_factory import UserAgentFactory, _UserContext
 from src.domain.user import UserBotConfig
+from tests.support.model_settings import resolved
 
 
 def _ctx():
     profile = MagicMock()
     profile.config = UserBotConfig(timezone="Europe/Madrid")
-    return _UserContext(user_profile=profile, prompt_builder=MagicMock())
+    return _UserContext(user_profile=profile, prompt_builder=MagicMock(), model_settings=resolved(profile.config))
 
 
 # A number from the fictional +1 555 01xx range; it is never asserted on below, only

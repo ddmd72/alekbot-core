@@ -33,7 +33,7 @@ from src.agents.infrastructure.billing_agent import BillingAgent
 from src.composition.agents_setup import Agents, build_agents
 from src.composition.background_jobs_setup import BackgroundJobs, build_background_jobs
 from src.composition.boot_setup import BootChecks, build_boot_checks
-from src.composition.config_admin_setup import build_config_admin, build_provider_catalogue
+from src.composition.config_admin_setup import build_config_admin
 from src.domain.provider_catalogue import ProviderCatalogue
 from src.services.config_admin_service import ConfigAdminService
 from src.composition.external_task_setup import build_external_task_service, build_task_files, wake_own_hosts
@@ -250,7 +250,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     coordinator.set_agent_factory(agents.factory)  # Enable lazy agent instantiation
     config_admin = build_config_admin(container=container, identity=identity, device_auth=device_auth,
                                       agents=agents.factory)
-    provider_catalogue = build_provider_catalogue(container.registry)
+    provider_catalogue = container.config_service.built_in.catalogue
     integrations = build_integrations(db_client, env_config, container=container, boot=boot, ops=ops,
                                       user_repo=identity.user_repo, notification_service=notifications.service,
                                       languages=languages, ensure_agents=agents.factory.ensure_agents_for_user)
@@ -459,7 +459,7 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
             language_service=languages.resolver, system_default_language=languages.system_default,
             account_repo=identity.account_repo, geo_mark_turn=slack_adapter.handle_geo_mark_turn,
             external_tasks=external_tasks, workspace=container.workspace_service,
-            memory_inbox=memory.memory_inbox),
+            memory_inbox=memory.memory_inbox, effective_config=container.config_service.effective_for),
     )
 
 

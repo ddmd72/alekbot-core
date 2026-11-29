@@ -21,6 +21,7 @@ from src.domain.llm import LLMRequest, LLMResponse
 from src.infrastructure.agent_config import WEB_SEARCH
 from src.domain.user import _DEFAULT_AGENT_TIERS, PerformanceTier, UserBotConfig
 from src.ports.llm_port import AgentExecutionContext, LLMPort, ProviderCapabilities
+from tests.support.model_settings import resolved
 
 
 ECO_MODEL = "gpt-5.4-nano"
@@ -152,12 +153,12 @@ class TestPerIntentTier:
         assert _DEFAULT_AGENT_TIERS["web_search"] == PerformanceTier.BALANCED
 
     def test_resolves_to_balanced_without_stored_override(self):
-        assert UserBotConfig().get_tier_for_agent("web_search") == PerformanceTier.BALANCED
+        assert resolved(UserBotConfig()).agent_tier("web_search") == PerformanceTier.BALANCED
 
     def test_stored_override_still_wins(self):
         """Guards the resolution order: a stored per-user tier beats the class default."""
         cfg = UserBotConfig(agent_tiers={"web_search": PerformanceTier.ECO})
-        assert cfg.get_tier_for_agent("web_search") == PerformanceTier.ECO
+        assert resolved(cfg).agent_tier("web_search") == PerformanceTier.ECO
 
     def test_fetch_url_tier_is_eco(self):
         assert WEB_SEARCH.fetch_url_tier == PerformanceTier.ECO

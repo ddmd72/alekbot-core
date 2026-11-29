@@ -56,6 +56,7 @@ def build_companions(db_client: Any, env_config: EnvironmentConfig, *, container
         quota_service=quota_service,
         prompt_content_store=container.prompt_content_store,
         language_service=languages.resolver,
+        effective_config=container.config_service.effective_for,
     )
     call_text_files = CallTextFileService(
         extractor=extractor,

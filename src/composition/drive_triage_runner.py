@@ -3,7 +3,7 @@ DriveTriageRunner — the image triage agent as an ImageTriagePort, on the index
 (docs/10_rfcs/USER_DRIVE_INDEXING_RFC.md §5.3, §24.2, §24.5; triage v2: §25.4.3, §25.4.4, §25.4.6, §25.13.1).
 
 Public interface:
-    DriveTriageRunner(context_builder, user_repo, prompt_builder, quota_service=None)
+    DriveTriageRunner(context_builder, user_repo, prompt_builder, quota_service=None, *, effective_config)
         async triage(user_id, account_id, images) -> TriageReply          never raises
 
 Per call it builds the agent from the user's UserBotConfig through AgentContextBuilder and bills to `account_id`
@@ -38,6 +38,7 @@ from ..ports.prompt_builder_port import PromptBuilderPort
 from ..ports.quota_service import QuotaService
 from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
+from ..domain.config_resolution import EffectiveFor
 from .drive_agent_build import build_drive_agent
 
 S = ModelReplyStatus
@@ -66,9 +67,10 @@ class _Run:
 class DriveTriageRunner(ImageTriagePort):
 
     def __init__(self, context_builder: Any, user_repo: UserRepository, prompt_builder: PromptBuilderPort,
-                 quota_service: Optional[QuotaService] = None) -> None:
+                 quota_service: Optional[QuotaService] = None, *, effective_config: EffectiveFor) -> None:
         self._context_builder = context_builder
         self._user_repo = user_repo
+        self._effective_config = effective_config
         self._prompt_builder = prompt_builder
         self._quota_service = quota_service
 
@@ -88,6 +90,7 @@ class DriveTriageRunner(ImageTriagePort):
             try:
                 agent = await build_drive_agent(DriveImageTriageAgent, AGENT_TYPE, user_id,
                                                 context_builder=self._context_builder, user_repo=self._user_repo,
+                                                effective_config=self._effective_config,
                                                 prompt_builder=self._prompt_builder,
                                                 quota_service=self._quota_service)
             except DriveModelUnavailable:

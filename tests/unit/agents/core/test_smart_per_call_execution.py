@@ -39,6 +39,7 @@ from src.ports.llm_port import (
     ProviderCapabilities,
 )
 from src.adapters.in_memory_provider_resilience import InMemoryProviderResilience
+from tests.support.model_settings import resolved
 
 
 # --------------------------------------------------------------------------- #
@@ -97,7 +98,7 @@ def smart(default_ctx):
         session_store=session_store,
         prompt_builder=prompt_builder,
         resolver=resolver,
-        user_config=UserBotConfig(),
+        user_config=resolved(UserBotConfig()),
         coordinator=coordinator,
         thinking_effort="medium",
     )

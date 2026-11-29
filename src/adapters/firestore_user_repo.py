@@ -4,7 +4,7 @@ from google.cloud import firestore
 from google.cloud.firestore import FieldFilter
 from google.cloud.firestore_v1.field_path import FieldPath
 from ..domain.field_update import UNSET, FieldUpdates, expectations_hold
-from ..domain.user import UserProfile
+from ..domain.user import PerformanceTier, UserProfile
 from ..ports.user_repository import UserRepository
 from ..ports.account_repository import AccountRepository
 from ..config.environment import EnvironmentConfig
@@ -13,11 +13,12 @@ from ..utils.timer import log_execution_time
 
 
 def _sanitize_user_doc(data: Dict[str, Any]) -> Dict[str, Any]:
-    """Drop complexity_settings_overrides entries with empty/invalid tier.
+    """Drop complexity_settings_overrides entries that are not a map or whose tier is a string naming no tier.
 
-    Firestore console allows saving empty strings; Pydantic rejects them as
-    invalid PerformanceTier values. Strip bad entries here so a single
-    misconfigured override cannot block the user from sending any message.
+    An entry is sparse (CONFIG_OVERRIDE_HIERARCHY_RFC §5 S4): a level may store only a complexity's thinking effort or
+    provider, so a missing or null tier is "not set" and the entry stays. Firestore console allows saving empty strings
+    and any other text; such a tier marks a misconfigured entry, dropped here (as before the entries became sparse) so
+    a single misconfigured override cannot block the user from sending any message.
     """
     config = data.get("config")
     if not isinstance(config, dict):
@@ -25,10 +26,11 @@ def _sanitize_user_doc(data: Dict[str, Any]) -> Dict[str, Any]:
     overrides = config.get("complexity_settings_overrides")
     if not isinstance(overrides, dict):
         return data
-    clean = {k: v for k, v in overrides.items() if isinstance(v, dict) and v.get("tier")}
+    tiers = {tier.value for tier in PerformanceTier}
+    clean = {k: v for k, v in overrides.items() if isinstance(v, dict) and (v.get("tier") is None or v["tier"] in tiers)}
     if len(clean) != len(overrides):
         dropped = set(overrides) - set(clean)
-        logger.warning(f"Dropping invalid complexity_settings_overrides keys (empty tier): {dropped}")
+        logger.warning(f"Dropping invalid complexity_settings_overrides keys (invalid tier): {dropped}")
         data = {**data, "config": {**config, "complexity_settings_overrides": clean}}
     return data
 

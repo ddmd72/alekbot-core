@@ -56,7 +56,7 @@ def _deps(notes_port, **overrides):
 
 
 def test_with_a_note_store_the_reminder_runner_holds_exactly_the_given_dependencies():
-    deps = _deps(object())
+    deps = _deps(object(), effective_config=object())
 
     tasks = build_worker_tasks(**deps)
 
@@ -67,7 +67,8 @@ def test_with_a_note_store_the_reminder_runner_holds_exactly_the_given_dependenc
     assert runner._user_repo is deps["user_repo"]
     assert runner._ensure_agents == deps["ensure_agents"]
     assert runner._notification is deps["notification_service"]
-    assert vars(runner).keys() == {"_notes_port", "_user_repo", "_ensure_agents", "_notification"}
+    assert runner._effective_config is deps["effective_config"]      # S4: the SLA tier's resolved complexity settings
+    assert vars(runner).keys() == {"_notes_port", "_user_repo", "_effective_config", "_ensure_agents", "_notification"}
 
 
 async def test_without_a_note_store_the_task_answers_the_refusal_it_gave_inside_the_handler(caplog):

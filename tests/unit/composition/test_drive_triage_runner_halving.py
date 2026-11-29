@@ -17,6 +17,7 @@ from src.domain.drive_enrichment import PhotoDescription
 from src.domain.drive_enrichment_calls import ModelReplyStatus, TriageResultV2
 from src.domain.drive_extraction import TriageImage
 from src.domain.drive_index_params import TRIAGE_BATCH
+from tests.support.model_settings import resolving
 
 JPEG = b"\xff\xd8\xff\xe0"
 
@@ -42,10 +43,10 @@ def _entry(i, verdict="photo", description=""):
 def _runner(handler):
     llm = RoutedLLM(handler)
     users = AsyncMock()
-    users.get_user.return_value = SimpleNamespace(config=UserBotConfig())
+    users.get_user.return_value = SimpleNamespace(account_id=None, config=UserBotConfig())
     contexts = MagicMock()
     contexts.build.return_value = context(llm)
-    return DriveTriageRunner(contexts, users, prompt_builder()), llm
+    return DriveTriageRunner(contexts, users, prompt_builder(), effective_config=resolving(users)), llm
 
 
 async def test_invalid_output_after_the_parse_retry_does_not_halve_the_batch():

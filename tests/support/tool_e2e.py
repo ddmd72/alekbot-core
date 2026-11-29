@@ -26,6 +26,7 @@ from src.infrastructure.task_execution_resolver import TaskExecutionResolver
 from src.ports.llm_port import AgentExecutionContext, LLMPort
 from src.ports.prompt_builder_port import PromptBuilderPort
 from tests.support.scripted_llm import execution_context as _execution_context
+from tests.support.model_settings import resolved
 
 
 class StubPromptBuilder(PromptBuilderPort):
@@ -108,7 +109,7 @@ def smart_rig(
         session_store=session_store if session_store is not None else EmptySessions(),
         prompt_builder=prompt_builder if prompt_builder is not None else StubPromptBuilder(),
         resolver=resolver if resolver is not None else _resolver(),
-        user_config=user_config if user_config is not None else UserBotConfig(),
+        user_config=user_config if user_config is not None else resolved(UserBotConfig()),
         repository=repository,
         embedding_service=embedding_service,
         coordinator=coordinator if coordinator is not None else AgentCoordinator(),

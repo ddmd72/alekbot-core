@@ -11,8 +11,12 @@ from src.domain.settings import DEFAULT_FACT_REVIEW_INTERVAL_DAYS, Consolidation
 from src.domain.user import UserBotConfig
 from src.infrastructure.agent_manifest import ALL_DESCRIPTORS
 from src.infrastructure.agent_registry import system_intent_defaults
+from tests.support.model_settings import floor
 
 BUILT_IN = BuiltInConfig(intent_access=system_intent_defaults(ALL_DESCRIPTORS))
+# The families whose members default to "none chosen" (None): thinking effort, model pin, Smart's complexity thinking
+# and provider. Every other family's built-in names a value.
+UNSET_BY_DEFAULT = {"agent_thinking", "model_overrides", "complexity_thinking", "complexity_provider"}
 
 
 @pytest.mark.parametrize("decl", REGISTRY, ids=lambda d: d.key)
@@ -23,8 +27,17 @@ class TestEveryDeclaration:
 
     def test_its_built_in_resolves(self, decl):
         if decl.kind is SettingKind.FAMILY:
-            members = BUILT_IN.family(decl.field)
-            assert members and all(type(v) is decl.value_type for v in members.values())
+            # S4: the model families' members come from composition's floor (the strategy's providers, the default
+            # tiers, the agents that read thinking and pins); a member's built-in is unset only where "none chosen"
+            # is the default (no thinking effort, no pin, Smart's provider per complexity)
+            members = BUILT_IN.family(decl.key) if decl.key == "intent_access" else floor().family(decl.key)
+            assert members
+            for value in members.values():
+                if value is None:
+                    assert decl.key in UNSET_BY_DEFAULT
+                else:
+                    assert type(value) is decl.value_type
+                    assert decl.allowed_values is None or value in decl.allowed_values
         elif decl.kind is SettingKind.SCALAR:
             assert type(decl.built_in) is decl.value_type
         else:
@@ -117,7 +130,12 @@ def test_a_memory_setting_is_an_integer_of_at_least_one_at_the_levels_of_its_res
 def test_the_other_kinds_carry_no_minimum():
     assert [(d.key, d.value_kind, d.minimum) for d in REGISTRY if d not in MEMORY_AND_CONTEXT] == [
         ("intent_access", ValueKind.BOOLEAN, None), ("external_tasks_enabled", ValueKind.BOOLEAN, None),
-        ("whitelist_emails", ValueKind.SET, None), ("whitelist_domains", ValueKind.SET, None)]
+        ("whitelist_emails", ValueKind.SET, None), ("whitelist_domains", ValueKind.SET, None),
+        # S4: the models group
+        ("agent_tiers", ValueKind.CHOICE, None), ("agent_providers", ValueKind.CHOICE, None),
+        ("agent_thinking", ValueKind.CHOICE, None), ("model_overrides", ValueKind.CHOICE, None),
+        ("complexity_tier", ValueKind.CHOICE, None), ("complexity_thinking", ValueKind.CHOICE, None),
+        ("complexity_provider", ValueKind.CHOICE, None)]
 
 
 def test_the_memory_built_ins_are_the_codes_constants():

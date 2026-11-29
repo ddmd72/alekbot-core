@@ -196,7 +196,8 @@ def companions(monkeypatch):
     monkeypatch.setenv("APP_ENV", "test")
     search = FakeFactSearch([])
     container = SimpleNamespace(repository=object(), embedding_service=object(), context_builder=object(),
-                                assembly_service=object(), prompt_content_store=object(), user_drive_service=object())
+                                assembly_service=object(), prompt_content_store=object(), user_drive_service=object(),
+                                config_service=SimpleNamespace(effective_for=object()))
     languages = SimpleNamespace(resolver=object(), localization_port=object())
     built = build_companions(EvalDb(), EnvironmentConfig(), container=container, user_repo=object(),  # type: ignore[arg-type]
                              quota_service=object(), extraction_queue=object(), notification_service=object(),

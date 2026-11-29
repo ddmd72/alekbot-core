@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 from src.composition.user_agent_factory import _MAX_BUILD_ATTEMPTS, UserAgentFactory, _UserContext
 from src.infrastructure.agent_coordinator import AgentCoordinator
+from tests.support.model_settings import resolved
 
 USER = "u1"
 LAZY_TYPE = "stub_lazy"
@@ -47,7 +48,7 @@ def _factory(evict_during_build=0):
         factory._register_agents(list(agents.values()))
         entry = {
             "last_used": time.time(),
-            "_user_context": _UserContext(user_profile=SimpleNamespace(version=version), prompt_builder=object()),
+            "_user_context": _UserContext(user_profile=SimpleNamespace(version=version), prompt_builder=object(), model_settings=resolved()),
             "_lazy_agent_ids": [],
             **agents,
         }

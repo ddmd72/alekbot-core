@@ -14,6 +14,7 @@ from src.composition.prompt_assembly_setup import build_prompt_assembly_service
 from src.config.environment import EnvironmentConfig
 from src.domain.document_extraction import PARSER, READER
 from src.services.prompt_v3.prompt_assembly_service import PromptAssemblyService
+from tests.support.model_settings import resolving
 
 
 def test_both_providers_registered_and_no_gemini():
@@ -35,7 +36,7 @@ def test_extractor_registry_and_triage():
     parser = MagicMock()
     extractors, triage = build_drive_model_extractors(
         parser=parser, users=MagicMock(), account_repo=MagicMock(), assembly_service=MagicMock(),
-        keys={"ANTHROPIC_API_KEY": "a", "OPENAI_API_KEY": "o"}, alert_sink=None)
+        keys={"ANTHROPIC_API_KEY": "a", "OPENAI_API_KEY": "o"}, alert_sink=None, effective_config=resolving(MagicMock()))
     assert set(extractors) == {PARSER, READER} and extractors[PARSER] is parser
     reader = extractors[READER]
     assert isinstance(reader, DriveReaderRunner) and isinstance(triage, DriveTriageRunner)

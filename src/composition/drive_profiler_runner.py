@@ -3,7 +3,7 @@ DriveProfilerRunner — the profiler agent as a DocumentProfilerPort, on the ind
 (docs/10_rfcs/USER_DRIVE_INDEXING_RFC.md §25.4.1, §25.4.4, §25.4.6).
 
 Public interface:
-    DriveProfilerRunner(context_builder, user_repo, prompt_builder, quota_service=None)
+    DriveProfilerRunner(context_builder, user_repo, prompt_builder, quota_service=None, *, effective_config)
         async profile(request) -> ProfileReply                never raises
 
 Per call it builds the agent from the user's configuration (provider, tier, thinking; D7) and bills to
@@ -33,15 +33,17 @@ from ..ports.prompt_builder_port import PromptBuilderPort
 from ..ports.quota_service import QuotaService
 from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
+from ..domain.config_resolution import EffectiveFor
 from .drive_agent_build import build_drive_agent
 
 
 class DriveProfilerRunner(DocumentProfilerPort):
 
     def __init__(self, context_builder: Any, user_repo: UserRepository, prompt_builder: PromptBuilderPort,
-                 quota_service: Optional[QuotaService] = None) -> None:
+                 quota_service: Optional[QuotaService] = None, *, effective_config: EffectiveFor) -> None:
         self._context_builder = context_builder
         self._user_repo = user_repo
+        self._effective_config = effective_config
         self._prompt_builder = prompt_builder
         self._quota_service = quota_service
 
@@ -56,6 +58,7 @@ class DriveProfilerRunner(DocumentProfilerPort):
         try:
             agent = await build_drive_agent(DriveProfilerAgent, AGENT_TYPE, request.user_id,
                                             context_builder=self._context_builder, user_repo=self._user_repo,
+                                            effective_config=self._effective_config,
                                             prompt_builder=self._prompt_builder, quota_service=self._quota_service)
         except DriveModelUnavailable:
             return ProfileReply(status=ModelReplyStatus.UNAVAILABLE, profile=None, model="", usd=0.0)

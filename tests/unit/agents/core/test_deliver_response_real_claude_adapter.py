@@ -26,6 +26,7 @@ from tests.unit.agents.core.test_quick_response_agent import (  # noqa: F401  (f
     mock_session_store, mock_prompt_builder, create_query_message as quick_message,
 )
 from tests.unit.agents.core.test_smart_response_agent import create_query_message as smart_message
+from tests.support.model_settings import resolved
 
 _MODEL = "claude-sonnet-5-5"
 
@@ -56,7 +57,7 @@ def _build_smart(adapter, session_store, prompt_builder):
     return SmartResponseAgent(
         config=config, execution_context=_context(adapter, "smart", PerformanceTier.BALANCED),
         session_store=session_store, prompt_builder=prompt_builder, resolver=resolver,
-        user_config=UserBotConfig(), coordinator=coordinator)
+        user_config=resolved(UserBotConfig()), coordinator=coordinator)
 
 
 @pytest.fixture(params=["quick", "smart"])

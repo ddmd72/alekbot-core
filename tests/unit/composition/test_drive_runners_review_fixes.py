@@ -17,6 +17,7 @@ from src.domain.user import PerformanceTier, UserBotConfig
 from src.ports.llm_port import AgentExecutionContext
 from tests.unit.agents.drive_model_fakes import RoutedLLM, ScriptedLLM, prompt_builder, reply
 from tests.unit.agents.test_drive_profiler_agent import ANSWER
+from tests.support.model_settings import resolving
 
 
 def _ctx(llm, fallback=None, agent_type="drive_profiler"):
@@ -31,14 +32,14 @@ def _contexts(ctx):
     contexts = MagicMock()
     contexts.build.return_value = ctx
     users = AsyncMock()
-    users.get_user.return_value = SimpleNamespace(config=UserBotConfig())
+    users.get_user.return_value = SimpleNamespace(account_id=None, config=UserBotConfig())
     return contexts, users
 
 
 async def test_a_scan_is_asked_for_key_values():
     llm = ScriptedLLM([reply(ANSWER)])
     contexts, users = _contexts(_ctx(llm))
-    out = await DriveProfilerRunner(contexts, users, prompt_builder()).profile(ProfileRequest(
+    out = await DriveProfilerRunner(contexts, users, prompt_builder(), effective_config=resolving(users)).profile(ProfileRequest(
         user_id="u", account_id="a", item_id="i", kind="image", name="IMG_1.jpg",
         input=ProfileInput(head="Ticket 4411 " * 30)))
     assert "has no key values" not in llm.requests[0].messages[0].parts[0].text
@@ -48,7 +49,7 @@ async def test_a_scan_is_asked_for_key_values():
 async def test_a_fallback_safety_block_is_failed_at_the_port():
     contexts, users = _contexts(_ctx(ScriptedLLM([LLMServerError("500", http_status=500)]),
                                      ScriptedLLM([reply(text="", finish=FinishReason.SAFETY)])))
-    out = await DriveProfilerRunner(contexts, users, prompt_builder()).profile(ProfileRequest(
+    out = await DriveProfilerRunner(contexts, users, prompt_builder(), effective_config=resolving(users)).profile(ProfileRequest(
         user_id="u", account_id="a", item_id="i", kind="pdf", name="f.pdf", input=ProfileInput(head="x " * 200)))
     assert out.status is S.FAILED
 
@@ -68,6 +69,6 @@ async def test_triage_asks_again_only_for_the_unanswered_images():
     contexts, users = _contexts(_ctx(llm, agent_type="drive_triage"))
     images = [TriageImage(item_id=f"item-{n}", thumbnail=b"\xff\xd8\xff\xe0" + bytes([n]), mime_type="",
                           camera_prior=False) for n in (1, 2)]
-    out = await DriveTriageRunner(contexts, users, prompt_builder()).triage("u", "a", images)
+    out = await DriveTriageRunner(contexts, users, prompt_builder(), effective_config=resolving(users)).triage("u", "a", images)
     assert {r.item_id for r in out.results} == {"item-1", "item-2"}
     assert [labels(r) for r in llm.requests if len(r.messages) == 1] == [[1, 2], [2]]

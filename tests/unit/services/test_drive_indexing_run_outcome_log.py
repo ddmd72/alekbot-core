@@ -14,6 +14,7 @@ from src.domain.user import UserBotConfig
 from tests.unit.agents.drive_model_fakes import RoutedLLM, context, prompt_builder, reply
 
 from .drive_content_world import JPEG, ContentWorld, admitted, prose  # noqa: F401  (fixture)
+from tests.support.model_settings import resolving
 
 pytestmark = pytest.mark.usefixtures("admitted")
 
@@ -77,10 +78,10 @@ async def test_the_reader_line_names_the_item(tmp_path, caplog):
     caplog.set_level(logging.INFO)
     llm = RoutedLLM(lambda request: reply({"text": "Total 12.50 EUR", "brief": None}))
     users = AsyncMock()
-    users.get_user.return_value = SimpleNamespace(config=UserBotConfig())
+    users.get_user.return_value = SimpleNamespace(account_id=None, config=UserBotConfig())
     contexts = MagicMock()
     contexts.build.return_value = context(llm)
-    runner = DriveReaderRunner(contexts, users, prompt_builder(), MagicMock())
+    runner = DriveReaderRunner(contexts, users, prompt_builder(), MagicMock(), effective_config=resolving(users))
     path = tmp_path / "img"
     path.write_bytes(JPEG)
     await runner.extract(ExtractionRequest(path=str(path), name="receipt.jpg", kind="image", mime_type="image/jpeg",

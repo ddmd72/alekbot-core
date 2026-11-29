@@ -32,6 +32,7 @@ from ..infrastructure.agent_config import TUTOR_EXTRACTOR, VOICE_SUMMARIZER
 from ..ports.companion_extractor_port import CompanionExtractorPort
 from ..ports.language_service_port import LanguageServicePort
 from ..ports.prompt_builder_port import PromptBuilderPort
+from ..domain.config_resolution import EffectiveFor
 
 _CALL_FILE_PROFILES = {
     CALL_FILE_SUMMARIZER_TYPES[VoiceMode.INTERPRETER]: "lelik_summarizer_interpreter",
@@ -61,8 +62,12 @@ class CompanionExtractorRunner(CompanionExtractorPort):
         quota_service: Optional[Any] = None,
         prompt_content_store: Optional[Any] = None,
         language_service: Optional[LanguageServicePort] = None,
+        *,
+        effective_config: EffectiveFor,
     ) -> None:
         self._context_builder = context_builder
+        # The owner's resolved configuration (ConfigurationService.effective_for): the extractor's model settings.
+        self._effective_config = effective_config
         # Read only for a call kept as a file (its owner's language); the companion types never touch it.
         self._language = language_service
         self._user_repo = user_repo
@@ -92,7 +97,7 @@ class CompanionExtractorRunner(CompanionExtractorPort):
         if user_profile is None:
             raise ValueError(f"created_by_user_id={created_by_user_id!r} not found")
 
-        execution_context = self._context_builder.build(agent_type, user_profile.config)
+        execution_context = self._context_builder.build(agent_type, await self._effective_config(created_by_user_id))
         agent = agent_cls(
             config=AgentConfig(
                 agent_id=f"{agent_type}_{created_by_user_id}",

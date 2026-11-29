@@ -16,6 +16,7 @@ from src.ports.prompt_v3.blueprint_repository import BlueprintRepository
 from src.ports.prompt_v3.token_repository import TokenRepository
 from src.ports.security_port import RiskLevel, SecurityPort, TrustZone, ValidationResult
 from src.services.prompt_v3.prompt_assembly_service import PromptAssemblyService
+from tests.support.model_settings import resolved
 
 SNAP = kit.SNAPSHOT_DIR
 
@@ -177,20 +178,20 @@ def test_the_override_changes_a_copy_and_leaves_the_stored_config_alone():
     changed = g3.specialist_config(stored, "claude", "balanced")
 
     assert changed is not stored and stored.model_dump() == before
-    assert changed.get_provider_for_agent("drive") == "claude"
-    assert changed.get_tier_for_agent("drive") == PerformanceTier.BALANCED
-    assert changed.get_provider_for_agent("smart") == "openai"   # the other agents keep their stored choice
-    assert changed.get_tier_for_agent("smart") == PerformanceTier.BALANCED
+    assert resolved(changed).agent_provider("drive") == "claude"
+    assert resolved(changed).agent_tier("drive") == PerformanceTier.BALANCED
+    assert resolved(changed).agent_provider("smart") == "openai"   # the other agents keep their stored choice
+    assert resolved(changed).agent_tier("smart") == PerformanceTier.BALANCED
 
 
 def test_no_override_hands_back_the_same_config_and_one_override_leaves_the_other_field_alone():
     stored = UserBotConfig(agent_providers={"drive": "openai"})
     assert g3.specialist_config(stored, None, None) is stored
     tier_only = g3.specialist_config(stored, None, "performance")
-    assert tier_only.get_provider_for_agent("drive") == "openai"
-    assert tier_only.get_tier_for_agent("drive") == PerformanceTier.PERFORMANCE
-    assert g3.specialist_config(UserBotConfig(), "openai", None).get_tier_for_agent("drive") == (
-        UserBotConfig().get_tier_for_agent("drive"))
+    assert resolved(tier_only).agent_provider("drive") == "openai"
+    assert resolved(tier_only).agent_tier("drive") == PerformanceTier.PERFORMANCE
+    assert resolved(g3.specialist_config(UserBotConfig(), "openai", None)).agent_tier("drive") == (
+        resolved(UserBotConfig()).agent_tier("drive"))
 
 
 def test_the_setup_line_names_prompts_provider_and_tier_so_a_before_after_pair_is_never_confused():

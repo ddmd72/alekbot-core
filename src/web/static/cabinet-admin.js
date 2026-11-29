@@ -32,6 +32,23 @@
       // The account-level biography limits: the user card shows them as one read-only row pointing to the account.
       const ADMIN_BIOGRAPHY_KEYS = ["biographical_cache_limit", "principles_cache_limit"];
       const ADMIN_MEMORY_GROUP = "admin.group.memory";
+      // The models tables (CONFIG_OVERRIDE_HIERARCHY_RFC §4.9, S4). The choices mirror the registry (TIER_VALUES,
+      // THINKING_EFFORTS of setting_registry.py; a test holds them equal); an agent's providers and models come from its row.
+      const ADMIN_TIER_CHOICES = ["eco", "balanced", "performance", "ultra", "tier1", "tier2", "tier3"];
+      const ADMIN_THINKING_CHOICES = ["none", "low", "medium", "high", "xhigh"];
+      // Agent types by area, in the order the table shows them; an agent type not listed goes by its prefix, else "other".
+      const ADMIN_AREAS = [
+        ["dialogue", ["router", "quick", "smart", "postprocessing", "compute", "tasks", "external_tasks"]],
+        ["memory", ["consolidation", "facts_memory", "fact_query_slots"]],
+        ["mail", ["email_classifier", "email_search"]],
+        ["drive", ["drive", "drive_passages", "drive_profiler", "drive_reader", "drive_triage"]],
+        ["search", ["web_search", "web_search_light", "maps_search", "deep_research", "domain_researcher"]],
+        ["documents", ["notes", "doc_planner", "doc_generator", "pdf_generator", "html_page"]],
+        ["media", ["image_generation", "video_generation"]],
+        ["voice", ["lelik_summarizer", "tutor", "tutor_extractor"]],
+      ];
+      const ADMIN_AREA_PREFIXES = [["drive_", "drive"], ["email_", "mail"], ["web_", "search"], ["doc_", "documents"],
+        ["tutor", "voice"], ["lelik", "voice"]];
       const ADMIN_NAMES_SHOWN = 8;        // names listed under "who is affected" before "and n more"
       const ADMIN_FILTER_FROM = 8;        // a family longer than this gets a filter field
       let _adminOk = false;
@@ -48,6 +65,9 @@
       let _adminList = {};                // access list token -> true (add) | null (remove); the system's own set
       let _adminOpenFamily = "";
       let _adminOpenValue = "";            // the numeric row whose field is open (one at a time)
+      let _adminOpenAgent = "";            // the agent (or "cx:<complexity>") whose fields are open
+      let _adminModelsAll = false;         // the user card: every agent, not only those with own values
+      let _adminModelIndex = {};           // ref -> SettingRow of the two models tables
       let _adminFamilyFilter = "";
       let _adminQuery = "";
       let _adminReview = null;            // { kind, target, changes, action, preview, error, resumed, busy }
@@ -425,6 +445,8 @@
         if (target !== _adminTarget) {
           _adminOpenFamily = "";
           _adminOpenValue = "";
+          _adminOpenAgent = "";
+          _adminModelsAll = false;
           _adminFamilyFilter = "";
           _adminView = null;
         }
@@ -447,6 +469,7 @@
         if (r.ok && r.data && !r.data.refusal) {
           _adminView = r.data;
           _adminView.rows = (r.data.rows || []).map((row) => ({ ...row, ref: adminToken(row.ref) }));
+          adminIndexModels();
           _adminViewError = "";
         } else {
           _adminView = null;
@@ -506,6 +529,7 @@
         if (level === "user") html += adminUserFactsHtml();
         if (level === "account") html += adminAccountFactsHtml();
         html += adminGroupsHtml(level);
+        html += adminModelsHtml(level);
         if (level === "system") html += adminAccessListHtml() + adminServiceHtml() + adminReferenceHtml();
         if (level === "account") html += adminStoredHtml();
         if (level === "user") html += adminUserDecidedHtml();
@@ -722,9 +746,246 @@
         return rows ? `<h2 class="c-glabel">${escapeHtml(t("admin.group.reference"))}</h2><div class="c-group">${rows}</div>` : "";
       }
 
+      /* ── The models tables (S4) ───────────────────────────────────── */
+      // One dense table per area at every level: agent | tier | provider | thinking | model. A cell shows the value the
+      // agent runs with, grey with its source when inherited, with a reset when set here; a row opens the agent's fields
+      // under its area's table. Edits enter the pending set like every other row. A stored provider the agent may not
+      // run on, and a model pin outside the catalogue, are shown as warnings (kept as stored, never dropped). Smart by
+      // router complexity is a second table (complexity | tier | thinking | provider).
+      function adminIndexModels() {
+        _adminModelIndex = {};
+        const fix = (row) => (row ? { ...row, ref: adminToken(row.ref) } : null);
+        _adminView.models = (_adminView.models || []).map((a) => ({ ...a, tier: fix(a.tier), provider: fix(a.provider),
+          thinking: fix(a.thinking), model: fix(a.model) }));
+        _adminView.complexity = (_adminView.complexity || []).map((c) => ({ ...c, tier: fix(c.tier),
+          thinking: fix(c.thinking), provider: fix(c.provider) }));
+        for (const a of _adminView.models) {
+          for (const row of [a.tier, a.provider, a.thinking, a.model]) if (row) _adminModelIndex[row.ref] = row;
+        }
+        for (const c of _adminView.complexity) {
+          for (const row of [c.tier, c.thinking, c.provider]) if (row) _adminModelIndex[row.ref] = row;
+        }
+      }
+
+      // A value of the models group as the owner reads it: a tier in capitals, a provider by its name.
+      function adminModelText(key, value) {
+        const unset = !adminSet(value) || value === "";
+        if (unset && (key === "agent_thinking" || key === "complexity_thinking")) return t("admin.models.thinking_default");
+        if (unset) return t("admin.none");
+        if (key === "agent_tiers" || key === "complexity_tier") return String(value).toUpperCase();
+        if (key === "agent_providers" || key === "complexity_provider") return adminProviderName(value);
+        return adminValueText(value);
+      }
+
+      function adminArea(agent) {
+        for (const [area, agents] of ADMIN_AREAS) if (agents.includes(agent)) return area;
+        for (const [prefix, area] of ADMIN_AREA_PREFIXES) if (agent.startsWith(prefix)) return area;
+        return "other";
+      }
+
+      function adminAgentOwn(a, level) {
+        return [a.tier, a.provider, a.thinking, a.model].some((row) => row
+          && (adminShown(row, level).source === level || _adminPending[row.ref] !== undefined));
+      }
+
+      // One cell: the value, grey with its source chip when inherited; set here, the own chip and a reset.
+      function adminModelCell(row, level, text, warn) {
+        if (!row) return `<td class="c-inh">${escapeHtml(text || t("admin.none"))}</td>`;
+        const shown = adminShown(row, level);
+        const own = shown.source === level;
+        const reset = own && !shown.pending
+          ? `<button type="button" class="c-lnk c-cell-reset" data-ref="${escapeHtml(row.ref)}" aria-label="${escapeHtml(t("admin.reset"))}" onclick="event.stopPropagation(); adminReset(this.dataset.ref)">↺</button>` : "";
+        const changed = shown.pending ? `<span class="c-src c-src-changed">${escapeHtml(t("admin.changed"))}</span>` : "";
+        const mark = warn ? `<span class="c-src c-src-changed" title="${escapeHtml(t("admin.models.warn"))}">!</span>` : "";
+        const cls = [own ? "" : "c-inh", shown.pending ? "c-cell-pending" : ""].filter(Boolean).join(" ");
+        return `<td${cls ? ` class="${cls}"` : ""}><span class="c-cell">${escapeHtml(text)}${adminChip(shown.source, level)}${changed}${mark}${reset}</span></td>`;
+      }
+
+      function adminAgentRowHtml(a, level) {
+        const tierShown = adminShown(a.tier, level);
+        const providerShown = adminShown(a.provider, level);
+        const tier = adminModelText("agent_tiers", tierShown.pending && adminSet(tierShown.value) ? tierShown.value : (tierShown.value || a.effective_tier));
+        const provider = adminModelText("agent_providers", providerShown.pending && adminSet(providerShown.value) ? providerShown.value : a.effective_provider);
+        const thinking = a.thinking ? adminModelText("agent_thinking", adminShown(a.thinking, level).value) : t("admin.none");
+        const pin = a.model ? adminShown(a.model, level) : null;
+        const model = pin && adminSet(pin.value) && pin.value !== "" ? String(pin.value)
+          : adminFill("admin.models.by_tier", { m: a.effective_model || t("admin.none") });
+        const open = _adminOpenAgent === a.agent_type;
+        return `<tr class="c-row-link${open ? " open" : ""}" data-agent="${escapeHtml(a.agent_type)}" onclick="adminToggleAgent(this.dataset.agent)">
+          <th scope="row" class="c-mono"><button type="button" class="c-lnk c-cell-open" aria-expanded="${open ? "true" : "false"}">${escapeHtml(a.agent_type)}</button></th>
+          ${adminModelCell(a.tier, level, tier)}${adminModelCell(a.provider, level, provider, a.provider_not_allowed)}
+          ${adminModelCell(a.thinking, level, thinking)}${adminModelCell(a.model, level, model, a.pin_outside_catalogue)}</tr>`;
+      }
+
+      function adminModelsTable(head, body) {
+        return `<div class="c-table-wrap"><table class="c-table c-models"><thead><tr>${head.map((h) => `<th scope="col">${escapeHtml(h)}</th>`).join("")}</tr></thead>
+          <tbody>${body}</tbody></table></div>`;
+      }
+
+      function adminModelsHtml(level) {
+        const agents = (_adminView && _adminView.models) || [];
+        const complexity = (_adminView && _adminView.complexity) || [];
+        if (!agents.length && !complexity.length) return "";
+        const head = [t("admin.models.agent"), t("admin.models.tier"), t("admin.models.provider"), t("admin.models.thinking"), t("admin.models.model")];
+        // The user card: the agents with an own value first; the rest, all inherited, behind one row.
+        const condensed = level === "user" && !_adminModelsAll;
+        const listed = condensed ? agents.filter((a) => adminAgentOwn(a, level)) : agents;
+        const areas = [...ADMIN_AREAS.map(([area]) => area), "other"];
+        let blocks = areas.map((area) => {
+          const inArea = listed.filter((a) => adminArea(a.agent_type) === area);
+          if (!inArea.length) return "";
+          const order = (ADMIN_AREAS.find(([name]) => name === area) || [area, []])[1];
+          const rank = (agent) => (order.includes(agent) ? order.indexOf(agent) : 99);
+          inArea.sort((x, y) => rank(x.agent_type) - rank(y.agent_type) || x.agent_type.localeCompare(y.agent_type));
+          const editing = inArea.find((a) => a.agent_type === _adminOpenAgent);
+          return `<div class="c-row c-set c-models-area"><div class="c-set-main"><span class="c-set-title">${escapeHtml(t(`admin.area.${area}`))}</span>
+            ${adminModelsTable(head, inArea.map((a) => adminAgentRowHtml(a, level)).join(""))}${editing ? adminAgentEditorHtml(editing, level) : ""}</div></div>`;
+        }).join("");
+        const hidden = agents.length - listed.length;
+        if (condensed && hidden > 0) {
+          blocks += `<button type="button" class="c-row" onclick="adminShowAllModels(true)"><span class="c-row-head"><span class="c-set-title">${escapeHtml(plural("admin.models.more", hidden))}</span></span>${ADMIN_CHEV}</button>`;
+        } else if (level === "user" && _adminModelsAll) {
+          blocks += `<button type="button" class="c-row" onclick="adminShowAllModels(false)"><span class="c-row-head"><span class="c-set-title">${escapeHtml(t("admin.models.show_own"))}</span></span></button>`;
+        }
+        let html = `<h2 class="c-glabel">${escapeHtml(t("admin.group.models"))}</h2><div class="c-group">${blocks}</div>`;
+        if (complexity.length) {
+          const cxHead = [t("admin.models.complexity"), t("admin.models.tier"), t("admin.models.thinking"), t("admin.models.provider")];
+          const body = complexity.map((c) => {
+            const open = _adminOpenAgent === `cx:${c.complexity}`;
+            const provider = adminShown(c.provider, level);
+            const providerText = adminSet(provider.value) && provider.value !== ""
+              ? adminModelText("complexity_provider", provider.value) : t("admin.models.as_smart");
+            return `<tr class="c-row-link${open ? " open" : ""}" data-agent="cx:${escapeHtml(c.complexity)}" onclick="adminToggleAgent(this.dataset.agent)">
+              <th scope="row"><button type="button" class="c-lnk c-cell-open" aria-expanded="${open ? "true" : "false"}">${escapeHtml(adminComplexityName(c.complexity))}</button></th>
+              ${adminModelCell(c.tier, level, adminModelText("complexity_tier", adminShown(c.tier, level).value))}
+              ${adminModelCell(c.thinking, level, adminModelText("complexity_thinking", adminShown(c.thinking, level).value))}
+              ${adminModelCell(c.provider, level, providerText)}</tr>`;
+          }).join("");
+          const editing = complexity.find((c) => `cx:${c.complexity}` === _adminOpenAgent);
+          html += `<h2 class="c-glabel">${escapeHtml(t("admin.models.by_complexity"))}</h2><div class="c-group"><div class="c-row c-set"><div class="c-set-main">
+            <span class="c-row-sub">${escapeHtml(t("admin.models.by_complexity_hint"))}</span>
+            ${adminModelsTable(cxHead, body)}${editing ? adminComplexityEditorHtml(editing, level) : ""}</div></div></div>`;
+        }
+        return html;
+      }
+
+      function adminComplexityName(value) {
+        const key = `admin.cx.${value}`;
+        return t(key) === key ? value : t(key);
+      }
+
+      function adminToggleAgent(agent) {
+        _adminOpenAgent = _adminOpenAgent === agent ? "" : agent;
+        renderAdmin();
+      }
+
+      function adminShowAllModels(all) {
+        _adminModelsAll = !!all;
+        renderAdmin();
+      }
+
+      // One field of an open agent: label above, the control (segmented up to four options with "inherit", else a
+      // select; a model is always a select, its list grows with the catalogue), what applies without an own value, a reset or an undo.
+      function adminChoiceField(row, level, label, options, inheritText, asSelect) {
+        const shown = adminShown(row, level);
+        const inherited = adminInherited(row, level);
+        const key = adminSplit(row.ref).key;
+        const pending = _adminPending[row.ref];
+        const stored = adminSet(row[level]) ? String(row[level]) : "";
+        const current = pending !== undefined ? (adminSet(pending.value) ? String(pending.value) : "") : stored;
+        const all = [{ value: "", label: inheritText }, ...options];
+        const id = `admin-choice-${row.ref}`;
+        let control;
+        let labelHtml;
+        if (!asSelect && all.length <= 4 && !options.some((o) => o.group)) {
+          labelHtml = `<span class="c-field-label">${escapeHtml(label)}</span>`;
+          control = `<div class="c-seg" role="group" aria-label="${escapeHtml(label)}">${all.map((o) => `<button type="button" class="${o.value === current ? "on" : ""}" aria-pressed="${o.value === current ? "true" : "false"}" data-ref="${escapeHtml(row.ref)}" data-value="${escapeHtml(o.value)}" onclick="adminChoose(this.dataset.ref, this.dataset.value)">${escapeHtml(o.label)}</button>`).join("")}</div>`;
+        } else {
+          const option = (o) => `<option value="${escapeHtml(o.value)}"${o.value === current ? " selected" : ""}>${escapeHtml(o.label)}</option>`;
+          const grouped = options.filter((o) => o.group);
+          const extra = grouped.length ? `<optgroup label="${escapeHtml(grouped[0].group)}">${grouped.map(option).join("")}</optgroup>` : "";
+          labelHtml = `<label for="${escapeHtml(id)}">${escapeHtml(label)}</label>`;
+          control = `<select id="${escapeHtml(id)}" class="c-input" data-ref="${escapeHtml(row.ref)}" onchange="adminChoose(this.dataset.ref, this.value)">${all.filter((o) => !o.group).map(option).join("")}${extra}</select>`;
+        }
+        const links = shown.pending
+          ? `<button type="button" class="c-lnk" data-ref="${escapeHtml(row.ref)}" onclick="adminUndo(this.dataset.ref)">${escapeHtml(t("admin.undo"))}</button>`
+          : shown.source === level ? `<button type="button" class="c-lnk" data-ref="${escapeHtml(row.ref)}" onclick="adminReset(this.dataset.ref)">↺ ${escapeHtml(t("admin.reset"))}</button>` : "";
+        const hint = adminInheritHint({ ...shown, value: adminModelText(key, shown.value) },
+          { ...inherited, value: adminModelText(key, inherited.value) }, level, true);
+        return `<div class="c-field">${labelHtml}${control}
+          <span class="c-row-sub">${escapeHtml(hint)}</span>${links ? `<span class="c-set-links">${links}</span>` : ""}</div>`;
+      }
+
+      function adminTierOptions() {
+        const reserved = t("admin.ref.reserved");
+        return ADMIN_TIER_CHOICES.map((tier) => ({ value: tier, label: tier.toUpperCase(),
+          group: ADMIN_RESERVED_TIERS.includes(tier) ? reserved : "" }));
+      }
+
+      function adminThinkingOptions() {
+        return ADMIN_THINKING_CHOICES.map((v) => ({ value: v, label: v }));
+      }
+
+      function adminInheritLabel(row, level, key) {
+        const inherited = adminInherited(row, level);
+        return adminFill("admin.models.inherit", { v: adminModelText(key, inherited.value), src: t(`admin.src.${inherited.source}`) });
+      }
+
+      function adminAgentEditorHtml(a, level) {
+        const warnings = [];
+        if (a.provider_not_allowed) {
+          warnings.push(adminFill("admin.models.not_allowed", { p: adminModelText("agent_providers", a.provider.effective),
+            a: a.agent_type, e: adminModelText("agent_providers", a.effective_provider) }));
+        }
+        if (a.pin_outside_catalogue && a.model) {
+          warnings.push(adminFill("admin.models.pin_outside", { m: String(a.model.effective),
+            p: adminModelText("agent_providers", a.effective_provider) }));
+        }
+        const providers = (a.allowed_providers || []).map((p) => ({ value: p, label: adminProviderName(p) }));
+        const models = (a.catalogue || []).map((m) => ({ value: m, label: m }));
+        const pinned = a.model && adminSet(a.model[level]) ? String(a.model[level]) : "";
+        if (pinned && !(a.catalogue || []).includes(pinned)) {
+          models.push({ value: pinned, label: adminFill("admin.models.outside_option", { m: pinned }) });
+        }
+        const byTier = adminFill("admin.models.by_tier", { m: a.effective_model || t("admin.none") });
+        return `<div class="c-models-edit" role="group" aria-label="${escapeHtml(a.agent_type)}">
+          <span class="c-step c-mono">${escapeHtml(a.agent_type)}</span>
+          ${warnings.map((w) => `<div class="c-box" role="alert">${escapeHtml(w)}</div>`).join("")}
+          ${adminChoiceField(a.tier, level, t("admin.models.tier"), adminTierOptions(), adminInheritLabel(a.tier, level, "agent_tiers"))}
+          ${adminChoiceField(a.provider, level, t("admin.models.provider"), providers, adminInheritLabel(a.provider, level, "agent_providers"))}
+          ${a.thinking ? adminChoiceField(a.thinking, level, t("admin.models.thinking"), adminThinkingOptions(), adminInheritLabel(a.thinking, level, "agent_thinking")) : ""}
+          ${a.model ? adminChoiceField(a.model, level, adminFill("admin.models.model_of", { p: adminModelText("agent_providers", a.effective_provider) }), models, byTier, true) : ""}
+          <div class="c-btns"><button type="button" class="c-btn c-sec" data-agent="${escapeHtml(a.agent_type)}" onclick="adminToggleAgent(this.dataset.agent)">${escapeHtml(t("admin.models.close"))}</button></div>
+        </div>`;
+      }
+
+      function adminComplexityEditorHtml(c, level) {
+        const smart = ((_adminView && _adminView.models) || []).find((a) => a.agent_type === "smart");
+        const providers = ((smart && smart.allowed_providers) || []).map((p) => ({ value: p, label: adminProviderName(p) }));
+        return `<div class="c-models-edit" role="group" aria-label="${escapeHtml(adminComplexityName(c.complexity))}">
+          <span class="c-step">${escapeHtml(adminComplexityName(c.complexity))}</span>
+          ${adminChoiceField(c.tier, level, t("admin.models.tier"), adminTierOptions(), adminInheritLabel(c.tier, level, "complexity_tier"))}
+          ${adminChoiceField(c.thinking, level, t("admin.models.thinking"), adminThinkingOptions(), adminInheritLabel(c.thinking, level, "complexity_thinking"))}
+          ${adminChoiceField(c.provider, level, t("admin.models.provider"), providers, t("admin.models.as_smart"))}
+          <div class="c-btns"><button type="button" class="c-btn c-sec" data-agent="cx:${escapeHtml(c.complexity)}" onclick="adminToggleAgent(this.dataset.agent)">${escapeHtml(t("admin.models.close"))}</button></div>
+        </div>`;
+      }
+
+      // A choice enters the pending set; "inherit" removes the own value; the value already stored here is no change.
+      function adminChoose(ref, value) {
+        const row = adminRow(ref);
+        if (!row) return;
+        const next = value === "" || value === undefined || value === null ? null : String(value);
+        const stored = adminSet(row[adminLevel(_adminTarget)]) ? String(row[adminLevel(_adminTarget)]) : null;
+        if (next === stored) delete _adminPending[ref];
+        else _adminPending[ref] = { value: next, keep: false };
+        _adminPendingTarget = _adminTarget;
+        renderAdmin();
+      }
+
       /* ── Setting rows ──────────────────────────────────────────── */
       function adminRow(ref) {
-        return (_adminView && (_adminView.rows || []).find((row) => row.ref === ref)) || null;
+        return (_adminView && (_adminView.rows || []).find((row) => row.ref === ref)) || _adminModelIndex[ref] || null;
       }
 
       // A SET (the access list) is one global value: no source, its members listed.
@@ -1239,7 +1500,8 @@
         }
         const level = adminLevel(rv.target);
         const title = member ? `${t(c.title_key)} · ${member}` : t(c.title_key);
-        let change = `${escapeHtml(adminValueText(c.old))} ${adminChip(c.source_old, level)} → ${escapeHtml(adminValueText(c.new))} ${adminChip(c.source_new, level)}`;
+        const valueKey = adminSplit(c.ref).key;
+        let change = `${escapeHtml(adminModelText(valueKey, c.old))} ${adminChip(c.source_old, level)} → ${escapeHtml(adminModelText(valueKey, c.new))} ${adminChip(c.source_new, level)}`;
         if (c.stored_old === c.stored_new && adminSet(c.stored_new)) change += ` <span class="c-row-sub">${escapeHtml(t("admin.review.keep_note"))}</span>`;
         const revert = c.revert && adminSet(c.revert.value)
           ? adminFill("admin.revert.set", { v: adminValueText(c.revert.value) }) : t("admin.revert.inherit");

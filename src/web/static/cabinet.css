@@ -2489,4 +2489,52 @@
         flex: 0 1 140px;
         max-width: 140px;
       }
+      /* The models tables: a row opens the agent's fields; a cell holds its value, source chip and reset */
+      .c-models tbody tr.c-row-link {
+        cursor: pointer;
+      }
+      .c-models tbody tr.c-row-link:hover,
+      .c-models tbody tr.c-row-link.open {
+        background: var(--c-hover);
+      }
+      .c-models td.c-inh {
+        color: var(--c-text-2);
+      }
+      .c-models td.c-cell-pending {
+        background: var(--c-warn-tint);
+      }
+      .c-cell {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .c-lnk.c-cell-open {
+        font-family: inherit;
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--c-text);
+        padding: 0;
+        min-height: 0;
+      }
+      .c-lnk.c-cell-reset {
+        font-size: 15px;
+        padding: 0 2px;
+        min-height: 0;
+      }
+      .c-models-edit {
+        display: flex;
+        flex-direction: column;
+        gap: var(--c-s3);
+        margin-top: var(--c-s3);
+        padding: var(--c-s4);
+        border-radius: var(--c-r2);
+        border: 1px solid var(--c-sep);
+        background: var(--c-group);
+      }
+      .c-models-edit .c-seg {
+        align-self: flex-start;
+      }
+      .c-models-edit .c-field .c-input {
+        max-width: 360px;
+      }
       /* ─── end Administration ─── */

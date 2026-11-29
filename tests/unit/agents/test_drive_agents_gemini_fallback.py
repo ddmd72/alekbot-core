@@ -26,6 +26,7 @@ from src.services.agent_context_builder import AgentContextBuilder
 from src.services.provider_registry import ProviderRegistry
 
 from tests.unit.agents.drive_model_fakes import prompt_builder, reply
+from tests.support.model_settings import resolved
 
 
 class _Provider(LLMPort):
@@ -66,7 +67,7 @@ def _context(agent_type: str, primary: Sequence[Any], fallback: Sequence[Any]):
     registry.register("openai", openai)
     registry.register("gemini", gemini)
     builder = AgentContextBuilder(registry, resilience_port=InMemoryProviderResilience())
-    return builder.build(agent_type, UserBotConfig()), openai, gemini
+    return builder.build(agent_type, resolved(UserBotConfig())), openai, gemini
 
 
 def _reader(primary, fallback):

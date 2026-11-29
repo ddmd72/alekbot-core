@@ -18,6 +18,7 @@ from src.domain.drive_index_params import MODEL_EXTRACT_MAX_PAGES, MODEL_IN_FLIG
 from src.domain.llm import FinishReason
 from src.domain.user import UserBotConfig
 from tests.unit.agents.drive_model_fakes import RoutedLLM, context, file_bytes, prompt_builder, reply
+from tests.support.model_settings import resolving
 
 S = ExtractionStatus
 
@@ -77,13 +78,13 @@ def _text(request):
 def _runner(handler, cutter, tmp_path, budget=600.0):
     llm = RoutedLLM(handler)
     users = AsyncMock()
-    users.get_user.return_value = SimpleNamespace(config=UserBotConfig())
+    users.get_user.return_value = SimpleNamespace(account_id=None, config=UserBotConfig())
     contexts = MagicMock()
     contexts.build.return_value = context(llm)
     work = tmp_path / "work"
     work.mkdir(exist_ok=True)
     runner = DriveReaderRunner(contexts, users, prompt_builder(), cutter, file_budget_s=budget,
-                               temp_root=str(work))
+                               temp_root=str(work), effective_config=resolving(users))
     return runner, llm, work
 
 

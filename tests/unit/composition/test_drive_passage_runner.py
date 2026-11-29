@@ -19,6 +19,7 @@ from src.domain.user import PerformanceTier, UserBotConfig
 from src.ports.llm_port import AgentExecutionContext
 from src.ports.passage_hint_port import PassageHintPort
 from tests.unit.agents.drive_model_fakes import RoutedLLM, prompt_builder, reply
+from tests.support.model_settings import resolving
 
 CHUNKS = [(4, "first passage about Roma"), (5, "second passage about Lisboa")]
 
@@ -48,10 +49,10 @@ def _runner(handler, fallback_handler=None, quota=None):
     llm = RoutedLLM(handler)
     fallback = RoutedLLM(fallback_handler) if fallback_handler else None
     users = AsyncMock()
-    users.get_user.return_value = SimpleNamespace(config=UserBotConfig())
+    users.get_user.return_value = SimpleNamespace(account_id=None, config=UserBotConfig())
     contexts = MagicMock()
     contexts.build.return_value = _ctx(llm, fallback)
-    return DrivePassageRunner(contexts, users, prompt_builder(), quota_service=quota), llm, contexts
+    return DrivePassageRunner(contexts, users, prompt_builder(), quota_service=quota, effective_config=resolving(users)), llm, contexts
 
 
 def _request(chunks=CHUNKS):

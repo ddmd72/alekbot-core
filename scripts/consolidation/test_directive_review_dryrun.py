@@ -79,6 +79,7 @@ from src.composition.service_container import ServiceContainer
 from src.composition.user_agent_factory import UserAgentFactory
 from src.config.settings import load_settings
 from src.domain.complexity_settings import ComplexitySettings
+from src.domain.config_resolution import resolve
 from src.domain.request_context import RequestContext
 from src.domain.user import PerformanceTier
 from src.infrastructure.agent_coordinator import AgentCoordinator
@@ -117,7 +118,7 @@ def pin_provider(agent, container, config, provider_name: str,
     """
     ctx = container.context_builder.resolve_for_task(
         "consolidation",
-        config,
+        resolve(container.config_service.built_in, None, config),   # the user's own level over the built-ins
         ComplexitySettings(tier=tier, provider_override=provider_name),
     )
     ctx.fallback_provider = None

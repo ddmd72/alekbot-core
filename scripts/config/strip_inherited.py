@@ -18,15 +18,32 @@ the resolver (each slice that moves a group runs it for that group).
 
     python -m scripts.config.strip_inherited --group access                       # dry run: prints every verdict
     python -m scripts.config.strip_inherited --group memory                       # the memory and context group
+    python -m scripts.config.strip_inherited --group models                       # the models group (S4)
     python -m scripts.config.strip_inherited --group access --apply               # strips every equal value
     python -m scripts.config.strip_inherited --group access --apply --only external_tasks_enabled
                                                                                   # strips only the approved keys
 
+    python -m scripts.config.strip_inherited --group models --level account --never-effective
+                                                                                  # every stored account value goes
+
+`--level account|user` plans that level only. `--never-effective` (with `--level account`) removes EVERY value the
+group stores at the account level, equal or not, each listed with what it will inherit: for a group no code read at the
+account level before its slice (the models group before S4: the agents read `UserProfile.config` alone), an account
+value was never effective, so keeping it would change members' settings the day the group gains its account level.
+Members of a family no family has and an entry's dead `intent_remap` go too. Run it before the slice deploys.
+
 Without `--apply` nothing is written. `--only` takes a setting token (`key`, or `key:member` for a family member) and
 can repeat; with it, `--apply` strips only those tokens. Each document is one field-level compare-and-set over the
 paths it strips (the repositories' `compare_and_set_fields`): a value that changed since the read refuses the whole
-document, which is reported and left as it is. The same run lists every stored `provider_preference` (reported only,
-never stripped here: it retires in S4/S6). Only the first 8 characters of an id are printed.
+document, which is reported and left as it is. Values compare by their plain form (a tier enum as its value), so a
+tier the model loaded equals the same tier the SYSTEM document stores as text.
+
+Reported, never stripped (the owner decides; they retire in S6): every stored `provider_preference` (unread since S4:
+move it into per-agent providers or drop it), a stored `default_tier` other than ECO (still the tier of an agent type
+with no built-in tier), a stored `intent_remap` of a complexity entry (no setting). With the models group,
+also every stored member of a family that is no member of it (an agent type no level reaches, or one that no longer
+exists): it resolves nowhere. One exception is stripped: a dense tier map's entry for such an agent type that equals
+its default tier (nothing reads it, and the dense maps of every document carry it). Only the first 8 characters of an id are printed.
 
 Exit code: 0 done (or dry run), 1 an unknown group, 2 at least one document refused.
 """
@@ -34,7 +51,8 @@ import argparse
 import asyncio
 import sys
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
+from enum import Enum
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from scripts._firestore import async_client
 from src.adapters.firestore_account_repo import FirestoreAccountRepository
@@ -47,7 +65,10 @@ from src.domain.config_resolution import (
     BuiltInConfig, SystemLevel, level_value, resolve_one, with_level_value,
 )
 from src.domain.field_update import UNSET, FieldUpdates
-from src.domain.setting_registry import REGISTRY, Level, SettingDeclaration, SettingRef, Storage, declaration
+from src.domain.model_settings import TIER_FALLBACK, default_tier
+from src.domain.setting_registry import (
+    AGENT_TIERS, COMPLEXITY_FIELD, MODELS_GROUP, REGISTRY, Level, SettingDeclaration, SettingKind, SettingRef, Storage, declaration,
+)
 from src.domain.user import UserBotConfig
 from src.ports.account_repository import AccountRepository
 from src.ports.system_config_store import SystemConfigStore
@@ -58,23 +79,31 @@ GROUP_PREFIX = "admin.group."
 REPORTED_FIELDS = ("provider_preference",)
 INVALID = "invalid"
 LEVEL_NOT_ACCEPTED = "not a setting at this level"
+NEVER_EFFECTIVE = "never effective"
+
+
+def _plain(value: Any) -> Any:
+    """An enum as its value; anything else as it is."""
+    return value.value if isinstance(value, Enum) else value
 
 
 @dataclass(frozen=True)
 class KeyVerdict:
-    """One stored value of the group at one level: what it would inherit without it, and whether it goes."""
+    """One stored value of the group at one level: what it would inherit without it, and whether it goes (a `reason`
+    makes it go whatever it equals: an invalid value, a level the setting does not accept, a value never effective)."""
     ref: SettingRef
     path: str                   # the dotted path on the stored document
     stored: Any
     inherited: Any
     inherited_from: str         # the Source the inherited value comes from
-    reason: Optional[str] = None    # "invalid" / "level not accepted": stripped whatever it equals
+    reason: Optional[str] = None    # "invalid" / "level not accepted" / "never effective": stripped whatever it equals
 
     @property
     def strip(self) -> bool:
         if self.reason is not None:
             return True
-        return type(self.stored) is type(self.inherited) and self.stored == self.inherited
+        stored, inherited = _plain(self.stored), _plain(self.inherited)
+        return type(stored) is type(inherited) and stored == inherited
 
 
 @dataclass
@@ -129,6 +158,53 @@ def plan_level(decls: Sequence[SettingDeclaration], level: Level, config: Option
             reason = LEVEL_NOT_ACCEPTED if not accepted else None if decl.honours(stored) else INVALID
             verdicts.append(KeyVerdict(SettingRef(decl.key, member), _path(decl, level, member), stored,
                                        below.value, below.source.value, reason))
+        if decl.key == AGENT_TIERS.key:
+            verdicts.extend(_dead_tiers(decl, level, config, built_in))
+    return verdicts
+
+
+def _dead_tiers(decl: SettingDeclaration, level: Level, config: Optional[UserBotConfig],
+                built_in: BuiltInConfig) -> List[KeyVerdict]:
+    """A dense tier map's entries for agent types no family has (built with no user's settings, or gone): equal to
+    the agent type's default tier, they go (nothing reads them); a differing one is reported by `_reported`."""
+    stored = getattr(config, decl.field, None) if config is not None else None
+    members = set(built_in.family(decl.key))
+    return [KeyVerdict(SettingRef(decl.key, agent), decl.stored_path(level, agent), value,
+                       default_tier(agent).value, "no setting")
+            for agent, value in sorted((stored or {}).items())
+            if agent not in members and _plain(value) == default_tier(agent).value]
+
+
+def plan_never_effective(decls: Sequence[SettingDeclaration], config: Optional[UserBotConfig],
+                         built_in: BuiltInConfig, system: SystemLevel) -> List[KeyVerdict]:
+    """Every value an account stores for the group's level-map fields, each stripped with what it will inherit (the
+    SYSTEM level, else the built-in; "no setting" for a member no family has and an entry's `intent_remap`). Object
+    entries (Smart's per-complexity settings) go field by field, each path compared with its own stored value."""
+    if config is None:
+        return []
+    verdicts: List[KeyVerdict] = []
+    stored_decls = [d for d in decls if _stored_in_level_map(d, Level.ACCOUNT)]
+    for field_name in sorted({d.field for d in stored_decls}):
+        stored = getattr(config, field_name, None)
+        if not isinstance(stored, Mapping):
+            continue
+        by_sub = {d.subfield: d for d in stored_decls if d.field == field_name}
+        for raw_member, entry in sorted(stored.items(), key=lambda kv: str(_plain(kv[0]))):
+            member = str(_plain(raw_member))
+            subs = [(sub, getattr(entry, sub, None)) for sub in ("tier", "thinking_effort", "provider_override",
+                                                                 "intent_remap")] if None not in by_sub else [(None, entry)]
+            for sub, value in subs:
+                if value is None or value == {}:
+                    continue
+                decl = by_sub.get(sub)
+                path = f"account_defaults.{field_name}.{member}" + (f".{sub}" if sub else "")
+                if decl is not None and member in built_in.family(decl.key):
+                    below = resolve_one(decl, member, built_in, system, None, None)
+                    verdicts.append(KeyVerdict(SettingRef(decl.key, member), path, value, below.value,
+                                               below.source.value, reason=NEVER_EFFECTIVE))
+                else:                    # no member of a family, or no setting at all (`intent_remap`)
+                    ref = SettingRef(decl.key, member) if decl is not None else SettingRef(field_name, f"{member}.{sub}")
+                    verdicts.append(KeyVerdict(ref, path, value, None, "no setting", reason=NEVER_EFFECTIVE))
     return verdicts
 
 
@@ -150,26 +226,60 @@ def after_strip(config: Optional[UserBotConfig], verdicts: Sequence[KeyVerdict],
         return None
     result = config
     for verdict in verdicts:
-        if verdict.strip and approved(verdict):
-            decl = declaration(verdict.ref.key)
-            assert decl is not None
+        decl = declaration(verdict.ref.key)
+        if verdict.strip and approved(verdict) and decl is not None:      # a path no setting reads resolves nowhere
             result = with_level_value(result, decl, verdict.ref.member, None)
     return result
 
 
-def _reported(config: Optional[UserBotConfig]) -> List[Tuple[str, Any]]:
+def _reported(config: Optional[UserBotConfig], decls: Sequence[SettingDeclaration] = (),
+              built_in: Optional[BuiltInConfig] = None) -> List[Tuple[str, Any]]:
+    """What a level stores that no strip decides: the retired fields (every run), and with the models group a
+    `default_tier` other than ECO, the stored members no family has, and the dead `intent_remap` of a complexity
+    entry."""
     if config is None:
         return []
-    return [(name, getattr(config, name, None)) for name in REPORTED_FIELDS if getattr(config, name, None) is not None]
+    found = [(name, getattr(config, name, None)) for name in REPORTED_FIELDS if getattr(config, name, None) is not None]
+    families = [d for d in decls if d.kind is SettingKind.FAMILY and d.group == MODELS_GROUP]
+    if not families or built_in is None:
+        return found
+    if config.default_tier is not TIER_FALLBACK:
+        found.append(("default_tier", _plain(config.default_tier)))
+    for field_name in sorted({d.field for d in families}):
+        stored = getattr(config, field_name, None)
+        if not isinstance(stored, Mapping):
+            continue
+        members = set().union(*(set(built_in.family(d.key)) for d in families if d.field == field_name))
+        for member in sorted(str(_plain(m)) for m in stored if str(_plain(m)) not in members):
+            value = _plain_entry(stored, member)
+            if field_name == AGENT_TIERS.field and value == default_tier(member).value:
+                continue                                         # a dead default: stripped (`_dead_tiers`)
+            found.append((f"{field_name}.{member}", value))
+        if field_name == COMPLEXITY_FIELD:
+            for member, entry in sorted(stored.items(), key=lambda kv: str(_plain(kv[0]))):
+                remap = getattr(entry, "intent_remap", None)
+                if remap:
+                    found.append((f"{field_name}.{_plain(member)}.intent_remap", dict(remap)))
+    return found
+
+
+def _plain_entry(stored: Mapping[Any, Any], member: str) -> Any:
+    value = next(v for k, v in stored.items() if str(_plain(k)) == member)
+    dump = getattr(value, "model_dump", None)
+    return dump(mode="json", exclude_none=True) if callable(dump) else _plain(value)
 
 
 async def strip_inherited(users: UserRepository, accounts: AccountRepository, system_store: SystemConfigStore,
                           built_in: BuiltInConfig, *, group: str, apply: bool, only: Optional[Set[str]] = None,
-                          out: Callable[[str], Any] = print) -> int:
+                          out: Callable[[str], Any] = print, level: Optional[Level] = None,
+                          never_effective: bool = False) -> int:
     decls = declarations_of(group)
     if not decls:
         known = sorted({d.group[len(GROUP_PREFIX):] for d in REGISTRY if d.inherited})
         out(f"unknown group {group!r}; the registry's inherited groups: {', '.join(known)}")
+        return 1
+    if never_effective and level is not Level.ACCOUNT:
+        out("--never-effective removes account values only: pass --level account")
         return 1
 
     def approved(verdict: KeyVerdict) -> bool:
@@ -195,7 +305,8 @@ async def strip_inherited(users: UserRepository, accounts: AccountRepository, sy
 
     summary = Summary(accounts=len(by_id), users=len(stored_users))
     out(f"group {group}: keys {', '.join(d.key for d in decls)}; "
-        f"{'APPLY' if apply else 'dry run'}{'' if only is None else ', only ' + ', '.join(sorted(only))}")
+        f"{'APPLY' if apply else 'dry run'}{'' if only is None else ', only ' + ', '.join(sorted(only))}"
+        f"{'' if level is None else ', level ' + level.value}{', never effective: every stored value goes' if never_effective else ''}")
     out(f"SYSTEM level stores {len(system.entries)} entr{'y' if len(system.entries) == 1 else 'ies'}")
     for account_id in unaddressable:
         out(f"account {account_id[:8]}: listed, but its document is stored under another id; skipped")
@@ -204,14 +315,18 @@ async def strip_inherited(users: UserRepository, accounts: AccountRepository, sy
     account_after: Dict[str, Optional[UserBotConfig]] = {}
     for account_id in sorted(by_id):
         defaults = by_id[account_id].account_defaults
-        plan = DocumentPlan(Level.ACCOUNT, account_id, account_id,
-                            plan_level(decls, Level.ACCOUNT, defaults, built_in, system), _reported(defaults))
+        verdicts = (plan_never_effective(decls, defaults, built_in, system) if never_effective
+                    else plan_level(decls, Level.ACCOUNT, defaults, built_in, system))
+        plan = DocumentPlan(Level.ACCOUNT, account_id, account_id, verdicts,
+                            [] if never_effective else _reported(defaults, decls, built_in))
         account_after[account_id] = after_strip(defaults, plan.verdicts, approved)
-        plans.append((plan, lambda updates, a=account_id: accounts.compare_and_set_fields(a, updates)))
-    for user in stored_users:
+        if level is not Level.USER:
+            plans.append((plan, lambda updates, a=account_id: accounts.compare_and_set_fields(a, updates)))
+    for user in stored_users if level is not Level.ACCOUNT else []:
         after = account_after.get(user.account_id) if user.account_id else None
         plan = DocumentPlan(Level.USER, user.user_id, user.account_id,
-                            plan_level(decls, Level.USER, user.config, built_in, system, after), _reported(user.config))
+                            plan_level(decls, Level.USER, user.config, built_in, system, after),
+                            _reported(user.config, decls, built_in))
         plans.append((plan, lambda updates, u=user.user_id: users.compare_and_set_fields(u, updates)))
 
     for plan, write in plans:
@@ -252,12 +367,12 @@ async def _run_document(plan: DocumentPlan, write: Callable[[FieldUpdates], Any]
         if verdict.reason is not None:
             word = f"strip ({verdict.reason})"
         if verdict.strip and not approved(verdict):
-            word = "strip (not in --only: left)"
-        out(f"  {verdict.ref.token}: stored {verdict.stored!r}, inherited {verdict.inherited!r} "
+            word = f"{word} (not in --only: left)"
+        out(f"  {verdict.ref.token}: stored {_plain(verdict.stored)!r}, inherited {_plain(verdict.inherited)!r} "
             f"({verdict.inherited_from}) -> {word}")
     for name, value in plan.reported:
         summary.reported += 1
-        out(f"  {name}: stored {value!r} -> reported (not stripped here)")
+        out(f"  {name}: stored {_plain(value)!r} -> reported (not stripped here)")
     updates = {v.path: (v.stored, UNSET) for v in plan.verdicts if v.strip and approved(v)}
     if not apply or not updates:
         return
@@ -270,7 +385,8 @@ async def _run_document(plan: DocumentPlan, write: Callable[[FieldUpdates], Any]
         out("  refused: a value changed since it was read; nothing written for this document")
 
 
-async def _main(group: str, apply: bool, only: Optional[Set[str]]) -> int:
+async def _main(group: str, apply: bool, only: Optional[Set[str]], level: Optional[Level] = None,
+                never_effective: bool = False) -> int:
     env_config = EnvironmentConfig()
     db = async_client()
     account_repo = FirestoreAccountRepository(db_client=db, collection_name=env_config.account_collection_name)
@@ -278,14 +394,19 @@ async def _main(group: str, apply: bool, only: Optional[Set[str]]) -> int:
         FirestoreUserRepository(db, env_config, account_repo), account_repo,
         FirestoreSystemConfigStore(db, env_config.system_config_collection),
         build_built_in_config(consolidation_settings(env_config)),
-        group=group, apply=apply, only=only)
+        group=group, apply=apply, only=only, level=level, never_effective=never_effective)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--group", required=True, help="the registry group, e.g. access")
+    parser.add_argument("--group", required=True, help="the registry group, e.g. access or models")
     parser.add_argument("--apply", action="store_true", help="write; without it the script only prints")
     parser.add_argument("--only", action="append", metavar="TOKEN",
                         help="strip only this setting (key or key:member); repeatable")
+    parser.add_argument("--level", choices=[Level.ACCOUNT.value, Level.USER.value],
+                        help="plan this level only (default: accounts, then users)")
+    parser.add_argument("--never-effective", action="store_true",
+                        help="with --level account: remove every stored value of the group, equal or not")
     args = parser.parse_args()
-    sys.exit(asyncio.run(_main(args.group, args.apply, set(args.only) if args.only else None)))
+    sys.exit(asyncio.run(_main(args.group, args.apply, set(args.only) if args.only else None,
+                               Level(args.level) if args.level else None, args.never_effective)))

@@ -34,16 +34,16 @@ Prices are not here: `src/domain/billing.py::_PRICING_PER_MILLION_TOKENS` holds 
 **Which requests reach Grok.** `src/services/agent_context_builder.py::AgentProviderStrategy.STRATEGIES` lists `grok` in
 `allowed_providers` per agent type and names it `default_provider` for three agent types: `html_page`, and the
 prompt-crafting calls of `image_generation` and `video_generation` (both Grok-only; their rendering uses separate
-image/video registries and ports, not this adapter). Three things override a default:
+image/video registries and ports, not this adapter). Two things override a default, each set at the user, account or
+system level (CONFIG_OVERRIDE_HIERARCHY_RFC §5 S4; the global `provider_preference` is unread since then):
 
-1. a per-agent override, `UserBotConfig.agent_providers[agent_type]`;
-2. the global `UserBotConfig.provider_preference`;
-3. a per-complexity `ComplexitySettings.provider_override` (`src/domain/complexity_settings.py`), applied by
+1. a per-agent provider, `agent_providers[agent_type]`;
+2. a per-complexity `ComplexitySettings.provider_override` (`src/domain/complexity_settings.py`), applied by
    `AgentContextBuilder.resolve_for_task`. It is set per task complexity, not per agent, so it can move a whole class of
    background work onto Grok without touching any agent.
 
-Items 1 and 2 (`AgentContextBuilder.resolve_provider_name`) are ignored when the provider is outside the agent's
-`allowed_providers`; item 3 is not checked, so it can put an agent on Grok where `grok` is not allowed. Cross-provider rotation
+Item 1 (`AgentContextBuilder.resolve_provider_name`) is ignored when the provider is outside the agent's
+`allowed_providers`; item 2 is not checked, so it can put an agent on Grok where `grok` is not allowed. Cross-provider rotation
 (`AgentContextBuilder.resolve_next_provider`, on a terminal `TranscriptLockedError`) walks `allowed_providers` in
 declared order, and `grok` is last for `smart`. Moving a default to Grok needs an eval first
 (`decisions/html_page_grok_default.md` is the precedent).

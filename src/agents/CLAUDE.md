@@ -93,8 +93,8 @@ Map: agent → where it is documented (intents: `src/infrastructure/agent_manife
 - **Drive specialist:** a `still_running` mutation ends the commission (a later change is `not started`); the status is set
   by code, the model can only lower it. Evals stub drive writes at the `DriveOperations` class
   (`scripts/validation/drive_eval/dry_run_drive.py`), never at `DelegationEngine.dispatch` (the specialist's tools do not
-  pass through it). A global `provider_preference: openai` moves it to the rejected `gpt-6-luna`: pin
-  `agent_providers["drive"]="claude"`. `DriveAgent` is `NO_RETRY_POLICY` (a retry would repeat a write).
+  pass through it). A `drive` provider of `openai` (at any level) moves it to the rejected `gpt-6-luna`.
+  `DriveAgent` is `NO_RETRY_POLICY` (a retry would repeat a write).
 - **Drive refs are tagged:** the model and the history see `drive:<tag>:<item_id>` (the tag names the connection); a ref
   written before the connections has no tag and answers "search for the file again". Prompt examples use the tagged form.
   Settings (indexing, transcription, primary, searched by default, scope, write folder, rename, disconnect) are

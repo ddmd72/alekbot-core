@@ -5,6 +5,7 @@ import pytest
 from src.composition.companion_extractor_runner import CompanionExtractorRunner
 from src.domain.agent import AgentResponse, AgentStatus
 from src.ports.prompt_builder_port import PromptBuilderPort
+from tests.support.model_settings import resolving
 
 
 @pytest.fixture
@@ -25,7 +26,7 @@ def user_repo():
 def runner(context_builder, user_repo):
     return CompanionExtractorRunner(
         context_builder=context_builder, user_repo=user_repo, prompt_builder=AsyncMock(),
-    )
+     effective_config=resolving(user_repo))
 
 
 async def test_unknown_companion_type_raises(runner):
@@ -124,7 +125,7 @@ def test_constructor_stores_prompt_builder_port_shaped_object():
 
     runner = CompanionExtractorRunner(
         context_builder=context_builder, user_repo=user_repo, prompt_builder=prompt_builder,
-    )
+     effective_config=resolving(user_repo))
 
     assert isinstance(runner._prompt_builder, PromptBuilderPort)
 
@@ -152,7 +153,7 @@ async def test_extract_wires_quota_service_and_prompt_content_store_onto_agent(m
         prompt_builder=AsyncMock(),
         quota_service=quota_service,
         prompt_content_store=prompt_content_store,
-    )
+     effective_config=resolving(user_repo))
 
     captured = {}
 

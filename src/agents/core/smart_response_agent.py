@@ -75,7 +75,7 @@ if TYPE_CHECKING:
     from ...services.skill_service import SkillService
     from ...services.workspace_service import WorkspaceService
     from ...infrastructure.task_execution_resolver import TaskExecutionResolver
-    from ...domain.user import UserBotConfig
+    from ...domain.config_resolution import EffectiveConfig
     from ...infrastructure.agent_coordinator import AgentCoordinator
 
 
@@ -232,7 +232,7 @@ class SmartResponseAgent(BaseAgent):
         session_store: SessionStore,
         prompt_builder: PromptBuilderPort,
         resolver: "TaskExecutionResolver",
-        user_config: "UserBotConfig",
+        user_config: "EffectiveConfig",
         repository: Optional[Any] = None,
         embedding_service: Optional[Any] = None,
         coordinator: "AgentCoordinator" = None,  # type: ignore
@@ -255,6 +255,8 @@ class SmartResponseAgent(BaseAgent):
         self.session_store = session_store
         self.prompt_builder = prompt_builder
         self.resolver = resolver
+        # The user's resolved configuration (EffectiveConfig), read once by the factory when it builds this snapshot:
+        # the resolver takes Smart's per-complexity settings and the rotation's model pin from it.
         self.user_config = user_config
         # The user's resolved flag (USER, ACCOUNT, SYSTEM, built-in), read once by the factory when it builds this
         # snapshot; a change of the flag evicts the snapshot (setting_registry Effect.EVICT_AGENT_SNAPSHOT).
@@ -941,7 +943,7 @@ def create_smart_response_agent(
     session_store: SessionStore,
     prompt_builder: PromptBuilderPort,
     resolver: "TaskExecutionResolver",
-    user_config: "UserBotConfig",
+    user_config: "EffectiveConfig",
     repository: Optional[Any] = None,
     embedding_service: Optional[Any] = None,
     coordinator: "AgentCoordinator" = None,  # type: ignore

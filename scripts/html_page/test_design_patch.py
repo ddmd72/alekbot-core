@@ -52,6 +52,7 @@ from src.adapters.firestore_user_repo import FirestoreUserRepository
 from src.config.settings import load_settings
 from src.domain.billing import calculate_cost
 from src.domain.complexity_settings import ComplexitySettings
+from src.domain.config_resolution import resolve
 from src.domain.llm import Message, MessagePart, PROMPT_CACHE_BOUNDARY
 from src.agents.html_page_generator_agent import _resolve_unsplash_placeholders
 from src.domain.user import PerformanceTier
@@ -377,7 +378,7 @@ def apply_patch(live_prompt: str, variant: str = "base") -> str:
 
 def pin_provider(agent, container, config, provider_name: str, tier: PerformanceTier) -> str:
     ctx = container.context_builder.resolve_for_task(
-        "html_page", config, ComplexitySettings(tier=tier, provider_override=provider_name),
+        "html_page", resolve(container.config_service.built_in, None, config), ComplexitySettings(tier=tier, provider_override=provider_name),
     )
     ctx.fallback_provider = None
     ctx.fallback_provider_name = None

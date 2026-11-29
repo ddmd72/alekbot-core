@@ -35,6 +35,7 @@ from src.infrastructure.task_execution_resolver import TaskExecutionResolver, Ex
 from src.adapters.in_memory_provider_resilience import InMemoryProviderResilience
 from src.domain.exceptions import TranscriptLockedError, LLMError
 from tests.unit.domain.email_search_fixtures import index_block
+from tests.support.model_settings import resolved
 
 
 # =========================================================================
@@ -125,7 +126,7 @@ def smart_agent(
         session_store=mock_session_store,
         prompt_builder=mock_prompt_builder,
         resolver=resolver_mock,
-        user_config=UserBotConfig(),
+        user_config=resolved(UserBotConfig()),
         coordinator=mock_coordinator
     )
 
@@ -374,7 +375,7 @@ class TestCreateSmartResponseAgent:
             session_store=mock_session_store,
             prompt_builder=mock_prompt_builder,
             resolver=resolver_mock,
-            user_config=UserBotConfig()
+            user_config=resolved(UserBotConfig())
         )
 
         assert agent.agent_id == "smart_response_agent"

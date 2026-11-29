@@ -12,6 +12,7 @@ from src.domain.user import UserBotConfig, PerformanceTier
 from src.ports.llm_port import LLMPort, ProviderCapabilities
 from src.adapters.in_memory_provider_resilience import InMemoryProviderResilience
 from unittest.mock import Mock
+from tests.support.model_settings import resolved
 
 
 @pytest.fixture
@@ -90,28 +91,11 @@ def test_level_1_per_agent_provider_overrides_global_preference(builder):
         default_tier=PerformanceTier.PERFORMANCE
     )
     
-    context = builder.build(agent_type="smart", config=config)
+    context = builder.build(agent_type="smart", config=resolved(config))
     
     # Should use Claude (per-agent override), NOT Gemini (global preference)
     assert context.provider.get_model_for_tier.return_value == "claude-sonnet-4-5"
     assert context.capabilities.context_caching is True  # Claude capability
-
-
-def test_level_2_global_preference_overrides_strategy_default(builder):
-    """
-    Level 2: provider_preference overrides strategy default when no per-agent override.
-    
-    Scenario: User wants Claude globally, router would normally use Gemini (default).
-    """
-    config = UserBotConfig(
-        provider_preference="gemini",  # Global preference (router allows both gemini and grok)
-        default_tier=PerformanceTier.ECO
-    )
-    
-    context = builder.build(agent_type="router", config=config)
-    
-    # Should use Gemini (global preference), NOT strategy default
-    assert context.provider.get_model_for_tier.return_value == "gemini-flash-lite-latest"
 
 
 def test_level_3_strategy_default_when_no_overrides(builder):
@@ -124,7 +108,7 @@ def test_level_3_strategy_default_when_no_overrides(builder):
         default_tier=PerformanceTier.PERFORMANCE
     )
     
-    context = builder.build(agent_type="smart", config=config)
+    context = builder.build(agent_type="smart", config=resolved(config))
     
     # Should use Gemini (strategy default for smart agent — changed from Claude)
     assert context.provider.get_model_for_tier.return_value == "gemini-flash-lite-latest"
@@ -144,69 +128,15 @@ def test_per_agent_provider_ignored_if_not_in_allowed_providers(builder):
         default_tier=PerformanceTier.ECO
     )
     
-    context = builder.build(agent_type="router", config=config)
+    context = builder.build(agent_type="router", config=resolved(config))
     
     # Should fallback to global preference (Gemini), NOT use invalid Claude
-    assert context.provider.get_model_for_tier.return_value == "gemini-flash-lite-latest"
-
-
-def test_global_preference_ignored_if_not_in_allowed_providers(builder):
-    """
-    Global preference must be in allowed_providers list.
-
-    Scenario: User sets Grok as global preference, but postprocessing only allows Gemini.
-    """
-    config = UserBotConfig(
-        provider_preference="grok",  # NOT allowed for postprocessing
-        default_tier=PerformanceTier.BALANCED
-    )
-
-    context = builder.build(agent_type="postprocessing", config=config)
-
-    # Should use strategy default (Gemini), NOT invalid Grok preference
     assert context.provider.get_model_for_tier.return_value == "gemini-flash-lite-latest"
 
 
 # ============================================================================
 # Test Complex Multi-Agent Scenarios
 # ============================================================================
-
-def test_mixed_providers_across_agents(builder):
-    """
-    Different agents can use different providers based on per-agent overrides.
-    
-    Scenario: Gemini for router/quick, Claude for smart/consolidation.
-    """
-    config = UserBotConfig(
-        provider_preference="gemini",  # Default
-        agent_providers={
-            "smart": "claude",
-            "consolidation": "claude"
-        },
-        agent_tiers={
-            "router": PerformanceTier.ECO,
-            "quick": PerformanceTier.BALANCED,
-            "smart": PerformanceTier.PERFORMANCE,
-            "consolidation": PerformanceTier.PERFORMANCE
-        }
-    )
-    
-    # Router should use Gemini (global preference)
-    router_ctx = builder.build(agent_type="router", config=config)
-    assert router_ctx.provider.get_model_for_tier.return_value == "gemini-flash-lite-latest"
-    
-    # Quick should use Gemini (global preference)
-    quick_ctx = builder.build(agent_type="quick", config=config)
-    assert quick_ctx.provider.get_model_for_tier.return_value == "gemini-flash-lite-latest"
-    
-    # Smart should use Claude (per-agent override)
-    smart_ctx = builder.build(agent_type="smart", config=config)
-    assert smart_ctx.provider.get_model_for_tier.return_value == "claude-sonnet-4-5"
-    
-    # Consolidation should use Claude (per-agent override)
-    cons_ctx = builder.build(agent_type="consolidation", config=config)
-    assert cons_ctx.provider.get_model_for_tier.return_value == "claude-sonnet-4-5"
-
 
 def test_grok_for_router_gemini_for_smart(builder):
     """
@@ -226,11 +156,11 @@ def test_grok_for_router_gemini_for_smart(builder):
     )
     
     # Router should use Grok (per-agent override)
-    router_ctx = builder.build(agent_type="router", config=config)
+    router_ctx = builder.build(agent_type="router", config=resolved(config))
     assert router_ctx.provider.get_model_for_tier.return_value == "grok-2-latest"
     
     # Smart should use Gemini (global preference, no override)
-    smart_ctx = builder.build(agent_type="smart", config=config)
+    smart_ctx = builder.build(agent_type="smart", config=resolved(config))
     assert smart_ctx.provider.get_model_for_tier.return_value == "gemini-flash-lite-latest"
 
 
@@ -250,29 +180,11 @@ def test_backward_compatibility_no_agent_providers_field(builder):
         default_tier=PerformanceTier.BALANCED
     )
     
-    context = builder.build(agent_type="smart", config=config)
+    context = builder.build(agent_type="smart", config=resolved(config))
     
     # Should fallback to global preference or strategy default
     # Smart strategy allows gemini, so preference wins
     assert context.provider.get_model_for_tier.return_value == "gemini-flash-lite-latest"
-
-
-def test_empty_agent_providers_dict(builder):
-    """
-    Empty agent_providers dict should behave same as None.
-    
-    Scenario: User explicitly sets agent_providers={} (empty).
-    """
-    config = UserBotConfig(
-        provider_preference="claude",
-        agent_providers={},  # Empty dict
-        default_tier=PerformanceTier.PERFORMANCE
-    )
-    
-    context = builder.build(agent_type="smart", config=config)
-    
-    # Should use global preference (Claude)
-    assert context.provider.get_model_for_tier.return_value == "claude-sonnet-4-5"
 
 
 # ============================================================================
@@ -304,7 +216,7 @@ def test_facts_memory_uses_gemini_not_quick_fallback(builder):
     """
     config = UserBotConfig(default_tier=PerformanceTier.ECO)
 
-    context = builder.build(agent_type="facts_memory", config=config)
+    context = builder.build(agent_type="facts_memory", config=resolved(config))
 
     # Must be gemini (native_tools=True, context_caching=False), not claude
     caps = context.provider.get_capabilities()
@@ -328,7 +240,7 @@ def test_per_agent_provider_with_model_override(builder):
         default_tier=PerformanceTier.PERFORMANCE
     )
     
-    context = builder.build(agent_type="smart", config=config)
+    context = builder.build(agent_type="smart", config=resolved(config))
     
     # Should use Claude provider (per-agent)
     assert context.provider.get_capabilities().context_caching is True  # Claude capability
@@ -360,7 +272,7 @@ def test_per_complexity_provider_override_wins_over_per_agent(builder):
         provider_override="claude",
     )
 
-    context = builder.resolve_for_task(agent_type="smart", config=config, settings=settings)
+    context = builder.resolve_for_task(agent_type="smart", config=resolved(config), settings=settings)
 
     assert context.capabilities.context_caching is True  # Claude capability fingerprint
 
@@ -373,7 +285,7 @@ def test_per_agent_used_when_complexity_override_absent(builder):
     )
     settings = ComplexitySettings(tier=PerformanceTier.PERFORMANCE)  # no provider_override
 
-    context = builder.resolve_for_task(agent_type="smart", config=config, settings=settings)
+    context = builder.resolve_for_task(agent_type="smart", config=resolved(config), settings=settings)
 
     assert context.capabilities.context_caching is True  # Claude (from per-agent)
 
@@ -421,7 +333,7 @@ def test_maps_search_defaults_to_openai():
     assert "gemini" in strategy["allowed_providers"]
     # No per-agent / global override → strategy default wins.
     builder = AgentContextBuilder.__new__(AgentContextBuilder)
-    assert builder.resolve_provider_name("maps_search", UserBotConfig()) == "openai"
+    assert builder.resolve_provider_name("maps_search", resolved(UserBotConfig())) == "openai"
 
 
 def test_all_factory_agent_types_have_strategy():
@@ -492,15 +404,7 @@ def test_resolve_provider_name_folds_mixed_case(builder):
         agent_providers={"smart": "openAI"},
         default_tier=PerformanceTier.PERFORMANCE,
     )
-    assert builder.resolve_provider_name("smart", config) == "openai"
-
-
-def test_resolve_provider_name_folds_global_preference_case(builder):
-    config = UserBotConfig(
-        provider_preference="Claude",
-        default_tier=PerformanceTier.PERFORMANCE,
-    )
-    assert builder.resolve_provider_name("smart", config) == "claude"
+    assert builder.resolve_provider_name("smart", resolved(config)) == "openai"
 
 
 def test_build_folds_mixed_case_provider(builder):
@@ -510,7 +414,7 @@ def test_build_folds_mixed_case_provider(builder):
         agent_providers={"smart": "Claude"},
         default_tier=PerformanceTier.PERFORMANCE,
     )
-    context = builder.build(agent_type="smart", config=config)
+    context = builder.build(agent_type="smart", config=resolved(config))
     assert context.provider_name == "claude"
     assert context.provider.get_model_for_tier.return_value == "claude-sonnet-4-5"
 

@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from typing import Dict, Optional, Any, Callable, TYPE_CHECKING
 
+from ..domain.config_resolution import EffectiveConfig
 from ..domain.exceptions import UnsupportedProviderError
-from ..domain.user import UserBotConfig, PerformanceTier
+from ..domain.user import PerformanceTier
 from ..ports.llm_port import LLMPort, AgentExecutionContext
 from ..ports.deep_research_port import DeepResearchPort
 from ..ports.image_generation_port import ImageGenerationPort
@@ -320,9 +321,11 @@ class AgentProviderStrategy:
 
 class AgentContextBuilder:
     """
-    Service that builds AgentExecutionContext based on user config and agent type.
-    
-    Follows the strategy defined in AgentProviderStrategy and uses ProviderRegistry
+    Service that builds AgentExecutionContext based on the user's resolved model settings and agent type.
+
+    `config` everywhere is the user's `EffectiveConfig` (`ConfigurationService.effective_for`: USER → ACCOUNT → SYSTEM
+    → built-in, resolved once per agent build); its typed accessors give the agent's tier, provider, model pin and
+    Smart's complexity settings. Follows the strategy defined in AgentProviderStrategy and uses ProviderRegistry
     to resolve concrete LLMPort instances.
     """
 
@@ -340,12 +343,10 @@ class AgentContextBuilder:
         self._caching_proxy_factory = caching_proxy_factory
         self._alerting_proxy_factory = alerting_proxy_factory
 
-    def resolve_provider_name(self, agent_type: str, config: UserBotConfig) -> str:
+    def resolve_provider_name(self, agent_type: str, config: EffectiveConfig) -> str:
         """
-        Resolve the provider name for agent_type using 3-level priority:
-          1. Per-agent override  (config.agent_providers[agent_type])
-          2. Global preference   (config.provider_preference)
-          3. Strategy default    (AgentProviderStrategy.STRATEGIES[agent_type]["default_provider"])
+        The provider name for agent_type: the resolved per-agent provider (`config.agent_provider`, USER → ACCOUNT →
+        SYSTEM → the strategy default) when it is in the strategy's `allowed_providers`, else the strategy default.
 
         Shared by build() (LLM context) and external callers that need only the name
         (e.g. UserAgentFactory resolving DeepResearchPort providers).
@@ -353,40 +354,33 @@ class AgentContextBuilder:
         strategy = AgentProviderStrategy.get_strategy(agent_type)
         provider_name = strategy["default_provider"]
 
-        # Normalize config-supplied names to lowercase: the registry keys and strategy
-        # allowed_providers are lowercase, so a user value like "openAI" must be folded —
-        # otherwise it fails the membership check (silently ignored) OR reaches the registry
-        # and 400s "Provider 'openAI' not registered". (Incident 2026-07-13.)
-        agent_provider = (config.get_provider_for_agent(agent_type) or "").strip().lower() or None
-        pref = (config.provider_preference or "").strip().lower() or None
+        # The accessor folds names to lowercase: the registry keys and strategy allowed_providers are lowercase, so a
+        # stored value like "openAI" must be folded — otherwise it fails the membership check (silently ignored) OR
+        # reaches the registry and 400s "Provider 'openAI' not registered". (Incident 2026-07-13.)
+        agent_provider = config.agent_provider(agent_type)
         if agent_provider and agent_provider in strategy["allowed_providers"]:
             provider_name = agent_provider
-        elif pref and pref in strategy["allowed_providers"]:
-            provider_name = pref
 
         return provider_name
 
-    def build(self, agent_type: str, config: UserBotConfig) -> AgentExecutionContext:
+    def build(self, agent_type: str, config: EffectiveConfig) -> AgentExecutionContext:
         """
         Build execution context for a specific agent and user.
 
         Resolution order:
         1. Get strategy for agent_type.
-        2. Determine provider (3-level resolution):
-           a. Per-agent provider (config.agent_providers[agent_type])
-           b. Global provider preference (config.provider_preference)
-           c. Strategy default
-        3. Determine tier: user per-agent tier OR user default tier.
-        4. Determine model: user model override OR provider-specific mapping for tier.
+        2. Determine provider: the resolved per-agent provider if allowed, else the strategy default.
+        3. Determine tier: the resolved per-agent tier (`_DEFAULT_AGENT_TIERS`, else ECO, under the levels).
+        4. Determine model: the resolved model pin OR provider-specific mapping for tier.
         """
         provider_name = self.resolve_provider_name(agent_type, config)
-        tier = config.get_tier_for_agent(agent_type)
+        tier = config.agent_tier(agent_type)
         return self._build(agent_type, config, provider_name, tier)
 
     def resolve_for_task(
         self,
         agent_type: str,
-        config: UserBotConfig,
+        config: EffectiveConfig,
         settings: "ComplexitySettings"
     ) -> AgentExecutionContext:
         """
@@ -394,12 +388,12 @@ class AgentContextBuilder:
         Overrides tier and (optionally) provider; all other logic identical to build().
         """
         provider_name = settings.provider_override or self.resolve_provider_name(agent_type, config)
-        return self._build(agent_type, config, provider_name, settings.tier)
+        return self._build(agent_type, config, provider_name, settings.tier or config.agent_tier(agent_type))
 
     def resolve_next_provider(
         self,
         agent_type: str,
-        config: UserBotConfig,
+        config: EffectiveConfig,
         tier: PerformanceTier,
         attempted: set[str],
     ) -> Optional[AgentExecutionContext]:
@@ -416,7 +410,7 @@ class AgentContextBuilder:
         Reuses ``_build`` (canonical assembly: caching / alerting / resilience /
         single-provider fallback all wired); a provider that fails to resolve is
         skipped, mirroring the single-fallback path in ``_build``. Note ``_build``
-        applies ``config.get_model_override`` — a cross-provider model pin carries
+        applies ``config.model_pin`` — a cross-provider model pin carries
         over (pre-existing in ``resolve_for_task`` + provider_override; rare).
 
         Returns ``None`` when every allowed provider is exhausted (caller then
@@ -444,7 +438,7 @@ class AgentContextBuilder:
     def _build(
         self,
         agent_type: str,
-        config: UserBotConfig,
+        config: EffectiveConfig,
         provider_name: str,
         tier: PerformanceTier,
     ) -> AgentExecutionContext:
@@ -457,7 +451,7 @@ class AgentContextBuilder:
         provider = self.registry.get(provider_name)
         capabilities = provider.get_capabilities()
 
-        model_override = config.get_model_override(agent_type)
+        model_override = config.model_pin(agent_type)
         model_name = model_override or provider.get_model_for_tier(tier)
 
         # Apply caching strategy (transparent to agents)
@@ -511,12 +505,12 @@ class AgentContextBuilder:
         self,
         agent_type: str,
         job_registry: ProviderRegistry,
-        config: UserBotConfig,
+        config: EffectiveConfig,
     ) -> tuple[DeepResearchPort, PerformanceTier, str]:
         """
         Build execution context for an async job agent (DeepResearchPort-backed).
 
-        Uses the same 3-level provider resolution chain as build() for LLMPort.
+        Uses the same provider resolution as build() for LLMPort.
         Model selection is intentionally NOT done here — it is an adapter-internal
         concern. The adapter maps PerformanceTier → model name via its own MODEL_TIERS
         dict (or a construction-time override from environment config).
@@ -528,25 +522,25 @@ class AgentContextBuilder:
         Returns:
             (job_port, tier, provider_name)
         """
-        override = (config.get_provider_for_agent(agent_type) or "").strip().lower()
+        override = config.agent_provider(agent_type)
         if override and override not in AgentProviderStrategy.get_strategy(agent_type)["allowed_providers"]:
             raise UnsupportedProviderError(agent_type, override)
         provider_name = self.resolve_provider_name(agent_type, config)
         job_port: DeepResearchPort = job_registry.get(provider_name)
-        tier = config.get_tier_for_agent(agent_type)
+        tier = config.agent_tier(agent_type)
         return job_port, tier, provider_name
 
     def resolve_image_generation_context(
         self,
         agent_type: str,
         image_registry: "ProviderRegistry",
-        config: UserBotConfig,
+        config: EffectiveConfig,
     ) -> tuple[ImageGenerationPort, str]:
         """
         Resolve an ImageGenerationPort for the image-rendering axis.
 
         Mirrors resolve_async_context() (DeepResearchPort) — reuses the same
-        3-level provider-name resolution as the text-LLM axis (same
+        provider-name resolution as the text-LLM axis (same
         agent_type strategy entry), but looks the name up in a separate,
         dedicated registry. See docs/10_rfcs/IMAGE_GENERATION_RFC.md §3.7.
 
@@ -561,12 +555,12 @@ class AgentContextBuilder:
         self,
         agent_type: str,
         video_registry: "ProviderRegistry",
-        config: UserBotConfig,
+        config: EffectiveConfig,
     ) -> tuple[VideoGenerationPort, str]:
         """
         Resolve a VideoGenerationPort for the video-rendering axis.
 
-        Mirrors resolve_image_generation_context() exactly — same 3-level
+        Mirrors resolve_image_generation_context() exactly — same
         provider-name resolution as the text-LLM axis (same agent_type strategy
         entry), looked up in a separate, dedicated registry. See
         docs/10_rfcs/VIDEO_GENERATION_RFC.md §3.6.
