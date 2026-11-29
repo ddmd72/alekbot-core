@@ -7,9 +7,10 @@ from src.domain.external_task_views import TaskSummary
 from src.domain.voice_errand import ASK_ALEK_RUN_ORIGIN, SEND_TO_CHAT_RUN_ORIGIN
 
 
-def test_the_entry_is_chat_or_reminder_and_nothing_else():
-    assert {e.value for e in TaskEntry} == {"chat", "reminder"}
+def test_the_entry_is_chat_voice_or_reminder_and_nothing_else():
+    assert {e.value for e in TaskEntry} == {"chat", "voice", "reminder"}
     assert TaskEntry("chat") is TaskEntry.CHAT and TaskEntry.REMINDER == "reminder"
+    assert TaskEntry("voice") is TaskEntry.VOICE
 
 
 def test_neither_the_task_nor_its_summary_carries_a_taint_field():
