@@ -34,7 +34,7 @@ Outcomes by integration:
 """
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from typing import Any, List
+from typing import Any, Callable, List, Optional
 from unittest.mock import Mock, create_autospec
 from urllib.parse import parse_qs, urlparse
 
@@ -55,7 +55,7 @@ from src.composition.oauth_connect_setup import build_connect_activations, build
 from src.domain.billing import BillingAccount
 from src.domain.drive_connection_state import ConnectionState
 from src.domain.document_extraction import PARSER, READER
-from src.domain.drive_index_params import ACCESS_LOSS_TTL
+from src.domain.data_purge_window import PURGE_WINDOW
 from src.domain.email import IndexingState
 from src.domain.task import TaskSubscriptionConfig, TaskUserConfig
 from src.domain.user import UserProfile
@@ -67,6 +67,7 @@ from src.services.drive_connection_service import DriveConnectionService
 from src.services.drive_indexing_service import DriveIndexingService
 from src.services.integration_reconnect_service import IntegrationReconnectService
 from src.web.cabinet_auth import ACCESS_COOKIE
+from tests.support.consented_users import ConsentedUsers
 from tests.support.cabinet_session_kit import CabinetSessionKit
 from src.services.task_setup_service import TaskSetupService
 from src.web.oauth_app import create_oauth_blueprint
@@ -162,7 +163,11 @@ class World:
         self.reconnect = create_autospec(IntegrationReconnectService, instance=True)
         # the drive (MULTI_DRIVE_RFC §4.4, §5.2): connections in the real service; the activation reads the grant's
         # drive identity through the real OneDriveAdapter behind the router
-        self.drive_connections = DriveConnectionService(FakeDriveConnectionRepository(), self.store)
+        # the connection moves (and their deletion windows) at the drive side's clock once `Drive` sets it
+        self.drive_clock: Optional[Callable[[], datetime]] = None
+        self.drive_connections = DriveConnectionService(
+            FakeDriveConnectionRepository(), self.store,
+            clock=lambda: self.drive_clock() if self.drive_clock is not None else datetime.now(timezone.utc))
         onedrive = OneDriveAdapter(oauth_credentials=self.store, client_id="ms-cid", client_secret="ms-csecret",
                                    connector=registry.get("microsoft_onedrive"))
         self.drive_activation = build_drive_activation(
@@ -177,7 +182,7 @@ class World:
                 task_queue=self.queue, drive_activation=self.drive_activation),
             redirect_uri=REDIRECT)
         self.app = Quart("test_reconnect_does_not_reindex")
-        self.app.register_blueprint(create_oauth_blueprint(
+        self.app.register_blueprint(create_oauth_blueprint(user_repo=ConsentedUsers(), 
             auth_service=Mock(), cabinet_sessions=self.kit.verifier, device_sessions=self.kit.device_sessions,
             auth_registry=Mock(),
             auth_config=SimpleNamespace(oauth_redirect_uri="https://service.example/auth/callback"),
@@ -272,6 +277,7 @@ class Drive:
         self.world = world
         self.w = DriveWorld()
         self.w.drive.drive_identity = "microsoft_onedrive:d1"   # the identity the adapter builds for drive d1
+        world.drive_clock = self.w.clock                         # one clock for the connection and the indexer
         self.drive = CredentialReadDrive(self.w.drive, world.store)
         self.svc = DriveIndexingService(self.drive, self.w.repo, self.w.emb, self.w.queue, self.w.users,
                                         lambda lat, lon: None, "test-space/8",
@@ -385,17 +391,22 @@ async def test_drive_another_drive_consent_purges_by_switch(world):
 
 
 async def test_drive_a_reconnect_past_the_grace_purges_as_expired(world):
-    """Over 30 days after the loss: the index is purged (expired) and the next ticks rebuild it, a paid rebuild."""
+    """Past the lost grant's 24-hour deletion window (decisions/disconnect_purge_24h.md; a loss from before the windows
+    keeps ACCESS_LOSS_TTL): the index is purged and the next ticks rebuild it, a paid rebuild."""
     drive = Drive(world)
     await drive.built()
+    records = dict(drive.w.repo.records)
     await drive.lose_the_grant()
     await drive.tick()
-    drive.w.clock.advance(ACCESS_LOSS_TTL.total_seconds() + 60)
+    drive.w.clock.advance((PURGE_WINDOW - timedelta(minutes=1)).total_seconds())
+    assert (await drive.tick()).status == "access_lost" and drive.w.repo.records == records   # inside: kept
+    drive.w.clock.advance(120)
 
     result = await drive.tick()
 
     assert result.status == "purged"
     assert drive.w.repo.records == {} and await drive.state() is None
+    assert (await drive.connection()).purged_at == drive.w.clock.now
 
 
 async def test_drive_a_failing_decrypt_records_no_loss(world):

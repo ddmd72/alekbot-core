@@ -79,6 +79,8 @@ and lengths of the phrases, never the phrases.
 A third thing lives here because it shares the verifiers: the **voice token kind**, a per-call, read-only token that
 lets Lelik's xAI voice session call the drive resource.
 
+The consent page ends with a "Privacy policy" link to `/privacy`.
+
 What it is not: not the Cabinet login (that is Firebase OAuth; the consent page only reads its cookie to learn who is
 approving); not a generic MCP framework (the tool sets are fixed in code); not the MCP *client* side, which is
 [`web_and_maps_search`](../web_and_maps_search/README.md).

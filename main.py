@@ -128,7 +128,7 @@ async def main():
             auth_registry=app.auth_registry,
             auth_config=app.auth_config,
             connect_service=app.connect_service,
-            connectors=app.container.connectors,
+            connectors=app.container.connectors, user_repo=app.user_repo,
         )
 
         # The remote MCP server's components are built before the Cabinet: the Cabinet lists and revokes the task
@@ -177,7 +177,7 @@ async def main():
             fact_review_store=app.container.fact_review_store,
             fact_answer_service=app.fact_answers,
             localization=app.localization,
-            reconnect=app.reconnect_service,
+            reconnect=app.reconnect_service, purge_windows=app.purge_windows,
             connectors=app.container.connectors,
             drive_connections=app.container.drive_connection_service,
             drive_notes=app.container.drive_note_service,
@@ -186,9 +186,9 @@ async def main():
             external_tasks=app.external_tasks,
             mcp_authorization=mcp_components.authorization_service if mcp_components is not None else None,
             memory_inbox=app.memory_inbox.service if app.memory_inbox is not None else None,
-            channel_links=app.channel_links,
-            config_admin=app.config_admin,
-            provider_catalogue=app.provider_catalogue,
+            channel_links=app.channel_links, user_data_export=app.user_data_export,
+            user_data_import=app.user_data_import,
+            config_admin=app.config_admin, provider_catalogue=app.provider_catalogue,
         )
 
         ms_tasks_webhook_bp = create_microsoft_tasks_webhook_blueprint(

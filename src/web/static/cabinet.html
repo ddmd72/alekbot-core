@@ -564,6 +564,25 @@
                 <label class="c-row-title" for="dr-second-pass"><span id="settings-dr-title">Deep research in two passes</span><span class="c-row-sub" id="settings-dr-desc">A critic checks the result and improves it.</span></label>
                 <input type="checkbox" class="c-switch" id="dr-second-pass" onchange="saveDeepResearch()" />
               </div>
+              <!-- Data & privacy (cabinet-consents.js): the texts and when each was accepted; #data-actions takes its buttons -->
+              <div class="c-item">
+                <button type="button" class="c-row" id="srow-data" aria-expanded="false" aria-controls="srow-data-body" onclick="toggleSettingsRow('data')">
+                  <span class="c-row-title" id="data-title">Data &amp; privacy</span><span class="c-row-value" id="settings-data-value"></span>
+                  <svg class="c-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>
+                </button>
+                <div class="c-row-body hidden" id="srow-data-body">
+                  <p class="c-hint"><a id="data-privacy-link" href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a> · <a id="data-terms-link" href="/terms" target="_blank" rel="noopener noreferrer">Terms of use</a></p>
+                  <div class="c-stack" id="data-consents"></div>
+                  <div class="c-btns" id="data-actions">
+                    <button type="button" class="c-btn c-sec" id="data-export-btn" onclick="downloadMyData()">Download my data</button>
+                    <button type="button" class="c-btn c-sec" id="data-import-btn" onclick="pickImportArchive()">Restore index from archive</button>
+                    <input type="file" class="hidden" id="data-import-input" accept=".zip,application/zip" onchange="restoreFromArchive()" />
+                  </div>
+                  <p class="c-hint" id="data-export-hint">One ZIP of JSON files: memory, conversations, reminders, mail and drive index. Protected by your facts PIN.</p>
+                  <p class="c-hint" id="data-import-hint">After a reconnect, an archive you downloaded gives back the mail index and the drive transcripts of the same mailbox and drive. Nothing else is restored.</p>
+                  <p class="c-hint" id="data-delete-hint">To delete your account, write to privacy@alekbot.app</p>
+                </div>
+              </div>
               <!-- Team: owners only (init shows it) -->
               <div id="settings-team" class="hidden">
                 <div class="c-item">
@@ -668,6 +687,8 @@
     <script src="/cabinet/assets/cabinet-home.js"></script>
     <script src="/cabinet/assets/cabinet-memory.js"></script>
     <script src="/cabinet/assets/cabinet-reminders.js"></script>
+    <script src="/cabinet/assets/cabinet-zip.js"></script>
+    <script src="/cabinet/assets/cabinet-consents.js"></script>
     <div id="drive-picker-root"></div>
   </body>
 </html>

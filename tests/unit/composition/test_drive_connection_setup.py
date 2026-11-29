@@ -202,3 +202,29 @@ class TestWiring:
 
     def test_the_drive_kind_takes_several_connections(self):
         assert ConnectorRegistry().get(KIND).multiple is True
+
+
+class TestDeletionWindow:
+    """decisions/disconnect_purge_24h.md: a consent of the same drive inside a disconnected connection's window
+    reopens it, and `on_reopened` (the cancel alert) runs; a consent with no window never calls it."""
+
+    async def test_a_reopen_inside_the_window_calls_on_reopened_once(self):
+        w = World()
+        seen = []
+
+        async def on_reopened(connection):
+            seen.append(connection.connection_id)
+
+        w.activate = build_drive_activation(connections=w.connections, drive=w.drive,  # type: ignore[arg-type]
+                                            task_queue=w.queue, clock=lambda: T0, on_reopened=on_reopened)
+        credential = await w.consent()
+        w.drive.identity[credential.credential_id] = "microsoft_onedrive:drive-a"
+        await w.activate(credential)
+        assert seen == []
+        (first,) = w.repo.connections.values()
+        await w.connections.disconnect(USER, first.connection_id)
+        again = await w.consent()
+        w.drive.identity[again.credential_id] = "microsoft_onedrive:drive-a"
+        await w.activate(again)
+        stored = w.repo.connections[(USER, first.connection_id)]
+        assert seen == [first.connection_id] and stored.state is ConnectionState.ACTIVE and stored.purge is None

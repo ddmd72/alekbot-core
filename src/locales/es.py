@@ -181,6 +181,13 @@ UI_STRINGS: Dict[str, str] = {
         "las copias se podrán leer. La lista va adjunta."
     ),
     UIMessage.DRIVE_INACCESSIBLE_LIST_TITLE.value: "Archivos que el bot no puede abrir",
+    UIMessage.DATA_DELETION_NOTICE.value: (
+        "🗑 {what} se eliminará en {hours} h, porque se desconectó en el Cabinet. Para conservarlo, vuelve a conectar "
+        "la misma cuenta antes de ese momento. Para guardar una copia, descarga antes tus datos: Cabinet → Ajustes → "
+        "Datos y privacidad."
+    ),
+    UIMessage.DATA_DELETION_GMAIL.value: "El índice de correos creado a partir de tu Gmail",
+    UIMessage.DATA_DELETION_DRIVE.value: "Todo lo creado a partir de tu unidad «{name}» (su índice y las transcripciones de las grabaciones)",
     UIMessage.REMINDER_NOT_RUN.value: "⚠️ El recordatorio «{name}» no se ejecutó y no se volverá a intentar.",
     UIMessage.EXTERNAL_TASK_WAKE_REFUSED.value: "La señal de activación para *{label}* fue rechazada (`{code}`). Sus tareas siguen en cola hasta que busque trabajo; puedes corregir o borrar la dirección de activación en el Cabinet.",
     UIMessage.MESSAGE_NOT_PROCESSED_BUSY.value: "⚠️ No pude procesar tu último mensaje porque estuve ocupado demasiado tiempo. Envíalo de nuevo, por favor.",

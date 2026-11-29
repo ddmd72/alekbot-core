@@ -193,6 +193,13 @@ credential that is back lowers it. Drive's notice runs in the drive fan-out. Unc
 `200 {"status": "disabled"}`, not 5xx: a 5xx request log is ERROR severity and would page every hour.
 `decisions/reconnect_notice_r1.md`.
 
+The same task then drives the 24-hour deletion windows (`DataPurgeWindowService.sweep`, `decisions/disconnect_purge_24h.md`;
+it logs its own counts, `[PurgeWindow] sweep`; a failure counts in the answer's `errors`): per open window one ops alert per hour (rhythm from the stored `alerted_at`,
+never from a task name), the user's one notice of a Cabinet disconnect, and once a window has passed the Gmail purge
+(mail documents, jobs, reader pages, indexing state, deleted in the request before it answers) or, for a drive whose
+indexer purge stamped `purged_at`, the deletion alert. The drive purge itself runs on the indexer's `drive_sync` tick,
+which the 10-minute fan-out queues again once the window has passed. No new job, queue or index.
+
 ### Start Drive Sync
 
 `start_drive_sync` (every 10 minutes = `src/domain/drive_index_params.py::TICK_INTERVAL`) is the fan-out:

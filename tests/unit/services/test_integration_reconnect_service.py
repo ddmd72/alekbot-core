@@ -298,3 +298,35 @@ async def test_the_sweep_never_notifies_for_the_drive(world):
     await world.drive_connection("user-a", "cred-gone")      # owed a reconnect (MULTI_DRIVE_RFC §4.4)
     assert await world.svc.status("user-a", [Integration.DRIVE]) == {"drive": True}
     assert await world.svc.sweep() == {"candidates": 0, "notices": 0, "errors": 0}
+
+
+# --------------------------------------------------------------------------------------------- deletion windows
+
+class _Windows:
+    def __init__(self, fails: bool = False) -> None:
+        self.fails = fails
+        self.runs = 0
+
+    async def sweep(self):
+        self.runs += 1
+        if self.fails:
+            raise RuntimeError("firestore down")
+        return {"windows": 2, "alerts": 1}
+
+
+@pytest.mark.parametrize("fails", [False, True])
+async def test_the_hourly_sweep_also_drives_the_deletion_windows(world, fails):
+    """decisions/disconnect_purge_24h.md: the windows ride on `reconnect_notice_sweep`; their failure is counted and
+    never costs the notices."""
+    windows = _Windows(fails)
+    svc = IntegrationReconnectService(
+        credentials=world.creds, users=Users("user-a"), notifier=world.notifier, email_states=world.email,
+        task_config=world.tasks, alert_sink=world.alerts, clock=lambda: NOW,
+        mail_connector=ConnectorRegistry().get("gmail"), todo_connector=ConnectorRegistry().get("microsoft_todo"),
+        purge_windows=windows)
+    summary = await svc.sweep()
+    assert windows.runs == 1
+    if fails:
+        assert summary["errors"] == 1
+    else:
+        assert summary == {"candidates": 0, "notices": 0, "errors": 0}   # the answer stays R1's

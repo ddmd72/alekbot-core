@@ -104,8 +104,8 @@ an edit waits out a quiet period anyway.
 ## How it works
 
 **One drive at a time, under a lease.** Each tick works on one connection. A lease stops two ticks from working on
-the same drive. A tick begins with a gate that reads the connection fresh: a disconnected drive is purged, a drive whose
-indexing was turned off is purged, a drive that lost access waits out a grace period, and a different drive behind the
+the same drive. A tick begins with a gate that reads the connection fresh: a disconnected drive or a drive that lost access waits out its 24-hour deletion window and is then purged
+(the index and the transcripts of its recordings), a drive whose indexing was turned off is purged, and a different drive behind the
 same connection starts over. Then the tick observes changes, works off due files in order of importance, and queues a
 continuation if time ran out.
 
@@ -195,7 +195,8 @@ its own money and its own share of time.
 - [The document date](../../04_solution_strategy/decisions/drive_document_date_effective_date.md),
   [the text gate](../../04_solution_strategy/decisions/drive_text_gate_financial_documents.md) and
   [re-reading by text change](../../04_solution_strategy/decisions/drive_reread_by_text_change.md).
-- [The grace period after access is lost](../../04_solution_strategy/decisions/drive_index_opt_in_access_loss_grace.md).
+- [The grace period after access is lost](../../04_solution_strategy/decisions/drive_index_opt_in_access_loss_grace.md),
+  replaced by [the 24-hour deletion window](../../04_solution_strategy/decisions/disconnect_purge_24h.md).
 - [Unreadable files are shown only in the Cabinet](../../04_solution_strategy/decisions/drive_unreadable_files_cabinet_only.md).
 
 ## Where to start reading

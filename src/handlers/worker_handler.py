@@ -374,7 +374,8 @@ class WorkerHandler:
             if self._gmail_reconnect_flag is None:
                 logger.warning("[Worker] Gmail grant revoked but oauth_credentials not configured")
             else:
-                await self._gmail_reconnect_flag.flag(job.user_id, job.account_id)
+                await self._gmail_reconnect_flag.flag(job.user_id, job.account_id,
+                                                      failed_refresh_token=creds.refresh_token if creds else None)
             return {"status": "failed", "error": "gmail_reconnect_required"}, 200
         except PROVIDER_OUTAGE_TYPES as exc:
             # The job is still `running` and the page is not stored: a 503 releases the claim and Cloud Tasks retries.

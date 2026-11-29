@@ -53,6 +53,9 @@ signed-in session, and a credential is never saved under a guessed account.
 1. **Starting.** The signed-in person asks to connect a kind. The system stores a one-time record of the attempt, keyed
    by a digest of the state value that will come back, with a sealed secret of its own, and sends the person to the
    provider. The attempt is a first connection, an added account or a reconnect of a credential the person already holds.
+   For mail and drives the start also needs the person's recorded agreement to what will be read and kept; without it
+   the person is sent back to the Cabinet's agreement sheet and no attempt is stored. A drive's start carries the sheet's
+   choice about transcribing recordings, which is applied to a new connection only.
 2. **One callback for all.** The provider sends the person back to a single return address shared by every kind and
    provider. The record is consumed exactly once. Then the system refuses, in this order: an unknown or expired attempt,
    a session user other than the one who started it, a failed exchange, a missing required permission, and, on a
@@ -63,7 +66,8 @@ signed-in session, and a credential is never saved under a guessed account.
    one, the new connection replaces the person's old one.
 4. **Activation.** The feature then does its own set-up: mail clears its reconnect state, a Microsoft To Do list
    clears it too and queues its set-up (its primary list and change subscriptions), a drive creates or revives its
-   connection. If activation fails in a way that makes the connection
+   connection. Mail and drives also settle a 24-hour deletion window first: the same account closes it and keeps the
+   index, another account deletes the old index. If activation fails in a way that makes the connection
    useless, the credential just saved is removed and the person is told.
 5. **Removing.** Our own record is always deleted. The provider's grant is revoked only when it is safe: if another
    connected feature of any user still uses the same provider account, the grant is left alone, so removing the mail
@@ -72,7 +76,9 @@ signed-in session, and a credential is never saved under a guessed account.
 6. **Noticing a loss.** A connection can die without anyone choosing it: the person revokes it at the provider, or the
    provider invalidates it. The system keeps feature state, not just the credential, as the memory that a connection once
    existed. A past connection with no credential that was not a deliberate disconnect shows "Reconnect" in the Cabinet,
-   and a regular sweep sends one notice to the person's chat per integration. The flag that prevents repeats is raised
+   and a regular sweep sends one notice to the person's chat per integration. For mail and drives a loss, like a
+   deliberate disconnect, also opens the 24-hour deletion window, and the same sweep deletes what the window guarded
+   once it has passed. The flag that prevents repeats is raised
    before sending and lowered again only if nothing could have been sent. A new consent clears it.
 7. **Disconnecting on purpose** is recorded as such, so it never reads as a loss and never produces a notice.
 
@@ -105,6 +111,8 @@ signed-in session, and a credential is never saved under a guessed account.
 - [The credential store](../../04_solution_strategy/decisions/credential_store_cutover.md).
 - [Credential writes are unconditional](../../04_solution_strategy/decisions/oauth_credential_writes_unconditional.md).
 - [The reconnect notice](../../04_solution_strategy/decisions/reconnect_notice_r1.md).
+- [The 24-hour deletion window](../../04_solution_strategy/decisions/disconnect_purge_24h.md) and
+  [consent records and the legal pages](../../04_solution_strategy/decisions/consent_records_and_legal_pages.md).
 - [A revoked Gmail grant asks for reconnection](../../04_solution_strategy/decisions/gmail_grant_revoked_reconnect.md).
 - [The Gmail reconnect notice is sent at most once](../../04_solution_strategy/decisions/gmail_reconnect_notice_at_most_once.md).
 

@@ -25,6 +25,7 @@ from src.domain.user import UserProfile
 from src.services.credential_revocation_service import CredentialRevocationService
 from src.services.integration_reconnect_service import IntegrationReconnectService
 from src.web.cabinet_auth import ACCESS_COOKIE
+from tests.support.consented_users import ConsentedUsers
 from tests.support.cabinet_session_kit import CabinetSessionKit
 from src.web.oauth_app import create_oauth_blueprint
 from src.composition.drive_connection_setup import build_drive_activation
@@ -103,7 +104,7 @@ class ConnectWorld:
                 drive_activation=drive_activation),
             redirect_uri=REDIRECT)
         self.app = Quart("connect_world")
-        self.app.register_blueprint(create_oauth_blueprint(
+        self.app.register_blueprint(create_oauth_blueprint(user_repo=ConsentedUsers(), 
             auth_service=Mock(), cabinet_sessions=self.kit.verifier, device_sessions=self.kit.device_sessions, auth_registry=Mock(),
             auth_config=SimpleNamespace(oauth_redirect_uri="https://service.example/auth/callback"),
             connect_service=self.connect_service if wired else None, connectors=self.registry if wired else None))

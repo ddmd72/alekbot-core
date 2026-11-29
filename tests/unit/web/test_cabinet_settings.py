@@ -147,6 +147,15 @@ _OPERATIONS = {
                 ("renderExternalWorkers", 'onclick="mintWorkerKey(this.dataset.worker, this.dataset.label)"'),
                 ("renderExternalWorkers", 'onclick="removeExternalWorker(this.dataset.worker)"'),
                 ("renderExternalWorkers", 'onclick="revokeWorkerKey(this.dataset.worker, this.dataset.key)"')],
+    # Data & privacy (decisions/consent_records_and_legal_pages.md): both legal texts, each consent's state, how to delete.
+    "data": [("markup", 'href="/privacy"'), ("markup", 'href="/terms"'), ("markup", 'id="data-delete-hint"'),
+             # every consent GET /api/consents returns, in the server's order, under its kind's label
+             ("renderDataPrivacy", "Object.keys(_consents).sort((a, b) => _consents[a].position - _consents[b].position)"),
+             ("renderDataPrivacy", 't("consent.kind_" + kind)'), ("renderDataPrivacy", 't("consent.accepted_on")'),
+             ("renderDataPrivacy", 't("consent.not_accepted")'),
+             # the GDPR export: the row's button downloads the archive (GET /api/user/export)
+             ("markup", 'id="data-export-btn" onclick="downloadMyData()"'),
+             ("downloadMyData", "authFetch(`${API}/api/user/export`")],
 }
 # The renderer's target, which must sit in the row's body.
 _TARGETS = {"platformItem": None, "renderPlatforms": "platforms-container", "renderGmailStatus": "gmail-container",
@@ -154,7 +163,8 @@ _TARGETS = {"platformItem": None, "renderPlatforms": "platforms-container", "ren
             "renderDevices": "devices-list",
             "renderPasskeys": "passkeys-list", "addPasskeyHere": None, "removePasskey": None, "googleProofUrl": None,
             "resumePasskeyFlow": "passkeys-resume-hint", "generateTeamInvite": "generated-code-container",
-            "loadCodes": "codes-list-container", "renderExternalWorkers": "workers-list"}
+            "loadCodes": "codes-list-container", "renderExternalWorkers": "workers-list",
+            "renderDataPrivacy": "data-consents", "downloadMyData": "data-export-btn"}
 
 
 @pytest.mark.parametrize("row", sorted(_OPERATIONS))

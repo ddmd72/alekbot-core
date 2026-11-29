@@ -36,7 +36,7 @@ NAME_QUERY_KEYS_MAX = 30                    # Firestore array-contains-any limit
 NAME_KEY_QUERIES = 8                        # whole-token keys, and trigram keys, each queried one by one (at most
                                             # this many of each) before one query with the rest (RFC Δ17)
 STALE_ALERT_AFTER = timedelta(hours=2)
-ACCESS_LOSS_TTL = timedelta(days=30)
+ACCESS_LOSS_TTL = timedelta(days=30)         # only a lost grant with no deletion window (decisions/disconnect_purge_24h.md)
 LEASE_MARGIN = timedelta(minutes=1)         # lease_until = start + TICK_DEADLINE + margin (§7.1)
 NUDGE_RETRY_DELAY_S = 60                    # a live lease ends within TICK_DEADLINE: at most ~31 retries
 PLACE_MAX_DISTANCE_KM = 50.0                # RFC Δ7

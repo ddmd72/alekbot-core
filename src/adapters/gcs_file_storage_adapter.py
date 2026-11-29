@@ -14,11 +14,13 @@ import os
 import re
 import uuid
 from functools import partial
-from typing import Optional
+from typing import List, Optional
 
 from google.api_core.exceptions import NotFound, PreconditionFailed
 
+from ..domain.user_data_export import UploadedFileInfo
 from ..ports.file_storage_port import FileStoragePort
+from ..ports.user_file_listing_port import UserFileListingPort
 from ..utils.logger import logger
 
 _INVALID_GCS_CHARS = re.compile(r'[#?\[\]*\n\r\t:]')
@@ -38,7 +40,7 @@ def sanitize_filename(filename: str) -> str:
     return _INVALID_GCS_CHARS.sub('_', filename)
 
 
-class GcsFileStorageAdapter(FileStoragePort):
+class GcsFileStorageAdapter(FileStoragePort, UserFileListingPort):
     """Stores user files in a GCS bucket under {user_id}/files/ prefix.
 
     The bucket is GCS_MEDIA_BUCKET, the same private bucket GcsMediaAdapter writes delivered content to (since
@@ -106,6 +108,16 @@ class GcsFileStorageAdapter(FileStoragePort):
     async def get_url(self, filename: str, user_id: str) -> str:
         key = self._key(filename, user_id)
         return f"https://storage.googleapis.com/{self._bucket_name}/{key}"
+
+    async def list_files(self, user_id: str) -> List[UploadedFileInfo]:
+        """The metadata of every `{user_id}/files/` object (the data export; never the bytes)."""
+        return await asyncio.get_event_loop().run_in_executor(None, partial(self._list_sync, user_id))
+
+    def _list_sync(self, user_id: str) -> List[UploadedFileInfo]:
+        prefix = self._key("", user_id)
+        blobs = self._get_client().list_blobs(self._bucket_name, prefix=prefix)
+        return [UploadedFileInfo(name=blob.name[len(prefix):], content_type=blob.content_type or "",
+                                 size=int(blob.size or 0), updated=blob.updated) for blob in blobs]
 
     # -- Finder-style dedup --------------------------------------------------
 

@@ -248,6 +248,14 @@
         "#settings-more-label": "settings.more",
         "#settings-dr-title": "settings.dr.title",
         "#settings-dr-desc": "settings.dr.desc",
+        "#data-title": "consent.data_title",
+        "#data-privacy-link": "consent.privacy_policy",
+        "#data-terms-link": "consent.terms_link",
+        "#data-delete-hint": "consent.delete_hint",
+        "#data-export-btn": "data.export_btn",
+        "#data-export-hint": "data.export_hint",
+        "#data-import-btn": "data.import_btn",
+        "#data-import-hint": "data.import_hint",
         "#team-title": "team.title",
         "#team-subtitle": "team.subtitle",
         "#team-generate-btn": "team.generate_invite",
@@ -257,7 +265,7 @@
 
       // Every row that opens a body: the button is #srow-<id>, the body #srow-<id>-body.
       const SETTINGS_ROWS = ["account", "tz", "city", "uilang", "reply", "voice", "platforms", "mail", "todo", "inbox", "workers",
-        "pin", "devices", "passkeys", "lost", "team"];
+        "pin", "devices", "passkeys", "lost", "data", "team"];
       let _openSettingsRow = "";
 
       // A click on the open row closes it; opening one closes the other. Leaving the PIN row drops a half-done flow
@@ -908,6 +916,7 @@
           data.connect_href = await connectHref("mail");
           data.reconnect_href = await connectHref("mail", data.credential_id);
           renderGmailStatus(data);
+          if (data.connected) offerConsent(await consentForIntegration("mail"));   // a connected Gmail without a current consent: Agree, once
         } catch {
           // Graceful degradation
         }
@@ -955,7 +964,9 @@
         const indexActive = linked && !!data.indexing_active;
         const activeJobId = data.active_job_id || null;
 
-        if (needsReconnect) setSettingsChip("settings-gmail-chip", "warn", t("gmail.needs_reconnect"));
+        // decisions/disconnect_purge_24h.md: the index waits for its deletion (a disconnect or a revoked grant)
+        if (data.deletion) setSettingsChip("settings-gmail-chip", "warn", t("data.deletion_in").replace("{hours}", data.deletion.hours_left));
+        else if (needsReconnect) setSettingsChip("settings-gmail-chip", "warn", t("gmail.needs_reconnect"));
         else if (linked) setSettingsChip("settings-gmail-chip", "ok", t("settings.chip_works"));
         else setSettingsChip("settings-gmail-chip", "off", t("platform.not_connected"));
 
@@ -1154,7 +1165,7 @@
       }
 
       async function disconnectGmail() {
-        if (!confirm("Disconnect Gmail? Indexed data remains.")) return;
+        if (!confirm(t("gmail.disconnect_confirm"))) return;
         try {
           const res = await authFetch(`${API}/api/gmail/disconnect`, {
             method: "DELETE",

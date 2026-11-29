@@ -237,6 +237,10 @@ class LegacyConnections:
         """`DriveConnectionService.connection_of_tag`: the user's connection with that ref tag, None otherwise."""
         return next((c for c in await self.list_for_user(user_id) if c.ref_tag == tag), None)
 
+    async def mark_purge(self, user_id: str, connection_id: str, **marks: Any) -> Optional[Any]:
+        """`DriveConnectionService.mark_purge`: the derived connection carries no deletion window, so nothing is kept."""
+        return await self.get(user_id, connection_id)
+
     async def flag_reconnect(self, handle: Any) -> bool:
         flag = getattr(self.drive, "flag_reconnect", None)
         return bool(await flag(handle.user_id)) if flag is not None else False

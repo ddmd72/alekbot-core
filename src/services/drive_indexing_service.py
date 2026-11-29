@@ -634,7 +634,8 @@ class _PurgeStore:
     pins: FrozenSet[str] = frozenset()
     cursor: Optional[str] = None
     done: bool = False
-    retain_after: Optional[str] = None   # the I8 retention's record cursor (a disconnect's purge)
+    retain_after: Optional[str] = None   # the record cursor of a drive purge's transcript pass
+    mirror_after: Optional[str] = None   # its ledger cursor (a ledger key)
 
 
 @dataclass
@@ -864,6 +865,8 @@ class DriveIndexingService:
         action = access_action(state, connection, now)
         if action is AccessAction.NOOP_DISABLED:
             return TickResult("disabled")
+        if action is AccessAction.AWAIT_PURGE:
+            return TickResult("pending_deletion")   # inside the deletion window: no tick work, the index kept as is
         lease = await self._repo.acquire_lease(handle.scope, tick_id, now, now + _lease_span(), create=True)
         if lease is None:
             if nudge is not None:
@@ -881,7 +884,9 @@ class DriveIndexingService:
                 state = replace(state, applied_versions=self._target_versions(), applied_space=self._space,
                                 applied_scope=connection.scope_key, applied_whole=connection.scope_whole_drive,
                                 applied_roots=tuple(sorted(set(connection.scope_folder_ids))))
-            action = access_action(state, connection, now)   # facts may have moved before the lease
+            # facts may have moved before the lease: the connection too (a reconnect at the window's end)
+            connection = await self._connections.get(scope.user_id, scope.connection_id) or connection
+            action = access_action(state, connection, now)
             if action in (AccessAction.PURGE_OPT_OUT, AccessAction.PURGE_EXPIRED, AccessAction.PURGE_DISCONNECTED,
                           AccessAction.PURGE_DRIVE_SWITCH, AccessAction.PURGE_THEN_RESTART):
                 return await self._purge(handle, state, action, enabled, summary, cont)
@@ -5474,22 +5479,39 @@ class DriveIndexingService:
     async def _purge(self, handle: DriveHandle, state: DriveSyncState, action: AccessAction, enabled: bool,
                      summary: Dict[str, int], cont: _Continuation) -> TickResult:
         """Durable: `purging` is written before the first delete, so a purge always finishes (§7.6). Per connection
-        (MULTI_DRIVE_RFC §8): only the connection's index documents go. The user-scoped transcript store is kept
-        (`_keeps_store`) by a rebuild, by a disconnect (D9) and whenever the user has another connection, in any state
-        (the store is shared, and a disconnected connection's retained heads must outlive it); a disconnect first marks
-        every head one of its records carries `retained` (I8, E23), so the orphan sweep never deletes it."""
+        (MULTI_DRIVE_RFC §8): only the connection's index documents go. A disconnect or an expired access loss is a
+        drive purge only when its connection carries a deletion window (`decisions/disconnect_purge_24h.md`): the stored
+        transcripts this drive's records and mirror ledger reference are deleted one by one (unless another connection's
+        record or another drive's ledger references them; the ledger and root themselves stay, the bot's record of its
+        files on the drive), and the connection is stamped `purged_at` when everything is gone. With no window (a legacy
+        disconnect or grace expiry) the purge is the old one: a disconnect keeps the store and first marks every head
+        its records carry `retained` (I8, E23). The store as a whole is kept (`_keeps_store`) by a rebuild, by a
+        legacy disconnect and whenever the user has another connection; only the purge of a user's one and only
+        connection deletes it whole (but for pinned entries)."""
         if not state.purging:
             await self._save_state(replace(state, purging=True))
         budget = _Budget(started=self._monotonic(), monotonic=self._monotonic)
-        # read at the purge's start: a rebuild keeps the store (§27.8 b), so does a disconnect or a shared store (§10)
-        keep = await self._keeps_store(handle, state, action)
-        store = _PurgeStore(pins=await self._purge_pins(handle, keep))
-        retained = action is not AccessAction.PURGE_DISCONNECTED
+        drive_purge = await self._windowed(handle, action)
+        # read at the purge's start: a rebuild keeps the store (§27.8 b), so does a legacy disconnect or a shared store
+        keep = await self._keeps_store(handle, state, action, drive_purge)
+        # a drive purge reads the pins once its own ledger is gone: what pins an entry then is another drive's
+        store = _PurgeStore(pins=frozenset() if drive_purge else await self._purge_pins(handle, keep))
+        identity = await self._purged_identity(handle, state) if drive_purge else ""
+        transcripts_done = mirror_done = not drive_purge
+        retained = drive_purge or action is not AccessAction.PURGE_DISCONNECTED
         released = swept = docs_done = False
         while budget.time_left():
             _fence()
-            if not retained:   # I8: before any record goes, its stored transcript is marked retained
+            if not retained:   # I8, a legacy disconnect only: before any record goes, its stored transcript is retained
                 retained = await self._retain_transcripts(handle, store, summary)
+                continue
+            if not transcripts_done:   # records first: their keys go with them
+                transcripts_done = await self._purge_drive_transcripts(handle, identity, store, summary)
+                continue
+            if not mirror_done:
+                mirror_done = await self._purge_drive_mirror(handle, identity, store, summary)
+                if mirror_done:
+                    store.pins = await self._purge_pins(handle, keep)
                 continue
             if not released:
                 await self._release_transcript_reservations(handle, summary)
@@ -5517,26 +5539,38 @@ class DriveIndexingService:
                 _fence()
                 await self._repo.delete_sync_state(handle.scope, _owner())
                 logger.info(f"[DriveIndex] index purged for {handle.user_id[:8]} ({action.value})")
+                if drive_purge:
+                    await self._connections.mark_purge(handle.user_id, handle.connection_id, purged_at=self._clock())
                 if enabled and action is not AccessAction.PURGE_EXPIRED:
                     cont.request()   # onboarding of the connected drive starts now
                 return TickResult("purged", summary)
         cont.request()
         return TickResult("purging", summary)
 
-    async def _keeps_store(self, handle: DriveHandle, state: DriveSyncState, action: AccessAction) -> bool:
-        """Whether the purge keeps the user's transcript store: a rebuild (`purge_keep_transcripts`), a disconnect (D9),
-        or a user with any other connection (DISCONNECTED ones included: their retained heads live in the same store).
-        Only the purge of a user's one and only connection deletes the store, as before the connections (§27.8 b)."""
-        if state.purge_keep_transcripts or action is AccessAction.PURGE_DISCONNECTED:
+    async def _windowed(self, handle: DriveHandle, action: AccessAction) -> bool:
+        """A disconnect or expiry purge of a connection that carries a deletion window: the drive purge. Read fresh."""
+        if action not in (AccessAction.PURGE_DISCONNECTED, AccessAction.PURGE_EXPIRED):
+            return False
+        connection = await self._connections.get(handle.user_id, handle.connection_id)
+        return connection is not None and connection.purge is not None
+
+    async def _keeps_store(self, handle: DriveHandle, state: DriveSyncState, action: AccessAction,
+                           drive_purge: bool) -> bool:
+        """Whether a purge keeps the user's transcript store as a whole: a rebuild (`purge_keep_transcripts`, never for a
+        drive purge), a legacy disconnect (D9), or a user with any other connection (DISCONNECTED ones included: their
+        retained heads live in the same store). Only the purge of a user's one and only connection deletes the store, as
+        before the connections (§27.8 b)."""
+        if not drive_purge and (state.purge_keep_transcripts or action is AccessAction.PURGE_DISCONNECTED):
             return True
         others = [c for c in await self._connections.list_for_user(handle.user_id, include_disconnected=True)
                   if c.connection_id != handle.connection_id]
         return bool(others)
 
     async def _retain_transcripts(self, handle: DriveHandle, store: "_PurgeStore", summary: Dict[str, int]) -> bool:
-        """I8 (MULTI_DRIVE_RFC §10, E23): one page of the connection's records; every stored transcript one of them
-        carries (`transcript_key`) gets `retained_at` (reason `disconnect`; an earlier mark keeps its time). True when the
-        records are all seen. The cursor is the purge run's: a purge resumed by a later tick pages again (idempotent)."""
+        """I8 (MULTI_DRIVE_RFC §10, E23), a legacy disconnect only: one page of the connection's records; every stored
+        transcript one of them carries (`transcript_key`) gets `retained_at` (reason `disconnect`; an earlier mark keeps
+        its time). True when the records are all seen. The cursor is the purge run's: a purge resumed by a later tick
+        pages again (idempotent)."""
         page = await self._repo.records_page(handle.scope, store.retain_after, RECORD_WRITE_BATCH)
         now = self._clock()
         for key in sorted({r.transcript_key for r in page if r.transcript_key}):
@@ -5550,6 +5584,61 @@ class DriveIndexingService:
             return True
         store.retain_after = page[-1].item_id
         return False
+
+    async def _purged_identity(self, handle: DriveHandle, state: DriveSyncState) -> str:
+        """The drive a drive purge deletes the mirror of: the one its index was built from, else the connection's."""
+        if state.drive_identity:
+            return state.drive_identity
+        connection = await self._connections.get(handle.user_id, handle.connection_id)
+        return connection.drive_identity if connection is not None else ""
+
+    async def _purge_drive_transcripts(self, handle: DriveHandle, identity: str, store: "_PurgeStore",
+                                       summary: Dict[str, int]) -> bool:
+        """A drive purge's first pass, one page of the connection's records: the stored transcript each carries
+        (`transcript_key`) is deleted with its parts unless kept (`_drop_drive_transcript`). True when the records are
+        all seen. The cursor is the purge run's: a purge resumed by a later tick pages again (idempotent)."""
+        page = await self._repo.records_page(handle.scope, store.retain_after, RECORD_WRITE_BATCH)
+        for key in sorted({r.transcript_key for r in page if r.transcript_key}):
+            _fence()
+            await self._drop_drive_transcript(handle, identity, key, summary)
+        if len(page) < RECORD_WRITE_BATCH:
+            return True
+        store.retain_after = page[-1].item_id
+        return False
+
+    async def _purge_drive_mirror(self, handle: DriveHandle, identity: str, store: "_PurgeStore",
+                                  summary: Dict[str, int]) -> bool:
+        """A drive purge's second pass, one page of the drive's mirror ledger (file documents, `scan_page`): the store
+        entries its documents reference (archived and detached ones pin entries no record carries any more) are
+        deleted unless kept. The ledger and the root stay: they are the bot's bookkeeping of the files it wrote on the
+        owner's drive, so a later connect of the drive still treats `_Transcripts` as the bot's. Nothing is deleted
+        while another live connection reads the same drive. True when the ledger is all seen (the cursor is the purge
+        run's; a resumed purge pages again)."""
+        if self._mirror_repo is None or not identity:
+            return True
+        live = [c for c in await self._connections.list_for_user(handle.user_id)
+                if c.connection_id != handle.connection_id and c.drive_identity == identity]
+        if live:
+            return True
+        docs = await self._mirror_repo.scan_page(handle.user_id, identity, store.mirror_after, RECORD_WRITE_BATCH)
+        for key in sorted({d.content_key for d in docs if d.content_key}):
+            _fence()
+            await self._drop_drive_transcript(handle, identity, key, summary)
+        if len(docs) < RECORD_WRITE_BATCH:
+            return True
+        store.mirror_after = docs[-1].key
+        return False
+
+    async def _drop_drive_transcript(self, handle: DriveHandle, identity: str, key: str,
+                                     summary: Dict[str, int]) -> None:
+        """Delete one stored transcript of the purged drive, unless a record of another connection carries it or
+        another drive's mirror ledger pins it (the store is user-scoped, §10)."""
+        if await self._repo.transcript_key_used_elsewhere(handle.scope, key):
+            return
+        if self._mirror_repo is not None and await self._mirror_repo.pinned_elsewhere(handle.user_id, key, identity):
+            return
+        await self._repo.delete_transcript(handle.user_id, key)
+        _inc(summary, "purged_transcripts")
 
     async def _purge_pins(self, handle: DriveHandle, keep: bool) -> FrozenSet[str]:
         """The store entries the mirror ledger pins (§27.9.6, §27.9.12, Δ186, Δ217), read once at the purge's start: per

@@ -15,4 +15,5 @@ class EmailMemoryBatches(ABC):
                            stale_before: datetime) -> List[MemoryMail]:
         """Unconsolidated mail, oldest `indexed_at` first, each once, at most `limit`: every mail whose `card_state` is
         in `settled`, plus every one indexed before `stale_before` (whatever its card). A consolidated mail never
-        returns: a later card write does not clear the mark. Backend errors propagate."""
+        returns: a later card write does not clear the mark. Nothing while the mailbox's deletion window is open
+        (`decisions/disconnect_purge_24h.md`). Backend errors propagate."""

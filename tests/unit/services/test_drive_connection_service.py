@@ -113,10 +113,13 @@ class TestActivateCreates:
             await w.connect(subject="subject-b", identity="microsoft_onedrive:drive-b")
         assert len(w.repo.connections) == 1
 
-    async def test_a_connect_after_a_disconnect_is_a_new_connection_and_the_old_tag_stays_reserved(self):
+    async def test_a_connect_past_the_window_after_a_disconnect_is_a_new_connection_and_the_old_tag_stays_reserved(self):
+        # decisions/disconnect_purge_24h.md: inside the 24 h window the same drive reopens its connection
+        # (TestDeletionWindow); past it the old connection stays DISCONNECTED and a consent is a new connection.
         w = World(tags=["a1", "a1", "b2"])
         first = await w.writable(await w.connect())
         assert await w.service.disconnect("usr-1", first.connection_id) is True
+        w.ticks = count(25 * 60)                 # the clock is past the deletion window's end
         again = await w.connect()
         assert (again.connection_id, again.ref_tag, again.mount_name) == ("conn-2", "b2", "Drive")
         assert w.stored("usr-1", "conn-1").state is GONE
@@ -360,7 +363,11 @@ class TestResolveRef:
         w = World(tags=["a1", "b2"])
         conn = await w.connect()
         await w.service.disconnect("usr-1", conn.connection_id)
-        await w.connect()                                    # a newer connection of the same account: tag b2
+        assert await w.service.resolve_ref("usr-1", "drive:a1:item-1") == DriveRefRefusal(
+            line=disconnected_ref_line("drive:a1:item-1"))      # inside the deletion window too
+        w.ticks = count(25 * 60)                 # past the window: the same account's consent is a new connection
+        newer = await w.connect()                            # a newer connection of the same account: tag b2
+        assert newer.ref_tag == "b2"
         assert await w.service.resolve_ref("usr-1", "drive:a1:item-1") == DriveRefRefusal(
             line=disconnected_ref_line("drive:a1:item-1"))
 
@@ -510,3 +517,41 @@ class TestReconnectNeeded:
             raise RuntimeError("decrypt called")
         w.store.cipher.decrypt = no_decrypt
         assert await w.service.reconnect_needed("usr-1") == []
+
+
+class TestDeletionWindow:
+    """decisions/disconnect_purge_24h.md: a disconnect or a lost grant opens the 24-hour window; a consent of the same
+    drive inside it reopens the connection with the kept index, another drive is a new connection."""
+
+    async def test_a_disconnect_opens_the_window_and_the_same_drive_inside_it_reopens_the_connection(self):
+        w = World(tags=["a1", "b2"])
+        first = await w.connect()
+        await w.service.disconnect("usr-1", first.connection_id)
+        assert w.stored("usr-1", first.connection_id).purge is not None
+        again = await w.connect(subject="subject-a")
+        assert (again.connection_id, again.ref_tag, again.state, again.purge) == (
+            first.connection_id, "a1", ConnectionState.ACTIVE, None)
+        assert await w.service.pending_purges() == []
+
+    async def test_another_drive_inside_the_window_is_a_new_connection_and_the_old_window_stays(self):
+        w = World(tags=["a1", "b2"])
+        first = await w.connect()
+        await w.service.disconnect("usr-1", first.connection_id)
+        other = await w.connect(subject="subject-b", identity="microsoft_onedrive:drive-b")
+        assert (other.connection_id, other.ref_tag) == ("conn-2", "b2")
+        assert [c.connection_id for c in await w.service.pending_purges()] == [first.connection_id]
+
+    async def test_a_lost_grant_opens_the_window_and_a_reconnect_closes_it(self):
+        w = World()
+        first = await w.connect()
+        assert await w.service.flag_reconnect(first.handle) is True
+        assert w.stored("usr-1", first.connection_id).purge.cause.value == "access_lost"
+        again = await w.connect()
+        assert (again.connection_id, again.state, again.purge) == (first.connection_id, ConnectionState.ACTIVE, None)
+
+    async def test_the_marks_go_through_mark_purge(self):
+        w = World()
+        first = await w.connect()
+        await w.service.disconnect("usr-1", first.connection_id)
+        marked = await w.service.mark_purge("usr-1", first.connection_id, notified=True)
+        assert marked.purge.notified is True and marked.state is ConnectionState.DISCONNECTED

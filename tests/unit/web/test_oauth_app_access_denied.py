@@ -8,6 +8,7 @@ Decision: docs/04_solution_strategy/decisions/cabinet_oauth_whitelist_gate.md
 """
 from unittest.mock import AsyncMock, Mock
 
+from unittest.mock import MagicMock
 import pytest
 from quart import Quart
 
@@ -37,7 +38,7 @@ def app(auth_service, kit):
     auth_config.oauth_redirect_uri = "https://example.test/auth/callback"
     app = Quart("test_app")
     app.register_blueprint(
-        create_oauth_blueprint(
+        create_oauth_blueprint(user_repo=MagicMock(), 
             auth_service=auth_service,
             cabinet_sessions=kit.verifier,
             device_sessions=kit.device_sessions,

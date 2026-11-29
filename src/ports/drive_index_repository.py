@@ -540,6 +540,12 @@ class DriveIndexRepository(ABC):
         the head only, never the parts."""
 
     @abstractmethod
+    async def retained_transcripts(self, user_id: str, limit: int) -> List[str]:
+        """Content keys of at most `limit` of the user's heads that an old disconnect marked retained (`retained_reason`
+        RETAINED_DISCONNECT): the leftovers a deletion window's end removes (`decisions/disconnect_purge_24h.md`).
+        Equality filters only."""
+
+    @abstractmethod
     async def delete_transcript(self, user_id: str, content_key: str) -> None:
         """Delete the transcript's head and its parts; missing is a no-op."""
 
@@ -578,6 +584,12 @@ class DriveIndexRepository(ABC):
         """True when a record of the user, on any of the user's connections (the store is user-scoped, §10), carries
         `transcript_key == content_key`, in any transcript state: the orphan sweep keeps such a stored transcript (a
         re-finalize, G18/G31, reads it with no model call, Δ122). Equality filters only: single-field indexes serve it."""
+
+    @abstractmethod
+    async def transcript_key_used_elsewhere(self, scope: ConnectionScope, content_key: str) -> bool:
+        """True when a record of the user on a connection other than `scope`'s carries `transcript_key == content_key`:
+        the purge of one drive (`decisions/disconnect_purge_24h.md`) keeps such a stored transcript. Equality filters
+        only, as `transcript_key_in_use`."""
 
     @abstractmethod
     async def delete_user_transcript_jobs(self, scope: ConnectionScope, limit: int) -> int:

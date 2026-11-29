@@ -6,7 +6,7 @@ on the transition), `list_for_user` leaves DISCONNECTED out unless asked, `recon
 the ACTIVE connections whose credential is gone (`credential_gone`). `connection(...)` builds a stored connection for a
 test (technical ids only)."""
 from datetime import datetime, timezone
-from typing import List, Optional, Set, Tuple
+from typing import Callable, List, Optional, Set, Tuple
 
 from src.domain.drive_connection import DriveConnection
 from src.domain.drive_connection_state import ConnectionState
@@ -32,8 +32,12 @@ def connection(user_id: str = "usr-1", connection_id: str = "conn-1", *, ref_tag
 
 class FakeDriveConnectionService:
 
-    def __init__(self, repo: Optional[FakeDriveConnectionRepository] = None) -> None:
+    def __init__(self, repo: Optional[FakeDriveConnectionRepository] = None,
+                 clock: Optional[Callable[[], datetime]] = None) -> None:
         self.repo = repo or FakeDriveConnectionRepository()
+        # the instant a flag or a disconnect happens (and its deletion window opens), as the service's own `clock`:
+        # a world with a test clock passes it, so the window is measured on the clock the indexer reads
+        self._now = clock or (lambda: datetime.now(timezone.utc))
         self.credential_gone: Set[Tuple[str, str]] = set()   # (user_id, connection_id) whose credential is gone
         self.reads = 0
 
@@ -60,11 +64,14 @@ class FakeDriveConnectionService:
 
     async def flag_reconnect(self, handle: DriveHandle) -> bool:
         return await self.repo.transition(handle.user_id, handle.connection_id, ConnectionState.NEEDS_RECONNECT,
-                                          datetime.now(timezone.utc))
+                                          self._now())
 
     async def disconnect(self, user_id: str, connection_id: str) -> bool:
         return await self.repo.transition(user_id, connection_id, ConnectionState.DISCONNECTED,
-                                          datetime.now(timezone.utc))
+                                          self._now())
+
+    async def mark_purge(self, user_id: str, connection_id: str, **marks: object) -> Optional[DriveConnection]:
+        return await self.repo.update_purge(user_id, connection_id, **marks)  # type: ignore[arg-type]
 
     async def reconnect_needed(self, user_id: str) -> List[DriveConnection]:
         return [c for c in await self.list_for_user(user_id)

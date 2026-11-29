@@ -204,6 +204,12 @@ UI_STRINGS: Dict[str, str] = {
         "The list is attached."
     ),
     UIMessage.DRIVE_INACCESSIBLE_LIST_TITLE.value: "Files the bot cannot open",
+    UIMessage.DATA_DELETION_NOTICE.value: (
+        "🗑 {what} will be deleted in {hours} h, because it was disconnected in the Cabinet. To keep it, reconnect the "
+        "same account before then. To keep a copy, download your data first: Cabinet → Settings → Data & privacy."
+    ),
+    UIMessage.DATA_DELETION_GMAIL.value: "The email index built from your Gmail",
+    UIMessage.DATA_DELETION_DRIVE.value: "Everything built from your drive \"{name}\" (its index and recording transcripts)",
     UIMessage.REMINDER_NOT_RUN.value: "⚠️ Reminder \"{name}\" did not run and will not be retried.",
     UIMessage.EXTERNAL_TASK_WAKE_REFUSED.value: "The wake-up call to *{label}* was refused (`{code}`). Its tasks stay queued until it checks for work; you can fix or clear the wake-up URL in the Cabinet.",
     UIMessage.MESSAGE_NOT_PROCESSED_BUSY.value: "⚠️ I could not process your last message because I was busy for too long. Please send it again.",

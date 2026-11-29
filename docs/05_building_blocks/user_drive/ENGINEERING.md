@@ -180,15 +180,18 @@ folder on a writable drive, the same condition the save's refusal uses.
 A drive is a first-class **connection**, not a property of the user. The grant (tokens, provider account) is the
 `OAuthCredential`; the **mount** it reads is a `src/domain/drive_connection.py::DriveConnection` (random
 `connection_id`, `credential_id`, `kind`, adapter-built `drive_identity`, `ref_tag`, `mount_name`, the switches
-`indexing_enabled` and `transcribe_enabled`, `provider_account`, `state`: `ACTIVE`, `NEEDS_RECONNECT` or terminal
-`DISCONNECTED`, and the access settings below). The credential holds no drive id.
+`indexing_enabled` and `transcribe_enabled`, `provider_account`, `state`: `ACTIVE`, `NEEDS_RECONNECT` or
+`DISCONNECTED`, the access settings below, and the 24-hour deletion window `purge` / `purged_at`). The credential holds
+no drive id. Every move to `DISCONNECTED` or `NEEDS_RECONNECT` opens the deletion window (set once), a move back to
+`ACTIVE` closes it; `DISCONNECTED` is terminal except inside its window ([disconnect_purge_24h.md](../../04_solution_strategy/decisions/disconnect_purge_24h.md)).
 
 - **Stores.** `{prefix}drive_connections` and `{prefix}drive_user_settings` (the **primary** pointer, read fresh on every
   use), through `FirestoreDriveConnectionRepository`. A stored document whose ids contradict its address is treated as
   absent and logged at ERROR.
 - **One owner.** `DriveConnectionService` writes connections and settings. `activate` runs after a drive consent: a live
   connection with the same `credential_id`, else the same `drive_identity`, is a **reconnect** (same id and tag, `ACTIVE`
-  again); otherwise a new connection with a fresh tag and the lowest free name. **Tags are never reused**: a DISCONNECTED connection keeps its tag reserved, so an old ref can never resolve to a later drive. A new connection is **read-only** and not
+  again); otherwise a DISCONNECTED connection of the same kind and drive identity inside its deletion window is
+  reopened (same id and tag, the kept index resumes); otherwise a new connection with a fresh tag and the lowest free name. **Tags are never reused**: a DISCONNECTED connection keeps its tag reserved, so an old ref can never resolve to a later drive. A new connection is **read-only** and not
   primary until a write folder is chosen (`write_folder_id=None`); the first write folder set for a user with no primary
   makes it the primary, and a read-only drive cannot be the primary. A connect whose drive identity cannot be read fails
   and removes the credential it just saved.
@@ -223,9 +226,17 @@ A drive is a first-class **connection**, not a property of the user. The grant (
   primary goes to the `heir_id` the Cabinet passes, or is cleared: no heir is chosen automatically, and the heir must
   be another `ACTIVE` connection with a write folder), then its notes are archived (§4.24), then its grant is removed
   under the revoke rule (only when no other live connection uses the credential), the adapter's caches are dropped
-  (`forget`), and a `drive_sync` task lets the indexer purge the index. Every step after the transition is repeatable,
-  so a re-run finishes an interrupted one. The purge keeps the user's transcript store (§4.23). **Removed:** index, grant,
-  live notes (archived). **Kept:** transcript store, note history, everything on the drive itself.
+  (`forget`), and a `drive_sync` task is queued. Every step after the transition is repeatable, so a re-run finishes an
+  interrupted one. The transition opens the 24-hour deletion window ([disconnect_purge_24h.md](../../04_solution_strategy/decisions/disconnect_purge_24h.md)): meanwhile the index is not ticked, searched
+  or served (`search_gate`, the deleted-files search, the transcript and archived-transcript opens), a consent of the
+  same drive reopens the connection, and after it the indexer's drive purge deletes everything derived from the drive.
+  **Removed at once:** grant, live notes (archived). **Removed after 24 h:** index, the transcripts the drive's records
+  and mirror ledger reference (with their parts), transcript jobs, windows and batches. **Kept:** note history, usage
+  records, the connection document (its tag stays reserved), the mirror ledger and root (the bot's record of the files
+  it wrote on the drive), everything on the drive itself.
+  The transcripts can be downloaded first ("Download my data") and, once the same drive (kind and drive identity) is
+  ACTIVE again, restored from that archive (`POST /api/user/import/batch`, user_cabinet README "Import"; only where the store
+  has none): the transcript stage then finds the content key in the store and finalizes the recording with no model call.
 
 ### 1.3 The Google Drive provider (GOOGLE_DRIVE_RFC)
 
@@ -991,8 +1002,8 @@ aloud or sent to a chat on its own. Decision records:
 **Who gets it: two switches.** (1) The **kill switch** `DRIVE_TRANSCRIBE_ENABLED` on the indexer (deploy key
 `DRIVE_TRANSCRIBE_ENABLED_DEV`, required in `.env`, exactly `on` or `off`: `make deploy` refuses otherwise, because a missing
 key would silently freeze in-flight batches): off means the stage is not even built. (2) The connection's own flag
-`DriveConnection.transcribe_enabled`, separate from "index my drive": a **newly created connection starts with it on**
-(`DriveConnectionService._create`); earlier connections keep their stored value and a stored document without the field reads
+`DriveConnection.transcribe_enabled`, separate from "index my drive": a **newly created connection starts with it as the drive consent sheet chose**
+(`DriveConnectionService._create`; the checkbox is off by default and travels `?transcribe=1` → the OAuth flow → the activation; the domain default stays on for a caller that passes nothing); earlier connections keep their stored value and a stored document without the field reads
 as off (`firestore_drive_connection_repo.py`). The owner's script changes the flag (`scripts/infrastructure/drive_transcribe_flag.py`);
 there is no Cabinet toggle. The spend is bounded by the kill switch and the monthly cap
 (`DRIVE_TRANSCRIBE_USD_CAP_DEV` can only lower it).
@@ -1039,7 +1050,10 @@ date.
 **Privacy.** Audio goes to Google only (Files API, deleted after collection). Transcripts are other people's speech: stored
 like chunks, never logged, served as untrusted data. An opt-out purge removes jobs, batches and stored transcripts and books
 any reservation backing audio still running at the provider; a **rebuild and a disconnect keep the stored transcripts**
-(`purge_keep_transcripts`; heads the connection's records carried are marked `retained`), so audio is not bought twice.
+(`purge_keep_transcripts`), so audio is not bought twice; a **disconnect or an expired access loss deletes** the
+transcripts the drive references once its 24-hour window has passed ([disconnect_purge_24h.md](../../04_solution_strategy/decisions/disconnect_purge_24h.md); D9 and I8 are superseded; heads retained
+before that keep their mark until a window of the user's drive ends with nothing indexed, when the purge-window sweep
+deletes the ones no record carries; `scripts/gdpr/open_legacy_purge_windows.py` gives the old disconnects a window).
 
 | Event | What happens |
 |---|---|
@@ -1079,9 +1093,10 @@ index's scope is **detached**: the file stays, pinned, and a weekly check turns 
 Only the deleted-files search (`search_deleted_recordings_and_notes`) reaches archived transcripts: it reads the ledger,
 shows a few hits, works even with drive search off, and never mixes into a normal search.
 
-**What keeps it honest.** Two collections no purge deletes: `drive_mirror_roots` (keyed by user and drive, not connection)
-and `drive_transcript_mirror` (the ledger). Without them a purge would let the bot create a second root and index the
-first as documents. Writes are idempotent: `conflictBehavior=fail` everywhere, a create records its intent first and a re-run
+**What keeps it honest.** Two collections no purge deletes: `drive_mirror_roots` (keyed by user and drive, not
+connection) and `drive_transcript_mirror` (the ledger). Without them a purge would let the bot create a second root and
+index the first as documents. The drive purge after a disconnect or an expired access loss deletes the stored
+transcripts the drive's ledger references, never the ledger or the root. Writes are idempotent: `conflictBehavior=fail` everywhere, a create records its intent first and a re-run
 adopts only what the app created, so a foreign file is never overwritten; every write is checked to end under the current
 root. A weekly audit overwrites an edited active or archived file, moves back a moved one, counts and leaves a foreign
 item. If the root disappears nothing happens for `MIRROR_ROOT_GRACE` and until a complete round and a confirming read
@@ -1225,10 +1240,17 @@ fan-out lists the `ACTIVE` connections with indexing on, so a user with two driv
 caps are per drive.
 
 1. **Gate** (`src/domain/drive_index_planner.py::access_action`), from Firestore, never from the agent cache, on the
-   connection and its sync state: connection absent or `DISCONNECTED` → purge, retaining the paid transcripts its records
-   carried (nothing stored → `disabled`); indexing off with anything stored → purge (opt-out); a started purge always
-   finishes, then onboarding; connection `NEEDS_RECONNECT` (read from the connection, never from the credential: a decrypt
-   or KMS error is never read as "no credentials") → stamp `access_lost_at` once and stop, purge after `ACCESS_LOSS_TTL`; a
+   connection and its sync state: connection `DISCONNECTED` inside its deletion window → nothing (`pending_deletion`;
+   the fan-out does not even queue it); `DISCONNECTED` past the window → the drive purge (index and the drive's
+   transcripts, the mirror ledger and root kept; then `purged_at` on the connection); absent, or `DISCONNECTED` with no
+   window (a disconnect from before the windows) → the old purge, retaining the paid transcripts its records carried
+   (nothing stored → `disabled`); indexing
+   off with anything stored → purge (opt-out); connection `NEEDS_RECONNECT` (read from the connection, never from the
+   credential: a decrypt or KMS error is never read as "no credentials") past its window → the same drive purge, even
+   mid-purge, and so is one reconnected only after its window's end; a started purge otherwise always finishes, then
+   onboarding; `NEEDS_RECONNECT` inside the window → stamp `access_lost_at` once and stop (a connection flagged before
+   the windows: the old purge after `ACCESS_LOSS_TTL`, 30 days); a reconnect inside the window resumes whatever
+   `access_lost_at` says (`kept_at`); the tick re-reads the connection after taking its lease; a
    stored `drive_identity` that differs from the connection's → purge (drive switch). A reconnect resumes from the stored
    cursor when the drive is the same. The delta cursor carries the drive id and App Folder id it came from: a mismatch
    restarts the enumeration, and a page from another drive purges and re-onboards. A 404 on a stored cursor restarts the
@@ -1281,8 +1303,9 @@ longer holds. **Skeleton paths** are re-derived when a root or path folder is de
 
 **Purge** is keyed on facts only, never on an exception: a rejected refresh (`invalid_grant`, `interaction_required`,
 `consent_required`) sets `needs_reconnect` and stops. A purge deletes hint documents, then chunks, then records, then the
-sync state; the usage and initial-build documents are kept, and the user's stored transcripts are kept by a rebuild, by a
-disconnect and whenever the user has another connection. Indexing turned off mid-tick drops the in-flight result and enqueues a
+sync state; the usage and initial-build documents are kept, and the user's stored transcripts are kept whole by a rebuild
+and whenever the user has another connection; a drive purge (a disconnect or an expired access loss, after 24 hours)
+deletes the ones its drive references. Indexing turned off mid-tick drops the in-flight result and enqueues a
 continuation, whose gate purges. Decisions:
 [drive_index_opt_in_access_loss_grace.md](../../04_solution_strategy/decisions/drive_index_opt_in_access_loss_grace.md),
 [drive_indexer_lease_queue_service.md](../../04_solution_strategy/decisions/drive_indexer_lease_queue_service.md).

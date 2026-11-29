@@ -226,12 +226,16 @@ def search_gate(enabled: bool, state: Optional[DriveSyncState], connection: Opti
     `connection` the connection searched (MULTI_DRIVE_RFC §8; None: the user has none, which answers `disconnected`
     whatever `enabled` says: there is no switch to read). Past ACCESS_LOSS_TTL, or once a purge has started, the index is being deleted: an expired grant answers `disconnected`, a connected drive answers
     with no results and `building` (the tick finishes the purge and starts epoch 1, §7.6). A sync state of another
-    drive identity hides the index until the purge runs."""
+    drive identity hides the index until the purge runs. A connection whose deletion window is open
+    (`decisions/disconnect_purge_24h.md`) is never read: it answers `disconnected` (with `reconnect_needed` for a lost
+    grant), whatever its switch says."""
     if connection is None:
         return _Gate(STATUS_DISCONNECTED)
+    status = DriveConnectionStatus.of(connection)
+    if connection.pending_purge:
+        return _Gate(STATUS_DISCONNECTED, reconnect_needed=status.needs_reconnect)
     if not enabled:
         return _Gate(STATUS_DISABLED)
-    status = DriveConnectionStatus.of(connection)
     if not status.connected:
         return _Gate(STATUS_DISCONNECTED)
     past_ttl = (state is not None and state.access_lost_at is not None

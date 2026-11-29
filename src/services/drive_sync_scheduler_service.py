@@ -55,6 +55,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Optional
 
 from ..domain import drive_enrich_plan as enrich
 from ..domain.connection_scope import ConnectionScope
+from ..domain.data_purge_window import purge_due
 from ..domain.drive_cap_alert import CARD_CAP, cap_flag_changes
 from ..domain.drive_access import NOTICE_FILENAME, notice_batch, notice_file, notice_paths
 from ..domain.drive_connection import DriveConnection
@@ -94,9 +95,12 @@ if TYPE_CHECKING:
 # never named to the model (Step 1 §4.3).
 RECONNECT_NOTICE = (
     "The connection to the user's drive expired: the drive provider rejected Alek's saved access "
-    "(usually a password change, or access removed in the account's app settings). Until the user "
-    "reconnects, the drive index is not updated; searching it still works from the last update. Tell "
-    "them, and that the fix is Cabinet → Drive → Reconnect."
+    "(usually a password change, or access removed in the account's app settings). From now on the drive "
+    "index is not updated or searched, and 24 hours after the access was lost Alek deletes everything it "
+    "built from this drive (the index and the recording transcripts; the files on the drive and the user's "
+    "notes stay). Tell them that reconnecting the same account within those 24 hours (Cabinet → Drive → "
+    "Reconnect) keeps it all, and that they can download their data first in the Cabinet (Settings → Data & "
+    "privacy)."
 )
 _CONTINUATION_FRESH = timedelta(seconds=TICK_DEADLINE_S)
 
@@ -178,6 +182,10 @@ class DriveSyncSchedulerService:
         state = await self._repo.get_sync_state(scope)
         if not enabled and state is None:
             summary["skipped"] += 1   # nothing stored, nothing to purge (§7.1)
+            return None
+        if connection is not None and connection.state is ConnectionState.DISCONNECTED \
+                and connection.purge is not None and not purge_due(connection.purge, now):
+            summary["skipped"] += 1   # inside its deletion window: the tick would do nothing (decisions/disconnect_purge_24h.md)
             return None
         if state is not None and state.continuation_enqueued_at is not None \
                 and now - state.continuation_enqueued_at < _CONTINUATION_FRESH:

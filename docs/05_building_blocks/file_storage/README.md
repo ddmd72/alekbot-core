@@ -44,6 +44,8 @@ user's long-term cloud drive is [the user drive](../user_drive/README.md). Writi
 - **Document generation, deep research, video generation, the daily email review and the external task queue** all
   deliver what they make here, each under its own area of the bucket.
 - The **Cabinet** matters for one case: links to sensitive files can require the person to be signed in.
+- The **data export** (see the [Cabinet](../user_cabinet/README.md)) lists a user's uploaded files by name, type, size and
+  time; it never copies the bytes.
 - The **drive** is the other store. A reference's shape tells the system which store holds the file, so the two never
   get confused.
 

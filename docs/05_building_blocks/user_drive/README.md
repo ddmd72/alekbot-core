@@ -109,7 +109,10 @@ recording becomes findable by what was said.
   version, copy it out. The bot never deletes an archived transcript, and when a source recording is deleted, its
   transcript is moved to an archive area. Chat writes into that folder are refused. The folder is never indexed, so a
   plain search never returns a mirror file.
-- A disconnect or a rebuild keeps the paid transcripts, so audio is never bought twice.
+- A rebuild keeps the paid transcripts, so audio is never bought twice. A disconnect, or an access loss that is never
+  repaired, deletes them once the drive's 24-hour deletion window has passed; the person can download them first and
+  restore them after reconnecting the same drive.
+- Whether a newly connected drive transcribes is the person's choice on the connect sheet, off by default.
 
 ### The owner's notes on files
 
@@ -163,6 +166,7 @@ invoice and not a receipt. The bot keeps it bound to the item. It is not stored 
 - [Why a write gate follows reading content](../../04_solution_strategy/decisions/drive_content_write_gate.md) and
   [the open bound](../../04_solution_strategy/decisions/drive_open_bound.md).
 - [Deep research copies on the drive](../../04_solution_strategy/decisions/deep_research_drive_copy.md).
+- [The 24-hour deletion window after a disconnect](../../04_solution_strategy/decisions/disconnect_purge_24h.md).
 
 ## Where to start reading
 

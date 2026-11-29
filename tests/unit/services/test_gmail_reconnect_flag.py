@@ -56,3 +56,56 @@ async def test_it_flags_the_stored_credential_and_notifies_the_user_once_with_th
     [stored] = [c for c in store.docs.values()]
     assert stored["needs_reconnect"] is True
 
+
+
+async def test_the_transition_opens_the_mailboxs_deletion_window_once_before_the_notice():
+    """decisions/disconnect_purge_24h.md: a revoked grant starts the 24-hour window (cause access lost); a later
+    rejected refresh does not move it, and the notice says the index goes in 24 hours."""
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    from src.adapters.firestore_indexed_email_repo import FirestoreIndexedEmailRepository
+    from src.domain.data_purge_window import PurgeCause
+    from tests.support.firestore_eval import EvalDb
+
+    states = FirestoreIndexedEmailRepository(EvalDb(), SimpleNamespace(domain_email_facts_collection="eval_mail",
+                                                                       email_indexing_state_collection="eval_state"))
+    now = [datetime(2026, 12, 1, 14, 0, tzinfo=timezone.utc)]
+    store = CredentialsStore()
+    await store.repo.save(creds("user-1", "gmail"))
+    notify = AsyncMock()
+    notification = AsyncMock()
+    notification.notify = notify
+    flag = GmailReconnectFlag(oauth_credentials=store.repo, mail_connector=ConnectorRegistry().get("gmail"),
+                              ensure_agents=AsyncMock(), notification_service=notification, email_states=states,
+                              clock=lambda: now[0])
+    await flag.flag("user-1", "acct-1")
+    now[0] += timedelta(hours=5)
+    await flag.flag("user-1", "acct-1")
+    window = (await states.get_indexing_state("user-1", "gmail")).purge
+    assert (window.cause, window.deletes_at) == (PurgeCause.ACCESS_LOST, datetime(2026, 12, 2, 14, 0))
+    assert "24 hours" in notify.await_args.kwargs["system_alert"] and notify.await_count == 1
+
+
+async def test_a_grant_renewed_after_the_rejected_one_is_neither_flagged_nor_windowed():
+    from types import SimpleNamespace
+
+    from src.adapters.firestore_indexed_email_repo import FirestoreIndexedEmailRepository
+    from tests.support.firestore_eval import EvalDb
+
+    states = FirestoreIndexedEmailRepository(EvalDb(), SimpleNamespace(domain_email_facts_collection="eval_mail",
+                                                                       email_indexing_state_collection="eval_state"))
+    store = CredentialsStore()
+    await store.repo.save(creds("user-1", "gmail", refresh_token="rt-new"))
+    notify = AsyncMock()
+    notification = AsyncMock()
+    notification.notify = notify
+    flag = GmailReconnectFlag(oauth_credentials=store.repo, mail_connector=ConnectorRegistry().get("gmail"),
+                              ensure_agents=AsyncMock(), notification_service=notification, email_states=states)
+    await flag.flag("user-1", "acct-1", failed_refresh_token="rt-old")
+    notify.assert_not_awaited()
+    assert await states.get_indexing_state("user-1", "gmail") is None
+    [stored] = list(store.docs.values())
+    assert stored["needs_reconnect"] is False
+    await flag.flag("user-1", "acct-1", failed_refresh_token="rt-new")    # the stored grant itself failed
+    assert notify.await_count == 1 and (await states.get_indexing_state("user-1", "gmail")).purge is not None

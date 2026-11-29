@@ -106,8 +106,17 @@ class TestPortRules:
         assert await repo.transition("usr-1", "conn-1", GONE, later) is True
         gone = await repo.get("usr-1", "conn-1")
         assert (gone.state, gone.disconnected_at) == (GONE, later)
+        # decisions/disconnect_purge_24h.md: the one edge out of DISCONNECTED is ACTIVE inside its window, before the
+        # purge (the reopen, TestDeletionWindow); past the window or once purged it is terminal.
+        inside, past = later + timedelta(hours=1), later + timedelta(hours=24)
+        for to in (NEEDS, GONE):
+            assert await repo.transition("usr-1", "conn-1", to, inside) is False
         for to in (ACTIVE, NEEDS, GONE):
-            assert await repo.transition("usr-1", "conn-1", to, T0) is False
+            assert await repo.transition("usr-1", "conn-1", to, past) is False
+        await repo.update_purge("usr-1", "conn-1", purged_at=inside)
+        for to in (ACTIVE, NEEDS, GONE):
+            assert await repo.transition("usr-1", "conn-1", to, inside) is False
+        assert (await repo.get("usr-1", "conn-1")).state is GONE
         assert await repo.transition("usr-1", "conn-x", NEEDS, T0) is False
         assert await repo.transition("usr-2", "conn-1", NEEDS, T0) is False
 
@@ -190,3 +199,51 @@ class TestFirestoreDocuments:
         await repo.update("usr-1", "conn-1", indexing_enabled=True)
         stored = await repo.get("usr-1", "conn-1")
         assert (stored.state, stored.indexing_enabled) == (NEEDS, True)
+
+
+# ---------------------------------------------------------------------------------------------- the deletion window
+# decisions/disconnect_purge_24h.md: `transition` writes the window `with_state` makes; `update_purge` its marks only.
+
+class TestDeletionWindow:
+    async def test_a_disconnect_stores_its_window_and_a_reopen_inside_it_clears_it(self, repo):
+        from src.domain.data_purge_window import PurgeCause
+        await repo.create(conn("usr-1", "conn-1"))
+        assert await repo.transition("usr-1", "conn-1", GONE, T0) is True
+        gone = await repo.get("usr-1", "conn-1")
+        assert (gone.purge.cause, gone.purge.deletes_at) == (PurgeCause.DISCONNECTED, T0 + timedelta(hours=24))
+        assert await repo.transition("usr-1", "conn-1", ACTIVE, T0 + timedelta(hours=25)) is False   # past it
+        assert await repo.transition("usr-1", "conn-1", ACTIVE, T0 + timedelta(hours=2)) is True
+        back = await repo.get("usr-1", "conn-1")
+        assert (back.state, back.disconnected_at, back.purge, back.purged_at) == (ACTIVE, None, None, None)
+
+    async def test_the_marks_are_written_without_moving_the_state_or_the_window(self, repo):
+        await repo.create(conn("usr-1", "conn-1"))
+        assert (await repo.update_purge("usr-1", "conn-1", notified=True)).purge is None   # no window: unchanged
+        await repo.transition("usr-1", "conn-1", NEEDS, T0)
+        at = T0 + timedelta(hours=1)
+        await repo.update_purge("usr-1", "conn-1", alerted_at=at, notified=True)
+        marked = await repo.get("usr-1", "conn-1")
+        assert (marked.state, marked.purge.alerted_at, marked.purge.notified) == (NEEDS, at, True)
+        assert marked.purge.deletes_at == T0 + timedelta(hours=24)
+        await repo.update_purge("usr-1", "conn-1", purged_at=at)
+        await repo.update_purge("usr-1", "conn-1", close=True)
+        closed = await repo.get("usr-1", "conn-1")
+        assert (closed.purge, closed.purged_at, closed.state) == (None, at, NEEDS)
+        assert await repo.update_purge("usr-2", "conn-1", notified=True) is None
+
+
+class TestLegacyWindow:
+    async def test_open_at_gives_a_window_only_to_a_connection_that_left_active_without_one(self, repo):
+        later = T0 + timedelta(days=40)
+        for cid in ("live", "gone", "done"):
+            await repo.create(conn("usr-1", cid))
+        await repo.transition("usr-1", "gone", GONE, T0)
+        await repo.update_purge("usr-1", "gone", close=True)                 # as stored before the windows
+        await repo.transition("usr-1", "done", GONE, T0)
+        await repo.update_purge("usr-1", "done", purged_at=T0, close=True)
+        opened = await repo.update_purge("usr-1", "gone", open_at=later)
+        assert opened.purge.deletes_at == later + timedelta(hours=24)
+        assert (await repo.update_purge("usr-1", "gone", open_at=later + timedelta(hours=3))).purge == opened.purge
+        assert (await repo.update_purge("usr-1", "live", open_at=later)).purge is None
+        assert (await repo.update_purge("usr-1", "done", open_at=later)).purge is None
+        assert (await repo.get("usr-1", "gone")).purge == opened.purge

@@ -27,6 +27,13 @@ Fields:
   `scope_whole_drive` (never both; neither: the feed's default scope).
 - `connector_access` (DRIVE_MCP_CONNECTOR_RFC §7.1; written only by `DriveConnectionService`): what the drive MCP
   connector may read on this drive; None (the default, and every document stored before the field) is nothing.
+- `purge`, `purged_at` (`decisions/disconnect_purge_24h.md`): the 24-hour deletion window. A move to DISCONNECTED or
+  NEEDS_RECONNECT opens it (set once: a window already open is kept), a move to ACTIVE closes it. Inside the window,
+  before `purged_at`, a DISCONNECTED connection may return to ACTIVE (a reconnect of the same drive: same id and tag,
+  the kept index). `purged_at` is stamped by the indexer when the drive's data is gone; once the window is closed after
+  it, DISCONNECTED is terminal again. `kept_at`: the last reconnect that closed a window before its end (the index is
+  resumed, whatever the lost grant's `access_lost_at`). A move to ACTIVE after the window's end keeps the window: its
+  purge still runs (`access_action`).
 
 Drives read reconnect state only from here (`state`), never from the credential.
 
@@ -34,6 +41,10 @@ Public interface:
     DriveConnection (frozen; change it with `dataclasses.replace` or `with_state`)
     DriveConnection.handle -> DriveHandle;  .scope -> ConnectionScope;  .doc_id -> str;  .scope_key -> str
     DriveConnection.with_state(to, now) -> DriveConnection     ValueError when the transition is not allowed
+    DriveConnection.can_move(to, now) -> bool                  the state rule plus the reopen inside the window
+    DriveConnection.reopenable(now) -> bool                    DISCONNECTED inside its window, not purged yet
+    DriveConnection.pending_purge -> bool                      a window is open: nothing reads the drive's index
+    DriveConnection.with_window(now) -> DriveConnection        the legacy backfill of a window
     connection_doc_id(scope) -> str
     DEFAULT_MOUNT_NAME, ROOT_FOLDER
 """
@@ -44,6 +55,7 @@ from datetime import datetime
 from typing import Optional, Tuple
 
 from .connection_scope import ConnectionScope, check_connection_id
+from .data_purge_window import PurgeCause, PurgeWindow, open_window, purge_due
 from .drive_connection_state import ConnectionState, can_transition
 from .drive_connector_access import ConnectorAccess
 from .drive_handle import DriveHandle
@@ -77,6 +89,9 @@ class DriveConnection:
     scope_folder_ids: Tuple[str, ...] = ()
     scope_whole_drive: bool = False
     connector_access: Optional[ConnectorAccess] = None
+    purge: Optional[PurgeWindow] = None
+    purged_at: Optional[datetime] = None
+    kept_at: Optional[datetime] = None
 
     def __post_init__(self) -> None:
         check_connection_id(self.connection_id)
@@ -115,12 +130,43 @@ class DriveConnection:
         from .drive_access_policy import scope_key   # the policy imports this module (ROOT_FOLDER)
         return scope_key(self.scope_folder_ids, self.scope_whole_drive)
 
+    @property
+    def pending_purge(self) -> bool:
+        return self.purge is not None
+
+    def reopenable(self, now: datetime) -> bool:
+        return (self.state is ConnectionState.DISCONNECTED and self.purge is not None and self.purged_at is None
+                and not purge_due(self.purge, now))
+
+    def with_window(self, now: datetime) -> DriveConnection:
+        """A connection that left ACTIVE before the windows existed, with none and not purged, gets one now (the legacy
+        backfill); any other connection is returned unchanged."""
+        if self.state is ConnectionState.ACTIVE or self.purge is not None or self.purged_at is not None:
+            return self
+        cause = PurgeCause.DISCONNECTED if self.state is ConnectionState.DISCONNECTED else PurgeCause.ACCESS_LOST
+        return replace(self, purge=open_window(None, cause, now))
+
+    def can_move(self, to: ConnectionState, now: datetime) -> bool:
+        if can_transition(self.state, to):
+            return True
+        return to is ConnectionState.ACTIVE and self.reopenable(now)
+
     def with_state(self, to: ConnectionState, now: datetime) -> DriveConnection:
-        """The connection moved to `to` at `now` (DISCONNECTED stamps `disconnected_at`). ValueError when
-        `can_transition(state, to)` refuses, a move to the state already held included."""
-        if not can_transition(self.state, to):
+        """The connection moved to `to` at `now` (DISCONNECTED stamps `disconnected_at`; the deletion window opens on a
+        move to DISCONNECTED or NEEDS_RECONNECT and closes on a move to ACTIVE). ValueError when `can_move` refuses, a
+        move to the state already held included."""
+        if not self.can_move(to, now):
             raise ValueError(f"no transition {self.state.value} -> {to.value}")
-        return replace(self, state=to, disconnected_at=now if to is ConnectionState.DISCONNECTED else None)
+        if to is ConnectionState.ACTIVE:
+            window = self.purge
+            if window is not None and self.purged_at is None and purge_due(window, now):
+                return replace(self, state=to, disconnected_at=None)   # past its end: the window still deletes
+            return replace(self, state=to, disconnected_at=None, purge=None, purged_at=None,
+                           kept_at=now if window is not None else self.kept_at)
+        cause = PurgeCause.DISCONNECTED if to is ConnectionState.DISCONNECTED else PurgeCause.ACCESS_LOST
+        window = open_window(self.purge, cause, now)
+        return replace(self, state=to, disconnected_at=now if to is ConnectionState.DISCONNECTED else None,
+                       purge=window, purged_at=self.purged_at if window is self.purge else None)
 
 
 def connection_doc_id(scope: ConnectionScope) -> str:

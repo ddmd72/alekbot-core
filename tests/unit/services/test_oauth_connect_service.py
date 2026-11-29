@@ -86,7 +86,7 @@ class World:
             await self.store.repo.delete(user_id, credential_id)
             return True
 
-        async def activate(credential):
+        async def activate(credential, flow):
             self.activated.append(credential)
             if activation:
                 raise activation

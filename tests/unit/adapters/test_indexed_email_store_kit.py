@@ -158,3 +158,57 @@ async def test_re_saving_keeps_each_emails_own_mark_and_replaces_the_rest(repo):
     assert docs(repo)["u1_e1"]["subject"] == "Re-indexed"
     assert sorted(ids(await repo.get_unconsolidated_batch("u1"))) == ["e2", "e3"]
     assert ids(await repo.get_unconsolidated_batch("u2")) == ["e1"]
+
+
+# --------------------------------------------------------------------------------------------------- deletion window
+# decisions/disconnect_purge_24h.md: the window lives on the indexing state, set once, and closes on a reconnect.
+
+W0 = datetime(2026, 12, 1, 14, 0, tzinfo=timezone.utc)
+
+
+async def test_a_window_opens_once_and_a_second_open_keeps_the_first(repo):
+    from src.domain.data_purge_window import PurgeCause
+    await repo.update_indexing_state(IndexingState(user_id="u1", provider="gmail", indexed_through=D0))
+    first = await repo.open_purge_window("u1", "gmail", PurgeCause.DISCONNECTED, W0,
+                                         mailbox="alex@example.com", account="sub-alex")
+    again = await repo.open_purge_window("u1", "gmail", PurgeCause.ACCESS_LOST, W0 + timedelta(hours=3),
+                                         mailbox="clara@example.com", account="sub-clara")
+    assert again == first and first.deletes_at == datetime(2026, 12, 2, 14, 0)   # naive UTC, as read back
+    state = await repo.get_indexing_state("u1", "gmail")
+    assert (state.purge.cause, state.purge_mailbox, state.purge_account) == (PurgeCause.DISCONNECTED,
+                                                                             "alex@example.com", "sub-alex")
+    assert state.indexed_through == D0                                  # the cursors are untouched
+
+
+async def test_a_window_on_a_missing_state_creates_it_with_the_window_only(repo):
+    from src.domain.data_purge_window import PurgeCause
+    await repo.open_purge_window("u1", "gmail", PurgeCause.ACCESS_LOST, W0, mailbox="alex@example.com", account="s")
+    state = await repo.get_indexing_state("u1", "gmail")
+    assert state.purge is not None and state.indexed_through is None
+    assert await repo.list_indexing_user_ids("gmail") == ["u1"]
+
+
+async def test_the_marks_and_the_close(repo):
+    from src.domain.data_purge_window import PurgeCause
+    await repo.set_purge_marks("u1", "gmail", notified=True)           # no state: nothing is written
+    assert await repo.get_indexing_state("u1", "gmail") is None
+    await repo.update_indexing_state(IndexingState(user_id="u1", provider="gmail", indexed_through=D0))
+    await repo.set_purge_marks("u1", "gmail", notified=True)           # no window: nothing is written
+    assert (await repo.get_indexing_state("u1", "gmail")).purge is None
+    await repo.open_purge_window("u1", "gmail", PurgeCause.DISCONNECTED, W0, mailbox="alex@example.com", account="s")
+    await repo.set_purge_marks("u1", "gmail", alerted_at=W0 + timedelta(hours=1), notified=True)
+    window = (await repo.get_indexing_state("u1", "gmail")).purge
+    assert (window.notified, window.alerted_at) == (True, datetime(2026, 12, 1, 15, 0))
+    await repo.close_purge_window("u1", "gmail")
+    state = await repo.get_indexing_state("u1", "gmail")
+    assert (state.purge, state.purge_mailbox, state.indexed_through) == (None, "", D0)
+
+
+async def test_the_memory_feed_answers_nothing_while_a_window_is_open(repo):
+    from src.domain.data_purge_window import PurgeCause
+    await repo.save_batch([email("e1"), email("e2", user_id="u2")])
+    stale = datetime(2030, 1, 1)
+    assert [m.email.email_id for m in await repo.memory_batch("u1", 10, (), stale)] == ["e1"]
+    await repo.open_purge_window("u1", "gmail", PurgeCause.DISCONNECTED, W0, mailbox="alex@example.com", account="s")
+    assert await repo.memory_batch("u1", 10, (), stale) == []
+    assert [m.email.email_id for m in await repo.memory_batch("u2", 10, (), stale)] == ["e2"]

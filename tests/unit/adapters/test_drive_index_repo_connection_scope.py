@@ -181,3 +181,14 @@ async def test_two_connections_concurrent_spends_and_reservations_lose_nothing(r
         usage = await repo.get_model_usage("usr-1", "2026-10")
         assert usage.profile_usd == pytest.approx(5.0) and usage.calls == 20
         assert usage.transcribe_reserved_usd == pytest.approx(10.0)
+
+
+async def test_the_retained_heads_of_a_user_are_listed_by_their_mark(repos):
+    for repo in repos:
+        await repo.put_transcript("usr-1", StoredTranscript(content_key="fam:d:1", transcript=None, last_used_at=T,
+                                                            retained_at=T, retained_reason=RETAINED_DISCONNECT))
+        await repo.put_transcript("usr-1", StoredTranscript(content_key="fam:d:2", transcript=None, last_used_at=T))
+        await repo.put_transcript("usr-2", StoredTranscript(content_key="fam:d:3", transcript=None, last_used_at=T,
+                                                            retained_at=T, retained_reason=RETAINED_DISCONNECT))
+        assert await repo.retained_transcripts("usr-1", 10) == ["fam:d:1"]
+        assert await repo.retained_transcripts("usr-3", 10) == []

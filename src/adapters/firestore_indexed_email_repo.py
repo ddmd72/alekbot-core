@@ -12,9 +12,11 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, Union
 
 from google.api_core.exceptions import NotFound
+from google.cloud import firestore
 from google.cloud.firestore import FieldFilter
 
 from ..config.environment import EnvironmentConfig
+from ..domain.data_purge_window import PurgeCause, PurgeWindow, open_window
 from ..domain.email import IndexedEmail, IndexingState
 from ..domain.email_memory_mail import MemoryMail
 from ..domain.reconnect_policy import Cleared
@@ -34,6 +36,11 @@ class FirestoreIndexedEmailRepository(IndexedEmailRepository, EmailMemoryBatches
       `EnvironmentConfig.email_indexing_state_collection`, document id `{user_id}_{provider}`; `update_indexing_state`
       updates only the cursor fields, `set_reconnect_flags` only `reconnect_notified` / `disconnected_by_user_at`
       (an `update`, so a missing state stays missing); `list_indexing_user_ids` is one equality query on `provider`.
+    - The deletion window: `deletion_after`, `deletion_cause`, `deletion_alerted_at`, `deletion_notified`,
+      `deletion_mailbox`, `deletion_account` on the state document (never `purge_after`, the TTL policies' field).
+      `open_purge_window` is one transaction (read, keep an open window, else a `set(merge=True)` of the window
+      fields, which creates a missing state with them only); `set_purge_marks` and `close_purge_window` are field
+      updates in a transaction that reads the window first. `memory_batch` reads the user's states for an open window.
     - `save_batch` and `mark_consolidated` write in batches of 500 (`batch.set` of the whole document / `batch.update`);
       `delete_by_user` deletes 500 per query until none is left. Before each `save_batch` chunk, one `get_all` (field
       `consolidated_at`) reads the stored marks of the emails sent without one, and the batch carries them over; a mark
@@ -42,7 +49,8 @@ class FirestoreIndexedEmailRepository(IndexedEmailRepository, EmailMemoryBatches
       `field_paths=["consolidated_at"]`; a missing document is left out.
     - `get_unconsolidated_batch` needs the composite index (user_id, consolidated_at, indexed_at); a document without a
       `consolidated_at` field never matches `consolidated_at == null`.
-    - `memory_batch` (the `EmailMemoryBatches` port) runs two queries, each ordered by `indexed_at` and limited: the
+    - `memory_batch` (the `EmailMemoryBatches` port) answers nothing while a deletion window is open on one of the
+      user's indexing states (one query on `user_id`); otherwise it runs two queries, each ordered by `indexed_at` and limited: the
       settled one (`card_state in`) needs (user_id, consolidated_at, card_state, indexed_at), the stale one
       (`indexed_at <`) the v1 index above; merged by document id. Both select the v1 fields plus the card
       fields `card_state`, `card_version`, `template_key`, `card`.
@@ -148,7 +156,70 @@ class FirestoreIndexedEmailRepository(IndexedEmailRepository, EmailMemoryBatches
             cursor_reindex=self._strip_tz(data.get("cursor_reindex")),
             reconnect_notified=bool(data.get("reconnect_notified", False)),
             disconnected_by_user_at=self._strip_tz(data.get("disconnected_by_user_at")),
+            purge=self._window(data),
+            purge_mailbox=str(data.get("deletion_mailbox") or "") if data.get("deletion_after") else "",
+            purge_account=str(data.get("deletion_account") or "") if data.get("deletion_after") else "",
         )
+
+    async def _deletion_pending(self, user_id: str) -> bool:
+        """A deletion window is open on any of the user's indexing states (one query on `user_id`)."""
+        snaps = await self.indexing_state_col.where(filter=FieldFilter("user_id", "==", user_id)).get()
+        return any((snap.to_dict() or {}).get("deletion_after") is not None for snap in snaps)
+
+    @classmethod
+    def _window(cls, data: Dict[str, Any]) -> Optional[PurgeWindow]:
+        if data.get("deletion_after") is None:
+            return None
+        return PurgeWindow(deletes_at=cls._strip_tz(data["deletion_after"]),
+                           cause=PurgeCause(data.get("deletion_cause") or PurgeCause.ACCESS_LOST.value),
+                           alerted_at=cls._strip_tz(data.get("deletion_alerted_at")),
+                           notified=bool(data.get("deletion_notified", False)))
+
+    async def open_purge_window(self, user_id: str, provider: str, cause: PurgeCause, now: datetime, *,
+                                mailbox: str, account: str) -> PurgeWindow:
+        ref = self.indexing_state_col.document(f"{user_id}_{provider}")
+
+        @firestore.async_transactional
+        async def _open(transaction: Any) -> PurgeWindow:
+            snap = await ref.get(transaction=transaction)
+            stored = self._window(snap.to_dict() or {}) if snap.exists else None
+            if stored is not None:
+                return stored
+            window = open_window(None, cause, now)
+            transaction.set(ref, {
+                "user_id": user_id, "provider": provider, "deletion_after": window.deletes_at,
+                "deletion_cause": window.cause.value, "deletion_alerted_at": None, "deletion_notified": False,
+                "deletion_mailbox": mailbox, "deletion_account": account,
+            }, merge=True)
+            return PurgeWindow(deletes_at=self._strip_tz(window.deletes_at), cause=window.cause)   # as read back
+
+        return await _open(self.db.transaction())
+
+    async def set_purge_marks(self, user_id: str, provider: str, *, alerted_at: Optional[datetime] = None,
+                              notified: Optional[bool] = None) -> None:
+        changes: Dict[str, Any] = {}
+        if alerted_at is not None:
+            changes["deletion_alerted_at"] = alerted_at
+        if notified is not None:
+            changes["deletion_notified"] = notified
+        if changes:
+            await self._update_open_window(user_id, provider, changes)
+
+    async def close_purge_window(self, user_id: str, provider: str) -> None:
+        await self._update_open_window(user_id, provider, {
+            "deletion_after": None, "deletion_cause": None, "deletion_alerted_at": None, "deletion_notified": False,
+            "deletion_mailbox": None, "deletion_account": None})
+
+    async def _update_open_window(self, user_id: str, provider: str, changes: Dict[str, Any]) -> None:
+        ref = self.indexing_state_col.document(f"{user_id}_{provider}")
+
+        @firestore.async_transactional
+        async def _update(transaction: Any) -> None:
+            snap = await ref.get(transaction=transaction)
+            if snap.exists and (snap.to_dict() or {}).get("deletion_after") is not None:
+                transaction.update(ref, changes)
+
+        await _update(self.db.transaction())
 
     async def set_reconnect_flags(
         self, user_id: str, provider: str, *,
@@ -268,6 +339,8 @@ class FirestoreIndexedEmailRepository(IndexedEmailRepository, EmailMemoryBatches
     async def memory_batch(
         self, user_id: str, limit: int, settled: Sequence[str], stale_before: datetime
     ) -> List[MemoryMail]:
+        if await self._deletion_pending(user_id):
+            return []   # the mailbox's deletion window is open: nothing of it reaches memory
         unconsolidated = (
             self.collection
             .where(filter=FieldFilter("user_id", "==", user_id))

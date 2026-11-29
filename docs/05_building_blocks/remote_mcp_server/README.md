@@ -76,7 +76,7 @@ other tool servers; that is in [web and maps search](../web_and_maps_search/READ
 ## How it works
 
 **One authorization server, four resources.** A client discovers the server, registers itself, and sends the owner to a
-consent page. The page names the client and what it asks for, and the owner approves or denies. Approval is only possible
+consent page. The page names the client and what it asks for, links to the privacy policy, and the owner approves or denies. Approval is only possible
 for a signed-in Cabinet user, and for an owner who has set a facts PIN only while the facts are unlocked on that Cabinet
 session. A chat notice tells the owner that a connector was approved. After approval the client trades a one-time code
 for an access token and a refresh token.

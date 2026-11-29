@@ -28,6 +28,7 @@ from types import MappingProxyType
 from typing import List, Mapping, Optional, Sequence
 
 from ..domain.connector_spec import ConnectorSpec
+from ..domain.consent import ConsentKind
 from ..domain.integration import Integration
 from ..ports.oauth_provider_port import OAuthProviderPort
 from ..ports.user_drive_port import UserDrivePort
@@ -44,7 +45,7 @@ _MICROSOFT = "microsoft"
 _SPECS = (
     ConnectorSpec(kind=GMAIL, integration=Integration.MAIL, realm=_GOOGLE,
                   required_scopes=("https://www.googleapis.com/auth/gmail.readonly",), multiple=False,
-                  id_space="", label="Gmail"),
+                  id_space="", label="Gmail", consent=ConsentKind.MAIL),
     ConnectorSpec(kind=GOOGLE_TASKS, integration=Integration.TASKS, realm=_GOOGLE,
                   required_scopes=("https://www.googleapis.com/auth/tasks",), multiple=False,
                   id_space="", label="Google Tasks", offered=False),   # frozen: stored grants work, no new connects
@@ -55,11 +56,11 @@ _SPECS = (
     # connection; a consent of the same account keeps its credential and reconnects its connection.
     ConnectorSpec(kind=MICROSOFT_ONEDRIVE, integration=Integration.DRIVE, realm=_MICROSOFT,
                   required_scopes=("Files.ReadWrite.AppFolder",), multiple=True,
-                  id_space=MICROSOFT_ONEDRIVE, label="OneDrive"),
+                  id_space=MICROSOFT_ONEDRIVE, label="OneDrive", consent=ConsentKind.DRIVE),
     # multiple=True: several Google accounts per user (D12, E15); offered (GE-24)
     ConnectorSpec(kind=GOOGLE_DRIVE, integration=Integration.DRIVE, realm=_GOOGLE,
                   required_scopes=("https://www.googleapis.com/auth/drive",), multiple=True,
-                  id_space=GOOGLE_DRIVE, label="Google Drive"),
+                  id_space=GOOGLE_DRIVE, label="Google Drive", consent=ConsentKind.DRIVE),
 )
 
 

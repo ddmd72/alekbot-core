@@ -1,10 +1,14 @@
 """The user's connected integrations (Gmail, Microsoft To Do, the drives) beyond what the container builds: the To Do
 setup, the drive index fan-out, reconnect notices (SECRETS_AT_REST_RFC §6.2, plan D-P4), the connect flow and the
-Cabinet's credential removal (MULTI_DRIVE_RFC §4.3, §4.4, §5.2), and Gmail's reconnect flag."""
+Cabinet's credential removal (MULTI_DRIVE_RFC §4.3, §4.4, §5.2), Gmail's reconnect flag, and the 24-hour deletion
+windows (`decisions/disconnect_purge_24h.md`)."""
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Optional
 
+from ..adapters.firestore_mailbox_purge import FirestoreMailboxPurge
 from ..config.environment import EnvironmentConfig
+from ..services.data_purge_window_service import DataPurgeWindowService
+from ..services.deletion_notice_sender import DeletionNoticeSender
 from ..services.credential_revocation_service import CredentialRevocationService
 from ..services.drive_disconnect_service import DriveDisconnectService
 from ..services.drive_sync_scheduler_service import DriveSyncSchedulerService
@@ -34,6 +38,7 @@ class Integrations:
     drive_disconnect: Optional[DriveDisconnectService]
     connect: OAuthConnectService
     gmail_reconnect_flag: GmailReconnectFlag
+    purge_windows: DataPurgeWindowService
 
 
 def build_integrations(db_client: Any, env_config: EnvironmentConfig, *, container: Any, boot: BootChecks,
@@ -70,6 +75,21 @@ def build_integrations(db_client: Any, env_config: EnvironmentConfig, *, contain
             language=languages.resolver,
         )
 
+    # The deletion windows: opened by the Gmail disconnect and reconnect flag and by every drive connection move; swept
+    # hourly inside the reconnect sweep, closed or purged by the consents.
+    purge_windows = DataPurgeWindowService(
+        user_repo,
+        alert_sink=ops.alert_sink,
+        notices=DeletionNoticeSender(user_repo, notification_service, languages.localization, languages.resolver),
+        email_states=container.indexed_email_repo,
+        mailbox_purge=FirestoreMailboxPurge(db_client, env_config) if container.indexed_email_repo else None,
+        drive_connections=container.drive_connection_service,
+        drive_index=container.drive_index_repo,
+        drive_mirror=container.drive_mirror_repo,
+        credentials=credentials,
+        mail_connector=connectors.get(GMAIL),
+    )
+
     # The hourly `reconnect_notice_sweep` covers Gmail and To Do; Drive's notice is the drive fan-out's.
     reconnect = IntegrationReconnectService(
         credentials=credentials,
@@ -82,6 +102,7 @@ def build_integrations(db_client: Any, env_config: EnvironmentConfig, *, contain
         ensure_agents=ensure_agents,
         mail_connector=connectors.get(GMAIL),
         todo_connector=connectors.get(MICROSOFT_TODO),
+        purge_windows=purge_windows,
     )
 
     # One revocation service (the provider-side revoke rule, also the Cabinet's disconnects) and one connect service
@@ -94,7 +115,8 @@ def build_integrations(db_client: Any, env_config: EnvironmentConfig, *, contain
         if drive_wired else None)
     drive_activation = (
         build_drive_activation(connections=container.drive_connection_service, drive=container.user_drive,
-                               task_queue=container.drive_task_queue)
+                               task_queue=container.drive_task_queue,
+                               on_reopened=purge_windows.drive_reconnected)
         if drive_wired else None)
     connect = build_oauth_connect_service(
         db_client, env_config,
@@ -105,6 +127,7 @@ def build_integrations(db_client: Any, env_config: EnvironmentConfig, *, contain
         revocation=revocation,
         activations=build_connect_activations(
             reconnect=reconnect,
+            purge_windows=purge_windows,
             todo_connector=connectors.get(MICROSOFT_TODO),
             task_queue=queue,
             drive_activation=drive_activation,
@@ -113,7 +136,7 @@ def build_integrations(db_client: Any, env_config: EnvironmentConfig, *, contain
     )
     gmail_reconnect_flag = GmailReconnectFlag(
         oauth_credentials=credentials, mail_connector=connectors.get(GMAIL), ensure_agents=ensure_agents,
-        notification_service=notification_service)
+        notification_service=notification_service, email_states=container.indexed_email_repo)
     return Integrations(task_setup=task_setup, drive_sync_scheduler=drive_sync_scheduler, reconnect=reconnect,
                         credential_revocation=revocation, drive_disconnect=drive_disconnect, connect=connect,
-                        gmail_reconnect_flag=gmail_reconnect_flag)
+                        gmail_reconnect_flag=gmail_reconnect_flag, purge_windows=purge_windows)

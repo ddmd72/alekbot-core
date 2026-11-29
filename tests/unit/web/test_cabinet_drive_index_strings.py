@@ -60,16 +60,24 @@ def test_error_categories_match_the_domain():
 
 
 # Every clause §6 requires, per language: what is copied (names, text, vectors), excerpts to the model,
-# 30 days of telemetry, model-read scans, deletion on off, the 30-day keep, excerpts kept in chat.
+# 30 days of telemetry, model-read scans, deletion on off, excerpts kept in chat, and the deletion of the index and
+# the transcripts 24 hours after a disconnect or lost access (owner decision, decisions/consent_records_and_legal_pages.md;
+# it replaces the 30-day keep, whose promise must be gone: RETIRED_FRAGMENTS).
 DISCLOSURE_FRAGMENTS = {
     "en": ("names", "text it extracts", "search vectors", "AI model", "30 days", "Scans", "PDF",
-           "deletes the index", "about 30 days", "conversation"),
+           "deletes the index", "conversation", "transcripts are deleted 24 hours after", "disconnect", "lost access"),
     "uk": ("назви", "текст", "пошукові вектори", "ШІ-моделі", "30 днів", "Скани", "PDF", "видаляє індекс",
-           "близько 30 днів", "розмові"),
+           "розмові", "розшифровки видаляються через 24 години", "відключення", "втрати доступу"),
     "fr": ("noms", "texte", "vecteurs de recherche", "modèle d'IA", "30 jours", "scans", "PDF",
-           "supprime l'index", "environ 30 jours", "conversation"),
+           "supprime l'index", "conversation", "transcriptions sont supprimés 24 heures après", "déconnexion",
+           "perte d'accès"),
     "es": ("nombres", "texto", "vectores de búsqueda", "modelo de IA", "30 días", "escaneos", "PDF",
-           "borra el índice", "unos 30 días", "conversación"),
+           "borra el índice", "conversación", "transcripciones se borran 24 horas después", "desconexión",
+           "perder el acceso"),
+}
+RETIRED_FRAGMENTS = {
+    "en": ("about 30 days", "is kept"), "uk": ("близько 30 днів", "зберігається близько"),
+    "fr": ("environ 30 jours", "est conservé"), "es": ("unos 30 días", "se conserva"),
 }
 
 
@@ -79,4 +87,6 @@ def test_disclosure_says_what_rfc_6_requires(lang):
     text = dicts[lang]["drive.index_disclosure"]
     missing = [f for f in DISCLOSURE_FRAGMENTS[lang] if f not in text]
     assert missing == []
+    retired = [f for f in RETIRED_FRAGMENTS[lang] if f in text]
+    assert retired == []
 

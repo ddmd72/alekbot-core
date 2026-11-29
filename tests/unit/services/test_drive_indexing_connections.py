@@ -75,15 +75,18 @@ async def test_the_purge_of_a_users_only_connection_deletes_the_store_as_before(
     assert await w.repo.get_transcript(USER, "fam:d:1") is None
 
 
-async def test_a_disconnect_purges_its_index_and_retains_the_transcripts_its_records_carried(w):
-    """I8 (E23, D9): the disconnect flow's tick purges with keep; every head a record of the connection carried is
-    retained first, so the orphan sweep never deletes it; a head no record carried is not touched."""
+async def test_a_legacy_disconnect_purges_its_index_and_retains_the_transcripts_its_records_carried(w):
+    """I8 (E23, D9), kept for a disconnect from before the deletion windows (no window; decisions/disconnect_purge_24h.md;
+    the windowed disconnect: test_drive_indexing_drive_purge.py): the disconnect flow's tick purges with keep; every head
+    a record of the connection carried is retained first, so the orphan sweep never deletes it; a head no record carried
+    is not touched."""
     await _index_one_item_on_each(w)
     rec = w.records("conn-1")["item-1"]
     await w.repo.upsert_records([replace(rec, transcript_key="fam:d:1")])
     for key in ("fam:d:1", "fam:d:2"):
         await w.repo.put_transcript(USER, StoredTranscript(content_key=key, transcript=None, last_used_at=w.clock.now))
     await w.connections.disconnect(USER, "conn-1")
+    await w.connections.mark_purge(USER, "conn-1", close=True)        # as stored before the windows
     assert (await w.settle("conn-1")).status == "purged"
     assert w.records("conn-1") == {} and "conn-1" not in w.repo.states
     kept = await w.repo.get_transcript(USER, "fam:d:1")
@@ -92,13 +95,16 @@ async def test_a_disconnect_purges_its_index_and_retains_the_transcripts_its_rec
     assert list(w.records("conn-2")) == ["item-1"]
 
 
-async def test_a_lone_disconnected_connection_keeps_the_store_too():
+async def test_a_lone_legacy_disconnected_connection_keeps_the_store_too():
+    """A disconnect from before the deletion windows (no window) keeps D9; a windowed one deletes the user's only
+    drive's store after its window (test_drive_indexing_drive_purge.py)."""
     w = MultiWorld()
     await w.connect("conn-1")
     w.drives["conn-1"].add("data.bin", item_id="item-1")
     await w.settle("conn-1")
     await w.repo.put_transcript(USER, StoredTranscript(content_key="fam:d:9", transcript=None, last_used_at=w.clock.now))
     await w.connections.disconnect(USER, "conn-1")
+    await w.connections.mark_purge(USER, "conn-1", close=True)        # as stored before the windows
     assert (await w.settle("conn-1")).status == "purged"
     assert await w.repo.get_transcript(USER, "fam:d:9") is not None   # D9: paid transcripts outlive a disconnect
 

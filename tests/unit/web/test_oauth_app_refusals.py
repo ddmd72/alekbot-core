@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Optional
 
+from unittest.mock import MagicMock
 import pytest
 from quart import Quart
 
@@ -77,7 +78,7 @@ class World:
         self.credentials = Tripwire("oauth_credentials_port", self.touched)
         self.task_queue = Tripwire("task_queue", self.touched)
         self.app = Quart("oauth_refusals")
-        self.app.register_blueprint(create_oauth_blueprint(
+        self.app.register_blueprint(create_oauth_blueprint(user_repo=MagicMock(), 
             auth_service=self.auth,
             cabinet_sessions=cabinet_sessions(), device_sessions=KIT.device_sessions,
             auth_registry=registry,

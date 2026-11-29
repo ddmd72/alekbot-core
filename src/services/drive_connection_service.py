@@ -11,7 +11,12 @@ Rules (RFC §4.4):
   reused), the lowest free name of `Drive`, `Drive 2`, … (E11; `drive_mounts.default_mount_name`: no live
   connection's current or held former name), recorded as the first `name_history` entry at the creation instant,
   indexing off and transcription on (the `DriveConnection` defaults), read-only (no write folder, D11), searched by
-  default, the feed's default scope. DISCONNECTED is terminal.
+  default, the feed's default scope. DISCONNECTED is terminal, except inside its 24-hour deletion window
+  (`decisions/disconnect_purge_24h.md`): a consent of the same kind and drive identity then reopens it (same id and
+  tag, ACTIVE, the window closed, the kept index resumed) when no live connection matched first.
+- The deletion window opens on every move to DISCONNECTED or NEEDS_RECONNECT (`DriveConnection.with_state`, set once)
+  and closes on the move back to ACTIVE. Its marks (the hourly alert, the notice flag, `purged_at`) are written only
+  through `mark_purge` (the purge-window sweep and the indexer).
 - The primary pointer (`DriveUserSettings.primary_connection_id`) is read fresh on every use and written only here.
   I2: the primary is an ACTIVE connection with a write folder. A connection becomes the primary when the user has none
   and it gets one (an activation of a connection that has a write folder, or the first write folder chosen, E-17); a
@@ -62,6 +67,9 @@ Public interface:
     flag_reconnect(handle) -> bool
     disconnect(user_id, connection_id, *, heir_id=None) -> bool
     reconnect_needed(user_id) -> List[DriveConnection]
+    pending_purges() -> List[DriveConnection]
+    mark_purge(user_id, connection_id, *, alerted_at=None, notified=None, purged_at=None, close=False, open_at=None)
+        -> Optional[DriveConnection]
 """
 import asyncio
 import secrets
@@ -160,13 +168,15 @@ class DriveConnectionService:
 
     # ------------------------------------------------------------------ connect
 
-    async def activate(self, credential: OAuthCredential, drive_identity: str) -> DriveConnection:
+    async def activate(self, credential: OAuthCredential, drive_identity: str,
+                       transcribe_enabled: Optional[bool] = None) -> DriveConnection:
         """The drive activation of a completed consent (RFC §5.2): create the connection of `credential` (a saved drive
         credential) or, when it matches a live connection of the user (module docstring), reconnect it (point it at
         this credential, state ACTIVE). Sets the primary when the user has none and the connection has a write folder
         (a new connection has none, D11: it becomes the primary with its first write folder). `drive_identity` is the
         adapter-built
-        identity of the drive the grant reads (`get_root` after the save). Returns the stored connection. ValueError for
+        identity of the drive the grant reads (`get_root` after the save). `transcribe_enabled` sets the switch of a NEW connection (None keeps
+        the domain default); a reconnect keeps the stored value. Returns the stored connection. ValueError for
         a credential without `credential_id` or `account_id`, or an empty `drive_identity`."""
         if not credential.credential_id or not credential.account_id:
             raise ValueError("a drive connection needs a saved credential with its credential_id and account_id")
@@ -176,17 +186,20 @@ class DriveConnectionService:
         async with self._activate_lock:
             every = await self._connections.list_for_user(user_id)
             live = [c for c in every if c.state in _LIVE and c.kind == credential.kind]
+            now = self._clock()
             match = next((c for c in live if c.credential_id == credential.credential_id), None) \
-                or next((c for c in live if c.drive_identity == drive_identity), None)
+                or next((c for c in live if c.drive_identity == drive_identity), None) \
+                or next((c for c in every if c.kind == credential.kind and c.drive_identity == drive_identity
+                         and c.reopenable(now)), None)
             if match is not None:
-                connection = await self._reconnect(match, credential, drive_identity)
+                connection = await self._reconnect(match, credential, drive_identity, now)
             else:
-                connection = await self._create(credential, drive_identity, every)
+                connection = await self._create(credential, drive_identity, every, now, transcribe_enabled)
             await self._ensure_primary(connection)
             return connection
 
     async def _reconnect(self, current: DriveConnection, credential: OAuthCredential,
-                         drive_identity: str) -> DriveConnection:
+                         drive_identity: str, now: datetime) -> DriveConnection:
         user_id, connection_id = current.user_id, current.connection_id
         if current.drive_identity != drive_identity:
             logger.warning(f"🔗 Drive connection {connection_id[:8]} of user={user_id[:8]} now reads another drive "
@@ -196,8 +209,8 @@ class DriveConnectionService:
                 or current.provider_account != account):
             await self._connections.update(user_id, connection_id, credential_id=credential.credential_id,
                                            drive_identity=drive_identity, provider_account=account)
-        if current.state is ConnectionState.NEEDS_RECONNECT:
-            await self._connections.transition(user_id, connection_id, ConnectionState.ACTIVE, self._clock())
+        if current.state is not ConnectionState.ACTIVE:   # NEEDS_RECONNECT, or DISCONNECTED inside its window
+            await self._connections.transition(user_id, connection_id, ConnectionState.ACTIVE, now)
         stored = await self._connections.get(user_id, connection_id)
         if stored is None:      # connections are never deleted; a vanished document is a broken store
             raise RuntimeError(f"drive connection {connection_id[:8]} vanished during its reconnect")
@@ -206,9 +219,9 @@ class DriveConnectionService:
         return stored
 
     async def _create(self, credential: OAuthCredential, drive_identity: str,
-                      every: List[DriveConnection]) -> DriveConnection:
+                      every: List[DriveConnection], now: datetime,
+                      transcribe_enabled: Optional[bool]) -> DriveConnection:
         taken_tags: Set[str] = {c.ref_tag for c in every}
-        now = self._clock()
         name = default_mount_name(every, now)
         for _ in range(_MAX_CREATE_ATTEMPTS):
             tag = self._new_tag()
@@ -218,7 +231,8 @@ class DriveConnectionService:
                 connection_id=self._new_id(), user_id=credential.user_id, account_id=credential.account_id or "",
                 credential_id=credential.credential_id, kind=credential.kind, drive_identity=drive_identity,
                 ref_tag=tag, mount_name=name, created_at=now, name_history=(MountNameChange(name=name, at=now),),
-                provider_account=_stored_account(credential), write_folder_id=None)       # D11: read-only at first
+                provider_account=_stored_account(credential), write_folder_id=None,       # D11: read-only at first
+                **({} if transcribe_enabled is None else {"transcribe_enabled": transcribe_enabled}))
             if await self._connections.create(connection):
                 return connection
             taken_tags.add(tag)        # the id was taken: try another id and tag
@@ -573,6 +587,20 @@ class DriveConnectionService:
                         f"{'none' if heir_id is None else heir_id[:8]} after a disconnect")
         logger.info(f"🔌 Drive connection {connection_id[:8]} of user={user_id[:8]} disconnected")
         return True
+
+    async def pending_purges(self) -> List[DriveConnection]:
+        """Every connection of every user whose deletion window is open (an ACTIVE one too: reconnected only after its
+        window's end, its purge still runs), ordered by `(user_id, created_at)`."""
+        held = await self._connections.list_by_state(list(ConnectionState))
+        return [c for c in held if c.purge is not None]
+
+    async def mark_purge(self, user_id: str, connection_id: str, *, alerted_at: Optional[datetime] = None,
+                         notified: Optional[bool] = None, purged_at: Optional[datetime] = None,
+                         close: bool = False, open_at: Optional[datetime] = None) -> Optional[DriveConnection]:
+        """The deletion window's marks (`DriveConnectionRepository.update_purge`, `open_at` the legacy backfill); never
+        the state."""
+        return await self._connections.update_purge(user_id, connection_id, alerted_at=alerted_at, notified=notified,
+                                                    purged_at=purged_at, close=close, open_at=open_at)
 
     async def reconnect_needed(self, user_id: str) -> List[DriveConnection]:
         """R1 (`decisions/reconnect_notice_r1.md`) reading connections: the user's connections owed the reconnect notice:

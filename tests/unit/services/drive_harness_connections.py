@@ -66,6 +66,9 @@ class HarnessConnectionRepository(DriveConnectionRepository):
     async def update_connector_access(self, user_id: str, connection_id: str, access: Any) -> Any:
         raise NotImplementedError("the harness connection is derived, not stored")
 
+    async def update_purge(self, user_id: str, connection_id: str, **marks: Any) -> Optional[DriveConnection]:
+        return await self._legacy.get(user_id, connection_id)   # derived: it carries no deletion window
+
 
 def harness_connections(users: Any, drive: Any, credentials: Any = None) -> DriveConnectionService:
     """The production `DriveConnectionService` reading the harness's one connection per user."""

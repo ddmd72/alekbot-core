@@ -91,6 +91,7 @@ from .document_kind import kind_of
 from .drive_keys import name_keys_v2
 from .drive_profile import brief_date_grade, issued_of, readme_excerpt
 from .connection_scope import ConnectionScope
+from .data_purge_window import purge_due
 from .drive_connection import DriveConnection
 from .drive_connection_state import ConnectionState
 from .place_lookup import Place
@@ -161,7 +162,8 @@ class AccessAction(str, Enum):
     NOOP_DISABLED = "noop_disabled"            # indexing off (or access lost) and nothing stored
     PURGE_OPT_OUT = "purge_opt_out"            # indexing off, something stored
     RECORD_LOSS = "record_loss"                # access lost within the grace period: stamp, stop
-    PURGE_EXPIRED = "purge_expired"            # access lost past ACCESS_LOSS_TTL
+    PURGE_EXPIRED = "purge_expired"            # access lost past its deletion window (or ACCESS_LOSS_TTL)
+    AWAIT_PURGE = "await_purge"                # DISCONNECTED inside its deletion window: no tick work
     PURGE_DRIVE_SWITCH = "purge_drive_switch"  # a different drive is connected
     PURGE_DISCONNECTED = "purge_disconnected"  # the connection is gone (DISCONNECTED or absent), something stored
     RESUME_AFTER_REGAIN = "resume_after_regain"
@@ -916,26 +918,42 @@ def chunks_refused(rec: DriveIndexRecord, embedding_space: str, now: datetime) -
 def access_action(state: Optional[DriveSyncState], connection: Optional[DriveConnection],
                   now: datetime) -> AccessAction:
     """The tick's gate (§7.1 step 0, §7.6), per connection (MULTI_DRIVE_RFC §8). Keyed on facts only, never on an
-    exception type. A connection that is gone (absent or DISCONNECTED) purges its index, retaining the paid transcripts
-    its records carried (I8); one with indexing off purges it as an opt-out; NEEDS_RECONNECT is the access loss with its
-    grace (the reconnect notice runs meanwhile); a state of another drive identity is a drive switch."""
-    if connection is None or connection.state is ConnectionState.DISCONNECTED:
+    exception type. A DISCONNECTED connection inside its 24-hour deletion window does nothing (a reconnect of the same
+    drive resumes the kept index); past it, or with no window, it purges everything derived from the drive, its
+    transcripts included (`decisions/disconnect_purge_24h.md`); with no window (a legacy disconnect) it purges at once,
+    as before, keeping the transcripts. An absent connection purges too. One with indexing off purges as an opt-out;
+    NEEDS_RECONNECT is the access loss: stamped and stopped inside the window, purged past it (a connection flagged
+    before the windows falls back to `access_lost_at` + ACCESS_LOSS_TTL, 30 days, as before); a reconnect inside the
+    window resumes (`kept_at`); a state of another drive identity is a drive switch."""
+    if connection is None:
+        return AccessAction.PURGE_DISCONNECTED if state is not None else AccessAction.NOOP_DISABLED
+    if connection.state is ConnectionState.DISCONNECTED:
+        if connection.purge is not None and not purge_due(connection.purge, now):
+            return AccessAction.AWAIT_PURGE
         return AccessAction.PURGE_DISCONNECTED if state is not None else AccessAction.NOOP_DISABLED
     if not connection.indexing_enabled:
         return AccessAction.PURGE_OPT_OUT if state is not None else AccessAction.NOOP_DISABLED
+    lost = connection.state is ConnectionState.NEEDS_RECONNECT
+    if lost and state is None:
+        return AccessAction.NOOP_DISABLED
+    if (state is not None and connection.purge is not None and connection.purged_at is None
+            and purge_due(connection.purge, now)):
+        # a lost grant past its window, or one reconnected only after it: the window deletes; before `purging`, so an
+        # interrupted expiry purge resumes as itself
+        return AccessAction.PURGE_EXPIRED
     if state is not None and state.purging:
         return AccessAction.PURGE_THEN_RESTART   # a started purge always finishes, then onboarding (§7.6)
-    if connection.state is ConnectionState.NEEDS_RECONNECT:
-        if state is None:
-            return AccessAction.NOOP_DISABLED
-        if state.access_lost_at is not None and now >= state.access_lost_at + ACCESS_LOSS_TTL:
-            return AccessAction.PURGE_EXPIRED
+    if lost:
+        if (connection.purge is None and state is not None and state.access_lost_at is not None
+                and now >= state.access_lost_at + ACCESS_LOSS_TTL):
+            return AccessAction.PURGE_EXPIRED   # no window (flagged before the windows): the 30-day grace, as before
         return AccessAction.RECORD_LOSS
     if state is not None and state.drive_identity and connection.drive_identity != state.drive_identity:
         return AccessAction.PURGE_DRIVE_SWITCH
     if state is not None and state.access_lost_at is not None:
-        if now < state.access_lost_at + ACCESS_LOSS_TTL:
-            return AccessAction.RESUME_AFTER_REGAIN
+        kept = connection.kept_at is not None and connection.kept_at >= state.access_lost_at
+        if kept or now < state.access_lost_at + ACCESS_LOSS_TTL:
+            return AccessAction.RESUME_AFTER_REGAIN   # a reconnect inside its window resumes, whatever the grace says
         return AccessAction.PURGE_THEN_RESTART
     return AccessAction.PROCEED
 

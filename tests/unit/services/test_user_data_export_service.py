@@ -1,0 +1,193 @@
+"""The GDPR export's archive entries over real stores (tests/support/user_data_export_world.py): what each file holds,
+what never appears, what the manifest says, and that records are produced one at a time."""
+import json
+from datetime import datetime, timezone
+
+import pytest
+
+from src.domain.user_data_export import ExportArea, SECRET_FIELDS
+from src.ports.user_data_export_source import UserDataExportSource
+from tests.support.user_data_export_world import ALEX, ALEX_ACC, CARD_VECTOR, EXACT, SECRETS, ExportWorld
+
+
+@pytest.fixture
+async def world():
+    w = ExportWorld()
+    await w.seed_alex()
+    return w
+
+
+async def test_every_area_has_its_file_and_the_manifest_comes_last(world):
+    names = [chunk.name async for chunk in world.service.export(ALEX, ALEX_ACC)]
+    files = list(dict.fromkeys(names))
+    assert files[-1] == "manifest.json" and files[:3] == ["profile.json", "settings.json", "consents.json"]
+    assert {a.value for a in ExportArea} <= set(files)
+    assert {"drive/connections.jsonl", "workspace/files.jsonl", "uploads/files.jsonl"} <= set(files)
+
+
+async def test_only_the_users_own_documents_are_exported(world):
+    files = await world.files()
+    facts = {r["id"]: r["data"]["text"] for r in world.records(files, "memory/facts.jsonl")}
+    assert facts == {"f1": "Alex lives on Oak Street", "f2": "Alex plays chess"}
+    assert [r["id"] for r in world.records(files, "conversations/sessions.jsonl")] == [f"{ALEX}:chan"]
+    assert [r["data"]["subject"] for r in world.records(files, "mail/indexed_emails.jsonl")] == ["Lease"]
+    assert [r["id"] for r in world.records(files, "workspace/files.jsonl")] == ["bin/photo.bin", "notes/plan.md"]
+    everything = b"".join(files.values()).decode("utf-8").lower()
+    assert "clara" not in everything and "passport" not in everything
+
+
+async def test_facts_keep_every_state_and_lifecycle_field(world):
+    data = {r["id"]: r["data"] for r in world.records(await world.files(), "memory/facts.jsonl")}
+    assert data["f2"]["state"] == "stale" and data["f1"]["lineage_id"] == "l-f1" and data["f1"]["version"] == 1
+    assert data["f1"]["created_at"] == "2026-03-01T09:30:00+00:00"
+
+
+async def test_a_mail_card_vector_reads_back_exactly(world):
+    files = await world.files()
+    [mail] = world.records(files, "mail/indexed_emails.jsonl")
+    assert mail["data"]["card_vector"] == CARD_VECTOR and mail["data"]["card_vector"][0] == EXACT
+    assert mail["data"]["card_text"] == "Alex signs a lease"
+    [state] = world.records(files, "mail/indexing_state.jsonl")
+    assert state["id"] == f"{ALEX}_gmail"
+
+
+async def test_drive_transcripts_come_whole_notes_with_versions_records_without_vectors(world):
+    files = await world.files()
+    [transcript] = world.records(files, "drive/transcripts.jsonl")
+    assert [s["text"] for s in transcript["data"]["segments"]] == ["first", "second"]
+    assert "token" not in transcript["data"] and "parts" not in transcript["data"]
+    [note] = world.records(files, "drive/notes.jsonl")
+    assert note["data"]["versions"] == {"v1": {"text": "Plan notes"}} and note["data"]["note_vector"] == CARD_VECTOR
+    [record] = world.records(files, "drive/index_records.jsonl")
+    assert "card_vector" not in record["data"] and record["data"]["has_card_vector"] is True
+
+
+async def test_skills_carry_their_versions_and_files(world):
+    [skill] = world.records(await world.files(), "skills/skills.jsonl")
+    assert skill["data"]["versions"]["v2"] == {"description": "second"}
+    assert skill["data"]["files"] == {"sha1": {"content": "# greet"}}
+
+
+async def test_workspace_text_is_inline_and_binary_is_base64(world):
+    by_path = {r["id"]: r["data"] for r in world.records(await world.files(), "workspace/files.jsonl")}
+    assert by_path["notes/plan.md"]["content"] == "# Plan\nOak Street" and by_path["notes/plan.md"]["encoding"] == "utf-8"
+    assert by_path["bin/photo.bin"]["encoding"] == "base64" and by_path["bin/photo.bin"]["content"] == "//4AAQ=="
+
+
+async def test_a_binary_file_over_the_cap_is_listed_without_content(world, monkeypatch):
+    from src.services import user_data_export_service
+    monkeypatch.setattr(user_data_export_service, "BINARY_FILE_CAP_BYTES", 2)
+    by_path = {r["id"]: r["data"] for r in world.records(await world.files(), "workspace/files.jsonl")}
+    assert by_path["bin/photo.bin"]["encoding"] == "omitted" and "content" not in by_path["bin/photo.bin"]
+
+
+async def test_uploaded_files_are_metadata_only(world):
+    [upload] = world.records(await world.files(), "uploads/files.jsonl")
+    assert upload == {"id": "lease.pdf", "data": {"name": "lease.pdf", "content_type": "application/pdf", "size": 1234,
+                                                   "updated": "2026-03-01T09:30:00+00:00"}}
+
+
+async def test_the_manifest_names_the_user_the_addresses_the_drives_and_the_counts(world):
+    manifest = json.loads((await world.files())["manifest.json"])
+    assert (manifest["format"], manifest["version"], manifest["user_id"], manifest["account_id"]) == (
+        "alek-export", 1, ALEX, ALEX_ACC)
+    assert manifest["exported_at"] == datetime(2026, 11, 29, 8, 0, tzinfo=timezone.utc).isoformat()
+    assert manifest["mail_addresses"] == ["owner@example.com"]
+    [drive] = manifest["drive_connections"]
+    assert (drive["kind"], drive["label"], drive["state"], drive["connection_id"]) == (
+        "microsoft_onedrive", "alex@example.org", "disconnected", "conn-1")
+    assert drive["drive_identity"] and drive["disconnected_at"]
+    counts = {f["name"]: f.get("records") for f in manifest["files"]}
+    assert counts["memory/facts.jsonl"] == 2 and counts["workspace/files.jsonl"] == 2
+    assert counts["uploads/files.jsonl"] == 1
+    assert "record_format" in manifest and manifest["not_exported"] and manifest["unavailable"] == []
+
+
+async def test_a_disconnected_drive_is_exported_while_its_data_exists(world):
+    files = await world.files()
+    [conn] = world.records(files, "drive/connections.jsonl")
+    assert conn["data"]["state"] == "disconnected" and "credential_id" not in conn["data"]
+    assert len(world.records(files, "drive/transcripts.jsonl")) == 1
+
+
+async def test_no_secret_reaches_any_entry(world):
+    world.put(world.env.domain_email_facts_collection, f"{ALEX}_e2", {
+        "user_id": ALEX, "subject": "Keys", "nested": {"refresh_token": "rt-old", "pin_digest": "pin-digest-xyz"}})
+    world.put(world.env.skills_collection, f"{ALEX}:keys", {"user_id": ALEX, "name": "keys",
+                                                           "client_secret": "worker-key-xyz"})
+    files = await world.files()
+    text = b"".join(files.values()).decode("utf-8")
+    for secret in SECRETS:
+        assert secret not in text
+    for name in SECRET_FIELDS:
+        assert f'"{name}"' not in text
+    [mail] = [r for r in world.records(files, "mail/indexed_emails.jsonl") if r["id"] == f"{ALEX}_e2"]
+    assert mail["data"]["nested"] == {} and mail["data"]["subject"] == "Keys"
+
+
+async def test_the_profile_holds_the_user_and_the_account_and_consents_the_settings(world):
+    files = await world.files()
+    profile = json.loads(files["profile.json"])
+    assert profile["user"]["display_name"] == "Alex" and profile["account"]["account_id"] == ALEX_ACC
+    consents = json.loads(files["settings.json"])
+    assert "iam_policy" not in profile["account"] and "usr-2" not in files["profile.json"].decode("utf-8")
+    assert consents["settings"]["gmail_auto_index"] is False
+    assert consents["drive_connections"][0]["transcribe_enabled"] is False
+
+
+async def test_a_store_a_deployment_lacks_is_listed_in_the_manifest(world):
+    service = world.build(workspace=None, uploads=None, drive_connections=None)
+    files = {}
+    async for chunk in service.export(ALEX, ALEX_ACC):
+        files.setdefault(chunk.name, bytearray()).extend(chunk.data)
+    assert json.loads(bytes(files["manifest.json"]))["unavailable"] == [
+        "drive/connections.jsonl", "workspace/files.jsonl", "uploads/files.jsonl"]
+
+
+async def test_records_are_produced_one_at_a_time(world):
+    pulled = []
+
+    class Counting(UserDataExportSource):
+        def documents(self, area, scope):
+            async def gen():
+                async for doc in world.source.documents(area, scope):
+                    pulled.append(area)
+                    yield doc
+            return gen()
+
+    seen_facts = 0
+    async for chunk in world.build(source=Counting()).export(ALEX, ALEX_ACC):
+        if chunk.name == "memory/facts.jsonl" and chunk.data:
+            seen_facts += 1
+            # a record handed on means the source has produced no more than that many of this area
+            assert pulled.count(ExportArea.FACTS) == seen_facts
+    assert seen_facts == 2
+
+
+async def test_a_failed_read_aborts_the_export(world):
+    class Failing(UserDataExportSource):
+        def documents(self, area, scope):
+            async def gen():
+                if area is ExportArea.SESSIONS:
+                    raise RuntimeError("store down")
+                async for doc in world.source.documents(area, scope):
+                    yield doc
+            return gen()
+
+    with pytest.raises(RuntimeError):
+        async for _ in world.build(source=Failing()).export(ALEX, ALEX_ACC):
+            pass
+
+
+async def test_the_manifest_records_what_it_leaves_out(world):
+    text = " ".join(json.loads((await world.files())["manifest.json"])["not_exported"])
+    assert "email exclusion" in text and "notification state" in text and "iam_policy" in text
+
+
+async def test_consents_hold_the_accepted_records_and_settings_the_feature_switches(world):
+    files = await world.files()
+    assert json.loads(files["consents.json"]) == [{"kind": "terms", "version": "2026-12-01",
+                                                   "accepted_at": "2026-03-01T09:30:00+00:00"}]
+    assert "consents" not in json.loads(files["settings.json"])
+    names = [f["name"] for f in json.loads(files["manifest.json"])["files"]]
+    assert {"settings.json", "consents.json"} <= set(names)

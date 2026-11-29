@@ -27,6 +27,7 @@ from ..services.authentication_service import AuthenticationService
 from ..services.device_session_service import DeviceSessionService
 from ..services.auth_provider_registry import AuthProviderRegistry
 from ..config.auth import AuthConfig
+from ..domain.consent import is_current
 from ..domain.device_label import describe_device
 from ..domain.device_session import SessionAuthKind, SessionRevokeReason
 from ..domain.device_session_policy import RefreshOutcome
@@ -40,6 +41,7 @@ from .cabinet_auth import (
 if TYPE_CHECKING:
     from ..services.oauth_connect_service import OAuthConnectService
     from ..composition.connector_registry import ConnectorRegistry
+    from ..ports.user_repository import UserRepository
 
 
 _ACCESS_DENIED_PAGE = (
@@ -79,6 +81,7 @@ def create_oauth_blueprint(
     device_sessions: DeviceSessionService,
     auth_registry: AuthProviderRegistry,
     auth_config: AuthConfig,
+    user_repo: 'UserRepository',
     connect_service: Optional['OAuthConnectService'] = None,
     connectors: Optional['ConnectorRegistry'] = None,
 ) -> Blueprint:
@@ -94,6 +97,7 @@ def create_oauth_blueprint(
         connect_service: the integration connect flow (`/auth/connect/<kind>`, `/auth/connect/callback`); without it
             both answer 501 (the start also without `connectors`)
         connectors: the connector registry: which kinds exist and which realms have an edge
+        user_repo: reads the user's consents: a connect of a kind whose spec carries a consent starts only with a current one
 
     Returns:
         Configured Blueprint
@@ -504,10 +508,17 @@ def create_oauth_blueprint(
             return jsonify({"error": "Unknown connector"}), 404
         if spec.realm not in connectors.edges():
             return jsonify({"error": f"{spec.label} integration not configured"}), 501
+        needed = spec.consent
+        if needed is not None:
+            user = await user_repo.get_user(user_id)
+            if user is None or not is_current(needed, user.consents.get(needed.value)):
+                # No consent screen of a provider opens before ours was accepted (ConnectorSpec.consent).
+                return redirect(_with_query(_CABINET, {"consent": spec.kind}))
         credential_id = request.args.get("credential") or None
         try:
             auth_url = await connect_service.start(user_id, spec.kind, credential_id=credential_id,
-                                                    add=request.args.get("intent") == "add")
+                                                    add=request.args.get("intent") == "add",
+                                                    transcribe=request.args.get("transcribe") == "1")
         except ValueError:
             # a reconnect of a credential the user does not hold (gone meanwhile, or not theirs)
             logger.warning(f"⚠️ Reconnect of an unknown credential: user={user_id[:8]} kind={spec.kind}")

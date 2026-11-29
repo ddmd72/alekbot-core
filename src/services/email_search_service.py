@@ -6,6 +6,7 @@ Application service encapsulating email-retrieval operations
 used by EmailSearchAgent:
 
   - list_headers(user_id, ...) / index_watermark(user_id) — the live headers newer than the index
+  - index_deletion_pending(user_id)      — the index waits for its deletion: not searched
   - get_details(email_id, user_id)       — Gmail full body + attachment labels with refs (no bytes)
   - list_attachment_parts(user_id, message_id)   — the message's attachments, one listing (EXTERNAL_FILES_RFC §4.7)
   - get_attachment_part(user_id, message_id, part, max_bytes) — one listed part's bytes, for the open path
@@ -85,6 +86,11 @@ class EmailSearchService:
         if through is None:
             return None
         return through.replace(tzinfo=timezone.utc) if through.tzinfo is None else through.astimezone(timezone.utc)
+
+    async def index_deletion_pending(self, user_id: str) -> bool:
+        """The mailbox's deletion window is open (`decisions/disconnect_purge_24h.md`): the index is not searched."""
+        state = await self._email_repo.get_indexing_state(user_id, GMAIL_INDEX_PROVIDER)
+        return state is not None and state.purge is not None
 
     # ------------------------------------------------------------------
     # Get full email body

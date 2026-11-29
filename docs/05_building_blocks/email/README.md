@@ -95,7 +95,15 @@ attachments as references the owner can later open, save or send.
 
 **A dead grant.** When Google rejects the stored grant, the background paths mark the credential as needing reconnect
 and send the owner exactly one notice. A second safety net catches a credential that simply vanished. A deliberate
-disconnect by the owner is remembered, so it does not trigger a notice. The indexed mail stays after a disconnect.
+disconnect by the owner is remembered, so it does not trigger a notice.
+
+**The 24-hour deletion window.** A disconnect, or a dead grant, does not delete the index at once and does not leave it
+forever either. It starts a 24-hour window in which nobody reads the index: search answers that the mailbox is waiting
+for deletion. If the same Google account reconnects inside the window, the window closes and the index is used again with
+no re-indexing; a different account first deletes the old mailbox's index. When the window ends, the mail cards, the jobs
+and the indexing state are deleted, and the owner is told once. Remembered facts and chat history are never touched. In
+the window the owner can download their data and, after reconnecting the same mailbox, restore the index from that
+download (see the [Cabinet](../user_cabinet/README.md)).
 
 ## Principles and what must never break
 
@@ -110,6 +118,8 @@ disconnect by the owner is remembered, so it does not trigger a notice. The inde
 - **A day's auto-indexing starts once.** The claim is a stored, deterministic job identity, not the scheduler tick,
   because ticks and queue deliveries repeat.
 - **One notice per breakage.** A dead grant must not produce a message every day.
+- **A lost mailbox is deleted after 24 hours and not read meanwhile.** The window opens once and every reader of the
+  index respects it.
 - **Search fails loudly.** If the card index errors, the search fails; there is no silent fallback to something older
   that would hide the problem.
 - **Prerequisites ship first.** The card queries need their database indexes, including a vector index that the usual
@@ -123,7 +133,8 @@ disconnect by the owner is remembered, so it does not trigger a notice. The inde
 - [External files](../../10_rfcs/EXTERNAL_FILES_RFC.md): untrusted marking, attachment references.
 - [Secrets at rest](../../10_rfcs/SECRETS_AT_REST_RFC.md) and the [credential store](../../04_solution_strategy/decisions/credential_store_cutover.md).
 - Reconnect: [revoked grant](../../04_solution_strategy/decisions/gmail_grant_revoked_reconnect.md),
-  [one notice](../../04_solution_strategy/decisions/reconnect_notice_r1.md).
+  [one notice](../../04_solution_strategy/decisions/reconnect_notice_r1.md),
+  [the 24-hour deletion window](../../04_solution_strategy/decisions/disconnect_purge_24h.md).
 - [Task deduplication](../../04_solution_strategy/decisions/worker_task_dedup.md) and
   [fresh headers in search](../../04_solution_strategy/decisions/email_search_fresh_headers.md).
 

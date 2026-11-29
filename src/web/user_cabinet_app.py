@@ -1,8 +1,10 @@
-from quart import Blueprint, request, jsonify, g, send_file, redirect, abort, send_from_directory
+from quart import Blueprint, Response, request, jsonify, g, send_file, redirect, abort, send_from_directory
+from werkzeug.exceptions import RequestEntityTooLarge
 from functools import wraps
 from typing import Any, Dict, Optional
 from datetime import datetime, timezone
 from urllib.parse import urlencode
+import json
 import asyncio
 import os
 import re
@@ -24,11 +26,17 @@ from ..services.memory_inbox_service import MemoryInboxService
 from ..services.mcp_authorization_service import MCPAuthorizationService
 from ..services.facts_pin_service import FactsPinService
 from ..services.channel_link_service import ChannelLinkService
+from ..services.user_data_export_service import UserDataExportService
+from ..services.user_data_import_service import UserDataImportService
+from ..domain.user_data_import import IMPORT_BATCH_CAP_BYTES, ImportRefusal, ImportRefused, parse_batch
+from ..utils.zip_stream import zip_stream
 from ..services.localization_service import LocalizationService
 from ..services.language_preference_service import LanguagePreferenceService
 from ..services.integration_reconnect_service import IntegrationReconnectService
+from ..services.data_purge_window_service import DataPurgeWindowService
 from ..domain.channel_link import LinkRefusal
 from ..domain.email import GMAIL_INDEX_PROVIDER
+from ..domain.data_purge_window import PurgeCause, PurgeWindow, aware, hours_left
 from ..domain.integration import Integration
 from ..domain.drive_index_params import TICK_DEADLINE_S
 from ..domain.drive_indexing_status import DriveIndexingStatus
@@ -67,6 +75,7 @@ from ..utils.logger import exc_brief, logger
 from .cabinet_auth import CabinetSessionVerifier, make_auth_required
 from .cabinet_external_workers import register_external_worker_routes
 from .cabinet_admin import register_admin_routes
+from .cabinet_consents import register_consent_routes
 from .cabinet_memory_inbox import register_memory_inbox_routes
 from .cabinet_owner import make_owner_only, owner_user_id
 from .facts_pin_app import make_facts_unlock_required
@@ -98,6 +107,8 @@ CABINET_ASSETS: Dict[str, str] = {
     "cabinet-home.js": "application/javascript",
     "cabinet-memory.js": "application/javascript",
     "cabinet-reminders.js": "application/javascript",
+    "cabinet-consents.js": "application/javascript",
+    "cabinet-zip.js": "application/javascript",
     "cabinet-admin.js": "application/javascript",
 }
 
@@ -161,6 +172,7 @@ def create_user_cabinet_blueprint(
     fact_answer_service: Optional[FactAnswerService] = None,
     localization: Optional[LocalizationService] = None,
     reconnect: Optional[IntegrationReconnectService] = None,
+    purge_windows: Optional[DataPurgeWindowService] = None,
     connectors: Optional[ConnectorRegistry] = None,
     drive_connections: Optional[DriveConnectionService] = None,
     drive_notes: Optional[DriveNoteService] = None,
@@ -173,6 +185,8 @@ def create_user_cabinet_blueprint(
     config_admin: Optional[ConfigAdminService] = None,
     provider_catalogue: Optional[ProviderCatalogue] = None,
     channel_links: Optional[ChannelLinkService] = None,
+    user_data_export: Optional[UserDataExportService] = None,
+    user_data_import: Optional[UserDataImportService] = None,
 ) -> Blueprint:
     """
     Create and configure the User Cabinet Blueprint.
@@ -191,9 +205,30 @@ def create_user_cabinet_blueprint(
     without it); `provider_catalogue` is the read-only data its system view adds.
     `channel_links` guards the routes that link a new chat account or phone number (Slack, Telegram, the phone code
     check): a fresh proof on this session, plus open facts for a user with a facts PIN, and a chat notice on success;
-    without it the routes add no proof or PIN check.
+    without it the routes add no proof or PIN check. `user_data_export` serves `GET /api/user/export` (the GDPR export,
+    closed by the facts PIN like the facts routes; 501 without it); `user_data_import` serves
+    `POST /api/user/import/batch` (the index restore from such an archive, read in the browser and sent in batches;
+    same gates; 501 without it). `purge_windows` deletes a mailbox's derived data whole (`DELETE /api/gmail/data`); without it only the mail documents go.
     """
     bp = Blueprint("cabinet", __name__)
+
+    def _deletion_json(window: Optional[PurgeWindow]) -> Optional[dict]:
+        """The pending-deletion chip of a mailbox or a drive (`decisions/disconnect_purge_24h.md`); None: no window."""
+        if window is None:
+            return None
+        return {"at": aware(window.deletes_at).isoformat(),
+                "hours_left": hours_left(window, datetime.now(timezone.utc)), "cause": window.cause.value}
+
+    async def _gmail_deletion(user_id: str) -> Optional[dict]:
+        if indexed_email_repo is None:
+            return None
+        try:
+            state = await indexed_email_repo.get_indexing_state(user_id, GMAIL_INDEX_PROVIDER)
+        except Exception as exc:
+            logger.warning(f"Gmail status: reading the deletion window failed: {exc_brief(exc)}")
+            return None
+        window = getattr(state, "purge", None)
+        return _deletion_json(window if isinstance(window, PurgeWindow) else None)
 
     async def _reconnect_needed(user_id: str, integration: Integration) -> bool:
         """R1 (SECRETS_AT_REST_RFC §6.2): a "not connected" integration with a past connection shows Reconnect.
@@ -994,6 +1029,64 @@ def create_user_cabinet_blueprint(
             logger.error(f"Error fetching facts: {e}", exc_info=True)
             return jsonify({"error": "Internal server error"}), 500
 
+    @bp.route("/api/user/export", methods=["GET"])
+    @auth_required
+    @facts_unlock_required
+    async def export_user_data():
+        """All of the caller's own data as one ZIP of JSON files, streamed while it is built (docs: user_cabinet
+        "Data export"). The work runs inside this response, so Cloud Run does not throttle it. A failure after the first
+        byte aborts the transfer: the archive then has no central directory and no tool opens it."""
+        if user_data_export is None:
+            return jsonify({"error": "Export not configured"}), 501
+        user_id, account_id = g.user_id, g.account_id
+
+        async def parts():
+            try:
+                async for chunk in user_data_export.export(user_id, account_id):
+                    yield chunk.name, chunk.data
+            except Exception as exc:
+                logger.error(f"💥 Data export failed mid-stream: user={user_id[:8]}: {exc}", exc_info=True)
+                raise
+
+        filename = f"alek-export-{datetime.now(timezone.utc).date().isoformat()}.zip"
+        return Response(zip_stream(parts()), mimetype="application/zip", headers={
+            "Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"})
+
+    @bp.route("/api/user/import/batch", methods=["POST"])
+    @auth_required
+    @facts_unlock_required
+    async def import_user_data_batch():
+        """One batch of the index restore (docs: user_cabinet "Data export", "Import"): the browser reads the export
+        ZIP and sends JSON `{manifest, part, lines, state?, mapping?}`, at most IMPORT_BATCH_CAP_BYTES (413 over it).
+        Each batch is checked on its own (no server state); only mail documents, the mail cursors and drive
+        transcripts are written, never over what the live index holds. The answer is the batch's counts."""
+        if user_data_import is None:
+            return jsonify({"error": "Import not configured"}), 501
+        too_large = jsonify({"error": ImportRefusal.TOO_LARGE.value, "limit_bytes": IMPORT_BATCH_CAP_BYTES}), 413
+        if (request.content_length or 0) > IMPORT_BATCH_CAP_BYTES:
+            return too_large
+        request.max_content_length = IMPORT_BATCH_CAP_BYTES
+        try:
+            raw = await request.get_data()
+        except RequestEntityTooLarge:
+            return too_large
+        if len(raw) > IMPORT_BATCH_CAP_BYTES:
+            return too_large
+        try:
+            try:
+                body = json.loads(raw)
+            except ValueError as exc:     # JSONDecodeError and UnicodeDecodeError are ValueErrors
+                raise ImportRefused(ImportRefusal.BAD_FORMAT, "not JSON") from exc
+            report = await user_data_import.import_batch(g.user_id, g.account_id, parse_batch(body))
+        except ImportRefused as exc:
+            status = {ImportRefusal.TOO_LARGE: 413, ImportRefusal.INACTIVE: 403}.get(exc.reason, 400)
+            logger.warning(f"📥 Data import batch refused: user={g.user_id[:8]} reason={exc.reason.value}")
+            return jsonify({"error": exc.reason.value}), status
+        except Exception as exc:
+            logger.error(f"💥 Data import batch failed: user={g.user_id[:8]}: {exc}", exc_info=True)
+            return jsonify({"error": "Internal server error"}), 500
+        return jsonify(report.to_json()), 200
+
     @bp.route("/api/user/fact-domains", methods=["GET"])
     @auth_required
     @facts_unlock_required
@@ -1286,17 +1379,23 @@ def create_user_cabinet_blueprint(
             creds = await _credential(g.user_id, GMAIL)
             if not creds:
                 body: dict = {"connected": False}
+                deletion = await _gmail_deletion(g.user_id)
+                if deletion is not None:   # the index waits for its deletion: the Cabinet shows "Deletion in N h"
+                    body["deletion"] = deletion
                 if reconnect is not None:
                     body["reconnect_needed"] = await _reconnect_needed(g.user_id, Integration.MAIL)
                 return jsonify(body), 200
 
             indexed_through = None
             oldest_indexed_through = None
+            deletion = None
             if indexed_email_repo:
                 state = await indexed_email_repo.get_indexing_state(g.user_id, GMAIL_INDEX_PROVIDER)
                 if state:
                     indexed_through = state.indexed_through.isoformat() if state.indexed_through else None
                     oldest_indexed_through = state.oldest_indexed_through.isoformat() if state.oldest_indexed_through else None
+                    window = getattr(state, "purge", None)
+                    deletion = _deletion_json(window if isinstance(window, PurgeWindow) else None)
 
             indexing_active = False
             active_job_id = None
@@ -1306,7 +1405,7 @@ def create_user_cabinet_blueprint(
                     indexing_active = True
                     active_job_id = latest_job.job_id
 
-            return jsonify({
+            body = {
                 "connected": True,
                 # the Cabinet's Reconnect link names it (`/auth/connect/<kind>?credential=<id>`)
                 "credential_id": creds.credential_id,
@@ -1318,7 +1417,10 @@ def create_user_cabinet_blueprint(
                 # Google rejected the refresh token: still "connected" (credentials
                 # stored), but nothing Gmail-backed runs until the user reconnects.
                 "needs_reconnect": creds.needs_reconnect,
-            }), 200
+            }
+            if deletion is not None:   # a revoked grant: the index waits for its deletion
+                body["deletion"] = deletion
+            return jsonify(body), 200
         except Exception as exc:
             logger.error(f"Error fetching Gmail status: {exc}", exc_info=True)
             return jsonify({"error": "Internal server error"}), 500
@@ -1472,7 +1574,8 @@ def create_user_cabinet_blueprint(
     @auth_required
     async def gmail_disconnect():
         """Remove the Gmail credential (Google revoked only when no other credential of the account remains, §4.3).
-        Indexed data is preserved."""
+        Opens the mailbox's 24-hour deletion window first (`decisions/disconnect_purge_24h.md`): from now on the index
+        is not read, and it is deleted when the window ends unless the same account reconnects."""
         if not oauth_credentials_port or connectors is None or credential_revocation is None:
             return jsonify({"error": "Gmail integration not configured"}), 501
         try:
@@ -1485,10 +1588,15 @@ def create_user_cabinet_blueprint(
             if reconnect is not None:
                 await reconnect.mark_disconnected(g.user_id, Integration.MAIL)
 
-            # Credentials only — indexed data stays intact
+            # Before the credential goes: a failed open deletes nothing and keeps the connection.
+            if indexed_email_repo is not None:
+                await indexed_email_repo.open_purge_window(
+                    g.user_id, GMAIL_INDEX_PROVIDER, PurgeCause.DISCONNECTED, datetime.now(timezone.utc),
+                    mailbox=creds.account.label, account=creds.account.subject)
+
             await _remove_all(g.user_id, GMAIL)
 
-            logger.info(f"🔌 Gmail disconnected for user={g.user_id[:8]} (indexed data preserved)")
+            logger.info(f"🔌 Gmail disconnected for user={g.user_id[:8]} (index deleted in 24 h unless reconnected)")
             return jsonify({"success": True}), 200
         except Exception as exc:
             logger.error(f"Error disconnecting Gmail: {exc}", exc_info=True)
@@ -1929,7 +2037,7 @@ def create_user_cabinet_blueprint(
             _indexing_block(connection),
         )
         needs_reconnect = connection.state is ConnectionState.NEEDS_RECONNECT or not grant_present
-        return {
+        row = {
             "connection_id": connection.connection_id,
             "mount_name": connection.mount_name,
             "kind": connection.kind,
@@ -1949,6 +2057,9 @@ def create_user_cabinet_blueprint(
             "indexing": indexing,
             "reconnect": {"credential_id": connection.credential_id} if needs_reconnect else None,
         }
+        if connection.purge is not None:   # a lost grant: the drive's data waits for its deletion
+            row["deletion"] = _deletion_json(connection.purge)
+        return row
 
     async def _drive_notes_for(user_id: str) -> dict:
         if drive_notes is None:
@@ -1964,7 +2075,8 @@ def create_user_cabinet_blueprint(
     @drive_route
     async def drive_connections_list():
         """The drive card: one row per live connection, the default name "Add a drive" prefills, the primary's id.
-        A row whose grant is rejected or gone carries its own `reconnect`; there is no drive-level reconnect flag."""
+        A row whose grant is rejected or gone carries its own `reconnect` (and, inside its deletion window, `deletion`);
+        there is no drive-level reconnect flag. `pending_deletion` lists the disconnected drives inside theirs."""
         user_id = g.user_id
         # the independent reads run together; the rows follow once the list, the primary and the notes are known
         live, primary, notes, default_name, mirror_root = await asyncio.gather(
@@ -1982,6 +2094,15 @@ def create_user_cabinet_blueprint(
             "primary_connection_id": primary_id,
             "mirror_root": mirror_root,
         }
+        # disconnected drives whose data waits for its deletion (decisions/disconnect_purge_24h.md): a reconnect of
+        # the same drive within the window keeps it
+        pending = [c for c in await drive_connections.list_for_user(user_id, include_disconnected=True)
+                   if c.state is ConnectionState.DISCONNECTED and c.purge is not None]
+        if pending:
+            body["pending_deletion"] = [
+                {"connection_id": c.connection_id, "mount_name": c.mount_name, "kind": c.kind,
+                 "provider_label": connectors.get(c.kind).label if connectors is not None else "",
+                 "deletion": _deletion_json(c.purge)} for c in pending]
         return jsonify(body), 200
 
     @bp.route("/api/drive/connections/<connection_id>/name", methods=["PUT"])
@@ -2275,11 +2396,15 @@ def create_user_cabinet_blueprint(
     @bp.route("/api/gmail/data", methods=["DELETE"])
     @auth_required
     async def gmail_delete_data():
-        """Delete all indexed email facts. Irreversible — requires re-indexing."""
+        """Delete everything derived from the mailbox: mail documents, indexing jobs, reader pages, indexing state
+        (`purge_windows.purge_mailbox`). Irreversible — requires re-indexing. Without `purge_windows`, mail documents only."""
         if not indexed_email_repo:
             return jsonify({"error": "Gmail integration not configured"}), 501
         try:
-            await indexed_email_repo.delete_by_user(g.user_id)
+            if purge_windows is not None:
+                await purge_windows.purge_mailbox(g.user_id)
+            else:
+                await indexed_email_repo.delete_by_user(g.user_id)
             logger.info(f"🗑️ Gmail indexed data deleted for user={g.user_id[:8]}")
             return jsonify({"success": True}), 200
         except Exception as exc:
@@ -2288,5 +2413,7 @@ def create_user_cabinet_blueprint(
 
     register_external_worker_routes(bp, auth_required, external_tasks, mcp_authorization)
     register_memory_inbox_routes(bp, auth_required, facts_unlock_required, memory_inbox, user_repo, mcp_authorization)
+    register_consent_routes(bp, auth_required, user_repo,
+                            lambda: connectors.specs().values() if connectors is not None else ())
     register_admin_routes(bp, owner_only, config_admin, provider_catalogue)
     return bp

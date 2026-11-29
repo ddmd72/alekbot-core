@@ -197,3 +197,16 @@ async def test_download_missing_names_the_file(store):
 async def test_get_url_is_the_bucket_url_of_the_users_file(store):
     url = await store.get_url("report (1).docx", "u1")
     assert url == f"https://storage.googleapis.com/{BUCKET}/u1/files/report (1).docx"
+
+
+async def test_list_files_gives_the_metadata_of_the_users_uploads_only(store):
+    await store.upload(b"%PDF lease", "lease.pdf", "u1", "application/pdf")
+    await store.upload(b"x", "a.txt", "u1", "text/plain")
+    await store.upload(b"other", "other.txt", "u10", "text/plain")
+
+    listed = await store.list_files("u1")
+
+    assert [(f.name, f.content_type, f.size) for f in sorted(listed, key=lambda f: f.name)] == [
+        ("a.txt", "text/plain", 1), ("lease.pdf", "application/pdf", 10)]
+    assert all(f.updated is not None for f in listed)
+    assert await store.list_files("nobody") == []

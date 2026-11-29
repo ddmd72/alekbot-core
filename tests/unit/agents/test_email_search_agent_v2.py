@@ -315,3 +315,19 @@ async def test_you_received_lists_the_shown_cards_in_the_v1_shape():
 async def test_an_empty_request_fails(query):
     response = await _run(_agent(ScriptedSlotsLLM([])), query)
     assert response.status == AgentStatus.FAILED and response.error == "No query provided"
+
+
+class PendingMailbox(Mailbox):
+    """A mailbox whose index waits for its deletion (decisions/disconnect_purge_24h.md)."""
+
+    async def index_deletion_pending(self, user_id: str) -> bool:
+        return True
+
+
+async def test_an_index_waiting_for_its_deletion_is_not_searched():
+    llm = ScriptedSlotsLLM([_slots()])
+    mailbox = PendingMailbox()
+    response = await _run(_agent(llm, mailbox=mailbox), "what did Example School send")
+    assert response.status == AgentStatus.FAILED
+    assert "deleted 24 hours after" in (response.error or "")
+    assert llm.requests == [] and mailbox.calls == []                    # no slots call, no live listing

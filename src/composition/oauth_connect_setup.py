@@ -4,7 +4,8 @@ activations, the revocation service and the connect service.
 Each activation runs after `OAuthConnectService` saved a consent (it logs an activation that raises, and the connect
 still counts). They are composition's, so no service imports another (REQ-ARCH-22), and every step inside one is best
 effort, logged, as the four old callbacks did:
-- MAIL: R1's `consented` (the disconnect mark and the notice flag go).
+- MAIL: the deletion window's consent (`DataPurgeWindowService.mail_consented`: the same account closes it, another
+  purges the old mailbox first), then R1's `consented` (the disconnect mark and the notice flag go).
 - TASKS: only for the To Do kind (compared with the To Do spec resolved once, here): `consented`, then the
   `setup_microsoft_todo` task (its read-modify-save of the config then reads the cleared flag). Google Tasks: nothing.
 - DRIVE: the drive activation built by `drive_connection_setup.build_drive_activation` (create or reconnect the
@@ -13,7 +14,7 @@ effort, logged, as the four old callbacks did:
 
 Public interface:
     build_oauth_edges(config) -> List[OAuthProviderPort]
-    build_connect_activations(*, reconnect, todo_connector, task_queue, drive_activation)
+    build_connect_activations(*, reconnect, todo_connector, task_queue, drive_activation, purge_windows=None)
         -> Dict[Integration, Activation]
     build_oauth_connect_service(db_client, env_config, *, connectors, credentials, cipher, digest_key, revocation,
                                 activations, redirect_uri) -> OAuthConnectService
@@ -27,10 +28,12 @@ from ..config.environment import EnvironmentConfig
 from ..domain.connector_spec import ConnectorSpec
 from ..domain.integration import Integration
 from ..domain.oauth_credential import OAuthCredential
+from ..domain.oauth_flow import OAuthFlow
 from ..ports.cipher_port import CipherPort
 from ..ports.oauth_provider_port import OAuthProviderPort
 from ..ports.task_queue import TaskQueue
 from ..services.credential_revocation_service import CredentialRevocationService
+from ..services.data_purge_window_service import DataPurgeWindowService
 from ..services.integration_reconnect_service import IntegrationReconnectService
 from ..services.oauth_connect_service import OAuthConnectService
 from ..utils.logger import logger
@@ -57,7 +60,8 @@ def build_oauth_edges(config: dict) -> List[OAuthProviderPort]:
 
 def build_connect_activations(*, reconnect: IntegrationReconnectService, todo_connector: ConnectorSpec,
                               task_queue: Optional[TaskQueue],
-                              drive_activation: Optional[Activation]) -> Dict[Integration, Activation]:
+                              drive_activation: Optional[Activation],
+                              purge_windows: Optional[DataPurgeWindowService] = None) -> Dict[Integration, Activation]:
     """The activation of each integration (module docstring). `drive_activation` is None when no drive is wired: a
     drive consent then only stores its credential (logged)."""
 
@@ -70,10 +74,16 @@ def build_connect_activations(*, reconnect: IntegrationReconnectService, todo_co
             logger.error(f"💥 Clearing the reconnect state of {integration.value} failed for user={user_id[:8]}: "
                          f"{type(exc).__name__}", exc_info=True)
 
-    async def mail(credential: OAuthCredential) -> None:
+    async def mail(credential: OAuthCredential, flow: Optional[OAuthFlow] = None) -> None:
+        if purge_windows is not None:
+            try:     # best effort: a failure is logged; the window stays and the hourly sweep sees it
+                await purge_windows.mail_consented(credential)
+            except Exception as exc:
+                logger.error(f"💥 The Gmail deletion window of user={credential.user_id[:8]} was not settled at the "
+                             f"consent: {type(exc).__name__}", exc_info=True)
         await consented(credential.user_id, Integration.MAIL)
 
-    async def tasks(credential: OAuthCredential) -> None:
+    async def tasks(credential: OAuthCredential, flow: Optional[OAuthFlow] = None) -> None:
         if credential.kind != todo_connector.kind:
             return                       # Google Tasks: nothing runs after its consent, as before
         await consented(credential.user_id, Integration.TASKS)
@@ -85,12 +95,12 @@ def build_connect_activations(*, reconnect: IntegrationReconnectService, todo_co
             logger.error(f"💥 Enqueueing the To Do setup failed for user={credential.user_id[:8]}: "
                          f"{type(exc).__name__}", exc_info=True)
 
-    async def drive(credential: OAuthCredential) -> None:
+    async def drive(credential: OAuthCredential, flow: Optional[OAuthFlow] = None) -> None:
         if drive_activation is None:
             logger.warning(f"Drive consent of user={credential.user_id[:8]} stored with no drive wired; "
                            f"no connection created")
             return
-        await drive_activation(credential)
+        await (drive_activation(credential) if flow is None else drive_activation(credential, flow))
 
     return {Integration.MAIL: mail, Integration.TASKS: tasks, Integration.DRIVE: drive}
 

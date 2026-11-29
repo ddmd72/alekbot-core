@@ -10,6 +10,7 @@ is refused and touches nothing. `test_access_cookie_one_reader.py` keeps a ninth
 from dataclasses import dataclass
 from typing import Awaitable, Callable, List
 
+from unittest.mock import MagicMock
 import pytest
 from quart import Quart
 
@@ -56,7 +57,7 @@ def _cabinet(w: World):
 
 
 def _oauth(w: World):
-    return create_oauth_blueprint(
+    return create_oauth_blueprint(user_repo=MagicMock(), 
         auth_service=w.wire("auth_service"), cabinet_sessions=w.kit.verifier,
         device_sessions=w.kit.device_sessions, auth_registry=w.wire("auth_registry"),
         auth_config=type("Cfg", (), {"oauth_redirect_uri": "https://cabinet.example.com/auth/callback"})(),

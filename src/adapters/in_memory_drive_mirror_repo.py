@@ -161,3 +161,7 @@ class InMemoryDriveMirrorRepository(DriveMirrorRepository):
 
     async def pinned_keys(self, user_id: str) -> FrozenSet[str]:
         return frozenset(d.content_key for d in self._user(user_id) if d.content_key and self._pins(d))
+
+    async def pinned_elsewhere(self, user_id: str, content_key: str, drive_identity: str) -> bool:
+        return bool(content_key) and any(d.content_key == content_key and self._pins(d) and d.drive_identity != drive_identity
+                                         for d in self._user(user_id))

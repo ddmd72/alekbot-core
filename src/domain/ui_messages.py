@@ -114,6 +114,11 @@ class UIMessage(Enum):
     # only; the paths travel in the attached list, so no file name is ever part of the chat text.
     DRIVE_INACCESSIBLE_NOTICE = "drive_inaccessible_notice"
     DRIVE_INACCESSIBLE_LIST_TITLE = "drive_inaccessible_list_title"
+    # The one chat notice of a Cabinet disconnect (decisions/disconnect_purge_24h.md): `{what}` is DATA_DELETION_GMAIL or
+    # DATA_DELETION_DRIVE (with `{name}`, the drive's name), `{hours}` the hours left. A lost grant has its reconnect notice.
+    DATA_DELETION_NOTICE = "data_deletion_notice"
+    DATA_DELETION_GMAIL = "data_deletion_gmail"
+    DATA_DELETION_DRIVE = "data_deletion_drive"
     # A reminder fire that ended final with nothing sent: not re-run (`execute_reminder`); `{name}` is the note text.
     REMINDER_NOT_RUN = "reminder_not_run"
     # The refused wake-up of a worker (EXTERNAL_TASK_QUEUE_RFC §5.8): `{label}` and the closed `WakeRefusal` `{code}`.

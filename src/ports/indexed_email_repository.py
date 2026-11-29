@@ -7,6 +7,7 @@ from abc import ABC, abstractmethod
 from datetime import datetime
 from typing import Dict, List, Optional, Union
 
+from src.domain.data_purge_window import PurgeCause, PurgeWindow
 from src.domain.email import IndexedEmail, IndexingState
 from src.domain.reconnect_policy import Cleared
 
@@ -56,13 +57,31 @@ class IndexedEmailRepository(ABC):
         (no past connection, nothing for R1 to see). The only writer of these two fields."""
 
     @abstractmethod
+    async def open_purge_window(self, user_id: str, provider: str, cause: PurgeCause, now: datetime, *,
+                                mailbox: str, account: str) -> PurgeWindow:
+        """Open the deletion window on the indexing state (`decisions/disconnect_purge_24h.md`), set once: a window
+        already open is kept as stored (with its mailbox and account) and returned. A missing state is created with the
+        window only (no cursor), so mail stored by a first job that never completed is still purged. One transaction."""
+
+    @abstractmethod
+    async def set_purge_marks(self, user_id: str, provider: str, *, alerted_at: Optional[datetime] = None,
+                              notified: Optional[bool] = None) -> None:
+        """Field-level update of the open window's alert time and notice flag (None leaves a field as stored). No open
+        window, or no state: nothing is written."""
+
+    @abstractmethod
+    async def close_purge_window(self, user_id: str, provider: str) -> None:
+        """Remove the window (a reconnect of the same account); the cursors stay. A missing state stays missing."""
+
+    @abstractmethod
     async def list_indexing_user_ids(self, provider: str) -> List[str]:
         """The users that have an indexing state for `provider`, sorted (R1 lists users from the feature store, never
         from the credential store)."""
 
     @abstractmethod
     async def clear_indexing_state(self, user_id: str, provider: str) -> None:
-        """Delete the cursors of this user and provider. No caller in src/."""
+        """Delete the indexing state of this user and provider (cursors, flags, window): the last step of a mailbox
+        purge."""
 
     @abstractmethod
     async def count_by_user(
@@ -72,8 +91,8 @@ class IndexedEmailRepository(ABC):
 
     @abstractmethod
     async def delete_by_user(self, user_id: str) -> None:
-        """Delete every fact of user_id, across all providers, until none is left; other users and the cursors are
-        untouched. Called on Gmail disconnect. Does not affect biographical facts."""
+        """Delete every mail document of user_id (record and card), across all providers, until none is left; other
+        users and the cursors are untouched. One step of a mailbox purge (`DataPurgeWindowService.purge_mailbox`). Does not affect memory facts."""
 
     @abstractmethod
     async def get_unconsolidated_batch(

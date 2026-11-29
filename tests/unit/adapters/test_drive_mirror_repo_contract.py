@@ -344,3 +344,16 @@ async def test_backend_error_is_store_unavailable(adapter, error):
     for call in calls:
         with pytest.raises(DriveIndexStoreUnavailable):
             await call
+
+
+# -- the purge of one drive (decisions/disconnect_purge_24h.md): another drive's pins keep a store entry -----------
+
+async def test_pinned_elsewhere_counts_only_another_drive_s_pins(repo):
+    await save(repo, doc("a", state=MIRROR_ARCHIVED, content_key="ck1"),
+               doc("b", drive=D2, state=MIRROR_DETACHED, content_key="ck2"),
+               doc("c", drive=D2, content_key="ck1"))                       # active on D2: no pin
+    assert await repo.pinned_elsewhere(U, "ck1", D1) is False
+    assert await repo.pinned_elsewhere(U, "ck1", D2) is True
+    assert await repo.pinned_elsewhere(U, "ck2", D1) is True
+    assert await repo.pinned_elsewhere(U, "", D1) is False
+    assert await repo.pinned_elsewhere("v", "ck2", D1) is False

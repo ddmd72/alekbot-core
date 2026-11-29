@@ -524,6 +524,19 @@ class NoWriteIndexedEmails(IndexedEmailRepository):
                                   disconnected_by_user_at: Any = None) -> None:
         self.writes.append({"kind": "set_reconnect_flags"})
 
+    async def open_purge_window(self, user_id: str, provider: str, cause: Any, now: Any, *, mailbox: str,
+                                account: str) -> Any:
+        from src.domain.data_purge_window import open_window
+        self.writes.append({"kind": "open_purge_window"})
+        return open_window(None, cause, now)
+
+    async def set_purge_marks(self, user_id: str, provider: str, *, alerted_at: Any = None,
+                              notified: Optional[bool] = None) -> None:
+        self.writes.append({"kind": "set_purge_marks"})
+
+    async def close_purge_window(self, user_id: str, provider: str) -> None:
+        self.writes.append({"kind": "close_purge_window"})
+
     async def list_indexing_user_ids(self, provider: str) -> List[str]:
         return await self._real.list_indexing_user_ids(provider)
 

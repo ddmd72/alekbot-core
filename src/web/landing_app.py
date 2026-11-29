@@ -1,5 +1,5 @@
 """
-Public front door: the landing page at `/`, its share image, the Alek avatar and `robots.txt`.
+Public front door: the landing page at `/`, its share image, the Alek avatar, the `/privacy` and `/terms` pages and `robots.txt`.
 
 `/` used to redirect everyone to the login. A visitor without a session now gets a static page
 (it is the GitHub repo's homepage); a signed-in owner still lands in the Cabinet. Nothing here
@@ -11,12 +11,17 @@ from quart import Blueprint, redirect, send_file
 
 from src.web.cabinet_auth import CabinetSessionVerifier
 
-_ROBOTS = "User-agent: *\nAllow: /$\nDisallow: /\n"
+_ROBOTS = "User-agent: *\nAllow: /$\nAllow: /privacy$\nAllow: /terms$\nDisallow: /\n"
 
 
 def create_landing_blueprint(cabinet_sessions: CabinetSessionVerifier) -> Blueprint:
     bp = Blueprint("landing", __name__)
     static_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+
+    async def _page(name: str):
+        response = await send_file(os.path.join(static_dir, name), mimetype="text/html")
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
     @bp.route("/", methods=["GET"])
     async def root():
@@ -28,6 +33,15 @@ def create_landing_blueprint(cabinet_sessions: CabinetSessionVerifier) -> Bluepr
         # Revalidate on every load: send_file's 12 h max-age would serve a stale page after deploys.
         response.headers["Cache-Control"] = "no-cache"
         return response
+
+    # The legal texts (decisions/consent_records_and_legal_pages.md): public, so the consent sheets and the sign-in can link them.
+    @bp.route("/privacy", methods=["GET"])
+    async def privacy():
+        return await _page("privacy.html")
+
+    @bp.route("/terms", methods=["GET"])
+    async def terms():
+        return await _page("terms.html")
 
     @bp.route("/og.png", methods=["GET"])
     async def og_image():
