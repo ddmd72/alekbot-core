@@ -1,7 +1,7 @@
 # RFC: Agent Communication Protocol v2 - Simplified (Registry Pattern)
 
 **Status:** Implemented (2026-02-21)  
-**History:** a point-in-time design record; how it works now: [README.md](../05_building_blocks/agent_registry/README.md)
+**History:** a point-in-time design record; how it works now: [README.md](../05_building_blocks/specialist_agents/README.md)
 **Date:** 2026-02-12  
 **Milestone:** Phase 2 - Multi-Agent Evolution  
 **Supersedes:** ACP v1 (src/domain/agent.py) and the complex ACP v2 variant (since removed)
@@ -1053,8 +1053,8 @@ IntentDef(
 
 **Building Blocks:**
 
-- [Agent Registry](../05_building_blocks/agent_registry/README.md)
-- [Hybrid Router](../05_building_blocks/hybrid_router/README.md)
+- [Agent Registry](../05_building_blocks/specialist_agents/README.md)
+- [Hybrid Router](../05_building_blocks/smart_orchestrator/ENGINEERING.md)
 
 **Industry References:**
 

@@ -227,7 +227,7 @@ only). None are on the migration path.
 `src/adapters/CLAUDE.md` (tier→model table, the reasoning-effort-floor note, caching mechanics),
 root `CLAUDE.md` (Economics / Smart model note if BALANCED/PERFORMANCE defaults shift), a decision record
 `docs/04_solution_strategy/decisions/gpt_5_6_adoption.md` (backward-looking summary once shipped),
-`docs/05_building_blocks/openai_integration/README.md`.
+`docs/05_building_blocks/model_providers/README.md`.
 
 ---
 

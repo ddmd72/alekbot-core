@@ -13,10 +13,10 @@ Project ID, service and user IDs come from `.env` / memory, never from this file
 | What happened, errors, tracebacks, control flow | Cloud Logging (this file, below) |
 | The actual prompt and response of an LLM call, tokens, history over many turns | BigQuery `prompt_content` |
 | Who delegated to whom, what each call got and returned, failed calls | Logfire |
-| Memory over time per process | BigQuery `alek_memory_dev` (`docs/05_building_blocks/memory_telemetry/README.md`) |
+| Memory over time per process | BigQuery `alek_memory_dev` (§ Memory telemetry below) |
 
-The content stores (BigQuery, Logfire) and their sensitivity rules are described in
-[`observability_strategy`](../05_building_blocks/observability_strategy/README.md).
+Why the content stores (BigQuery, Logfire) are split as they are, and their sensitivity rules:
+[observability](../05_building_blocks/observability/README.md).
 
 ## How a log line is produced
 
@@ -92,7 +92,8 @@ expiry (`src/adapters/bigquery_prompt_content_adapter.py`). A failed call has no
   `false` (`src/config/settings.py`); `cloudbuild-dev.yaml` sets both for the service and the job. Locally set both in
   `.env` to capture.
 - Read it with `bq query --project_id=<PROJECT_ID> --use_legacy_sql=false --format=json`. Use JSON: `request_text` is
-  multi-line and breaks CSV. Columns and the recording rules are in [`observability_strategy`](../05_building_blocks/observability_strategy/README.md).
+  multi-line and breaks CSV. Columns: the root `CLAUDE.md` § Debugging Cloud Run; the recording point is
+  `src/agents/base_agent.py::BaseAgent._call_llm` (its rules: `src/agents/CLAUDE.md`).
 - `trace_id` carries a `tr_` prefix (`src/utils/telemetry.py`); strip it before joining to Logfire. The stored
   `span_id` is the enclosing span, and there is no `parent_span_id`, so BigQuery cannot answer relationship questions.
 - The deep-research runner calls the Claude SDK directly and bypasses `LLMPort`, so its prompts and per-turn calls are
@@ -118,3 +119,93 @@ Traps:
 
 Logfire exposes an MCP server, so an agent session can run SQL over the telemetry. That is local tooling, not a
 project dependency: nothing is added to `requirements.txt` or the container.
+
+## Memory telemetry
+
+Every process (`main.py`, `indexer_main.py`, `relay_main.py`, `job_main.py`) samples its own memory and writes
+`memory.*` records (`memory.boot`, `memory.sample`, `memory.scope`, `memory.payload`, `memory.census`) as structured log
+lines; a log sink routes them to BigQuery (sink and dataset: [README.md](README.md) § Memory telemetry sink). Record
+shapes: `src/domain/memory_telemetry.py` (`sample_fields`, `scope_fields`); rationale:
+[`memory_telemetry.md`](../04_solution_strategy/decisions/memory_telemetry.md).
+
+### Analyst caveats
+
+- `usage_mb` is the container's metered memory (cgroup), the figure Cloud Run kills on. It includes the in-memory
+  writable layer (`/tmp`, reported as `tmp_mb`), which `rss_mb` does not.
+- `children[]` and `scopes[]` are capped (`sample_fields`: largest children first, oldest scopes first), so use
+  `n_children` / `n_scopes` for the true count.
+- **`delta_mb` is the container's change, not the unit's.** It includes everything that ran alongside.
+  `concurrent` (`src/utils/memory_scope.py::_Open.concurrent_peak`) counts every scope open at the busiest moment,
+  including the unit's own enclosing and nested scopes. So `concurrent = 1` proves nothing else overlapped, but a chat
+  turn that ran an agent has `concurrent >= 2` even when it ran alone. For such units read the overlapping
+  `memory.sample` rows (their `scopes[]`).
+- **`usage_peak_mb` can miss a spike shorter than the sample interval.** It is the highest sample a tick saw while the
+  scope was open, plus its start and end reads.
+- **`memory.payload` covers OpenAI only.** Claude, Gemini and Grok requests are not measured. It can be joined to
+  `memory.scope` by `trace_id`, which for a payload row is in the log labels, not in `jsonPayload`; both ids come from
+  the request's tracing context and are not guaranteed equal.
+- **The census is slow by design.** `tracemalloc` slows the process and holds bookkeeping memory: switch it on for one
+  investigation window and off after. `traced_mb` counts Python allocations since tracing started; `usage_mb` is the
+  whole container, so the two differ by the interpreter, native libraries and the tracing bookkeeping.
+- **Reading a census.** `MEMORY_TRACEMALLOC` switches it on at process start, so only later allocations are attributed.
+  After a long `chat_turn` scope (at most one cycle per cooldown, `src/domain/memory_telemetry.py`) it writes three
+  `memory.census` rows: `turn_end` (what still holds memory when the turn ends), `idle` (the same after a quiet delay;
+  the cycle only waits, it does not check that no scope is open) and `released` (after `gc.collect()` and
+  `malloc_trim(0)`). `usage_after_mb` well below `usage_before_mb` means the process held free allocator pages; no drop
+  with `traced_mb` still high means a live reference holds the memory, and `sites[0]` names the allocating line.
+- **Cloud Run throttles CPU outside requests** (request-based billing). The sampler then runs in bursts and a census, which needs CPU after the response has gone
+  out, may never complete. For a census window turn CPU throttling off on the service (instance-based billing while
+  it is off) and restore it afterwards. That is a live Cloud Run change: the owner decides it.
+- **Rows are not time.** The sampling interval depends on pressure and on `MEMORY_SAMPLE_INTERVAL_S`, so weight rows by
+  their interval when computing a duration (third query below; under throttling real gaps are longer, so that figure
+  is a lower bound). `boot` separates processes of one revision.
+
+### Queries
+
+BigQuery, dataset `alek_memory_dev`, table `run_googleapis_com_stdout`, date-partitioned (retention: the deployment
+doc). Replace `<PROJECT_ID>`. The columns are fields of `jsonPayload`; the `CAST`s guard against numeric fields typed as
+strings.
+
+Peak container memory per hour, per service:
+
+```sql
+SELECT TIMESTAMP_TRUNC(timestamp, HOUR) AS hr, jsonPayload.svc AS svc,
+       MAX(CAST(jsonPayload.usage_mb AS FLOAT64)) AS peak_mb
+FROM `<PROJECT_ID>.alek_memory_dev.run_googleapis_com_stdout`
+WHERE jsonPayload.event = 'memory.sample' AND timestamp > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 14 DAY)
+GROUP BY hr, svc ORDER BY hr
+```
+
+Which work units were open at the highest samples (the black box for an OOM):
+
+```sql
+SELECT timestamp, jsonPayload.svc, jsonPayload.usage_pct, jsonPayload.n_scopes, jsonPayload.scopes
+FROM `<PROJECT_ID>.alek_memory_dev.run_googleapis_com_stdout`
+WHERE jsonPayload.event = 'memory.sample' AND CAST(jsonPayload.usage_pct AS FLOAT64) >= 85
+ORDER BY timestamp DESC LIMIT 50
+```
+
+How long memory stayed above a level, per process. The query hardcodes each sample's sleep interval: 1 s at or above
+75% usage (`PRESSURE_SAMPLE_AT_PCT`), otherwise 15 s (`BASE_SAMPLE_INTERVAL_S`). Change the 15 if a process ran with
+`MEMORY_SAMPLE_INTERVAL_S` (`memory.boot` carries `interval_s`). A CPU-throttled sampler stalls, so the result is a
+lower bound:
+
+```sql
+SELECT jsonPayload.svc AS svc, jsonPayload.boot AS boot,
+       SUM(IF(CAST(jsonPayload.usage_pct AS FLOAT64) >= 75, 1, 15)) / 60 AS minutes_over_500mb
+FROM `<PROJECT_ID>.alek_memory_dev.run_googleapis_com_stdout`
+WHERE jsonPayload.event = 'memory.sample' AND CAST(jsonPayload.usage_mb AS FLOAT64) > 500
+GROUP BY svc, boot ORDER BY minutes_over_500mb DESC
+```
+
+Heaviest work units by memory growth, among units that overlapped no other scope (`concurrent = 1`). This keeps
+leaf scopes (agent executions without nested scopes, subprocesses) and drops most chat turns and worker tasks, which
+nest others; for those read the samples instead:
+
+```sql
+SELECT jsonPayload.kind AS kind, jsonPayload.name AS name, COUNT(*) AS n,
+       AVG(CAST(jsonPayload.delta_mb AS FLOAT64)) AS avg_delta_mb, MAX(CAST(jsonPayload.dur_s AS FLOAT64)) AS max_s
+FROM `<PROJECT_ID>.alek_memory_dev.run_googleapis_com_stdout`
+WHERE jsonPayload.event = 'memory.scope' AND CAST(jsonPayload.concurrent AS INT64) = 1
+GROUP BY kind, name ORDER BY avg_delta_mb DESC
+```

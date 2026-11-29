@@ -1,7 +1,8 @@
 # Living docs: what they hold, who owns which code, how they stay current
 
-**Status:** Accepted (owner decision, 2026-11-20). The general contract is in `docs/README.md` § Living docs; the
-block-specific part is in `docs/05_building_blocks/README.md` § Contract. This record holds the reasons.
+**Status:** Amended by [human_docs_contract.md](human_docs_contract.md) (2026-11-29): these rules now apply to the engineering references only.
+Accepted (owner decision, 2026-11-20). The general contract is in `docs/README.md` § How each layer stays current; the
+block-specific part is in `docs/04_solution_strategy/decisions/human_docs_contract.md`. This record holds the reasons.
 
 ## Context
 

@@ -255,7 +255,7 @@ Findings are resolved in the artefact; a gate re-runs when a finding changed the
 
 ## 15. Delivery C — text files in a skill
 
-**Status:** revision 2, implemented on `feat/skill-files`; G3 passed 2026-10-06; deploy + live acceptance pending. The design was agreed with the owner in chat on 2026-10-06. G1 on revision 1 returned "needs revision"; its findings are resolved below (§15.11). Revision 2 changes the design: files are text only and stored in Firestore. Scripts stay out of scope (§4).
+**Status:** revision 2, implemented on `main`; G3 passed 2026-10-06; the live acceptance of §15.9 is not recorded here. The design was agreed with the owner in chat on 2026-10-06. G1 on revision 1 returned "needs revision"; its findings are resolved below (§15.11). Revision 2 changes the design: files are text only and stored in Firestore. Scripts stay out of scope (§4).
 
 ### 15.1 Why
 

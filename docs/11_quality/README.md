@@ -1,16 +1,16 @@
-<!-- living-doc
-covers:
-  .github/workflows/ci.yml
-  .github/workflows/render.yml
-  .github/workflows/widget_renderer.yml
-  .github/workflows/mutation.yml
-  .github/workflows/parity.yml
-  .github/workflows/living_docs.yml
+<!-- human-doc
+about:
+  .github/workflows/
   scripts/ci/
   scripts/check_coverage_layers.py
   scripts/check_coverage_thresholds.py
   scripts/quality/
   scripts/seed_testmondata.py
+  scripts/pii_gate/
+  scripts/contracts/
+  .githooks/
+  contracts/
+  tests/contracts/
   tests/support/semantic_mutants/
   tests/plugins/
   .coveragerc
@@ -19,82 +19,104 @@ covers:
   mypy.ini
   mypy-adapters.ini
 -->
-# 11 Quality
 
-Quality is enforced by gates that run, not by documents. This doc says what each gate is for and what runs where. What
-each `make` target does: root `CLAUDE.md` Commands. Test rules (fakes over call assertions, the offline unit suite,
-the reviewer rule, where a test goes): [`tests/CLAUDE.md`](../../tests/CLAUDE.md).
+# 11 Quality: gates that run
 
-## Gates
+Quality here is not a promise written in a document. It is a set of checks that run and go red. The reason is the way
+the system is built: one developer, with most of the code written together with AI assistants. Generated code arrives
+faster than anyone can read it line by line, and the only enforcement that keeps up with it is a check that runs on
+every change. So a rule that matters is written as a test or a gate, and the documents explain why it exists.
 
-| Gate | Why it exists | Entry point |
-|------|---------------|-------------|
-| `make check` | the inner-loop gate: lint, strict types on `src/domain` + `src/ports`, the unit and architecture suite without slow tests, offline integration tests, offline G2 | `Makefile` (`check`) |
-| `make ci` | `check` plus slow tests and the coverage gates below; the one definition of "green" | `Makefile` (`ci`), `.github/workflows/ci.yml` |
-| Global coverage floor | a single floor on the whole tree | `Makefile` (`COVERAGE_FLAGS`) |
-| Per-file coverage table | files whose coverage is load-bearing (named by an RFC) cannot silently slip behind the global number | `scripts/check_coverage_thresholds.py::THRESHOLDS` |
-| Per-layer floors and never-run check | a global number lets a well-covered layer hide a poorly covered one, and a file no test imports is absent from a plain report; so each layer has its own branch-aware floor and a measured file with no executed line fails | `scripts/check_coverage_layers.py` |
-| Architecture tests | hexagonal import rules (REQ-ARCH-*), production wiring and reachability | `tests/unit/` (map in `tests/CLAUDE.md`) |
-| Adapter contracts | wire tests at the SDK boundary plus named per-provider rules | `docs/how_to/ADAPTER_WIRE_TESTING.md`, `tests/contracts/adapter_contracts.py` |
-| Timing tests | wall-clock and CPU thresholds are flaky under load, so they are off the PR gate | `Makefile` (`test-timing`) |
+## Tests are the specification
 
-Floor rule (`scripts/check_coverage_layers.py` docstring): a floor rises; it may be lowered only in the PR that needs it,
-with a one-line reason next to the value and the reviewer's OK, so the owner sees the lowering in the diff. When measured coverage is clearly
-above a floor the script says so, and the floor is raised in the same change.
+What the system must do is written down as tests. They are the specification, and they carry weight: a failing test
+is a signal about the code, not an obstacle in the way of a change.
 
-## What CI runs
+From this follows the reviewer rule, a standing rule of the owner: **the one who writes the code never edits an
+existing test to make that code pass.** When a change turns a test red, the implementer stops, records which test
+failed and why, and hands it to a reviewer. The reviewer decides each test on its own. Either the test encodes
+behaviour the specification intentionally changes, and the reviewer edits that test and justifies it; or the code is
+wrong, and the implementer fixes the code. A test is never weakened to let code through: no deleted assertions, no
+loosened checks, no skips. New behaviour gets new tests. Purely mechanical adaptations, such as a rename, go in a
+commit of their own that the reviewer checks for one thing: that no assertion changed. Tests of deleted code are
+deleted with it, and tests of behaviour that moved or got a stronger test are retired with the covering test named.
 
-`.github/workflows/ci.yml`:
-- **`check` job:** `make ci` on every PR and every push to `main`, then a pass/fail post to Slack. It is the source of the coverage numbers.
-- **`timing` job:** `make test-timing` after a merge to `main`, never on a PR (owner decision: it fails on a loaded runner).
-- **Docs-only rule.** `scripts/ci/docs_only.py::is_docs_only` is the one definition of "documentation"; the trap is that
-  `src/skills/` Markdown is not docs, because the skill loader bundles it into prompts. A docs-only change skips `make ci` (also on a push to `main`, and in the `timing` job) but
-  still runs the doc-reading tests, `scripts/ci/docs_only.py::DOC_READING_TESTS`. An empty change list is not docs-only
-  (fail safe). A test that starts reading `docs/` must join that tuple (`tests/unit/scripts/test_docs_only.py` fails otherwise); a test reading a root `*.md` or a `CLAUDE.md` is a known gap the scan cannot see.
+Tests check results, not conversations between objects. A test of a store or a service asserts what ends up stored
+and what a reader gets back, against a fake that really evaluates what it is given, rather than asserting which
+method was called with which arguments. The fakes are held to the real thing too: one set of scenarios, each with one
+expected answer, runs against the fake, against an emulator and, every week, against a real test database, so a fake
+that drifts from the real service is caught.
 
-`.github/workflows/render.yml` (after a merge to `main`, on a PR that touches its inputs, and by hand): ci.yml installs no
-node modules or browser, so the DOCX / PDF / HTML render tests skip there. This workflow installs them on a plain runner,
-runs exactly those tests and goes red when one skips for a missing prerequisite (`scripts/ci/check_junit_ran.py`). A second
-job builds both targets of `Dockerfile.sandbox` locally (never pushed) and runs the `docker`-marked tests; red on a skip.
-No secrets, no Slack.
+The main test suite is offline: a network guard fails any test that tries to reach a real service. Architecture tests
+hold the layering rules of the hexagonal design and check that the production wiring is complete.
 
-`.github/workflows/widget_renderer.yml` (on a PR that touches the in-process widget renderer, its tests or
-`requirements.txt`, and by hand): the renderer production uses (`PlaywrightHtmlRenderer`) against a real Playwright
-Chromium, whose version `requirements.txt` pins; red when one of its tests skips. It does not test the main image's own
-system libraries (the runner is `ubuntu-latest`). No secrets, no Slack.
+## One definition of green
 
-Weekly cloud workflows (`mutation.yml`, `parity.yml`, `spec_drift.yml`) never post to Slack and do not go red on findings:
-the result is an artifact and also check-run annotations, which the scheduled routines read (a cloud session cannot download artifacts). `spec_drift.yml` diffs the providers' published specs
-against `contracts/spec_drift/` and is read by the provider-contract review.
+CI runs the same full check on every pull request and every push to the trunk, and that check is what "green" means.
+A change that touches only documentation skips it but still runs the tests that read documentation. Tests with a
+wall-clock threshold are kept off the pull-request gate, because they fail on a busy runner for reasons that have
+nothing to do with the change; they run after a merge instead. Tests that need a real browser or document toolchain
+run in a workflow of their own, which goes red when such a test was skipped for a missing prerequisite: a skipped test
+must never pass for a green one.
 
-## Mutation check
+## Floors only rise
 
-Tests are only as good as the faults they catch, so a package is done when every semantic mutant of it is killed or ruled
-equivalent. Run: `python -m tests.support.semantic_mutants --module <module> --tests <test files>` (one child pytest per
-mutant; exit 1 if any survives). The test files of a module come from `tests/support/mutation_targets.py`, which also
-registers the modules the weekly run mutates (`mutation.yml`, one job per module; survivors land in the `survivors`
-artifact). Operators: `tests/support/semantic_mutants/operators.py`. A survivor gets a new assertion in the module's
-primary test file; only the reviewer rules a mutant equivalent, in the module's `*_equivalent_mutants.txt`. Details and
-the registered-target rule: `tests/CLAUDE.md`.
+Coverage has floors: one for the whole tree, one per layer, and one per file for the files whose coverage is load
+bearing. One number for the whole tree would let a well-covered layer hide a poorly covered one, and a file that no
+test runs at all fails on its own. When measured coverage stands clearly above a floor, the floor is raised in the same
+change. A floor may be lowered only in the pull request that needs it, with a one-line reason next to the value and
+the reviewer's agreement, so the owner sees the lowering in the diff. The same holds for every list of known
+exceptions the tests carry: lines only leave such a list.
 
-## Living-docs check
+## Mutation testing proves the tests bite
 
-Contract: `docs/README.md` § Living docs. Two enforcers run here:
-- `.github/workflows/living_docs.yml` runs `scripts/ci/living_docs_pr_check.py` on every PR. A PR that changes a file a
-  living doc covers must change that doc or carry `Docs not affected: <doc path> — <reason>` in its description; the
-  script prints the paste-ready line for each missing doc.
-- `tests/unit/test_living_doc_references.py` (a doc-reading test, so it also runs on docs-only changes) checks headers,
-  paths and symbols; the header parser is `scripts/ci/living_docs.py`.
+Coverage says that a line ran, not that a test would notice if the line were wrong. Mutation testing answers the
+second question. It plants small faults in the code that change its meaning, one at a time, and runs the tests
+against each; a fault the tests do not catch survives. A package is done when every such fault is caught or a
+reviewer has ruled it equivalent to the original. A weekly run in the cloud mutates the registered modules, and each
+survivor becomes a new assertion.
 
-## Friction and fix facts
+## Contract checks against providers
 
-Two read-only commands turn the first-parent history of `origin/main` into numbers, one unit per first-parent commit (a
-merge counts against its first parent, so a whole PR is one unit). They are never a gate; a weekly routine reads them.
-- `python -m scripts.quality.friction`: per week, how much existing test code a change to `src` drags along, plus a
-  bookkeeping ratio and the most-modified test files. A squash- or rebase-merged PR has no branch commits, so it adds
-  nothing to the `test(mechanical)` part.
-- `python -m scripts.quality.fix_units`: per `fix` unit that changes `src`, the layers touched, whether a test came with
-  it, and the age of the lines it replaced.
+The adapters to model providers and other outside services are tested at the boundary of each provider's own SDK,
+never by mocking the system's own interfaces: that proves our requests are translated correctly. Named contract rules
+per provider then check that a request matches what the provider documents; when a rule fails, the adapter is wrong
+until the owner says otherwise. Mocks cannot notice a provider changing under us, so every week a check fetches the
+providers' published specifications again and compares them with saved copies, and a monthly provider-contract review
+reads that result together with the providers' changelogs and notices.
 
-Both exit 2 on an unknown ref and on a shallow clone (`git fetch --unshallow`); definitions are in the module docstrings
-of `scripts/quality/`.
+## The personal-data gate on a public repository
+
+The repository is public, and the system is a personal exocortex. So every example in code, tests, prompts and
+documents is invented, taken from an invented cast of people and places. A gate checks every commit and every pull
+request for personal data. In CI it runs a private denylist that never enters the repository and prints only counts.
+A model-based review of the meaning runs locally before every push, and its findings stay local; nothing is pushed
+until it is clean.
+
+## Documentation kept current
+
+There are two kinds of documentation, and each has its own checks.
+
+Engineering documents name the code they cover. A pull request that changes covered code must change the document or
+state in its description why the document is not affected; a CI job enforces it. A test checks that every path and
+symbol such a document names exists. Every two weeks an audit picks the engineering documents whose code changed most
+since their last audit, plus the one audited longest ago; a writer rewrites each and an independent verifier checks
+every claim against the code ([decision](../04_solution_strategy/decisions/living_docs_contract.md)).
+
+Human pages, like this one, name what they are about but are not checked on every pull request, because the ideas
+they carry change more slowly than code. Other checks keep them honest. A lint keeps them human: no code, file paths,
+model ids or prices outside the final reading list. Their links must resolve. A "the system grew" check computes the
+major units of the code (entry points, agents, adapter and service packages, web apps) and fails when one of them is
+named by no page, so a new part of the system cannot arrive without a page that explains it. And a new decision record
+must name the human page it changes, changed in the same pull request, or say that it touches none and why. Last, the
+meaning of the pages can drift while every word still passes these checks, so once a month a reader who knows only the
+human pages answers a fixed set of the owner's questions, an independent verifier checks each answer against the code,
+and the sentences that misled are rewritten ([the procedure](NEWCOMER_AUDIT.md)).
+
+## Where to start reading
+
+- tests/CLAUDE.md: the test layout, the fakes, the guards, the coverage gates and the mutation rules.
+- docs/how_to/ADAPTER_WIRE_TESTING.md: how adapters are tested at the SDK boundary and how contract rules work.
+- .github/workflows/ci.yml: what CI runs on every pull request.
+- tests/contracts/adapter_contracts.py: the per-provider contract rules.
+- scripts/ci/: the docs-only rule and the documentation checks.

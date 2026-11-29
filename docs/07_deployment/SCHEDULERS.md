@@ -75,7 +75,7 @@ All Scheduler jobs POST to the main service, with OIDC (`/health` keep-alive exc
 | `email_indexing` | Cloud Task | `WorkerHandler._handle_email_indexing` | One page, re-enqueues itself while pages remain |
 | `email_indexing_watchdog` | Scheduler | `WorkerHandler._handle_watchdog` | Fails `running` jobs not updated for the stale threshold |
 | `start_daily_email_review` | Scheduler | `StartDailyEmailReviewTask` | Fan-out |
-| `daily_email_review` | Cloud Task | `DailyEmailReviewTask` | Review flow: `docs/05_building_blocks/gmail_email_indexing/README.md` |
+| `daily_email_review` | Cloud Task | `DailyEmailReviewTask` | Review flow: `docs/05_building_blocks/daily_email_review/README.md`, § Email jobs |
 | `renew_all_task_subscriptions` | Scheduler | `WorkerHandler._handle_renew_all_task_subscriptions` | Fan-out: `renew_task_subscriptions` per To Do user (Microsoft webhook subscriptions expire; this keeps them alive) |
 | `renew_task_subscriptions`, `setup_microsoft_todo`, `reindex_task_list` | Cloud Task | `WorkerHandler._handle_*` | To Do onboarding and upkeep; 501 without the To Do services |
 | `reconnect_notice_sweep` | Scheduler | `WorkerHandler._handle_reconnect_notice_sweep` → `IntegrationReconnectService.sweep` | See below |
@@ -155,14 +155,6 @@ grant) skips the job update too.
 **Do not run `scripts/infrastructure/setup-daily-email-review-scheduler.sh`.** It deletes and recreates the
 daily-review job on a different minute and with a different audience (the bare service URL); the next deploy overwrites it
 again. The build-managed job is the authority.
-
-### Keep-alives
-
-`alek-bot-dev-keep-alive` is `GET /health` without OIDC; it avoids dev cold starts. `alek-voice-relay-dev-keep-alive`
-POSTs `/voice/relay-warmup` on the main service (`src/web/voice_control_plane_app.py`, OIDC, audience = that route's
-URL, empty body), which GETs the relay and waits for it. The relay's cold start outlasts Cloudflare's WebSocket
-handshake, and Scheduler cannot call the relay directly: its request carries a `Content-Length`, which the relay's
-`websockets` parser rejects. The attempt deadline must outlast the warm-up's own wait.
 
 ### Fire Due Reminders
 
@@ -373,3 +365,53 @@ takes no memory-write lease.
   `$geo`; a failed enqueue appends the question and the mark to the session instead. `GeoMarkTurnTask` hands the payload
   to the Slack adapter's turn runner, which re-authorizes the user and runs the turn: 400 on a missing key or another
   platform, 501 without a runner. Design: `docs/10_rfcs/GEO_MARKS_RFC.md` §4.5.
+
+## Keep-alives
+
+The two keep-alive jobs of § Scheduler jobs above, and the procedure behind them.
+
+### The two jobs
+
+`alek-bot-dev-keep-alive` is `GET /health` without OIDC; it avoids dev cold starts. `alek-voice-relay-dev-keep-alive`
+POSTs `/voice/relay-warmup` on the main service (`src/web/voice_control_plane_app.py`, OIDC, audience = that route's
+URL, empty body), which GETs the relay and waits for it. The relay's cold start outlasts Cloudflare's WebSocket
+handshake, and Scheduler cannot call the relay directly: its request carries a `Content-Length`, which the relay's
+`websockets` parser rejects. The attempt deadline must outlast the warm-up's own wait.
+
+### Why
+
+The main service deploys with `--min-instances=0` (`cloudbuild-dev.yaml`, step `deploy-main`), so an idle instance is
+shut down and the next request pays a cold start and rebuilds in-memory state. Scale-to-zero costs nothing; a
+Cloud Scheduler job that sends `GET /health` on a short schedule keeps one instance alive for cents a month.
+`min-instances=1` does the same for a real monthly cost. The owner's choice is the ping.
+
+Keep-alive prevents instance shutdown only. It does not cure CPU throttling: Cloud Run throttles CPU once a response
+is sent, so work started with `asyncio.create_task` in a route stalls even on a warm instance. Background work goes
+through Cloud Tasks, a separate request with full CPU (`CLAUDE.md` § Traps, § The hub above).
+
+### How it is set up
+
+- **Live job: build-managed.** `scripts/infrastructure/cloudbuild_scheduler_jobs.sh` (step `scheduler-jobs` of
+  `cloudbuild-dev.yaml`) updates or creates the job `alek-bot-dev-keep-alive` on every deploy; it is not set up by
+  hand. Its schedule and attempt deadline are set in that script; the job list is § Scheduler jobs above.
+- **Target:** `GET /health`, unauthenticated, answers 200 with a healthy status body
+  (`src/web/main_service_routes.py::create_main_service_blueprint`).
+- **The voice relay has its own keep-alive** (a different job, through the main service); see § The two jobs above.
+
+### Checking and fixing
+
+- Job exists and ran: `gcloud scheduler jobs describe <job> --location=<region>`; force a run with
+  `gcloud scheduler jobs run <job> --location=<region>`.
+- Execution results: Cloud Logging, `resource.type=cloud_scheduler_job` and `resource.labels.job_id=<job>`.
+- 4xx/5xx in those logs: call `<service-url>/health` by hand; a healthy service answers 200.
+- Instance count on the Cloud Run metrics page should stay at 1 between requests.
+
+### Alternative: min-instances
+
+`make start` sets `--min-instances 1` on the service and `make stop` sets it back to 0 (`Makefile`). Use it when the
+ping is not enough; it is billed for the instance while idle.
+
+### Removal
+
+`gcloud scheduler jobs delete <job> --location=<region>`. For the build-managed job also remove its block from
+`scripts/infrastructure/cloudbuild_scheduler_jobs.sh`, or the next deploy recreates it.

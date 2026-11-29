@@ -22,6 +22,9 @@ conventions and per-agent traps. What an agent does lives in `docs/` (map below)
 - `_call_llm(request, turn)` from BaseAgent is the single billing + debug-logging + capture point. Never call the
   provider port directly. Changing capture = edit that method only. Agents bypassing `LLMPort` (native SDK tools, e.g.
   `ClaudeDeepResearchRunnerAgent`) call `_debug_raw_turn(...)`. BigQuery is the only content-capture path.
+- **A model call made outside `BaseAgent.process` names its user itself** with `telemetry.request_user_scope(user_id)`
+  (as `consolidation_service.py`, `email_classifier_runner.py` and `fact_query_slots_agent.py` do); `process()` enters
+  that scope for every agent turn, and without it the `prompt_content` row's `user_id` is NULL.
 - CircuitBreaker is built into BaseAgent — do not duplicate.
 - Every LLM agent constructor calls `_set_execution_context()`; without it `_call_llm`'s cross-provider failover is
   structurally unreachable (guard: `test_agents_set_execution_context.py`; `decisions/html_page_fallback_context_wiring.md`).
@@ -34,6 +37,23 @@ conventions and per-agent traps. What an agent does lives in `docs/` (map below)
 - Tunables live in `src/infrastructure/agent_config.py` as typed dataclasses read as class constants
   (`CONTEXT_WINDOW = QUICK.context_window`); provider selection is separate (`AgentProviderStrategy` in
   `src/services/agent_context_builder.py`).
+- **The breaker counts raises, not failure answers:** `BaseAgent._run_retry_loop` calls `record_success` whenever
+  `execute` returns, an `AgentResponse.failure` included. An agent that turns its own errors into a failure response
+  never opens its breaker; let the error propagate when it should count.
+- **A fallback success never calls `record_success(fallback)`** (`_call_llm` failover, deliberate): the in-memory
+  resilience adapter resets fully on one success and would erase the fallback's accumulated failures
+  (`decisions/provider_resilience_port.md`).
+- **An agent that builds its own prompt places `PROMPT_CACHE_BOUNDARY` itself** (`ExternalTaskAgent`,
+  `EmailClassificationAgent` do); `PromptBuilder` adds it only to prompts it assembles.
+- **The turn key is a local of the executing method** (`turn_key = self._turn_key_source()` in Smart, Quick, Lelik),
+  never `self.*`, `message.context` or the engine context: a per-user singleton runs concurrent turns, and a key that
+  reaches stored or forwarded context stops being secret.
+- **A specialist reads a declared context field from `message.payload`, not `message.context`:** the coordinator
+  spreads the intent's `context_schemas` fields into the payload (`ImageGenerationAgent` reads
+  `payload["image_refs"]`).
+- **`BillingAgent` (`agents/infrastructure/`) receives no work:** it is constructed, started and registered, but no
+  intent routes to it. Usage is written by `BaseAgent._flush_billing` through `QuotaService.record_usage`; do not add
+  a billing path through the agent.
 
 ## Creating a New Agent
 
@@ -49,19 +69,19 @@ Map: agent → where it is documented (intents: `src/infrastructure/agent_manife
 
 | Agent | Documentation |
 |---|---|
-| Router, Smart | `docs/05_building_blocks/hybrid_router/README.md`, `decisions/two_layer_provider_override.md` |
-| Quick | `docs/05_building_blocks/hybrid_router/README.md`, `decisions/quick_agent_deferred_deletion.md` |
+| Router, Smart | `docs/05_building_blocks/smart_orchestrator/ENGINEERING.md`, `decisions/two_layer_provider_override.md` |
+| Quick | `docs/05_building_blocks/smart_orchestrator/ENGINEERING.md`, `decisions/quick_agent_deferred_deletion.md` |
 | WebSearch | `decisions/websearch_per_intent_tier.md` |
 | Memory, Consolidation, review pass | `docs/05_building_blocks/memory/README.md` (§5.6 review, §2.7 expiry), `decisions/standing_directives.md`, `decisions/directive_applicability_gate.md`, `docs/10_rfcs/MEMORY_FACT_CONFIRMATION_RFC.md`, `docs/10_rfcs/FACT_LIFECYCLE_RFC.md` |
 | FactProfiler (internal, never delegated; `agents/fact_profiler_agent.py`, pinned Claude, no fallback) | `docs/10_rfcs/FACT_PROFILE_RFC.md` §4 |
-| EmailCard (internal, never delegated; `agents/email_card_agent.py`, pinned Gemini Flash-Lite, no fallback, no prompt_content) | alek-ops RFC draft; public doc: `docs/05_building_blocks/gmail_email_indexing/README.md` § Flows, Cards |
-| EmailSearch, EmailClassification | `docs/05_building_blocks/gmail_email_indexing/README.md` |
+| EmailCard (internal, never delegated; `agents/email_card_agent.py`, pinned Gemini Flash-Lite, no fallback, no prompt_content) | alek-ops RFC draft; public doc: `docs/05_building_blocks/email/ENGINEERING.md` § Flows, Cards |
+| EmailSearch, EmailClassification | `docs/05_building_blocks/email/ENGINEERING.md` |
 | Drive model agents (reader, triage, profiler, passages), DriveTranscriber | `docs/05_building_blocks/user_drive/README.md` §4.16, §4.17, §4.23; `decisions/drive_model_extractor_agents.md`, `decisions/drive_model_outage_defers_model_work.md` |
 | Drive (`DriveAgent`), FileManagement | `docs/10_rfcs/DRIVE_SPECIALIST_RFC.md`, `decisions/drive_specialist.md`, `docs/05_building_blocks/user_drive/README.md` §6.7, `docs/05_building_blocks/file_storage/README.md` § Flows (open_file, delete_file, send_file_to_user), `decisions/drive_content_write_gate.md`, `decisions/drive_open_bound.md`, `docs/10_rfcs/DRIVE_FILE_NOTES_RFC.md` |
 | ExternalTask (`external_task_agent.py`), the task specialist | `docs/05_building_blocks/external_task_queue/README.md`, `docs/10_rfcs/EXTERNAL_TASK_QUEUE_RFC.md` §5.3, `decisions/external_task_specialist.md` |
 | DocPlanner, DocGenerator, PdfGenerator, HtmlPageGenerator | `docs/05_building_blocks/document_generation/README.md`, `decisions/html_page_grok_default.md` |
 | Notes / Self-Reminders | `docs/10_rfcs/PROACTIVE_SELF_REMINDERS_RFC.md`, `decisions/reminder_rrule_schedules.md`, `docs/10_rfcs/AGENT_WORKSPACE_RFC.md` §8.3 |
-| Tasks | `docs/05_building_blocks/tasks_integration/README.md` |
+| Tasks | `docs/05_building_blocks/personal_tasks/README.md` |
 | DeepResearch | `docs/10_rfcs/DEEP_RESEARCH_RFC.md`, `decisions/deep_research_drive_copy.md` |
 | MapsSearch | `docs/10_rfcs/MAPS_SEARCH_RFC.md` |
 | Compute | `docs/10_rfcs/COMPUTE_AGENT_RFC.md` |
@@ -132,6 +152,24 @@ Map: agent → where it is documented (intents: `src/infrastructure/agent_manife
 - **AlekGateway:** routes to the Router (not Smart) so `enrich_context` runs; Smart reads only
   `context["current_message_parts"]`, so the commission goes there; cancel `response_summary_task` (nothing writes history
   on this path); `NO_RETRY_POLICY`.
+- **Router:** the triage prompt is cached on the instance (`_cached_triage_prompt`), so a token change reaches a live
+  router only after its rebuild or a user cache reset.
+- **`intent_remap` only works where the caller passes it to the engine:** Quick and Lelik do
+  (`descriptor.intent_remap`); Smart passes none, so a remap set on `SMART_RESPONSE` is never applied.
+- **Notes / self-reminders:** the 30-note cap is `FirestoreAgentNoteAdapter.create_note` (read the active notes, then
+  write: not atomic) and it raises `ValueError`; `NotesAgent._execute_tool` does not catch it around `create_note`,
+  so a refused create fails the run. The soft alert at 20 is only a hint in the tool result.
+- **Tasks:** a run that already holds tool results never ends as a timeout: the final tool-less turn answers from them,
+  because the orchestrator could repeat a write it never saw succeed (`TasksAgent` module docstring).
+- **Document generators:** `DocGeneratorAgent.execute` strips the delegation timestamp from `payload["query"]`
+  (`strip_delegation_timestamp`); without it the JSON spec does not parse and every DOCX fails. `SandboxUnavailable` /
+  `SandboxMisconfigured` end the run and never enter the model's repair loop. All four generators are
+  `NO_RETRY_POLICY` on purpose; the manifest `dispatch_deadline_s` of each stays above its agent timeout.
+- **Deep research runner:** `ClaudeDeepResearchRunnerAgent` takes `adaptive_thinking` (composition passes
+  `ClaudeAdapter.takes_adaptive_thinking`) as a required argument, never copied here; the bill prices
+  `prompt_tokens` and `completion_tokens` separately.
+- **MapsSearch** is `internal=True` and runs only through `SEARCH_WEB_MAPS_FANOUT` on a `search_web` call. The routing
+  lever is the fan-out declaration, not the intent description.
 
 ## Drive — Logs
 
@@ -160,7 +198,7 @@ Map: agent → where it is documented (intents: `src/infrastructure/agent_manife
   Specialists register via `ALL_DESCRIPTORS` in `build_application_graph`; orchestrators set a class-level `_descriptor`
   (the coordinator never routes TO them via the registry). Registry rule: an explicit `allowed_intents` may name an
   internal intent for that caller only (Lelik names `ask_alek`; `decisions/allowlist_names_internal_intent.md`).
-  Building block: `docs/05_building_blocks/agent_registry/README.md`.
+  Building block: `docs/05_building_blocks/specialist_agents/README.md`.
 - **Every field a `capability_descriptions` prose names in `payload: {…}` / `context={…}` must be declared in
   `context_schemas`:** `context` is generated from the schemas only, and an undeclared key the prose asks for caused
   64k-token whitespace runaways on OpenAI (`test_manifest_prose_matches_tool_schema.py`,
@@ -175,7 +213,7 @@ Map: agent → where it is documented (intents: `src/infrastructure/agent_manife
 - **DelegationEngine** (`src/infrastructure/delegation_engine.py`) owns the multi-turn loop, tool dispatch via
   AgentCoordinator, memory-first parallel execution and history via `build_tool_turn()`. It does not own LLM parameters
   (the agent builds `LLMRequest`) or response parsing. `dispatch()` is public for a caller with no loop of its own
-  (Lelik). Fan-out: `FanoutSpec` on the descriptor. Details: `docs/05_building_blocks/agent_registry/README.md`.
+  (Lelik). Fan-out: `FanoutSpec` on the descriptor. Details: `docs/05_building_blocks/specialist_agents/README.md`.
 - **Pass `context=message.context` whole** to `engine.execute` and to any downstream message. Rebuilding the context
   loses `origin_channel_id`, `session_id` and `_call_chain`, and an agent that does so silently resets the cycle guard
   (that was `notes_agent`'s bug). `AgentCoordinator._refuse_if_looping` refuses re-entering an agent in `_call_chain`;
@@ -218,5 +256,5 @@ Map: agent → where it is documented (intents: `src/infrastructure/agent_manife
 - **Time:** `include_datetime=False` by default; time reaches the model via `_inject_timestamps()` in user messages and a UTC
   prefix on delegation queries. A date in the system prompt changes the cached static prefix.
 - **Large static payloads** (a triage batch, a corpus) go through `extra_static_blocks` on `build_for_agent()`, never into the
-  user message (pollutes history, bypasses caching; `docs/05_building_blocks/prompt_design_system_v3/README.md`).
+  user message (pollutes history, bypasses caching; `docs/05_building_blocks/prompts/README.md`).
 - **Drive notes:** Smart has no note tool; a note's words go in the `work_with_drive_files` query, never in `file_contents`.

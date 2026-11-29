@@ -1,7 +1,10 @@
 # RFC: Tests that verify behaviour behind the ports — a system-wide plan
 
 **Status:** Accepted for implementation (owner, 2026-10-21): rev 2, independent review applied; owner decisions §7 and
-confirmations at the end. Test infrastructure created 2026-10-21; nothing else built.
+confirmations at the end. Implementation in progress: built are P1, P2, P4–P16, P18's spec-drift workflow and contract review,
+P19–P22, P24 and the weekly mutation run (P23 dropped); P17 is built for OpenAI, Anthropic, Gmail and Microsoft Graph only
+(request side, plus response side and recordings for OpenAI and Anthropic), not for Slack, Telegram, Twilio, Cloudflare SFU,
+Google OAuth and the voice files; P18's live probes for the sandboxed providers (`make contract-probe`) are not built.
 **Trigger:** the fact-lifecycle audit (`FACT_LIFECYCLE_RFC.md` §1, Appendix B): eleven defects in memory facts, none
 caught by ~16 000 tests, in a subsystem reported as ~100% covered.
 **Evidence:** a full unit run with coverage on 2026-10-21 (15 995 passed, 89.6% of 46 534 statements), taken **before

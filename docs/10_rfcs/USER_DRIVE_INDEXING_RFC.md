@@ -1,12 +1,12 @@
 # RFC: User Drive Step 2 — Indexing and Search
 
-**Status:** Implemented, revision 3.21 (2026-10-14) — **Slice 1 live** (PR #58, deployed and accepted 2026-10-12); where
+**Status:** Implemented, revision 3.34 (2026-10-29) — **Slice 1 live** (PR #58, deployed and accepted 2026-10-12); where
 the build differs from this text, §23 says how and why. **Slices 2 and 4 are one slice** (D6), designed in §24 and
 built and live since 2026-10-14 (PR #60); §24 overrides the text above where they disagree and was brought in line with the
 code in rev 3.15 and again, after the final cross-cutting review, in rev 3.16; rev 3.17 records the owner's model
 switch after the live check. **Search v2** (owner decisions D14–D28 and D30, D29 and D31 by the arbiter) is designed
 in §25 and **implemented and live since 2026-10-14** (PR #64; results on the synthetic fixture: §25.7.1);
-§25 overrides §5.5, §8.5, §10, §14, §15 and §24 where they disagree. Slice 3 not built. Phase 0 hardening merged (PR #57, §16). **Audio and video transcripts** (owner decisions D41–D47,
+§25 overrides §5.5, §8.5, §10, §14, §15 and §24 where they disagree. Slice 3 (one extraction path) is realised by `EXTERNAL_FILES_RFC.md` U1–U5, on `main`. Phase 0 hardening merged (PR #57, §16). **Audio and video transcripts** (owner decisions D41–D47,
 engineering deltas Δ95–Δ244, owner decisions D48–D49) are designed in §27; **T1 (extraction, batch, store, index, open) is live since 2026-10-21 (the owner only);
 T2 (the mirror folder with D48's archive and D49's `_Transcripts`, the deleted-files search, the chat-write guard, the scripts) is live since 2026-10-21 (the owner); T3 (the summary) is not built** (§27.19).
 **Card accuracy, capture and files the bot cannot open** (owner decisions D33–D40, engineering deltas Δ47–Δ91) are

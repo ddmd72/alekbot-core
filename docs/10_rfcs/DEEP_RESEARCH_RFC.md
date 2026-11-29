@@ -1103,7 +1103,7 @@ Shared helpers `_build_and_upload_report()` and `_format_via_smart_agent()` in
 - `UserNotificationService` — extended with `notify_raw()`
 
 **Building Blocks:**
-- [Agent Registry](../05_building_blocks/agent_registry/README.md)
+- [Agent Registry](../05_building_blocks/specialist_agents/README.md)
 
 **External:**
 - Gemini Deep Research API: `https://ai.google.dev/gemini-api/docs/deep-research`

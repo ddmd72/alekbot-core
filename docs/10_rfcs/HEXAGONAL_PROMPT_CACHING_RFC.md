@@ -1,7 +1,7 @@
 # RFC: Hexagonal Prompt Caching (Transparent to Agents)
 
 **Status:** IMPLEMENTED
-**History:** a point-in-time design record; how it works now: [README.md](../05_building_blocks/prompt_cache_strategy/README.md)
+**History:** a point-in-time design record; how it works now: [README.md](../05_building_blocks/prompts/README.md)
 **Date:** 2026-02-24
 **Implemented:** commit ae280f2, 2026-02-24
 **Owner:** AI Engineering

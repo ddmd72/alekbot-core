@@ -6,8 +6,8 @@ covers: none
 
 **Scope:** a SYNC specialist (one or more intents, one LLM call or one delegation loop, result returned inline).
 An ASYNC agent (Cloud Tasks + polling) or an agent with a service layer: read its closest RFC first
-(`docs/10_rfcs/DOCUMENT_DELIVERY_RFC.md`, `docs/10_rfcs/IMAGE_GENERATION_RFC.md`). Registry mechanics and the runtime
-flows: [Agent Registry](../05_building_blocks/agent_registry/README.md). Quick and Smart: [Hybrid Router](../05_building_blocks/hybrid_router/README.md).
+(`docs/10_rfcs/DOCUMENT_DELIVERY_RFC.md`, `docs/10_rfcs/IMAGE_GENERATION_RFC.md`). What a specialist is and how
+delegation reaches it: [specialist agents](../05_building_blocks/specialist_agents/README.md); registry traps: `src/infrastructure/CLAUDE.md`. Quick and Smart: [the Smart orchestrator's engineering map](../05_building_blocks/smart_orchestrator/ENGINEERING.md).
 Rules that hold for every agent: `src/agents/CLAUDE.md`.
 
 The steps run in order. Every change reaches `main` through a pull request; the prompt upload (Step 9) is the owner's.
@@ -162,7 +162,7 @@ If the agent adds something the user can ask for, update `src/utils/capabilities
 
 The prompt layer (tokens, blueprints, profiles) lives in Firestore; `prompts_snapshot/` is its git mirror
 (`prompts_snapshot/README.md`). Agents never carry prompt text. Assembly rules and token classes:
-[Prompt Design System](../05_building_blocks/prompt_design_system_v3/README.md).
+[prompts](../05_building_blocks/prompts/README.md).
 
 ### Step 7: read a reference
 

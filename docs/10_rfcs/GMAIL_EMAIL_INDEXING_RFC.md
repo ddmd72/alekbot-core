@@ -1,7 +1,7 @@
 # RFC: Email Indexing System (Gmail + Future Providers)
 
 **Status:** Phases 1–7 Complete
-**History:** a point-in-time design record; how it works now: [README.md](../05_building_blocks/gmail_email_indexing/README.md)
+**History:** a point-in-time design record; how it works now: [README.md](../05_building_blocks/email/ENGINEERING.md)
 **Superseded in part by EMAIL_INDEX_V2_RFC:** §2.4, §3.2 and §4 (slice 9b).
 **Date:** 2026-02-11
 **Updated:** 2026-03-01
@@ -2042,7 +2042,7 @@ Mark items `✅` as completed.
 - **Gmail API:** https://developers.google.com/gmail/api/guides
 - **Gmail REST Messages:** https://developers.google.com/gmail/api/reference/rest/v1/users.messages
 - **Firestore Vector Search:** https://firebase.google.com/docs/firestore/vector-search
-- **OAuth Multi-Tenant:** [../05_building_blocks/oauth_multi_tenant/README.md](../05_building_blocks/oauth_multi_tenant/README.md)
+- **OAuth Multi-Tenant:** [../05_building_blocks/identity_and_access/README.md](../05_building_blocks/identity_and_access/README.md)
 - **Memory building block (search engines, §4.3):** [../05_building_blocks/memory/README.md](../05_building_blocks/memory/README.md)
 
 ### POC Scripts

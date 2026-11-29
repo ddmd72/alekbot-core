@@ -343,4 +343,4 @@ prompt = await service.get_assembled_prompt(
 
 **See also:**
 - the former target-architecture document (deleted) - hexagonal principles now live in the root `CLAUDE.md` § Architecture
-- `docs/05_building_blocks/prompt_design_system_v3/README.md` - Prompt token system (current)
+- `docs/05_building_blocks/prompts/README.md` - Prompt token system (current)

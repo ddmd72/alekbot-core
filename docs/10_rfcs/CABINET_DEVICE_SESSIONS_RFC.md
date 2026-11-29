@@ -1,6 +1,6 @@
 # RFC: Cabinet device sessions, a facts PIN and the account lock
 
-**Status:** Accepted (2026-11-22).
+**Status:** Accepted (2026-11-22); rollout steps 1–3 of §11 built on `main` (device sessions and the one cookie verifier, passkeys, the facts PIN and the account lock; `decisions/cabinet_device_session_lifetimes.md`). The optional extras of §12 are open.
 **Supersedes on implementation:** `decisions/cabinet_session_24h_cap.md`. The whitelist gate
 (`decisions/cabinet_oauth_whitelist_gate.md`) stays as it is.
 The decisions are in §2 and §13. Every example below is invented (`cabinet.example.com`, the user `alex@example.com`,

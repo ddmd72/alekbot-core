@@ -1,7 +1,7 @@
 # RFC: Lelik reads memory and drive himself — our MCP servers as xAI server-side tools
 
 **Status:** Accepted (accepted for build 2026-11-08; owner decisions recorded in §12). S1 built (token kind); S2 phase A
-run 2026-11-08 (findings in §9); S3 built on branch `feat/voice-mcp-tools` (knob default off; the token
+run 2026-11-08 (findings in §9); S3 built, on `main` (knob default off; the token
 `VOICE_TOOL_DATA_LELIK` is not uploaded yet). S4 open.
 **Date:** 2026-11-08
 **Owner:** Dmytro
