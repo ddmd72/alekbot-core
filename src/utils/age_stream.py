@@ -59,14 +59,22 @@ def _unb64(text: bytes, reason: str) -> bytes:
     return raw
 
 
-def _scrypt(passphrase: str, salt: bytes, work_factor: int) -> bytes:
+def _passphrase_bytes(passphrase: str) -> bytes:
+    try:
+        return passphrase.encode("utf-8")
+    except UnicodeEncodeError:  # its `.object` would carry the whole passphrase: drop it
+        raise ValueError("passphrase is not valid text") from None
+
+
+def _scrypt(passphrase: bytes, salt: bytes, work_factor: int) -> bytes:
+    # The accepted work-factor cap (WORK_FACTOR), not maxmem, is what bounds memory; maxmem only has to be enough for it.
     return hashlib.scrypt(
-        passphrase.encode("utf-8"),
+        passphrase,
         salt=_SCRYPT_LABEL + salt,
         n=2 ** work_factor,
         r=8,
         p=1,
-        maxmem=2 ** work_factor * 8 * 128 * 2 + 2 ** 20,
+        maxmem=128 * 8 * (2 ** work_factor + 2) + 128 * 8 + 2 ** 16,
         dklen=32,
     )
 
@@ -97,11 +105,12 @@ def _build_header(file_key: bytes, salt: bytes, wrapped: bytes, work_factor: int
 
 async def age_encrypt(parts: AsyncIterator[bytes], passphrase: str, *, work_factor: int = WORK_FACTOR) -> AsyncIterator[bytes]:
     """Yields the age file while `parts` is consumed; holds at most one chunk. If `parts` raises, the exception propagates and no final chunk is written (the file then fails to decrypt as truncated)."""
-    if not 1 <= work_factor <= WORK_FACTOR:
+    if type(work_factor) is not int or not 1 <= work_factor <= WORK_FACTOR:
         raise ValueError("work_factor out of range")
+    secret = _passphrase_bytes(passphrase)
     salt = os.urandom(_SALT_LEN)
     file_key = os.urandom(_FILE_KEY_LEN)
-    wrap_key = await asyncio.to_thread(_scrypt, passphrase, salt, work_factor)
+    wrap_key = await asyncio.to_thread(_scrypt, secret, salt, work_factor)
     wrapped = ChaCha20Poly1305(wrap_key).encrypt(bytes(12), file_key, None)
     nonce = os.urandom(_NONCE_LEN)
     payload = ChaCha20Poly1305(_hkdf(file_key, nonce, b"payload"))
@@ -169,7 +178,11 @@ def age_decrypt(data: bytes, passphrase: str, *, max_plaintext: int) -> bytes:
     if sealed - chunks * _TAG > max_plaintext:
         raise AgeDecryptError("plaintext is larger than the allowed maximum")
 
-    wrap_key = _scrypt(passphrase, salt, work_factor)
+    try:
+        secret = _passphrase_bytes(passphrase)
+    except ValueError:
+        raise AgeDecryptError("passphrase is not valid text") from None
+    wrap_key = _scrypt(secret, salt, work_factor)
     try:
         file_key = ChaCha20Poly1305(wrap_key).decrypt(bytes(12), wrapped, None)
     except InvalidTag:
@@ -182,13 +195,16 @@ def age_decrypt(data: bytes, passphrase: str, *, max_plaintext: int) -> bytes:
     payload = ChaCha20Poly1305(_hkdf(file_key, nonce, b"payload"))
     body = memoryview(data)[header_len + _NONCE_LEN:]
     out = bytearray()
+    last = 0
     try:
         for counter in range(chunks):
             final = counter == chunks - 1
             piece = bytes(body[counter * stride:(counter + 1) * stride])
-            out += payload.decrypt(_chunk_nonce(counter, final), piece, None)
+            opened = payload.decrypt(_chunk_nonce(counter, final), piece, None)
+            last = len(opened)
+            out += opened
     except InvalidTag:
         raise AgeDecryptError("payload is damaged or truncated") from None
-    if not out and chunks > 1:
+    if last == 0 and chunks > 1:  # an empty final chunk is only valid as the whole file
         raise AgeDecryptError("payload is damaged or truncated")
     return bytes(out)
