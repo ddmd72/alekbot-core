@@ -10,6 +10,7 @@ from src.composition.mcp_setup import build_mcp_components
 from tests.support.aes_gcm_cipher import AesGcmTestCipher
 from tests.support.firestore_eval import EvalDb
 from tests.support.mcp_gate_fakes import allowing_repos
+from tests.support.effective_config import resolving
 
 AUTH_CONFIG = SimpleNamespace(
     mcp_resource_uri="https://mcp.example.test/mcp", oauth_session_secret="route-jwt-secret-0123456789abcdef-xyz",
@@ -22,7 +23,7 @@ def _drive_asgi():
         db_client=EvalDb(), env_config=SimpleNamespace(mcp_oauth_clients_collection="c", mcp_auth_codes_collection="a",
                                                        mcp_refresh_tokens_collection="r"),
         auth_config=AUTH_CONFIG, memory_search=MagicMock(side_effect=AssertionError("reached anonymously")),
-        cipher=AesGcmTestCipher(), digest_key=bytes(range(32)), user_repo=users, whitelist_repo=whitelist)
+        cipher=AesGcmTestCipher(), digest_key=bytes(range(32)), user_repo=users, whitelist_repo=whitelist, effective_config=resolving(users))
     return build_drive_mcp_app(authorization_service=components.authorization_service,
                                auth_config=AUTH_CONFIG).streamable_http_app()
 

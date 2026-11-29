@@ -31,6 +31,7 @@ from src.domain.fact_search_result import PhraseSearchResult
 from tests.support.aes_gcm_cipher import AesGcmTestCipher
 from tests.support.mcp_gate_fakes import allowing_repos
 from src.composition.mcp_sdk_oauth_provider import AlekAccessToken
+from tests.support.effective_config import resolving
 
 
 _TOOL_NAME = "get_user_context"
@@ -85,6 +86,7 @@ def components(memory_agent):
         digest_key=bytes(range(32)),
         user_repo=allowing_repos("u1")[0],
         whitelist_repo=allowing_repos("u1")[1],
+        effective_config=resolving(allowing_repos("u1")[0]),
     )
 
     async def granted(user_id, grant_id):

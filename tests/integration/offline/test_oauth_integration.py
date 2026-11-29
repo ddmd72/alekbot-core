@@ -21,7 +21,7 @@ from src.services.session_service import SessionService
 from src.domain.device_session import SessionAuthKind
 from tests.support.cabinet_session_kit import CabinetSessionKit
 from src.services.configuration_service import ConfigurationService
-from src.domain.config_resolution import SystemConfig
+from src.domain.config_resolution import BuiltInConfig
 from src.ports.account_repository import AccountRepository
 from src.ports.user_repository import UserRepository
 from src.domain.user import UserProfile, UserBotConfig
@@ -94,7 +94,7 @@ def session_service():
 @pytest.fixture
 def config_service():
     """Create ConfigurationService."""
-    return ConfigurationService(user_repo=MagicMock(spec=UserRepository), account_repo=MagicMock(spec=AccountRepository), system=SystemConfig(intent_access={}))
+    return ConfigurationService(user_repo=MagicMock(spec=UserRepository), account_repo=MagicMock(spec=AccountRepository), built_in=BuiltInConfig(intent_access={}))
 
 
 # ============================================================================

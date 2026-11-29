@@ -65,6 +65,11 @@ access token it holds, up to 24h (`cabinet_session_24h_cap.md`, superseded by `c
 per-request check in `auth_required` would add one Firestore read to every API call. For instant
 revocation, rotate the session signing secret, which logs everyone out.
 
+**Amended 2026-11-29:** the whitelist is now also edited from the owner-only administration area
+(`docs/10_rfcs/CONFIG_OVERRIDE_HIERARCHY_RFC.md` §4.5a, §6.2 item 11). An add needs a fresh passkey or Google proof on
+the session; a removal needs only the confirmation, and follows the revocation latency above (a removed email keeps
+its access token until it expires).
+
 ## Alternatives rejected
 
 - **Wire `IAMService.authorize("oauth", …)` into the callback.** That branch looked users up by

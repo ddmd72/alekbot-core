@@ -25,11 +25,12 @@ import hashlib
 import secrets
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple
 
 import jwt
 
-from ..domain.mcp import MCPAuthCode, MCPClient, MCPRefreshToken, normalize_client_name
+from ..domain.config_resolution import EffectiveConfig
+from ..domain.mcp import MCPTokenTtls, MCPAuthCode, MCPClient, MCPRefreshToken, normalize_client_name
 from ..domain.mcp_worker_grant import WorkerGrant
 from ..domain.mcp_resource import (
     MCPResource,
@@ -154,10 +155,8 @@ class MCPAuthorizationService:
         scope_of: Mapping[MCPResource, str],
         user_repo: UserRepository,
         whitelist_repo: WhitelistRepository,
-        access_token_ttl: int = 3600,
-        refresh_token_ttl: int = 2592000,
-        auth_code_ttl: int = 600,
-        consent_request_ttl: int = 600,
+        effective_config: Callable[[str], Awaitable[EffectiveConfig]],
+        ttls: MCPTokenTtls = MCPTokenTtls(),
     ):
         """
         Pure DI — no config imports. The composition layer reads values
@@ -182,8 +181,9 @@ class MCPAuthorizationService:
             user_repo / whitelist_repo: read at every refresh rotation
                 (required, no default: a missing reader must fail the
                 build, not open the gate)
-            access_token_ttl / refresh_token_ttl / auth_code_ttl /
-            consent_request_ttl: seconds
+            effective_config: the user's resolved configuration (`ConfigurationService.effective_for`), read fresh
+                for the task queue's flag
+            ttls: the lifetimes of the access token, refresh token, authorization code and consent request
         """
         self._repo = repo
         self._secret = jwt_secret
@@ -201,12 +201,13 @@ class MCPAuthorizationService:
             self._uris[MCPResource.MEMORY_INBOX] = canonical_resource(memory_inbox_resource_uri(mcp_resource_uri))
         self._user_repo = user_repo
         self._whitelist_repo = whitelist_repo
+        self._effective_config = effective_config
         self._consent_base_url = consent_base_url
         self._allowed_hosts = tuple(allowed_redirect_hosts)
-        self._access_token_ttl = access_token_ttl
-        self._refresh_token_ttl = refresh_token_ttl
-        self._auth_code_ttl = auth_code_ttl
-        self._consent_request_ttl = consent_request_ttl
+        self._access_token_ttl = ttls.access_token
+        self._refresh_token_ttl = ttls.refresh_token
+        self._auth_code_ttl = ttls.auth_code
+        self._consent_request_ttl = ttls.consent_request
         if len(self._secret) < 32:
             raise ValueError("jwt_secret must be at least 32 characters")
 
@@ -633,7 +634,7 @@ class MCPAuthorizationService:
             return "no_email"
         if not (await self._whitelist_repo.get_whitelist()).is_allowed(user.email):
             return "not_whitelisted"
-        if self._is_tasks(resource) and not user.config.external_tasks_enabled:
+        if self._is_tasks(resource) and not (await self._effective_config(user_id)).external_tasks_enabled:
             return "not_enabled"
         return None
 

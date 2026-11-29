@@ -1,5 +1,5 @@
 <!-- living-doc
-audited: 2026-11-24
+audited: 2026-11-29
 covers:
   src/domain/external_task.py
   src/domain/external_task_alert.py
@@ -60,7 +60,8 @@ community-garden irrigation kits for Shelbyville".
 ## The whole path
 
 ```
- owner's chat turn ─┐                                      owner: receipt file (+ `$task send` / «Send» in a chat turn)
+ owner's chat turn ─┐                                      owner: receipt file (+ `$task send` / «Send» for a held task)
+ voice call request ┤  (Lelik → Alek gateway → Router)
  reminder's run ────┴─► Smart ──intent──► ExternalTaskAgent ──create──► queue (held │ queued)
                                                                             │
                      wake ping {"event":"tasks_available"} ◄── wake task ◄──┤ (task became queued, worker idle)
@@ -85,7 +86,7 @@ rule of `src/domain/external_task_rules.py`; timers are `external_task_timer` Cl
 
 | Status | Entered by | Leaves to | Timer |
 |---|---|---|---|
-| `held` | a create in a chat turn: a confirmation code returned once (stored as a keyed digest), `hold_until` = now + `HOLD_S` | `queued` by `$task send` or the «Send» button; `cancelled`; `expired` by the hold timer, silently (no alert) | hold |
+| `held` | a create in a chat turn or at the owner's request in a voice call: a confirmation code returned once (stored as a keyed digest), `hold_until` = now + `HOLD_S` | `queued` by `$task send` or the «Send» button; `cancelled`; `expired` by the hold timer, silently (no alert) | hold |
 | `queued` | a create in a reminder's run; a confirm; a release; a lease timer on a lapsed lease | `leased` by a claim; `cancelled`; `expired`; `failed` (`claim_loop`) | deadline (enqueued at the reminder create or at the confirm) |
 | `leased` | a claim: a fresh lease id, `until` = now + `LEASE_S`; a renew extends it by `LEASE_S` while the lease is live, at most `MAX_RENEWALS_PER_TASK` times | `done` (submit), `failed` (fail), `queued` (release, lease timer), re-claimed when lapsed, `cancelled`, `expired` | lease (one per claim and per renewal) |
 | `done` `failed` `cancelled` `expired` | final; `purge_after` = now + `RETENTION_S` | nothing: only the `delivery` fields still change | — |
@@ -108,19 +109,28 @@ rule of `src/domain/external_task_rules.py`; timers are `external_task_timer` Cl
 - **Which end gets an alert.** `done` (on submit and on every replay, dedup `deliver:<task_id>`), `failed` (a worker's
   fail, `claim_loop`), `expired` by the deadline. A cancelled task and an expired hold get none.
 
-## The two entries
+## The three entries
 
 `task_entry` (`src/domain/external_task_entry.py`) reads the entry from the run's context in code, never from a model:
-`CHAT` on the owner's interactive turn, `REMINDER` while one of the owner's reminders runs (`run_origin`
-`background:execute_reminder`), otherwise none and no queue at all.
+`CHAT` on the owner's interactive turn, `VOICE` on the owner's request in a voice call (the Alek gateway's `run_origin`
+`voice:ask_alek` or `voice:send_to_chat`, `src/domain/voice_errand.py`), `REMINDER` while one of the owner's reminders
+runs (`run_origin` `background:execute_reminder`), otherwise none and no queue at all (Lelik's own `/voice/delegate`
+included). `HELD_ENTRIES` (chat, voice) are the entries the service holds (decision record
+`external_task_voice_entry.md`).
 
-| | Chat turn (`TaskEntry.CHAT`) | Reminder's run (`TaskEntry.REMINDER`) |
-|---|---|---|
-| Created as | `held`, hold timer only | `queued`, deadline timer, a wake-up when due |
-| Why | nothing leaves without the owner's confirmation, whatever the turn read | the owner approved the reminder when it was set |
-| Owner sees | the receipt file `task-<id>.txt`, a literal line (worker, title, id), then the command `$task send <code>` as its own message; on Slack that message carries a «Send» button | the same file and a literal line that the task was handed over from a reminder (`EXTERNAL_TASK_QUEUED_FROM_REMINDER`); no command, no button |
-| Posted by | `ConversationHandler` after the answer | the create itself, the moment the task is queued (`UserNotificationService.post_task_receipt`, to the run's channel), whatever the rest of the run does; once; not in history |
-| Model reads | a tool note with the task id and the hold; never the code | a tool note that the task is queued |
+| | Chat turn (`TaskEntry.CHAT`) | Voice request (`TaskEntry.VOICE`) | Reminder's run (`TaskEntry.REMINDER`) |
+|---|---|---|---|
+| Created as | `held`, hold timer only | as a chat create | `queued`, deadline timer, a wake-up when due |
+| Why | nothing leaves without the owner's confirmation, whatever the turn read | the same: the owner cannot read the task on the line | the owner approved the reminder when it was set |
+| Owner sees | the receipt file `task-<id>.txt`, a literal line (worker, title, id), then the command `$task send <code>` as its own message; on Slack that message carries a «Send» button | the same file, line, command and button | the same file and a literal line that the task was handed over from a reminder (`EXTERNAL_TASK_QUEUED_FROM_REMINDER`); no command, no button |
+| Posted by | `ConversationHandler` after the answer | the create itself, the moment the task is stored, to the task's origin (the owner's primary chat, which Lelik puts in the context): the voice answer path drops delivery items and the relay may stop waiting | the create itself, the moment the task is queued, to the run's channel, whatever the rest of the run does |
+| Model reads | a tool note with the task id and the hold; never the code | a tool note that the task waits for the owner's confirmation in the chat; never the code | a tool note that the task is queued |
+
+Every receipt is posted once and never written to history. One function posts the notice and the command with its
+button, falling back to the plain command (`post_task_receipt_to`, `src/services/user_notification_service.py`):
+`ConversationHandler` calls it with the turn's channel, `UserNotificationService.post_task_receipt` (the reminder and
+voice creates) with the resolved one. The notification service's button port is the one interactive-message router
+built with the notifications (`src/composition/notification_setup.py`), the same the click path answers.
 
 **The receipt** (`src/domain/external_task_receipt.py`) is a literal notice (`src/domain/literal_notice.py`): YAML front
 matter with the title, the worker label and the note, each one double-quoted line (`src/domain/front_matter.py`, so no
@@ -151,7 +161,7 @@ gave one), and the count and total caps refuse it too. Then each is copied once 
 `external_tasks/{user_id}/{task_id}/{n}-{name}` (the name made safe by `src/domain/external_task_files.py`: last path
 segment, NFC, controls and reserved characters replaced, cut with the extension kept), and the record keeps each copy's
 number, name, type, size and key. The receipt lists each file by name and size after the note (`file_<n>` lines of the
-front matter), for both entries; the tool note tells the models which files the task carries.
+front matter), for every entry; the tool note tells the models which files the task carries.
 
 ## The note
 
@@ -162,11 +172,11 @@ instructions (decision record `external_task_confirmation_and_alerts.md`).
   intent's capability line in `agent_manifest.py`); the specialist writes the required `note` argument of
   `create_external_task` from it. Capped at `NOTE_MAX_CHARS`, refused over it and never cut, normalised like every
   stored text; not checked against the instruction (it is the specialist's own text). Stored with the task's `entry`.
-- **Where it is shown.** To the owner in the receipt's front matter, at creation, for both entries.
+- **Where it is shown.** To the owner in the receipt's front matter, at creation, for every entry.
 - **How the alert frames it.** A task with a note and an entry gets the alert framed like a fired reminder's
   (`src/domain/reminder_alert.py`): you handed this over earlier and wrote this note as your own instructions for now
-  (per entry: the owner confirmed it with the brief / was shown it as the reminder handed the task over); the note as
-  plain lines; after a `---` line, what happened, the worker's file marked as data only, what the note may drive for
+  (per entry: the owner confirmed it with the brief, in a chat turn or in the chat after a voice request / was shown it
+  as the reminder handed the task over); the note as plain lines; after a `---` line, what happened, the worker's file marked as data only, what the note may drive for
   this outcome (done: act on it; done without a file: what waits for a chat turn; no result: only what the outcome
   means for the owner's request), and the turn's limits (no task queue, no memory proposal).
 - **Never to a worker.** No worker surface carries it: not `ClaimedTask`, not `WorkerTaskSummary`, not REST, not MCP.
@@ -178,17 +188,19 @@ instructions (decision record `external_task_confirmation_and_alerts.md`).
 
 **The specialist** (`src/agents/external_task_agent.py`, intent `work_with_external_tasks`,
 `decisions/external_task_specialist.md`). Smart has no queue tool. It offers the internal intent only when
-`task_entry` gives an entry, the turn was not reached by delegation and the cached profile has the flag
-(`smart_response_agent.py`); Quick never sees it. The specialist repeats the gate in code before any model call (an
-entry, a call chain of itself alone, a service, a user; then the service's fresh flag and lock check) and answers a
-refusal with one code-written line, so a nested Smart or the voice delegate naming the intent gets no model call. It
+`task_entry` gives an entry, the Smart is the one that entry reaches first (no call chain on a chat turn or a
+reminder's run; exactly `VOICE_CALL_CHAIN`, Lelik then the Alek gateway, in `agent_manifest.py`, on a voice request)
+and the snapshot's resolved flag is on (`smart_response_agent.py`); Quick never sees it. The specialist repeats the gate
+in code before any model call (an entry, the call chain of that entry exactly: itself alone, or `VOICE_CALL_CHAIN` then
+itself; a service, a user; then the service's fresh flag and lock check) and answers a refusal with one code-written
+line, so a nested Smart, a voice origin with another chain or the voice delegate naming the intent gets no model call. It
 runs its own engine loop, delegates nothing, and its prompt carries no memory facts, directives or location; the
 system prompt ends, after the cache boundary, with a `queue_state` block of worker labels. Its five tools
 (`src/infrastructure/external_task_tools.py`): `create_external_task` (left out when no worker exists; the `worker`
 enum is the labels), `list_external_tasks`, `get_external_task`, `cancel_external_task`, `list_external_workers`.
 Its answer is composed by code from a record of every tool call (each result verbatim, then the model's short note,
 then a line when the run was cut), so a run cut by its soft deadline, the turn cap or an exception after a chat create
-still posts the receipt (a reminder's create has posted its own already, shielded from a cut while it posts); it answers
+still posts the receipt (a reminder's or a voice create has posted its own already, shielded from a cut while it posts); it answers
 success whenever it got past the prompt build (no whole-run retry: it would create twice).
 
 **Worker MCP** `/tasks-mcp` (`src/composition/tasks_mcp_setup.py`; beside the facts and drive connectors:
@@ -245,7 +257,7 @@ A worker with a target is pinged when it has work, instead of polling. `External
 
 | Pings | Does not ping |
 |---|---|
-| a reminder create, when the task is the worker's oldest queued one | a held task (a chat create), ever |
+| a reminder create, when the task is the worker's oldest queued one | a held task (a chat or voice create), ever |
 | a confirm (`$task send` or «Send»), when the task is the worker's oldest queued one | a create or confirm of a task that is not the worker's oldest queued one (an earlier task already pinged) |
 | a lease timer that re-queues a lapsed task (oldest or not) | any task of the worker holding an unexpired lease (the worker is draining) |
 | a submit, fail or release while the worker still has queued tasks: a ping for the oldest (a released task may be it) | a replayed submit |
@@ -320,11 +332,12 @@ memo of recently resolved keys are in each instance's memory only.
 
 ## Security rules enforced in code
 
-- **A chat create always waits** for the owner's `$task send` or «Send», whatever the turn read; only a reminder's run
-  queues at once. There is no per-turn taint tracking (`external_task_confirmation_and_alerts.md`).
-- **Only the owner's own chat turn and the owner's reminders reach the queue.** The daily review, a voice errand, a
-  delegated Smart and the delivery's alert turn (`background:external_task_deliver`) have no entry, so a worker's result
-  never starts new work. The service re-checks flag and lock on every owner, worker and registry call.
+- **A chat or voice create always waits** for the owner's `$task send` or «Send» in the chat, whatever the turn read;
+  only a reminder's run queues at once. There is no per-turn taint tracking (`external_task_confirmation_and_alerts.md`)
+  and no confirmation by voice (`external_task_voice_entry.md`).
+- **Only the owner's own chat turn, the owner's request in a voice call and the owner's reminders reach the queue.**
+  The daily review, Lelik's own `/voice/delegate`, a delegated Smart and the delivery's alert turn
+  (`background:external_task_deliver`) have no entry, so a worker's result never starts new work. The service re-checks flag and lock on every owner, worker and registry call.
 - **A worker's text is wrapped wherever a model reads it.** `get_external_task` returns a result or reason inside an
   outside-content wrapper after the reminder; a delivered one is a workspace file under the outside-content header,
   named by the alert, never inlined.
@@ -349,8 +362,11 @@ memo of recently resolved keys are in each instance's memory only.
 - **Indexes first.** The queue's composite indexes in `config/firestore.indexes.json` must be `READY` before the code
   deploys; a missing one fails at claim or list time.
 - **The flag is operator-only.** `config.external_tasks_enabled` is set by `scripts/set_external_tasks_flag.py` (dry run
-  unless `--apply`) or the console; no route, command or API writes it. Smart's offer follows the flag within the agent
-  factory's profile cache (about an hour); the specialist, the service and OAuth read it fresh. Switching off deletes
+  unless `--apply`), the console, or the system owner's administration area (turning it on needs a fresh proof); never a
+  user-facing route, command or API (`docs/10_rfcs/CONFIG_OVERRIDE_HIERARCHY_RFC.md` §6.2 item 12). Every reader takes the value from the resolver
+  (`ConfigurationService.effective_for`: USER, else ACCOUNT, else SYSTEM, else off), not from the stored user config alone.
+  Smart's offer reads it once when the factory builds the agent snapshot, and a change of the flag evicts the snapshot;
+  the specialist, the service and OAuth read it fresh. Switching off deletes
   nothing: open tasks are not served and run to their deadlines.
 - **Upload before the deploy.** The specialist's profile `external_tasks`, blueprint `external_task_agent_v1`,
   `COGNITIVE_PROCESS_EXTERNAL_TASKS` (it says how to write the note), `OUTPUT_FORMAT_EXTERNAL_TASKS` and the
@@ -381,7 +397,7 @@ memo of recently resolved keys are in each instance's memory only.
 | `src/services/external_task_service.py` | every rule applied: create, confirm, claim, renew, submit, release, fail, cancel, file links, timers, wake decisions, `on_wake`, worker registry |
 | `src/services/external_task_files.py`, `src/domain/external_task_files.py` | task files: resolve, copy, sign; safe names and keys |
 | `src/domain/external_task.py`, `src/domain/external_task_rules.py` | the record, statuses, limits; the pure transitions |
-| `src/domain/external_task_entry.py` | chat vs reminder entry |
+| `src/domain/external_task_entry.py` | the chat, voice and reminder entries |
 | `src/domain/external_task_jobs.py` | timer, deliver and wake payloads and dedup keys |
 | `src/domain/external_task_text.py` | normalisation and caps of every stored text |
 | `src/agents/external_task_agent.py`, `src/infrastructure/external_task_tools.py`, `src/domain/external_task_texts.py` | the specialist, its five tools, their texts |
@@ -397,7 +413,7 @@ memo of recently resolved keys are in each instance's memory only.
 ## Links
 
 `docs/10_rfcs/EXTERNAL_TASK_QUEUE_RFC.md`; decision records `external_task_specialist.md`,
-`external_task_confirmation_and_alerts.md` (in `docs/04_solution_strategy/decisions/`);
+`external_task_confirmation_and_alerts.md`, `external_task_voice_entry.md` (in `docs/04_solution_strategy/decisions/`);
 `docs/07_deployment/SCHEDULERS.md` (timer, deliver and wake task types); `docs/06_runtime/API_REFERENCE.md` (worker
 routes); [`remote_mcp_server`](../remote_mcp_server/README.md) (OAuth and `/tasks-mcp`);
 `docs/05_building_blocks/agent_skills_workspace/README.md` (the workspace results land in); help page

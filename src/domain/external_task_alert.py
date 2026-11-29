@@ -149,6 +149,11 @@ _NOTE_ORIGIN = {
         "You handed it over earlier, in a chat turn with the owner, and wrote the note below then as your own "
         "instructions for this moment; the owner confirmed the note together with the brief before the task left.\n"
     ),
+    TaskEntry.VOICE: (
+        "You handed it over earlier, at the owner's request during a voice call, and wrote the note below then as your "
+        "own instructions for this moment; the owner confirmed the note together with the brief in the chat before the "
+        "task left.\n"
+    ),
     TaskEntry.REMINDER: (
         "You handed it over earlier, while one of the owner's reminders ran, and wrote the note below then as your own "
         "instructions for this moment; the owner approved that reminder when it was set, and was shown the note in the "

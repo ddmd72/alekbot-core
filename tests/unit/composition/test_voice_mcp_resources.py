@@ -48,6 +48,7 @@ from tests.support.voice_mcp_kit import (
 )
 
 from .drive_mcp_access_world import NEUTRAL, PLAN_TEXT, World
+from tests.support.effective_config import resolving
 
 MCP_HEADERS = {"Accept": "application/json, text/event-stream"}
 QUERY = "gate remotes"
@@ -179,7 +180,7 @@ class FactsApp:
         components = build_mcp_components(
             db_client=self.db, env_config=ENV, auth_config=FACTS_AUTH, memory_search=memory_search,
             cipher=AesGcmTestCipher(), digest_key=bytes(range(32)), user_repo=kit.user_repo,
-            whitelist_repo=kit.whitelist_repo)
+            whitelist_repo=kit.whitelist_repo, effective_config=resolving(kit.user_repo))
         # the components' own authorization service signs with the same OAuth secret as the kit's
         self.app = components.fastmcp
 

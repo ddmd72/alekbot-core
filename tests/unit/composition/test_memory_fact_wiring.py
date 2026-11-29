@@ -20,6 +20,7 @@ from tests.unit.services.test_user_agent_factory import (  # noqa: F401 — fixt
     _make_context,
     mock_dependencies,
 )
+from tests.support.effective_config import built_in_only
 
 
 def test_container_exposes_memory_fact_service(container):  # noqa: F811
@@ -57,6 +58,7 @@ async def test_smart_agent_built_with_injected_memory_fact_service(mock_dependen
     cs.get_principles_cache_limit = Mock(return_value=10)
     cs.get_history_recent_full_turns = Mock(return_value=2)
     mock_dependencies["config_service"] = cs
+    cs.effective_for = built_in_only()
 
     factory = UserAgentFactory(**user_agent_factory_kwargs(**mock_dependencies, memory_fact_service=sentinel))
     cached = await factory._create_and_cache_agents("user123")

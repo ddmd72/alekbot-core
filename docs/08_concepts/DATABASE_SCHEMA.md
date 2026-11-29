@@ -73,6 +73,7 @@ and most adapters state the document layout in their module docstring.
 | `{p}domain_users_v2` | `user_id` | `UserProfile`, `src/domain/user.py` |
 | `{p}domain_accounts_v2` | `account_id` | `BillingAccount`, `src/domain/billing.py` |
 | `{p}domain_whitelist_v1` | `config` (one document: the emails and domains allowed in, chat and Cabinet) | `src/adapters/firestore_whitelist_repo.py` |
+| `{p}system_config_v1` | `system` (one document: `entries` by setting path, each `{value, set_over}`: the SYSTEM level of configuration the owner set over the built-in defaults) | `src/adapters/firestore_system_config_store.py` |
 | `{p}invite_codes_v2` | keyed digest of the normalised code | `InviteCode`, `src/domain/invite_code.py`; `src/adapters/firestore_invite_code_repo.py` |
 | `{p}credentials` | `{user_id}:{credential_id}` | `OAuthCredential`, `src/domain/oauth_credential.py`; `FirestoreCredentialStore` |
 | `{p}oauth_flows` | `oauth_flow:<keyed digest of the state>`; single use | `src/services/oauth_connect_service.py` |

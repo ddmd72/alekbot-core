@@ -8,6 +8,10 @@ one transaction. `check` is the load-bearing one: it reads the record and the us
 cannot pass `MAX_WRONG` (a concurrent attempt conflicts and re-runs against the new count), and the counter and the lock
 are never seen apart.
 
+`operator_unlock` is the system owner's unlock from the administration area (CONFIG_OVERRIDE_HIERARCHY_RFC §4.8), the
+mirror of `check`: it clears the user's lock flags and resets the wrong-attempt counter in one transaction, so an
+unlocked account is never one wrong code from re-locking.
+
 The pending reset of a forgotten PIN is three transactions: `request_reset` (keeps the first pending request),
 `cancel_reset` and `apply_reset` (deletes the record once the reset is due). `DeviceSessionRepository.revoke_all` also
 cancels a pending reset, in its own transaction.
@@ -57,3 +61,10 @@ class FactsPinRepository(ABC):
     async def apply_reset(self, user_id: str, now: datetime) -> bool:
         """Delete the record when its reset is due at `now` (`FactsPinPolicy.reset_is_due`). False, and nothing
         written, otherwise."""
+
+    @abstractmethod
+    async def operator_unlock(self, user_id: str, now: datetime) -> bool:
+        """In one transaction: when the user document exists and `is_active` is false, write `is_active = true`,
+        `inactive_reason = None` and `updated_at` ← `now` on it and, when the user has a record whose `wrong_in_row` is
+        not 0, set it to 0 (`updated_at` ← `now`); both digests and a pending reset stay. A user without a record gets the
+        flags only. False, and nothing written, when the user document is missing or the user is already active."""

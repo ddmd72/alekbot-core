@@ -287,3 +287,41 @@ class TestFirestoreDocuments:
         assert await repo.clear("user-forged") is False
         assert store.db.collection(PINS).docs["user-forged"]["user_id"] == "user-alex"
         assert "does not match its stored user_id" in caplog.text
+
+
+class TestOperatorUnlock:
+    """`operator_unlock` (CONFIG_OVERRIDE_HIERARCHY_RFC §4.8): the flags and the counter cleared together, the digests
+    and a pending reset kept, on both backends."""
+
+    async def test_an_unlock_clears_the_flags_and_the_counter_and_keeps_the_digests(self, store):
+        await store.with_pin(wrong=5)
+        assert store.flag() == (False, "pin_attempts")
+        assert await store.repo.request_reset("user-alex", T0) is True
+        later = T0 + timedelta(hours=1)
+
+        assert await store.repo.operator_unlock("user-alex", later) is True
+
+        assert store.flag() == (True, None)
+        record = await store.repo.get("user-alex")
+        assert (record.wrong_in_row, record.pin_digest, record.duress_digest) == (0, pin_d("0001"), duress_d("0002"))
+        assert record.reset_requested_at == T0 and record.updated_at == later
+        assert await store.repo.check("user-alex", *attempt("0001"), later) == PinOutcome(PinVerdict.OK)
+
+    async def test_a_duress_lock_unlocks_and_its_untouched_counter_stays(self, store):
+        await store.with_pin()
+        await store.repo.check("user-alex", *attempt("0002"), T0)
+        before = await store.repo.get("user-alex")
+        assert await store.repo.operator_unlock("user-alex", T0 + timedelta(hours=1)) is True
+        assert store.flag() == (True, None) and await store.repo.get("user-alex") == before
+
+    async def test_a_user_without_a_record_gets_the_flags_only(self, store):
+        store.add_user("user-other", is_active=False)
+        assert await store.repo.operator_unlock("user-other", T0) is True
+        assert store.flag("user-other") == (True, None) and await store.repo.get("user-other") is None
+
+    async def test_an_active_or_absent_user_is_false_and_nothing_is_written(self, store):
+        assert await store.repo.operator_unlock("user-none", T0) is False
+        await store.with_pin(wrong=2)
+        before = await store.repo.get("user-alex")
+        assert await store.repo.operator_unlock("user-alex", T0 + timedelta(hours=1)) is False
+        assert store.flag() == (True, None) and await store.repo.get("user-alex") == before

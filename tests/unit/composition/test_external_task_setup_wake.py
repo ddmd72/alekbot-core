@@ -9,6 +9,7 @@ from src.domain.wake_target import WakeTarget
 from tests.support.aes_gcm_cipher import AesGcmTestCipher
 from tests.support.firestore_eval import EvalDb
 from tests.support.recording_task_queue import make_task_queue
+from tests.support.effective_config import resolving
 
 
 def _auth() -> SimpleNamespace:
@@ -37,7 +38,7 @@ async def test_the_service_refuses_an_own_host_at_save_time_and_is_none_without_
     queue, _ = make_task_queue()
     own = frozenset({"svc.example.org"})
     service = build_external_task_service(EvalDb(), env, task_queue=queue, user_repo=None, inactive_users=None,
-                                          digest_key=b"k" * 32, cipher=AesGcmTestCipher(), own_hosts=own)
+                                          digest_key=b"k" * 32, cipher=AesGcmTestCipher(), own_hosts=own, effective_config=resolving(None))
     assert await service._webhook.post(WakeTarget("https://svc.example.org/worker"), {}) is WakeRefusal.OWN_HOST
     assert build_external_task_service(EvalDb(), env, task_queue=None, user_repo=None, inactive_users=None,
-                                       digest_key=b"k" * 32, cipher=AesGcmTestCipher(), own_hosts=own) is None
+                                       digest_key=b"k" * 32, cipher=AesGcmTestCipher(), own_hosts=own, effective_config=resolving(None)) is None

@@ -78,8 +78,9 @@ from __future__ import annotations
 import base64
 import secrets
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Callable, List, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Awaitable, Callable, List, Optional, Sequence, Tuple
 
+from ..domain.config_resolution import EffectiveConfig
 from ..domain.external_task import (
     CLAIM_BATCH,
     FILE_LINK_TTL_S,
@@ -108,7 +109,7 @@ from ..domain.external_task import (
     TaskResultMeta,
     WorkerDestination,
 )
-from ..domain.external_task_entry import TaskEntry
+from ..domain.external_task_entry import HELD_ENTRIES, TaskEntry
 from ..domain.external_task_jobs import (
     DELIVER_DEADLINE_S,
     DeliverPayload,
@@ -203,6 +204,7 @@ def _raise_on(outcome: TaskTransition) -> ExternalTask:
 class ExternalTaskService:
     def __init__(self, tasks: ExternalTaskStore, workers: ExternalWorkerStore, queue: TaskQueue,
                  users: UserRepository, inactive_users: "InactiveUserCheck", *, digest_key: bytes,
+                 effective_config: Callable[[str], Awaitable[EffectiveConfig]],
                  clock: Callable[[], datetime] = _utcnow, new_id: Callable[[], str] = _new_id,
                  random_bytes: Callable[[int], bytes] = secrets.token_bytes, wake: Optional["WakeKit"] = None,
                  files: Optional["ExternalTaskFiles"] = None) -> None:
@@ -216,6 +218,9 @@ class ExternalTaskService:
         self._queue = queue
         self._users = users
         self._inactive_users = inactive_users
+        # The user's configuration resolved over every level (ConfigurationService.effective_for): the flag is read
+        # fresh from it on every check.
+        self._effective_config = effective_config
         self._digest_key = digest_key
         self._clock = clock
         self._new_id = new_id
@@ -232,7 +237,7 @@ class ExternalTaskService:
         if await self._inactive_users.is_inactive(user_id):
             raise ExternalTaskRefused(TaskRefusal.ACCOUNT_LOCKED)
         user = await self._users.get_user(user_id)
-        if user is None or not user.config.external_tasks_enabled:
+        if user is None or not (await self._effective_config(user_id)).external_tasks_enabled:
             raise ExternalTaskRefused(TaskRefusal.NOT_ENABLED)
         return user
 
@@ -358,8 +363,9 @@ class ExternalTaskService:
 
     async def create(self, user_id: str, worker_label: str, title: str, text: str, origin: TaskOrigin, *,
                      entry: TaskEntry, note: str, files: Sequence[str] = ()) -> CreatedTask:
-        """`TaskEntry.CHAT`: `held` with a fresh confirmation code (stored as its keyed digest, returned once) and
-        `hold_until = now + HOLD_S`, with the hold timer only; the owner confirms with `$task send`.
+        """`TaskEntry.CHAT` and `TaskEntry.VOICE` (`HELD_ENTRIES`): `held` with a fresh confirmation code (stored as its
+        keyed digest, returned once) and `hold_until = now + HOLD_S`, with the hold timer only; the owner confirms with
+        `$task send`.
         `TaskEntry.REMINDER`: `queued`, with the deadline timer, and no code. The account is the worker's (bound at
         registration). `note` (the bot's return instructions) is required and stored with the entry; checked after the
         title and the text.
@@ -391,7 +397,7 @@ class ExternalTaskService:
         if resolved and self._files is not None:
             task = task.model_copy(update={"files": await self._files.store_all(user_id, task.task_id, resolved)})
         code: Optional[str] = None
-        held = entry is TaskEntry.CHAT
+        held = entry in HELD_ENTRIES
         if held:
             code = self._random_bytes(HOLD_CODE_BYTES).hex()
             hold = TaskHold(code_digest=self._code_digest(code), hold_until=now + timedelta(seconds=HOLD_S))

@@ -52,6 +52,7 @@ src.adapters.firestore_profile_answer_repo.FirestoreProfileAnswerRepository 1  #
 src.adapters.firestore_quota_service.FirestoreQuotaService 1  # by-design single instance
 src.adapters.firestore_repo.FirestoreFactRepository 1  # by-design single instance
 src.adapters.firestore_session_store.FirestoreSessionStore 1  # by-design single instance
+src.adapters.firestore_system_config_store.FirestoreSystemConfigStore 1  # by-design single instance, built in ServiceContainer
 src.adapters.firestore_short_link_repository.FirestoreShortLinkRepository 1  # by-design single instance
 src.adapters.firestore_skill_repository.FirestoreSkillRepository 1  # by-design single instance
 src.adapters.firestore_task_claim_store.FirestoreTaskClaimStore 1  # by-design single instance
@@ -145,6 +146,7 @@ src.services.channel_link_service.ChannelLinkService 1  # by-design the one chec
 src.services.companion_context_assembler_service.CompanionContextAssemblerService 1  # by-design single instance
 src.services.companion_extraction_service.CompanionExtractionService 1  # by-design single instance
 src.services.companion_window_resolver.CompanionWindowResolver 1  # by-design single instance
+src.services.config_admin_service.ConfigAdminService 1  # by-design single instance (config_admin_setup.py)
 src.services.configuration_service.ConfigurationService 1  # by-design single instance
 src.services.consolidation_service.ConsolidationService 1  # by-design single instance
 src.services.credential_revocation_service.CredentialRevocationService 1  # by-design the one revoke rule, held by the connect service and the Cabinet disconnects (integrations_setup.py, MULTI_DRIVE_RFC 4.3)

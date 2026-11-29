@@ -12,6 +12,7 @@ from src.services.mcp_authorization_service import MCPAuthorizationService, MCPI
 from tests.support.aes_gcm_cipher import AesGcmTestCipher
 from tests.support.firestore_eval import EvalDb
 from tests.support.mcp_gate_fakes import ALLOWED_EMAIL, REMOVED_EMAIL, FakeUserRepo, FakeWhitelistRepo, SCOPE_OF
+from tests.support.effective_config import resolving
 
 FACTS = "https://mcp.example.test/mcp"
 DRIVE = "https://mcp.example.test/drive-mcp"
@@ -28,7 +29,7 @@ class World:
         self.service = MCPAuthorizationService(
             self.repo, jwt_secret="whitelist-jwt-secret-0123456789abcdef-xyz", mcp_resource_uri=FACTS,
             drive_resource_uri=DRIVE, scope_of=SCOPE_OF, consent_base_url="https://mcp.example.test/mcp/consent",
-            allowed_redirect_hosts=("claude.ai",), user_repo=self.users, whitelist_repo=self.whitelist)
+            allowed_redirect_hosts=("claude.ai",), user_repo=self.users, whitelist_repo=self.whitelist, effective_config=resolving(self.users))
 
     async def stored_token(self, value="refresh-1") -> str:
         await self.repo.save_refresh_token(MCPRefreshToken(

@@ -455,7 +455,7 @@ class UserAgentFactory(AgentFactoryPort):
             skill_service=self.skill_service,
             memory_fact_service=self.memory_fact_service,
             workspace_service=self.workspace_service,
-            long_turn_registry=self.long_turn_registry,
+            long_turn_registry=self.long_turn_registry, external_tasks_enabled=(await self.config_service.effective_for(user_id)).external_tasks_enabled,
         )
 
         notes_agent = None

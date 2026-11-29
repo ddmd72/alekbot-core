@@ -247,9 +247,11 @@ class UIMessage(Enum):
     FACTS_PIN_REMOVED_NOTICE = "facts_pin_removed_notice"
     FACTS_PIN_RESET_REQUESTED_NOTICE = "facts_pin_reset_requested_notice"
     FACTS_PIN_RESET_DONE_NOTICE = "facts_pin_reset_done_notice"
-    # The account lock (§7.8), posted to every stored channel: by the duress code, or by five wrong PINs in a row.
+    # The account lock (§7.8), posted to every stored channel: by the duress code, by five wrong PINs in a row, or by
+    # the system owner from the administration area (CONFIG_OVERRIDE_HIERARCHY_RFC §4.8).
     ACCOUNT_LOCKED_DURESS_NOTICE = "account_locked_duress_notice"
     ACCOUNT_LOCKED_PIN_ATTEMPTS_NOTICE = "account_locked_pin_attempts_notice"
+    ACCOUNT_LOCKED_OPERATOR_NOTICE = "account_locked_operator_notice"
     # A `$<digits>` code in chat (§7.9): never echoing the code. No PIN set; the real PIN; a wrong code ({left}: the
     # attempts left); an account already locked; the check unavailable.
     FACTS_PIN_CHAT_NO_PIN = "facts_pin_chat_no_pin"

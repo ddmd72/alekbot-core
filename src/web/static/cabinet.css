@@ -2128,3 +2128,289 @@
         grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
         gap: var(--c-s3);
       }
+      /* ── Administration (CONFIG_OVERRIDE_HIERARCHY_RFC §4.9; CABINET_REDESIGN_RFC §5.1) ─────────────────────────────
+         The system owner's area, built from the shared components above. What it adds: the source chip (four kinds:
+         own, account, system, built-in), the legend that names them, a setting row with its switch and links, the
+         list of a family, the sticky bar of the pending change set, the inline bar of the access list, and the change
+         blocks of the review dialog. Nothing in the area saves at once (owner decision 4): every edit waits in a
+         pending set until the review is confirmed. */
+      .c-src {
+        display: inline-flex;
+        align-items: center;
+        font-size: 12px;
+        font-weight: 600;
+        line-height: 1.3;
+        padding: 2px var(--c-s2);
+        border-radius: var(--c-round);
+        border: 1px solid transparent;
+        white-space: nowrap;
+      }
+      .c-src-own {
+        background: var(--c-accent);
+        color: var(--c-on-accent);
+      }
+      .c-src-account {
+        background: var(--c-icon-tint);
+        color: var(--c-icon);
+      }
+      .c-src-system {
+        background: var(--c-fill);
+        color: var(--c-text);
+      }
+      .c-src-built_in {
+        background: transparent;
+        border-color: var(--c-field-edge);
+        color: var(--c-text-2);
+      }
+      .c-src-changed {
+        background: var(--c-warn-tint);
+        color: var(--c-warn-text);
+      }
+      .c-legend {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--c-s2) var(--c-s3);
+        font-size: 13px;
+        color: var(--c-text-2);
+        margin: 0 0 var(--c-s2);
+      }
+      .c-legend-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .c-legend-note {
+        flex-basis: 100%;
+      }
+      .c-back {
+        align-self: flex-start;
+        padding-left: 0;
+        min-height: 36px;
+      }
+      .c-admin-head .c-title {
+        margin-bottom: var(--c-s2);
+      }
+      .c-admin-head .c-seg {
+        margin: var(--c-s3) 0 var(--c-s2);
+      }
+      .c-admin-body > .c-box {
+        margin-bottom: var(--c-s4);
+      }
+      .c-admin-body .c-field {
+        margin-bottom: var(--c-s3);
+      }
+      .c-admin-body .c-field .c-input {
+        max-width: none;
+      }
+      .c-admin-note {
+        padding: var(--c-s4);
+        font-size: 15px;
+        color: var(--c-text-2);
+      }
+      /* A setting row: what it is and what it inherits on the left, the source and the control on the right */
+      .c-set {
+        align-items: flex-start;
+      }
+      .c-set.c-set-mid {
+        align-items: center;
+      }
+      .c-set-main {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .c-set-title {
+        font-size: 16px;
+        font-weight: 500;
+        overflow-wrap: anywhere;
+      }
+      .c-set-title.c-mono {
+        font-size: 15px;
+      }
+      .c-set-links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0 var(--c-s3);
+      }
+      .c-set-links .c-lnk {
+        min-height: 32px;
+        padding: var(--c-s1) 0;
+        font-size: 14px;
+      }
+      .c-set-side {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: var(--c-s2);
+        min-height: 31px;
+      }
+      .c-set-value {
+        font-size: 15px;
+        color: var(--c-text);
+        text-align: right;
+      }
+      .c-set-value.c-inh {
+        color: var(--c-text-2);
+      }
+      /* An inherited value is grey: its switch is muted, the chip says where it comes from */
+      .c-switch.c-inh {
+        opacity: 0.55;
+      }
+      .c-set.c-set-pending {
+        background: var(--c-warn-tint);
+      }
+      .c-row-body .c-set {
+        padding-left: 0;
+        padding-right: 0;
+      }
+      /* The members of a family, opened from its row */
+      .c-set-list {
+        display: flex;
+        flex-direction: column;
+      }
+      .c-set-list > * + * {
+        border-top: 1px solid var(--c-sep);
+      }
+      .c-set-list .c-set {
+        padding: 10px 0;
+        min-height: 0;
+      }
+      .c-set-list .c-set.c-set-pending {
+        padding-left: var(--c-s2);
+        padding-right: var(--c-s2);
+        border-radius: var(--c-r1);
+      }
+      .c-row-head {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      /* The access list: members, the ones waiting to be added or removed, the add field and its own apply */
+      .c-member {
+        display: flex;
+        align-items: center;
+        gap: var(--c-s3);
+        padding: 6px 0;
+        min-height: 44px;
+      }
+      .c-member-name {
+        flex: 1 1 auto;
+        min-width: 0;
+        font-size: 15px;
+        overflow-wrap: anywhere;
+      }
+      .c-member.c-member-out .c-member-name {
+        text-decoration: line-through;
+        color: var(--c-text-2);
+      }
+      .c-member .c-lnk {
+        text-align: left;
+        min-height: 32px;
+        padding: var(--c-s1) 0;
+        font-size: 14px;
+      }
+      .c-apply-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--c-s2) var(--c-s3);
+        padding: var(--c-s3) var(--c-s4);
+        background: var(--c-warn-tint);
+      }
+      .c-apply-text {
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--c-text);
+      }
+      /* The pending change set: a bar that stays at the bottom of the screen while the card scrolls */
+      .c-pending {
+        position: sticky;
+        bottom: calc(var(--c-s4) + env(safe-area-inset-bottom));
+        z-index: 40;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--c-s2) var(--c-s3);
+        margin-top: var(--c-s5);
+        padding: var(--c-s3) var(--c-s3) var(--c-s3) 20px;
+        border-radius: var(--c-r3);
+        background: var(--c-group);
+        border: 1px solid var(--c-warn-edge);
+        box-shadow: var(--c-shadow-raised);
+      }
+      @media (max-width: 767px) {
+        .c-pending {
+          bottom: calc(76px + env(safe-area-inset-bottom));
+        }
+      }
+      /* The review dialog: one block per change, each a list of labelled lines */
+      .c-review {
+        display: flex;
+        flex-direction: column;
+        gap: var(--c-s3);
+        max-height: min(62vh, 560px);
+        overflow-y: auto;
+        margin: 0 calc(-1 * var(--c-s1));
+        padding: 0 var(--c-s1);
+      }
+      .c-change {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: var(--c-s3) 14px;
+        border-radius: var(--c-r2);
+        background: var(--c-inset);
+      }
+      .c-change-t {
+        font-size: 16px;
+        font-weight: 600;
+        color: var(--c-text);
+        overflow-wrap: anywhere;
+      }
+      .c-change-line {
+        display: grid;
+        grid-template-columns: 128px minmax(0, 1fr);
+        gap: var(--c-s2);
+        font-size: 14px;
+        line-height: 1.45;
+        color: var(--c-text);
+      }
+      .c-change-k {
+        color: var(--c-text-2);
+      }
+      .c-change-v {
+        overflow-wrap: anywhere;
+      }
+      .c-change-v .c-src {
+        margin: 0 2px;
+        vertical-align: 1px;
+      }
+      .c-change .c-box {
+        margin-top: 2px;
+      }
+      @media (max-width: 520px) {
+        .c-change-line {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 0;
+        }
+        /* A row with a button puts it under the text; a setting keeps its switch beside the title, chips above it */
+        .c-set-info {
+          flex-wrap: wrap;
+        }
+        .c-set-info .c-set-side {
+          margin-left: auto;
+        }
+        .c-set:not(.c-set-info) .c-set-side {
+          flex-direction: column;
+          align-items: flex-end;
+          gap: 6px;
+        }
+      }
+      /* ─── end Administration ─── */

@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Optional, Dict, Any, List, Tuple
 
 from ..base_agent import BaseAgent
 from ...infrastructure.agent_config import SMART
-from ...infrastructure.agent_manifest import SMART_RESPONSE, Intent
+from ...infrastructure.agent_manifest import SMART_RESPONSE, VOICE_CALL_CHAIN, Intent
 from ...infrastructure.delegation_engine import DelegationEngine, DelegationResult
 from ...domain.agent import (
     AgentMessage,
@@ -26,7 +26,7 @@ from ...domain.agent import (
     AgentIntent,
     RoutingMetadata,
 )
-from ...domain.external_task_entry import task_entry
+from ...domain.external_task_entry import TaskEntry, task_entry
 from ...domain.messaging import SmartResponse
 from ...domain.notify_result import EMPTY_ANSWER_ERROR, TURN_CAP_ERROR, is_empty_turn
 from ...domain.exceptions import TranscriptLockedError
@@ -246,6 +246,7 @@ class SmartResponseAgent(BaseAgent):
         memory_fact_service: Optional["MemoryFactService"] = None,
         workspace_service: Optional["WorkspaceService"] = None,
         turn_key_source: Optional[TurnKeySource] = None,
+        external_tasks_enabled: bool = False,
     ):
         super().__init__(config)
         self.execution_context = execution_context
@@ -255,6 +256,9 @@ class SmartResponseAgent(BaseAgent):
         self.prompt_builder = prompt_builder
         self.resolver = resolver
         self.user_config = user_config
+        # The user's resolved flag (USER, ACCOUNT, SYSTEM, built-in), read once by the factory when it builds this
+        # snapshot; a change of the flag evicts the snapshot (setting_registry Effect.EVICT_AGENT_SNAPSHOT).
+        self._external_tasks_enabled = external_tasks_enabled
         self.repository = repository
         self.embedding_service = embedding_service
         self.coordinator = coordinator
@@ -519,13 +523,13 @@ class SmartResponseAgent(BaseAgent):
 
             clean_history = self._sanitize_tool_history(conversation_history)
 
-            # The external task queue (EXTERNAL_TASK_QUEUE_RFC §5.3, E2): offered as the task specialist's intent on the
-            # owner's own chat turn or while one of the owner's reminders runs (`task_entry`), of a flagged user only. Not in a Smart reached through delegation (`ask_alek`,
-            # `send_to_chat`): its call chain is in the context, and the model there is not the owner's own turn. The
-            # specialist repeats the gate in code and checks the flag fresh.
+            # The external task queue (EXTERNAL_TASK_QUEUE_RFC §5.3, E2, D11): offered as the task specialist's intent on
+            # the owner's own chat turn, on the owner's request in a voice call (`ask_alek`, `send_to_chat`) or while one
+            # of the owner's reminders runs (`task_entry`), of a flagged user only, and only to the Smart that entry
+            # reaches first (`_entry_chain_holds`): a Smart reached through any other delegation is not the owner's own
+            # turn. The specialist repeats the gate in code and checks the flag fresh.
             offer_external_tasks = bool(
-                prompt_user_id and task_entry(message.context) is not None
-                and not self._reached_by_delegation(message) and self.user_config.external_tasks_enabled)
+                prompt_user_id and self._entry_chain_holds(message) and self._external_tasks_enabled)
             offered, turned_off = await self._offered_intents(offer_external_tasks, prompt_user_id)
             tools = self._get_tool_declarations(offer_external_tasks, offered, turned_off)
             local_tools = None
@@ -701,10 +705,16 @@ class SmartResponseAgent(BaseAgent):
                 error=f"Smart response failed: {str(e)}"
             )
 
-    def _reached_by_delegation(self, message: AgentMessage) -> bool:
-        """True when the coordinator's call chain is in the context: another agent delegated to this Smart."""
+    def _entry_chain_holds(self, message: AgentMessage) -> bool:
+        """True when the run has a task entry and this Smart is the one that entry reaches first: no call chain on a
+        chat turn or a reminder's run (nothing delegated to this Smart), exactly `VOICE_CALL_CHAIN` on a voice request
+        (Lelik, then the Alek gateway)."""
         from ...infrastructure.agent_coordinator import AgentCoordinator
-        return bool(message.context.get(AgentCoordinator.CALL_CHAIN_KEY))
+        entry = task_entry(message.context)
+        if entry is None:
+            return False
+        chain = list(message.context.get(AgentCoordinator.CALL_CHAIN_KEY) or [])
+        return chain == (list(VOICE_CALL_CHAIN) if entry is TaskEntry.VOICE else [])
 
     def _build_smart_response(
         self, result: DelegationResult,
@@ -934,6 +944,7 @@ def create_smart_response_agent(
     long_turn_registry: Optional[LongTurnRegistry] = None,
     memory_fact_service: Optional["MemoryFactService"] = None,
     workspace_service: Optional["WorkspaceService"] = None,
+    external_tasks_enabled: bool = False,
 ) -> SmartResponseAgent:
     """Factory function to create SmartResponseAgent."""
     agent_id = f"smart_response_agent_{user_id}" if user_id else "smart_response_agent"
@@ -969,5 +980,6 @@ def create_smart_response_agent(
         long_turn_registry=long_turn_registry,
         memory_fact_service=memory_fact_service,
         workspace_service=workspace_service,
+        external_tasks_enabled=external_tasks_enabled,
     )
 

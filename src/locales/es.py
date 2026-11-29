@@ -288,6 +288,7 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.FACTS_PIN_RESET_DONE_NOTICE.value: "Tu PIN de los hechos se restableció, {time}. La pestaña de hechos se abre sin PIN hasta que definas uno nuevo.",
     UIMessage.ACCOUNT_LOCKED_DURESS_NOTICE.value: "Tu cuenta está bloqueada (código de coacción). Solo el administrador puede desbloquearla.",
     UIMessage.ACCOUNT_LOCKED_PIN_ATTEMPTS_NOTICE.value: "Tu cuenta está bloqueada (cinco PIN de los hechos incorrectos). Solo el administrador puede desbloquearla.",
+    UIMessage.ACCOUNT_LOCKED_OPERATOR_NOTICE.value: "Tu cuenta está bloqueada por el administrador. Solo el administrador puede desbloquearla.",
     UIMessage.FACTS_PIN_CHAT_NO_PIN.value: "Tu cuenta no tiene un PIN de los hechos, así que este código no se comprobó. Puedes definir un PIN en los ajustes del Cabinet.",
     UIMessage.FACTS_PIN_CHAT_REAL_PIN.value: "Ese es tu PIN de los hechos. En el chat no hace nada, y ahora está en el historial de este chat: cámbialo en los ajustes del Cabinet.",
     UIMessage.FACTS_PIN_CHAT_WRONG.value: "Código incorrecto (quedan {left}).",

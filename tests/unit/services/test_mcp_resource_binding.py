@@ -18,6 +18,7 @@ from src.services.mcp_authorization_service import (
 from tests.support.aes_gcm_cipher import AesGcmTestCipher
 from tests.support.firestore_eval import EvalDb
 from tests.support.mcp_gate_fakes import allowing_repos, SCOPE_OF
+from tests.support.effective_config import resolving
 
 FACTS = "https://mcp.example.test/mcp"
 DRIVE = "https://mcp.example.test/drive-mcp"
@@ -34,7 +35,7 @@ class World:
         self.service = MCPAuthorizationService(
             self.repo, jwt_secret=SECRET, mcp_resource_uri=FACTS, drive_resource_uri=DRIVE, scope_of=SCOPE_OF,
             consent_base_url="https://mcp.example.test/mcp/consent", allowed_redirect_hosts=("claude.ai",),
-            user_repo=users, whitelist_repo=whitelist)
+            user_repo=users, whitelist_repo=whitelist, effective_config=resolving(users))
         self.client = MCPClient(client_id="c1", client_secret="s", redirect_uris=[REDIRECT],
                                 scope="user_context drive_read", created_at=datetime.now(timezone.utc))
 
@@ -121,7 +122,7 @@ async def test_a_service_built_with_a_non_canonical_facts_uri_mints_and_verifies
     w.service = MCPAuthorizationService(
         w.repo, jwt_secret=SECRET, mcp_resource_uri="https://MCP.Example.test/mcp/", drive_resource_uri=DRIVE, scope_of=SCOPE_OF,
         consent_base_url="https://mcp.example.test/mcp/consent", allowed_redirect_hosts=("claude.ai",),
-        user_repo=users, whitelist_repo=whitelist)
+        user_repo=users, whitelist_repo=whitelist, effective_config=resolving(users))
     token = await w.token_for(None, [])
     assert w.service.verify_access_token(token) is not None
     assert w.service.verify_access_token(token, resource=DRIVE) is None

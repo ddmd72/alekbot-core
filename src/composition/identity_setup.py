@@ -19,6 +19,8 @@ from ..adapters.firestore_whitelist_repo import FirestoreWhitelistRepository
 from ..adapters.webauthn_signer_verifier import WebAuthnSignerVerifier
 from ..config.auth import AuthConfig
 from ..config.environment import EnvironmentConfig
+from ..ports.device_session_repository import DeviceSessionRepository
+from ..ports.facts_pin_repository import FactsPinRepository
 from ..ports.cipher_port import CipherPort
 from ..services.account_lock_service import AccountLockService
 from ..services.auth_provider_registry import AuthProviderRegistry
@@ -99,6 +101,8 @@ class DeviceAuth:
     facts_pin: FactsPinService
     account_lock: AccountLockService
     channel_links: ChannelLinkService
+    session_repo: DeviceSessionRepository     # the stored device sessions (the admin area's fresh-proof check)
+    facts_pins: FactsPinRepository            # the facts PIN store (the admin area's unlock)
 
 
 def passkey_relying_party(oauth_redirect_uri: str) -> Tuple[str, str]:
@@ -137,7 +141,8 @@ def build_device_auth(db_client: Any, env_config: EnvironmentConfig, *, session_
     facts_pin = FactsPinService(pins, repo, account_lock, notification_service, digest_key)
     return DeviceAuth(sessions=sessions, passkeys=PasskeyService(repo, verifier, challenges, notification_service),
                       facts_pin=facts_pin, account_lock=account_lock,
-                      channel_links=ChannelLinkService(repo, facts_pin, notification_service))
+                      channel_links=ChannelLinkService(repo, facts_pin, notification_service),
+                      session_repo=repo, facts_pins=pins)
 
 
 def _twilio_verify_client(config: dict) -> Any:

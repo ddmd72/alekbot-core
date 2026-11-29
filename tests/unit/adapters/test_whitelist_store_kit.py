@@ -163,3 +163,33 @@ async def test_a_backend_error_propagates(store, monkeypatch):
     monkeypatch.setattr(store.repo.collection, "document", lambda _doc_id: Down())
     with pytest.raises(RuntimeError, match="backend down"):
         await store.repo.get_whitelist()
+
+
+# ------------------------------------------------------------------- apply_changes (CONFIG_OVERRIDE_HIERARCHY_RFC §4.5a)
+
+async def test_changes_against_the_stored_whitelist_are_applied_lowercased(store):
+    seed(store, emails=["Alex@Example.com", "clara@example.com"], domains=["example.org"])
+    expected = await store.repo.get_whitelist()
+
+    assert await store.repo.apply_changes(expected, add_emails=[" Robin@Example.net "], remove_emails=["clara@example.com"],
+                                          add_domains=["example.net"], remove_domains=["example.org"])
+
+    assert store.docs["config"]["allowed_emails"] == ["alex@example.com", "robin@example.net"]
+    assert store.docs["config"]["allowed_domains"] == ["example.net"]
+    whitelist = await store.repo.get_whitelist()
+    assert whitelist.is_allowed("robin@example.net") and not whitelist.is_allowed("clara@example.com")
+
+
+async def test_a_whitelist_that_moved_since_the_expected_read_is_not_written(store):
+    seed(store, emails=["alex@example.com"], domains=[])
+    expected = await store.repo.get_whitelist()
+    seed(store, emails=["alex@example.com", "clara@example.com"], domains=[])
+    before = dict(store.docs["config"])
+
+    assert not await store.repo.apply_changes(expected, add_emails=["robin@example.net"])
+    assert store.docs["config"] == before
+
+
+async def test_a_first_change_creates_the_config(store):
+    assert await store.repo.apply_changes(WhitelistEntry(set(), set()), add_domains=["example.org"])
+    assert (await store.repo.get_whitelist()).allowed_domains == {"example.org"}

@@ -11,6 +11,9 @@ UTC). Neither code is stored, only its keyed digest. No TTL: a record lives unti
   default), decides with `FactsPinPolicy.decide`, then writes the counter and, for a locking outcome, `is_active`,
   `inactive_reason` and `updated_at` on the user document. A concurrent attempt changes the record, so the loser's
   transaction re-runs against the new count.
+- `operator_unlock` is one transaction over the same two documents: it reads both, then writes `is_active`,
+  `inactive_reason` and `updated_at` on the user document and, when the counter is not 0, `wrong_in_row` and
+  `updated_at` on the record.
 - `set_codes`, `request_reset`, `cancel_reset` and `apply_reset` are one transaction each; `clear` deletes in one
   transaction so it can say whether a record was there.
 - A document whose stored `user_id` contradicts its id is treated as absent and logged at ERROR.
@@ -176,3 +179,22 @@ class FirestoreFactsPinRepository(FactsPinRepository):
         if applied:
             logger.info(f"🔢 Facts PIN reset applied, the PIN is gone: user={user_id[:8]}")
         return applied
+
+    async def operator_unlock(self, user_id: str, now: datetime) -> bool:
+        ref = self._col.document(user_id)
+        user_ref = self._users.document(user_id)
+
+        @firestore.async_transactional
+        async def _unlock(transaction: Any) -> bool:
+            data = self._owned(await ref.get(transaction=transaction))
+            user = await user_ref.get(transaction=transaction)
+            if not user.exists or (user.to_dict() or {}).get("is_active", True) is True:
+                return False
+            transaction.update(user_ref, {"is_active": True, "inactive_reason": None, "updated_at": now})
+            if data is not None and data.get("wrong_in_row", 0) != 0:
+                transaction.update(ref, {"wrong_in_row": 0, "updated_at": now})
+            return True
+
+        unlocked: bool = await _unlock(self._db.transaction())
+        logger.warning(f"🔓 Account unlock by the system owner: user={user_id[:8]} unlocked={unlocked}")
+        return unlocked

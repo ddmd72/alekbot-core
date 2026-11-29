@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
-from typing import Optional, Sequence
+from typing import List, Optional, Sequence
+from ..domain.field_update import FieldUpdates
 from ..domain.user import UserProfile
 
 class UserRepository(ABC):
@@ -13,7 +14,8 @@ class UserRepository(ABC):
     - Atomicity: create_user replaces the whole record with no precondition;
       of two concurrent read-change-write rewrites of one user only the last survives. update_user_fields and
       unlink_platform_identity write only the named fields (and updated_at), so concurrent updates of other fields are kept.
-      link_platform_identity checks the identity and writes in one atomic step.
+      link_platform_identity checks the identity and writes in one atomic step; compare_and_set_fields compares and
+      writes its paths in one transaction.
     - Errors: backend errors propagate.
     """
     
@@ -161,6 +163,25 @@ class UserRepository(ABC):
         """
         pass
     
+    @abstractmethod
+    async def compare_and_set_fields(self, user_id: str, updates: FieldUpdates) -> bool:
+        """In one transaction: every dotted path's stored value (None when the field is absent or null) must equal its
+        expected value; then each path is written with its new value, or removed for `UNSET` (domain/field_update.py),
+        and updated_at is set. Paths are segments of field names; a segment never contains a dot. False, and nothing
+        written, when the user is missing or any stored value differs."""
+        pass
+
+    @abstractmethod
+    async def list_users(self) -> List[UserProfile]:
+        """Every stored user, active or not. Order: none promised. No limit (the owner's administration area lists a
+        handful of users)."""
+        pass
+
+    @abstractmethod
+    async def list_users_of_account(self, account_id: str) -> List[UserProfile]:
+        """The users whose account_id is `account_id`, active or not. Order: none promised."""
+        pass
+
     @abstractmethod
     async def delete_user(self, user_id: str) -> bool:
         """Hard delete user profile (GDPR 'Right to be Forgotten'). No caller in src/."""

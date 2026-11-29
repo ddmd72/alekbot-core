@@ -12,6 +12,7 @@ from src.web.main_service_routes import create_main_service_blueprint
 from src.web.mcp_dispatcher import build_shared_asgi
 from src.adapters.firestore_ephemeral_store import FirestoreEphemeralStore
 from src.composition.application_graph import build_application_graph
+from src.composition.firestore_setup import open_firestore
 from src.utils.logger import logger, quiet_third_party_loggers
 from src.utils.telemetry import init_telemetry
 from src.composition.memory_telemetry_setup import build_memory_telemetry
@@ -107,28 +108,7 @@ async def main():
     try:
         env_config = config["ENVIRONMENT_CONFIG"]
 
-        # Database name (supports Named Database for multi-region migration)
-        database_id = env_config.firestore_database_id
-        
-        if env_config.use_emulator:
-            logger.info(f"🏠 Using Firestore EMULATOR at {env_config.get_emulator_host()}")
-            logger.warning("⚠️ Emulator data is EPHEMERAL - will be lost on restart!")
-            from google.cloud import firestore
-            db_client = firestore.AsyncClient(project="emulator-project", database=database_id)
-        else:
-            logger.info(f"☁️ Using Firestore CLOUD in {env_config.env.value} mode (database: {database_id})")
-            from google.cloud import firestore
-            db_client = firestore.AsyncClient(project=config["GOOGLE_CLOUD_PROJECT"], database=database_id)
-        
-        # Warm up Firestore connection (OAuth) during startup, not on first user request
-        logger.info("🔥 Warming up Firestore connection...")
-        try:
-            # 1. Trigger OAuth and connection initialization
-            test_col = db_client.collection("_warmup")
-            await test_col.limit(1).get()
-            logger.info("✅ Firestore connection initialized")
-        except Exception as e:
-            logger.warning(f"⚠️ Firestore Warmup failed (non-critical): {e}")
+        db_client = await open_firestore(config)
 
         # NOTE: Embedding initialization moved to UserAgentFactory.ensure_agents_for_user()
         # where repository is created with proper BiographicalContextService injection
@@ -164,7 +144,7 @@ async def main():
                 cipher=app.cipher,
                 digest_key=app.digest_key,
                 user_repo=app.user_repo,
-                whitelist_repo=app.whitelist_repo,
+                whitelist_repo=app.whitelist_repo, effective_config=app.container.config_service.effective_for,
             )
         except Exception as mcp_err:
             logger.error(f"❌ Failed to initialize MCP connector: {mcp_err}", exc_info=True)
@@ -207,6 +187,8 @@ async def main():
             mcp_authorization=mcp_components.authorization_service if mcp_components is not None else None,
             memory_inbox=app.memory_inbox.service if app.memory_inbox is not None else None,
             channel_links=app.channel_links,
+            config_admin=app.config_admin,
+            provider_catalogue=app.provider_catalogue,
         )
 
         ms_tasks_webhook_bp = create_microsoft_tasks_webhook_blueprint(

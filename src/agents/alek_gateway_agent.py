@@ -28,6 +28,7 @@ from ..domain.messaging import SmartResponse
 from ..domain.result_links import build_link_copy
 from ..domain.retry_policy import NO_RETRY_POLICY
 from ..domain.turn_identity import TURN_ID_CONTEXT_KEY
+from ..domain.voice_errand import ASK_ALEK_RUN_ORIGIN, SEND_TO_CHAT_RUN_ORIGIN
 from ..infrastructure.agent_manifest import Intent
 from ..utils.logger import logger
 from .base_agent import BaseAgent
@@ -89,7 +90,7 @@ class AlekGatewayAgent(BaseAgent):
         user_id = message.context.get("user_id")
         account_id = message.context.get("account_id")
         errand = message.payload.get("intent") == Intent.SEND_TO_CHAT
-        origin = "voice:send_to_chat" if errand else "voice:ask_alek"
+        origin = SEND_TO_CHAT_RUN_ORIGIN if errand else ASK_ALEK_RUN_ORIGIN
         text = _commission(
             message.payload.get("query", ""),
             message.payload.get("reasoning"),
