@@ -546,7 +546,8 @@ with one ERROR line and writes nothing.
   the transcript is locked to one provider after the first tool call anyway, `src/agents/CLAUDE.md`), tier PERFORMANCE
   (`src/domain/user.py::_DEFAULT_AGENT_TIERS`), but on Claude the model is pinned to
   `ConsolidationAgentConfig.claude_model` (`src/composition/consolidation_model_setup.py::consolidation_context`); a
-  user's `model_overrides`, `agent_providers` and `agent_tiers` can still override. Thinking, output tokens, turns per pass and the agent
+  model pin, provider or tier set at any level (user, account, system) can still override
+  (`docs/10_rfcs/CONFIG_OVERRIDE_HIERARCHY_RFC.md` §4). Thinking, output tokens, turns per pass and the agent
   timeout are `src/infrastructure/agent_config.py::ConsolidationAgentConfig` and `CONSOLIDATION_CFG`; the service passes
   the run only what is left of its lease, so a run ends before its lease does.
 - **Prompt:** one system prompt per pass, built by `PromptBuilder.build_for_agent(agent_type="consolidation",
@@ -1420,7 +1421,7 @@ may rewrite, merge or demote it. It is in `standing_directives` from the next me
 **Which model.** On provider Claude consolidation runs on `ConsolidationAgentConfig.claude_model` (`claude-sonnet-5-5`),
 pinned in code by `src/composition/consolidation_model_setup.py::consolidation_context`; its tier stays PERFORMANCE, but
 neither a deploy nor the env var `CLAUDE_PERFORMANCE_MODEL` moves it (they still move every other PERFORMANCE agent). A
-user's `model_overrides["consolidation"]` wins and is the live lever without a deploy; a user who moved consolidation to
+model pin set for `consolidation` at any level (user, account or system, resolved by `EffectiveConfig.model_pin`) wins and is the live lever without a deploy; a user who moved consolidation to
 another provider gets that provider's tier model. The 📊 line names the model that ran. The decision
 `docs/04_solution_strategy/decisions/sonnet55_adaptive_thinking_stall.md` records the choice. Measured per-batch figures are in
 `docs/04_solution_strategy/decisions/model_refresh_2026_10.md` and `consolidation_provider_model_eval.md`.
