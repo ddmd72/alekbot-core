@@ -26,7 +26,9 @@ from src.domain.llm import Message, MessagePart
 from src.domain.notification import NotificationChannel
 from src.domain.untrusted_text import EXTERNAL_REMINDER
 from src.domain.user import UserBotConfig
+from src.domain.voice_errand import SEND_TO_CHAT, SEND_TO_CHAT_RUN_ORIGIN
 from src.domain.voice_provider_profile import VOICE_PROVIDER_PROFILES
+from src.handlers.agent_worker_handler import AgentWorkerHandler
 from src.infrastructure.agent_coordinator import AgentCoordinator
 from src.infrastructure.agent_manifest import ALEK, ALL_DESCRIPTORS, EXTERNAL_TASKS, LELIK, VOICE_CALL_CHAIN, Intent
 from src.infrastructure.agent_registry import AgentRegistry
@@ -36,6 +38,7 @@ from src.ports.agent_factory_port import AgentFactoryPort
 from src.services.localization_service import LocalizationService
 from src.services.user_notification_service import UserNotificationService
 from tests.support.external_task_world import ORIGIN, TEXT, TITLE, USER_ID, ExternalTaskWorld, NOTE
+from tests.support.recording_task_queue import make_task_queue
 from tests.support.scripted_llm import ScriptedLLM, execution_context, text, tool_results, tools
 from tests.support.tool_e2e import StubPromptBuilder, smart_message, smart_rig
 
@@ -243,3 +246,75 @@ async def test_a_voice_request_reaches_the_specialist_with_the_voice_chain_and_w
     assert (filed, filename, lit) == ("file", f"task-{task.task_id}.txt", "literal")
     prompt = slack.chat_postMessage.call_args.kwargs["blocks"][0]["text"]["text"]
     assert prompt.startswith("`$task send ") and prompt.split()[-1].rstrip("`") not in outcome.text
+
+
+async def test_a_send_to_chat_errand_keeps_the_voice_chain_through_the_cloud_task_and_the_worker(monkeypatch):
+    """The errand is ASYNC: the coordinator enqueues it through the real `GcpTaskQueue` (its JSON body, over a recording
+    Cloud Tasks client), and the real `AgentWorkerHandler` runs that body into the gateway. The chain the body carries,
+    the one the Router hands to Smart and the one the specialist receives are recorded."""
+    world = await ExternalTaskWorld().seed()
+    channel, slack = _ChatChannel(), MagicMock()
+    slack.chat_postMessage = AsyncMock(return_value={"ok": True, "channel": ORIGIN.channel_id, "ts": "1764400000.2"})
+    factory = MagicMock()
+    factory.create.side_effect = lambda platform, channel_id: channel if channel_id == ORIGIN.channel_id else None
+    notifications = UserNotificationService(
+        state_repo=AsyncMock(), channel_factory=factory, coordinator=None, notification_sla=NOTIFICATION_SLA,
+        localization=LocalizationService(FileLocalizationAdapter()),
+        task_send_buttons=InteractiveMessageRouter({"slack": SlackInteractiveMessageAdapter(slack)}))
+    smart_llm = ScriptedLLM([tools(PUMPS_HAND_OFF), text("It waits for you in the chat.")])
+    specialist_llm = ScriptedLLM([tools(PUMPS_CREATE), text("Held for the owner.")])
+    coordinator = _chain(world, specialist_llm, notifications)
+    queue, client = make_task_queue()
+    monkeypatch.setattr(coordinator, "_task_queue", queue)
+    seen = []
+    dispatch = coordinator._execute_sync
+
+    async def recording(base_agent_id, intent, query, context):
+        seen.append((intent, list(context[AgentCoordinator.CALL_CHAIN_KEY])))
+        return await dispatch(base_agent_id, intent, query, context)
+    monkeypatch.setattr(coordinator, "_execute_sync", recording)
+    routed = []
+
+    class _RecordingRouter(_Router):
+        async def execute(self, message):
+            routed.append((message.context.get("run_origin"), message.context.get(AgentCoordinator.CALL_CHAIN_KEY)))
+            return await super().execute(message)
+
+    smart = smart_rig(smart_llm, user_id=USER_ID, coordinator=coordinator, session_store=SimpleNamespace(
+        load_session=_sessions([])), user_config=UserBotConfig(external_tasks_enabled=True))
+    gateway = AlekGatewayAgent(config=AgentConfig(agent_id=f"{ALEK.agent_id}_{USER_ID}", agent_type=ALEK.agent_type),
+                               notification_service=notifications)
+    router = _RecordingRouter(AgentConfig(agent_id=f"router_agent_{USER_ID}", agent_type="router"))
+    persona = AsyncMock()
+    persona.primary_channel.return_value = NotificationChannel(
+        user_id=USER_ID, platform=ORIGIN.platform, channel_id=ORIGIN.channel_id, updated_at=datetime.now(timezone.utc))
+    lelik = LelikAgent(config=AgentConfig(agent_id=f"{LELIK.agent_id}_{USER_ID}", agent_type=LELIK.agent_type),
+                       telephony=AsyncMock(), from_number="+15550100", status_callback_url="https://bot.example.test/s",
+                       prompt_builder=StubPromptBuilder("LELIK"), persona=persona, notifications=notifications,
+                       voice_profile=VOICE_PROVIDER_PROFILES["openai"])
+    for agent in (smart, gateway, router, lelik):
+        agent.coordinator = coordinator
+        coordinator.register_agent(agent)
+
+    ack = await lelik.delegate_outcome(USER_ID, "acc-1", {"intent": SEND_TO_CHAT, "query": "find me heat pump installers"},
+                                       call_context=[{"role": "user", "text": "put heat pump installers in my chat"}])
+    assert not ack.failed and seen == [] and world.tasks.tasks == {}        # enqueued, nothing ran yet
+    [body] = [b for b in client.created_bodies() if b.get("task_type") == "agent_execution"]
+    assert (body["agent_id"], body["intent"]) == (ALEK.agent_id, SEND_TO_CHAT)
+    assert body["context"][AgentCoordinator.CALL_CHAIN_KEY] == list(VOICE_CALL_CHAIN)   # through the JSON body
+
+    worker = AgentWorkerHandler(coordinator=coordinator, notification_service=notifications, task_queue=queue,
+                                doc_delivery_service=None)
+    assert (await worker.handle_task(body))["status"] == "success"
+
+    for llm in (smart_llm, specialist_llm):
+        assert llm.unanswered == 0 and llm.pending() == 0
+    assert routed == [(SEND_TO_CHAT_RUN_ORIGIN, list(VOICE_CALL_CHAIN))]       # what Smart is handed
+    assert seen == [(Intent.WORK_WITH_EXTERNAL_TASKS, [*VOICE_CALL_CHAIN, EXTERNAL_TASKS.agent_id])]
+    delegate = next(t for t in smart_llm.requests[0].tools if t["name"] == "delegate_to_specialist")
+    assert f"\n- {Intent.WORK_WITH_EXTERNAL_TASKS}: " in delegate["description"]     # Smart was offered the queue
+    [task] = world.tasks.tasks.values()
+    assert (task.status, task.entry, task.text, task.origin) == (S.HELD, TaskEntry.VOICE, PUMPS_TEXT, ORIGIN)
+    assert [kind for kind, _ in channel.posts[:2]] == ["file", "literal"]      # the receipt, before the errand's answer
+    assert channel.posts[0][1] == f"task-{task.task_id}.txt"
+    assert slack.chat_postMessage.call_args.kwargs["blocks"][0]["text"]["text"].startswith("`$task send ")
