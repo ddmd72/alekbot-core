@@ -13,6 +13,10 @@ DELETE /api/user/memory-inbox/apps/<grant_id>
 DELETE /api/user/reminders/<note_id>
 GET /
 GET /alek.jpg
+GET /api/admin/<target>/view
+GET /api/admin/accounts
+GET /api/admin/probe
+GET /api/admin/users
 GET /api/connectors
 GET /api/drive/connections
 GET /api/drive/connections/<connection_id>/folders
@@ -86,6 +90,10 @@ GET /og.png
 GET /robots.txt
 GET /s/<code>
 GET /static/<path:filename>
+POST /api/admin/<target>/actions/<action>/apply
+POST /api/admin/<target>/actions/<action>/preview
+POST /api/admin/<target>/apply
+POST /api/admin/<target>/preview
 POST /api/drive/connections/<connection_id>/scope/preview
 POST /api/external-workers
 POST /api/external-workers/<worker_id>/keys

@@ -1,0 +1,92 @@
+"""The setting registry (src/domain/setting_registry.py, CONFIG_OVERRIDE_HIERARCHY_RFC §4.2): the table's invariants over
+every declaration, the proof rule's directions, and change validation. (The four-language strings of the title and hint
+keys are checked with the Cabinet's string table, where they live.)"""
+import pytest
+
+from src.domain.config_resolution import BuiltInConfig
+from src.domain.setting_registry import (
+    REGISTRY, Invalid, Level, MemberFormat, SettingKind, Storage, declaration,
+)
+from src.domain.user import UserBotConfig
+from src.infrastructure.agent_manifest import ALL_DESCRIPTORS
+from src.infrastructure.agent_registry import system_intent_defaults
+
+BUILT_IN = BuiltInConfig(intent_access=system_intent_defaults(ALL_DESCRIPTORS))
+
+
+@pytest.mark.parametrize("decl", REGISTRY, ids=lambda d: d.key)
+class TestEveryDeclaration:
+
+    def test_its_storage_covers_exactly_its_levels(self, decl):
+        assert decl.levels and set(decl.storage) == set(decl.levels)
+
+    def test_its_built_in_resolves(self, decl):
+        if decl.kind is SettingKind.FAMILY:
+            members = BUILT_IN.family(decl.field)
+            assert members and all(type(v) is decl.value_type for v in members.values())
+        elif decl.kind is SettingKind.SCALAR:
+            assert type(decl.built_in) is decl.value_type
+        else:
+            assert decl.built_in is None and decl.member_format is not None
+
+    def test_an_inherited_level_map_field_defaults_to_unset_in_the_level_shape(self, decl):
+        if not decl.inherited:
+            return
+        default = getattr(UserBotConfig(), decl.field)
+        assert default in (None, {}), f"{decl.field} must default to unset, not {default!r}"
+
+    def test_a_set_is_system_only_in_the_whitelist_store(self, decl):
+        if decl.kind is SettingKind.SET:
+            assert dict(decl.storage) == {Level.SYSTEM: Storage.WHITELIST}
+
+    def test_it_names_its_strings(self, decl):
+        assert decl.title_key.startswith("admin.") and decl.hint_key.startswith("admin.")
+        assert decl.group.startswith("admin.group.")
+
+
+def test_keys_are_unique_and_found():
+    assert len({d.key for d in REGISTRY}) == len(REGISTRY)
+    assert all(declaration(d.key) is d for d in REGISTRY) and declaration("no_such_key") is None
+
+
+@pytest.mark.parametrize("key, old, new, required", [
+    ("external_tasks_enabled", False, True, True),
+    ("external_tasks_enabled", None, True, True),
+    ("external_tasks_enabled", True, True, False),
+    ("external_tasks_enabled", True, False, False),
+    ("whitelist_emails", None, True, True),        # an add
+    ("whitelist_emails", True, None, False),       # a removal
+    ("intent_access", False, True, False),
+])
+def test_only_a_change_that_widens_access_or_sends_data_out_needs_a_proof(key, old, new, required):
+    assert declaration(key).proof.required(old, new) is required
+
+
+@pytest.mark.parametrize("key, level, member, value, invalid", [
+    ("intent_access", Level.USER, "tutor_chat", False, None),
+    ("intent_access", Level.SYSTEM, "tutor_chat", None, None),
+    ("intent_access", Level.USER, None, False, Invalid.MEMBER_REQUIRED),
+    ("intent_access", Level.USER, "ask_alek", False, Invalid.UNKNOWN_MEMBER),
+    ("intent_access", Level.USER, "tutor_chat", 1, Invalid.BAD_VALUE),
+    ("external_tasks_enabled", Level.ACCOUNT, None, True, None),
+    ("external_tasks_enabled", Level.ACCOUNT, None, "true", Invalid.BAD_VALUE),
+    ("whitelist_emails", Level.SYSTEM, "robin@example.net", True, None),
+    ("whitelist_emails", Level.SYSTEM, "robin@example.net", None, None),
+    ("whitelist_emails", Level.SYSTEM, "robin@example.net", False, Invalid.BAD_VALUE),
+    ("whitelist_emails", Level.ACCOUNT, "robin@example.net", True, Invalid.LEVEL_NOT_ACCEPTED),
+    ("whitelist_emails", Level.SYSTEM, "example.com", True, Invalid.BAD_MEMBER),
+    ("whitelist_emails", Level.SYSTEM, "Robin@example.net", True, Invalid.BAD_MEMBER),
+    ("whitelist_domains", Level.SYSTEM, "example.org", True, None),
+    ("whitelist_domains", Level.SYSTEM, "robin@example.net", True, Invalid.BAD_MEMBER),
+    ("whitelist_domains", Level.SYSTEM, "localhost", True, Invalid.BAD_MEMBER),
+])
+def test_validation(key, level, member, value, invalid):
+    assert declaration(key).validate(level, member, value, BUILT_IN.family("intent_access")) is invalid
+
+
+def test_set_members_are_normalized_and_paths_follow_the_storage():
+    emails, intents = declaration("whitelist_emails"), declaration("intent_access")
+    assert emails.member_format is MemberFormat.EMAIL and emails.normalize_member(" Robin@Example.net ") == "robin@example.net"
+    assert [intents.stored_path(level, "tutor_chat") for level in Level] == [
+        "intent_access.tutor_chat", "account_defaults.intent_access.tutor_chat", "config.intent_access.tutor_chat"]
+    assert declaration("external_tasks_enabled").stored_path(Level.USER) == "config.external_tasks_enabled"

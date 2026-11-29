@@ -16,6 +16,7 @@ from tests.unit.services.test_user_agent_factory import (  # noqa: F401 — fixt
     _make_context,
     mock_dependencies,
 )
+from tests.support.effective_config import built_in_only
 
 
 class TestContainer:
@@ -56,6 +57,7 @@ def _factory(deps, **extra):
     cs.get_principles_cache_limit = Mock(return_value=10)
     cs.get_history_recent_full_turns = Mock(return_value=2)
     deps["config_service"] = cs
+    cs.effective_for = built_in_only()
     return UserAgentFactory(**user_agent_factory_kwargs(**deps, notes_provider=AsyncMock(), recurrence=Mock(), **extra))
 
 

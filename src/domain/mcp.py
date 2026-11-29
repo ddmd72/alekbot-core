@@ -17,6 +17,7 @@ functions so the coercion rules are testable without the SDK.
 import json
 import re
 import unicodedata
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, List, Optional
 
@@ -232,3 +233,13 @@ class MCPRefreshToken(BaseModel):
     @property
     def is_active(self) -> bool:
         return self.revoked_at is None
+
+
+@dataclass(frozen=True)
+class MCPTokenTtls:
+    """How long each MCP artifact lives, in seconds: the access token (1 h), the refresh token (30 d), the authorization
+    code and the consent request (10 min each). Composition reads them off `AuthConfig`."""
+    access_token: int = 3600
+    refresh_token: int = 2592000
+    auth_code: int = 600
+    consent_request: int = 600

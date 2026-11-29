@@ -25,6 +25,7 @@ from src.services.mcp_authorization_service import (
 from tests.support.aes_gcm_cipher import AesGcmTestCipher
 from tests.support.firestore_eval import EvalDb
 from tests.support.mcp_gate_fakes import FakeUserRepo, FakeWhitelistRepo, ALLOWED_EMAIL
+from tests.support.effective_config import resolving
 
 FACTS = "https://mcp.example.test/mcp"
 DRIVE = "https://mcp.example.test/drive-mcp"
@@ -46,7 +47,7 @@ class World:
         self.service = MCPAuthorizationService(
             self.repo, jwt_secret=SECRET, mcp_resource_uri=FACTS, drive_resource_uri=DRIVE, scope_of=scope_of,
             consent_base_url="https://mcp.example.test/mcp/consent", allowed_redirect_hosts=("claude.ai",),
-            user_repo=self.users, whitelist_repo=self.whitelist)
+            user_repo=self.users, whitelist_repo=self.whitelist, effective_config=resolving(self.users))
         self.client = MCPClient(client_id="c1", client_secret="s", redirect_uris=[REDIRECT], scope=client_scope,
                                 created_at=datetime.now(timezone.utc))
 

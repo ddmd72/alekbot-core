@@ -10,6 +10,7 @@ from src.domain.user import UserBotConfig, UserProfile
 from tests.support.agent_services_kit import user_agent_factory_kwargs
 
 from tests.unit.services.test_user_agent_factory import _make_context, mock_dependencies  # noqa: F401
+from tests.support.effective_config import built_in_only
 
 
 def _wire(deps, fact_search):
@@ -30,6 +31,7 @@ def _wire(deps, fact_search):
                  "get_principles_cache_limit", "get_history_recent_full_turns"):
         setattr(cfg, name, Mock(return_value=10))
     deps["config_service"] = cfg
+    cfg.effective_for = built_in_only()
     return UserAgentFactory(**user_agent_factory_kwargs(**deps))
 
 

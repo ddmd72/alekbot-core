@@ -91,3 +91,14 @@ class FakeFactsPinRepository(FactsPinRepository):
                 return False
             del self.records[user_id]
             return True
+
+    async def operator_unlock(self, user_id: str, now: datetime) -> bool:
+        async with self._lock:
+            user = self.users.get(user_id)
+            if user is None or user.get("is_active", True) is True:
+                return False
+            user.update({"is_active": True, "inactive_reason": None, "updated_at": now})
+            record = self.records.get(user_id)
+            if record is not None and record.wrong_in_row != 0:
+                self.records[user_id] = record.model_copy(update={"wrong_in_row": 0, "updated_at": now})
+            return True

@@ -18,6 +18,7 @@ from src.services.mcp_authorization_service import MCPAuthorizationService
 from src.services.voice_mcp_token_service import VoiceMcpTokenService
 from tests.support.firestore_eval import EvalDb
 from tests.support.mcp_gate_fakes import allowing_repos
+from tests.support.effective_config import resolving
 
 BASE = "https://mcp.example.test"
 FACTS_URI = f"{BASE}/mcp"
@@ -80,7 +81,7 @@ class Kit:
         self.oauth = MCPAuthorizationService(
             MagicMock(), jwt_secret=OAUTH_SECRET, mcp_resource_uri=FACTS_URI, consent_base_url=f"{BASE}/mcp/consent",
             allowed_redirect_hosts=("claude.ai",), drive_resource_uri=DRIVE_URI, scope_of=SCOPE_OF,
-            user_repo=self.user_repo, whitelist_repo=self.whitelist_repo)
+            user_repo=self.user_repo, whitelist_repo=self.whitelist_repo, effective_config=resolving(self.user_repo))
         self.oauth.grant_allowed = self._grant_allowed   # type: ignore[method-assign]  # the grant store is a mock here
 
     @staticmethod

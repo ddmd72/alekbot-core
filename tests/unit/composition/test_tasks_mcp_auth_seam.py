@@ -21,6 +21,7 @@ from tests.support.aes_gcm_cipher import AesGcmTestCipher
 from tests.support.firestore_eval import EvalDb
 from tests.support.mcp_gate_fakes import allowing_repos
 from tests.support.task_mcp_world import World as TasksWorld
+from tests.support.effective_config import resolving
 
 BASE = "https://mcp.example.test"
 FACTS = f"{BASE}/mcp"
@@ -39,7 +40,7 @@ class Seam:
         users, whitelist = allowing_repos("u1")
         self.components = build_mcp_components(
             db_client=EvalDb(), env_config=ENV, auth_config=AUTH_CONFIG, memory_search=MagicMock(),
-            cipher=AesGcmTestCipher(), digest_key=bytes(range(32)), user_repo=users, whitelist_repo=whitelist)
+            cipher=AesGcmTestCipher(), digest_key=bytes(range(32)), user_repo=users, whitelist_repo=whitelist, effective_config=resolving(users))
         self.service = self.components.authorization_service
         self.drive = build_drive_mcp_app(authorization_service=self.service, auth_config=AUTH_CONFIG)
         self.facts_http = self._client(self.components.fastmcp)

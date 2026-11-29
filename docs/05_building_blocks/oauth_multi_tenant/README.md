@@ -69,7 +69,8 @@ Firestore, `us-production` database, environment prefix on collection names (`En
   its `iam_policy` (user id to the stored `Role` value) and `account_defaults`.
 - **Whitelist** (`EnvironmentConfig.domain_whitelist_collection`, singleton document `config`,
   `FirestoreWhitelistRepository`): allowed emails and allowed domains. No cache; a missing document is an empty list,
-  which allows nobody.
+  which allows nobody. The system owner edits it from the administration area (`FirestoreWhitelistRepository.apply_changes`,
+  a compare-and-write transaction; an add needs a fresh proof; `decisions/cabinet_oauth_whitelist_gate.md`).
 - **Invite codes** (`EnvironmentConfig.domain_invite_codes_collection`, `FirestoreInviteCodeRepository`):
   `InviteType.SELF_LINK` or `TEAM_INVITE`, the account, the role and the invitee's email (team invite), expiry and the
   claim and completion stamps. An invite without an email field names no invitee. The raw code is shown once at creation; storage holds a digest and a short hint
@@ -162,7 +163,10 @@ records a deliberate disconnect. The drive's notice runs in the drive fan-out in
 **Configuration inheritance** (`services/configuration_service.py::ConfigurationService`). The limit getters
 (for example `get_semantic_search_limit`) resolve user override, then `account_defaults`, then the system default. `ConfigurationService.effective_for(user_id)`
 resolves per-intent availability (`UserBotConfig.intent_access`) over the same levels, read fresh on every call
-(`CONFIG_OVERRIDE_HIERARCHY_RFC.md` §3.3).
+(`CONFIG_OVERRIDE_HIERARCHY_RFC.md` §3.3). The SYSTEM level is stored, not constant: one document in
+`{p}system_config_v1` over the built-in defaults, cached per process for at most `SYSTEM_LEVEL_MAX_AGE_S` and dropped at
+once by the main service's own writes (§4.3). User and account fields are written from the administration area by
+`compare_and_set_fields` on the user and account repositories.
 
 ## Invariants and traps
 

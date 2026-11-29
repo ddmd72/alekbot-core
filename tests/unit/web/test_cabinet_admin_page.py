@@ -1,0 +1,607 @@
+"""The system owner's administration area in the Cabinet (CONFIG_OVERRIDE_HIERARCHY_RFC §4.7–§4.9, §6.2;
+CABINET_REDESIGN_RFC §5.1): the Administration group of Settings shown only on the owner-only probe, the view with its
+own address, the cards built from the view's rows (value, source chip, the inherited default as a hint, a reset for an
+own value), nothing saved at once (a pending set, a server preview, Apply with the preview's `expected`, 409 → a fresh
+review, the step-up on `passkey_required`), the access list as its own set, the actions through the same dialog, and
+every string in the four languages (the registry's keys included).
+
+The page is read as text; the logic of `cabinet-admin.js` runs under node against a small fake DOM and a scripted
+`authFetch`, with the script passed through a temp file (a Linux argument is limited to ~128 KB). Every name and address
+in this file is invented (`example.com` / `example.org`)."""
+import json
+import re
+import shutil
+import subprocess
+
+import pytest
+
+from src.domain.config_admin import AdminAction, AdminRefusal
+from src.domain.setting_registry import REGISTRY, AppliesWhen, Invalid, Source
+from src.domain.user import InactiveReason
+from tests.unit.web.cabinet_source import STATIC, cabinet_source
+
+_HTML = cabinet_source()
+_SHELL = (STATIC / "cabinet.html").read_text(encoding="utf-8")
+_ADMIN_JS = (STATIC / "cabinet-admin.js").read_text(encoding="utf-8")
+_SETTINGS_JS = (STATIC / "cabinet-settings.js").read_text(encoding="utf-8")
+_SHELL_JS = (STATIC / "cabinet-shell.js").read_text(encoding="utf-8")
+_STRINGS_JS = (STATIC / "cabinet-strings.js").read_text(encoding="utf-8")
+_CSS = (STATIC / "cabinet.css").read_text(encoding="utf-8")
+LANGS = ("en", "uk", "fr", "es")
+_node = pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+
+
+def _dict(lang: str) -> dict:
+    start = _STRINGS_JS.index(f"        {lang}: {{")
+    block = _STRINGS_JS[start:_STRINGS_JS.index("\n        },", start)]
+    return dict(re.findall(r'"([a-z_.0-9]+)": "((?:[^"\\]|\\.)*)"', block))
+
+
+_DICTS = {lang: _dict(lang) for lang in LANGS}
+
+
+def _element(element_id: str, html: str = _SHELL) -> str:
+    start = re.search(r'<(\w+)[^>]*\bid="' + re.escape(element_id) + '"', html)
+    assert start, element_id
+    tag, depth, i = start.group(1), 0, start.start()
+    for m in re.finditer(rf"<(/?){tag}\b[^>]*>", html[i:]):
+        depth += -1 if m.group(1) else 1
+        if depth == 0:
+            return html[i:i + m.end()]
+    raise AssertionError(element_id)
+
+
+def _function(name: str, src: str) -> str:
+    match = re.search(r"\n(      (?:async )?function " + name + r"\(.*?\n      \})\n", src, re.S)
+    assert match, name
+    return match.group(1)
+
+
+# ------------------------------------------------------------------------------------------------ the markup
+
+def test_the_script_loads_after_the_settings_script_it_builds_on():
+    order = re.findall(r'<script src="/cabinet/assets/([\w.-]+)"></script>', _SHELL)
+    assert order.index("cabinet-settings.js") < order.index("cabinet-admin.js")
+
+
+def test_the_entry_is_a_hidden_group_after_more_with_one_row_and_the_view_has_its_own_container():
+    settings = _element("section-settings")
+    entry = _element("admin-entry")
+    assert 'id="admin-entry" class="hidden"' in settings
+    assert settings.index('id="settings-more-label"') < settings.index('id="admin-entry"')
+    assert entry.count('class="c-row"') == 1 and 'onclick="openAdmin()"' in entry
+    assert 'id="admin-entry-value"' in entry and 'class="c-glabel"' in entry
+    assert re.search(r'<div class="c-col hidden" id="admin-view"></div>', settings)
+    assert 'id="settings-main"' in settings
+    assert settings.index('id="settings-main"') < settings.index('id="admin-view"')
+
+
+def test_no_inline_style_in_the_new_markup_the_script_or_the_rows_it_draws():
+    assert "style=" not in _element("admin-entry")
+    assert not re.search(r"\sstyle\s*=", _ADMIN_JS) and ".style." not in _ADMIN_JS
+
+
+def test_the_gate_is_the_owner_only_probe_never_the_account_role():
+    assert "isOwner(" not in _ADMIN_JS
+    assert "`${API}/api/admin/probe`" in _ADMIN_JS
+    load = _function("loadSettings", _SETTINGS_JS)
+    assert "closeAdminView();" in load and "loadAdminEntry();" in load
+    entry = _function("loadAdminEntry", _ADMIN_JS)
+    assert 'probe.status === 200' in entry and 'classList.toggle("hidden", !_adminOk)' in entry
+
+
+def test_the_view_has_its_own_address_through_the_settings_alias():
+    assert re.search(r'SECTION_ALIASES = \{[^}]*\badmin: "settings"', _SHELL_JS)
+    assert 'qs.set("tab", "admin")' in _ADMIN_JS and "history.replaceState(" in _function("writeAdminAddress", _ADMIN_JS)
+
+
+@pytest.mark.parametrize("path", [
+    "`${API}/api/admin/users`", "`${API}/api/admin/accounts`", "`${adminBase(target)}/view`",
+    "`${adminBase(rv.target)}/preview`", "`${adminBase(rv.target)}/apply`",
+    "`${adminBase(rv.target)}/actions/${encodeURIComponent(rv.action)}/preview`",
+    "`${adminBase(rv.target)}/actions/${encodeURIComponent(rv.action)}/apply`",
+])
+def test_every_route_of_the_contract_is_requested(path):
+    assert path in _ADMIN_JS
+    assert "`${API}/api/admin/${encodeURIComponent(target)}`" in _function("adminBase", _ADMIN_JS)
+
+
+def test_server_values_reach_handlers_through_data_attributes_only():
+    for handler in re.findall(r'on[a-z]+="([^"]*)"', _ADMIN_JS):
+        assert "${" not in handler, handler
+
+
+def test_the_source_chip_has_four_kinds_and_the_pending_bar_is_sticky():
+    for kind in ("own", "account", "system", "built_in"):
+        assert re.search(r"\n      \.c-src-" + kind + r" \{", _CSS), kind
+    rules = {kind: re.search(r"\n      \.c-src-" + kind + r" \{(.*?)\}", _CSS, re.S).group(1)
+             for kind in ("own", "account", "system", "built_in")}
+    assert len(set(rules.values())) == 4
+    assert all("#" not in rule and "rgba" not in rule for rule in rules.values())    # tokens only: light and dark
+    pending = re.search(r"\n      \.c-pending \{(.*?)\}", _CSS, re.S).group(1)
+    assert "position: sticky;" in pending
+
+
+# ------------------------------------------------------------------------------------------------ the strings
+
+def _plural_bases() -> set:
+    return set(re.findall(r'plural\("(admin\.[a-z_.]+)"', _ADMIN_JS)) | {
+        "admin.effect.evict_agent_snapshot", "admin.effect.rebuild_biography"}
+
+
+def _static_keys() -> set:
+    keys = set(re.findall(r'"(admin\.[a-z_.]+)"', _ADMIN_JS)) - _plural_bases()
+    return {k for k in keys if not k.endswith(".")}
+
+
+def _dynamic_keys() -> set:
+    keys = {f"admin.src.{s.value}" for s in Source} | {"admin.src.own"}
+    keys |= {f"admin.legend.{k}" for k in ("own", "account", "system", "built_in", "note")}
+    keys |= {f"admin.tab.{t}" for t in ("system", "accounts", "users")}
+    keys |= {f"admin.lead.{t}" for t in ("system", "account", "user")}
+    keys |= {f"admin.applies.{a.value}" for a in AppliesWhen}
+    keys |= {f"admin.refusal.{r.value}" for r in AdminRefusal}
+    keys |= {f"admin.invalid.{i.value}" for i in Invalid}
+    keys |= {f"admin.reason.{r.value}" for r in InactiveReason}
+    keys |= {f"admin.role.{r}" for r in ("owner", "member", "viewer")}
+    keys |= {f"admin.na.{n}" for n in ("tier", "daily_token_limit", "monthly_cost_limit")}
+    keys |= {f"admin.ref.{n}" for n in ("model_catalogue", "allowed_providers")}
+    keys |= {f"admin.action.{a.value}.{part}" for a in AdminAction for part in ("title", "what", "revert")}
+    return keys
+
+
+def _registry_keys() -> set:
+    return {key for decl in REGISTRY for key in (decl.group, decl.title_key, decl.hint_key)}
+
+
+def test_every_registry_title_hint_and_group_key_exists_in_the_four_languages():
+    keys = _registry_keys()
+    assert len(keys) >= 10
+    for key in sorted(keys):
+        for lang in LANGS:
+            assert _DICTS[lang].get(key), (lang, key)
+
+
+def test_every_admin_string_the_script_uses_exists_in_the_four_languages():
+    keys = _static_keys() | _dynamic_keys() | {"nav.settings"}
+    assert len(keys) > 150
+    for key in sorted(keys):
+        for lang in LANGS:
+            assert _DICTS[lang].get(key), (lang, key)
+
+
+def test_every_plural_has_its_forms_in_each_language():
+    for base in sorted(_plural_bases()):
+        for lang in LANGS:
+            for form in ("one", "other"):
+                assert _DICTS[lang].get(f"{base}_{form}"), (lang, base, form)
+        for form in ("few", "many"):
+            assert _DICTS["uk"].get(f"{base}_{form}"), (base, form)
+        for lang in LANGS:
+            assert "{n}" in _DICTS[lang][f"{base}_other"], (lang, base)
+
+
+def test_the_four_languages_differ_where_they_should():
+    for key in ("admin.review_apply", "admin.discard_confirm", "admin.without_own", "admin.intent_access.hint",
+                "admin.wl.remove_note", "admin.review.proof_note", "admin.refusal.stale"):
+        assert len({_DICTS[lang][key] for lang in LANGS}) == len(LANGS), key
+
+
+def test_placeholders_survive_translation():
+    for key, text in _DICTS["en"].items():
+        if not key.startswith("admin."):
+            continue
+        names = set(re.findall(r"\{(\w+)\}", text))
+        for lang in LANGS[1:]:
+            assert set(re.findall(r"\{(\w+)\}", _DICTS[lang].get(key, text))) == names, (lang, key)
+
+
+# ------------------------------------------------------------------------------------------------ the logic, under node
+
+_PRELUDE = r"""
+const calls = [];
+const toasts = [];
+const assigned = [];
+const addresses = [];
+const nodes = {};
+const store = {};
+let dialog = null;
+const classes = () => { const s = new Set(); return { s, add: (c) => s.add(c), remove: (c) => s.delete(c),
+  toggle: (c, on) => (on ? s.add(c) : s.delete(c)), contains: (c) => s.has(c) }; };
+const stub = (id) => (nodes[id] = nodes[id] || { id, innerHTML: "", textContent: "", value: "", disabled: false,
+  dataset: {}, classList: classes(), focus() {}, querySelectorAll() { return []; } });
+nodes["admin-entry"] = stub("admin-entry"); nodes["admin-entry"].classList.add("hidden");
+nodes["admin-view"] = stub("admin-view"); nodes["admin-view"].classList.add("hidden");
+globalThis.document = { getElementById: (id) => (id === "admin-review-dialog" ? dialog : stub(id)) };
+globalThis.window = { location: { pathname: "/cabinet", search: "", assign: (u) => assigned.push(u) },
+  scrollTo() {}, addEventListener() {} };
+globalThis.history = { state: null, replaceState: (s, t, url) => addresses.push(url) };
+globalThis.sessionStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); },
+  removeItem: (k) => { delete store[k]; } };
+globalThis.confirm = () => true;
+const API = "";
+const I18N_SELECTORS = {};
+let _currentLang = "en";
+let _activeSection = "settings";
+let currentUser = { user: { user_id: "u-owner" } };
+const SETTINGS_ENTRY = new URLSearchParams(globalThis.ENTRY || "");
+globalThis.ROUTES = {};
+globalThis.STEP_UP = false;
+const authFetch = async (url, opts) => {
+  const method = (opts && opts.method) || "GET";
+  const body = opts && opts.body ? JSON.parse(opts.body) : null;
+  calls.push([method, url, body]);
+  const queue = ROUTES[`${method} ${url}`];
+  const answer = Array.isArray(queue) ? (queue.length > 1 ? queue.shift() : queue[0]) : queue;
+  const r = answer || { status: 404, data: { error: "not_found" } };
+  return { ok: r.status >= 200 && r.status < 300, status: r.status, json: async () => r.data };
+};
+const showToast = (msg, type) => toasts.push([msg, type]);
+async function stepUpIfLocal() { calls.push(["STEP_UP"]); return STEP_UP; }
+function writeAddress(name) { addresses.push(`section:${name}`); }
+function renderModal(id, title, body, footer) {
+  const parts = { ".modal-title": { textContent: title }, ".modal-body": { innerHTML: body }, ".modal-footer": { innerHTML: footer } };
+  dialog = { id: `${id}-dialog`, parts, querySelector: (s) => parts[s] };
+}
+function closeModal() { dialog = null; }
+function escapeHtml(str) { return String(str ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";"); }
+function setSettingsValue(id, text) { stub(id).textContent = text; }
+%(strings)s
+function t(key) { return (LANG_DICT[_currentLang] || LANG_DICT["en"])[key] || key; }
+%(plural)s
+const modal = () => (dialog ? { title: dialog.parts[".modal-title"].textContent, body: dialog.parts[".modal-body"].innerHTML,
+  footer: dialog.parts[".modal-footer"].innerHTML } : null);
+const view = () => nodes["admin-view"].innerHTML;
+const out = (x) => process.stdout.write(JSON.stringify(x));
+"""
+
+_USERS = [
+    {"user_id": "u-owner", "display_name": "Test Owner", "email": "owner@example.com", "account_id": "acc-1",
+     "is_active": True, "inactive_reason": None},
+    {"user_id": "u-two", "display_name": "Sample User", "email": "sample@example.org", "account_id": "acc-1",
+     "is_active": False, "inactive_reason": "pin_attempts"},
+]
+_ACCOUNTS = [{"account_id": "acc-1", "members": 2, "is_active": True}]
+
+
+def _row(ref, **levels):
+    key = ref.split(":")[0]
+    base = {"ref": ref, "title_key": f"admin.{key}.title", "hint_key": f"admin.{key}.hint", "group": "admin.group.access",
+            "applies_when": "next_turn", "built_in": True, "system": None, "account": None, "user": None,
+            "effective": True, "source": "built_in", "drift": None, "members": []}
+    base.update(levels)
+    return base
+
+
+_USER_VIEW = {"target": {"level": "user", "id": "u-two"}, "rows": [
+    _row("intent_access:search_email", system=False, effective=False, source="system"),
+    _row("intent_access:create_html_page", user=True, effective=True, source="user"),
+    _row("external_tasks_enabled", built_in=False, account=False, effective=False, source="account"),
+], "read_only": {"is_active": False, "inactive_reason": "pin_attempts", "account_id": "acc-1", "user_decided": {
+    "timezone": "Europe/Lisbon", "location": "somewhere", "preferred_language": "fr", "agent_mirror": True,
+    "voice_languages": ["fr", "en"], "gmail_auto_index": True, "gmail_auto_index_hour": 8, "gmail_daily_review": False,
+    "gmail_daily_review_hour": None, "drive_copy_deep_research": False, "deep_research_second_pass": True,
+    "memory_inbox_triage_interval_days": 3}}, "refusal": None}
+
+_SYSTEM_VIEW = {"target": {"level": "system", "id": None}, "rows": [
+    _row("intent_access:search_email", system=False, effective=False, source="system",
+         drift={"recorded": False, "current": True}),
+    _row("external_tasks_enabled", built_in=False, effective=False),
+    {**_row("whitelist_emails", group="admin.group.system_access", applies_when="immediately", built_in=None,
+            effective=None, source=None), "members": ["owner@example.com"]},
+    {**_row("whitelist_domains", group="admin.group.system_access", applies_when="immediately", built_in=None,
+            effective=None, source=None), "members": []},
+], "read_only": {"provider_catalogue": {
+    "allowed_providers": {"smart": ["claude", "openai"], "router": ["gemini"]},
+    "models": {"claude": {"eco": "model-a-small", "performance": "model-a-large"}}}}, "refusal": None}
+
+_PREVIEW = {"target": {"level": "user", "id": "u-two"}, "changes": [{
+    "ref": "external_tasks_enabled", "title_key": "admin.external_tasks_enabled.title",
+    "hint_key": "admin.external_tasks_enabled.hint", "group": "admin.group.access", "stored_old": None,
+    "stored_new": True, "old": False, "new": True, "source_old": "account", "source_new": "user",
+    "affected": {"count": 1, "user_ids": ["u-two"]}, "applies_when": "next_turn",
+    "effects": [{"effect": "evict_agent_snapshot", "users": 1, "accounts": 0}],
+    "revert": {"ref": "external_tasks_enabled", "value": None}, "requires_proof": True, "invalid": None,
+    "affected_accounts": ["acc-1"]}], "expected": {"external_tasks_enabled": None}, "refusal": None}
+
+_BASE_ROUTES = {
+    "GET /api/admin/probe": {"status": 200, "data": {}},
+    "GET /api/admin/users": {"status": 200, "data": {"users": _USERS}},
+    "GET /api/admin/accounts": {"status": 200, "data": {"accounts": _ACCOUNTS}},
+    "GET /api/admin/user%3Au-two/view": {"status": 200, "data": _USER_VIEW},
+    "GET /api/admin/system/view": {"status": 200, "data": _SYSTEM_VIEW},
+}
+
+
+def _plural_js() -> str:
+    return _function("plural", _SETTINGS_JS)
+
+
+def _run(tmp_path, body: str, routes=None, entry: str = ""):
+    script = (f"globalThis.ENTRY = {json.dumps(entry)};\n"
+              + _PRELUDE % {"strings": _STRINGS_JS, "plural": _plural_js()}
+              + _ADMIN_JS
+              + f"\nObject.assign(ROUTES, {json.dumps({**_BASE_ROUTES, **(routes or {})})});\n"
+              + "(async () => {\n" + body + "\n})().catch((e) => { console.error(e && e.stack || e); process.exit(3); });\n")
+    path = tmp_path / "admin_probe.js"
+    path.write_text(script, encoding="utf-8")
+    result = subprocess.run(["node", str(path)], capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+@_node
+def test_a_probe_other_than_200_keeps_the_group_hidden_and_reads_nothing_else(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry();
+      out({ hidden: nodes["admin-entry"].classList.contains("hidden"), calls });""",
+               routes={"GET /api/admin/probe": {"status": 404, "data": {"error": "not_found"}}})
+    assert res["hidden"] is True
+    assert res["calls"] == [["GET", "/api/admin/probe", None]]
+
+
+@_node
+def test_the_owner_sees_the_group_with_the_counts(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry();
+      out({ hidden: nodes["admin-entry"].classList.contains("hidden"), value: nodes["admin-entry-value"].textContent });""")
+    assert res == {"hidden": False, "value": "2 users · 1 account"}
+
+
+@_node
+def test_the_view_opens_from_its_address_and_writes_it_back(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry();
+      out({ addresses, shown: !nodes["admin-view"].classList.contains("hidden"),
+            mainHidden: nodes["settings-main"].classList.contains("hidden"), html: view() });""",
+               entry="tab=admin&view=users&id=u-two")
+    assert res["shown"] and res["mainHidden"]
+    assert res["addresses"][-1] == "/cabinet?tab=admin&view=users&id=u-two"
+    assert "<h1 class=\"c-title\">Sample User" in res["html"]
+
+
+@_node
+def test_the_users_list_marks_the_owner_and_a_locked_user_and_escapes_names(tmp_path):
+    users = [{**_USERS[0]}, {**_USERS[1], "display_name": "<img src=x onerror=alert(1)>"}]
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", ""); out(view());""",
+               routes={"GET /api/admin/users": {"status": 200, "data": {"users": users}}})
+    assert "<img" not in res and "&#60;img" in res
+    assert re.search(r'data-id="u-two" onclick="adminOpenUser\(this\.dataset\.id\)"', res)
+    assert '<span class="c-chip c-chip-warn">locked</span>' in res and "five wrong PINs" in res
+    assert '<span class="c-chip c-chip-off">you</span>' in res
+    assert 'aria-pressed="true" data-tab="users"' in res
+
+
+@_node
+def test_a_user_card_shows_value_source_and_the_inherited_default_as_a_hint(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two");
+      adminToggleFamily("intent_access"); out(view());""")
+    # the scalar inherits from the account: grey switch, account chip, the hint names what applies without own
+    ext = res[res.index("External task queue"):]
+    assert "Without its own value: off · account" in ext
+    assert '<span class="c-src c-src-account">account</span>' in ext and 'class="c-switch c-inh"' in ext
+    # the family is one row, opened to its members, each with its chip; an own value carries a reset
+    assert "1 of 2 on · 1 own" in res
+    assert '<span class="c-src c-src-system">system</span>' in res
+    html_page = res[res.index(">create_html_page<"):res.index(">search_email<")] if res.index(">create_html_page<") < res.index(">search_email<") else res[res.index(">create_html_page<"):]
+    assert '<span class="c-src c-src-own">own</span>' in html_page and "adminReset(this.dataset.ref)" in html_page
+    # read-only blocks and the actions of a user card
+    assert "Decided by the user · view only" in res and "Europe/Lisbon · city set" in res and "somewhere" not in res
+    assert 'data-action="unlock"' in res and 'data-action="reset_agent_snapshot"' in res and 'data-action="lock"' not in res
+
+
+@_node
+def test_an_edit_only_enters_the_pending_set_and_moving_back_leaves_it(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two");
+      const before = calls.length;
+      adminToggle({ dataset: { ref: "external_tasks_enabled" }, checked: true });
+      const staged = { pending: JSON.parse(JSON.stringify(_adminPending)), bar: view().includes("1 change not applied"),
+        posts: calls.slice(before).filter((c) => c[0] === "POST").length, changed: view().includes("c-set-pending") };
+      adminToggle({ dataset: { ref: "external_tasks_enabled" }, checked: false });
+      out({ staged, after: _adminPending, bar: view().includes("c-pending") });""")
+    assert res["staged"] == {"pending": {"external_tasks_enabled": {"value": True, "keep": False}}, "bar": True,
+                             "posts": 0, "changed": True}
+    assert res["after"] == {} and res["bar"] is False
+
+
+@_node
+def test_a_reset_stages_inherit_and_review_shows_every_part_of_the_change(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two");
+      adminToggle({ dataset: { ref: "external_tasks_enabled" }, checked: true });
+      adminReset("intent_access:create_html_page");
+      await adminReview("settings");
+      out({ post: calls.find((c) => c[1].endsWith("/preview")), modal: modal() });""",
+               routes={"POST /api/admin/user%3Au-two/preview": {"status": 200, "data": _PREVIEW}})
+    assert res["post"] == ["POST", "/api/admin/user%3Au-two/preview", {"changes": [
+        {"ref": "external_tasks_enabled", "value": True}, {"ref": "intent_access:create_html_page", "value": None}]}]
+    body = res["modal"]["body"]
+    for part in ("Where: Sample User", "What it does", "Lets the assistant hand tasks", "off",
+                 '<span class="c-src c-src-account">account</span> → on <span class="c-src c-src-own">own</span>',
+                 "1 user: Sample User", "From the next turn", "the agents of 1 user are rebuilt on their next turn",
+                 "Reset it here, so it inherits again.", "Needs a fresh proof"):
+        assert part in body, part
+    assert 'onclick="adminApply()"' in res["modal"]["footer"] and " disabled" not in res["modal"]["footer"]
+
+
+@_node
+def test_apply_sends_the_previews_expected_and_clears_the_set(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two");
+      adminToggle({ dataset: { ref: "external_tasks_enabled" }, checked: true });
+      await adminReview("settings"); await adminApply();
+      out({ apply: calls.find((c) => c[1].endsWith("/apply")), pending: _adminPending, toasts, open: !!dialog,
+            reread: calls.filter((c) => c[1].endsWith("/view")).length });""",
+               routes={"POST /api/admin/user%3Au-two/preview": {"status": 200, "data": _PREVIEW},
+                       "POST /api/admin/user%3Au-two/apply": {"status": 200, "data": {"applied": True, "refusal": None}}})
+    assert res["apply"] == ["POST", "/api/admin/user%3Au-two/apply", {
+        "changes": [{"ref": "external_tasks_enabled", "value": True}], "expected": {"external_tasks_enabled": None}}]
+    assert res["pending"] == {} and res["toasts"] == [["Applied", "success"]] and res["open"] is False
+    assert res["reread"] == 2
+
+
+@_node
+def test_a_stale_apply_says_so_and_reviews_again(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two");
+      adminToggle({ dataset: { ref: "external_tasks_enabled" }, checked: true });
+      await adminReview("settings"); await adminApply();
+      out({ previews: calls.filter((c) => c[1].endsWith("/preview")).length, modal: modal(), pending: _adminPending });""",
+               routes={"POST /api/admin/user%3Au-two/preview": {"status": 200, "data": _PREVIEW},
+                       "POST /api/admin/user%3Au-two/apply": {"status": 409, "data": {"applied": False, "refusal": "stale"}}})
+    assert res["previews"] == 2
+    assert "A value changed since this review." in res["modal"]["body"]
+    assert res["pending"] == {"external_tasks_enabled": {"value": True, "keep": False}}
+
+
+@_node
+def test_passkey_required_runs_the_step_up_and_applies_again(tmp_path):
+    res = _run(tmp_path, """STEP_UP = true; await loadAdminEntry(); await openAdmin("users", "user:u-two");
+      adminToggle({ dataset: { ref: "external_tasks_enabled" }, checked: true });
+      await adminReview("settings"); await adminApply();
+      out({ seq: calls.filter((c) => c[0] === "STEP_UP" || c[1].endsWith("/apply")).map((c) => c[0]), toasts });""",
+               routes={"POST /api/admin/user%3Au-two/preview": {"status": 200, "data": _PREVIEW},
+                       "POST /api/admin/user%3Au-two/apply": [
+                           {"status": 400, "data": {"error": "passkey_required"}},
+                           {"status": 200, "data": {"applied": True, "refusal": None}}]})
+    assert res["seq"] == ["POST", "STEP_UP", "POST"]
+    assert res["toasts"] == [["Applied", "success"]]
+
+
+@_node
+def test_without_a_passkey_here_the_set_waits_across_a_google_sign_in_and_is_reviewed_again(tmp_path):
+    first = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two");
+      adminToggle({ dataset: { ref: "external_tasks_enabled" }, checked: true });
+      await adminReview("settings"); await adminApply();
+      out({ assigned, store });""",
+                 routes={"POST /api/admin/user%3Au-two/preview": {"status": 200, "data": _PREVIEW},
+                         "POST /api/admin/user%3Au-two/apply": {"status": 400, "data": {"error": "passkey_required"}}})
+    assert first["assigned"] == ["/auth/login/google?next=" + "%2Fcabinet%3Ftab%3Dadmin%26view%3Dusers%26id%3Du-two"
+                                 "%26resume%3Dadmin_apply"]
+    saved = json.loads(first["store"]["alek.pendingAdmin"])
+    assert saved == {"kind": "settings", "target": "user:u-two", "action": "",
+                     "changes": [{"ref": "external_tasks_enabled", "value": True}]}
+    back = _run(tmp_path, f"""sessionStorage.setItem("alek.pendingAdmin", {json.dumps(json.dumps(saved))});
+      await loadAdminEntry();
+      out({{ pending: _adminPending, previews: calls.filter((c) => c[1].endsWith("/preview")).length,
+             resumed: _adminReview && _adminReview.resumed, modal: !!dialog, left: store }});""",
+                entry="tab=admin&view=users&id=u-two&resume=admin_apply",
+                routes={"POST /api/admin/user%3Au-two/preview": {"status": 200, "data": _PREVIEW}})
+    assert back == {"pending": {"external_tasks_enabled": {"value": True, "keep": True}}, "previews": 1,
+                    "resumed": True, "modal": True, "left": {}}
+
+
+@_node
+def test_the_access_list_is_its_own_set_with_its_own_apply(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("system", "system");
+      adminToggle({ dataset: { ref: "external_tasks_enabled" }, checked: true });
+      stub("admin-add-whitelist_emails").value = "  New.Person@Example.org ";
+      adminListAdd("whitelist_emails");
+      adminListRemove("whitelist_emails:owner@example.com");
+      stub("admin-add-whitelist_domains").value = "not a domain";
+      adminListAdd("whitelist_domains");
+      const html = view();
+      await adminReview("access");
+      out({ post: calls.find((c) => c[1].endsWith("/preview")), pending: _adminPending, list: _adminList, toasts, html });""",
+               routes={"POST /api/admin/system/preview": {"status": 200, "data": {"changes": [], "expected": {}}}})
+    assert res["post"] == ["POST", "/api/admin/system/preview", {"changes": [
+        {"ref": "whitelist_emails:new.person@example.org", "value": True},
+        {"ref": "whitelist_emails:owner@example.com", "value": None}]}]
+    assert res["pending"] == {"external_tasks_enabled": {"value": True, "keep": False}}       # untouched, its own set
+    assert res["toasts"] == [["That is not a domain.", "error"]]
+    assert "2 changes to the list" in res["html"] and "c-member c-member-out" in res["html"]
+    assert "Access to the system" in res["html"]
+
+
+@_node
+def test_built_in_drift_offers_keep_and_take_as_pending_changes(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("system", "system");
+      const banner = view().includes("The built-in value changed in the code");
+      adminDriftKeep("intent_access:search_email"); const keep = JSON.parse(JSON.stringify(_adminPending));
+      adminUndo("intent_access:search_email"); adminDriftTake("intent_access:search_email");
+      out({ banner, keep, take: _adminPending });""")
+    assert res["banner"] is True
+    assert res["keep"] == {"intent_access:search_email": {"value": False, "keep": True}}
+    assert res["take"] == {"intent_access:search_email": {"value": None, "keep": False}}
+
+
+@_node
+def test_an_action_goes_through_the_same_dialog_with_its_expected_state(tmp_path):
+    preview = {"action": "unlock", "target": {"level": "user", "id": "u-two"},
+               "affected": {"count": 1, "user_ids": ["u-two"]}, "effects": [], "expected": {"is_active": False},
+               "refusal": None, "has_pin": True}
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two");
+      await adminAction("unlock"); const shown = modal(); await adminApply();
+      out({ shown, apply: calls.find((c) => c[1].endsWith("/apply")), lists: calls.filter((c) => c[1] === "/api/admin/users").length });""",
+               routes={"POST /api/admin/user%3Au-two/actions/unlock/preview": {"status": 200, "data": preview},
+                       "POST /api/admin/user%3Au-two/actions/unlock/apply": {"status": 200, "data": {"applied": True}}})
+    assert res["shown"]["title"] == "Unlock the user"
+    assert "the PIN and the duress code stay" in res["shown"]["body"] and "1 user: Sample User" in res["shown"]["body"]
+    assert res["apply"] == ["POST", "/api/admin/user%3Au-two/actions/unlock/apply", {"expected": {"is_active": False}}]
+    assert res["lists"] == 2          # the entry, and the refresh after the unlock (the status changed)
+
+
+@_node
+def test_a_refused_action_preview_cannot_be_applied(tmp_path):
+    preview = {"action": "lock", "target": {"level": "user", "id": "u-owner"}, "affected": {"count": 1, "user_ids": []},
+               "effects": [], "expected": {}, "refusal": "owner_lock_refused"}
+    res = _run(tmp_path, """await loadAdminEntry(); _adminTarget = "user:u-owner"; await adminAction("lock");
+      const shown = modal(); await adminApply();
+      out({ shown, applied: calls.some((c) => c[1].endsWith("/apply")) });""",
+               routes={"POST /api/admin/user%3Au-owner/actions/lock/preview": {
+                   "status": 400, "data": {"error": "owner_lock_refused", "preview": preview}}})
+    assert "You cannot lock yourself." in res["shown"]["body"] and " disabled" in res["shown"]["footer"]
+    assert res["applied"] is False
+
+
+@_node
+def test_leaving_a_card_with_pending_changes_asks_and_a_no_keeps_the_place(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two");
+      adminToggle({ dataset: { ref: "external_tasks_enabled" }, checked: true });
+      globalThis.confirm = () => false; const moved = await adminOpenTarget("");
+      out({ moved, target: _adminTarget, pending: Object.keys(_adminPending) });""")
+    assert res == {"moved": False, "target": "user:u-two", "pending": ["external_tasks_enabled"]}
+
+
+@_node
+def test_the_system_card_shows_the_provider_catalogue_read_only(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("system", "system"); out(view());""")
+    ref = res[res.index("Reference · changed in code"):]
+    assert "Model catalogue" in ref and "Allowed providers per agent" in ref
+    assert ">claude<" in ref and "eco: model-a-small · performance: model-a-large" in ref
+    assert ">smart<" in ref and "claude, openai" in ref
+    assert "<input" not in ref                                       # nothing there is editable
+
+
+@_node
+def test_a_refused_preview_shows_its_lines_and_cannot_be_applied(tmp_path):
+    line = {**_PREVIEW["changes"][0], "invalid": "bad_value", "requires_proof": False}
+    refused = {**_PREVIEW, "changes": [line], "refusal": "invalid"}
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two");
+      adminToggle({ dataset: { ref: "external_tasks_enabled" }, checked: true });
+      await adminReview("settings"); out(modal());""",
+               routes={"POST /api/admin/user%3Au-two/preview": {"status": 400, "data": {"error": "invalid", "preview": refused}}})
+    assert "External task queue" in res["body"] and "Not a valid value." in res["body"]
+    assert "A change is not valid, so nothing was written." in res["body"] and " disabled" in res["footer"]
+
+
+@_node
+def test_a_409_that_is_not_stale_says_what_it_is_and_does_not_review_again(tmp_path):
+    preview = {"action": "lock", "target": {"level": "user", "id": "u-two"}, "affected": {"count": 1, "user_ids": ["u-two"]},
+               "effects": [], "expected": {"is_active": True, "inactive_reason": None}, "refusal": None}
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two");
+      await adminAction("lock"); await adminApply();
+      out({ previews: calls.filter((c) => c[1].endsWith("/preview")).length, modal: modal() });""",
+               routes={"POST /api/admin/user%3Au-two/actions/lock/preview": {"status": 200, "data": preview},
+                       "POST /api/admin/user%3Au-two/actions/lock/apply": {
+                           "status": 409, "data": {"error": "already_locked", "preview": {**preview, "refusal": "already_locked"}}}})
+    assert res["previews"] == 1
+    assert "The user is already locked." in res["modal"]["body"]
+
+
+@_node
+def test_a_language_switch_redraws_the_open_view_and_the_entry(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two");
+      _currentLang = "uk"; renderAdminLanguage();
+      out({ html: view(), entry: nodes["admin-entry-value"].textContent });""")
+    assert "Без власного" in res["html"] and "Користувач" in res["html"]
+    assert res["entry"] == "2 користувачі · 1 акаунт"
+
+
+def test_the_shell_redraws_the_admin_view_on_a_language_change():
+    block = _SHELL_JS[_SHELL_JS.index("if (changed && active && active.id === \"section-settings\")"):]
+    assert "renderAdminLanguage();" in block[:block.index("}")]

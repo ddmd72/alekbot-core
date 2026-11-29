@@ -352,10 +352,12 @@ class UserBotConfig(BaseModel):
     # Deep Research: two-pass mode (second pass = critic reviews first result)
     deep_research_second_pass: bool = False
 
-    # External task queue (EXTERNAL_TASK_QUEUE_RFC §5.10, D7, D12): off by default; set only by an operator's direct
-    # database write, never by a Cabinet route, a `$` command or an API. ExternalTaskService reads it fresh on every
+    # External task queue (EXTERNAL_TASK_QUEUE_RFC §5.10, D7, D12): set only by the operator, through the owner-only
+    # administration area or a direct database write, never self-service. None = not set at this level (inherits; the
+    # built-in is off, `setting_registry.EXTERNAL_TASKS_BUILT_IN`). Until its readers move onto the resolver they read
+    # this field directly, and None reads as off exactly as False does. ExternalTaskService reads it fresh on every
     # operation.
-    external_tasks_enabled: bool = False
+    external_tasks_enabled: Optional[bool] = None
     
     # ========================================================================
     # NEW Biographical Keywords (2026-02-07): Configurable query keywords
@@ -448,10 +450,12 @@ class UsageStats(BaseModel):
 
 class InactiveReason(str, Enum):
     """Why `UserProfile.is_active` is false, for the operator reading Firestore (CABINET_DEVICE_SESSIONS_RFC §7.8): the
-    account lock fired by the duress code, or by the fifth wrong facts PIN in a row. Written with the flag in the facts
-    PIN transaction; cleared by the operator who unlocks by hand."""
+    account lock fired by the duress code or by the fifth wrong facts PIN in a row (written with the flag in the facts
+    PIN transaction), or the system owner's lock from the administration area (CONFIG_OVERRIDE_HIERARCHY_RFC §4.8).
+    Cleared by the owner's unlock in that area, or by the operator who unlocks by hand."""
     DURESS = "duress"
     PIN_ATTEMPTS = "pin_attempts"
+    OPERATOR = "operator"
 
 
 class UserProfile(BaseModel):

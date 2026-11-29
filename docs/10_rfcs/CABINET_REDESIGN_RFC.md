@@ -139,6 +139,8 @@ Groups and rows, each row collapsed to title and current value:
   out one, log out others, log out all) · If a phone is lost (the three steps).
 - **Voice:** Call modes ↗ (opens the modes page).
 - **More:** Deep research two-pass (switch, at once) · Team (owner only: invite link, codes list).
+- **Administration** (the system owner only, not an account owner): Admin → its own view
+  ([CONFIG_OVERRIDE_HIERARCHY_RFC](CONFIG_OVERRIDE_HIERARCHY_RFC.md) §4.9; changes there are confirmed, not saved at once).
 
 Every operation of the old Integrations, Devices, Team and Settings sections is present in one of these bodies.
 

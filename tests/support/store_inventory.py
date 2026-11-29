@@ -86,6 +86,7 @@ KITS: Dict[str, Tuple[str, ...]] = {
     # P11 Firestore kits
     _STORE + "firestore_account_repo.FirestoreAccountRepository": (
         _A + "test_account_store_kit.py", _A + "test_account_member_role_kit.py"),
+    _STORE + "firestore_system_config_store.FirestoreSystemConfigStore": (_A + "test_system_config_store_kit.py",),
     _STORE + "firestore_quota_service.FirestoreQuotaService": (_A + "test_quota_service_kit.py",),
     _STORE + "firestore_user_repo.FirestoreUserRepository": (_A + "test_user_store_kit.py",),
     _STORE + "firestore_agent_note_adapter.FirestoreAgentNoteAdapter": (_A + "test_agent_note_store_kit.py",),

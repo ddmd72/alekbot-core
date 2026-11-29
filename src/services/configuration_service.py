@@ -6,12 +6,14 @@ Account defaults + User overrides = Effective configuration.
 
 RFC: docs/10_rfcs/MULTI_TENANT_OAUTH_RFC.md
 """
-from typing import Optional, Dict, Any, List
+import time
+from typing import Callable, Optional, Dict, Any, List
 
-from ..domain.config_resolution import EffectiveConfig, SystemConfig, resolve
+from ..domain.config_resolution import BuiltInConfig, EffectiveConfig, SystemLevel, resolve
 from ..domain.user import UserProfile, UserBotConfig
 from ..domain.billing import BillingAccount
 from ..ports.account_repository import AccountRepository
+from ..ports.system_config_store import SystemConfigStore
 from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
 
@@ -19,6 +21,10 @@ from ..utils.logger import logger
 # System default for VideoGenerationAgent's duration hard cap (seconds).
 # See docs/10_rfcs/VIDEO_GENERATION_RFC.md §3.11 decision #10.
 DEFAULT_MAX_VIDEO_DURATION_S = 10
+
+# How long a process trusts its cached SYSTEM level (CONFIG_OVERRIDE_HIERARCHY_RFC §4.3): the main service's write
+# service invalidates the cache on every write; a process that never sees that write re-reads after this age.
+SYSTEM_LEVEL_MAX_AGE_S = 60.0
 
 
 class ConfigurationService:
@@ -41,22 +47,65 @@ class ConfigurationService:
     - Power users: Override specific settings without affecting others
     """
 
-    def __init__(self, *, user_repo: UserRepository, account_repo: AccountRepository, system: SystemConfig) -> None:
+    def __init__(self, *, user_repo: UserRepository, account_repo: AccountRepository, built_in: BuiltInConfig,
+                 system_store: Optional[SystemConfigStore] = None,
+                 monotonic: Callable[[], float] = time.monotonic) -> None:
         self._user_repo = user_repo
         self._account_repo = account_repo
-        self._system = system
+        self._built_in = built_in
+        # None: no stored SYSTEM level (a container built without the store resolves over the built-in alone).
+        self._system_store = system_store
+        self._monotonic = monotonic
+        # The cached SYSTEM level and when it was read; never read before = older than any maximum age.
+        self._system_cached = SystemLevel()
+        self._system_read_at = float("-inf")
+        # Bumped by every invalidation; a read that began before one does not write its result back (src/services/CLAUDE.md).
+        self._system_epoch = 0
+
+    @property
+    def built_in(self) -> BuiltInConfig:
+        """The built-in floor every resolution starts from."""
+        return self._built_in
+
+    def invalidate_system_level(self) -> None:
+        """Forget the cached SYSTEM level; the next resolution reads the store (the admin service's write calls it)."""
+        self._system_epoch += 1
+        self._system_read_at = float("-inf")
+
+    async def _system_level(self) -> SystemLevel:
+        """The stored SYSTEM level, cached for `SYSTEM_LEVEL_MAX_AGE_S` or until invalidated; the store's errors
+        propagate and are never cached."""
+        if self._system_store is None:
+            return SystemLevel()
+        if self._monotonic() - self._system_read_at < SYSTEM_LEVEL_MAX_AGE_S:
+            return self._system_cached
+        epoch = self._system_epoch
+        level = await self._system_store.get()
+        if epoch == self._system_epoch:
+            self._system_cached, self._system_read_at = level, self._monotonic()
+        return level
 
     async def effective_for(self, user_id: str) -> EffectiveConfig:
-        """The user's configuration resolved over USER, ACCOUNT and SYSTEM (domain/config_resolution.py), read fresh on
-        every call. A read that fails resolves the SYSTEM defaults (owner decision: not fail-closed)."""
+        """The user's configuration resolved over USER, ACCOUNT, the stored SYSTEM level and the built-in
+        (domain/config_resolution.py); the user and the account are read fresh on every call. A failed read is logged as
+        a warning and never fails closed (owner decision): a failed SYSTEM read skips only the stored SYSTEM level (USER
+        → ACCOUNT → built-in), so an outage of the system document never lifts a user's or an account's own setting; a
+        failed user or account read resolves the SYSTEM level over the built-in."""
+        try:
+            system = await self._system_level()
+        except Exception as e:
+            logger.warning(f"⚙️ effective_for({user_id}): reading the SYSTEM level failed ({type(e).__name__}); "
+                           f"resolving without it")
+            system = SystemLevel()
         try:
             user = await self._user_repo.get_user(user_id)
             account = await self._account_repo.get_account(user.account_id) if user and user.account_id else None
         except Exception as e:
             logger.warning(f"⚙️ effective_for({user_id}): reading the configuration failed ({type(e).__name__}); "
                            f"the SYSTEM defaults apply")
-            return resolve(self._system, None, None)
-        return resolve(self._system, account.account_defaults if account else None, user.config if user else None)
+            return resolve(self._built_in, None, None, system)
+        return resolve(self._built_in, account.account_defaults if account else None, user.config if user else None,
+                       system)
 
     def get_effective_config(
         self,
