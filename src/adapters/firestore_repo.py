@@ -59,6 +59,7 @@ _SEARCH_SNAPSHOT_FIELDS = [
 ]
 _NEAREST_VECTOR_FIELDS = ("vector", _LABEL_VECTOR)
 _GET_ALL_CHUNK = 300
+_CREATE_CHUNK = 100   # create_absent: documents per transaction
 
 # Numeric rank for context_priority — stored in Firestore only (not in FactEntity).
 # Allows efficient ORDER BY queries without changing the domain model.
@@ -227,6 +228,56 @@ class FirestoreFactRepository(FactRepository):
     async def add_fact(self, fact: FactEntity) -> str:
         await self.facts_col.document(fact.id).set(self._to_document(fact))
         return fact.id
+
+    async def stored_account_ids(self, fact_ids: Sequence[str]) -> Dict[str, str]:
+        out: Dict[str, str] = {}
+        ids = list(dict.fromkeys(fact_ids))
+        for start in range(0, len(ids), _GET_ALL_CHUNK):
+            refs = [self.facts_col.document(fact_id) for fact_id in ids[start:start + _GET_ALL_CHUNK]]
+            async for snap in self.db.get_all(refs, field_paths=["account_id", "owner_id"]):
+                data = snap.to_dict() if snap.exists else None
+                account = (data or {}).get("account_id") or (data or {}).get("owner_id")
+                if isinstance(account, str) and account:
+                    out[snap.id] = account
+        return out
+
+    async def create_absent(self, facts: Sequence[FactEntity]) -> List[str]:
+        for fact in facts:
+            missing = [name for name in _VECTOR_FIELDS if getattr(fact, name) is None]
+            if missing:
+                raise ValueError(f"create_absent: fact {fact.id[:8]} has no {', '.join(missing)}")
+        unique: List[FactEntity] = []
+        seen: set[str] = set()
+        for fact in facts:
+            if fact.id not in seen:
+                seen.add(fact.id)
+                unique.append(fact)
+        created: List[str] = []
+        for start in range(0, len(unique), _CREATE_CHUNK):
+            chunk = unique[start:start + _CREATE_CHUNK]
+            try:
+                created.extend(await self._create_chunk(chunk))
+            except Exception as exc:
+                logger.error(f"❌ [FactRestore] create_absent chunk at {start} of {len(unique)} failed "
+                             f"(created so far: {len(created)}): {exc}")
+                raise
+        return created
+
+    async def _create_chunk(self, facts: Sequence[FactEntity]) -> List[str]:
+        refs = {fact.id: self.facts_col.document(fact.id) for fact in facts}
+        documents = {fact.id: self._to_document(fact) for fact in facts}
+
+        @firestore.async_transactional
+        async def run(transaction: Any) -> List[str]:
+            stored = {snap.id async for snap in self.db.get_all(list(refs.values()), field_paths=["account_id"],
+                                                                transaction=transaction) if snap.exists}
+            absent = [fact_id for fact_id in refs if fact_id not in stored]
+            for fact_id in absent:
+                transaction.create(refs[fact_id], documents[fact_id])
+            return absent
+
+        result: List[str] = await run(self.db.transaction())
+        return result
 
     async def get_fact_by_id(self, fact_id: str) -> Optional[FactEntity]:
         doc = await self.facts_col.document(fact_id).get()
