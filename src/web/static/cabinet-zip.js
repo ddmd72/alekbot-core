@@ -1,12 +1,14 @@
       /* ── The index restore's archive reader (docs: user_cabinet README "Import") ───────────────────────────────
          The export ZIP (src/utils/zip_stream.py: deflated entries with data descriptors, declared zip64; zip64 end
          records when the archive is that large) is read here, in the browser, straight from the chosen file: the
-         central directory from its tail, then only the five files the restore uses, each inflated with the native
+         central directory from its tail, then only the six files the restore uses, each inflated with the native
          `DecompressionStream("deflate-raw")` (or taken as is when stored) and split into JSON Lines while it streams.
-         `importRequests` turns them into the bodies of POST /api/user/import/batch, in order: mail, the mail state,
-         transcripts. No DOM, no fetch: cabinet-consents.js sends them, and the tests run this file under node. */
+         `importRequests` turns them into the bodies of POST /api/user/import/batch, in order: facts, mail, the mail
+         state, transcripts. No DOM, no fetch: cabinet-consents.js sends them, and the tests run this file under node. */
       const IMPORT_FILES = ["manifest.json", "mail/indexing_state.jsonl", "mail/indexed_emails.jsonl",
-        "drive/index_records.jsonl", "drive/transcripts.jsonl"];
+        "drive/index_records.jsonl", "drive/transcripts.jsonl", "memory/facts.jsonl"];
+      const IMPORT_FACTS_LINES = 200;                    // the route's IMPORT_FACTS_BATCH_LINES (each fact is embedded again)
+      const _FACT_VECTORS = ["vector", "tags_vector", "metadata_vector", "label_vector"];
       const IMPORT_BATCH_BYTES = 4 * 1024 * 1024;        // half the route's cap (IMPORT_BATCH_CAP_BYTES, 8 MiB)
       const IMPORT_BATCH_LINES = 500;                    // the route's IMPORT_BATCH_MAX_LINES
       const IMPORT_RECORD_CAP_BYTES = 8 * 1024 * 1024 - 256 * 1024;   // one record a single request can still carry
@@ -141,13 +143,29 @@
         return mapping;
       }
 
+      // A fact line without its vectors: the server embeds every fact again, so they would only cost upload bytes.
+      // A line that is no JSON object goes as it is (the server counts it invalid).
+      function _stripFactVectors(line) {
+        try {
+          const record = JSON.parse(line);
+          if (!record || typeof record !== "object" || !record.data || typeof record.data !== "object") return line;
+          for (const field of _FACT_VECTORS) delete record.data[field];
+          return JSON.stringify(record);
+        } catch { return line; }
+      }
+
+      async function* _strippedFacts(lines) {
+        for await (const line of lines) yield _stripFactVectors(line);
+      }
+
       function _contentKey(line) {
         try { return ((JSON.parse(line) || {}).data || {}).content_key; } catch { return undefined; }
       }
 
       // Every request of the restore, in order: { part, body, oversized }. `body` is null for a batch made only of
-      // records too large to send. `onProgress(fraction)` follows the inflated bytes of the five files.
+      // records too large to send. `onProgress(fraction)` follows the inflated bytes of the six files.
       async function* importRequests(blob, onProgress) {
+        if (typeof blob.ready === "function") await blob.ready();     // an encrypted archive: its last chunk first
         const entries = await zipEntries(blob);
         if (!entries.has("manifest.json")) throw new Error("no manifest.json");
         const manifest = JSON.parse(await zipEntryText(blob, entries.get("manifest.json")));
@@ -157,6 +175,13 @@
         const progress = (n) => { done += n; if (onProgress) onProgress(Math.min(1, done / total)); };
         const lines = (name) => zipEntryLines(blob, entries.get(name), progress);
 
+        if (entries.has("memory/facts.jsonl")) {
+          for await (const batch of importBatches(_strippedFacts(lines("memory/facts.jsonl")),
+                                                  IMPORT_BATCH_BYTES, IMPORT_FACTS_LINES)) {
+            yield { part: "facts", oversized: batch.oversized,
+                    body: batch.lines.length ? { manifest, part: "facts", lines: batch.lines } : null };
+          }
+        }
         const stateLines = [];
         if (entries.has("mail/indexing_state.jsonl")) for await (const line of lines("mail/indexing_state.jsonl")) stateLines.push(line);
         const states = stateLines.slice(0, IMPORT_BATCH_LINES);   // the server picks the mail provider's line
