@@ -14,6 +14,7 @@ from typing import Any, Dict, FrozenSet, Mapping, Optional, Sequence
 
 EXPORT_FORMAT = "alek-export"
 EXPORT_VERSION = 1
+PASSPHRASE_MIN_LENGTH = 12           # the encrypted export refuses a shorter passphrase; the Cabinet shows the same number
 MANIFEST_FILE = "manifest.json"
 PROFILE_FILE = "profile.json"
 SETTINGS_FILE = "settings.json"      # the feature switches the user set

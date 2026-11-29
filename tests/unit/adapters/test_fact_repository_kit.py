@@ -712,3 +712,101 @@ async def test_get_active_facts_returns_the_stored_directive_flag(store):
 
     assert by_id["f-rule"].directive is True
     assert by_id["f-plain"].directive is False
+
+
+# ------------------------------------------------------------------------- the restore: stored_account_ids, create_absent
+
+async def test_stored_account_ids_names_the_account_of_each_stored_id_and_leaves_out_the_absent(store):
+    put_raw(store, "fact-1", "User has a daughter, Ana")
+    put_raw(store, "fact-2", "mother is Maria", account_id=OTHER)
+    put_raw(store, "fact-3", "legacy", **as_legacy())
+    assert await store.repo.stored_account_ids(["fact-1", "fact-2", "fact-3", "fact-9", "fact-1"]) == {
+        "fact-1": ACC, "fact-2": OTHER, "fact-3": ACC}
+    assert await store.repo.stored_account_ids([]) == {}
+
+
+async def test_stored_account_ids_reads_more_ids_than_one_read_chunk(store):
+    for i in range(0, 320, 7):
+        put_raw(store, f"fact-{i}", f"fact {i}")
+    found = await store.repo.stored_account_ids([f"fact-{i}" for i in range(320)])
+    assert found == {f"fact-{i}": ACC for i in range(0, 320, 7)}
+
+
+async def test_create_absent_into_an_empty_store_stores_add_facts_form_and_returns_the_ids_in_order(store):
+    facts = [make_fact("User has a daughter, Ana", id="fact-2"), make_fact("mother is Maria", id="fact-1")]
+    assert await store.repo.create_absent(facts) == ["fact-2", "fact-1"]
+    for fact in facts:
+        expected = plain(fact.model_dump())
+        expected["context_priority_rank"] = 3
+        assert plain(store.docs[fact.id]) == expected
+        assert all(isinstance(store.docs[fact.id][k], Vector) for k in ("vector", "tags_vector", "metadata_vector"))
+        assert stored_vector(store.docs[fact.id]["vector"]) == fact.vector
+        assert (await store.repo.get_fact_by_id(fact.id)).tags_vector == fact.tags_vector
+
+
+async def test_create_absent_stores_a_label_vector_as_a_vector_and_allows_none(store):
+    labelled = make_fact("mother is Maria", id="fact-1", label_vector=embed("label"))
+    await store.repo.create_absent([labelled, make_fact("User has a daughter, Ana", id="fact-2")])
+    assert isinstance(store.docs["fact-1"]["label_vector"], Vector)
+    assert stored_vector(store.docs["fact-1"]["label_vector"]) == embed("label")
+    assert store.docs["fact-2"]["label_vector"] is None
+
+
+async def test_create_absent_never_changes_an_existing_document_of_any_account(store):
+    put_raw(store, "fact-1", "mother is Maria", legacy_note="kept")
+    put_raw(store, "fact-2", "foreign", account_id=OTHER)
+    before = {k: copy.deepcopy(store.docs[k]) for k in ("fact-1", "fact-2")}
+    created = await store.repo.create_absent([
+        make_fact("User has a daughter, Ana", id="fact-1"), make_fact("new", id="fact-3"),
+        make_fact("mine now", id="fact-2")])
+    assert created == ["fact-3"]
+    assert {k: plain(store.docs[k]) for k in before} == {k: plain(v) for k, v in before.items()}
+    assert sorted(store.docs) == ["fact-1", "fact-2", "fact-3"]
+
+
+async def test_create_absent_of_one_id_twice_creates_the_first(store):
+    created = await store.repo.create_absent([make_fact("mother is Maria", id="fact-1"),
+                                              make_fact("User has a daughter, Ana", id="fact-1")])
+    assert created == ["fact-1"] and store.docs["fact-1"]["text"] == "mother is Maria"
+
+
+def _small(i):
+    """A fact with 3-dimension vectors, so a test of hundreds stays fast."""
+    return make_fact(f"fact {i}", id=f"fact-{i}", vector=[1.0, 0.0, float(i)], tags_vector=[0.0, 1.0, 0.0],
+                     metadata_vector=[0.0, 0.0, 1.0])
+
+
+async def test_create_absent_of_more_than_one_transaction_creates_every_absent_fact(store):
+    put_raw(store, "fact-150", "present")
+    facts = [_small(i) for i in range(250)]
+    created = await store.repo.create_absent(facts)
+    assert created == [f"fact-{i}" for i in range(250) if i != 150]
+    assert len(store.docs) == 250 and store.docs["fact-150"]["text"] == "present"
+
+
+@pytest.mark.parametrize("missing", ["vector", "tags_vector", "metadata_vector"])
+async def test_create_absent_refuses_a_fact_without_a_vector_before_any_write(store, missing):
+    facts = [make_fact("mother is Maria", id="fact-1"), make_fact("User has a daughter, Ana", id="fact-2",
+                                                                    **{missing: None})]
+    with pytest.raises(ValueError):
+        await store.repo.create_absent(facts)
+    assert store.docs == {}
+
+
+async def test_create_absent_raises_on_a_failed_chunk_and_keeps_the_earlier_chunks(store, monkeypatch):
+    real = store.db.transaction
+    calls = []
+
+    def failing_second(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 2:
+            raise RuntimeError("backend down")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(store.db, "transaction", failing_second)
+    facts = [_small(i) for i in range(150)]
+    with pytest.raises(RuntimeError):
+        await store.repo.create_absent(facts)
+    assert sorted(store.docs) == sorted(f"fact-{i}" for i in range(100))
+    monkeypatch.setattr(store.db, "transaction", real)
+    assert await store.repo.create_absent(facts) == [f"fact-{i}" for i in range(100, 150)]

@@ -1,12 +1,17 @@
 """The index restore's pure parts (src/domain/user_data_import.py): which archive records become stored documents, the
-addresses an archive's mail came from, and the report's JSON. The end-to-end behaviour is
+addresses an archive's mail came from, the facts part's `archived_fact` and manifest check, and the report's JSON. The end-to-end behaviour is
 tests/unit/services/test_user_data_import_service.py."""
 from datetime import datetime, timezone
 
 import pytest
 
+from src.domain.entities import FactEntity, FactState, FactType, FactVisibility
+from src.domain.fact_lifecycle import LIFECYCLE_EVENTS_CAP
+from src.domain.user_data_export import EXPORT_FORMAT, EXPORT_VERSION, to_jsonable
 from src.domain.user_data_import import (
-    ImportReport, SkipReason, archived_mail_addresses, indexing_cursors, mail_document, stored_transcript,
+    FACTS_FILE, IMPORT_BATCH_MAX_LINES, IMPORT_FACTS_BATCH_LINES, READ_FILES, ImportPart, ImportRefusal, ImportRefused,
+    ImportReport, SkipReason, archived_fact, archived_mail_addresses, check_format, check_manifest, indexing_cursors,
+    mail_document, parse_batch, stored_transcript,
 )
 
 T1 = "2026-03-01T09:30:00+00:00"
@@ -84,3 +89,182 @@ def test_the_report_json_names_every_part_and_counts_skips_by_reason():
         "mail_state": {"imported": 0, "present": 0, "invalid": 0, "skipped": None},
         "transcripts": {"imported": 0, "present": 0, "invalid": 0, "skipped": None, "skipped_counts": {"no_drive": 2}},
         "drives": []}
+
+
+# ------------------------------------------------------------------------------------- the facts part
+
+MANIFEST = {"format": EXPORT_FORMAT, "version": EXPORT_VERSION, "user_id": "usr-1", "account_id": "acc-1"}
+SAME = dict(archive_user_id="usr-1", archive_account_id="acc-1", user_id="usr-1", account_id="acc-1")
+INTO_OTHER = dict(archive_user_id="usr-1", archive_account_id="acc-1", user_id="usr-2", account_id="acc-2")
+T0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+DROPPED = object()      # as an override in `archived`: the field is not in the record
+
+
+def archived(**over):
+    """One `memory/facts.jsonl` record's data as the export writes it (`to_jsonable` of the stored document)."""
+    fact = FactEntity(id="fact-1", account_id="acc-1", created_by_user_id="usr-1", lineage_id="lin-1",
+                      text="User has a daughter, Ana", type=FactType.EVENT, tags=["family"],
+                      metadata={"name": "Ana"}, created_at=T0, valid_from=T0, last_updated=T0, reported_date=T0,
+                      vector=[0.1, 0.2], tags_vector=[0.3], metadata_vector=[0.4], label_vector=[0.5],
+                      label_words=["daughter", "Ana"], people=[{"name": "Ana", "role": "daughter"}])
+    data = to_jsonable(fact.model_dump())
+    data["context_priority_rank"] = 3
+    data.update(over)
+    return {k: v for k, v in data.items() if v is not DROPPED}
+
+
+@pytest.mark.parametrize("manifest, format_ok, manifest_refusal", [
+    (MANIFEST, True, None),
+    ({**MANIFEST, "user_id": "usr-2"}, True, ImportRefusal.WRONG_USER),
+    ({**MANIFEST, "account_id": "acc-2"}, True, ImportRefusal.WRONG_ACCOUNT),
+    ({**MANIFEST, "version": EXPORT_VERSION + 1}, False, ImportRefusal.BAD_FORMAT),
+    ({**MANIFEST, "format": "other"}, False, ImportRefusal.BAD_FORMAT),
+    ("not a manifest", False, ImportRefusal.BAD_FORMAT),
+])
+def test_check_format_reads_format_and_version_only_and_check_manifest_adds_the_owner(manifest, format_ok,
+                                                                                      manifest_refusal):
+    if format_ok:
+        assert check_format(manifest) == manifest
+    else:
+        with pytest.raises(ImportRefused) as refused:
+            check_format(manifest)
+        assert refused.value.reason is ImportRefusal.BAD_FORMAT
+    if manifest_refusal is None:
+        assert check_manifest(manifest, "usr-1", "acc-1") == manifest
+    else:
+        with pytest.raises(ImportRefused) as refused:
+            check_manifest(manifest, "usr-1", "acc-1")
+        assert refused.value.reason is manifest_refusal
+
+
+def test_the_facts_file_is_read_and_a_facts_batch_is_capped_lower():
+    assert FACTS_FILE == "memory/facts.jsonl" and FACTS_FILE in READ_FILES
+    assert IMPORT_FACTS_BATCH_LINES == 200 < IMPORT_BATCH_MAX_LINES
+    line = '{"id": "x", "data": {}}'
+    assert parse_batch({"manifest": MANIFEST, "part": "facts",
+                        "lines": [line] * IMPORT_FACTS_BATCH_LINES}).part is ImportPart.FACTS
+    with pytest.raises(ImportRefused) as refused:
+        parse_batch({"manifest": MANIFEST, "part": "facts", "lines": [line] * (IMPORT_FACTS_BATCH_LINES + 1)})
+    assert refused.value.reason is ImportRefusal.TOO_LARGE
+    assert len(parse_batch({"manifest": MANIFEST, "part": "mail",
+                            "lines": [line] * IMPORT_BATCH_MAX_LINES}).lines) == IMPORT_BATCH_MAX_LINES
+
+
+def test_the_new_refusal_and_skip_values():
+    assert ImportRefusal.EMBEDDING_UNAVAILABLE.value == "embedding_unavailable"
+    assert (SkipReason.ID_TAKEN.value, SkipReason.OTHER_USER.value) == ("id_taken", "other_user")
+
+
+def test_an_archived_fact_into_the_same_user_and_account_keeps_its_fields_without_vectors():
+    fact = archived_fact("fact-1", archived(), **SAME)
+    assert isinstance(fact, FactEntity)
+    assert (fact.id, fact.account_id, fact.created_by_user_id, fact.lineage_id) == ("fact-1", "acc-1", "usr-1", "lin-1")
+    assert (fact.text, fact.tags, fact.metadata) == ("User has a daughter, Ana", ["family"], {"name": "Ana"})
+    assert fact.created_at == T0 and fact.reported_date == T0
+    assert fact.label_words == ["daughter", "Ana"] and fact.people == [{"name": "Ana", "role": "daughter"}]
+    assert (fact.vector, fact.tags_vector, fact.metadata_vector, fact.label_vector) == (None, None, None, None)
+
+
+# Rule 1: the record's own id, a valid Firestore document id.
+@pytest.mark.parametrize("record_id, data_id", [
+    ("fact-2", "fact-1"), ("", ""), ("a/b", "a/b"), (".", "."), ("..", ".."), ("__x__", "__x__"),
+    ("f" * 1501, "f" * 1501), ("é" * 751, "é" * 751),
+])
+def test_rule_1_an_id_that_is_not_the_records_own_valid_document_id_is_none(record_id, data_id):
+    assert archived_fact(record_id, archived(id=data_id), **SAME) is None
+
+
+@pytest.mark.parametrize("record_id", ["__", "f" * 1500, "fact_1"])
+def test_rule_1_edge_ids_that_firestore_accepts_are_kept(record_id):
+    assert isinstance(archived_fact(record_id, archived(id=record_id), **SAME), FactEntity)
+
+
+# Rule 2: vectors, the rank and unknown keys are dropped before validation.
+def test_rule_2_vectors_rank_and_unknown_keys_are_dropped_before_validation():
+    data = archived(vector="not a vector", label_vector={"0": 1.0}, context_priority_rank="x", note="left over")
+    fact = archived_fact("fact-1", data, **SAME)
+    assert isinstance(fact, FactEntity) and fact.vector is None and fact.label_vector is None
+    assert archived_fact("fact-1", archived(account_id=DROPPED, created_by_user_id=DROPPED, owner_id="acc-1"),
+                         **INTO_OTHER) is None   # a legacy owner_id record: owner_id is no FactEntity field
+
+
+# Rule 3: visibility as the store reads it; another member's private fact is left out.
+@pytest.mark.parametrize("stored, read", [
+    (DROPPED, FactVisibility.ACCOUNT_SHARED), ("private", FactVisibility.USER_PRIVATE),
+    ("user_private", FactVisibility.USER_PRIVATE), ("account_shared", FactVisibility.ACCOUNT_SHARED),
+])
+def test_rule_3_visibility_reads_as_the_store_reads_it(stored, read):
+    assert archived_fact("fact-1", archived(visibility=stored), **SAME).visibility is read
+
+
+@pytest.mark.parametrize("visibility", ["private", "user_private"])
+@pytest.mark.parametrize("target", [SAME, INTO_OTHER], ids=["same", "other"])
+def test_rule_3_a_private_fact_of_another_member_is_other_user(visibility, target):
+    data = archived(visibility=visibility, created_by_user_id="usr-2")
+    assert archived_fact("fact-1", data, **target) is SkipReason.OTHER_USER
+    shared = archived_fact("fact-1", archived(created_by_user_id="usr-2"), **target)
+    assert isinstance(shared, FactEntity)
+
+
+# Rule 4: tenancy.
+def test_rule_4_into_the_same_user_and_account_a_record_of_another_account_is_none_and_fields_are_kept():
+    assert archived_fact("fact-1", archived(account_id="acc-2"), **SAME) is None
+    kept = archived_fact("fact-1", archived(created_by_user_id="usr-2"), **SAME)
+    assert (kept.account_id, kept.created_by_user_id) == ("acc-1", "usr-2")
+
+
+@pytest.mark.parametrize("target", [
+    INTO_OTHER, {**SAME, "user_id": "usr-2"}, {**SAME, "account_id": "acc-2"},
+], ids=["other-user-and-account", "other-user", "other-account"])
+def test_rule_4_into_anyone_else_every_fact_takes_the_callers_account_and_user(target):
+    for data in (archived(), archived(created_by_user_id="usr-2"), archived(account_id="acc-2")):
+        fact = archived_fact("fact-1", data, **target)
+        assert (fact.account_id, fact.created_by_user_id) == (target["account_id"], target["user_id"])
+        assert fact.lineage_id == "lin-1" and fact.text == "User has a daughter, Ana"
+
+
+# Rule 5: the trail keeps the newest LIFECYCLE_EVENTS_CAP entries.
+def test_rule_5_lifecycle_events_are_cut_to_the_newest_cap_with_their_times_read_back():
+    events = [{"at": f"2026-01-{1 + i % 28:02d}T00:00:00+00:00", "from": None, "to": "current", "actor": "a",
+               "reason": f"r{i}"} for i in range(LIFECYCLE_EVENTS_CAP + 5)]
+    fact = archived_fact("fact-1", archived(lifecycle_events=events), **SAME)
+    assert [e["reason"] for e in fact.lifecycle_events] == [f"r{i}" for i in range(5, LIFECYCLE_EVENTS_CAP + 5)]
+    assert fact.lifecycle_events[0]["at"] == datetime(2026, 1, 6, tzinfo=timezone.utc)
+    odd = archived_fact("fact-1", archived(lifecycle_events=[{"at": "soon", "reason": "r"}]), **SAME)
+    assert odd.lifecycle_events == [{"at": "soon", "reason": "r"}]
+
+
+# Rule 6: everything else as FactEntity validates it.
+def test_rule_6_type_directive_state_lineage_and_dates_come_back_as_validated():
+    data = archived(text="mother is Maria", type="principle", directive=True, state="stale", version=2,
+                    replaces_fact_id="fact-0", superseded_by="fact-3", is_current=False,
+                    valid_to="2026-02-01T00:00:00+00:00", stale_since="2026-02-02T00:00:00+00:00",
+                    people=[{"name": "Maria Doe", "role": "mother"}], metadata={"likes": "tea"})
+    fact = archived_fact("fact-1", data, **SAME)
+    assert (fact.type, fact.directive, fact.state) == (FactType.PRINCIPLE, True, FactState.STALE)
+    assert (fact.version, fact.replaces_fact_id, fact.superseded_by, fact.is_current) == (2, "fact-0", "fact-3", False)
+    assert fact.valid_to == datetime(2026, 2, 1, tzinfo=timezone.utc)
+    assert fact.stale_since == datetime(2026, 2, 2, tzinfo=timezone.utc)
+    assert fact.people == [{"name": "Maria Doe", "role": "mother"}] and fact.metadata == {"likes": "tea"}
+
+
+@pytest.mark.parametrize("change", [
+    {"type": "bogus"}, {"state": "gone"}, {"created_at": "yesterday"}, {"text": DROPPED}, {"lineage_id": DROPPED},
+    {"version": "two"},
+    # the fields FactEntity would fill from the clock: an archived fact carries them
+    {"created_at": DROPPED}, {"valid_from": DROPPED}, {"last_updated": DROPPED}, {"reported_date": None},
+])
+def test_rule_6_a_record_that_does_not_validate_is_none(change):
+    assert archived_fact("fact-1", archived(**change), **SAME) is None
+
+
+def test_the_facts_report_counts_like_the_mail_and_skips_by_reason():
+    report = ImportReport()
+    report.facts.imported, report.facts.present, report.facts.invalid = 3, 1, 2
+    report.facts.skip(SkipReason.ID_TAKEN)
+    report.facts.skip(SkipReason.OTHER_USER)
+    report.facts.skip(SkipReason.OTHER_USER)
+    out = report.to_json()
+    assert out["facts"] == {"imported": 3, "present": 1, "invalid": 2, "skipped": None,
+                            "skipped_counts": {"id_taken": 1, "other_user": 2}}
+    assert set(out) == {"mail", "mail_state", "transcripts", "facts", "drives"}
