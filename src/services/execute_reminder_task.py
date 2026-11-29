@@ -28,11 +28,13 @@ if TYPE_CHECKING:
 # with no widget, table or file: `is_empty_turn`), then the rules. It names no language: the reply language is set by the
 # user's profile, not here.
 REMINDER_FRAMING_SUFFIX = (
-    " What you write in reply to this message is delivered to the user as a chat message. A reminder's instruction may "
-    "make its message conditional: only when something changed, only when there is news. When the instruction makes it "
-    "conditional and the condition is not met, end the turn with an empty reply (an empty full_response, with no "
-    "widget, table or file): nothing is sent to the user, and that is the correct outcome here, not a failure. In every "
-    "other case, tell the user, in your usual manner of communication."
+    " What you write in reply to this message is delivered to the user as a chat message. The reminder's instruction "
+    "(with the workspace file it points to) may make that message conditional. The user set the condition so they hear "
+    "from you only when it is met: a message saying it is not met is the very message they chose not to receive. So "
+    "when the condition is not met and nothing else from this turn needs the user now, end the turn with an empty "
+    "reply: an empty full_response, no widget, table or file, and no text outside the reply, because any text you "
+    "write is sent. Nothing then reaches the user, and that is the correct outcome, not a failure. In every other "
+    "case, tell the user, in your usual manner of communication."
 )
 
 
@@ -165,7 +167,6 @@ class ExecuteReminderTask:
             # A conditional reminder ("only if there is news") ends empty on purpose, and the framing tells the model
             # it may: the reminder ran, so this is a success (no alert, no "did not run" notice). A retry would
             # repeat the SYNC actions the turn took, so it is final. Take the success path below.
-            logger.info("[Worker] execute_reminder: silent end note=%s user=%s", note_id, user_id[:8])
             status = "silent"
         elif is_turn_cap(result):
             status = "turn_cap_final"

@@ -29,7 +29,6 @@ async def test_an_empty_one_time_reminder_is_silent_with_no_alert_no_notice_and_
     assert rig.order == ["ensure", "notify"]
     assert rig.doc(note_id) is None
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
-    assert f"[Worker] execute_reminder: silent end note={note_id} user={USER[:8]}" in caplog.messages
     assert f"[Worker] execute_reminder: silent note={note_id} user={USER[:8]} due={T0.isoformat()}" in caplog.messages
     assert all("water the plants" not in m for m in caplog.messages)
 
