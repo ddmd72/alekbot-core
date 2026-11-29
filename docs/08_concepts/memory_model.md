@@ -73,7 +73,7 @@ own guesses, procedures and file notes would come back as facts and as standing 
 believing its own output.
 
 So the rule is absolute: **the bot never writes memory itself.** It may propose, and only the owner can make a proposal
-real. There are exactly two paths by which text that is not the owner's own chat becomes memory, and both pass through
+real. There are exactly three paths by which text that is not the owner's own chat becomes memory, and all pass through
 the owner:
 
 - **The owner's save command.** The bot proposes a short list of facts and shows it to the owner. Only when the owner
@@ -82,6 +82,9 @@ the owner:
 - **The memory inbox.** Outside assistants may report what they learned about the owner, but nothing they send enters a
   chat history. It waits until the owner has checked each item by hand, and then a final consolidation pass reads the
   confirmed items as the owner's statements.
+- **The restore from the owner's own data export.** In the Cabinet the owner may load an archive downloaded earlier and
+  tick its memory facts. They are added only where memory does not hold them now, never over live facts, and nothing is
+  restored unless the owner chooses it.
 
 A related trap has a name, the echo trap: the bot recalls a fact, the owner merely agrees, and the agreement would
 become a second copy of the fact. To avoid it, the consolidator is told to discard what the bot recalled and the owner
@@ -128,6 +131,7 @@ The two kinds share only the means of search by meaning, never data. See
   and [the confirmation RFC](../10_rfcs/MEMORY_FACT_CONFIRMATION_RFC.md).
 - [Memory inbox: outside assistants submit, the owner confirms](../04_solution_strategy/decisions/memory_inbox_external_submissions.md)
   and [its RFC](../10_rfcs/MCP_MEMORY_SUBMISSIONS_RFC.md).
+- [Encrypted export and restore of facts](../04_solution_strategy/decisions/encrypted_export_and_fact_restore.md).
 - [Fact versions and one writer per account](../04_solution_strategy/decisions/fact_versions_one_writer.md) and
   [the fact lifecycle RFC](../10_rfcs/FACT_LIFECYCLE_RFC.md).
 - [Fact expiry and the janitor](../04_solution_strategy/decisions/fact_expiry_and_janitor.md).

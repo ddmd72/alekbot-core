@@ -255,8 +255,9 @@ meaning and are not listed.
   level sets over the one it would inherit (see [configuration levels](../08_concepts/configuration_levels.md)).
 - **Owner.** The person the exocortex serves. In an account, the owner is the person who may invite others. See also
   System owner. See [multi-tenancy](../08_concepts/multi_tenancy.md).
-- **Owner-confirmed write.** One of the only two paths by which text that is not the owner's own chat becomes memory:
-  the save command for the bot's proposals, and the memory inbox for outside assistants. See
+- **Owner-confirmed write.** One of the only three paths by which text that is not the owner's own chat becomes memory:
+  the save command for the bot's proposals, the memory inbox for outside assistants, and the restore of facts from
+  the owner's own data export. See
   [the memory model](../08_concepts/memory_model.md).
 - **Owner question.** A question the review asks the owner when it cannot tell what a hidden fact has become, one at a
   time. See [fact lifecycle](../05_building_blocks/fact_lifecycle/README.md).

@@ -92,8 +92,8 @@ baseline, the set of facts every prompt carries, is rebuilt, so the next message
 Why only the consolidator writes. It reads every user-role message as the owner's own words. If the bot wrote facts
 during a turn, or put its own text into a user message, that text would come back as the owner's facts and
 directives. So the bot never writes memory itself. The only other ways in are paths the owner confirms: saving a fact
-by command, and the memory inbox, where what outside assistants sent becomes facts only after the owner has checked
-each item ([decision](../04_solution_strategy/decisions/memory_facts_owner_confirmed.md),
+by command, the memory inbox, where what outside assistants sent becomes facts only after the owner has checked
+each item, and the restore of facts from the owner's own data export, which the owner ticks explicitly ([decision](../04_solution_strategy/decisions/memory_facts_owner_confirmed.md),
 [memory inbox](../05_building_blocks/memory_inbox/README.md)).
 
 A fact is never overwritten. A change is a new version that keeps the old wording behind it. When a fact's time has
