@@ -170,9 +170,10 @@ handshake, and Scheduler cannot call the relay directly: its request carries a `
 Per due note it claims the fire with an atomic precondition on the note's `due` (recurrent: reschedule; one-time: mark
 fired, the note is deleted after delivery), and only a won claim enqueues `execute_reminder`, named by note and due
 time. `src/services/execute_reminder_task.py::ExecuteReminderTask` answers 500 (retry) only when the turn never
-started; once started every outcome is final and 200 (`ok`, `empty_answer_final`, `turn_cap_final`, `failed_final`),
-a final outcome with nothing sent stamps the fire and tells the owner once, and a stamped fire answers
-`already_delivered` on a redelivery.
+started; once started every outcome is final and 200 (`ok`, `silent`, `turn_cap_final`, `failed_final`).
+`silent` (the turn ended with no reply, which a conditional reminder does on purpose) is a success with no alert and no
+notice; `turn_cap_final` and `failed_final` with nothing sent stamp the fire and tell the owner once. A stamped fire
+answers `already_delivered` on a redelivery.
 
 **The cadence is a contract.** Sub-hourly recurrence rules are limited to a 5-minute floor
 (`src/adapters/dateutil_recurrence_adapter.py::_MIN_MINUTELY_INTERVAL`); the job fires every 5 minutes. Change both
