@@ -88,6 +88,7 @@ def test_the_report_json_names_every_part_and_counts_skips_by_reason():
         "mail": {"imported": 0, "present": 0, "invalid": 0, "skipped": "window_open"},
         "mail_state": {"imported": 0, "present": 0, "invalid": 0, "skipped": None},
         "transcripts": {"imported": 0, "present": 0, "invalid": 0, "skipped": None, "skipped_counts": {"no_drive": 2}},
+        "facts": {"imported": 0, "present": 0, "invalid": 0, "skipped": None},
         "drives": []}
 
 

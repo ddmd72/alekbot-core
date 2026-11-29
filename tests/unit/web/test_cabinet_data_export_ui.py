@@ -32,7 +32,7 @@ def test_the_button_sits_in_the_data_actions_with_existing_classes_and_no_inline
     actions = _SHELL[_SHELL.index('id="data-actions"'):]
     actions = actions[:actions.index("</div>")]
     button = re.search(r'<button[^>]*id="data-export-btn"[^>]*>', actions).group(0)
-    assert 'class="c-btn c-sec"' in button and 'onclick="downloadMyData()"' in button and "style=" not in button
+    assert 'class="c-btn c-sec"' in button and 'onclick="askExportPassphrase()"' in button and "style=" not in button
     assert 'id="data-export-hint"' in _SHELL and 'class="c-hint" id="data-export-hint"' in _SHELL
 
 

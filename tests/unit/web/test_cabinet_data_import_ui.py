@@ -46,14 +46,14 @@ def test_the_button_and_the_file_picker_sit_in_the_data_actions_with_existing_cl
     assert 'class="c-btn c-sec"' in button and 'onclick="pickImportArchive()"' in button and "style=" not in button
     picker = re.search(r'<input[^>]*id="data-import-input"[^>]*>', actions).group(0)
     assert 'type="file"' in picker and 'class="hidden"' in picker and 'onchange="restoreFromArchive()"' in picker
-    assert 'accept=".zip,application/zip"' in picker and "style=" not in picker
+    assert 'accept=".zip,application/zip,.age"' in picker and "style=" not in picker
     assert 'class="c-hint" id="data-import-hint"' in _SHELL
     assert '"#data-import-btn": "data.import_btn"' in _HTML and '"#data-import-hint": "data.import_hint"' in _HTML
 
 
 def test_the_handler_posts_each_batch_as_json_sums_the_answers_and_shows_progress():
     body = _HTML[_HTML.index("async function restoreFromArchive"):_HTML.index("function askImportPin")]
-    assert "for await (const request of importRequests(file, showImportProgress))" in body
+    assert "for await (const request of importRequests(file, showImportProgress, run.parts))" in body
     assert "authFetch(`${API}/api/user/import/batch`" in body and "body: JSON.stringify(request.body)" in body
     assert '"Content-Type": "application/json"' in body
     assert "addImportAnswer(run.totals, request.part, answer)" in body

@@ -237,7 +237,7 @@ async def test_every_batch_of_another_user_account_or_format_is_refused_whole(wo
     ({"lines": ["[1, 2]"]}, ImportRefusal.BAD_FORMAT),
     ({"lines": [{"id": "x"}]}, ImportRefusal.BAD_FORMAT),
     ({"lines": ['{"id": "x", "data": {}}'] * (IMPORT_BATCH_MAX_LINES + 1)}, ImportRefusal.TOO_LARGE),
-    ({"part": "facts"}, ImportRefusal.BAD_FORMAT),
+    ({"part": "drives"}, ImportRefusal.BAD_FORMAT),
     ({"manifest": None}, ImportRefusal.BAD_FORMAT),
     ({"states": 7}, ImportRefusal.BAD_FORMAT),
     ({"mapping": {"k": "conn-1"}}, ImportRefusal.BAD_FORMAT),

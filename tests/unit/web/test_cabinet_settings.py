@@ -153,8 +153,14 @@ _OPERATIONS = {
              ("renderDataPrivacy", "Object.keys(_consents).sort((a, b) => _consents[a].position - _consents[b].position)"),
              ("renderDataPrivacy", 't("consent.kind_" + kind)'), ("renderDataPrivacy", 't("consent.accepted_on")'),
              ("renderDataPrivacy", 't("consent.not_accepted")'),
-             # the GDPR export: the row's button downloads the archive (GET /api/user/export)
-             ("markup", 'id="data-export-btn" onclick="downloadMyData()"'),
+             # the GDPR export: the row's button opens the passphrase dialog, whose primary action downloads the
+             # archive encrypted (POST /api/user/export/encrypted) and whose secondary one the plain archive
+             # (GET /api/user/export)
+             ("markup", 'id="data-export-btn" onclick="askExportPassphrase()"'),
+             ("askExportPassphrase", 'onclick="startEncryptedDownload()"'),
+             ("startEncryptedDownload", "downloadEncrypted(false)"),
+             ("downloadEncrypted", "authFetch(`${API}/api/user/export/encrypted`"),
+             ("askExportPassphrase", 'onclick="closeModal(); downloadMyData()"'),
              ("downloadMyData", "authFetch(`${API}/api/user/export`")],
 }
 # The renderer's target, which must sit in the row's body.
@@ -164,7 +170,8 @@ _TARGETS = {"platformItem": None, "renderPlatforms": "platforms-container", "ren
             "renderPasskeys": "passkeys-list", "addPasskeyHere": None, "removePasskey": None, "googleProofUrl": None,
             "resumePasskeyFlow": "passkeys-resume-hint", "generateTeamInvite": "generated-code-container",
             "loadCodes": "codes-list-container", "renderExternalWorkers": "workers-list",
-            "renderDataPrivacy": "data-consents", "downloadMyData": "data-export-btn"}
+            "renderDataPrivacy": "data-consents", "downloadMyData": "data-export-btn",
+            "askExportPassphrase": None, "startEncryptedDownload": None, "downloadEncrypted": "data-export-btn"}
 
 
 @pytest.mark.parametrize("row", sorted(_OPERATIONS))
