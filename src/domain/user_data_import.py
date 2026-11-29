@@ -9,6 +9,14 @@ batches, so every batch carries the manifest and is checked whole on its own. `d
 reaches the server: the browser turns it into the transcript-to-drive `mapping` a transcript batch carries, and the
 server checks every connection it names against the manifest and the connections of now.
 
+The facts (`memory/facts.jsonl`) come back too, and are the one part exempt from the same-user-and-account rule: a
+facts batch needs only a manifest of the right format and version (`check_format`), so an owner can carry their memory
+into another account. Into the same user and account a fact keeps its fields; into any other, every fact is stored
+under the caller's account and user (`archived_fact`), and the user-private facts of the archive's other members are
+left out. A fact is only ever created under its own id, never written over: an id already stored (in this account or
+another) is reported, not replaced. The archive's vectors are never trusted; the service embeds every fact again, so a
+facts batch is smaller (IMPORT_FACTS_BATCH_LINES).
+
 Waived on purpose (one concept, a handful of small types): `ImportPart` names a batch's part, `ImportBatch` is one
 request, `ImportRefusal` / `ImportRefused` is why a batch is refused, `SkipReason` why one part (or one transcript) is
 left out, `PartReport` / `DriveReport` / `ImportReport` what a batch is answered. The parsers turn an archive record
@@ -18,36 +26,47 @@ import json
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Set, Tuple, Union
 
 from pydantic import ValidationError
 
 from .drive_transcript import Segment, StitchedTranscript, StoredTranscript, url_fields
 from .email import GMAIL_INDEX_PROVIDER, IndexedEmail, IndexingState
 from .email_card_lifecycle import CARD_FIELDS
+from .entities import FactEntity, FactVisibility
+from .fact_lifecycle import LIFECYCLE_EVENTS_CAP
 from .user_data_export import EXPORT_FORMAT, EXPORT_VERSION, MANIFEST_FILE, ExportArea
 
 # One batch request: the route refuses a larger body (413). The browser keeps a batch at about half of it, and a
 # single record larger than the cap is reported by the browser as left out (`too_large`).
 IMPORT_BATCH_CAP_BYTES = 8 * 1024 * 1024
 IMPORT_BATCH_MAX_LINES = 500       # also the mail store's chunk: one transaction per batch
+# A facts batch is refused TOO_LARGE above this many lines: each fact costs embedding calls inside the request.
+IMPORT_FACTS_BATCH_LINES = 200
 
 MAIL_FILE = ExportArea.EMAIL_FACTS.value
 MAIL_STATE_FILE = ExportArea.EMAIL_INDEXING_STATE.value
 TRANSCRIPTS_FILE = ExportArea.DRIVE_TRANSCRIPTS.value
 DRIVE_RECORDS_FILE = ExportArea.DRIVE_INDEX_RECORDS.value
+FACTS_FILE = ExportArea.FACTS.value
 # Every archive file the browser opens (cabinet-zip.js IMPORT_FILES); any other file of the archive is never read.
-READ_FILES = (MANIFEST_FILE, MAIL_STATE_FILE, MAIL_FILE, DRIVE_RECORDS_FILE, TRANSCRIPTS_FILE)
+READ_FILES = (MANIFEST_FILE, MAIL_STATE_FILE, MAIL_FILE, DRIVE_RECORDS_FILE, TRANSCRIPTS_FILE, FACTS_FILE)
 
 
 class ImportPart(str, Enum):
-    """What a batch's lines are: mail documents, the mail indexing state, drive transcripts."""
+    """What a batch's lines are: mail documents, the mail indexing state, drive transcripts, memory facts."""
     MAIL = "mail"
     MAIL_STATE = "mail_state"
     TRANSCRIPTS = "transcripts"
+    FACTS = "facts"
 
 _DATETIME_CARD_FIELDS = ("carded_at",)
 _CURSORS = ("indexed_through", "oldest_indexed_through", "cursor_reindex")
+# Never taken from an archived fact: the vectors (the service embeds the fact again) and the store's own rank field.
+_FACT_DROPPED_FIELDS = frozenset({"vector", "tags_vector", "metadata_vector", "label_vector", "context_priority_rank"})
+# FactEntity fills these from the clock when absent; an archived fact must carry them (the parsers read no clock).
+_FACT_CLOCK_FIELDS = ("created_at", "valid_from", "last_updated", "reported_date")
+_DOC_ID_MAX_BYTES = 1500
 
 
 class ImportRefusal(str, Enum):
@@ -55,8 +74,10 @@ class ImportRefusal(str, Enum):
     BAD_FORMAT = "bad_format"          # not a batch, another format or version, a malformed record
     WRONG_USER = "wrong_user"          # the archive is another user's
     WRONG_ACCOUNT = "wrong_account"    # the archive is of another account of this user
-    TOO_LARGE = "too_large"            # a batch over IMPORT_BATCH_CAP_BYTES or IMPORT_BATCH_MAX_LINES
+    TOO_LARGE = "too_large"            # a batch over IMPORT_BATCH_CAP_BYTES, IMPORT_BATCH_MAX_LINES or, for facts,
+                                       # IMPORT_FACTS_BATCH_LINES
     INACTIVE = "inactive"              # the user is locked (CABINET_DEVICE_SESSIONS_RFC §7.8)
+    EMBEDDING_UNAVAILABLE = "embedding_unavailable"   # facts: nothing of the batch was written; send it again
 
 
 class ImportRefused(Exception):
@@ -66,7 +87,7 @@ class ImportRefused(Exception):
 
 
 class SkipReason(str, Enum):
-    """Why a part, a drive or one transcript is not imported."""
+    """Why a part, a drive, one transcript or one fact is not imported."""
     NOT_IN_ARCHIVE = "not_in_archive"      # the archive holds none of it
     NO_CONNECTION = "no_connection"        # no Gmail / no drive of that kind is connected now
     OTHER_ACCOUNT = "other_account"        # connected now, but another mailbox or another drive
@@ -74,6 +95,8 @@ class SkipReason(str, Enum):
     ALREADY_PRESENT = "already_present"    # the live index has it: never overwritten
     NO_DRIVE = "no_drive"                  # a transcript no archived drive record names
     TOO_LARGE = "too_large"                # one record over the batch cap (the browser leaves it out)
+    ID_TAKEN = "id_taken"                  # a fact whose id is stored under another account
+    OTHER_USER = "other_user"              # a user-private fact of another member of the archived account
 
 
 @dataclass
@@ -82,7 +105,7 @@ class PartReport:
     present: int = 0                        # already in the live index, left as it is
     invalid: int = 0                        # a record that is not one of this part's (another user's, unreadable)
     skipped: Optional[SkipReason] = None    # the whole part was left out
-    skipped_counts: Dict[str, int] = field(default_factory=dict)   # transcripts: left out one by one, by reason
+    skipped_counts: Dict[str, int] = field(default_factory=dict)   # transcripts, facts: left out one by one, by reason
 
     def skip(self, reason: SkipReason) -> None:
         self.skipped_counts[reason.value] = self.skipped_counts.get(reason.value, 0) + 1
@@ -108,11 +131,12 @@ class ImportReport:
     mail: PartReport = field(default_factory=PartReport)
     mail_state: PartReport = field(default_factory=PartReport)
     transcripts: PartReport = field(default_factory=PartReport)
+    facts: PartReport = field(default_factory=PartReport)
     drives: List[DriveReport] = field(default_factory=list)
 
     def to_json(self) -> Dict[str, Any]:
         return {"mail": self.mail.to_json(), "mail_state": self.mail_state.to_json(),
-                "transcripts": self.transcripts.to_json(),
+                "transcripts": self.transcripts.to_json(), "facts": self.facts.to_json(),
                 "drives": [{"mount_name": d.mount_name, "kind": d.kind, "result": d.result} for d in self.drives]}
 
 
@@ -130,7 +154,8 @@ class ImportBatch:
 
 def parse_batch(body: Any) -> ImportBatch:
     """The batch a request body stands for; ImportRefused BAD_FORMAT for any other shape, TOO_LARGE for more lines
-    than IMPORT_BATCH_MAX_LINES. The manifest itself is checked by `check_manifest`."""
+    than IMPORT_BATCH_MAX_LINES (for facts, IMPORT_FACTS_BATCH_LINES). The manifest itself is checked by
+    `check_manifest` (facts: `check_format`)."""
     if not isinstance(body, Mapping) or not isinstance(body.get("manifest"), Mapping):
         raise ImportRefused(ImportRefusal.BAD_FORMAT, "no manifest")
     try:
@@ -140,7 +165,7 @@ def parse_batch(body: Any) -> ImportBatch:
     lines, states, mapping = body.get("lines"), body.get("states") or [], body.get("mapping") or {}
     if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
         raise ImportRefused(ImportRefusal.BAD_FORMAT, "lines are not strings")
-    if len(lines) > IMPORT_BATCH_MAX_LINES:
+    if len(lines) > (IMPORT_FACTS_BATCH_LINES if part is ImportPart.FACTS else IMPORT_BATCH_MAX_LINES):
         raise ImportRefused(ImportRefusal.TOO_LARGE, "too many lines")
     if not isinstance(states, list) or not all(isinstance(line, str) for line in states):
         raise ImportRefused(ImportRefusal.BAD_FORMAT, "states are not strings")
@@ -164,16 +189,24 @@ def parse_record(line: str) -> Tuple[str, Mapping[str, Any]]:
     return record["id"], record["data"]
 
 
-def check_manifest(manifest: Any, user_id: str, account_id: str) -> Mapping[str, Any]:
-    """The manifest when it is an `alek-export` version 1 of this user and account; ImportRefused otherwise."""
+def check_format(manifest: Any) -> Mapping[str, Any]:
+    """The manifest when it is an `alek-export` version 1, of any user and account; ImportRefused BAD_FORMAT
+    otherwise. Its `user_id` and `account_id` are not checked (the facts part reads them for `archived_fact`)."""
     if not isinstance(manifest, Mapping) or manifest.get("format") != EXPORT_FORMAT \
             or manifest.get("version") != EXPORT_VERSION:
         raise ImportRefused(ImportRefusal.BAD_FORMAT, "not an alek-export version 1 manifest")
-    if manifest.get("user_id") != user_id:
-        raise ImportRefused(ImportRefusal.WRONG_USER)
-    if manifest.get("account_id") != account_id:
-        raise ImportRefused(ImportRefusal.WRONG_ACCOUNT)
     return manifest
+
+
+def check_manifest(manifest: Any, user_id: str, account_id: str) -> Mapping[str, Any]:
+    """The manifest when it is an `alek-export` version 1 of this user and account; ImportRefused otherwise
+    (BAD_FORMAT as `check_format`, then WRONG_USER, WRONG_ACCOUNT)."""
+    checked = check_format(manifest)
+    if checked.get("user_id") != user_id:
+        raise ImportRefused(ImportRefusal.WRONG_USER)
+    if checked.get("account_id") != account_id:
+        raise ImportRefused(ImportRefusal.WRONG_ACCOUNT)
+    return checked
 
 
 def archived_mail_addresses(manifest: Mapping[str, Any], state: Optional[Mapping[str, Any]]) -> Set[str]:
@@ -241,6 +274,55 @@ def mail_document(record_id: str, data: Mapping[str, Any], user_id: str) -> Opti
     return document
 
 
+def archived_fact(record_id: str, data: Mapping[str, Any], *, archive_user_id: str, archive_account_id: str,
+                  user_id: str, account_id: str) -> Union[FactEntity, SkipReason, None]:
+    """The fact an archived `memory/facts.jsonl` record stands for, to be created by the caller `user_id` in
+    `account_id`; the archive is `archive_user_id`'s export of `archive_account_id` (its manifest).
+
+    Returns the FactEntity to store (all four vectors None: the caller embeds it), a SkipReason (OTHER_USER: a
+    user-private fact whose `created_by_user_id` is not the archive's user), or None for a record that is not a valid
+    fact (counted `invalid`):
+    - the record's `data["id"]` must equal `record_id`, a valid Firestore document id (non-empty, no "/", not "." or
+      "..", not `__…__`, at most 1500 bytes UTF-8);
+    - `vector`, `tags_vector`, `metadata_vector`, `label_vector`, `context_priority_rank` and every key that is not a
+      FactEntity field are dropped before validation (so a legacy `owner_id`-only record is invalid);
+    - `created_at`, `valid_from`, `last_updated` and `reported_date` must be present (FactEntity would fill them from
+      the clock); every other field is accepted as FactEntity validates it (datetimes as the export's ISO strings);
+      a ValidationError is None;
+    - visibility reads as the store reads it: missing is account-shared, "private" is user-private;
+    - into the same user and account, a record of another account is None and the fields are kept as archived; into
+      any other, `account_id` and `created_by_user_id` become the caller's on every fact;
+    - `lifecycle_events` keeps its newest LIFECYCLE_EVENTS_CAP entries, each `at` read back as a datetime when it is
+      an ISO string.
+    Pure: no I/O, no clock."""
+    if data.get("id") != record_id or not _valid_document_id(record_id):
+        return None
+    fields: Dict[str, Any] = {k: v for k, v in data.items()
+                              if k in FactEntity.model_fields and k not in _FACT_DROPPED_FIELDS}
+    if any(fields.get(name) is None for name in _FACT_CLOCK_FIELDS):
+        return None
+    visibility = fields.get("visibility")
+    if visibility is None:
+        fields["visibility"] = FactVisibility.ACCOUNT_SHARED.value
+    elif visibility == "private":
+        fields["visibility"] = FactVisibility.USER_PRIVATE.value
+    events = fields.get("lifecycle_events")
+    if isinstance(events, list):
+        fields["lifecycle_events"] = [_archived_event(e) for e in events[-LIFECYCLE_EVENTS_CAP:]]
+    try:
+        fact = FactEntity.model_validate(fields)
+    except ValidationError:
+        return None
+    same = (archive_user_id, archive_account_id) == (user_id, account_id)
+    if same and fact.account_id != account_id:
+        return None
+    if fact.visibility is FactVisibility.USER_PRIVATE and fact.created_by_user_id != archive_user_id:
+        return SkipReason.OTHER_USER
+    if not same:
+        fact = fact.model_copy(update={"account_id": account_id, "created_by_user_id": user_id})
+    return fact
+
+
 def transcript_owner(record: Mapping[str, Any], user_id: str) -> Optional[str]:
     """The content key of an archived transcript of this user, else None."""
     key = record.get("content_key")
@@ -269,6 +351,19 @@ def stored_transcript(data: Mapping[str, Any], user_id: str, now: datetime) -> O
             summary_version=int(data.get("summary_version", 0)), last_used_at=now)
     except (TypeError, ValueError, AttributeError):
         return None
+
+
+def _valid_document_id(doc_id: str) -> bool:
+    return (bool(doc_id) and "/" not in doc_id and doc_id not in (".", "..")
+            and not (len(doc_id) >= 4 and doc_id.startswith("__") and doc_id.endswith("__"))
+            and len(doc_id.encode("utf-8")) <= _DOC_ID_MAX_BYTES)
+
+
+def _archived_event(event: Any) -> Any:
+    if not isinstance(event, Mapping) or not isinstance(event.get("at"), str):
+        return event
+    at = _datetime(event["at"])
+    return {**event, "at": at} if at is not None else dict(event)
 
 
 def _segment(data: Any) -> Segment:
