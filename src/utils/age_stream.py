@@ -68,7 +68,7 @@ def _unb64(text: bytes, reason: str) -> bytes:
     try:
         raw = base64.b64decode(text + b"=" * (-len(text) % 4), validate=True)
     except (binascii.Error, ValueError):
-        pass
+        raw = None  # refused below, outside the handler
     if raw is None or _b64(raw) != text:  # age accepts only the canonical unpadded form
         raise AgeDecryptError(reason)
     return raw
@@ -199,7 +199,7 @@ def age_open(head: bytes, passphrase: str) -> AgeOpened:
     try:
         file_key = ChaCha20Poly1305(wrap_key).decrypt(bytes(12), wrapped, None)
     except InvalidTag:
-        pass
+        file_key = None  # refused below, outside the handler
     if file_key is None:
         raise AgeDecryptError("wrong passphrase or damaged file")
     through_dashes = head[: header_len - len(b" ") - len(_b64(mac)) - 1]
