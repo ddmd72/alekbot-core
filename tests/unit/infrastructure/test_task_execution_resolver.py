@@ -161,20 +161,6 @@ class TestDefaultsOnly:
         assert result is not None
         assert result.thinking_effort == defaults.thinking_effort
 
-    @pytest.mark.parametrize("complexity", list(TaskComplexity))
-    def test_each_complexity_uses_default_intent_remap(
-        self, resolver, empty_user_config, complexity
-    ):
-        defaults = DEFAULT_COMPLEXITY_SETTINGS[complexity]
-        result = resolver.resolve(
-            context={"task_complexity": complexity.value},
-            config=empty_user_config,
-        )
-        assert result is not None
-        # intent_remap on the override is always a dict (never None);
-        # for default settings it is empty.
-        assert result.intent_remap == defaults.intent_remap
-
     def test_passes_resolved_settings_to_context_builder(
         self, resolver, empty_user_config
     ):

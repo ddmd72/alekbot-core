@@ -35,7 +35,7 @@ Prices are not here: `src/domain/billing.py::_PRICING_PER_MILLION_TOKENS` holds 
 `allowed_providers` per agent type and names it `default_provider` for three agent types: `html_page`, and the
 prompt-crafting calls of `image_generation` and `video_generation` (both Grok-only; their rendering uses separate
 image/video registries and ports, not this adapter). Two things override a default, each set at the user, account or
-system level (CONFIG_OVERRIDE_HIERARCHY_RFC §5 S4; the global `provider_preference` is unread since then):
+system level (CONFIG_OVERRIDE_HIERARCHY_RFC §5 S4; there is no global provider preference):
 
 1. a per-agent provider, `agent_providers[agent_type]`;
 2. a per-complexity `ComplexitySettings.provider_override` (`src/domain/complexity_settings.py`), applied by

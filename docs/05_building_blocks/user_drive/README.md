@@ -813,7 +813,7 @@ prompt change does not re-read anything already read: bump the agent's version (
 required capability vision for reader and triage. Per user the provider is resolved by
 `AgentContextBuilder.resolve_provider_name` over the user's resolved configuration (each runner takes the indexer's
 `ConfigurationService.effective_for` per call): `agent_providers["drive_reader"]` (etc.) at the user, account or system
-level when allowed, else the default (CONFIG_OVERRIDE_HIERARCHY_RFC §5 S4; the global `provider_preference` is unread).
+level when allowed, else the default (CONFIG_OVERRIDE_HIERARCHY_RFC §5 S4; there is no global provider preference).
 OpenAI is the default because in the owner's live check Claude Haiku shifted the captions of a triage batch while the
 OpenAI model did not. To read with Claude, set the drive agents' provider in the owner's administration area (models
 table; `drive_reader`, `drive_triage` too). It applies from the next read, with no deploy (the indexer re-reads a
@@ -1465,7 +1465,7 @@ within a soft deadline (earlier under the caller's budget) through local tools, 
 `report_to_orchestrator`; with the notes switch on, `get_note` and, on an owner turn, the note writers (§4.24). A turn-cap exit
 is logged at ERROR. **Provider trap:** per user the provider is the resolved per-agent provider (`agent_providers["drive"]` at the
 user, account or system level) when the strategy allows it, else the default (`AgentContextBuilder.resolve_provider_name`,
-`src/services/agent_context_builder.py`; the global `provider_preference` is unread since CONFIG_OVERRIDE_HIERARCHY_RFC
+`src/services/agent_context_builder.py`; there is no global provider preference since CONFIG_OVERRIDE_HIERARCHY_RFC
 §5 S4); `openai` is in the `drive` strategy's allowed providers, so a `drive` provider of `openai` runs the specialist on
 OpenAI at its tier (the strategy comment notes OpenAI's BALANCED is a small model, which is why the fallback is pinned to
 PERFORMANCE). An identical search is not run twice in one commission; there is no search cap in production (G3 only reports

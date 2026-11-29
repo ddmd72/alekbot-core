@@ -40,13 +40,14 @@ message-context keys.
 `ComplexitySettings` per complexity: a level may set one field and inherit the others), the tier, provider, model pin
 and thinking effort per agent type (`agent_tiers`, `agent_providers`, `model_overrides`, `agent_thinking`; built-ins
 `_DEFAULT_AGENT_TIERS` and the strategy). Every `TaskComplexity` has an entry in `DEFAULT_COMPLEXITY_SETTINGS`.
-`provider_preference` and a stored `intent_remap` are unread (S4; the strip tool reports them).
+There is no global provider preference and no per-complexity intent remap (both deleted in S6; a stored value is
+ignored on load).
 
 These are read from the resolution the user's agents took when they were built (`UserAgentFactory`). An edit from the
 administration area evicts the affected users' snapshots, so it reaches Smart on the next turn; a Firestore edit made
-outside it reaches Smart only after the user's agents are rebuilt: run `$admin_cache_reset` as a command (see
-Invariants). A blank `tier`, `thinking_effort` or `provider_override` is coerced to `None` and a non-dict
-`intent_remap` to `{}` (`ComplexitySettings` validators), so a blank console field inherits.
+outside it reaches Smart on the first turn after the snapshot passes its maximum age (one hour from its build), or
+at once after `$admin_cache_reset` as a command (see Invariants). A blank `tier`, `thinking_effort` or `provider_override` is coerced to `None` (`ComplexitySettings`
+validators), so a blank console field inherits.
 
 **Written by the router into the routed message's context** (`RouterAgent.execute`): `classification` (the raw triage
 dict), `routing` (`RoutingMetadata.to_dict()`), `task_complexity` (the enum's string value, so it survives a Cloud
@@ -176,9 +177,9 @@ that does (`src/infrastructure/agent_manifest.py::LELIK`).
 - **The triage prompt is cached on the `RouterAgent` instance** (`_cached_triage_prompt`). A changed router token
   reaches a user only after the agent is rebuilt: `$admin_cache_reset` as a command
   (`ConversationHandler.handle_command`) clears the prompt cache and evicts the user's agents. The text reaching
-  `RouterAgent._handle_admin_cache_reset` clears the prompt cache only. Without a reset the cache expires by idle time
-  (`UserAgentFactory._cache_ttl`, refreshed on every use), so a user who writes at least once per TTL never gets
-  rebuilt agents: a changed router token or config never reaches them.
+  `RouterAgent._handle_admin_cache_reset` clears the prompt cache only. Without a reset the agents are rebuilt on the
+  first use after their snapshot is older than `UserAgentFactory._max_age` (one hour from its build, not refreshed by
+  use), so a changed router token or config reaches an active user within the hour.
 - **A complexity default always applies when `task_complexity` is present.** `agent_tiers["smart"]` is the tier only
   when the context carries no (valid) complexity. A `model_overrides` pin beats any tier in both cases
   (`AgentContextBuilder._build`).
@@ -192,9 +193,8 @@ that does (`src/infrastructure/agent_manifest.py::LELIK`).
 - **`provider_override` is a `ProviderRegistry` key, not a vendor name** (the Claude provider is `claude`), and
   `resolve_for_task` does not check it against the strategy's allowed providers; an unknown name raises `ValueError`
   from `ProviderRegistry.get`.
-- **`ComplexitySettings.intent_remap` is dead.** The resolver copies it into `ExecutionOverride`, but
-  `SmartResponseAgent` passes no remap to the engine, not even its descriptor's. Only Quick passes its descriptor's
-  `intent_remap`; a remap added to `SMART_RESPONSE` would be dead too.
+- **Only Quick passes its descriptor's `intent_remap` to the engine.** `SmartResponseAgent` passes none, so a remap
+  added to `SMART_RESPONSE` would be dead.
 - **Thinking effort means different things per adapter, and some models skip it.** The mapping lives in the adapters
   (`src/adapters/CLAUDE.md`), not here.
 - **Engine text to the model says `Tool note:`/`Tool error:`**, never `SYSTEM:` (the fan-out preamble, the

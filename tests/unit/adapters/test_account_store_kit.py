@@ -366,3 +366,22 @@ async def test_compare_and_set_with_a_differing_value_or_no_account_writes_nothi
     assert not await accounts.repo.compare_and_set_fields("a9", {"account_defaults.external_tasks_enabled": (None, True)})
 
     assert accounts.docs["a1"] == before and "a9" not in accounts.docs
+
+
+async def test_account_defaults_with_the_retired_keys_load_and_a_field_write_leaves_them_stored(accounts):
+    """Keys of the fields retired in CONFIG_OVERRIDE_HIERARCHY_RFC §5 S6 stay in a stored `account_defaults`: the
+    account loads, ignores them, and a field-level write leaves them stored."""
+    await accounts.seed()
+    accounts.docs["a1"] = {**accounts.docs["a1"], "account_defaults": {
+        "temperature": 0.7, "provider_preference": "openai", "bio_keywords_query1": ["identity"],
+        "prompt_preferences": {"vibe": "friendly"}, "intent_access": {"tutor_chat": False}}}
+
+    account = await accounts.repo.get_account("a1")
+
+    assert account.account_defaults.intent_access == {"tutor_chat": False}
+    assert not {"temperature", "provider_preference", "bio_keywords_query1", "prompt_preferences"} \
+        & set(account.account_defaults.model_dump())
+    assert await accounts.repo.compare_and_set_fields(
+        "a1", {"account_defaults.external_tasks_enabled": (None, True)})
+    stored = accounts.docs["a1"]["account_defaults"]
+    assert stored["provider_preference"] == "openai" and stored["external_tasks_enabled"] is True

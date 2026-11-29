@@ -1,7 +1,7 @@
 import pytest
 
 from src.domain.user import (
-    PerformanceTier, UserBotConfig, LLMProvider, PromptPreferences, _DEFAULT_AGENT_TIERS,
+    PerformanceTier, UserBotConfig, LLMProvider, _DEFAULT_AGENT_TIERS,
 )
 from src.infrastructure.agent_manifest import ALL_DESCRIPTORS
 from tests.support.model_settings import resolved
@@ -58,11 +58,6 @@ def test_lelik_summarizer_defaults_to_eco_tier():
     assert resolved(UserBotConfig(agent_tiers=None)).agent_tier("lelik_summarizer") == PerformanceTier.ECO
 
 
-def test_user_bot_config_provider_defaults_intact():
-    config = UserBotConfig()
-    assert config.provider_preference is None
-
-
 def test_every_llm_agent_has_a_default_tier():
     """
     Regression guard: every LLM-calling specialist in agent_manifest.ALL_DESCRIPTORS must
@@ -82,28 +77,6 @@ def test_every_llm_agent_has_a_default_tier():
         "src/domain/user.py — their tier silently falls through to the user's default_tier. "
         "Add an entry there, or to _ZERO_LLM_AGENT_TYPES here if genuinely zero-LLM."
     )
-
-
-def test_prompt_preferences_defaults():
-    prefs = PromptPreferences()
-    assert prefs.custom_kernel_id is None
-    assert prefs.custom_kernel_light_id is None
-    assert prefs.custom_examples_id is None
-    assert prefs.custom_anchors_id is None
-    assert prefs.custom_instructions is None
-    assert prefs.language == "uk"
-    assert prefs.vibe == "friendly"
-
-
-def test_user_bot_config_prompt_preferences_default():
-    config = UserBotConfig()
-    assert isinstance(config.prompt_preferences, PromptPreferences)
-    assert config.prompt_preferences.language == "uk"
-
-
-def test_prompt_preferences_custom_kernel():
-    prefs = PromptPreferences(custom_kernel_id="custom_kernel_1")
-    assert prefs.custom_kernel_id == "custom_kernel_1"
 
 
 def test_max_video_duration_s_defaults_to_none():

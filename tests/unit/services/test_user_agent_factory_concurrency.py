@@ -49,7 +49,8 @@ class TestFastPath:
 
     async def test_returns_cached_without_creation(self):
         factory = _make_factory()
-        sentinel = {"last_used": 9_999_999_999, "router_agent": MagicMock()}
+        # S6: a fresh entry carries its build stamp (an entry without one is rebuilt on its next use)
+        sentinel = {"built_at": factory._clock(), "last_used": 9_999_999_999, "router_agent": MagicMock()}
         factory._cache["u1"] = sentinel
 
         factory._create_and_cache_agents = AsyncMock()

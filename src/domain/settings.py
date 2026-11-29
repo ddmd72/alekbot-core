@@ -9,7 +9,7 @@
 # can import it without violating the hexagonal config/ boundary.
 # ========================================================================
 from dataclasses import dataclass, field
-from typing import Dict, Final, List
+from typing import Dict, Final
 
 from .billing import AccountTier
 
@@ -58,28 +58,6 @@ class SearchConfig:
 
     # History optimization (2026-02-18): Tiered history loading
     DEFAULT_HISTORY_RECENT_FULL_TURNS: int = 2
-
-    # Default queries for biographical cache multi-vector search
-    DEFAULT_BIOGRAPHICAL_QUERIES: List[str] = field(default_factory=lambda: [
-        "identity name bio family relationships",  # Personal identity
-        "medical health conditions diagnoses",     # Health facts
-        "assets possessions vehicles property",    # Material facts
-    ])
-
-    # ========================================================================
-    # NEW Biographical Keywords (2026-02-07): Configurable query keywords
-    # Plan: docs/SESSION_2026_02_07_BIOGRAPHICAL_CACHE_REFACTORING.md
-    # Purpose: 3 separate keyword sets for multi-vector biographical search
-    # ========================================================================
-    DEFAULT_BIO_KEYWORDS_QUERY1: List[str] = field(default_factory=lambda: [  # Query 1: tags + metadata
-        "identity", "name", "bio", "family", "relationships"
-    ])
-    DEFAULT_BIO_KEYWORDS_QUERY2: List[str] = field(default_factory=lambda: [  # Query 2: vector + tags
-        "medical", "health", "conditions", "diagnoses", "treatments"
-    ])
-    DEFAULT_BIO_KEYWORDS_QUERY3: List[str] = field(default_factory=lambda: [  # Query 3: vector + metadata
-        "assets", "possessions", "vehicles", "property", "finances"
-    ])
 
     # Tiered defaults (can be overridden at account level)
     # These are optional defaults - account owners can set custom limits

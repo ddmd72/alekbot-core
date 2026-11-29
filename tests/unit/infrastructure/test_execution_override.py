@@ -7,7 +7,6 @@ Covers:
 - Equality semantics (value object: equal by field values)
 - Default field values
 - Required vs optional fields
-- intent_remap mutable-default-factory contract (independent dicts per instance)
 - Holds a reference to AgentExecutionContext
 
 ExecutionOverride lives in ``infrastructure/`` because every other layer
@@ -72,12 +71,6 @@ class TestExecutionOverrideFrozen:
         with pytest.raises(dataclasses.FrozenInstanceError):
             override.thinking_effort = "high"  # type: ignore[misc]
 
-    def test_intent_remap_cannot_be_reassigned(self):
-        override = ExecutionOverride(execution_context=_make_ctx())
-
-        with pytest.raises(dataclasses.FrozenInstanceError):
-            override.intent_remap = {"a": "b"}  # type: ignore[misc]
-
 
 class TestExecutionOverrideDefaults:
     """Defaults: only execution_context is required."""
@@ -88,24 +81,10 @@ class TestExecutionOverrideDefaults:
 
         assert override.execution_context is ctx
         assert override.thinking_effort is None
-        assert override.intent_remap == {}
 
     def test_thinking_effort_default_is_none(self):
         override = ExecutionOverride(execution_context=_make_ctx())
         assert override.thinking_effort is None
-
-    def test_intent_remap_default_is_empty_dict(self):
-        override = ExecutionOverride(execution_context=_make_ctx())
-        assert override.intent_remap == {}
-        assert isinstance(override.intent_remap, dict)
-
-    def test_intent_remap_default_factory_isolates_instances(self):
-        # Critical: two instances created with default values must NOT share
-        # the same dict object. default_factory=dict guarantees this; a
-        # bare default {} would be a classic mutable-default bug.
-        a = ExecutionOverride(execution_context=_make_ctx())
-        b = ExecutionOverride(execution_context=_make_ctx())
-        assert a.intent_remap is not b.intent_remap
 
 
 class TestExecutionOverrideConstruction:
@@ -116,11 +95,9 @@ class TestExecutionOverrideConstruction:
         override = ExecutionOverride(
             execution_context=ctx,
             thinking_effort="high",
-            intent_remap={"search_web": "search_web_light"},
         )
         assert override.execution_context is ctx
         assert override.thinking_effort == "high"
-        assert override.intent_remap == {"search_web": "search_web_light"}
 
     def test_thinking_effort_accepts_known_strings(self):
         # The dataclass does NOT validate the value (resolver / agent does).
@@ -151,22 +128,14 @@ class TestExecutionOverrideEquality:
             tier=PerformanceTier.PERFORMANCE, capabilities=ProviderCapabilities(),
             resilience_port=InMemoryProviderResilience(),
         )
-        a = ExecutionOverride(execution_context=ctx_a, thinking_effort="low",
-                              intent_remap={"x": "y"})
-        b = ExecutionOverride(execution_context=ctx_b, thinking_effort="low",
-                              intent_remap={"x": "y"})
+        a = ExecutionOverride(execution_context=ctx_a, thinking_effort="low")
+        b = ExecutionOverride(execution_context=ctx_b, thinking_effort="low")
         assert a == b
 
     def test_unequal_when_thinking_effort_differs(self):
         ctx = _make_ctx()
         a = ExecutionOverride(execution_context=ctx, thinking_effort="low")
         b = ExecutionOverride(execution_context=ctx, thinking_effort="high")
-        assert a != b
-
-    def test_unequal_when_intent_remap_differs(self):
-        ctx = _make_ctx()
-        a = ExecutionOverride(execution_context=ctx, intent_remap={"a": "b"})
-        b = ExecutionOverride(execution_context=ctx, intent_remap={})
         assert a != b
 
 
@@ -178,7 +147,7 @@ class TestExecutionOverrideContract:
 
     def test_field_set(self):
         names = {f.name for f in dataclasses.fields(ExecutionOverride)}
-        assert names == {"execution_context", "thinking_effort", "intent_remap"}
+        assert names == {"execution_context", "thinking_effort"}       # S6: intent_remap deleted
 
     def test_field_types(self):
         # Verify the dataclass declares the documented types.
@@ -187,6 +156,3 @@ class TestExecutionOverrideContract:
         assert fields_by_name["execution_context"].default is dataclasses.MISSING
         # thinking_effort defaults to None
         assert fields_by_name["thinking_effort"].default is None
-        # intent_remap uses default_factory (not a bare default)
-        assert fields_by_name["intent_remap"].default is dataclasses.MISSING
-        assert fields_by_name["intent_remap"].default_factory is dict

@@ -4,11 +4,11 @@
 One `ComplexitySettings` shape serves both: a built-in entry sets every field it means; a stored entry is sparse (a
 field of None is not set at that level and inherits, field by field). The tier, thinking effort and provider override
 are three registry families keyed by complexity (`setting_registry.COMPLEXITY_*`); the merge over the levels is the
-resolver's (`EffectiveConfig.complexity_settings`), never a function of one stored level. `intent_remap` is no setting
-(no built-in sets it): the resolver never reads it, a stored value is kept and reported by the strip tool.
+resolver's (`EffectiveConfig.complexity_settings`), never a function of one stored level. A stored entry that still
+carries the retired `intent_remap` key loads (pydantic ignores it; CONFIG_OVERRIDE_HIERARCHY_RFC §5 S6).
 """
 from typing import Any, Dict, Optional
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, field_validator
 from .user import PerformanceTier
 from .task_complexity import TaskComplexity
 
@@ -16,16 +16,7 @@ from .task_complexity import TaskComplexity
 class ComplexitySettings(BaseModel):
     tier: Optional[PerformanceTier] = None
     thinking_effort: Optional[str] = None
-    intent_remap: Dict[str, str] = Field(default_factory=dict)
     provider_override: Optional[str] = None
-
-    @field_validator("intent_remap", mode="before")
-    @classmethod
-    def _coerce_intent_remap(cls, v: Any) -> Dict[str, str]:
-        # Firestore may store empty string when the field was left blank
-        if not isinstance(v, dict):
-            return {}
-        return v
 
     @field_validator("tier", "thinking_effort", "provider_override", mode="before")
     @classmethod

@@ -420,7 +420,9 @@ def _before(agent: str, config: UserBotConfig, reg: ProviderRegistry) -> tuple:
     strategy = AgentProviderStrategy.get_strategy(agent)
     provider = strategy["default_provider"]
     own = ((config.agent_providers or {}).get(agent) or "").strip().lower() or None
-    pref = (config.provider_preference or "").strip().lower() or None
+    # S6: the field is deleted and a load ignores a stored value (the only live one was empty, which read as unset),
+    # so the old algorithm's global preference is read as absent; every other step stays verbatim
+    pref = (getattr(config, "provider_preference", None) or "").strip().lower() or None
     if own and own in strategy["allowed_providers"]:
         provider = own
     elif pref and pref in strategy["allowed_providers"]:
@@ -460,7 +462,7 @@ UNCHANGED_USERS = {
         model_overrides={"quick": "pinned-quick-model", "notes": "pinned-notes-model"}),
     "stored_default_tier": UserBotConfig(agent_tiers=dict(_DEFAULT_AGENT_TIERS), default_tier=PerformanceTier.BALANCED),
     "legacy_inputs": UserBotConfig(
-        default_tier=PerformanceTier.TIER2, provider_preference="", agent_providers={"router": ""},
+        default_tier=PerformanceTier.TIER2, provider_preference="", agent_providers={"router": ""},  # ignored at load (S6)
         agent_thinking={"drive": "", "drive_reader": "low"},
         model_overrides={"quick": " spaced-pin ", "notes": ""},
         complexity_settings_overrides={

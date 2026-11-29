@@ -7,6 +7,7 @@ as the built-in `False`), `acct-002-long` (turns `generate_video` on, a real ove
 `generate_video` as the built-in `False`); users 001 and 002 in account 001, 003 and 004 in account 002, 005 and 006 in
 account 003.
 """
+import copy
 from types import SimpleNamespace
 from typing import Dict, List
 
@@ -184,12 +185,6 @@ async def test_a_compare_and_set_refusal_is_reported_and_that_document_is_left_a
     assert "1 documents refused" in lines[-1]
 
 
-async def test_provider_preference_is_reported_and_never_stripped(world):
-    _, lines = await world.run()
-    assert "  provider_preference: stored 'claude' -> reported (not stripped here)" in block(lines, "user user-002")
-    assert world.user_config("user-002-long")["provider_preference"] == "claude"
-
-
 async def test_an_unknown_group_is_refused_with_nothing_written(world):
     before = world.snapshot()
     code, lines = await world.run(group="voice")
@@ -323,17 +318,31 @@ class ModelsWorld(World):
         await self.accounts.create_account(BillingAccount(account_id="acct-m02-long"))
         users = {
             "user-m01-long": ("acct-m01-long", UserBotConfig(
-                agent_tiers=STALE, model_overrides={"quick": "pinned-quick"}, provider_preference="openai",
+                agent_tiers=STALE, model_overrides={"quick": "pinned-quick"},
                 default_tier=PerformanceTier.BALANCED)),
             "user-m02-long": ("acct-m02-long", UserBotConfig(
                 agent_tiers={**DENSE, "email_card": PerformanceTier.ULTRA},
                 complexity_settings_overrides={TaskComplexity.DEEP_REASONING: ComplexitySettings(
-                    tier=PerformanceTier.PERFORMANCE, thinking_effort="medium", intent_remap={"a": "b"})})),
+                    tier=PerformanceTier.PERFORMANCE, thinking_effort="medium")})),
         }
         for user_id, (account_id, config) in users.items():
             await self.users.create_user(UserProfile(
                 user_id=user_id, account_id=account_id, email=f"{user_id}@example.com", display_name=user_id,
                 config=config))
+        # Values of fields S6 deleted, as Firestore still holds them (no model writes them any more): a load ignores
+        # them, the strip neither reports nor removes them (RFC §5 S6: stored values of the deleted fields stay).
+        self.store_raw(USERS, "user-m01-long", "config", lambda c: c.__setitem__("provider_preference", "openai"))
+        self.store_raw(USERS, "user-m02-long", "config", lambda c: c["complexity_settings_overrides"][
+            "deep_reasoning"].__setitem__("intent_remap", {"a": "b"}))
+
+    def store_raw(self, collection: str, doc_id: str, field: str, change) -> None:
+        docs = self.db.collection(collection).docs
+        value = copy.deepcopy(dict(docs[doc_id][field]))
+        for key, nested in list(value.items()):
+            if isinstance(nested, dict) or hasattr(nested, "items"):
+                value[key] = {k: dict(v) if hasattr(v, "items") else v for k, v in nested.items()}
+        change(value)
+        docs[doc_id][field] = value
 
     async def run(self, **kw) -> tuple:
         lines: List[str] = []
@@ -366,6 +375,7 @@ async def test_models_strips_the_dense_tiers_and_keeps_a_stale_one_for_the_owner
     assert w.user_config("user-m02-long")["agent_tiers"] == {"email_card": "ultra"}       # no member, not its default
     assert w.user_config("user-m02-long")["complexity_settings_overrides"]["deep_reasoning"] == {
         "thinking_effort": "medium", "intent_remap": {"a": "b"}, "provider_override": None}
+    assert w.user_config("user-m01-long")["provider_preference"] == "openai"            # S6: a deleted field's value stays
     assert await w.resolved() == before                                                    # no resolved value moved
 
 
@@ -380,7 +390,7 @@ async def test_models_dry_run_prints_the_verdicts_and_reports_what_it_leaves(mod
     assert "  agent_tiers:quick: stored 'eco', inherited 'eco' (built_in) -> strip" in account
     user_m01 = block(lines, "user user-m01")
     assert "  agent_tiers:smart: stored 'balanced', inherited 'balanced' (account) -> strip" in user_m01
-    assert "  provider_preference: stored 'openai' -> reported (not stripped here)" in user_m01
+    assert not any("provider_preference" in line for line in lines)      # S6: the field is deleted; nothing reports it
     assert "  default_tier: stored 'balanced' -> reported (not stripped here)" in user_m01
     user_m02 = block(lines, "user user-m02")
     assert "  complexity_tier:deep_reasoning: stored 'performance', inherited 'performance' (built_in) -> strip" \
@@ -389,8 +399,7 @@ async def test_models_dry_run_prints_the_verdicts_and_reports_what_it_leaves(mod
                for line in user_m02)
     assert "  agent_tiers.email_card: stored 'ultra' -> reported (not stripped here)" in user_m02
     assert "  agent_tiers:fact_profiler: stored 'balanced', inherited 'balanced' (no setting) -> strip" in account
-    assert "  complexity_settings_overrides.deep_reasoning.intent_remap: stored {'a': 'b'} -> reported " \
-        "(not stripped here)" in user_m02
+    assert not any("intent_remap" in line for line in lines)             # S6: the field is deleted; nothing reports it
 
 
 # --never-effective at the account level: before S4 no code read a models value from `account_defaults` (the agents
@@ -405,12 +414,14 @@ async def _with_a_pinning_account(w: ModelsWorld) -> None:
     await w.accounts.create_account(BillingAccount(account_id="acct-m03-long", account_defaults=UserBotConfig(
         model_overrides={"quick": "pinned-quick"}, agent_thinking={"smart": "high"},
         complexity_settings_overrides={TaskComplexity.DEEP_REASONING: ComplexitySettings(
-            tier=PerformanceTier.ULTRA, thinking_effort="medium", intent_remap={"a": "b"})})))
+            tier=PerformanceTier.ULTRA, thinking_effort="medium")})))
 
 
 async def test_never_effective_dry_run_lists_every_account_value_and_plans_no_user(models_world):
     w = models_world
     await _with_a_pinning_account(w)
+    w.store_raw(ACCOUNTS, "acct-m03-long", "account_defaults", lambda c: c["complexity_settings_overrides"][
+        "deep_reasoning"].__setitem__("intent_remap", {"a": "b"}))                    # a deleted field's stored value
     before = w.snapshot()
     code, lines = await w.run(apply=False, level=Level.ACCOUNT, never_effective=True)
     assert code == 0 and w.snapshot() == before
@@ -424,8 +435,7 @@ async def test_never_effective_dry_run_lists_every_account_value_and_plans_no_us
     assert "  model_overrides:quick: stored 'pinned-quick', inherited None (built_in) -> strip (never effective)" \
         in pinning
     assert any(line.startswith("  complexity_tier:deep_reasoning: stored 'ultra'") for line in pinning)
-    assert any(line.startswith("  complexity_settings_overrides:deep_reasoning.intent_remap: stored {'a': 'b'}")
-               for line in pinning)
+    assert not any("intent_remap" in line for line in lines)             # S6: deleted, neither listed nor planned
     assert not any(line.startswith("user ") for line in lines)
 
 

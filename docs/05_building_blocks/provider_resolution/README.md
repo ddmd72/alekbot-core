@@ -69,8 +69,8 @@ read a thinking effort or apply a pin, and the catalogue of the registered adapt
 
 1. **Provider name** — `AgentContextBuilder.resolve_provider_name`: the resolved per-agent provider (any level, else
    the strategy default as the family's built-in). A value that is not in the strategy's `allowed_providers` is
-   **silently skipped** for the strategy default, not an error; names are lowercased first. The global
-   `UserBotConfig.provider_preference` is unread (S4); the strip tool reports stored values for the owner.
+   **silently skipped** for the strategy default, not an error; names are lowercased first. There is no global
+   provider preference (unread since S4, deleted in S6; a stored value is ignored on load).
 2. **Tier** — `EffectiveConfig.agent_tier`: the resolved per-agent tier, else `_DEFAULT_AGENT_TIERS`
    (`src/domain/user.py`), else the user's stored `default_tier` (ECO unless set), so a new agent that needs a specific tier needs
    its entry there.
