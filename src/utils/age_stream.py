@@ -24,8 +24,8 @@ import binascii
 import hashlib
 import hmac
 import os
-from dataclasses import dataclass
-from typing import AsyncIterator, List, Tuple
+from dataclasses import dataclass, field
+from typing import AsyncIterator, List, Optional, Tuple
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
@@ -50,7 +50,7 @@ _MAX_HEADER = 1024
 
 @dataclass(frozen=True)
 class AgeOpened:
-    payload_key: bytes  # 32 bytes
+    payload_key: bytes = field(repr=False)  # 32 bytes; kept out of repr
     payload_offset: int  # header length + the 16-byte nonce: where the first sealed chunk starts
 
 
@@ -63,20 +63,24 @@ def _b64(data: bytes) -> bytes:
 
 
 def _unb64(text: bytes, reason: str) -> bytes:
+    # Never raise inside an `except` block: the raised error would carry the caught one as `__context__`.
+    raw = None
     try:
         raw = base64.b64decode(text + b"=" * (-len(text) % 4), validate=True)
     except (binascii.Error, ValueError):
-        raise AgeDecryptError(reason) from None
-    if _b64(raw) != text:  # age accepts only the canonical unpadded form
+        pass
+    if raw is None or _b64(raw) != text:  # age accepts only the canonical unpadded form
         raise AgeDecryptError(reason)
     return raw
 
 
-def _passphrase_bytes(passphrase: str) -> bytes:
+def _passphrase_bytes(passphrase: str) -> Optional[bytes]:
+    """None for a passphrase that is not valid text. A UnicodeEncodeError's `.object` is the whole passphrase, so it is
+    caught here and never becomes the `__context__` of anything raised."""
     try:
         return passphrase.encode("utf-8")
-    except UnicodeEncodeError:  # its `.object` would carry the whole passphrase: drop it
-        raise ValueError("passphrase is not valid text") from None
+    except UnicodeEncodeError:
+        return None
 
 
 def _scrypt(passphrase: bytes, salt: bytes, work_factor: int) -> bytes:
@@ -121,6 +125,8 @@ async def age_encrypt(parts: AsyncIterator[bytes], passphrase: str, *, work_fact
     if type(work_factor) is not int or not 1 <= work_factor <= WORK_FACTOR:
         raise ValueError("work_factor out of range")
     secret = _passphrase_bytes(passphrase)
+    if secret is None:
+        raise ValueError("passphrase is not valid text")
     salt = os.urandom(_SALT_LEN)
     file_key = os.urandom(_FILE_KEY_LEN)
     wrap_key = await asyncio.to_thread(_scrypt, secret, salt, work_factor)
@@ -185,15 +191,17 @@ def age_open(head: bytes, passphrase: str) -> AgeOpened:
     salt, work_factor, wrapped, mac, header_len = _parse_header(head)
     if len(head) < header_len + _NONCE_LEN:
         raise AgeDecryptError("payload is truncated")
-    try:
-        secret = _passphrase_bytes(passphrase)
-    except ValueError:
-        raise AgeDecryptError("passphrase is not valid text") from None
+    secret = _passphrase_bytes(passphrase)
+    if secret is None:
+        raise AgeDecryptError("passphrase is not valid text")
     wrap_key = _scrypt(secret, salt, work_factor)
+    file_key = None
     try:
         file_key = ChaCha20Poly1305(wrap_key).decrypt(bytes(12), wrapped, None)
     except InvalidTag:
-        raise AgeDecryptError("wrong passphrase or damaged file") from None
+        pass
+    if file_key is None:
+        raise AgeDecryptError("wrong passphrase or damaged file")
     through_dashes = head[: header_len - len(b" ") - len(_b64(mac)) - 1]
     if not hmac.compare_digest(_header_mac(file_key, through_dashes), mac):
         raise AgeDecryptError("header check failed")
@@ -207,6 +215,8 @@ def age_decrypt_chunks(payload_key: bytes, first_index: int, sealed: bytes, *, f
         raise AgeDecryptError("payload key is invalid")
     if type(first_index) is not int or first_index < 0:
         raise AgeDecryptError("chunk index is invalid")
+    if not isinstance(sealed, (bytes, bytearray, memoryview)):
+        raise AgeDecryptError("payload is invalid")
     if not sealed:
         raise AgeDecryptError("payload is truncated")
     chunks = -(-len(sealed) // SEALED_CHUNK_SIZE)
@@ -218,13 +228,16 @@ def age_decrypt_chunks(payload_key: bytes, first_index: int, sealed: bytes, *, f
     aead = ChaCha20Poly1305(payload_key)
     view = memoryview(sealed)
     out = bytearray()
+    damaged = False
     try:
         for i in range(chunks):
             is_final = final and i == chunks - 1
             piece = bytes(view[i * SEALED_CHUNK_SIZE:(i + 1) * SEALED_CHUNK_SIZE])
             out += aead.decrypt(_chunk_nonce(first_index + i, is_final), piece, None)
     except InvalidTag:
-        raise AgeDecryptError("payload is damaged or truncated") from None
+        damaged = True
+    if damaged:
+        raise AgeDecryptError("payload is damaged or truncated")
     if final and last_len == _TAG and first_index + chunks - 1 != 0:  # an empty final chunk is only valid as the whole file
         raise AgeDecryptError("payload is damaged or truncated")
     return bytes(out)

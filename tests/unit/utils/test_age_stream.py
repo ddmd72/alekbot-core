@@ -68,7 +68,10 @@ def _plain(n: int) -> bytes:
 
 
 def _decrypt_whole(data: bytes, passphrase: str, *, run: int = 0) -> bytes:
-    """What a client does: open on the head, the LAST chunk first with final=True, then runs of earlier chunks."""
+    """What a client does: open on the head, the LAST chunk first with final=True, then runs of earlier chunks.
+
+    A file with zero payload bytes after the nonce is ONE (missing) final chunk, never zero chunks: the client MUST still
+    call for the last chunk (`n = max(1, ...)`), and `age_decrypt_chunks` refuses the empty run."""
     opened = age_open(data[:4096], passphrase)
     body = data[opened.payload_offset:]
     n = max(1, -(-len(body) // SEALED_CHUNK_SIZE))
@@ -240,7 +243,7 @@ async def test_chunk_calls_refuse_bad_arguments():
     for key in (opened.payload_key[:31], opened.payload_key + b"\x00", b""):
         with pytest.raises(AgeDecryptError):
             age_decrypt_chunks(key, 0, sealed, final=True)
-    for index in (-1, 2 ** 88, "0", 1.0, True):
+    for index in (-1, 2 ** 88, "0", 1.0):
         with pytest.raises(AgeDecryptError):
             age_decrypt_chunks(opened.payload_key, index, sealed, final=True)
     with pytest.raises(AgeDecryptError):
@@ -292,16 +295,16 @@ async def test_lone_surrogate_passphrase_is_refused_without_leaking_it():
     secret = "\ud800-secret-0000"
     encrypted = await _encrypt(b"abc")
     with pytest.raises(AgeDecryptError) as dec:
-        _decrypt_whole(encrypted, secret)
+        age_open(encrypted, secret)
     assert "secret-0000" not in str(dec.value) and "secret-0000" not in repr(dec.value.args)
-    assert dec.value.__cause__ is None and dec.value.__suppress_context__
+    assert dec.value.__cause__ is None and dec.value.__context__ is None
     emitted: List[bytes] = []
     with pytest.raises(ValueError) as enc:
         async for piece in age_encrypt(_source(b"abc", [1]), secret, work_factor=FAST):
             emitted.append(piece)
     assert not emitted
     assert "secret-0000" not in str(enc.value) and "secret-0000" not in repr(enc.value.args)
-    assert enc.value.__cause__ is None and enc.value.__suppress_context__
+    assert enc.value.__cause__ is None and enc.value.__context__ is None
 
 
 @pytest.mark.parametrize("bad", [True, 10.0, 0, WORK_FACTOR + 1])
@@ -345,3 +348,33 @@ async def test_default_work_factor_round_trip():
     encrypted = await _encrypt(plain, work_factor=WORK_FACTOR)
     assert encrypted.split(b"\n")[1].endswith(b" %d" % WORK_FACTOR)
     assert _decrypt_whole(encrypted, PASSPHRASE) == plain
+
+
+async def test_opened_key_is_kept_out_of_repr_and_str():
+    opened = age_open(await _encrypt(b"abc"), PASSPHRASE)
+    for text in (repr(opened), str(opened)):
+        assert opened.payload_key.hex() not in text and repr(opened.payload_key) not in text
+        assert "payload_offset" in text
+
+
+async def test_chunk_calls_refuse_non_bytes_arguments():
+    encrypted = await _encrypt(b"abc")
+    opened = age_open(encrypted, PASSPHRASE)
+    sealed = encrypted[opened.payload_offset:]
+    for as_type in (bytearray, memoryview):  # bytes-like runs are fine
+        assert age_decrypt_chunks(opened.payload_key, 0, as_type(sealed), final=True) == b"abc"
+    for bad in ("text", 5, None, [1, 2]):
+        with pytest.raises(AgeDecryptError):
+            age_decrypt_chunks(opened.payload_key, 0, bad, final=True)
+    for bad_key in (opened.payload_key.hex(), bytearray(opened.payload_key), None, 32):
+        with pytest.raises(AgeDecryptError):
+            age_decrypt_chunks(bad_key, 0, sealed, final=True)
+
+
+async def test_a_bool_index_is_refused_though_the_tag_would_verify():
+    encrypted = await _encrypt(_plain(CHUNK_SIZE + 5))  # two chunks: counters 0 and 1
+    opened = age_open(encrypted, PASSPHRASE)
+    last = encrypted[opened.payload_offset + SEALED_CHUNK_SIZE:]
+    assert age_decrypt_chunks(opened.payload_key, 1, last, final=True) == _plain(CHUNK_SIZE + 5)[CHUNK_SIZE:]
+    with pytest.raises(AgeDecryptError, match="index"):
+        age_decrypt_chunks(opened.payload_key, True, last, final=True)
