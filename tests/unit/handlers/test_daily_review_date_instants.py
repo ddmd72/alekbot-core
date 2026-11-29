@@ -11,6 +11,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from src.domain.language import LanguageCode
+from tests.support.fixed_language import FixedLanguage
 from src.domain.agent import AgentStatus
 from src.domain.notify_result import NotifyResult
 from src.domain.user import UserBotConfig, UserProfile
@@ -69,7 +71,7 @@ class _RecordingReview(EmailReviewService):
     async def fetch_review_payload(self, user_id: str):
         return [{"email_id": "e1", "subject": "Hello"}]
 
-    def build_alert(self, date_str: str, email_count: int) -> str:  # type: ignore[override]
+    def build_alert(self, date_str: str, email_count: int, language_name: str) -> str:  # type: ignore[override]
         self.alert_dates.append(date_str)
         return f"[DAILY EMAIL REVIEW] {date_str}"
 
@@ -102,7 +104,8 @@ async def _world(zone: str, hour: int):
         gmail_reconnect_flag=GmailReconnectFlag(
             oauth_credentials=None, mail_connector=None, ensure_agents=_Factory().ensure_agents_for_user,
             notification_service=notification),
-        empty_answer_reporter=BackgroundEmptyAnswerReporter(alert_sink=None))
+        empty_answer_reporter=BackgroundEmptyAnswerReporter(alert_sink=None),
+        language_service=FixedLanguage(), system_default_language=LanguageCode.EN)
     return fan_out, daily, marks, review, client
 
 

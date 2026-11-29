@@ -147,7 +147,8 @@ class EmailReviewService:
         ]
 
     @staticmethod
-    def build_alert(date_str: str, email_count: int) -> str:
+    def build_alert(date_str: str, email_count: int, language_name: str) -> str:
+        """`language_name`: the English name of the language the report and the reply are written in."""
         return (
             f"[DAILY EMAIL REVIEW] {date_str}\n"
             f"{email_count} emails received in the last 24 hours. "
@@ -157,7 +158,8 @@ class EmailReviewService:
             f"this person — their interests, work, relationships, context — to make the analysis "
             f"personally relevant. This is an analysis task, not a summary.\n"
             f"\n"
-            f"Language: write the report and your reply in the user's language.\n"
+            f"Language: this alert is system text, written in English, and its language is not the user's. "
+            f"The user's response language is {language_name}. Write the report and your reply in {language_name}.\n"
             f"\n"
             f"Each entry contains: email_id, from, subject, date, snippet, body (full cleaned text), "
             f"attachments (filenames only). For newsletters and digests body is often mostly links "
@@ -185,7 +187,8 @@ class EmailReviewService:
             f"---\n"
             f"\n"
             f"When your analysis is complete, delegate to specialist for HTML page creation. "
-            f"The report must be in the user's language — the same language as this instruction. "
+            f"The report is written in {language_name}: write the analysis you pass in {language_name} and say in the "
+            f"query that the page is in {language_name}. "
             f"Write the content in the user's usual communication style — the tone and voice they expect from you. "
             f"The specialist owns visual design and layout; you provide the content.\n"
             f"Pass the full analysis — do not summarise or compress:\n"

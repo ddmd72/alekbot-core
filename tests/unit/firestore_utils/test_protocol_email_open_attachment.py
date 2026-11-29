@@ -55,7 +55,7 @@ def test_the_search_result_hint_points_at_the_email_id():
 
 
 def test_the_daily_review_alert_names_the_new_intent():
-    alert = EmailReviewService.build_alert("2026-01-15", 5)
+    alert = EmailReviewService.build_alert("2026-01-15", 5, "English")
     assert "open_email_attachment" in alert
     assert "get_email_attachment" not in alert
 

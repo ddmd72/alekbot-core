@@ -20,6 +20,8 @@ from ..services.daily_email_review_task import DailyEmailReviewTask
 from ..services.deep_research_failed_task import DeepResearchFailedTask
 from ..services.deep_research_notice_sender import DeepResearchNoticeSender
 from ..services.disabled_task import DisabledTask
+from ..domain.language import LanguageCode
+from ..ports.language_service_port import LanguageServicePort
 from ..services.email_review_service import EmailReviewService
 from ..services.execute_reminder_task import ExecuteReminderTask
 from ..services.external_task_delivery_task import ExternalTaskDeliveryTask
@@ -49,6 +51,7 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
                        media_storage: Optional[Any], link_service: Optional[Any], short_link_service: Optional[Any],
                        email_review: Optional[EmailReviewService], daily_review_marks: Optional[DedupStore],
                        gmail_reconnect_flag: GmailReconnectFlag,
+                       language_service: LanguageServicePort, system_default_language: LanguageCode,
                        account_repo: Optional[AccountRepository],
                        geo_mark_turn: Optional[Callable[[dict, dict], Awaitable[Tuple[dict, int]]]] = None,
                        external_tasks: Optional[ExternalTaskService] = None,
@@ -94,7 +97,8 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
     else:
         tasks["daily_email_review"] = DailyEmailReviewTask(
             email_review=email_review, ensure_agents=ensure_agents, notification_service=notification_service,
-            gmail_reconnect_flag=gmail_reconnect_flag, empty_answer_reporter=empty_answer_reporter)
+            gmail_reconnect_flag=gmail_reconnect_flag, empty_answer_reporter=empty_answer_reporter,
+            language_service=language_service, system_default_language=system_default_language)
     if alert_sink is None:
         tasks["billing_daily_summary"] = DisabledTask(
             "billing_daily_summary: billing_webhook not configured", 501, {"error": "billing_webhook not configured"})

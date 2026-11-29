@@ -12,6 +12,8 @@ Cabinet kept showing "Connected". Contract guarded here:
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
+from src.domain.language import LanguageCode
+from tests.support.fixed_language import FixedLanguage
 from src.domain.email import IndexingJob
 from src.domain.integration import Integration
 from src.domain.oauth_credential import OAuthCredential
@@ -108,7 +110,8 @@ def _review(*, stored_creds, oauth_configured: bool = True):
     oauth, notification, ensure_agents, flag = _parts(stored_creds=stored_creds, oauth_configured=oauth_configured)
     review = DailyEmailReviewTask(
         email_review=email_review, ensure_agents=ensure_agents, notification_service=notification,
-        gmail_reconnect_flag=flag, empty_answer_reporter=BackgroundEmptyAnswerReporter(alert_sink=None))
+        gmail_reconnect_flag=flag, empty_answer_reporter=BackgroundEmptyAnswerReporter(alert_sink=None),
+        language_service=FixedLanguage(), system_default_language=LanguageCode.EN)
     return review, oauth, notification
 
 

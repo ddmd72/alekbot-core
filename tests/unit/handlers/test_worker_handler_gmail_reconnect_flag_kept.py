@@ -8,6 +8,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from src.domain.language import LanguageCode
+from tests.support.fixed_language import FixedLanguage
 from src.domain.agent import AgentStatus
 from src.domain.integration import Integration
 from src.domain.credential_key import CredentialKey
@@ -67,7 +69,8 @@ def _worker(store, notify):
         gmail_reconnect_flag=GmailReconnectFlag(
             oauth_credentials=store, mail_connector=ConnectorRegistry().get("gmail"), ensure_agents=ensure_agents,
             notification_service=notification),
-        empty_answer_reporter=BackgroundEmptyAnswerReporter(alert_sink=None))
+        empty_answer_reporter=BackgroundEmptyAnswerReporter(alert_sink=None),
+        language_service=FixedLanguage(), system_default_language=LanguageCode.EN)
 
 
 @pytest.mark.parametrize("outcome", [

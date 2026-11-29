@@ -110,7 +110,7 @@ async def test_a_daily_review_reaches_smart_with_its_payload_writes_no_history_a
     [message] = smart.received
     assert message.timeout_ms == NOTIFICATION_SLA[NotificationKind.DAILY_DIGEST].timeout_ms
     assert [p.text for p in message.context["current_message_parts"]] == [
-        f"[System: {EmailReviewService.build_alert('2026-10-27', 2)}]"]
+        f"[System: {EmailReviewService.build_alert('2026-10-27', 2, 'English')}]"]
     assert message.context["thinking_effort"] == "medium"
     assert message.context["task_complexity"] == "deep_reasoning"
     assert message.context["email_for_triage"] == EMAILS
