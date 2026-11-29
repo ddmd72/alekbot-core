@@ -169,6 +169,37 @@ def test_a_fenced_block_is_flagged_once_at_its_opening_line():
     assert lint_human_page("p.md", text) == [f"p.md:{HEADER_LINES + 3}: fenced code block"]
 
 
+def test_a_tilde_fence_is_flagged_like_a_backtick_fence():
+    text = HEADER + "# T\n\n~~~\nx = 1\n~~~\n\nPlain again.\n"
+    assert lint_human_page("p.md", text) == [f"p.md:{HEADER_LINES + 3}: fenced code block"]
+
+
+def test_a_first_level_heading_also_ends_the_start_reading_section():
+    text = CLEAN + "\n# Appendix\n\nSee `src/example/` again.\n"
+    last = len(text.splitlines())
+    assert lint_human_page("p.md", text) == [
+        f"p.md:{last}: inline code span", f"p.md:{last}: repository path or code file name"
+    ]
+
+
+def test_a_heading_inside_a_fence_neither_opens_nor_ends_the_start_reading_section():
+    opens = HEADER + "# T\n\n```\n## Where to start reading\n```\n\nUse `fetch` here.\n"
+    assert f"p.md:{len(opens.splitlines())}: inline code span" in lint_human_page("p.md", opens)
+    stays = CLEAN + "\n```\n## Later\n```\n\nStill `src/example/` here.\n"
+    assert lint_human_page("p.md", stays) == []
+
+
+@pytest.mark.parametrize("line", [
+    "It sits in ../src/example/ next door.",
+    "It sits in ./scripts/example today.",
+    "All *.py files are code.",
+    "Prompts are *.groovy files.",
+])
+def test_relative_paths_and_file_globs_in_prose_are_flagged(line):
+    text = HEADER + "# T\n\n" + line + "\n"
+    assert lint_human_page("p.md", text) == [f"p.md:{HEADER_LINES + 3}: repository path or code file name"]
+
+
 def test_link_targets_urls_and_the_header_are_allowed_anywhere():
     text = HEADER + "# T\n\nSee [the record](../04/decisions/example_decision.md) and [site](https://example.org/docs/a.py).\n"
     assert lint_human_page("p.md", text) == []
@@ -197,6 +228,20 @@ def test_relative_link_targets_must_exist_and_anchors_are_ignored(tmp_path):
     ]
 
 
+def test_reference_link_definitions_must_resolve_too(tmp_path):
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "other.md").write_text("# other\n")
+    page = tmp_path / "docs" / "page.md"
+    text = HEADER + "See [one][a] and [two][b].\n\n## Where to start reading\n\n[a]: other.md\n[b]: <gone.md#x>\n"
+    assert broken_links(page, text) == ["page.md: link 'gone.md#x' - the target does not exist"]
+
+
+def test_links_inside_a_tilde_fence_are_not_checked(tmp_path):
+    page = tmp_path / "page.md"
+    text = HEADER + "~~~\n[x](gone.md)\n~~~\n"
+    assert broken_links(page, text) == []
+
+
 FILES = [
     "main.py", "indexer_main.py", "relay_main.py", "src/agents/base_agent.py", "src/agents/help_agent.py",
     "src/agents/core/smart_agent.py", "src/adapters/slack/__init__.py", "src/adapters/slack/client.py",
@@ -207,7 +252,7 @@ FILES = [
 
 def test_major_units_are_computed_from_the_tree():
     assert major_units(FILES) == [
-        "indexer_main.py", "relay_main.py", "src/adapters/slack/", "src/agents/base_agent.py",
+        "indexer_main.py", "main.py", "relay_main.py", "src/adapters/slack/", "src/agents/base_agent.py",
         "src/agents/core/smart_agent.py", "src/agents/help_agent.py", "src/services/prompt/",
         "src/web/landing_app.py",
     ]
@@ -215,8 +260,8 @@ def test_major_units_are_computed_from_the_tree():
 
 def test_an_unnamed_unit_is_reported_and_a_named_one_is_not():
     lines = ["src/adapters/slack/", "src/agents/*_agent.py", "src/agents/core/", "relay_main.py", "src/web/*_app.py"]
-    assert unnamed_units(FILES, lines) == ["indexer_main.py", "src/services/prompt/"]
-    assert unnamed_units(FILES, ["*_main.py", "src/adapters/", "src/services/prompt/*", "src/agents/", "src/web/"]) == []
+    assert unnamed_units(FILES, lines) == ["indexer_main.py", "main.py", "src/services/prompt/"]
+    assert unnamed_units(FILES, ["main.py", "*_main.py", "src/adapters/", "src/services/prompt/*", "src/agents/", "src/web/"]) == []
 
 
 RECORD_NONE = "# Decision\n\nHuman docs: none — internal naming only\n"

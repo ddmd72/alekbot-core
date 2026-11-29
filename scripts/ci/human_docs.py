@@ -6,6 +6,7 @@ about; the "system grew" check requires every major unit of the tree to be named
 Used by tests/unit/test_human_docs.py.
 """
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 from scripts.ci.living_docs import cover_matches
@@ -14,8 +15,11 @@ START_READING = "## Where to start reading"
 
 _URL = re.compile(r"https?://\S+")
 _LINK_TARGET = re.compile(r"\]\(([^)]*)\)")
-_PATH = re.compile(r"(?<![\w/.-])(?:src|tests|scripts|docs|config|contracts|prompts_snapshot)/[\w./*-]*")
-_FILE_NAME = re.compile(r"[\w-]+\.(?:py|groovy|json)\b")
+_LINK_DEFINITION = re.compile(r"^\s{0,3}\[[^\]]+\]:\s*(\S+)")
+_FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+_SECTION_HEADING = re.compile(r"^#{1,2}\s")
+_PATH = re.compile(r"(?<![\w-])(?:src|tests|scripts|docs|config|contracts|prompts_snapshot)/[\w./*-]*")
+_FILE_NAME = re.compile(r"(?:\*|[\w-]+)\.(?:py|groovy|json)\b")
 _MODEL = re.compile(
     r"\b(?:gpt-\d|claude-\w|gemini-\d|grok-\d|(?:opus|sonnet|haiku|fable)[ -]?v?\d)", re.IGNORECASE
 )
@@ -30,22 +34,34 @@ def _blank_header(text: str) -> str:
     return "\n" * text[:end + 3].count("\n") + text[end + 3:]
 
 
+def _outside_fences(text: str) -> Iterator[tuple[int, str, bool]]:
+    """(line number, line, opens a fence) for every line not inside a fenced block (backtick or tilde fences)."""
+    fence: str | None = None
+    for number, line in enumerate(_blank_header(text).splitlines(), start=1):
+        opener = _FENCE.match(line)
+        if fence is not None:
+            if opener and opener.group(1)[0] == fence[0] and len(opener.group(1)) >= len(fence):
+                fence = None
+            continue
+        if opener:
+            fence = opener.group(1)
+        yield number, line, opener is not None
+
+
 def lint_human_page(name: str, text: str) -> list[str]:
-    """`name:line: reason` for every forbidden thing outside the `## Where to start reading` section."""
+    """`name:line: reason` for every forbidden thing outside the `## Where to start reading` section.
+
+    The section runs to the next first- or second-level heading outside a fenced block, or to the end.
+    """
     problems: list[str] = []
     in_start = False
-    in_fence = False
-    for number, line in enumerate(_blank_header(text).splitlines(), start=1):
-        if line.startswith("## "):
+    for number, line, opens_fence in _outside_fences(text):
+        if _SECTION_HEADING.match(line):
             in_start = line.strip() == START_READING
         if in_start:
             continue
-        if line.lstrip().startswith("```"):
-            if not in_fence:
-                problems.append(f"{name}:{number}: fenced code block")
-            in_fence = not in_fence
-            continue
-        if in_fence:
+        if opens_fence:
+            problems.append(f"{name}:{number}: fenced code block")
             continue
         prose = _LINK_TARGET.sub("]()", _URL.sub("", line))
         if "`" in prose:
@@ -60,16 +76,16 @@ def lint_human_page(name: str, text: str) -> list[str]:
 
 
 def broken_links(page: Path, text: str) -> list[str]:
-    """`name: link 'target' - the target does not exist` for each relative link target missing on disk."""
+    """`name: link 'target' - the target does not exist` for each relative link target missing on disk.
+
+    Inline links and images `](target)` and reference definitions `[label]: target` are both checked.
+    """
     problems: list[str] = []
-    in_fence = False
-    for line in _blank_header(text).splitlines():
-        if line.lstrip().startswith("```"):
-            in_fence = not in_fence
+    for _, line, opens_fence in _outside_fences(text):
+        if opens_fence:
             continue
-        if in_fence:
-            continue
-        for raw in _LINK_TARGET.findall(line):
+        definition = _LINK_DEFINITION.match(line)
+        for raw in _LINK_TARGET.findall(line) + ([definition.group(1)] if definition else []):
             target = raw.strip().split(" ", 1)[0].strip("<>")
             if not target or target.startswith("#") or re.match(r"^[a-z][a-z0-9+.-]*:", target):
                 continue
@@ -82,7 +98,7 @@ def broken_links(page: Path, text: str) -> list[str]:
 def major_units(files: list[str]) -> list[str]:
     """The units of the system the docs must name, computed from the tracked files (sorted).
 
-    Root entry points `*_main.py`; every `*_agent.py` under `src/agents/`; every package (a directory with an
+    Root entry points `main.py` and `*_main.py`; every `*_agent.py` under `src/agents/`; every package (a directory with an
     `__init__.py`) directly under `src/adapters/` and `src/services/` (as `dir/`); every `src/web/*_app.py`.
     """
     units: set[str] = set()
@@ -90,7 +106,7 @@ def major_units(files: list[str]) -> list[str]:
         parts = f.split("/")
         if "archive" in parts or "__pycache__" in parts:
             continue
-        if len(parts) == 1 and f.endswith("_main.py"):
+        if len(parts) == 1 and (f == "main.py" or f.endswith("_main.py")):
             units.add(f)
         elif f.startswith("src/agents/") and f.endswith("_agent.py"):
             units.add(f)
