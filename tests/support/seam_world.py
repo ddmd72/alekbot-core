@@ -73,6 +73,7 @@ from tests.support.redelivery_world import (
     ACCOUNT, T0, USER, Answer, Post, PostingChannel, PostingChannels, PreconditionFailed, UserDirectory, deliver,
     make_failing_queue, require,
 )
+from tests.support.effective_config import consolidation_settings_service
 
 __all__ = [
     "ACCOUNT", "BUCKET", "ChatChannel", "OTHER_SLACK", "PRIMARY", "SECRET", "T0", "TELEGRAM", "USER",
@@ -302,6 +303,7 @@ class SeamFactory:
     def __init__(self, session_store: FirestoreSessionStore, user_repo: UserDirectory) -> None:
         self._session_store = session_store
         self.user_repo = user_repo
+        self.config_service = consolidation_settings_service(SEAM_CONSOLIDATION)
         self.ensured: List[str] = []
 
     async def ensure_agents_for_user(self, user_id: str) -> None:

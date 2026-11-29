@@ -27,7 +27,7 @@ class World(Rig):
         self.languages = Languages()
         self.task = MemoryInboxTriageTask(
             store=self.repo, triage_pass=self.triage, lease=self.lease, task_queue=self.queue, user_repo=self.users,
-            account_repo=self.accounts, owner_zones=self.owner_zones, languages=self.languages,
+            owner_zones=self.owner_zones, languages=self.languages,
             notifications=self.notifier, run_timeout_s=900.0, clock=self.clock)
 
     async def run(self, payload=PAYLOAD):

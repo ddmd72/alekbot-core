@@ -20,7 +20,7 @@ from src.domain.billing import BillingAccount
 from src.domain.config_admin import AdminAction, AdminActor, AdminRefusal, AdminTarget, SettingChange
 from src.domain.config_resolution import BuiltInConfig, SystemEntry
 from src.domain.device_session import SessionAuthKind
-from src.domain.setting_registry import Effect, Invalid, SettingRef, Source
+from src.domain.setting_registry import Effect, Invalid, Level, SettingRef, Source, ValueKind
 from src.domain.ui_messages import UIMessage
 from src.domain.user import UserBotConfig, UserProfile
 from src.ports.agent_factory_port import AgentFactoryPort
@@ -451,3 +451,98 @@ class TestResetUserCache:
         assert result.applied
         assert world.agents.cached == {OWNER, ALEX} and world.agents.prompts_dropped == [CLARA]
         assert world.agents.prompt_resets == 0
+
+
+# ------------------------------------------------------------------------------------- memory and context (S3)
+
+SEARCH = SettingRef("semantic_search_limit")
+FACTS = SettingRef("biographical_cache_limit")
+PRINCIPLES = SettingRef("principles_cache_limit")
+THRESHOLD = SettingRef("consolidation_threshold")
+
+
+class TestMemoryAndContext:
+
+    async def test_a_system_limit_evicts_the_users_it_reaches_and_they_resolve_it(self):
+        w = World()
+        await w.seed(clara=UserBotConfig(semantic_search_limit=12))
+        preview = await w.service.preview(AdminTarget.system(), [SettingChange(SEARCH, 44)])
+        (line,) = preview.changes
+        assert (line.old, line.new, line.source_new) == (30, 44, Source.SYSTEM)
+        assert line.affected.user_ids == (ALEX, OWNER)
+        assert [(e.effect, e.users) for e in line.effects] == [(Effect.EVICT_AGENT_SNAPSHOT, 2)]
+
+        result = await w.service.apply(w.owner, AdminTarget.system(), [SettingChange(SEARCH, 44)], preview.expected)
+
+        assert result.applied and w.agents.cached == {CLARA}
+        assert (await w.configuration.effective_for(ALEX)).semantic_search_limit == 44
+        assert (await w.configuration.effective_for(CLARA)).semantic_search_limit == 12
+
+    async def test_an_account_biography_limit_rebuilds_that_account_and_evicts_its_members(self, world):
+        preview = await world.service.preview(AdminTarget.account("acct-alex"), [SettingChange(FACTS, 40)])
+        (line,) = preview.changes
+        assert [(e.effect, e.users, e.accounts) for e in line.effects] == [
+            (Effect.REBUILD_BIOGRAPHY, 0, 1), (Effect.EVICT_AGENT_SNAPSHOT, 2, 0)]
+
+        result = await world.apply(AdminTarget.account("acct-alex"), SettingChange(FACTS, 40))
+
+        assert result.applied and world.biography.rebuilt == ["acct-alex"] and world.agents.cached == {OWNER}
+        assert world.account_doc("acct-alex")["account_defaults"]["biographical_cache_limit"] == 40
+        assert (await world.configuration.effective_for_account("acct-alex")).biographical_cache_limit == 40
+
+    async def test_a_system_biography_limit_rebuilds_every_account_it_reaches(self, world):
+        await world.apply(AdminTarget.account("acct-owner"), SettingChange(PRINCIPLES, 9))
+        world.biography.rebuilt.clear()
+
+        result = await world.apply(AdminTarget.system(), SettingChange(PRINCIPLES, 12))
+
+        assert result.applied and world.biography.rebuilt == ["acct-alex"]
+        assert (await world.configuration.effective_for_account("acct-owner")).principles_cache_limit == 9
+        assert (await world.configuration.effective_for_account("acct-alex")).principles_cache_limit == 12
+
+    async def test_a_biography_limit_is_refused_on_a_user_card(self, world):
+        result = await world.apply(AdminTarget.user(ALEX), SettingChange(FACTS, 40))
+        assert result.refusal is AdminRefusal.INVALID
+        assert result.preview.changes[0].invalid is Invalid.LEVEL_NOT_ACCEPTED
+        assert world.user_doc(ALEX)["config"].get("biographical_cache_limit") is None
+
+    @pytest.mark.parametrize("value", [0, -2, 2.5, True, "30"])
+    async def test_a_value_below_one_or_not_an_integer_is_refused_and_nothing_is_written(self, world, value):
+        before = dict(world.user_doc(ALEX)["config"])
+        result = await world.apply(AdminTarget.user(ALEX), SettingChange(SEARCH, value))
+        assert result.refusal is AdminRefusal.INVALID and result.preview.changes[0].invalid is Invalid.BAD_VALUE
+        assert world.user_doc(ALEX)["config"] == before and world.agents.cached == {OWNER, ALEX, CLARA}
+
+    async def test_a_consolidation_value_is_system_only_has_no_effect_and_is_read_at_once(self, world):
+        preview = await world.service.preview(AdminTarget.system(), [SettingChange(THRESHOLD, 25)])
+        assert preview.changes[0].effects == () and preview.changes[0].affected.count == 3
+
+        result = await world.apply(AdminTarget.system(), SettingChange(THRESHOLD, 25))
+
+        assert result.applied and world.agents.cached == {OWNER, ALEX, CLARA} and world.biography.rebuilt == []
+        assert (await world.configuration.effective_for_system()).consolidation_threshold == 25
+        for target in (AdminTarget.user(ALEX), AdminTarget.account("acct-alex")):
+            refused = await world.apply(target, SettingChange(THRESHOLD, 30))
+            assert refused.preview.changes[0].invalid is Invalid.LEVEL_NOT_ACCEPTED
+            assert THRESHOLD not in {r.ref for r in (await world.service.view(target)).rows}
+
+    async def test_a_numeric_row_carries_its_kind_minimum_and_levels_and_a_boolean_row_its_kind(self, world):
+        user_rows = {r.ref: r for r in (await world.service.view(AdminTarget.user(ALEX))).rows}
+        account_rows = {r.ref: r for r in (await world.service.view(AdminTarget.account("acct-alex"))).rows}
+        search = user_rows[SEARCH]
+        assert (search.value_kind, search.minimum, search.levels) == (
+            ValueKind.INTEGER, 1, (Level.SYSTEM, Level.ACCOUNT, Level.USER))
+        assert (search.built_in, search.effective, search.source) == (30, 30, Source.BUILT_IN)
+        assert FACTS not in user_rows
+        assert (account_rows[FACTS].levels, account_rows[FACTS].minimum) == ((Level.SYSTEM, Level.ACCOUNT), 1)
+        flag = user_rows[FLAG]
+        assert (flag.value_kind, flag.minimum, flag.levels) == (
+            ValueKind.BOOLEAN, None, (Level.SYSTEM, Level.ACCOUNT, Level.USER))
+
+    async def test_a_stored_zero_shows_as_stored_and_the_effective_value_inherits(self):
+        w = World()
+        await w.seed(alex=UserBotConfig(history_recent_full_turns=0))
+        w.system.entries["history_recent_full_turns"] = SystemEntry(4, 2)
+        row = {r.ref: r for r in (await w.service.view(AdminTarget.user(ALEX))).rows}[
+            SettingRef("history_recent_full_turns")]
+        assert (row.user, row.system, row.effective, row.source) == (0, 4, 4, Source.SYSTEM)

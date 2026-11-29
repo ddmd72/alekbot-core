@@ -4,6 +4,12 @@ honours `directive_only` and `limit`."""
 
 from unittest.mock import AsyncMock, MagicMock
 
+from src.domain.billing import BillingAccount
+from src.domain.config_resolution import BuiltInConfig
+from src.domain.user import UserBotConfig
+from src.ports.user_repository import UserRepository
+from src.services.configuration_service import ConfigurationService
+
 from src.services.biographical_context_service import BiographicalContextService
 from tests.unit.services.test_biographical_context_service import make_fact
 
@@ -28,17 +34,18 @@ def _mindset(n):
 
 
 def _config(facts_limit, principles_limit):
-    config_service = MagicMock()
-    config_service.get_biographical_cache_limit.return_value = facts_limit
-    config_service.get_principles_cache_limit.return_value = principles_limit
-    return config_service
+    accounts = MagicMock()
+    accounts.get_account = AsyncMock(return_value=BillingAccount(account_id="acc-123", account_defaults=UserBotConfig(
+        biographical_cache_limit=facts_limit, principles_cache_limit=principles_limit)))
+    return ConfigurationService(user_repo=MagicMock(spec=UserRepository), account_repo=accounts,
+                                built_in=BuiltInConfig(intent_access={}))
 
 
 class TestExplicitLimits:
     """refresh_context(facts_limit=, principles_limit=): explicit limits win over its own resolution."""
 
     async def test_explicit_facts_limit_caps_the_facts_held(self):
-        service = BiographicalContextService(_LimitHonouringRepo(_plain(10)), config_service=None, account_repo=None)
+        service = BiographicalContextService(_LimitHonouringRepo(_plain(10)), config_service=None)
 
         result = await service.refresh_context("acc-123", facts_limit=7)
 
@@ -46,7 +53,7 @@ class TestExplicitLimits:
 
     async def test_explicit_facts_limit_wins_over_the_config_service(self):
         service = BiographicalContextService(
-            _LimitHonouringRepo(_plain(10)), config_service=_config(6, 9), account_repo=None)
+            _LimitHonouringRepo(_plain(10)), config_service=_config(6, 9))
 
         result = await service.refresh_context("acc-123", facts_limit=3)
 
@@ -54,7 +61,7 @@ class TestExplicitLimits:
 
     async def test_explicit_facts_limit_above_the_resolved_one_also_wins(self):
         service = BiographicalContextService(
-            _LimitHonouringRepo(_plain(10)), config_service=_config(4, 9), account_repo=None)
+            _LimitHonouringRepo(_plain(10)), config_service=_config(4, 9))
 
         result = await service.refresh_context("acc-123", facts_limit=9)
 
@@ -62,7 +69,7 @@ class TestExplicitLimits:
 
     async def test_explicit_principles_limit_wins_over_the_config_service(self):
         service = BiographicalContextService(
-            _LimitHonouringRepo(_mindset(5)), config_service=_config(50, 9), account_repo=None)
+            _LimitHonouringRepo(_mindset(5)), config_service=_config(50, 9))
 
         result = await service.refresh_context("acc-123", facts_limit=20, principles_limit=2)
 
@@ -70,7 +77,7 @@ class TestExplicitLimits:
 
     async def test_none_keeps_the_config_service_resolution(self):
         service = BiographicalContextService(
-            _LimitHonouringRepo(_mindset(5) + _plain(10)), config_service=_config(6, 3), account_repo=None)
+            _LimitHonouringRepo(_mindset(5) + _plain(10)), config_service=_config(6, 3))
 
         result = await service.refresh_context("acc-123", facts_limit=None, principles_limit=None)
 
@@ -80,7 +87,7 @@ class TestExplicitLimits:
 
     async def test_none_principles_limit_keeps_the_resolved_one(self):
         service = BiographicalContextService(
-            _LimitHonouringRepo(_mindset(5)), config_service=_config(50, 3), account_repo=None)
+            _LimitHonouringRepo(_mindset(5)), config_service=_config(50, 3))
 
         result = await service.refresh_context("acc-123", facts_limit=None, principles_limit=None)
 
@@ -88,7 +95,7 @@ class TestExplicitLimits:
 
     async def test_one_explicit_limit_leaves_the_other_resolved(self):
         service = BiographicalContextService(
-            _LimitHonouringRepo(_mindset(5) + _plain(10)), config_service=_config(8, 3), account_repo=None)
+            _LimitHonouringRepo(_mindset(5) + _plain(10)), config_service=_config(8, 3))
 
         result = await service.refresh_context("acc-123", principles_limit=1)
 
@@ -102,7 +109,9 @@ class TestAccountLoadFailure:
         account_repo = AsyncMock()
         account_repo.get_account.side_effect = RuntimeError("account store down")
         service = BiographicalContextService(
-            _LimitHonouringRepo(_plain(100)), config_service=None, account_repo=account_repo)
+            _LimitHonouringRepo(_plain(100)), config_service=ConfigurationService(
+                user_repo=MagicMock(spec=UserRepository), account_repo=account_repo,
+                built_in=BuiltInConfig(intent_access={})))
 
         result = await service.refresh_context("acc-123")
 

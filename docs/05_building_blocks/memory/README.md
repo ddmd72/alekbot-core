@@ -742,11 +742,13 @@ drive agents, Lelik's summarizer). Smart and Quick read the cache document direc
 gets a filtered copy (§4.6).
 
 **How it is chosen** (`src/services/biographical_context_service.py::BiographicalContextService.refresh_context`):
-1. Limits: `DEFAULT_BIOGRAPHICAL_CACHE_LIMIT` and `DEFAULT_PRINCIPLES_CACHE_LIMIT`
-   (`src/domain/settings.py::SearchConfig`), resolved user → account defaults → system by `ConfigurationService`; an
-   explicit limit wins. The consolidator passes its own, resolved per user when its agents are built
-   (`src/composition/user_agent_factory.py`); the Cabinet invalidate passes none, so a user-level override is not applied
-   to that rebuild.
+1. Limits: `biographical_cache_limit` and `principles_cache_limit`, ACCOUNT-level settings of the registry
+   (`src/domain/setting_registry.py`; built-ins `DEFAULT_BIOGRAPHICAL_CACHE_LIMIT` and `DEFAULT_PRINCIPLES_CACHE_LIMIT` of
+   `src/domain/settings.py::SearchConfig`), resolved account → SYSTEM → built-in by
+   `ConfigurationService.effective_for_account` (a user's own value is not read); an explicit limit wins. The consolidator
+   passes the same resolved values, taken when its agents are built (`src/composition/user_agent_factory.py`), so every
+   rebuild reads one value. An edit in the administration area rebuilds the affected accounts' caches, then evicts their
+   users' agent snapshots.
 2. The **identity block**: current, non-archival facts whose profile says `user_identity == true`, ordered by priority rank
    then newest first (`get_active_facts_ordered(identity_only=True)`; needs the composite index in
    `config/firestore.indexes.json`). A fact with no profile is not in the block.
@@ -1003,8 +1005,9 @@ Code: `src/services/fact_lifecycle_sweep_service.py::FactLifecycleSweepService.s
    `timeout` (a question past its timeout), `pending` (a send that never finished), `digest` (due), `queue` (a queued
    question that may go out). Then one `fact_review` task `{user_id: the account's first owner, account_id, mode:
    "daily"}` is enqueued under a name made of the account and the owner's local date, and `enqueued_at` is set. The interval
-   is `fact_review_interval_days` (the user's, else the account default, else `DEFAULT_FACT_REVIEW_INTERVAL_DAYS`), so a
-   user's value needs no deploy. Cloud Tasks keeps a task name only while the task is queued or running and for about an
+   is `fact_review_interval_days`, resolved fresh for the account's owner (user → account → SYSTEM →
+   `DEFAULT_FACT_REVIEW_INTERVAL_DAYS`; `ConfigurationService.effective_for`, a stored value below 1 inherits), so an
+   edit needs no deploy. Cloud Tasks keeps a task name only while the task is queued or running and for about an
    hour after, so "one review a local day" comes from the interval rule, not from the name.
 8. *Alerts:* one 🚨 per account per run listing every condition that holds (pool over the cap, oldest stale fact older than
    interval + `OLDEST_STALE_GRACE`, more than `QUEUE_ALERT` queued questions, no successful review for
@@ -1276,7 +1279,7 @@ call, so a revoked app's next submission is refused at once (2026-11-25, owner).
 
 **Triage** (`MemoryInboxTriagePass`, task `triage_memory_inbox`, profile `consolidation_inbox_triage`, pass label
 `inbox_triage`). At most once per interval (`memory_inbox_triage_interval_days`, default 1, owner-local calendar days;
-user, then account, then system; the owner chooses 1, 2, 3 or 7 days in the Cabinet's Settings → Connections, effective at the
+the user's own value only, a personal setting with no account or SYSTEM level; the owner chooses 1, 2, 3 or 7 days in the Cabinet's Settings → Connections, effective at the
 next sweep) and only when something is `received`. Under the account's memory-write lease it sends
 up to `TRIAGE_BATCH` (40) submissions per pass, at most `TRIAGE_PASSES` (3) passes, with the open candidates and the
 newest `TRIAGE_SHOWN_CAP` (100) answered ones, as JSON objects (a submitted text stays inside its own object). The model

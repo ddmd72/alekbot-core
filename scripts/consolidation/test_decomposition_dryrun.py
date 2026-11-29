@@ -556,7 +556,6 @@ async def main(
         env_config=env_config,
         coordinator=coordinator,
         user_repo=user_repo,
-        account_repo=account_repo,
         services=container.agent_services(),
     )
 

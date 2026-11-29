@@ -101,8 +101,7 @@ def build_memory(db_client: Any, env_config: EnvironmentConfig, *, container: An
         review_store=container.fact_review_store,
         task_queue=ops.task_queue,
         owner_zones=owner_zones,
-        account_repo=identity.account_repo,
-        user_repo=identity.user_repo,
+        configuration=container.config_service,
     )
     answers, choice, review, buttons = _build_fact_review(
         container=container, coordinator=coordinator, agent_factory=agent_factory, identity=identity, ops=ops,

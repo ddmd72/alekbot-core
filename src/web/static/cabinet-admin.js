@@ -29,6 +29,9 @@
       const ADMIN_PROVIDER_ORDER = ["Claude", "Gemini", "Grok", "OpenAI"];
       const ADMIN_TIERS = ["eco", "balanced", "performance", "ultra"];
       const ADMIN_RESERVED_TIERS = ["tier1", "tier2", "tier3"];
+      // The account-level biography limits: the user card shows them as one read-only row pointing to the account.
+      const ADMIN_BIOGRAPHY_KEYS = ["biographical_cache_limit", "principles_cache_limit"];
+      const ADMIN_MEMORY_GROUP = "admin.group.memory";
       const ADMIN_NAMES_SHOWN = 8;        // names listed under "who is affected" before "and n more"
       const ADMIN_FILTER_FROM = 8;        // a family longer than this gets a filter field
       let _adminOk = false;
@@ -44,6 +47,7 @@
       let _adminPendingTarget = "";
       let _adminList = {};                // access list token -> true (add) | null (remove); the system's own set
       let _adminOpenFamily = "";
+      let _adminOpenValue = "";            // the numeric row whose field is open (one at a time)
       let _adminFamilyFilter = "";
       let _adminQuery = "";
       let _adminReview = null;            // { kind, target, changes, action, preview, error, resumed, busy }
@@ -420,6 +424,7 @@
         adminDropPending(target);
         if (target !== _adminTarget) {
           _adminOpenFamily = "";
+          _adminOpenValue = "";
           _adminFamilyFilter = "";
           _adminView = null;
         }
@@ -743,8 +748,25 @@
         return { value: inherited.value, source: inherited.source, pending: true };
       }
 
+      // A row carries the levels that accept it; a level that does not is not offered the row.
+      function adminAccepted(row, level) {
+        return !Array.isArray(row.levels) || row.levels.includes(level);
+      }
+
+      function adminIsNumber(row) {
+        return row.value_kind === "integer" || (!row.value_kind && typeof row.built_in === "number");
+      }
+
+      function adminMinimum(row) {
+        return Number.isInteger(row.minimum) ? row.minimum : 1;
+      }
+
       function adminGroupsHtml(level) {
-        const rows = (_adminView.rows || []).filter((row) => !adminIsList(row));
+        const all = (_adminView.rows || []).filter((row) => !adminIsList(row));
+        const rows = all.filter((row) => adminAccepted(row, level));
+        if (level === "user" && !rows.some((row) => row.group === ADMIN_MEMORY_GROUP) && all.some((row) => row.group === ADMIN_MEMORY_GROUP)) {
+          rows.push(...all.filter((row) => row.group === ADMIN_MEMORY_GROUP).slice(0, 1).map((row) => ({ ...row, _pointerOnly: true })));
+        }
         const groups = [];
         for (const row of rows) if (!groups.includes(row.group)) groups.push(row.group);
         return groups.map((group) => {
@@ -756,9 +778,12 @@
           }
           const html = keys.map((key) => {
             const members = inGroup.filter((row) => adminSplit(row.ref).key === key);
-            return adminSplit(members[0].ref).member === null ? adminSettingHtml(members[0], level, false) : adminFamilyHtml(key, members, level);
+            if (members[0]._pointerOnly) return "";
+            if (adminSplit(members[0].ref).member !== null) return adminFamilyHtml(key, members, level);
+            return adminIsNumber(members[0]) ? adminNumberHtml(members[0], level) : adminSettingHtml(members[0], level, false);
           }).join("");
-          return `<h2 class="c-glabel">${escapeHtml(t(group))}</h2><div class="c-group">${html}</div>`;
+          const pointer = level === "user" && group === ADMIN_MEMORY_GROUP ? adminBiographyPointerHtml(all) : "";
+          return `<h2 class="c-glabel">${escapeHtml(t(group))}</h2><div class="c-group">${html}${pointer}</div>`;
         }).join("");
       }
 
@@ -787,9 +812,98 @@
         </div>`;
       }
 
+      // A number (memory & context): the row shows the value, its source and what applies without an own one; it opens
+      // to a field whose "Set" enters the pending set. A value that is not a whole number or is under the minimum is
+      // said under the field and never enters the set.
+      function adminNumberHtml(row, level) {
+        const shown = adminShown(row, level);
+        const inherited = adminInherited(row, level);
+        const own = shown.source === level;
+        const open = _adminOpenValue === row.ref;
+        const title = t(row.title_key);
+        const changed = shown.pending ? `<span class="c-src c-src-changed">${escapeHtml(t("admin.changed"))}</span>` : "";
+        const links = [];
+        if (shown.pending) links.push(`<button type="button" class="c-lnk" data-ref="${escapeHtml(row.ref)}" onclick="adminUndo(this.dataset.ref)">${escapeHtml(t("admin.undo"))}</button>`);
+        else if (own) links.push(`<button type="button" class="c-lnk" data-ref="${escapeHtml(row.ref)}" onclick="adminReset(this.dataset.ref)">↺ ${escapeHtml(t("admin.reset"))}</button>`);
+        const min = adminMinimum(row);
+        const field = `admin-num-${row.ref}`;
+        return `<div class="c-item${shown.pending ? " c-set-pending" : ""}">
+          <button type="button" class="c-row c-set${open ? " open" : ""}" aria-expanded="${open ? "true" : "false"}" data-ref="${escapeHtml(row.ref)}" onclick="adminToggleValue(this.dataset.ref)">
+            <span class="c-row-head"><span class="c-set-title">${escapeHtml(title)}</span>
+            <span class="c-row-sub">${escapeHtml(adminInheritHint(shown, inherited, level, true))}</span></span>
+            <span class="c-set-side">${changed}${adminChip(shown.source, level)}<span class="c-set-value${own ? "" : " c-inh"}">${escapeHtml(adminValueText(shown.value))}</span></span>
+            ${ADMIN_CHEV}
+          </button>
+          <div class="c-row-body${open ? "" : " hidden"}">
+            <p class="c-hint">${escapeHtml(t(row.hint_key))}</p>
+            <div class="c-field"><label for="${escapeHtml(field)}">${escapeHtml(adminFill("admin.num.label", { min }))}</label>
+              <div class="c-inline">
+                <input id="${escapeHtml(field)}" class="c-input c-input-num" type="number" inputmode="numeric" min="${min}" step="1"
+                  value="${escapeHtml(adminSet(shown.value) ? String(shown.value) : "")}" data-ref="${escapeHtml(row.ref)}"
+                  aria-describedby="${escapeHtml(field)}-err" onkeydown="if (event.key === 'Enter') adminSetValue(this.dataset.ref)">
+                <button type="button" class="c-btn c-sec" data-ref="${escapeHtml(row.ref)}" onclick="adminSetValue(this.dataset.ref)">${escapeHtml(t("admin.num.set"))}</button>
+              </div>
+              <p class="c-msg c-msg-err hidden" id="${escapeHtml(field)}-err" role="alert"></p>
+            </div>
+            ${links.length ? `<span class="c-set-links">${links.join("")}</span>` : ""}
+          </div>
+        </div>`;
+      }
+
+      function adminToggleValue(ref) {
+        _adminOpenValue = _adminOpenValue === ref ? "" : ref;
+        renderAdmin();
+      }
+
+      // The typed value as a whole number at or above the row's minimum, else the reason it is refused.
+      function adminParseNumber(raw, min) {
+        const text = String(raw ?? "").trim();
+        if (!/^[0-9]+$/.test(text)) return { error: t("admin.num.not_integer") };
+        const value = Number(text);
+        if (!Number.isSafeInteger(value)) return { error: t("admin.num.not_integer") };
+        if (value < min) return { error: adminFill("admin.num.below_min", { min }) };
+        return { value };
+      }
+
+      function adminSetValue(ref) {
+        const row = adminRow(ref);
+        const input = document.getElementById(`admin-num-${ref}`);
+        const error = document.getElementById(`admin-num-${ref}-err`);
+        if (!row || !input) return;
+        const parsed = adminParseNumber(input.value, adminMinimum(row));
+        if (parsed.error) {
+          if (error) { error.textContent = parsed.error; error.classList.remove("hidden"); }
+          return;
+        }
+        // The value already stored here is no change; any other typed value is (equal to the inherited one, it pins it).
+        const stored = row[adminLevel(_adminTarget)];
+        if (adminSet(stored) && parsed.value === stored) delete _adminPending[ref];
+        else _adminPending[ref] = { value: parsed.value, keep: false };
+        _adminPendingTarget = _adminTarget;
+        _adminOpenValue = "";
+        renderAdmin();
+      }
+
+      // The user card: the biography limits are the account's; one read-only row says so and opens the account card.
+      function adminBiographyPointerHtml(rows) {
+        const id = adminTargetId(_adminTarget);
+        const user = adminUser(id) || {};
+        const accountId = ((_adminView && _adminView.read_only) || {}).account_id || user.account_id || "";
+        const limits = ADMIN_BIOGRAPHY_KEYS.map((key) => rows.find((row) => row.ref === key)).filter(Boolean);
+        const value = limits.length === ADMIN_BIOGRAPHY_KEYS.length
+          ? adminFill("admin.bio.value", { f: adminValueText(limits[0].effective), p: adminValueText(limits[1].effective) }) : "";
+        const chip = limits.length ? adminChip(limits[0].source, "user") : "";
+        if (!accountId) return adminInfoRow(t("admin.bio.title"), t("admin.bio.hint"), value ? `<span class="c-set-value c-inh">${escapeHtml(value)}</span>` : "");
+        return `<button type="button" class="c-row c-set" data-id="${escapeHtml(accountId)}" onclick="adminOpenAccount(this.dataset.id)">
+          <span class="c-row-head"><span class="c-set-title">${escapeHtml(t("admin.bio.title"))}</span>
+          ${value ? `<span class="c-row-sub c-set-value c-inh">${escapeHtml(value)}</span>` : ""}
+          <span class="c-row-sub">${escapeHtml(t("admin.bio.hint"))}</span></span>
+          <span class="c-set-side">${chip}</span>${ADMIN_CHEV}</button>`;
+      }
+
       // Under the title: with an own value, what applies without it; without one, where the value comes from and that
       // the switch sets one here (owner: a built-in value must not read as fixed).
-      function adminInheritHint(shown, inherited, level) {
+      function adminInheritHint(shown, inherited, level, typed) {
         if (shown.source === level) {
           return adminFill("admin.without_own", { v: adminValueText(inherited.value), src: t(`admin.src.${inherited.source}`) });
         }
@@ -798,7 +912,7 @@
         let sentence = t("admin.applies_from");
         if (/[.!?…]$/.test(v)) sentence = sentence.split("{v}.").join("{v}");
         sentence = sentence.split("{from}").join(t(`admin.from.${shown.source}`)).split("{v}").join(v);
-        return `${sentence} ${t(`admin.set_here.${level}`)}`;
+        return `${sentence} ${t(`admin.set_here${typed ? "_value" : ""}.${level}`)}`;
       }
 
       // A family (intent access) is one row, "n of m on · k own", that opens the list of its members.

@@ -1,6 +1,6 @@
 # RFC: Configuration override hierarchy — SYSTEM → ACCOUNT → USER, and the owner's administration area
 
-**Status:** Accepted (2026-11-25); step 1 implemented (2026-11-28); S1 implemented (2026-11-29); revised 2026-11-29 (owner decisions §6.2: an
+**Status:** Accepted (2026-11-25); step 1 implemented (2026-11-28); S1, S2 and S3 implemented (2026-11-29); revised 2026-11-29 (owner decisions §6.2: an
 owner-only administration area over three editable levels replaces the "No editor" limit; steps renumbered as slices
 S1–S8).
 **History:** a point-in-time design record; how it works now: root [CLAUDE.md](../../CLAUDE.md) § Where things live.
@@ -191,8 +191,12 @@ memory and context, models per agent, Smart by complexity, voice and limits), ne
 Readings the generalization settles:
 - The biographical and principles limits are ACCOUNT-level: every cache rebuild, the consolidator's included, reads the
   same resolved value.
-- The consolidation threshold and batch size: a value below 1 is no setting (today's `or` reading of 0), the editor
-  accepts only values of at least 1, and the strip tool removes a stored 0.
+- The consolidation threshold and batch size are SYSTEM-only (built-in: the environment's global consolidation
+  settings): the sliding window of every session (the session store's threshold resolver) and `$consolidate` read the
+  resolved SYSTEM level from the process's cache, so a message costs no read of its own. A per-user value never reached
+  the sliding window; values stored on accounts or users are reported by the strip tool as "not a setting at this
+  level" and removed only with `--only`. A value below 1 is no setting (today's `or` reading of 0), the editor accepts
+  only values of at least 1, and the strip tool removes a stored 0.
 - The fact review interval keeps "below 1 is no setting".
 - The video cap gains its account level.
 - The memory-inbox triage interval is USER-only (§2); its account fallback goes.
@@ -287,7 +291,7 @@ administration area only: there, a change reaches other people. Actions go throu
   groups because the external task flag is stored as `false` on every user and account: until it is stripped a SYSTEM
   or ACCOUNT edit of it reaches nobody (the preview says so truthfully in the meantime).
 - **S3 Memory & context** onto the resolver and editable: semantic search limit, biographical and principles limits
-  (ACCOUNT-level), recent full turns, consolidation threshold and batch, fact review interval.
+  (ACCOUNT-level), recent full turns, consolidation threshold and batch (SYSTEM-only), fact review interval.
 - **S4 Models** onto the resolver and editable: tiers, providers, thinking, model pins per agent, Smart by complexity;
   the account level for all of them; `agent_tiers` stripped (the owner's diff first).
 - **S5 Voice & limits:** voice provider, voice fact domains, the video cap (gains ACCOUNT), the cost alert threshold

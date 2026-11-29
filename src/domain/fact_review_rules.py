@@ -35,8 +35,6 @@ from .fact_write_context import as_utc
 from .local_time import local_date
 from .notification import NotificationChannel
 from .pass_actor import PassActor
-from .settings import DEFAULT_FACT_REVIEW_INTERVAL_DAYS
-from .user import UserBotConfig
 
 REVIEW_BATCH: Final[int] = 20  # stale facts one run puts before the model
 MAX_QUESTIONS_PER_DAY: Final[int] = 5  # sent per owner local day
@@ -406,15 +404,6 @@ def _within(event: Mapping[str, Any], now: datetime) -> bool:
 
 
 # ------------------------------------------------------------------------------------------------ the interval
-
-def review_interval(config: Optional[UserBotConfig], defaults: Optional[UserBotConfig]) -> int:
-    """Days between reviews: the user's setting, else the account default, else the system default. A value below 1 is no setting."""
-    for source in (config, defaults):
-        days = source.fact_review_interval_days if source is not None else None
-        if days is not None and days >= 1:
-            return days
-    return DEFAULT_FACT_REVIEW_INTERVAL_DAYS
-
 
 def interval_elapsed(last_review_at: Optional[datetime], now: datetime, tz: str, interval: int) -> bool:
     """`interval` owner-local calendar days passed since the last review; no review yet = elapsed. Counted in local

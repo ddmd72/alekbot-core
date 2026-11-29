@@ -43,8 +43,6 @@ async def test_smart_agent_built_with_injected_memory_fact_service(mock_dependen
     profile = UserProfile(user_id="user123", account_id="acc1", config=UserBotConfig())
     mock_dependencies["user_repo"] = AsyncMock()
     mock_dependencies["user_repo"].get_user = AsyncMock(return_value=profile)
-    mock_dependencies["account_repo"] = AsyncMock()
-    mock_dependencies["account_repo"].get_account = AsyncMock(return_value=None)
     mock_dependencies["repository"] = AsyncMock()
     mock_dependencies["repository"].initialize = AsyncMock(return_value=None)
     mock_dependencies["repository"].get_active_facts = AsyncMock(return_value=[])
@@ -53,10 +51,6 @@ async def test_smart_agent_built_with_injected_memory_fact_service(mock_dependen
         side_effect=lambda agent_type, cfg: _make_context(agent_type, "gemini-2.0-flash")
     )
     cs = Mock()
-    cs.get_semantic_search_limit = Mock(return_value=10)
-    cs.get_biographical_cache_limit = Mock(return_value=10)
-    cs.get_principles_cache_limit = Mock(return_value=10)
-    cs.get_history_recent_full_turns = Mock(return_value=2)
     mock_dependencies["config_service"] = cs
     cs.effective_for = built_in_only()
 

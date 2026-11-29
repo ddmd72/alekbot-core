@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 
 from src.domain.memory_inbox import ANSWER_WINDOW
 from src.domain.memory_inbox_task_keys import final_key, triage_key
+from src.domain.user import UserBotConfig
 from src.services.memory_inbox_sweep_task import MemoryInboxSweepTask
 from tests.support.memory_inbox_rhythm import UTC, Rig
 
@@ -14,7 +15,7 @@ class World(Rig):
     def __init__(self, zone: str = "Europe/Madrid", days=None) -> None:
         super().__init__(NOW, zone, days)
         self.sweep = MemoryInboxSweepTask(store=self.repo, task_queue=self.queue, user_repo=self.users,
-                                          account_repo=self.accounts, owner_zones=self.owner_zones, clock=self.clock)
+                                          owner_zones=self.owner_zones, clock=self.clock)
 
     async def run(self):
         return await self.sweep({"task_type": "memory_inbox_sweep"}, {})
@@ -115,3 +116,12 @@ async def test_a_failed_enqueue_is_logged_and_the_sweep_still_answers():
     world.queue.failing = True
 
     assert await world.run() == ({"expired": 0, "triage_enqueued": 0, "final_backstop": 0}, 200)
+
+
+async def test_an_account_default_interval_is_not_read():
+    world = World()
+    world.accounts.defaults["a1"] = UserBotConfig(memory_inbox_triage_interval_days=7)
+    await world.received()
+    await world.repo.record_triage("u1", True, NOW - timedelta(days=1))
+
+    assert (await world.run())[0]["triage_enqueued"] == 1

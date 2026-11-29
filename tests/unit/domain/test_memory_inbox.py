@@ -66,9 +66,10 @@ def test_the_owner_day_is_the_local_date():                       # Review Focus
     assert owner_day(datetime(2026, 11, 25, 11, 30, tzinfo=UTC), "Europe/Madrid") == "2026-11-25"
 
 
-def test_the_triage_interval_is_user_then_account_then_one():
-    assert (triage_interval(None, None), triage_interval(cfg(3), cfg(2)), triage_interval(cfg(0), cfg(2))) == (1, 3, 2)
-    assert triage_interval(UserBotConfig(), cfg(0)) == 1
+def test_the_triage_interval_is_the_users_own_else_one():
+    """USER-only (CONFIG_OVERRIDE_HIERARCHY_RFC §6.2 item 9): no account level exists to fall back to."""
+    assert (triage_interval(None), triage_interval(UserBotConfig()), triage_interval(cfg(3))) == (1, 1, 3)
+    assert (triage_interval(cfg(0)), triage_interval(cfg(-2)), triage_interval(cfg(1))) == (1, 1, 1)
 
 
 def test_no_record_field_is_named_expires_at():

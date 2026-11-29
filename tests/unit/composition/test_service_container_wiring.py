@@ -202,15 +202,17 @@ class TestPromptCaptureFlag:
 
 
 class TestThresholdResolverWiring:
-    """Companion window override (Task 7's CompanionWindowResolver) reaches
-    FirestoreSessionStore through ServiceContainer's optional constructor param."""
+    """The session store's sliding window (CONFIG_OVERRIDE_HIERARCHY_RFC §5 S3): ServiceContainer hands it a
+    ConsolidationWindowResolver over its ConfigurationService, which asks the companion window override (Task 7's
+    CompanionWindowResolver, ServiceContainer's optional constructor param) first and else serves the resolved SYSTEM
+    consolidation settings."""
 
-    def test_threshold_resolver_forwarded_to_session_store(self, monkeypatch, fake_config):
+    async def test_threshold_resolver_forwarded_to_session_store(self, monkeypatch, fake_config):
         monkeypatch.setenv("APP_ENV", "test")
         env_config = EnvironmentConfig()
         db_client = MagicMock(name="firestore_db_client")
         account_repo = AsyncMock(spec=AccountRepository)
-        resolver = AsyncMock()
+        resolver = AsyncMock(return_value=(7, 3))
 
         container = ServiceContainer(
             cipher=AesGcmTestCipher(),
@@ -218,9 +220,14 @@ class TestThresholdResolverWiring:
             account_repo=account_repo, threshold_resolver=resolver,
         )
 
-        assert container.session_store.threshold_resolver is resolver
+        # the companion resolver given to the container is the one the store's window asks first, for that session
+        assert await container.session_store.threshold_resolver("usr-1:C1") == (7, 3)
+        resolver.assert_awaited_once_with("usr-1:C1")
 
-    def test_no_threshold_resolver_defaults_to_none(self, container):
-        """The `container` fixture builds without threshold_resolver= — must default to None,
-        matching FirestoreSessionStore's own default (today's unchanged behavior)."""
-        assert container.session_store.threshold_resolver is None
+    async def test_no_threshold_resolver_defaults_to_none(self, container):
+        """The `container` fixture builds without threshold_resolver=: no companion override, so the store's window is
+        the resolved SYSTEM consolidation settings of the container's own ConfigurationService (S3 replaces the old
+        None, which left the store on its global defaults)."""
+        system = await container.config_service.effective_for_system()
+        assert await container.session_store.threshold_resolver("usr-1:C1") == (
+            system.consolidation_threshold, system.consolidation_batch_size)

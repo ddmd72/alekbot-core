@@ -22,6 +22,7 @@ from src.handlers.conversation_handler import ConversationHandler
 from src.locales.uk import UI_STRINGS
 from tests.support.fact_review_world import ReviewSessionStore
 from tests.support.firestore_eval import EvalDb
+from tests.support.effective_config import consolidation_settings_service
 
 USER = "u1"
 SESSION = f"{USER}:C1"
@@ -48,6 +49,7 @@ class _Factory:
     def __init__(self, store: ReviewSessionStore) -> None:
         self.store = store
         self.user_repo = _UserRepo()
+        self.config_service = consolidation_settings_service(ConsolidationSettings(batch_size=BATCH))
 
     async def ensure_agents_for_user(self, user_id: str):
         return {}

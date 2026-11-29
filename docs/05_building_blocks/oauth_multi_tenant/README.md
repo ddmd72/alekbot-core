@@ -161,9 +161,10 @@ only when nothing can have been sent. `consented` clears the state on a new cons
 records a deliberate disconnect. The drive's notice runs in the drive fan-out instead of the sweep. Rules:
 `domain/reconnect_policy.py::r1_due`, `reconnect_needed`.
 
-**Configuration inheritance** (`services/configuration_service.py::ConfigurationService`). The limit getters
-(for example `get_semantic_search_limit`) resolve user override, then `account_defaults`, then the system default. `ConfigurationService.effective_for(user_id)`
-resolves per-intent availability (`UserBotConfig.intent_access`) over the same levels, read fresh on every call
+**Configuration inheritance** (`services/configuration_service.py::ConfigurationService`). `ConfigurationService.effective_for(user_id)`
+resolves every setting of the registry (`domain/setting_registry.py`: per-intent availability, the external task flag, the
+memory and context limits) over user, account, the SYSTEM level and the built-in, read fresh on every call; the
+account-wide readers (the biographical cache's limits) take `effective_for_account(account_id)`
 (`CONFIG_OVERRIDE_HIERARCHY_RFC.md` §3.3). The SYSTEM level is stored, not constant: one document in
 `{p}system_config_v1` over the built-in defaults, cached per process for at most `SYSTEM_LEVEL_MAX_AGE_S` and dropped at
 once by the main service's own writes (§4.3). User and account fields are written from the administration area by

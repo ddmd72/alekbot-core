@@ -14,14 +14,16 @@ Architecture:
 - CRITICAL facts always included (over limit if necessary)
 """
 
-from typing import List, Dict, Optional, Any
+from typing import TYPE_CHECKING, List, Dict, Optional
 
 from ..ports.biographical_cache_port import BiographicalCacheRefresher
 from ..ports.repository import FactRepository
 from ..domain.fact_lifecycle import is_directive
 from ..domain.settings import SearchConfig
-from ..domain.user import UserBotConfig
 from ..utils.logger import logger
+
+if TYPE_CHECKING:
+    from .configuration_service import ConfigurationService
 
 
 class BiographicalContextService(BiographicalCacheRefresher):
@@ -47,23 +49,16 @@ class BiographicalContextService(BiographicalCacheRefresher):
     def __init__(
         self,
         repository: FactRepository,
-        config_service: Optional[Any] = None,
-        account_repo: Optional[Any] = None
+        config_service: "Optional[ConfigurationService]" = None,
     ):
         """
-        Initialize biographical context service.
-        
-        Session 2026-02-16: Removed SearchEnrichmentService dependency.
-        Direct repository query with priority-based selection.
-        
         Args:
             repository: Fact repository for fetching facts (DI)
-            config_service: ConfigurationService for resolving limits (DI)
-            account_repo: AccountRepository for loading account defaults (DI)
+            config_service: resolves the account's limits (`effective_for_account`: ACCOUNT → SYSTEM → built-in);
+                None: the code's built-in limits
         """
         self._repo = repository
         self._config_service = config_service
-        self._account_repo = account_repo
 
         logger.debug("📚 [BiographicalContext] Initialized with priority-based selection")
 
@@ -90,7 +85,6 @@ class BiographicalContextService(BiographicalCacheRefresher):
     async def refresh_context(
         self,
         account_id: str,
-        user_id: Optional[str] = None,
         facts_limit: Optional[int] = None,
         principles_limit: Optional[int] = None,
     ) -> Dict[str, List[Dict]]:
@@ -100,7 +94,7 @@ class BiographicalContextService(BiographicalCacheRefresher):
         Session 2026-02-16: Priority-based selection (no semantic search).
         
         Process:
-        1. Resolve limits via ConfigurationService (USER → ACCOUNT → SYSTEM)
+        1. Resolve the account's limits via ConfigurationService (ACCOUNT → SYSTEM → built-in)
         2. Get ALL CURRENT facts from Repository (direct query)
         3. Filter out SUPERSEDED facts
         4. Group by context_priority (CRITICAL/HIGH/MEDIUM/LOW)
@@ -109,7 +103,6 @@ class BiographicalContextService(BiographicalCacheRefresher):
         
         Args:
             account_id: Account ID to refresh cache for
-            user_id: Optional user ID for user-specific overrides (defaults to account_id)
             facts_limit: Explicit facts limit; wins over the resolved one (None = resolve)
             principles_limit: Explicit principles limit; wins over the resolved one (None = resolve)
             
@@ -118,37 +111,20 @@ class BiographicalContextService(BiographicalCacheRefresher):
                 - "facts": List of biographical fact dicts (priority-sorted)
                 - "principles": List of principle dicts (priority-sorted)
         """
-        user_id = user_id or account_id
-        
         # ========================================================================
-        # STEP 1: Resolve limits via ConfigurationService
+        # STEP 1: Resolve the account's limits (ACCOUNT → SYSTEM → built-in; a failed read resolves the SYSTEM
+        # level over the built-in inside effective_for_account)
         # ========================================================================
-        account = None
-        if self._account_repo:
-            try:
-                account = await self._account_repo.get_account(account_id)
-            except Exception as e:
-                logger.warning(f"⚠️ Failed to load account {account_id[:8]}: {e}")
-        
-        account_defaults = account.account_defaults if account else None
-        # ConfigurationService reads UserBotConfig fields (SearchConfig has none of them).
-        user_config = account_defaults or UserBotConfig()
-        
-        if self._config_service:
-            resolved_facts_limit = self._config_service.get_biographical_cache_limit(
-                user_config=user_config,
-                account_defaults=account_defaults
-            )
-            resolved_principles_limit = self._config_service.get_principles_cache_limit(
-                user_config=user_config,
-                account_defaults=account_defaults
-            )
+        if self._config_service is not None:
+            effective = await self._config_service.effective_for_account(account_id)
+            resolved_facts_limit = effective.biographical_cache_limit
+            resolved_principles_limit = effective.principles_cache_limit
         else:
             search_config = SearchConfig()
             resolved_facts_limit = search_config.DEFAULT_BIOGRAPHICAL_CACHE_LIMIT
             resolved_principles_limit = search_config.DEFAULT_PRINCIPLES_CACHE_LIMIT
 
-        # Explicit limits (the consolidator's, possibly a user-level override) win.
+        # Explicit limits (a caller that passes its own) win.
         if facts_limit is None:
             facts_limit = resolved_facts_limit
         if principles_limit is None:

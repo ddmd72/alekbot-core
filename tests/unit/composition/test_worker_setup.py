@@ -259,7 +259,6 @@ def test_with_the_inbox_the_three_runners_hold_the_bundles_parts():
     assert triage._task_queue is final._task_queue is sweep._task_queue is world.queue
     assert triage._owner_zones is final._owner_zones is sweep._owner_zones is world.owner_zones
     assert triage._user_repo is final._user_repo is sweep._user_repo is world.users
-    assert triage._account_repo is sweep._account_repo is world.accounts
     assert triage._languages is world.languages and triage._notifications is world.notifier
     assert final._profile_step is world.profile_step
     assert triage._run_timeout_s == final._run_timeout_s == 600.0

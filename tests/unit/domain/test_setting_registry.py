@@ -5,8 +5,9 @@ import pytest
 
 from src.domain.config_resolution import BuiltInConfig
 from src.domain.setting_registry import (
-    REGISTRY, Invalid, Level, MemberFormat, SettingKind, Storage, declaration,
+    MEMORY_AND_CONTEXT, REGISTRY, Invalid, Level, MemberFormat, SettingKind, Storage, ValueKind, declaration,
 )
+from src.domain.settings import DEFAULT_FACT_REVIEW_INTERVAL_DAYS, ConsolidationSettings, SearchConfig
 from src.domain.user import UserBotConfig
 from src.infrastructure.agent_manifest import ALL_DESCRIPTORS
 from src.infrastructure.agent_registry import system_intent_defaults
@@ -90,3 +91,77 @@ def test_set_members_are_normalized_and_paths_follow_the_storage():
     assert [intents.stored_path(level, "tutor_chat") for level in Level] == [
         "intent_access.tutor_chat", "account_defaults.intent_access.tutor_chat", "config.intent_access.tutor_chat"]
     assert declaration("external_tasks_enabled").stored_path(Level.USER) == "config.external_tasks_enabled"
+
+
+# ------------------------------------------------------------------------------------- memory and context (S3)
+
+ACCOUNT_RESOURCE = {"biographical_cache_limit", "principles_cache_limit"}
+SYSTEM_ONLY = {"consolidation_threshold", "consolidation_batch_size"}
+
+
+def test_the_memory_group_declares_the_seven_settings_of_its_slice():
+    assert [d.key for d in MEMORY_AND_CONTEXT] == [
+        "semantic_search_limit", "biographical_cache_limit", "principles_cache_limit", "history_recent_full_turns",
+        "consolidation_threshold", "consolidation_batch_size", "fact_review_interval_days"]
+    assert all(d in REGISTRY and d.group == "admin.group.memory" for d in MEMORY_AND_CONTEXT)
+
+
+@pytest.mark.parametrize("decl", MEMORY_AND_CONTEXT, ids=lambda d: d.key)
+def test_a_memory_setting_is_an_integer_of_at_least_one_at_the_levels_of_its_resource(decl):
+    assert (decl.value_kind, decl.minimum, decl.value_type) == (ValueKind.INTEGER, 1, int)
+    expected = ({Level.SYSTEM, Level.ACCOUNT} if decl.key in ACCOUNT_RESOURCE else {Level.SYSTEM} if decl.key in SYSTEM_ONLY
+                else set(Level))
+    assert set(decl.levels) == expected
+
+
+def test_the_other_kinds_carry_no_minimum():
+    assert [(d.key, d.value_kind, d.minimum) for d in REGISTRY if d not in MEMORY_AND_CONTEXT] == [
+        ("intent_access", ValueKind.BOOLEAN, None), ("external_tasks_enabled", ValueKind.BOOLEAN, None),
+        ("whitelist_emails", ValueKind.SET, None), ("whitelist_domains", ValueKind.SET, None)]
+
+
+def test_the_memory_built_ins_are_the_codes_constants():
+    search = SearchConfig()
+    assert {d.key: BUILT_IN.value(d) for d in MEMORY_AND_CONTEXT} == {
+        "semantic_search_limit": search.DEFAULT_SEMANTIC_SEARCH_LIMIT,
+        "biographical_cache_limit": search.DEFAULT_BIOGRAPHICAL_CACHE_LIMIT,
+        "principles_cache_limit": search.DEFAULT_PRINCIPLES_CACHE_LIMIT,
+        "history_recent_full_turns": search.DEFAULT_HISTORY_RECENT_FULL_TURNS,
+        "consolidation_threshold": ConsolidationSettings().threshold,
+        "consolidation_batch_size": ConsolidationSettings().batch_size,
+        "fact_review_interval_days": DEFAULT_FACT_REVIEW_INTERVAL_DAYS,
+    }
+
+
+@pytest.mark.parametrize("decl", MEMORY_AND_CONTEXT, ids=lambda d: d.key)
+@pytest.mark.parametrize("value, invalid", [
+    (1, None), (250, None), (None, None),
+    (0, Invalid.BAD_VALUE), (-3, Invalid.BAD_VALUE), (2.5, Invalid.BAD_VALUE), (3.0, Invalid.BAD_VALUE),
+    (True, Invalid.BAD_VALUE), ("5", Invalid.BAD_VALUE),
+])
+def test_the_editor_accepts_integers_of_at_least_one_and_removal(decl, value, invalid):
+    for level in decl.levels:
+        assert decl.validate(level, None, value) is invalid
+
+
+@pytest.mark.parametrize("key", sorted(ACCOUNT_RESOURCE))
+def test_a_biography_limit_is_refused_at_the_user_level(key):
+    assert declaration(key).validate(Level.USER, None, 40) is Invalid.LEVEL_NOT_ACCEPTED
+
+
+@pytest.mark.parametrize("key", sorted(SYSTEM_ONLY))
+@pytest.mark.parametrize("level", [Level.ACCOUNT, Level.USER])
+def test_a_consolidation_setting_is_refused_below_the_system_level(key, level):
+    assert declaration(key).validate(level, None, 40) is Invalid.LEVEL_NOT_ACCEPTED
+
+
+@pytest.mark.parametrize("stored, honoured", [(1, True), (30, True), (0, False), (-1, False), (2.0, False),
+                                              (True, False), ("3", False)])
+def test_only_an_integer_of_at_least_the_minimum_is_honoured(stored, honoured):
+    assert declaration("semantic_search_limit").honours(stored) is honoured
+    assert declaration("external_tasks_enabled").honours(stored) is True       # no minimum: every stored value
+
+
+def test_the_video_cap_is_not_a_setting_yet():
+    assert declaration("max_video_duration_s") is None
+    assert "max_video_duration_s" not in {d.field for d in REGISTRY}

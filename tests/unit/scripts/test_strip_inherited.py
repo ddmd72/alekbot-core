@@ -217,3 +217,77 @@ async def test_a_listed_account_stored_under_another_document_id_is_skipped_and_
     assert "account acct-004: listed, but its document is stored under another id; skipped" in lines
     assert "summary: 3 accounts (1 more listed under another document id, skipped)" in \
         next(line for line in lines if line.startswith("summary:"))
+
+
+# ------------------------------------------------------------------------------------- the memory group (S3)
+
+MEMORY_BUILT_IN = BuiltInConfig(intent_access={}, scalars={"consolidation_threshold": 50,
+                                                           "consolidation_batch_size": 30})
+
+
+async def memory_world() -> World:
+    """Account 001: a biographical limit as the built-in 65 and a real search limit; user 001 stores a 0, a user-level
+    biographical limit (ACCOUNT-level setting) and a consolidation threshold (SYSTEM-only); user 002 a consolidation
+    batch size (SYSTEM-only) and the account's search limit."""
+    w = World()
+    await w.accounts.create_account(BillingAccount(account_id="acct-001-long", account_defaults=UserBotConfig(
+        biographical_cache_limit=65, semantic_search_limit=44)))
+    for user_id, config in (
+            ("user-001-long", UserBotConfig(history_recent_full_turns=0, biographical_cache_limit=90,
+                                            consolidation_threshold=50)),
+            ("user-002-long", UserBotConfig(consolidation_batch_size=12, semantic_search_limit=44))):
+        await w.users.create_user(UserProfile(user_id=user_id, account_id="acct-001-long",
+                                              email=f"{user_id}@example.com", display_name=user_id, config=config))
+    return w
+
+
+async def test_the_memory_group_strips_inherited_and_invalid_values_reports_unaccepted_ones_and_keeps_overrides():
+    w = await memory_world()
+    resolver = ConfigurationService(user_repo=w.users, account_repo=w.accounts, built_in=MEMORY_BUILT_IN,
+                                    system_store=w.system)
+    before = {u: (await resolver.effective_for(u)).values for u in ("user-001-long", "user-002-long")}
+
+    out: List[str] = []
+    code = await strip_inherited(w.users, w.accounts, w.system, MEMORY_BUILT_IN, group="memory", apply=True,
+                                 out=out.append)
+
+    assert code == 0
+    assert w.account_defaults("acct-001-long")["semantic_search_limit"] == 44                     # real override
+    assert "biographical_cache_limit" not in w.account_defaults("acct-001-long")                  # == built-in 65
+    one, two = w.user_config("user-001-long"), w.user_config("user-002-long")
+    assert "history_recent_full_turns" not in one                                                  # an invalid 0
+    assert (one["biographical_cache_limit"], one["consolidation_threshold"]) == (90, 50)           # not a setting here
+    assert two["consolidation_batch_size"] == 12 and "semantic_search_limit" not in two          # == the account's
+    assert any("history_recent_full_turns: stored 0" in line and "strip (invalid)" in line
+               for line in block(out, "user user-001"))
+    for line in ("  biographical_cache_limit: stored 90, not a setting at this level -> reported (removed only with "
+                 "--only)", "  consolidation_threshold: stored 50, not a setting at this level -> reported (removed "
+                 "only with --only)", "  consolidation_batch_size: stored 12, not a setting at this level -> reported "
+                 "(removed only with --only)"):
+        assert line in block(out, "user user-001") + block(out, "user user-002")
+    assert "3 values stored at a level the setting does not accept" in next(
+        line for line in out if line.startswith("summary:"))
+    after = {u: (await resolver.effective_for(u)).values for u in ("user-001-long", "user-002-long")}
+    assert after.keys() == before.keys() and all(
+        {r: v.value for r, v in after[u].items()} == {r: v.value for r, v in before[u].items()} for u in after)
+
+
+async def test_a_value_stored_where_the_setting_is_not_accepted_goes_only_when_named_in_only():
+    w = await memory_world()
+    out: List[str] = []
+    await strip_inherited(w.users, w.accounts, w.system, MEMORY_BUILT_IN, group="memory", apply=True,
+                          only={"consolidation_threshold"}, out=out.append)
+    one = w.user_config("user-001-long")
+    assert "consolidation_threshold" not in one and one["biographical_cache_limit"] == 90
+    assert one["history_recent_full_turns"] == 0                       # not named in --only: left
+    assert "  consolidation_threshold: stored 50, not a setting at this level -> remove (named in --only)" in \
+        block(out, "user user-001")
+
+
+async def test_the_memory_dry_run_writes_nothing():
+    w = await memory_world()
+    snapshot = w.snapshot()
+    out: List[str] = []
+    assert await strip_inherited(w.users, w.accounts, w.system, MEMORY_BUILT_IN, group="memory", apply=False,
+                                 out=out.append) == 0
+    assert w.snapshot() == snapshot and out[-1].startswith("dry run")

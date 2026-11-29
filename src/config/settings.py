@@ -25,6 +25,17 @@ def get_secret(project_id, secret_name):
         print(f"⚠️ Failed to fetch secret '{secret_name}': {e}")
         return None
 
+def consolidation_settings(env_config: EnvironmentConfig) -> ConsolidationSettings:
+    """The process's global consolidation settings: the code's defaults, with the production environment's own
+    threshold and batch size. It is the built-in of the consolidation settings in the configuration resolver
+    (`composition/built_in_config.py`)."""
+    consolidation = ConsolidationSettings()
+    if env_config.is_production:
+        consolidation.threshold = 50
+        consolidation.batch_size = 30
+    return consolidation
+
+
 def load_settings():
     """Load all required settings from .env and Secret Manager with environment awareness.
 
@@ -166,14 +177,7 @@ def load_settings():
         # but critical ones must be checked later or here.
         pass
 
-    # Add consolidation settings based on environment
-    consolidation = ConsolidationSettings()
-
-    if env_config.is_production:
-        consolidation.threshold = 50
-        consolidation.batch_size = 30
-
-    settings["CONSOLIDATION"] = consolidation
+    settings["CONSOLIDATION"] = consolidation_settings(env_config)
 
     # Add Prompt Design System v3 feature flag (Phase 5.6 - Rollback Plan)
     # Default: False (disabled) - must be explicitly enabled via environment variable

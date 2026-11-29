@@ -41,7 +41,6 @@ from ..domain.consolidation import consolidation_agent_id
 from ..domain.consolidation_pass_stats import stats_alerts_enabled
 from ..ports.user_repository import UserRepository
 from ..ports.video_duration_port import VideoDurationPort
-from ..ports.account_repository import AccountRepository
 from ..ports.fact_search_port import FactSearchPort
 from ..ports.session_store import SessionStore
 from ..services.prompt_builder import UserPromptBuilder
@@ -170,7 +169,6 @@ class UserAgentFactory(AgentFactoryPort):
         deploy_topology: DeployTopology,
         coordinator: AgentCoordinator,
         user_repo: UserRepository,
-        account_repo: AccountRepository,
         services: AgentServices,
         fact_search: FactSearchPort,
         notification_service: Optional[object] = None,
@@ -194,7 +192,6 @@ class UserAgentFactory(AgentFactoryPort):
         self.deploy_topology = deploy_topology
         self.coordinator = coordinator
         self.user_repo = user_repo
-        self.account_repo = account_repo
         self.session_store = services.session_store
         self.embedding_service = services.embedding_service
         self.fact_search = fact_search
@@ -386,33 +383,20 @@ class UserAgentFactory(AgentFactoryPort):
             model_name=postprocessing_context.model_name,
         )
 
-        # Load BillingAccount for config defaults
-        account = await self.account_repo.get_account(user_profile.account_id)
-
-        # Resolve per-user limits via 3-level config inheritance (USER → ACCOUNT → SYSTEM)
-        semantic_limit = self.config_service.get_semantic_search_limit(
-            user_config=user_profile.config,
-            account_defaults=account.account_defaults if account else None,
-        )
-        facts_limit = self.config_service.get_biographical_cache_limit(
-            user_config=user_profile.config,
-            account_defaults=account.account_defaults if account else None,
-        )
-        principles_limit = self.config_service.get_principles_cache_limit(
-            user_config=user_profile.config,
-            account_defaults=account.account_defaults if account else None,
-        )
-        history_recent_full_turns = self.config_service.get_history_recent_full_turns(
-            user_config=user_profile.config,
-            account_defaults=account.account_defaults if account else None,
-        )
+        # The memory and context limits, resolved once per agent build (USER → ACCOUNT → SYSTEM → built-in;
+        # CONFIG_OVERRIDE_HIERARCHY_RFC §4.4). The biographical limits are ACCOUNT-level: the consolidator passes the
+        # same values every other cache rebuild resolves.
+        effective = await self.config_service.effective_for(user_id)
+        semantic_limit = effective.semantic_search_limit
+        facts_limit = effective.biographical_cache_limit
+        principles_limit = effective.principles_cache_limit
+        history_recent_full_turns = effective.history_recent_full_turns
 
         logger.info(
             f"🔍 [UserAgentFactory] Creating agents for user {user_id[:8]}... "
             f"semantic_limit={semantic_limit}, facts_limit={facts_limit}, "
             f"principles_limit={principles_limit}, "
-            f"history_recent_full_turns={history_recent_full_turns} "
-            f"(account_tier={account.tier if account else 'N/A'})"
+            f"history_recent_full_turns={history_recent_full_turns}"
         )
 
         from ..domain.settings import SearchConfig
@@ -461,7 +445,7 @@ class UserAgentFactory(AgentFactoryPort):
             skill_service=self.skill_service,
             memory_fact_service=self.memory_fact_service,
             workspace_service=self.workspace_service,
-            long_turn_registry=self.long_turn_registry, external_tasks_enabled=(await self.config_service.effective_for(user_id)).external_tasks_enabled,
+            long_turn_registry=self.long_turn_registry, external_tasks_enabled=effective.external_tasks_enabled,
         )
 
         notes_agent = None

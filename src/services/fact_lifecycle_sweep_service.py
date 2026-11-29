@@ -29,22 +29,22 @@ from ..domain.fact_lifecycle_sweep import (
     unvisited_rows,
 )
 from ..domain.fact_review_question import FactReviewQuestion
-from ..domain.fact_review_rules import lifecycle_only, open_fact_ids, pool, review_due, review_interval
+from ..domain.fact_review_rules import lifecycle_only, open_fact_ids, pool, review_due
 from ..domain.fact_review_state import FactReviewState
 from ..domain.fact_review_task_keys import FACT_REVIEW_TASK, REVIEW_DEADLINE_S, daily_key, review_payload
 from ..domain.fact_write_context import as_utc
 from ..domain.owner_timezone import ResolvedOwnerZone
-from ..ports.account_repository import AccountRepository
+from ..domain.setting_registry import FACT_REVIEW_INTERVAL_DAYS
 from ..ports.alert_sink import AlertSinkPort
 from ..ports.fact_lifecycle_counters_port import FactLifecycleCountersPort
 from ..ports.fact_review_store import FactReviewStore
 from ..ports.biographical_cache_port import BiographicalCacheRefresher
 from ..ports.repository import FactRepository
 from ..ports.task_queue import TaskQueue
-from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
 
 if TYPE_CHECKING:
+    from .configuration_service import ConfigurationService
     from .owner_timezone_resolver import OwnerTimezoneResolver
 
 
@@ -53,7 +53,7 @@ def _utcnow() -> datetime:
 
 
 class FactLifecycleSweepService:
-    """The janitor. The memory review's collaborators (`review_store`, `owner_zones`, `account_repo`, `user_repo`) come
+    """The janitor. The memory review's collaborators (`review_store`, `owner_zones`, `configuration`) come
     together or not at all: without them the run is the S3 janitor (no questions, no review task). `task_queue` may be
     None while the review is wired (the queue is optional in the composition): the run then enqueues nothing."""
 
@@ -71,11 +71,10 @@ class FactLifecycleSweepService:
         review_store: Optional[FactReviewStore] = None,
         task_queue: Optional[TaskQueue] = None,
         owner_zones: "Optional[OwnerTimezoneResolver]" = None,
-        account_repo: Optional[AccountRepository] = None,
-        user_repo: Optional[UserRepository] = None,
+        configuration: "Optional[ConfigurationService]" = None,
     ) -> None:
-        if review_store is not None and None in (owner_zones, account_repo, user_repo):
-            raise ValueError("a janitor with a review store needs owner_zones, account_repo and user_repo")
+        if review_store is not None and None in (owner_zones, configuration):
+            raise ValueError("a janitor with a review store needs owner_zones and configuration")
         self._repo = repo
         self._bio_cache = bio_cache
         self._counters = counters
@@ -85,8 +84,7 @@ class FactLifecycleSweepService:
         self._review_store = review_store
         self._task_queue = task_queue
         self._owner_zones = owner_zones
-        self._account_repo = account_repo
-        self._user_repo = user_repo
+        self._configuration = configuration
 
     async def sweep(self) -> Dict[str, Any]:
         """Run the janitor once. Returns the totals.
@@ -269,15 +267,15 @@ class FactLifecycleSweepService:
         return await self._owner_zones.resolve(account_id)
 
     async def _interval(self, account_id: str, owner: Optional[ResolvedOwnerZone]) -> int:
-        """Days between the account's reviews: the owner's setting, else the account default, else the system default
-        (`review_interval`). Read only while the review is wired."""
-        if self._account_repo is None or self._user_repo is None:
-            return review_interval(None, None)
-        account = await self._account_repo.get_account(account_id)
-        profile = await self._user_repo.get_user(owner.owner_user_id) if owner and owner.owner_user_id else None
-        return review_interval(
-            profile.config if profile is not None else None, account.account_defaults if account is not None else None
-        )
+        """Owner-local days between the account's reviews, resolved fresh for the account's owner (USER → ACCOUNT →
+        SYSTEM → built-in), for the account alone when it has no owner user. Read only while the review is wired."""
+        if self._configuration is None:
+            return int(FACT_REVIEW_INTERVAL_DAYS.built_in)
+        if owner is not None and owner.owner_user_id:
+            effective = await self._configuration.effective_for(owner.owner_user_id)
+        else:
+            effective = await self._configuration.effective_for_account(account_id)
+        return effective.fact_review_interval_days
 
     async def _enqueue_review(
         self,

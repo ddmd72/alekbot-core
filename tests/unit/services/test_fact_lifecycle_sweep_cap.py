@@ -13,7 +13,9 @@ import pytest
 
 from src.adapters.firestore_fact_review_store import FirestoreFactReviewStore
 from src.domain.billing import BillingAccount
+from src.domain.config_resolution import BuiltInConfig
 from src.domain.user import UserProfile
+from src.services.configuration_service import ConfigurationService
 from src.services.fact_lifecycle_sweep_service import FactLifecycleSweepService
 from src.services.owner_timezone_resolver import OwnerTimezoneResolver
 from tests.support.fact_kit import ACC, OTHER
@@ -46,7 +48,7 @@ def recent_review():
         world.service = FactLifecycleSweepService(
             world.repo, world.counters, world.sink, dry_run, clock=lambda: world.now,
             review_store=store, task_queue=None, owner_zones=OwnerTimezoneResolver(accounts, users),
-            account_repo=accounts, user_repo=users,
+            configuration=ConfigurationService(user_repo=users, account_repo=accounts, built_in=BuiltInConfig(intent_access={})),
             bio_cache=world.bio,
         )
 

@@ -17,7 +17,7 @@ from .config_resolution import (
     BuiltInConfig, Drift, SystemEntry, SystemLevel, level_value, resolve_one, with_level_value,
 )
 from .setting_registry import (
-    AppliesWhen, Effect, Invalid, Level, SettingDeclaration, SettingRef, Source,
+    AppliesWhen, Effect, Invalid, Level, SettingDeclaration, SettingRef, Source, ValueKind,
 )
 from .user import UserBotConfig
 
@@ -187,7 +187,12 @@ class ApplyResult:
 @dataclass(frozen=True)
 class SettingRow:
     """One setting as the area shows it at a target: every level's stored value (None = not set there), the effective
-    value with its source, and the drift of a SYSTEM override. For a SET: `members` (system only)."""
+    value with its source, and the drift of a SYSTEM override. For a SET: `members` (system only).
+
+    What the row edits: `value_kind` (a boolean, an integer, set membership), for an integer its `minimum` (the
+    editor refuses a lower value; None for the other kinds), and `levels`, the levels that accept the setting (most
+    general first: the levels a row's hint may name). A stored value below the minimum is shown at its level as stored
+    and is not the effective value (the resolver skips it)."""
     ref: SettingRef
     title_key: str
     hint_key: str
@@ -201,6 +206,9 @@ class SettingRow:
     source: Optional[Source]
     drift: Optional[Drift] = None
     members: Tuple[str, ...] = ()
+    value_kind: ValueKind = ValueKind.BOOLEAN
+    minimum: Optional[int] = None
+    levels: Tuple[Level, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -282,7 +290,7 @@ def preview_change(decl: SettingDeclaration, change: SettingChange, target: Admi
         ref=change.ref, title_key=decl.title_key, hint_key=decl.hint_key, group=decl.group,
         stored_old=stored_old, stored_new=change.value, old=old.value, new=new.value,
         source_old=old.source, source_new=new.source, affected=affected, applies_when=decl.applies_when,
-        effects=_effects(decl.effect, affected, moved_accounts), revert=SettingChange(change.ref, stored_old),
+        effects=_effects(decl.effects, affected, moved_accounts), revert=SettingChange(change.ref, stored_old),
         requires_proof=decl.proof.required(old.value, new.value), affected_accounts=frozenset(moved_accounts))
 
 
@@ -309,12 +317,15 @@ def invalid_change(decl: Optional[SettingDeclaration], change: SettingChange, in
         revert=SettingChange(change.ref, None), requires_proof=False, invalid=invalid)
 
 
-def _effects(effect: Effect, affected: AffectedUsers, accounts: Collection[str]) -> Tuple[EffectPreview, ...]:
-    if effect is Effect.EVICT_AGENT_SNAPSHOT:
-        return (EffectPreview(effect, users=affected.count),)
-    if effect is Effect.REBUILD_BIOGRAPHY:
-        return (EffectPreview(effect, accounts=len(accounts)),)
-    return ()
+def _effects(effects: Sequence[Effect], affected: AffectedUsers,
+             accounts: Collection[str]) -> Tuple[EffectPreview, ...]:
+    previews: List[EffectPreview] = []
+    for effect in effects:
+        if effect is Effect.EVICT_AGENT_SNAPSHOT:
+            previews.append(EffectPreview(effect, users=affected.count))
+        elif effect is Effect.REBUILD_BIOGRAPHY:
+            previews.append(EffectPreview(effect, accounts=len(accounts)))
+    return tuple(previews)
 
 
 def expected_of(changes: Sequence[ChangePreview]) -> Dict[str, Any]:

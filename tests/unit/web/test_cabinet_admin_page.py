@@ -817,3 +817,145 @@ def test_no_rendered_hint_carries_a_doubled_full_stop(tmp_path, lang):
     applies = [h for h in hints if _DICTS[lang]["admin.applies_from"].split("{")[0] in h]
     assert len(applies) >= 4, applies                                 # on and off values, system and user cards
     assert [h for h in hints if ".." in h] == []
+
+
+# ------------------------------------------------------------------------------------------------ S3: memory & context
+
+_ALL = ["system", "account", "user"]
+
+
+def _num(key, levels=_ALL, **levels_values):
+    values = {"group": "admin.group.memory", "applies_when": "next_turn", "built_in": 30, "effective": 30,
+              "source": "built_in", **levels_values}
+    base = _row(key, **values)
+    return {**base, "value_kind": "integer", "minimum": 1, "levels": levels}
+
+
+_MEMORY_ROWS = [
+    _num("semantic_search_limit"),
+    _num("history_recent_full_turns", built_in=2, system=3, effective=3, source="system"),
+    _num("biographical_cache_limit", levels=["system", "account"], built_in=65, effective=65),
+    _num("principles_cache_limit", levels=["system", "account"], built_in=20, effective=20),
+]
+
+
+def _memory_routes():
+    user = {**_USER_VIEW, "rows": _USER_VIEW["rows"] + _MEMORY_ROWS}
+    system = {**_SYSTEM_VIEW, "rows": _SYSTEM_VIEW["rows"] + _MEMORY_ROWS}
+    account = {"target": {}, "rows": _MEMORY_ROWS, "read_only": {"members": {}, "usage": {}}, "refusal": None}
+    return {"GET /api/admin/user%3Au-two/view": {"status": 200, "data": user},
+            "GET /api/admin/system/view": {"status": 200, "data": system},
+            "GET /api/admin/account%3Aacc-1/view": {"status": 200, "data": account}}
+
+
+def _group(html: str, label: str = "Memory &#38; context") -> str:
+    start = html.index(f'<h2 class="c-glabel">{label}</h2>')
+    nxt = html.find('<h2 class="c-glabel">', start + 10)
+    return html[start:nxt if nxt > 0 else len(html)]
+
+
+@_node
+def test_a_number_row_shows_value_source_and_what_applies_and_opens_to_a_field(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("system", "system");
+      adminToggleValue("semantic_search_limit"); out(view());""", routes=_memory_routes())
+    group = _group(res)
+    row = group[group.index("Facts per answer"):group.index("Recent turns in full")]
+    assert "Applies from the code: 30. Change it to set a system value." in row
+    assert '<span class="c-src c-src-built_in">built-in</span><span class="c-set-value c-inh">30</span>' in row
+    assert re.search(r'<label for="admin-num-semantic_search_limit">Value \(a whole number, at least 1\)</label>', row)
+    assert re.search(r'<input id="admin-num-semantic_search_limit" class="c-input c-input-num" type="number"'
+                     r' inputmode="numeric" min="1" step="1"\s+value="30"', row)
+    assert 'onclick="adminSetValue(this.dataset.ref)">Set</button>' in row
+    recent = group[group.index("Recent turns in full"):]
+    assert '<span class="c-src c-src-own">own</span>' in recent and "Without its own value: 2 · built-in" in recent
+
+
+@_node
+@pytest.mark.parametrize(("typed", "message"), [
+    ("0", "The smallest value is 1."), ("-3", "Enter a whole number."), ("2.5", "Enter a whole number."),
+    ("abc", "Enter a whole number."), ("", "Enter a whole number."), ("1e3", "Enter a whole number."),
+])
+def test_an_invalid_number_is_said_under_the_field_and_never_enters_the_set(tmp_path, typed, message):
+    res = _run(tmp_path, f"""await loadAdminEntry(); await openAdmin("system", "system");
+      adminToggleValue("semantic_search_limit");
+      stub("admin-num-semantic_search_limit").value = {json.dumps(typed)};
+      adminSetValue("semantic_search_limit");
+      const err = stub("admin-num-semantic_search_limit-err");
+      out({{ pending: _adminPending, error: err.textContent, shown: !err.classList.contains("hidden"), open: _adminOpenValue }});""",
+               routes=_memory_routes())
+    assert res == {"pending": {}, "error": message, "shown": True, "open": "semantic_search_limit"}
+
+
+@_node
+def test_set_enters_the_pending_set_and_reset_or_the_stored_value_takes_it_out(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("system", "system");
+      stub("admin-num-semantic_search_limit").value = " 40 "; adminSetValue("semantic_search_limit");
+      const set = { pending: JSON.parse(JSON.stringify(_adminPending)), html: view() };
+      stub("admin-num-history_recent_full_turns").value = "3"; adminSetValue("history_recent_full_turns");
+      const same = Object.keys(_adminPending);
+      adminReset("history_recent_full_turns"); const reset = _adminPending["history_recent_full_turns"];
+      stub("admin-num-history_recent_full_turns").value = "3"; adminSetValue("history_recent_full_turns");
+      out({ set, same, reset, back: Object.keys(_adminPending) });""", routes=_memory_routes())
+    assert res["set"]["pending"] == {"semantic_search_limit": {"value": 40, "keep": False}}
+    row = _group(res["set"]["html"])
+    row = row[row.index("Facts per answer"):row.index("Recent turns in full")]
+    assert "c-set-pending" in res["set"]["html"] and '<span class="c-src c-src-changed">changed</span>' in row
+    assert '<span class="c-set-value">40</span>' in row and "1 change not applied" in res["set"]["html"]
+    assert res["same"] == ["semantic_search_limit"]          # typing the stored value again changes nothing
+    assert res["reset"] == {"value": None, "keep": False}
+    assert res["back"] == ["semantic_search_limit"]          # the stored value typed after a reset undoes the reset
+
+
+@_node
+def test_the_review_sends_the_typed_number(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("system", "system");
+      stub("admin-num-semantic_search_limit").value = "45"; adminSetValue("semantic_search_limit");
+      await adminReview("settings"); out(calls.find((c) => c[1].endsWith("/preview")));""",
+               routes={**_memory_routes(), "POST /api/admin/system/preview": {"status": 200, "data": {"changes": [], "expected": {}}}})
+    assert res == ["POST", "/api/admin/system/preview", {"changes": [{"ref": "semantic_search_limit", "value": 45}]}]
+
+
+@_node
+def test_the_biography_limits_are_offered_on_system_and_account_and_only_pointed_to_on_the_user_card(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry();
+      await openAdmin("system", "system"); const system = view();
+      await openAdmin("accounts", "account:acc-1"); const account = view();
+      await openAdmin("users", "user:u-two"); const user = view();
+      out({ system, account, user });""", routes=_memory_routes())
+    for card in ("system", "account"):
+        group = _group(res[card])
+        assert "Biography: facts" in group and "Biography: principles" in group and "Facts per answer" in group, card
+    user = _group(res["user"])
+    assert "Facts per answer" in user and "Recent turns in full" in user
+    assert "Biography: facts" not in user and "admin-num-biographical_cache_limit" not in user
+    pointer = user[user.index(">Biography<") - 400:]
+    assert 'data-id="acc-1" onclick="adminOpenAccount(this.dataset.id)"' in pointer
+    assert "An account setting: change it on the account card." in pointer and "65 facts · 20 principles" in pointer
+    assert "Change it to set one for this user." in user
+
+
+@_node
+def test_a_user_card_without_a_memory_row_of_its_own_still_points_to_the_account(tmp_path):
+    user = {**_USER_VIEW, "rows": _USER_VIEW["rows"] + _MEMORY_ROWS[2:]}
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two"); out(view());""",
+               routes={"GET /api/admin/user%3Au-two/view": {"status": 200, "data": user}})
+    group = _group(res)
+    assert ">Biography<" in group and "Biography: facts" not in group
+
+
+_S3_KEYS = ["semantic_search_limit", "history_recent_full_turns", "consolidation_threshold", "consolidation_batch_size",
+            "fact_review_interval_days", "biographical_cache_limit", "principles_cache_limit"]
+
+
+def test_the_memory_strings_exist_in_the_four_languages():
+    keys = {f"admin.{key}.{part}" for key in _S3_KEYS for part in ("title", "hint")}
+    keys |= {"admin.group.memory", "admin.bio.title", "admin.bio.hint", "admin.bio.value", "admin.num.label",
+             "admin.num.set", "admin.num.not_integer", "admin.num.below_min"}
+    keys |= {f"admin.set_here_value.{level}" for level in _ALL}
+    for key in sorted(keys):
+        for lang in LANGS:
+            assert _DICTS[lang].get(key), (lang, key)
+    assert _DICTS["uk"]["admin.set_here_value.system"] == "Зміни, щоб задати системне."
+    for key in ("admin.num.below_min", "admin.num.label"):
+        for lang in LANGS:
+            assert "{min}" in _DICTS[lang][key], (lang, key)

@@ -2481,4 +2481,12 @@
         color: var(--c-text);
         overflow-wrap: anywhere;
       }
+      /* A number setting: its row opens to a short field; the pending row is tinted like a pending switch */
+      .c-item.c-set-pending {
+        background: var(--c-warn-tint);
+      }
+      .c-input.c-input-num {
+        flex: 0 1 140px;
+        max-width: 140px;
+      }
       /* ─── end Administration ─── */

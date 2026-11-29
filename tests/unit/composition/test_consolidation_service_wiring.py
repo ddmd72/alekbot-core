@@ -18,6 +18,8 @@ from src.composition.telegram_adapter_factory import TelegramAdapterFactory
 from src.domain.messaging import MessageContext
 from src.handlers.conversation_handler import ConversationHandler
 from src.services.consolidation_service import ConsolidationService
+from src.domain.settings import ConsolidationSettings
+from tests.support.effective_config import consolidation_settings_service
 
 _ROOT = Path(__file__).resolve().parents[3]
 _SRC = _ROOT / "src"
@@ -90,7 +92,8 @@ async def test_without_a_service_the_consolidate_command_still_only_enqueues():
     session.extract_oldest_messages = MagicMock(return_value=[message])
     store = MagicMock(load_session=AsyncMock(return_value=session), save_session=AsyncMock(),
                       remove_head=AsyncMock(return_value=True))
-    agent_factory = MagicMock(get_session_store=MagicMock(return_value=store), ensure_agents_for_user=AsyncMock())
+    agent_factory = MagicMock(get_session_store=MagicMock(return_value=store), ensure_agents_for_user=AsyncMock(),
+                              config_service=consolidation_settings_service(ConsolidationSettings()))
     handler = ConversationHandler(
         coordinator=MagicMock(), agent_factory=agent_factory,
         consolidation_queue=queue, overflow_callback=None,

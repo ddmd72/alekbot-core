@@ -123,7 +123,7 @@ async def build_agent(user_id: str) -> BenchHandles:
     factory = UserAgentFactory(
         config=config, deploy_topology=build_deploy_topology(config, env_config), coordinator=AgentCoordinator(),
         fact_search=memory_search.fact_search,
-        user_repo=user_repo, account_repo=account_repo, services=container.agent_services(),
+        user_repo=user_repo, services=container.agent_services(),
     )
     agents = await factory.ensure_agents_for_user(user_id)
     agent = agents.get("consolidation_agent")

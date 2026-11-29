@@ -28,9 +28,10 @@ from ..adapters.firestore_system_config_store import FirestoreSystemConfigStore
 from ..adapters.firestore_user_repo import FirestoreUserRepository
 from ..adapters.fact_management_adapter import FactManagementAdapter
 from ..adapters.in_memory_provider_resilience import InMemoryProviderResilience
-from ..domain.config_resolution import BuiltInConfig
+from .built_in_config import build_built_in_config
 from ..domain.drive_transcript_plan import effective_monthly_cap
 from ..services.configuration_service import ConfigurationService
+from ..services.consolidation_window_resolver import ConsolidationWindowResolver
 from ..services.biographical_context_service import BiographicalContextService
 from ..services.fact_write_service import FactWriteService
 from ..services.provider_registry import ProviderRegistry
@@ -107,8 +108,6 @@ from .email_classifier_runner import EmailClassifierRunner
 from .fact_profiler_runner import FactProfilerRunner, profiler_model
 from ..ports.quota_service import QuotaService
 from ..ports.user_repository import UserRepository
-from ..infrastructure.agent_manifest import ALL_DESCRIPTORS
-from ..infrastructure.agent_registry import system_intent_defaults
 from ..utils.logger import logger
 
 
@@ -317,7 +316,7 @@ class ServiceContainer:
         self.config_service = ConfigurationService(
             user_repo=user_repo if user_repo is not None else FirestoreUserRepository(db_client, env_config, account_repo),
             account_repo=account_repo,
-            built_in=BuiltInConfig(intent_access=system_intent_defaults(ALL_DESCRIPTORS)),
+            built_in=build_built_in_config(config["CONSOLIDATION"]),
             system_store=self.system_config_store,
         )
         self.repository = FirestoreFactRepository(
@@ -329,7 +328,6 @@ class ServiceContainer:
         self.biographical_context_service = BiographicalContextService(
             repository=self.repository,
             config_service=self.config_service,
-            account_repo=account_repo,
         )
 
         # Shared fact write service (no per-user deps)
@@ -426,7 +424,7 @@ class ServiceContainer:
             max_history_length=consolidation_settings.threshold,
             batch_size=consolidation_settings.batch_size,
             overflow_callback=overflow_callback,
-            threshold_resolver=threshold_resolver,
+            threshold_resolver=ConsolidationWindowResolver(self.config_service, threshold_resolver).resolve,
         )
 
         # ------------------------------------------------------------------

@@ -25,7 +25,6 @@ from ..domain.memory_inbox_task_keys import (
 )
 from ..domain.memory_write_lease import LEASE_BUSY_RETRY_DELAY_S, lease_until
 from ..domain.ui_messages import UIMessage
-from ..ports.account_repository import AccountRepository
 from ..ports.memory_inbox_repository import MemoryInboxRepository
 from ..ports.memory_write_lease import MemoryWriteLeasePort
 from ..ports.task_queue import TaskQueue
@@ -45,11 +44,11 @@ class MemoryInboxTriageTask:
 
     `owner_zones` resolves the account owner's zone (`resolve(account_id).zone`), `languages` the owner's UI language
     (`resolve_ui_language(user_id)`, the candidates' language), `notifications` posts the notice
-    (`notify_ui_notice(user_id, account_id, message, **fields)`). `account_repo` gives the account's default interval.
+    (`notify_ui_notice(user_id, account_id, message, **fields)`). The interval is the user's own (`triage_interval`).
     """
 
     def __init__(self, *, store: MemoryInboxRepository, triage_pass: TriagePass, lease: MemoryWriteLeasePort,
-                 task_queue: TaskQueue, user_repo: UserRepository, account_repo: AccountRepository,
+                 task_queue: TaskQueue, user_repo: UserRepository,
                  owner_zones: "OwnerTimezoneResolver", languages: Any, notifications: Any, run_timeout_s: float,
                  clock: Callable[[], datetime] = _utcnow) -> None:
         self._store = store
@@ -57,7 +56,6 @@ class MemoryInboxTriageTask:
         self._lease = lease
         self._task_queue = task_queue
         self._user_repo = user_repo
-        self._account_repo = account_repo
         self._owner_zones = owner_zones
         self._languages = languages
         self._notifications = notifications
@@ -80,8 +78,7 @@ class MemoryInboxTriageTask:
         now = self._clock()
         zone = (await self._owner_zones.resolve(account_id)).zone
         state = await self._store.state(user_id)
-        account = await self._account_repo.get_account(account_id)
-        interval = triage_interval(profile.config, account.account_defaults if account is not None else None)
+        interval = triage_interval(profile.config)
         if not interval_elapsed(state.last_triage_at, now, zone, interval):
             logger.info(f"[MemoryInbox] triage user={user_id[:8]} account={account_id[:8]} status=interval")
             return {"status": "interval"}, 200

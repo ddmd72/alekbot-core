@@ -177,7 +177,7 @@ def register_memory_inbox_routes(bp: Blueprint, auth_required: Callable, facts_u
 
 def _settings(config: Any) -> Dict[str, Any]:
     """The effective triage interval (the account default is not read here) and the choices the Cabinet offers."""
-    return {"triage_interval_days": triage_interval(config, None), "choices": list(TRIAGE_INTERVAL_CHOICES)}
+    return {"triage_interval_days": triage_interval(config), "choices": list(TRIAGE_INTERVAL_CHOICES)}
 
 
 def _app(grant: "WorkerGrant") -> Dict[str, Any]:

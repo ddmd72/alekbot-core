@@ -23,7 +23,6 @@ def mock_dependencies():
         "deploy_topology": Mock(),
         "coordinator": Mock(),
         "user_repo": AsyncMock(),
-        "account_repo": Mock(),
         "session_store": Mock(),
         "embedding_service": Mock(),
         "fact_search": Mock(),
@@ -248,8 +247,6 @@ async def test_smart_agent_built_with_injected_skill_service(mock_dependencies):
     }
     mock_dependencies["user_repo"] = AsyncMock()
     mock_dependencies["user_repo"].get_user = AsyncMock(return_value=user_profile)
-    mock_dependencies["account_repo"] = AsyncMock()
-    mock_dependencies["account_repo"].get_account = AsyncMock(return_value=None)
     mock_dependencies["repository"] = AsyncMock()
     mock_dependencies["repository"].initialize = AsyncMock(return_value=None)
     mock_dependencies["repository"].get_active_facts = AsyncMock(return_value=[])
@@ -258,10 +255,6 @@ async def test_smart_agent_built_with_injected_skill_service(mock_dependencies):
         side_effect=lambda agent_type, cfg: _make_context(agent_type, "gemini-2.0-flash")
     )
     mock_dependencies["config_service"] = Mock()
-    mock_dependencies["config_service"].get_semantic_search_limit = Mock(return_value=10)
-    mock_dependencies["config_service"].get_biographical_cache_limit = Mock(return_value=10)
-    mock_dependencies["config_service"].get_principles_cache_limit = Mock(return_value=10)
-    mock_dependencies["config_service"].get_history_recent_full_turns = Mock(return_value=2)
     mock_dependencies["config_service"].effective_for = built_in_only()
 
     factory_with_skills = UserAgentFactory(**user_agent_factory_kwargs(**mock_dependencies, skill_service=sentinel))
