@@ -196,6 +196,12 @@ NOTE_PENDING_VOICE = (
     "hours, otherwise it lapses. The owner is to be told it waits for their confirmation in the chat; nobody writes, "
     "guesses, reads out or repeats a command. It is not to be created again."
 )
+NOTE_PENDING_VOICE_NOT_SHOWN = (
+    "Tool note: task {task_id} for {worker} is stored and waits for the owner's confirmation, but its receipt with the "
+    "command could not be posted to the owner's chat, so the owner has nothing to confirm it with and it lapses in "
+    "{hours} hours unsent. The owner is to be told it was not sent and its receipt did not reach the chat; nobody "
+    "writes, guesses or repeats a command. It is not to be created again in this turn."
+)
 NOTE_QUEUED = (
     "Tool note: task {task_id}, titled \"{title}\", is queued for {worker}: it is stored, the worker takes it on its own "
     "schedule, and its result comes back to the system later as an alert, never in this turn. This run is one of the "
@@ -203,6 +209,13 @@ NOTE_QUEUED = (
     "run's answer the owner is shown the task in the chat (its title, its note and its exact text), as a notice with "
     "no command. The owner is to be told in this answer that the task went to {worker}. There is no command. "
     "It is not to be created again."
+)
+NOTE_QUEUED_NOT_SHOWN = (
+    "Tool note: task {task_id}, titled \"{title}\", is queued for {worker}: it is stored, the worker takes it on its own "
+    "schedule, and its result comes back to the system later as an alert, never in this turn. This run is one of the "
+    "owner's reminders, so no confirmation is asked, but the notice showing the owner the task could not be posted to "
+    "the chat. The owner is to be told in this answer that the task went to {worker} and that its notice did not "
+    "arrive. There is no command. It is not to be created again."
 )
 NOTE_FILES = (
     "The task carries these files, copied as they are now and shown to the owner with the task: {files}."

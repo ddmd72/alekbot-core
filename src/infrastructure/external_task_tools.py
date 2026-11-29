@@ -94,7 +94,9 @@ from ..domain.external_task_texts import (
     NOTE_LIST_LINE,
     NOTE_PENDING,
     NOTE_PENDING_VOICE,
+    NOTE_PENDING_VOICE_NOT_SHOWN,
     NOTE_QUEUED,
+    NOTE_QUEUED_NOT_SHOWN,
     NOTE_WORKERS_HEADER,
     NOTE_WORKERS_NONE,
     create_description,
@@ -282,7 +284,8 @@ def make_create_handler(service: "ExternalTaskService", user_id: str, origin: Ta
     posted through `post_receipt` before the tool returns, and no item is returned. One in a reminder's run is queued
     at once; its receipt, a show-only notice with no command, is posted through `post_receipt` the same way. Both posts
     are shielded, so a run cut while it posts still posts it. A receipt that cannot be posted is logged at error level
-    and never raised: the task is already stored. With a `commission` (the orchestrator's instruction), a text that is not a part of it is refused before
+    and never raised: the task is already stored, and the tool note then says the owner was not shown it. With a
+    `commission` (the orchestrator's instruction), a text that is not a part of it is refused before
     the service is asked; None checks nothing (the handler tested alone). The note is required, like the worker, the
     title and the text."""
 
@@ -314,17 +317,20 @@ def make_create_handler(service: "ExternalTaskService", user_id: str, origin: Ta
             return _refused(tool_call, exc)
         except Exception as exc:
             return _crashed(tool_call, exc)
+        # A self-posted receipt is posted before the note is chosen: the note says what the owner was actually shown.
+        posted = await _post_receipt(post_receipt, receipt_data(created), created.task_id) \
+            if entry in _SELF_POSTED else True
+        values = dict(task_id=created.task_id, worker=created.label, title=created.title, hours=HOLD_S // 3600)
         if entry is TaskEntry.REMINDER:
-            result = NOTE_QUEUED.format(task_id=created.task_id, worker=created.label, title=created.title)
+            result = (NOTE_QUEUED if posted else NOTE_QUEUED_NOT_SHOWN).format(**values)
         elif entry is TaskEntry.VOICE:
-            result = NOTE_PENDING_VOICE.format(task_id=created.task_id, worker=created.label, hours=HOLD_S // 3600)
+            result = (NOTE_PENDING_VOICE if posted else NOTE_PENDING_VOICE_NOT_SHOWN).format(**values)
         else:
-            result = NOTE_PENDING.format(task_id=created.task_id, worker=created.label, hours=HOLD_S // 3600)
+            result = NOTE_PENDING.format(**values)
         if created.files:
             result += " " + NOTE_FILES.format(files="; ".join(
                 NOTE_FILE_ITEM.format(number=f.number, name=f.name, size=size_label(f.size)) for f in created.files))
         if entry in _SELF_POSTED:
-            await _post_receipt(post_receipt, receipt_data(created), created.task_id)
             return ToolResult(name=tool_call.name, result_str=result)
         return ToolResult(
             name=tool_call.name, result_str=result,
@@ -334,21 +340,23 @@ def make_create_handler(service: "ExternalTaskService", user_id: str, origin: Ta
     return handle
 
 
-async def _post_receipt(post_receipt: Optional[ReceiptPoster], data: Mapping[str, Any], task_id: str) -> None:
+async def _post_receipt(post_receipt: Optional[ReceiptPoster], data: Mapping[str, Any], task_id: str) -> bool:
     """The receipt of a task a reminder's run queued (show-only) or a voice request stored (held: with its command),
-    posted once, here. Never raises; a cancel of the run while it posts does not stop the post (shielded)."""
+    posted once, here. Returns whether it was posted. Never raises; a cancel of the run while it posts does not stop
+    the post (shielded)."""
     if post_receipt is None:
         logger.error("[external_task_tools] receipt not posted: no notifier task=%s", task_id)
-        return
+        return False
     try:
         posted = await asyncio.shield(post_receipt(data))
     except asyncio.CancelledError:
         raise
     except Exception as exc:
         logger.error("[external_task_tools] receipt failed task=%s: %s", task_id, type(exc).__name__)
-        return
+        return False
     if not posted:
         logger.error("[external_task_tools] receipt not posted task=%s", task_id)
+    return bool(posted)
 
 
 def make_list_handler(service: "ExternalTaskService", user_id: str) -> LocalToolHandler:

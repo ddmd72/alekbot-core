@@ -33,7 +33,9 @@ from src.domain.external_task_texts import (
     CREATE_DESCRIPTION_VOICE,
     NOTE_PENDING,
     NOTE_PENDING_VOICE,
+    NOTE_PENDING_VOICE_NOT_SHOWN,
     NOTE_QUEUED,
+    NOTE_QUEUED_NOT_SHOWN,
 )
 from src.domain.llm import PROMPT_CACHE_BOUNDARY, LLMRequest, LLMResponse
 from src.domain.notification import NotificationChannel
@@ -543,5 +545,44 @@ async def test_a_voice_receipt_that_cannot_be_posted_leaves_the_task_held_and_th
 
     [task] = world.tasks.tasks.values()
     assert task.status is S.HELD and channel.posts == []         # no message, no command without its file
-    held = NOTE_PENDING_VOICE.format(task_id=task.task_id, worker="research", hours=HOURS)
-    assert response.status is AgentStatus.SUCCESS and held in response.result and response.delivery_items == []
+    not_shown = NOTE_PENDING_VOICE_NOT_SHOWN.format(task_id=task.task_id, worker="research", hours=HOURS)
+    assert response.status is AgentStatus.SUCCESS and not_shown in response.result and response.delivery_items == []
+    assert NOTE_PENDING_VOICE.format(task_id=task.task_id, worker="research", hours=HOURS) not in response.result
+
+
+class RefusingReceipts(RecordingReceipts):
+    """A notification side that answers every post as not posted (no channel, a failed file)."""
+
+    async def post_task_receipt(self, user_id, account_id, data, **channel):
+        await super().post_task_receipt(user_id, account_id, data, **channel)
+        return False
+
+
+@pytest.mark.parametrize("context,shown,not_shown", [
+    (voice_run(), NOTE_PENDING_VOICE, NOTE_PENDING_VOICE_NOT_SHOWN),
+    (REMINDER_RUN, NOTE_QUEUED, NOTE_QUEUED_NOT_SHOWN),
+], ids=["voice", "reminder"])
+@pytest.mark.parametrize("notifications", [RefusingReceipts, None], ids=["post_refused", "no_notifier"])
+async def test_a_self_posted_receipt_that_was_not_posted_is_never_called_posted(world, context, shown, not_shown,
+                                                                               notifications):
+    llm = ScriptedLLM([tools(CREATE), text("Done.")])
+    response = await specialist_rig(llm, world, notifications=notifications() if notifications else None).execute(
+        specialist_message(INSTRUCTION, **context))
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+    [task] = world.tasks.tasks.values()
+    values = dict(task_id=task.task_id, worker="research", title=TITLE, hours=HOURS)
+    [(_, note)] = tool_results(llm)
+    assert not_shown.format(**values) in str(note) and shown.format(**values) not in str(note)   # the model read it
+    assert not_shown.format(**values) in response.result and response.delivery_items == []      # and so does Smart
+    assert task.status is (S.HELD if context is not REMINDER_RUN else S.QUEUED)
+
+
+@pytest.mark.parametrize("context,shown", [(voice_run(), NOTE_PENDING_VOICE), (REMINDER_RUN, NOTE_QUEUED)],
+                         ids=["voice", "reminder"])
+async def test_a_posted_receipt_keeps_the_shown_line(world, context, shown):
+    llm = ScriptedLLM([tools(CREATE), text("Done.")])
+    response = await specialist_rig(llm, world, notifications=RecordingReceipts()).execute(
+        specialist_message(INSTRUCTION, **context))
+    [task] = world.tasks.tasks.values()
+    assert shown.format(task_id=task.task_id, worker="research", title=TITLE, hours=HOURS) in response.result
