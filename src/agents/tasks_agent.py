@@ -72,6 +72,8 @@ _ANSWER_RESERVE_S = 8.0
 _FINAL_MARGIN_S = 1.0
 # The text of the final, tool-less turn (turn cap or time budget reached).
 _FORCE_ANSWER = "Answer the delegation now from the tool results above. Call no more tools."
+# The note's reason when no time was left for, or within, the final turn.
+_TIME_LIMIT_WHY = "the task lookup reached its time limit before a summary was written"
 # Characters of tool results kept in the answer when no model turn is left to write one.
 _FACTS_MAX_CHARS = 6000
 
@@ -505,6 +507,11 @@ class TasksAgent(BaseAgent):
                         agent_id=self.agent_id,
                         error="TasksAgent answer was cut off at the output length limit",
                     )
+                if not response.text and tool_turns:
+                    # Tools ran and the model wrote nothing: not an answer. The forced summary turn
+                    # below gets one chance; the tool results are the fallback behind it.
+                    logger.warning(f"📋 TasksAgent: turn {turn + 1} returned no text after {tool_turns} tool turn(s)")
+                    break
                 final_text = response.text or ""
                 answered = True
                 break
@@ -593,12 +600,13 @@ class TasksAgent(BaseAgent):
                 if response.text:
                     return response.text
                 logger.warning("📋 TasksAgent: the final answer turn returned no text, returning the tool results")
+                return self._facts_answer(messages, "the task specialist wrote no summary of these results")
             except asyncio.TimeoutError:
                 logger.warning("📋 TasksAgent: the final answer turn ran out of time, returning the tool results")
-        return self._facts_answer(messages)
+        return self._facts_answer(messages, _TIME_LIMIT_WHY)
 
     @staticmethod
-    def _facts_answer(messages: List[Message], why: str = "the task lookup reached its time limit before a summary was written") -> str:
+    def _facts_answer(messages: List[Message], why: str) -> str:
         """The tool results of the run, latest last, as a code-written note for the orchestrator."""
         results = [part.tool_response for m in messages for part in m.parts if part.tool_response]
         facts = json.dumps(results, ensure_ascii=False, default=str)

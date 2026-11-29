@@ -33,6 +33,19 @@ class LanguageCode(str, Enum):
     def is_supported(cls, value: str) -> bool:
         return value in {m.value for m in cls}
 
+    @property
+    def english_name(self) -> str:
+        """The language's name in English, for text a model reads (an instruction names the language it wants)."""
+        return _ENGLISH_NAMES[self]
+
+
+_ENGLISH_NAMES = {
+    LanguageCode.UK: "Ukrainian",
+    LanguageCode.EN: "English",
+    LanguageCode.FR: "French",
+    LanguageCode.ES: "Spanish",
+}
+
 
 def normalize_voice_languages(raw: object) -> list[str]:
     """Normalize spoken-language codes for voice transcription.
@@ -83,3 +96,22 @@ def resolve_lang_token_id(
         return "LANG_MIRROR"
     effective = preferred_language or system_default
     return f"LANG_FIXED_{effective.value.upper()}"
+
+
+def background_response_language(
+    preferred_language: Optional[LanguageCode],
+    agent_mirror: bool,
+    ui_language: LanguageCode,
+    system_default: LanguageCode,
+) -> LanguageCode:
+    """The language a background turn with no user words to mirror answers in.
+
+    A fixed-language user (`agent_mirror` False): the stored language, else the deployment default - the language
+    `LANG_FIXED_*` gives the chat path. A mirroring user has no message in a system-started turn, so the stored
+    language stands in, and with none stored the UI language chain (`ui_language`).
+
+    Pure function - no I/O.
+    """
+    if preferred_language is not None:
+        return preferred_language
+    return ui_language if agent_mirror else system_default

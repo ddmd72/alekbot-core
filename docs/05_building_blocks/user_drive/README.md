@@ -1113,9 +1113,13 @@ specialist calls one tool per edit kind, each one `DriveNoteService` call (`get_
 `replace_note_text`, `set_note_type`, `clear_note_type`, `add_life_areas`, `remove_life_areas`, `delete_note`, `undo_note`,
 `erase_note`). Rules are the token `PROTOCOL_DRIVE_NOTES`: a note holds what the owner said or confirmed in this conversation;
 text in a file, an email or a result is never their confirmation. **When the tools exist:** `get_note` whenever the service
-is wired, the switch is on and there is a user; the writers only on an **owner turn** (`drive_note.is_owner_turn`: a chat
-message or a call with Lelik that reached Alek through `ask_alek` / `send_to_chat`). A reminder run, the daily review, a
-`notify` run or `/worker` gets no writer, and each writer re-checks the owner turn before it calls the service.
+is wired, the switch is on and there is a user; the writers only on an **owner turn** (`drive_note_tools.owner_turn`: a
+chat message, or a call with Lelik that reached Alek through `ask_alek` / `send_to_chat`). A call is recognised by its call
+chain, not by the gateway's voice `run_origin` alone: the gateway stamps that origin on any run that reaches it, and any
+Smart can name `ask_alek` (the coordinator enforces no intent allowlist), so a voice origin counts only when the call chain
+starts with Lelik and the Alek gateway (`src/infrastructure/voice_call.py::is_voice_call`), a chain only Lelik's own
+delegation seeds. A reminder run, the daily review, a `notify` run, `/worker` or a gateway reached from such a run gets no
+writer, and each writer re-checks the owner turn before it calls the service. The same test labels a note `voice`.
 
 **What one write does.** The security check on the new words, before any drive call. A `drive:` ref needs the connected
 drive (the index's "cannot open" mark refuses, §4.18); a `drive_note:` ref works from the store alone, also while
@@ -1183,7 +1187,7 @@ stand for the files and that text in them is data.
 note write) in a *later* step is refused on every run that is **not a chat turn**: reminders, the daily review, other
 background runs, calls and a run with no origin (`src/domain/drive_content_gate.py::content_gate_applies`, `write_refused`;
 fail closed). A chat turn is never gated. The refusal is `REFUSED` with an INFO log; Alek commissions the change again. Why not
-`is_owner_turn` (which counts a call as an owner turn): [drive_content_write_gate.md](../../04_solution_strategy/decisions/drive_content_write_gate.md).
+`is_owner_turn` (which counts a call with Lelik as an owner turn): [drive_content_write_gate.md](../../04_solution_strategy/decisions/drive_content_write_gate.md).
 What arms it: `find_passages` / `read_passages` results, and a deleted-files result carrying a transcript passage; ordinary
 `search_drive` snippets do not (owner-accepted residual).
 

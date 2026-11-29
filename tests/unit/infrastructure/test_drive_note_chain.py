@@ -16,11 +16,13 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 from src.agents.alek_gateway_agent import AlekGatewayAgent
+from src.agents.base_agent import BaseAgent
 from src.agents.drive_agent import DriveAgent
+from src.agents.lelik_agent import LelikAgent
 from src.composition.user_agent_factory import UserAgentFactory, _UserContext
 from src.domain import drive_note_tool_texts as nt
 from src.domain import drive_tool_texts as tt
-from src.domain.agent import AgentConfig, AgentResponse, DeliveryItem
+from src.domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentResponse, DeliveryItem
 from src.domain.drive_note import DRIVE_NOTE_RECEIPT_DELIVERY
 from src.domain.drive_note_receipt import render_drive_note_receipt
 from src.domain.language import LanguageCode
@@ -29,9 +31,10 @@ from src.domain.messaging import MessageContext, SmartResponse
 from src.domain.notification import NotificationChannel
 from src.domain.settings import ConsolidationSettings
 from src.domain.user import UserBotConfig
+from src.domain.voice_provider_profile import VOICE_PROVIDER_PROFILES
 from src.handlers.conversation_handler import ConversationHandler
 from src.infrastructure.agent_coordinator import AgentCoordinator
-from src.infrastructure.agent_manifest import ALL_DESCRIPTORS, Intent
+from src.infrastructure.agent_manifest import ALEK, ALL_DESCRIPTORS, DRIVE_SPECIALIST, LELIK, Intent
 from src.infrastructure.agent_registry import AgentRegistry
 from src.infrastructure.delegation_engine import DelegationEngine
 from src.adapters.file_localization_adapter import FileLocalizationAdapter
@@ -41,7 +44,8 @@ from src.ports.notification_channel_factory_port import NotificationChannelFacto
 from src.ports.notification_state_port import NotificationStatePort
 from src.services.localization_service import LocalizationService
 from src.services.user_notification_service import UserNotificationService
-from tests.support.scripted_llm import calls, script
+from tests.support.scripted_llm import ScriptedLLM, calls, script, text, tools
+from tests.support.tool_e2e import StubPromptBuilder, smart_rig
 from tests.unit.agents.test_drive_agent_note_tool_fields_e2e import World as NoteWorld
 from tests.unit.agents.test_drive_agent_note_tool_fields_e2e import specialist
 from tests.unit.services.test_drive_note_service import ACC, U, Env
@@ -201,3 +205,107 @@ async def test_a_reminder_run_declares_no_note_writer():
     declared = [t["name"] for t in model.requests[0].tools]
     assert nt.GET_NOTE in declared
     assert not {n for n in nt.NOTE_TOOLS if n != nt.GET_NOTE} & set(declared)
+
+
+# --- a call counts as the owner's turn only by its call chain (DRIVE_FILE_NOTES_RFC §4.2, D18) ---------------------------
+# The real `LelikAgent.delegate_outcome` (a call) or a background Smart's own engine (no call) names `ask_alek`; the real
+# coordinator runs it into the real `AlekGatewayAgent`, which stamps the voice origin either way; a stand-in Router
+# forwards to the real Smart as the Router does (the context whole), and Smart's `work_with_drive_files` reaches the real
+# drive specialist through the factory's builder, over the real `DriveNoteService`. The chain each specialist message
+# carries is recorded at the coordinator's dispatch.
+
+class _Router(BaseAgent):
+    """Forwards to Smart with the context whole, as `RouterAgent` does after its classification."""
+
+    async def can_handle(self, message):
+        return True
+
+    async def execute(self, message):
+        return await self.coordinator.route_message(AgentMessage.create(
+            sender=self.agent_id, recipient=f"smart_response_agent_{U}", intent=AgentIntent.QUERY,
+            payload=message.payload, context=message.context, timeout_ms=message.timeout_ms))
+
+
+DRIVE_HAND_OFF = ("delegate_to_specialist", {"intent": Intent.WORK_WITH_DRIVE_FILES,
+                                             "query": f"Keep {REPAIR} on drive:a1:a."})
+NOTE_WRITERS = {n for n in nt.NOTE_TOOLS if n != nt.GET_NOTE}
+
+
+def _voice_world(monkeypatch, env: Env):
+    """The coordinator with the gateway, the Router stand-in and a real Smart registered; the specialist scripted to
+    create the note and report. Returns the coordinator, the chains seen, Smart's and the specialist's models."""
+    coordinator = _world(monkeypatch, env)
+    specialist_llm, specialist_seen = script(calls((nt.CREATE_NOTE, {"item_ref": "drive:a1:a", "text": REPAIR})),
+                                             calls((tt.REPORT_TOOL, {"note": "Kept the invoice on the file."})))
+
+    async def specialist_call(self, request, turn=0, **kw):
+        return await specialist_llm(request, turn)
+    monkeypatch.setattr(DriveAgent, "_call_llm", specialist_call)
+    seen: list = []
+    dispatch = coordinator._execute_sync
+
+    async def recording(base_agent_id, intent, query, context):
+        seen.append((intent, list(context[AgentCoordinator.CALL_CHAIN_KEY])))
+        return await dispatch(base_agent_id, intent, query, context)
+    monkeypatch.setattr(coordinator, "_execute_sync", recording)
+    smart_llm = ScriptedLLM([tools(DRIVE_HAND_OFF), text("Kept it on the file.")])
+    smart = smart_rig(smart_llm, user_id=U, coordinator=coordinator)
+    gateway = AlekGatewayAgent(config=AgentConfig(agent_id=f"{ALEK.agent_id}_{U}", agent_type=ALEK.agent_type),
+                               notification_service=AsyncMock())
+    router = _Router(AgentConfig(agent_id=f"router_agent_{U}", agent_type="router"))
+    for agent in (smart, gateway, router):
+        agent.coordinator = coordinator
+        coordinator.register_agent(agent)
+    return coordinator, seen, smart_llm, specialist_seen
+
+
+async def test_a_call_through_lelik_gives_the_specialist_the_writers_and_the_note_is_voice(monkeypatch):
+    env = Env()
+    coordinator, seen, smart_llm, specialist_seen = _voice_world(monkeypatch, env)
+    persona = AsyncMock()
+    persona.primary_channel.return_value = NotificationChannel(user_id=U, platform="slack", channel_id="D1",
+                                                               updated_at=datetime(2026, 10, 28, tzinfo=timezone.utc))
+    lelik = LelikAgent(config=AgentConfig(agent_id=f"{LELIK.agent_id}_{U}", agent_type=LELIK.agent_type),
+                       telephony=AsyncMock(), from_number="+15550100", status_callback_url="https://bot.example.test/s",
+                       prompt_builder=StubPromptBuilder("LELIK"), persona=persona, notifications=AsyncMock(),
+                       voice_profile=VOICE_PROVIDER_PROFILES["openai"])
+    lelik.coordinator = coordinator
+    coordinator.register_agent(lelik)
+
+    outcome = await lelik.delegate_outcome(U, ACC, {"intent": Intent.ASK_ALEK, "query": "keep the repair invoice"},
+                                           call_context=[{"role": "user", "text": "keep the bathroom repair invoice"}])
+
+    assert not outcome.failed
+    assert smart_llm.unanswered == 0 and smart_llm.pending() == 0
+    assert seen == [(Intent.ASK_ALEK, [LELIK.agent_id, ALEK.agent_id]),
+                    (Intent.WORK_WITH_DRIVE_FILES, [LELIK.agent_id, ALEK.agent_id, DRIVE_SPECIALIST.agent_id])]
+    declared = {t["name"] for t in specialist_seen[0].tools}
+    assert NOTE_WRITERS <= declared
+    note = await env.note("a")
+    assert note.text == REPAIR and note.current_version == 1 and note.last_writer.origin == "voice"
+
+
+async def test_a_background_smart_that_names_ask_alek_reaches_the_specialist_without_the_writers(monkeypatch):
+    env = Env()
+    coordinator, seen, smart_llm, specialist_seen = _voice_world(monkeypatch, env)
+    replies = [LLMResponse(text="", tool_calls=[ToolCall(name="delegate_to_specialist", thought_signature="s1", args={
+        "intent": Intent.ASK_ALEK, "query": "Keep the repair invoice on the file.", "context": {}})]),
+        LLMResponse(text="Asked.")]
+    sent: list = []
+
+    async def background_llm(request: LLMRequest, turn: int = 0) -> LLMResponse:
+        sent.append(request)
+        return replies[len(sent) - 1]
+
+    await DelegationEngine(coordinator=coordinator).execute(
+        call_llm=background_llm, base_request=LLMRequest(model_name="smart-model", messages=[
+            Message(role="user", parts=[MessagePart(text="review today's mail")])]),
+        context={"user_id": U, "account_id": ACC, "session_id": f"{U}:C1", "run_origin": "background:daily_email_review"},
+        max_turns=4, calling_agent_id=f"smart_response_agent_{U}")
+
+    assert len(sent) == 2 and smart_llm.unanswered == 0 and smart_llm.pending() == 0
+    assert seen == [(Intent.ASK_ALEK, [ALEK.agent_id]),
+                    (Intent.WORK_WITH_DRIVE_FILES, [ALEK.agent_id, DRIVE_SPECIALIST.agent_id])]
+    declared = {t["name"] for t in specialist_seen[0].tools}
+    assert nt.GET_NOTE in declared and not NOTE_WRITERS & declared
+    assert await env.note("a") is None

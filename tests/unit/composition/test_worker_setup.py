@@ -5,6 +5,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from src.domain.language import LanguageCode
+from tests.support.fixed_language import FixedLanguage
 from src.infrastructure.notification_sla import dispatch_deadline_s
 from src.domain.notification_kind import NotificationKind
 from src.services.background_empty_answer_reporter import BackgroundEmptyAnswerReporter
@@ -47,7 +49,8 @@ def _deps(notes_port, **overrides):
     deps = dict(notes_port=notes_port, user_repo=object(), ensure_agents=factory.ensure_agents_for_user,
                 notification_service=object(), alert_sink=object(), task_dispatch=object(), video_registry=None,
                 quota_service=None, media_storage=None, link_service=None, short_link_service=None, email_review=object(),
-                daily_review_marks=object(), gmail_reconnect_flag=object(), account_repo=object())
+                daily_review_marks=object(), gmail_reconnect_flag=object(), account_repo=object(),
+                language_service=FixedLanguage(), system_default_language=LanguageCode.EN)
     deps.update(overrides)
     return deps
 

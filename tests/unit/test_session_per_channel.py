@@ -20,6 +20,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from pydantic import BaseModel
 
+from src.domain.language import LanguageCode
+from tests.support.fixed_language import FixedLanguage
 from src.adapters.gcp_task_queue import _DomainEncoder
 from src.domain.agent import AgentIntent, AgentMessage, AgentResponse, AgentStatus
 from src.domain.llm import Message, MessagePart
@@ -589,6 +591,7 @@ class TestWorkerHandlerSessionExtraction:
             agent_factory=agent_factory,
             user_repo=MagicMock(),
             tasks=build_worker_tasks(
+                language_service=FixedLanguage(), system_default_language=LanguageCode.EN,
                 email_review=None, daily_review_marks=None, gmail_reconnect_flag=None, account_repo=None,
                 notes_port=None, user_repo=MagicMock(), ensure_agents=agent_factory.ensure_agents_for_user,
                 notification_service=notification, alert_sink=None, task_dispatch=AsyncMock(),

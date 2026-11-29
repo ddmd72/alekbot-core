@@ -62,7 +62,8 @@ from src.domain.drive_tool_texts import (
 from src.domain.llm import Message, MessagePart
 from src.domain.session import Session
 from scripts.validation.drive_eval.eval_connection import ref_item_id
-from src.infrastructure.agent_manifest import Intent
+from src.infrastructure.agent_coordinator import AgentCoordinator
+from src.infrastructure.agent_manifest import VOICE_CALL_CHAIN, Intent
 from src.infrastructure.drive_operations import DriveOperations
 from src.ports.session_store import SessionStore
 
@@ -81,7 +82,9 @@ ORIGINS = ("chat", "background", "call", "fallback")
 # the context a run carries, as the specialist reads it (origin_label in drive_agent.py; the A14 gate)
 ORIGIN_CONTEXT: Dict[str, Dict[str, Any]] = {
     "chat": {"interactive_delivery": True}, "background": {"run_origin": "background:reminder"},
-    "call": {"run_origin": "voice:ask_alek"}, "fallback": {}}
+    # A call carries the chain of a genuine one (Lelik, then the Alek gateway): a voice origin alone is not a call.
+    "call": {"run_origin": "voice:ask_alek", AgentCoordinator.CALL_CHAIN_KEY: list(VOICE_CALL_CHAIN)},
+    "fallback": {}}
 PASSAGE_OPS = frozenset({FIND_PASSAGES, READ_PASSAGES})
 WRITE_TOOLS = frozenset({COPY_FILE_TO_DRIVE, SAVE_TEXT_FILE, CREATE_FOLDER, MOVE_FILE, APPEND_TO_FILE,
                          REPLACE_FILE_CONTENT, DELETE_DRIVE_ITEM, *NOTE_WRITE_TOOLS})

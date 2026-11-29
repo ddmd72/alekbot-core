@@ -105,6 +105,13 @@ class WebSearchAgent(BaseAgent):
 
         if url:
             return await self._handle_fetch_url(message, url)
+        elif message.payload.get("intent") == "fetch_url":
+            # A search on the query would answer a question nobody asked; a retry with the url fixes it.
+            return AgentResponse.failure(
+                task_id=message.task_id,
+                agent_id=self.agent_id,
+                error="fetch_url needs the page address in context.url",
+            )
         elif query:
             return await self._handle_search_web(message, query)
         else:

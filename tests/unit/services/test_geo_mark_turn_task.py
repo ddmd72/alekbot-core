@@ -2,6 +2,8 @@
 the platform's turn runner (its ten keys, as sent); composition registers it whatever is configured."""
 import pytest
 
+from src.domain.language import LanguageCode
+from tests.support.fixed_language import FixedLanguage
 from src.composition.worker_setup import build_worker_tasks
 from src.services.geo_mark_turn_task import PAYLOAD_KEYS, GeoMarkTurnTask
 
@@ -67,7 +69,8 @@ def _deps(**overrides):
     deps = dict(notes_port=None, user_repo=object(), ensure_agents=ensure, notification_service=object(),
                 alert_sink=None, task_dispatch=None, video_registry=None, quota_service=None, media_storage=None,
                 link_service=None, short_link_service=None, email_review=None, daily_review_marks=None,
-                gmail_reconnect_flag=object(), account_repo=None)
+                gmail_reconnect_flag=object(), account_repo=None,
+                language_service=FixedLanguage(), system_default_language=LanguageCode.EN)
     deps.update(overrides)
     return deps
 

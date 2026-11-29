@@ -6,6 +6,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 import job_main
+from src.domain.language import LanguageCode
+from tests.support.fixed_language import FixedLanguage
 from src.domain.exceptions import OAuthGrantRevokedError
 from src.domain.agent import AgentResponse, AgentStatus
 from src.domain.notification_kind import NotificationKind
@@ -30,6 +32,7 @@ def _worker(delivered=True):
         agent_factory=agent_factory,
         user_repo=MagicMock(),
         tasks=build_worker_tasks(
+            language_service=FixedLanguage(), system_default_language=LanguageCode.EN,
             email_review=None, daily_review_marks=None, gmail_reconnect_flag=None, account_repo=None,
             notes_port=None, user_repo=MagicMock(), ensure_agents=agent_factory.ensure_agents_for_user,
             notification_service=notification, alert_sink=None, task_dispatch=None,
@@ -196,6 +199,7 @@ def _ordered_worker(**kw):
         agent_factory=factory,
         user_repo=MagicMock(), gmail_reconnect_flag=flag,
         tasks=build_worker_tasks(
+            language_service=FixedLanguage(), system_default_language=LanguageCode.EN,
             notes_port=None, user_repo=MagicMock(), ensure_agents=factory.ensure_agents_for_user,
             notification_service=notification, alert_sink=None, task_dispatch=kw.get("task_dispatch"),
             video_registry=video_registry, quota_service=None, media_storage=None, link_service=None,

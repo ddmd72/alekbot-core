@@ -29,6 +29,8 @@ from src.domain.run_deadline import CURRENT_RUN_DEADLINE
 from src.domain.turn_clock import CURRENT_TURN_CLOCK, TurnClock
 from src.domain.user_drive import DriveItem, MoveOutcome
 from src.infrastructure.agent_config import DRIVE
+from src.infrastructure.agent_coordinator import AgentCoordinator
+from src.infrastructure.agent_manifest import VOICE_CALL_CHAIN
 from src.infrastructure.delegation_engine import DelegationEngine
 from src.infrastructure.drive_operations import DriveOperations
 from src.ports.llm_port import AgentExecutionContext
@@ -208,15 +210,28 @@ async def test_a_users_thinking_wins(ops, prompts):
 
 @pytest.mark.parametrize("context, label", [
     ({"interactive_delivery": True}, "chat"),
-    ({"run_origin": "voice:ask_alek"}, "call (Lelik's words)"),
+    ({"run_origin": "voice:ask_alek", AgentCoordinator.CALL_CHAIN_KEY: list(VOICE_CALL_CHAIN)}, "call (Lelik's words)"),
     ({"run_origin": "background:fire_due_reminders"}, "background: fire_due_reminders"),
     ({}, "fallback"),
+    ({"run_origin": "voice:ask_alek"}, "fallback"),      # a voice origin without the call chain is no call (§0.6)
 ])
 def test_user_message_is_labelled_by_origin(context, label):
     assert origin_label(context) == label
     state = render_state({**context, "current_message_parts": [MessagePart(text="hi")]}, (),
                          CONNECTED, NOW, "UTC")
     assert f'user_message ({label}): "hi"' in state
+
+
+@pytest.mark.parametrize("context, label", [
+    ({"run_origin": "voice:ask_alek", AgentCoordinator.CALL_CHAIN_KEY: [*VOICE_CALL_CHAIN, "drive_agent"]},
+     "call (Lelik's words)"),
+    ({"run_origin": "voice:send_to_chat", AgentCoordinator.CALL_CHAIN_KEY: list(VOICE_CALL_CHAIN)},
+     "call (Lelik's words)"),
+    ({"run_origin": "voice:ask_alek", AgentCoordinator.CALL_CHAIN_KEY: ["alek_agent", "drive_agent"]}, "fallback"),
+    ({"run_origin": "voice:ask_alek"}, "fallback"),
+], ids=["ask_alek_on_a_call", "send_to_chat_on_a_call", "gateway_from_a_smart", "no_chain"])
+def test_a_voice_origin_is_labelled_a_call_only_on_the_call_chain(context, label):
+    assert origin_label(context) == label
 
 
 def test_the_state_block_shows_no_item_text_beyond_the_first_line():

@@ -24,6 +24,8 @@ from src.domain.drive_outcome_class import OutcomeClass
 from src.domain.drive_pass_through import PassThroughCollector
 from src.domain.drive_read_facts import ReadFacts
 from src.domain.llm import ToolCall
+from src.infrastructure.agent_coordinator import AgentCoordinator
+from src.infrastructure.agent_manifest import DRIVE_SPECIALIST, VOICE_CALL_CHAIN
 from src.infrastructure.drive_note_tools import DriveNoteToolRun
 from src.infrastructure.drive_operations import DriveOperations
 from src.infrastructure.drive_tools import DriveToolRun
@@ -211,8 +213,13 @@ async def _note(notes, name, **args):
     return await notes.handlers[name](ToolCall(name=name, args=args))
 
 
+# A genuine call: the voice origin with the call chain of Lelik and the Alek gateway (DRIVE_FILE_NOTES_RFC §0.6), an owner
+# turn for notes that the content gate still covers. The origin alone is no owner turn: its writer is refused earlier.
+ON_A_CALL = {**ASK_ALEK, AgentCoordinator.CALL_CHAIN_KEY: [*VOICE_CALL_CHAIN, DRIVE_SPECIALIST.agent_id]}
+
+
 async def test_a_note_write_after_passages_on_a_call_is_refused():
-    notes, run, collector, service = _notes(ASK_ALEK)
+    notes, run, collector, service = _notes(ON_A_CALL)
     await _call(run, tt.FIND_PASSAGES, question=QUESTION)
     run.step = 2
     seen = await _note(notes, nt.CREATE_NOTE, item_ref="drive:item-1", text="Tom's review plan for Acme")
@@ -220,6 +227,16 @@ async def test_a_note_write_after_passages_on_a_call_is_refused():
     assert collector.results[-1].outcome.cls is OutcomeClass.REFUSED
     assert collector.results[-1].outcome.op is DriveOp.NOTE_WRITE
     assert t.WRITE_AFTER_PASSAGES in seen.result_str
+
+
+async def test_a_note_write_after_passages_on_a_voice_origin_without_the_call_chain_is_not_an_owner_turn():
+    notes, run, collector, service = _notes(ASK_ALEK)
+    await _call(run, tt.FIND_PASSAGES, question=QUESTION)
+    run.step = 2
+    await _note(notes, nt.CREATE_NOTE, item_ref="drive:item-1", text="Tom's review plan for Acme")
+    service.create.assert_not_called()
+    assert (collector.results[-1].outcome.cls, collector.results[-1].outcome.text) == (
+        OutcomeClass.REFUSED, nt.NOT_OWNER_TURN)
 
 
 async def test_get_note_after_passages_on_a_call_is_a_read_and_runs():

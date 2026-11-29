@@ -379,3 +379,76 @@ async def test_a_final_turn_that_runs_out_of_time_still_returns_the_tool_results
     assert hung == [True] and llm.requests[-1].tools == []
     assert response.result.startswith("Tool note:") and "Car service" in response.result
     assert llm.unanswered == 0
+
+
+# ---------------------------------------------------------------------------
+# A model that writes nothing after the tools ran
+# ---------------------------------------------------------------------------
+
+INSURANCE = {"id": "t3", "title": "Renew the Skoda Fabia insurance", "status": "notStarted", "importance": "normal",
+             "createdDateTime": "2026-10-26T08:00:00Z"}
+DENTIST = {"id": "t4", "title": "Book the dentist at Clínica Ribeira", "status": "notStarted", "importance": "normal",
+           "createdDateTime": "2026-10-27T08:00:00Z"}
+
+
+async def test_an_empty_turn_after_a_tool_turn_runs_the_forced_summary_turn(monkeypatch):
+    answer = "Two open tasks: renew the Skoda Fabia insurance and book the dentist at Clínica Ribeira."
+    llm = ScriptedLLM([tools(("list_tasks", {})), text(""), text(answer)])
+    rig = await Rig(llm, monkeypatch, [INSURANCE, DENTIST]).start()
+
+    response = await rig.delegate()
+
+    assert response.status == AgentStatus.SUCCESS
+    assert response.result == answer
+    assert len(llm.requests) == 3
+    assert llm.requests[-1].tools == []
+    assert llm.requests[-1].messages[-1].parts[0].text == tasks_module._FORCE_ANSWER
+    assert rig.finished()
+
+
+async def test_an_empty_turn_and_an_empty_forced_turn_return_the_tool_results_as_no_summary(monkeypatch):
+    llm = ScriptedLLM([tools(("list_tasks", {})), text(""), text("")])
+    rig = await Rig(llm, monkeypatch, [INSURANCE, DENTIST]).start()
+
+    response = await rig.delegate()
+
+    assert response.status == AgentStatus.SUCCESS
+    assert response.result.startswith("Tool note: the task specialist wrote no summary of these results. Tool results: ")
+    assert "time limit" not in response.result
+    assert "Renew the Skoda Fabia insurance" in response.result
+    assert "Book the dentist at Clínica Ribeira" in response.result
+    assert len(llm.requests) == 3
+    assert rig.finished()
+
+
+async def test_a_forced_turn_that_times_out_keeps_the_time_limit_reason(monkeypatch):
+    ref: List[Rig] = []
+
+    async def handle(request: LLMRequest) -> Optional[LLMResponse]:
+        if len(llm.requests) == 1:
+            ref[0].clock.now += BUDGET_S - tasks_module._FINAL_MARGIN_S - 0.05
+            return tools(("list_tasks", {}))
+        await asyncio.sleep(5)
+        return text("too late")
+
+    llm = RoutedLLM(handle)
+    rig = await Rig(llm, monkeypatch, [INSURANCE]).start()
+    ref.append(rig)
+
+    response = await rig.delegate()
+
+    assert response.status == AgentStatus.SUCCESS
+    assert response.result.startswith("Tool note: the task lookup reached its time limit before a summary was written.")
+    assert "wrote no summary" not in response.result
+    assert "Renew the Skoda Fabia insurance" in response.result
+
+
+async def test_an_empty_first_turn_with_no_tools_is_a_failure(monkeypatch):
+    llm = ScriptedLLM([text("")])
+    rig = await Rig(llm, monkeypatch, [INSURANCE]).start()
+
+    response = await rig.delegate()
+
+    assert response.status == AgentStatus.FAILED
+    assert len(llm.requests) == 1
+    assert rig.finished()

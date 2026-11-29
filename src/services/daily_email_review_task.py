@@ -5,8 +5,10 @@ from datetime import date, datetime, timezone
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Tuple
 
 from ..domain.exceptions import OAuthGrantRevokedError
+from ..domain.language import LanguageCode, background_response_language
 from ..domain.notification_kind import NotificationKind
 from ..domain.notify_result import is_empty_answer, is_retryable_failure
+from ..ports.language_service_port import LanguageServicePort
 from ..utils.logger import logger
 
 if TYPE_CHECKING:
@@ -27,12 +29,16 @@ class DailyEmailReviewTask:
         notification_service: "UserNotificationService",
         gmail_reconnect_flag: "GmailReconnectFlag",
         empty_answer_reporter: "BackgroundEmptyAnswerReporter",
+        language_service: LanguageServicePort,
+        system_default_language: LanguageCode,
     ) -> None:
         self._email_review = email_review
         self._ensure_agents = ensure_agents
         self._notification = notification_service
         self._gmail_reconnect_flag = gmail_reconnect_flag
         self._empty_answer_reporter = empty_answer_reporter
+        self._language = language_service
+        self._system_default = system_default_language
 
     @staticmethod
     def _slot_date(raw: Any) -> str:
@@ -42,6 +48,13 @@ class DailyEmailReviewTask:
             except ValueError:
                 logger.warning(f"[Worker] daily_email_review: unusable slot_date {raw!r}, using the UTC date")
         return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    async def _response_language(self, user_id: str) -> LanguageCode:
+        """The language the review is written in (`background_response_language`). A lookup that fails propagates: the
+        task is retried rather than delivering a review in a guessed language."""
+        preferred, agent_mirror = await self._language.get_preference(user_id)
+        ui_language = await self._language.resolve_ui_language(user_id)
+        return background_response_language(preferred, agent_mirror, ui_language, self._system_default)
 
     async def __call__(self, payload: dict[str, Any], headers: dict[str, Any]) -> Tuple[dict[str, Any], int]:
         """
@@ -67,7 +80,8 @@ class DailyEmailReviewTask:
         # The review's date is the local date of its slot, carried by the fan-out; a task queued before the field
         # existed has none and keeps the UTC date of the run.
         date_str = self._slot_date(payload.get("slot_date"))
-        system_alert = self._email_review.build_alert(date_str, len(emails))
+        language = await self._response_language(user_id)
+        system_alert = self._email_review.build_alert(date_str, len(emails), language.english_name)
 
         await self._ensure_agents(user_id)
         result = await self._notification.notify(

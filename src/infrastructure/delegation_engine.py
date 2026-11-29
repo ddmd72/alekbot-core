@@ -134,9 +134,14 @@ _FANOUT_LABELS: Dict[str, str] = {
 }
 
 
+def _fanout_name(intent: str) -> str:
+    """Display name of a fan-out specialist."""
+    return _FANOUT_LABELS.get(intent, intent)
+
+
 def _fanout_label(intent: str, primary: bool = False) -> str:
     """Human-readable label for fan-out result sections."""
-    name = _FANOUT_LABELS.get(intent, intent)
+    name = _fanout_name(intent)
     return f"Primary specialist: {name}" if primary else f"Additional specialist: {name}"
 
 
@@ -198,6 +203,39 @@ def normalize_delegate_context(raw: Any) -> Dict[str, Any]:
     if isinstance(raw, str) and raw:
         return {"reasoning": raw}
     return dict(raw) if isinstance(raw, dict) else {}
+
+
+_SPECIALIST_TIMEOUT_TEXT = (
+    "Tool error: the specialist did not finish within its time limit, so its result is unknown: not empty, "
+    "and for a change it was asked to make, not known either way. Do not tell the user that what they asked "
+    "about is absent or that the change was not made; say it did not finish."
+)
+
+
+def fold_misplaced_args(
+    args: Dict[str, Any], context_params: Dict[str, Any], declared: Any,
+) -> Dict[str, Any]:
+    """Move top-level delegate args the model put beside `intent`/`query` into `context`.
+
+    A key the resolved intent declares in its `context_schemas` is a context key: it moves into the context unless
+    the context already holds it (the model's own context copy wins). Any other extra key stays dropped, and the log
+    names it (names only, never values). `declared` is whatever the coordinator reports; anything but a collection of
+    key names counts as "nothing declared".
+    """
+    extras = [k for k in args if k not in ("intent", "query", "context")]
+    if not extras:
+        return context_params
+    names = frozenset(declared) if isinstance(declared, (set, frozenset, list, tuple, dict)) else frozenset()
+    folded = dict(context_params)
+    dropped: List[str] = []
+    for key in extras:
+        if key in names:
+            folded.setdefault(key, args[key])
+        else:
+            dropped.append(str(key))
+    if dropped:
+        logger.info("[DelegationEngine] delegate args outside context and undeclared by the intent dropped: %s", dropped)
+    return folded
 
 
 def _email_nonce() -> str:
@@ -1012,6 +1050,11 @@ class DelegationEngine:
                 "[DelegationEngine] Intent remap: %s → %s", original_intent, intent,
             )
 
+        if any(k not in ("intent", "query", "context") for k in args):
+            context_params = fold_misplaced_args(
+                args, context_params, self._coordinator.declared_context_keys(intent),
+            )
+
         delegation_context: Dict[str, Any] = {
             **context,
             "params": context_params,
@@ -1077,6 +1120,8 @@ class DelegationEngine:
             )
             if response.error_code is AgentErrorCode.INTENT_UNAVAILABLE:
                 return self._intent_unavailable_result(tool_call, response)
+            if response.status == AgentStatus.TIMEOUT:
+                return self._timeout_result(tool_call)
             return ToolResult(
                 name=tool_call.name,
                 result_str=(
@@ -1097,6 +1142,11 @@ class DelegationEngine:
     def _intent_unavailable_result(tool_call: ToolCall, response: AgentResponse) -> ToolResult:
         """A refusal the model cannot fix by retrying: no 'correct your input' line."""
         return ToolResult(name=tool_call.name, result_str=f"Tool error: {response.error}", failed=True)
+
+    @staticmethod
+    def _timeout_result(tool_call: ToolCall) -> ToolResult:
+        """A specialist that ran out of time has no answer yet: not a rejection, so no 'correct your input' line."""
+        return ToolResult(name=tool_call.name, result_str=_SPECIALIST_TIMEOUT_TEXT, failed=True)
 
     # ------------------------------------------------------------------ #
     # Fan-out dispatch                                                     #
@@ -1157,9 +1207,9 @@ class DelegationEngine:
         Subsequent intents are secondary (failures silently skipped).
         """
         preamble = "Tool note: This query was automatically dispatched to multiple specialists in parallel."
-        if hint:
-            preamble += f"\n{hint}"
-        sections: List[str] = [preamble]
+        sections: List[str] = []
+        primary_timed_out = False
+        silent_secondaries: List[str] = []
 
         all_delivery_items: List[DeliveryItem] = []
         merged_history_context: Dict[str, Any] = {}
@@ -1178,6 +1228,8 @@ class DelegationEngine:
                 if is_primary:
                     sections.append(f"[{label}]\nAGENT ERROR: {error}")
                     primary_failed = True
+                else:
+                    silent_secondaries.append(_fanout_name(intent))
                 continue
 
             if response.status != AgentStatus.SUCCESS:
@@ -1186,25 +1238,43 @@ class DelegationEngine:
                     intent, response.error,
                 )
                 if is_primary:
-                    sections.append(
-                        f"[{label}]\nTool note: Specialist rejected: {response.error}"
-                    )
+                    if response.status == AgentStatus.TIMEOUT:
+                        sections.append(f"[{label}]\n{_SPECIALIST_TIMEOUT_TEXT}")
+                        primary_timed_out = True
+                    else:
+                        sections.append(
+                            f"[{label}]\nTool note: Specialist rejected: {response.error}"
+                        )
                     primary_failed = True
+                else:
+                    silent_secondaries.append(_fanout_name(intent))
                 continue
 
             result_text = _format_result(intent, response.result)
             if result_text:
                 sections.append(f"[{label}]\n{result_text}")
+            elif not is_primary:
+                silent_secondaries.append(_fanout_name(intent))
             all_delivery_items.extend(response.delivery_items)
             if response.history_context:
                 merged_history_context.update(response.history_context)
             if is_primary and response.metadata:
                 structured_data = response.metadata.get("structured_data")
 
-        combined_text = "\n\n".join(sections)
+        # The hint reconciles the answers ("Two specialists answered"): it is sent only when every dispatched
+        # specialist produced a section. With the primary's answer unknown it would contradict the timeout line
+        # beside it; with a secondary silent it would claim an answer that is not there, so a note says so instead.
+        if hint and not primary_timed_out and not silent_secondaries:
+            preamble += f"\n{hint}"
+        for name in silent_secondaries:
+            preamble += (
+                f"\nTool note: the additional specialist ({name}) did not answer this time; "
+                f"that says nothing about what was asked."
+            )
+        combined_text = "\n\n".join([preamble, *sections])
         logger.info(
             "✅ [DelegationEngine] Fan-out merged: %s sections, %s chars",
-            len(sections), len(combined_text),
+            len(sections) + 1, len(combined_text),
         )
 
         return ToolResult(

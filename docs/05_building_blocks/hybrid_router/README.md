@@ -119,13 +119,19 @@ Smart agent directly (`src/services/execute_reminder_task.py`).
    memory-first ordering; a specialist that needs another's result is called in a later turn.
 3. `DelegationEngine.dispatch` applies `intent_remap`, then `intent_fanout`, then the coordinator. Both descriptors have
    an empty remap and the same fan-out: `search_web` also dispatches `maps_query` in parallel
-   (`src/infrastructure/agent_manifest.py::SEARCH_WEB_MAPS_FANOUT`). The merged tool result labels each section and
-   carries the reconciliation hint. The first intent is primary: its failure is shown to the LLM. A failed secondary is
-   skipped silently. A turned-off primary dispatches nothing; a turned-off secondary is dropped before dispatch, and
-   with none left the primary runs as a plain single dispatch.
+   (`src/infrastructure/agent_manifest.py::SEARCH_WEB_MAPS_FANOUT`). The merged tool result labels each section. The
+   reconciliation hint ("Two specialists answered …") is added only when every dispatched specialist produced a
+   section; a secondary that failed, timed out or returned nothing gets a `Tool note:` line saying it did not answer
+   and that this says nothing about what was asked. The first intent is primary: its failure is shown to the LLM, and
+   when it timed out the hint is dropped. A turned-off primary dispatches nothing; a turned-off secondary is dropped
+   before dispatch, and with none left the primary runs as a plain single dispatch.
 4. A failed single delegation returns `Tool note: ...` to the LLM so it can correct its input; a refusal for a turned-off
    intent returns `Tool error: <intent> is turned off for this user; ...` without that line, since retrying cannot
-   help (`CONFIG_OVERRIDE_HIERARCHY_RFC.md` §3.4). The loop is bounded by
+   help (`CONFIG_OVERRIDE_HIERARCHY_RFC.md` §3.4). A specialist that timed out (`AgentStatus.TIMEOUT`) returns a
+   `Tool error:` saying its result is unknown — not empty, and for a change not known either way — with no retry
+   instruction: each orchestrator's own protocol decides retries. Delegate arguments the model puts beside
+   `intent`/`query` move into `context` when the intent declares them in its `context_schemas`; a context copy wins,
+   undeclared keys are dropped and logged by name. The loop is bounded by
    `QUICK.max_delegation_turns` / `SMART.max_delegation_turns` (`src/infrastructure/agent_config.py`); under a turn
    clock Smart is bounded by `clock.max_loop_turns` instead (`src/domain/turn_clock.py`). Exhausting the turns returns
    `DelegationResult(failed=True)`; both agents turn that into `TURN_CAP_ERROR`.

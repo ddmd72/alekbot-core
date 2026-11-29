@@ -708,6 +708,15 @@ class AgentCoordinator:
             return []
         return self._registry.get_available_intents_for(descriptor)
 
+    def declared_context_keys(self, intent: str) -> frozenset:
+        """The `context` keys the intent's `context_schemas` declares (empty when none or the intent is unknown)."""
+        if self._registry is None:
+            return frozenset()
+        descriptor = self._registry.get_agent_for_intent(intent)
+        if descriptor is None:
+            return frozenset()
+        return frozenset(descriptor.context_schemas.get(intent) or {})
+
     async def is_intent_available(self, intent: str, user_id: str) -> bool:
         """Whether `intent` is available on the user's profile; True when no effective configuration is wired."""
         if self._effective_config is None:
