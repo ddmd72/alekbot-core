@@ -149,6 +149,7 @@ src.services.companion_window_resolver.CompanionWindowResolver 1  # by-design si
 src.services.config_admin_service.ConfigAdminService 1  # by-design single instance (config_admin_setup.py)
 src.services.configuration_service.ConfigurationService 1  # by-design single instance
 src.services.consolidation_service.ConsolidationService 1  # by-design single instance
+src.services.consolidation_window_resolver.ConsolidationWindowResolver 1  # by-design the session store's one window resolver, built in ServiceContainer over the shared ConfigurationService
 src.services.credential_revocation_service.CredentialRevocationService 1  # by-design the one revoke rule, held by the connect service and the Cabinet disconnects (integrations_setup.py, MULTI_DRIVE_RFC 4.3)
 src.services.daily_email_review_task.DailyEmailReviewTask 1  # by-design the one daily_email_review runner, built by build_worker_tasks (worker_setup.py) and held in WorkerHandler._tasks
 src.services.deep_research_drive_copy_service.DeepResearchDriveCopyService 1  # by-design single instance

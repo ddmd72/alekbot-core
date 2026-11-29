@@ -7,11 +7,6 @@ Coverage:
     - falsy strings  → False
     - invalid string → ValueError
 
-  _get_consolidation_config
-    - user found with config → uses user-specific values
-    - user not found         → returns global config
-    - exception in user_repo → returns global config (fail-safe)
-
   _save_history_with_retry
     - success on first attempt → append_messages_batch called once
     - transient error then success → retries, ultimately saves
@@ -32,10 +27,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from src.domain.agent import AgentStatus
+from src.domain.config_resolution import BuiltInConfig
 from src.domain.messaging import MessageContext
 from src.domain.prompt_v3.security import RiskLevel
 from src.domain.settings import ConsolidationSettings
 from src.handlers.conversation_handler import ConversationHandler, strtobool
+from src.services.configuration_service import ConfigurationService
 
 
 # ---------------------------------------------------------------------------
@@ -67,6 +64,9 @@ def _make_handler(
     user_repo = MagicMock()
     user_repo.get_user = AsyncMock(return_value=None)
     agent_factory.user_repo = user_repo
+    agent_factory.config_service = ConfigurationService(
+        user_repo=user_repo, account_repo=MagicMock(), built_in=BuiltInConfig(
+            intent_access={}, scalars={"consolidation_threshold": 50, "consolidation_batch_size": 30}))
 
     coordinator = MagicMock()
     coordinator.route_message = AsyncMock()
@@ -123,45 +123,6 @@ class TestStrtobool:
     def test_invalid_values_raise_value_error(self, val):
         with pytest.raises(ValueError):
             strtobool(val)
-
-
-# ---------------------------------------------------------------------------
-# _get_consolidation_config
-# ---------------------------------------------------------------------------
-
-class TestGetConsolidationConfig:
-
-    async def test_user_with_config_returns_user_specific_values(self):
-        handler, agent_factory, _, _ = _make_handler()
-        user_config = MagicMock()
-        user_config.consolidation_threshold = 40
-        user_config.consolidation_batch_size = 20
-        profile = MagicMock()
-        profile.config = user_config
-        agent_factory.user_repo.get_user = AsyncMock(return_value=profile)
-
-        result = await handler._get_consolidation_config(_USER_ID)
-
-        assert result.threshold == 40
-        assert result.batch_size == 20
-
-    async def test_user_not_found_returns_global_config(self):
-        handler, agent_factory, _, _ = _make_handler()
-        agent_factory.user_repo.get_user = AsyncMock(return_value=None)
-
-        result = await handler._get_consolidation_config(_USER_ID)
-
-        assert result is handler.global_config
-
-    async def test_exception_in_user_repo_returns_global_config(self):
-        handler, agent_factory, _, _ = _make_handler()
-        agent_factory.user_repo.get_user = AsyncMock(
-            side_effect=RuntimeError("Firestore error")
-        )
-
-        result = await handler._get_consolidation_config(_USER_ID)
-
-        assert result is handler.global_config
 
 
 # ---------------------------------------------------------------------------

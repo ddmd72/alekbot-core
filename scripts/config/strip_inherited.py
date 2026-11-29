@@ -9,10 +9,15 @@ is compared with the value the key would inherit without it:
 - USER (`UserProfile.config`): the user's account as it stands after its own strip, else SYSTEM, else the built-in.
 
 An equal value is stripped (removing it changes no resolution); a differing one is a real override, kept and listed.
-Accounts are planned before users. Run a group's strip only after every reader of its keys resolves absence through
+Two more kinds of stored value change no resolution either, each named in its verdict: an invalid value
+(`SettingDeclaration.honours`: an integer below its minimum, e.g. a stored 0, which the resolver skips) is stripped; a
+value stored at a level the setting does not accept ("not a setting at this level": a user-level biographical cache
+limit, an account- or user-level consolidation threshold, which only SYSTEM sets) is reported and removed only when
+its token is named in `--only`. Accounts are planned before users. Run a group's strip only after every reader of its keys resolves absence through
 the resolver (each slice that moves a group runs it for that group).
 
     python -m scripts.config.strip_inherited --group access                       # dry run: prints every verdict
+    python -m scripts.config.strip_inherited --group memory                       # the memory and context group
     python -m scripts.config.strip_inherited --group access --apply               # strips every equal value
     python -m scripts.config.strip_inherited --group access --apply --only external_tasks_enabled
                                                                                   # strips only the approved keys
@@ -36,14 +41,14 @@ from src.adapters.firestore_account_repo import FirestoreAccountRepository
 from src.adapters.firestore_system_config_store import FirestoreSystemConfigStore
 from src.adapters.firestore_user_repo import FirestoreUserRepository
 from src.config.environment import EnvironmentConfig
+from src.composition.built_in_config import build_built_in_config
+from src.config.settings import consolidation_settings
 from src.domain.config_resolution import (
     BuiltInConfig, SystemLevel, level_value, resolve_one, with_level_value,
 )
 from src.domain.field_update import UNSET, FieldUpdates
 from src.domain.setting_registry import REGISTRY, Level, SettingDeclaration, SettingRef, Storage, declaration
 from src.domain.user import UserBotConfig
-from src.infrastructure.agent_manifest import ALL_DESCRIPTORS
-from src.infrastructure.agent_registry import system_intent_defaults
 from src.ports.account_repository import AccountRepository
 from src.ports.system_config_store import SystemConfigStore
 from src.ports.user_repository import UserRepository
@@ -51,6 +56,8 @@ from src.ports.user_repository import UserRepository
 GROUP_PREFIX = "admin.group."
 # Stored fields listed for the owner by every run and never stripped here (RFC §5 S6: retired with the owner).
 REPORTED_FIELDS = ("provider_preference",)
+INVALID = "invalid"
+LEVEL_NOT_ACCEPTED = "not a setting at this level"
 
 
 @dataclass(frozen=True)
@@ -61,9 +68,12 @@ class KeyVerdict:
     stored: Any
     inherited: Any
     inherited_from: str         # the Source the inherited value comes from
+    reason: Optional[str] = None    # "invalid" / "level not accepted": stripped whatever it equals
 
     @property
     def strip(self) -> bool:
+        if self.reason is not None:
+            return True
         return type(self.stored) is type(self.inherited) and self.stored == self.inherited
 
 
@@ -84,6 +94,7 @@ class Summary:
     to_strip: int = 0
     kept: int = 0
     reported: int = 0
+    unaccepted: int = 0
     stripped: int = 0
     documents_written: int = 0
     refused: int = 0
@@ -106,7 +117,8 @@ def plan_level(decls: Sequence[SettingDeclaration], level: Level, config: Option
     account's strip) too."""
     verdicts: List[KeyVerdict] = []
     for decl in decls:
-        if not _stored_in_level_map(decl, level):
+        accepted = _stored_in_level_map(decl, level)
+        if not accepted and not _in_level_shape(decl, level):
             continue
         for member in built_in.members(decl):
             stored = level_value(config, decl, member)
@@ -114,9 +126,21 @@ def plan_level(decls: Sequence[SettingDeclaration], level: Level, config: Option
                 continue
             below = resolve_one(decl, member, built_in, system,
                                 account_after if level is Level.USER else None, None)
-            verdicts.append(KeyVerdict(SettingRef(decl.key, member), decl.stored_path(level, member), stored,
-                                       below.value, below.source.value))
+            reason = LEVEL_NOT_ACCEPTED if not accepted else None if decl.honours(stored) else INVALID
+            verdicts.append(KeyVerdict(SettingRef(decl.key, member), _path(decl, level, member), stored,
+                                       below.value, below.source.value, reason))
     return verdicts
+
+
+def _in_level_shape(decl: SettingDeclaration, level: Level) -> bool:
+    """A key some level keeps in its level map is a field of the shape every level map shares (UserBotConfig)."""
+    return level in (Level.ACCOUNT, Level.USER) and Storage.LEVEL_MAP in decl.storage.values()
+
+
+def _path(decl: SettingDeclaration, level: Level, member: Optional[str]) -> str:
+    if level in decl.storage:
+        return decl.stored_path(level, member)
+    return f"{'config' if level is Level.USER else 'account_defaults'}.{decl.path(member)}"
 
 
 def after_strip(config: Optional[UserBotConfig], verdicts: Sequence[KeyVerdict],
@@ -149,6 +173,9 @@ async def strip_inherited(users: UserRepository, accounts: AccountRepository, sy
         return 1
 
     def approved(verdict: KeyVerdict) -> bool:
+        # A value stored at a level the setting does not accept is removed only when named in --only.
+        if verdict.reason == LEVEL_NOT_ACCEPTED:
+            return only is not None and verdict.ref.token in only
         return only is None or verdict.ref.token in only
 
     system = await system_store.get()
@@ -193,7 +220,8 @@ async def strip_inherited(users: UserRepository, accounts: AccountRepository, sy
     out(f"summary: {summary.accounts} accounts ({len(unaddressable)} more listed under another document id, "
         f"skipped), {summary.users} users read; {summary.documents_storing} documents "
         f"store a value of the group; {summary.to_strip} keys to strip, {summary.kept} kept as real overrides; "
-        f"{summary.reported} reported fields")
+        f"{summary.reported} reported fields; {summary.unaccepted} values stored at a level the setting does not accept "
+        f"(removed only with --only)")
     if apply:
         out(f"applied: {summary.stripped} keys stripped in {summary.documents_written} documents; "
             f"{summary.refused} documents refused")
@@ -213,9 +241,16 @@ async def _run_document(plan: DocumentPlan, write: Callable[[FieldUpdates], Any]
     if plan.verdicts:
         summary.documents_storing += 1
     for verdict in plan.verdicts:
+        if verdict.reason == LEVEL_NOT_ACCEPTED:
+            summary.unaccepted += 1
+            word = "remove (named in --only)" if approved(verdict) else "reported (removed only with --only)"
+            out(f"  {verdict.ref.token}: stored {verdict.stored!r}, {LEVEL_NOT_ACCEPTED} -> {word}")
+            continue
         summary.to_strip += int(verdict.strip)
         summary.kept += int(not verdict.strip)
         word = "strip" if verdict.strip else "keep (a real override)"
+        if verdict.reason is not None:
+            word = f"strip ({verdict.reason})"
         if verdict.strip and not approved(verdict):
             word = "strip (not in --only: left)"
         out(f"  {verdict.ref.token}: stored {verdict.stored!r}, inherited {verdict.inherited!r} "
@@ -242,7 +277,7 @@ async def _main(group: str, apply: bool, only: Optional[Set[str]]) -> int:
     return await strip_inherited(
         FirestoreUserRepository(db, env_config, account_repo), account_repo,
         FirestoreSystemConfigStore(db, env_config.system_config_collection),
-        BuiltInConfig(intent_access=system_intent_defaults(ALL_DESCRIPTORS)),
+        build_built_in_config(consolidation_settings(env_config)),
         group=group, apply=apply, only=only)
 
 

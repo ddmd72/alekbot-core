@@ -21,7 +21,7 @@ class BiographicalCacheRefresher(ABC):
             principles (they count toward facts_limit; those beyond principles_limit are dropped);
             directive facts (`directive == true`) separately, up to 15 (DEFAULT_DIRECTIVES_CACHE_LIMIT).
         Limit: facts_limit and principles_limit are what the cache holds; an explicit value wins over the
-            context service's own resolution (account defaults, then system default), None keeps that resolution.
+            context service's own resolution (the account's level, then SYSTEM, then the built-in), None keeps it.
         Idempotency: refreshing an unchanged account writes the same content.
         Errors: never raises; on a failure the previous cache stays (observed).
         """

@@ -9,6 +9,8 @@ ACCOUNT, else the stored SYSTEM level, else the built-in default in code — and
   so `drift` can tell when the code's default moved under an override (§4.6).
 - ACCOUNT and USER are `UserBotConfig`s (`BillingAccount.account_defaults`, `UserProfile.config`), sparse: a value of
   None (or a missing family member) is not set and inherits.
+- A stored value the declaration does not honour (`SettingDeclaration.honours`: an integer below its minimum) is
+  invalid input and is skipped at every level, so the key inherits.
 
 Resolution takes no lock: the levels are read separately, and a write between the reads is seen on the next resolve.
 This module is the resolver's vocabulary: its value objects live together on purpose.
@@ -18,19 +20,25 @@ from types import MappingProxyType
 from typing import Any, Dict, List, Mapping, Optional
 
 from .setting_registry import (
-    EXTERNAL_TASKS_ENABLED, INTENT_ACCESS, REGISTRY, Level, SettingDeclaration, SettingKind, SettingRef, Source,
+    BIOGRAPHICAL_CACHE_LIMIT, CONSOLIDATION_BATCH_SIZE, CONSOLIDATION_THRESHOLD, EXTERNAL_TASKS_ENABLED,
+    FACT_REVIEW_INTERVAL_DAYS, HISTORY_RECENT_FULL_TURNS, INTENT_ACCESS, PRINCIPLES_CACHE_LIMIT, REGISTRY,
+    SEMANTIC_SEARCH_LIMIT, Level, SettingDeclaration, SettingKind, SettingRef, Source,
 )
 from .user import UserBotConfig
 
 
 @dataclass(frozen=True)
 class BuiltInConfig:
-    """The built-in floor: per FAMILY field, its members and their defaults (a SCALAR's built-in is on its
-    declaration). Today: the gated intents and their default availability."""
+    """The built-in floor: per FAMILY field, its members and their defaults (the gated intents and their default
+    availability); a SCALAR's built-in is on its declaration unless `scalars` replaces it by key for this process (the
+    consolidation threshold and batch size, which differ per environment: composition passes the global
+    consolidation settings in, the domain reads no environment)."""
     intent_access: Mapping[str, bool]
+    scalars: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "intent_access", MappingProxyType(dict(self.intent_access)))
+        object.__setattr__(self, "scalars", MappingProxyType(dict(self.scalars)))
 
     def family(self, family_field: str) -> Mapping[str, Any]:
         members: Mapping[str, Any] = getattr(self, family_field)
@@ -45,7 +53,7 @@ class BuiltInConfig:
     def value(self, decl: SettingDeclaration, member: Optional[str] = None) -> Any:
         if decl.kind is SettingKind.FAMILY:
             return self.family(decl.field).get(member or "")
-        return decl.built_in if decl.kind is SettingKind.SCALAR else None
+        return self.scalars.get(decl.key, decl.built_in) if decl.kind is SettingKind.SCALAR else None
 
 
 @dataclass(frozen=True)
@@ -117,6 +125,46 @@ class EffectiveConfig:
         resolved = self.values.get(SettingRef(EXTERNAL_TASKS_ENABLED.key))
         return bool(EXTERNAL_TASKS_ENABLED.built_in if resolved is None else resolved.value)
 
+    # Memory and context. A key missing from `values` (a configuration resolved without the registry's keys) reads the
+    # declaration's own built-in.
+
+    def _count(self, decl: SettingDeclaration) -> int:
+        resolved = self.values.get(SettingRef(decl.key))
+        return int(decl.built_in if resolved is None else resolved.value)
+
+    @property
+    def semantic_search_limit(self) -> int:
+        """The cap of the search enrichment and of the router's prefetch."""
+        return self._count(SEMANTIC_SEARCH_LIMIT)
+
+    @property
+    def biographical_cache_limit(self) -> int:
+        """Facts the account's biographical cache holds (ACCOUNT-level: the user's level is not read)."""
+        return self._count(BIOGRAPHICAL_CACHE_LIMIT)
+
+    @property
+    def principles_cache_limit(self) -> int:
+        """Principles the account's biographical cache holds (ACCOUNT-level)."""
+        return self._count(PRINCIPLES_CACHE_LIMIT)
+
+    @property
+    def history_recent_full_turns(self) -> int:
+        """Recent model turns loaded with their full text; older ones with their summary."""
+        return self._count(HISTORY_RECENT_FULL_TURNS)
+
+    @property
+    def consolidation_threshold(self) -> int:
+        return self._count(CONSOLIDATION_THRESHOLD)
+
+    @property
+    def consolidation_batch_size(self) -> int:
+        return self._count(CONSOLIDATION_BATCH_SIZE)
+
+    @property
+    def fact_review_interval_days(self) -> int:
+        """Owner-local days between memory reviews."""
+        return self._count(FACT_REVIEW_INTERVAL_DAYS)
+
 
 def level_value(config: Optional[UserBotConfig], decl: SettingDeclaration, member: Optional[str] = None) -> Any:
     """The value an ACCOUNT or USER level stores for the setting; None when it does not set it."""
@@ -146,18 +194,19 @@ def with_level_value(config: Optional[UserBotConfig], decl: SettingDeclaration, 
 def resolve_one(decl: SettingDeclaration, member: Optional[str], built_in: BuiltInConfig,
                 system: SystemLevel, account: Optional[UserBotConfig],
                 user: Optional[UserBotConfig]) -> ResolvedValue:
-    """One setting: the first level (USER, ACCOUNT, SYSTEM) that accepts and sets it, else the built-in."""
+    """One setting: the first level (USER, ACCOUNT, SYSTEM) that accepts and sets it with a value the declaration
+    honours, else the built-in."""
     if Level.USER in decl.levels:
         value = level_value(user, decl, member)
-        if value is not None:
+        if value is not None and decl.honours(value):
             return ResolvedValue(value, Source.USER)
     if Level.ACCOUNT in decl.levels:
         value = level_value(account, decl, member)
-        if value is not None:
+        if value is not None and decl.honours(value):
             return ResolvedValue(value, Source.ACCOUNT)
     if Level.SYSTEM in decl.levels:
         value = system.value(decl.path(member))
-        if value is not None:
+        if value is not None and decl.honours(value):
             return ResolvedValue(value, Source.SYSTEM)
     return ResolvedValue(built_in.value(decl, member), Source.BUILT_IN)
 

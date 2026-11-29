@@ -24,7 +24,6 @@ from ..domain.memory_inbox_task_keys import (
     task_payload,
     triage_key,
 )
-from ..ports.account_repository import AccountRepository
 from ..ports.memory_inbox_repository import MemoryInboxRepository
 from ..ports.task_queue import TaskQueue
 from ..ports.user_repository import UserRepository
@@ -39,15 +38,15 @@ def _utcnow() -> datetime:
 
 
 class MemoryInboxSweepTask:
-    """Runs one delivery of `memory_inbox_sweep`; a `WorkerTask`. `account_repo` gives each account's default interval."""
+    """Runs one delivery of `memory_inbox_sweep`; a `WorkerTask`. Each user's interval is the user's own
+    (`triage_interval`)."""
 
     def __init__(self, *, store: MemoryInboxRepository, task_queue: TaskQueue, user_repo: UserRepository,
-                 account_repo: AccountRepository, owner_zones: "OwnerTimezoneResolver",
+                 owner_zones: "OwnerTimezoneResolver",
                  clock: Callable[[], datetime] = _utcnow) -> None:
         self._store = store
         self._task_queue = task_queue
         self._user_repo = user_repo
-        self._account_repo = account_repo
         self._owner_zones = owner_zones
         self._clock = clock
 
@@ -80,9 +79,7 @@ class MemoryInboxSweepTask:
     async def _triage_one(self, user_id: str, account_id: str, now: datetime) -> bool:
         zone = (await self._owner_zones.resolve(account_id)).zone
         profile = await self._user_repo.get_user(user_id)
-        account = await self._account_repo.get_account(account_id)
-        interval = triage_interval(profile.config if profile is not None else None,
-                                   account.account_defaults if account is not None else None)
+        interval = triage_interval(profile.config if profile is not None else None)
         if not interval_elapsed((await self._store.state(user_id)).last_triage_at, now, zone, interval):
             return False
         name = await self._task_queue.enqueue_worker_task(

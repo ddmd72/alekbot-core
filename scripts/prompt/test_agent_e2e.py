@@ -337,7 +337,6 @@ async def test_agent_e2e(agent_type: str, user_id: str, account_id: str):
         env_config=env_config,
         coordinator=coordinator,
         user_repo=user_repo,
-        account_repo=account_repo,
         services=container.agent_services()
     )
 

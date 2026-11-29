@@ -112,18 +112,14 @@ async def test_the_factory_builds_smart_with_the_resolved_flag(system_flag, acco
     profile = UserProfile(user_id=USER_ID, account_id=ACCOUNT_ID, config=UserBotConfig())
     users = AsyncMock()
     users.get_user = AsyncMock(return_value=profile)
-    accounts = Accounts(account_flag)
     config_service = Mock()
-    for name, value in (("get_semantic_search_limit", 10), ("get_biographical_cache_limit", 10),
-                        ("get_principles_cache_limit", 10), ("get_history_recent_full_turns", 2)):
-        setattr(config_service, name, Mock(return_value=value))
     config_service.effective_for = resolver(users, system_flag, account_flag).effective_for
     context_builder = Mock()
     context_builder.build = Mock(side_effect=lambda agent_type, cfg: _make_context(agent_type, "gemini-2.0-flash"))
     repository = AsyncMock()
     repository.get_active_facts = AsyncMock(return_value=[])
     deps = {"config": {"GEMINI_API_KEY": "k", "ANTHROPIC_API_KEY": "k", "CONSOLIDATION": ConsolidationSettings()},
-            "deploy_topology": Mock(), "coordinator": Mock(), "user_repo": users, "account_repo": accounts,
+            "deploy_topology": Mock(), "coordinator": Mock(), "user_repo": users,
             "session_store": Mock(), "embedding_service": Mock(), "fact_search": Mock(), "repository": repository,
             "config_service": config_service, "biographical_context_service": Mock(), "context_builder": context_builder,
             "assembly_service": None, "fact_management_adapter_factory": Mock(return_value=Mock(spec=FactManagementAdapter)), "email_search_service": Mock()}

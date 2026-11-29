@@ -28,7 +28,6 @@ def _make_factory():
         deploy_topology=MagicMock(),
         coordinator=MagicMock(),
         user_repo=AsyncMock(),
-        account_repo=AsyncMock(),
         session_store=MagicMock(),
         embedding_service=MagicMock(),
         fact_search=MagicMock(),

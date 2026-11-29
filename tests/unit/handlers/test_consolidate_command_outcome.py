@@ -7,6 +7,8 @@ from unittest.mock import AsyncMock, MagicMock
 from src.domain.consolidation_run import ConsolidationRun
 from src.domain.messaging import MessageContext
 from src.handlers.conversation_handler import ConversationHandler
+from src.domain.settings import ConsolidationSettings
+from tests.support.effective_config import consolidation_settings_service
 
 _USER = "user-1"
 
@@ -19,7 +21,8 @@ async def _consolidate(run, *, with_notifications=True):
     session.extract_oldest_messages = MagicMock(return_value=[message, message, message, message, message])
     store = MagicMock(load_session=AsyncMock(return_value=session), save_session=AsyncMock(),
                       remove_head=AsyncMock(return_value=True))
-    agent_factory = MagicMock(get_session_store=MagicMock(return_value=store), ensure_agents_for_user=AsyncMock())
+    agent_factory = MagicMock(get_session_store=MagicMock(return_value=store), ensure_agents_for_user=AsyncMock(),
+                              config_service=consolidation_settings_service(ConsolidationSettings()))
     overflow = AsyncMock(return_value=run)
     notifications = MagicMock(notify=AsyncMock()) if with_notifications else None
     handler = ConversationHandler(
@@ -93,7 +96,8 @@ async def test_an_error_from_consolidate_now_gets_an_honest_failure_message_and_
     session.extract_oldest_messages = MagicMock(return_value=[message])
     store = MagicMock(load_session=AsyncMock(return_value=session), save_session=AsyncMock(),
                       remove_head=AsyncMock(return_value=True))
-    agent_factory = MagicMock(get_session_store=MagicMock(return_value=store), ensure_agents_for_user=AsyncMock())
+    agent_factory = MagicMock(get_session_store=MagicMock(return_value=store), ensure_agents_for_user=AsyncMock(),
+                              config_service=consolidation_settings_service(ConsolidationSettings()))
     notifications = MagicMock(notify=AsyncMock())
     handler = ConversationHandler(
         coordinator=MagicMock(), agent_factory=agent_factory, consolidation_queue=queue,

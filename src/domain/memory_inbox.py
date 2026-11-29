@@ -155,13 +155,13 @@ def owner_day(now: datetime, zone: str) -> str:
     return local_date(now, zone).isoformat()
 
 
-def triage_interval(config: Optional[UserBotConfig], defaults: Optional[UserBotConfig]) -> int:
-    """Days between triage runs: the user's setting, else the account default, else DEFAULT_TRIAGE_INTERVAL_DAYS. A value
-    below 1 is no setting (as the review's interval)."""
-    for source in (config, defaults):
-        days = source.memory_inbox_triage_interval_days if source is not None else None
-        if days is not None and days >= 1:
-            return days
+def triage_interval(config: Optional[UserBotConfig]) -> int:
+    """Days between triage runs: the user's own setting, else DEFAULT_TRIAGE_INTERVAL_DAYS. USER-only (decided by the
+    user, CONFIG_OVERRIDE_HIERARCHY_RFC §2 and §6.2 item 9): no account or SYSTEM level sets it. A value below 1 is no
+    setting."""
+    days = config.memory_inbox_triage_interval_days if config is not None else None
+    if days is not None and days >= 1:
+        return days
     return DEFAULT_TRIAGE_INTERVAL_DAYS
 
 

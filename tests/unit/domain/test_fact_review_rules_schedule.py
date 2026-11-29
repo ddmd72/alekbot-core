@@ -15,7 +15,6 @@ from src.domain.fact_review_rules import (
     pool,
     queue_alert,
     review_due,
-    review_interval,
     revive_alert_due,
     revives_in_window,
 )
@@ -252,30 +251,10 @@ def test_the_alert_is_due_at_three_revives_in_the_window_not_two():
     assert revive_alert_due(three, NOW) and revive_alert_due([*three, _event("revived on d")], NOW)
 
 
-# ------------------------------------------------------------------------------------------------ review_interval
+# ------------------------------------------------------------------------------------------------ the interval's default
 
 def test_the_system_default_is_one_day():
     assert DEFAULT_FACT_REVIEW_INTERVAL_DAYS == 1 and UserBotConfig().fact_review_interval_days is None
-
-
-def test_the_users_interval_wins_then_the_accounts_then_the_systems():
-    user, account = UserBotConfig(fact_review_interval_days=3), UserBotConfig(fact_review_interval_days=7)
-    assert review_interval(user, account) == 3
-    assert review_interval(UserBotConfig(), account) == 7
-    assert review_interval(UserBotConfig(), UserBotConfig()) == DEFAULT_FACT_REVIEW_INTERVAL_DAYS
-    assert review_interval(None, None) == 1
-    assert review_interval(user, None) == 3
-    assert review_interval(None, account) == 7
-
-
-@pytest.mark.parametrize("bad", [0, -1, -30])
-def test_an_interval_below_one_is_no_setting(bad):
-    assert review_interval(UserBotConfig(fact_review_interval_days=bad), UserBotConfig(fact_review_interval_days=5)) == 5
-    assert review_interval(UserBotConfig(fact_review_interval_days=bad), None) == 1
-
-
-def test_an_interval_of_exactly_one_is_a_setting():
-    assert review_interval(UserBotConfig(fact_review_interval_days=1), UserBotConfig(fact_review_interval_days=5)) == 1
 
 
 # ------------------------------------------------------------------------------------------------ interval_elapsed

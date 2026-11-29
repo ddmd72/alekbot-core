@@ -37,6 +37,7 @@ from src.handlers.conversation_handler import ConversationHandler
 from src.services.file_access_token_service import FileAccessTokenService
 from src.services.file_link_service import FileLinkService
 from src.services.rich_content_service import RichContentService
+from tests.support.effective_config import consolidation_settings_service
 
 
 # ---------------------------------------------------------------------------
@@ -116,6 +117,7 @@ def _make_handler(
     user_repo = MagicMock()
     user_repo.get_user = AsyncMock(return_value=None)
     agent_factory.user_repo = user_repo
+    agent_factory.config_service = consolidation_settings_service(ConsolidationSettings(threshold=50, batch_size=30))
 
     consolidation_queue = None
     if with_queue:
@@ -1166,6 +1168,7 @@ class TestHandleCommandConsolidateExtra:
         user_repo = MagicMock()
         user_repo.get_user = AsyncMock(return_value=None)
         agent_factory.user_repo = user_repo
+        agent_factory.config_service = consolidation_settings_service(ConsolidationSettings(threshold=50, batch_size=30))
 
         consolidation_queue = MagicMock()
         consolidation_queue.enqueue_batch = AsyncMock(return_value="batch-id")

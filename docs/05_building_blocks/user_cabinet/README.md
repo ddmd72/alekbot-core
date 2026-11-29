@@ -216,10 +216,16 @@ one line with an ellipsis (the opened row shows it whole), so a long value never
 - The administration view (`cabinet-admin.js`, CONFIG_OVERRIDE_HIERARCHY_RFC §4.7–§4.9): a segmented control System ·
   Accounts · Users, the lists open cards, and a card draws the server's view rows by group: the effective value, a
   source chip (`c-src-own` / `-account` / `-system` / `-built_in`) and the inherited value as a hint; a family is one
-  row opening its members. Every edit enters a pending set (the sticky `c-pending` bar); "Review and apply" renders the
+  row opening its members. A row carries `value_kind` (`boolean`, `integer`, `set`), for an integer its `minimum` (the
+  server refuses a lower value as `bad_value`) and the `levels` the setting accepts (the biographical cache limits are
+  SYSTEM and ACCOUNT only, so a user card has no row for them). Every edit enters a pending set (the sticky `c-pending` bar); "Review and apply" renders the
   server's preview in the shared modal, Apply sends the preview's `expected`, a 409 reviews again, and
   `passkey_required` runs the passkey step-up or a Google sign-in that comes back with `resume=admin_apply` (the set
   waits in sessionStorage). The access list (whitelist) has its own set and apply; actions use the same modal.
+  A number setting (`value_kind` integer, the group Memory & context) is a row that opens to a field: "Set" enters
+  the pending set only a whole number at or above the row's `minimum` (anything else is said under the field), reset
+  = inherit; a row whose `levels` omit the card's level is not shown, and the user card points to its account for
+  the biography limits.
 
 ### Devices and passkeys
 

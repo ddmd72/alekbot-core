@@ -19,17 +19,12 @@ def _wire(deps, fact_search):
     deps["user_repo"] = AsyncMock()
     deps["user_repo"].get_user = AsyncMock(
         return_value=UserProfile(user_id="user123", account_id="acc1", config=UserBotConfig()))
-    deps["account_repo"] = AsyncMock()
-    deps["account_repo"].get_account = AsyncMock(return_value=None)
     deps["repository"] = AsyncMock()
     deps["repository"].get_active_facts = AsyncMock(return_value=[])
     deps["context_builder"] = Mock()
     deps["context_builder"].build = Mock(
         side_effect=lambda agent_type, cfg: _make_context(agent_type, "gemini-2.0-flash"))
     cfg = Mock()
-    for name in ("get_semantic_search_limit", "get_biographical_cache_limit",
-                 "get_principles_cache_limit", "get_history_recent_full_turns"):
-        setattr(cfg, name, Mock(return_value=10))
     deps["config_service"] = cfg
     cfg.effective_for = built_in_only()
     return UserAgentFactory(**user_agent_factory_kwargs(**deps))

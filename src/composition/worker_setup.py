@@ -134,7 +134,7 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
     else:
         tasks["memory_inbox_triage"] = MemoryInboxTriageTask(
             store=memory_inbox.store, triage_pass=memory_inbox.triage_pass, lease=memory_inbox.lease,
-            task_queue=memory_inbox.task_queue, user_repo=user_repo, account_repo=account_repo,
+            task_queue=memory_inbox.task_queue, user_repo=user_repo,
             owner_zones=memory_inbox.owner_zones, languages=memory_inbox.languages,
             notifications=notification_service, run_timeout_s=memory_inbox.run_timeout_s)
         tasks["memory_inbox_final"] = MemoryInboxFinalTask(
@@ -143,5 +143,5 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
             profile_step=memory_inbox.profile_step, run_timeout_s=memory_inbox.run_timeout_s)
         tasks["memory_inbox_sweep"] = MemoryInboxSweepTask(
             store=memory_inbox.store, task_queue=memory_inbox.task_queue, user_repo=user_repo,
-            account_repo=account_repo, owner_zones=memory_inbox.owner_zones)
+            owner_zones=memory_inbox.owner_zones)
     return tasks

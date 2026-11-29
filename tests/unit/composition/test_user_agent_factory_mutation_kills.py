@@ -15,17 +15,12 @@ async def _build(mock_dependencies):  # noqa: F811
     mock_dependencies["config"] = {**mock_dependencies["config"], "CONSOLIDATION": ConsolidationSettings()}
     mock_dependencies["user_repo"] = AsyncMock()
     mock_dependencies["user_repo"].get_user = AsyncMock(return_value=profile)
-    mock_dependencies["account_repo"] = AsyncMock()
-    mock_dependencies["account_repo"].get_account = AsyncMock(return_value=None)
     mock_dependencies["repository"] = AsyncMock()
     mock_dependencies["repository"].get_active_facts = AsyncMock(return_value=[])
     mock_dependencies["context_builder"] = Mock()
     mock_dependencies["context_builder"].build = Mock(
         side_effect=lambda agent_type, cfg: _make_context(agent_type, "gemini-2.0-flash"))
     cfg = Mock()
-    for name in ("get_semantic_search_limit", "get_biographical_cache_limit",
-                 "get_principles_cache_limit", "get_history_recent_full_turns"):
-        setattr(cfg, name, Mock(return_value=10))
     mock_dependencies["config_service"] = cfg
     cfg.effective_for = built_in_only()
     return await UserAgentFactory(**user_agent_factory_kwargs(**mock_dependencies))._create_and_cache_agents("user-1")

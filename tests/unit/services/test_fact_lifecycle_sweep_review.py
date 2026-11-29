@@ -13,10 +13,12 @@ from typing import Any, Dict, Optional
 import pytest
 
 from src.domain.billing import BillingAccount
+from src.domain.config_resolution import BuiltInConfig
 from src.domain.fact_lifecycle_day import CounterField, SweepSnapshot
 from src.domain.fact_review_question import ClosedBy, QuestionStatus
 from src.domain.fact_review_task_keys import FACT_REVIEW_TASK, daily_key
 from src.domain.user import UserBotConfig, UserProfile
+from src.services.configuration_service import ConfigurationService
 from src.services.fact_lifecycle_sweep_service import FactLifecycleSweepService
 from src.services.owner_timezone_resolver import OwnerTimezoneResolver
 from tests.support.fact_kit import ACC, OTHER
@@ -55,7 +57,8 @@ def make(world: ReviewWorld, *, dry_run: bool = False, queue: bool = True, owned
     return FactLifecycleSweepService(
         world.repo, world.counters, world.sink, dry_run, clock=world.clock,
         review_store=world.review_store, task_queue=world.queue if queue else None,
-        owner_zones=OwnerTimezoneResolver(accounts, users), account_repo=accounts, user_repo=users,
+        owner_zones=OwnerTimezoneResolver(accounts, users),
+        configuration=ConfigurationService(user_repo=users, account_repo=accounts, built_in=BuiltInConfig(intent_access={})),
         bio_cache=world.bio,
     )
 

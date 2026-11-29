@@ -530,20 +530,16 @@ class ConversationHandler(ConversationHandlerPort):
         )
 
     async def _get_consolidation_config(self, user_id: str) -> ConsolidationSettings:
-        """Resolve consolidation settings for a specific user."""
-        try:
-            user_profile = await self.agent_factory.user_repo.get_user(user_id)
-            if user_profile and user_profile.config:
-                return ConsolidationSettings(
-                    threshold=user_profile.config.consolidation_threshold or self.global_config.threshold,
-                    batch_size=user_profile.config.consolidation_batch_size or self.global_config.batch_size,
-                    max_queue_messages=self.global_config.max_queue_messages,
-                    max_retry_attempts=self.global_config.max_retry_attempts
-                )
-        except Exception as e:
-            logger.warning(f"⚠️ Failed to load user config for {user_id}: {e}")
-
-        return self.global_config
+        """The consolidation settings `$consolidate` uses: threshold and batch size of the SYSTEM level over the global
+        settings as the built-in (SYSTEM-only settings, the values the sliding window reads;
+        `ConfigurationService.effective_for_system`, which never raises), the queue and retry bounds the global ones."""
+        effective = await self.agent_factory.config_service.effective_for_system()
+        return ConsolidationSettings(
+            threshold=effective.consolidation_threshold,
+            batch_size=effective.consolidation_batch_size,
+            max_queue_messages=self.global_config.max_queue_messages,
+            max_retry_attempts=self.global_config.max_retry_attempts,
+        )
 
     async def _get_voice_languages(self, user_id: str) -> Optional[List[str]]:
         """Languages this user may speak in a voice message. None → provider auto-detects."""

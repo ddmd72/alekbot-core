@@ -78,9 +78,9 @@ are single keywords or when the data has no tags or metadata worth separating.
   (`src/services/fact_search_service.py::FactSearchService`, `docs/10_rfcs/FACT_PROFILE_RFC.md` §5.3): candidate
   lists only generate candidates, a score orders them, and several phrases are fused by priority
   (`fuse_phrases`) instead of by RRF. The reasoning above still applies to how candidates are generated.
-- The result cap resolves user, then account, then system
-  (`src/services/configuration_service.py::ConfigurationService.get_semantic_search_limit`,
-  `src/domain/settings.py::SearchConfig.DEFAULT_SEMANTIC_SEARCH_LIMIT`).
+- The result cap is the `semantic_search_limit` setting, resolved user, then account, then SYSTEM, then the built-in
+  (`src/services/configuration_service.py::ConfigurationService.effective_for`,
+  `src/domain/settings.py::SearchConfig.DEFAULT_SEMANTIC_SEARCH_LIMIT`) once per agent build.
 
 ## Deduplication: number-aware, detail-preserving
 

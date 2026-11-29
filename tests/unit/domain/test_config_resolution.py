@@ -4,8 +4,8 @@ import itertools
 
 import pytest
 
-from src.domain.config_resolution import BuiltInConfig, SystemEntry, SystemLevel, drift, resolve
-from src.domain.setting_registry import SettingRef, Source, declaration
+from src.domain.config_resolution import BuiltInConfig, EffectiveConfig, SystemEntry, SystemLevel, drift, resolve
+from src.domain.setting_registry import MEMORY_AND_CONTEXT, Level, SettingRef, Source, declaration
 from src.domain.user import UserBotConfig
 
 SYSTEM = BuiltInConfig(intent_access={"tutor_chat": True, "generate_image": True, "generate_video": False})
@@ -133,3 +133,76 @@ class TestDrift:
         level = SystemLevel({"intent_access.generate_video": SystemEntry(True, set_over=True)})
         got = drift(declaration("intent_access"), "generate_video", level, SYSTEM)
         assert (got.recorded, got.current) == (True, False)
+
+
+# ------------------------------------------------------------------------------------- memory and context (S3)
+
+COUNT_LEVELS = {"system": 11, "account": 22, "user": 33}
+
+
+def count_levels(key: str, values: dict) -> tuple:
+    """(system, account, user) storing `values[level]` for `key` at each level named in `values`."""
+    system = SystemLevel({key: SystemEntry(values["system"], set_over=1)} if "system" in values else {})
+    account = UserBotConfig(**{key: values["account"]}) if "account" in values else UserBotConfig()
+    user = UserBotConfig(**{key: values["user"]}) if "user" in values else UserBotConfig()
+    return system, account, user
+
+
+class TestMemoryAndContext:
+
+    @pytest.mark.parametrize("decl", MEMORY_AND_CONTEXT, ids=lambda d: d.key)
+    @pytest.mark.parametrize("which", COMBINATIONS, ids=lambda c: "+".join(c) or "none")
+    def test_the_most_specific_accepting_level_wins_and_the_accessor_reads_it(self, decl, which):
+        system, account, user = count_levels(decl.key, {name: COUNT_LEVELS[name] for name in which})
+        effective = resolve(SYSTEM, account, user, system)
+        got = effective.get(SettingRef(decl.key))
+        accepted = [name for name in ("user", "account", "system") if name in which and Level(name) in decl.levels]
+        if accepted:
+            assert (got.value, got.source) == (COUNT_LEVELS[accepted[0]], Source(accepted[0]))
+        else:
+            assert (got.value, got.source) == (decl.built_in, Source.BUILT_IN)
+        assert getattr(effective, decl.key) == got.value
+
+    @pytest.mark.parametrize("key", ["biographical_cache_limit", "principles_cache_limit"])
+    def test_a_biography_limit_the_user_stores_is_not_read(self, key):
+        got = resolve(SYSTEM, UserBotConfig(**{key: 40}), UserBotConfig(**{key: 90})).get(SettingRef(key))
+        assert (got.value, got.source) == (40, Source.ACCOUNT)
+
+    @pytest.mark.parametrize("decl", MEMORY_AND_CONTEXT, ids=lambda d: d.key)
+    @pytest.mark.parametrize("bad", [0, -1])
+    def test_a_stored_value_below_one_is_skipped_at_every_level_and_the_key_inherits(self, decl, bad):
+        system, account, user = count_levels(decl.key, {"system": bad, "account": bad, "user": bad})
+        got = resolve(SYSTEM, account, user, system).get(SettingRef(decl.key))
+        assert (got.value, got.source) == (decl.built_in, Source.BUILT_IN)
+
+        system, account, user = count_levels(decl.key, {"system": 7, "account": bad, "user": bad})
+        got = resolve(SYSTEM, account, user, system).get(SettingRef(decl.key))
+        assert (got.value, got.source) == (7, Source.SYSTEM)
+
+    def test_a_stored_one_is_a_setting(self):
+        got = resolve(SYSTEM, None, UserBotConfig(history_recent_full_turns=1)).get(SettingRef("history_recent_full_turns"))
+        assert (got.value, got.source) == (1, Source.USER)
+
+    @pytest.mark.parametrize("key", ["consolidation_threshold", "consolidation_batch_size"])
+    def test_a_consolidation_setting_is_read_at_the_system_level_only(self, key):
+        system = SystemLevel({key: SystemEntry(40, set_over=70)})
+        got = resolve(SYSTEM, UserBotConfig(**{key: 20}), UserBotConfig(**{key: 10}), system).get(SettingRef(key))
+        assert (got.value, got.source) == (40, Source.SYSTEM)
+
+    def test_the_consolidation_built_ins_are_the_processs_and_drift_follows_them(self):
+        production = BuiltInConfig(intent_access={}, scalars={"consolidation_threshold": 50,
+                                                              "consolidation_batch_size": 30})
+        effective = resolve(production, None, None)
+        assert (effective.consolidation_threshold, effective.consolidation_batch_size) == (50, 30)
+        assert effective.get(SettingRef("consolidation_threshold")).source is Source.BUILT_IN
+
+        recorded_over_dev = SystemLevel({"consolidation_threshold": SystemEntry(60, set_over=70)})
+        threshold = declaration("consolidation_threshold")
+        assert drift(threshold, None, recorded_over_dev, SYSTEM) is None
+        moved = drift(threshold, None, recorded_over_dev, production)
+        assert (moved.recorded, moved.current) == (70, 50)
+
+    def test_a_configuration_without_the_keys_reads_the_declarations_built_ins(self):
+        empty = EffectiveConfig({})
+        assert {d.key: getattr(empty, d.key) for d in MEMORY_AND_CONTEXT} == {
+            d.key: d.built_in for d in MEMORY_AND_CONTEXT}

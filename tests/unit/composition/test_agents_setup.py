@@ -54,7 +54,7 @@ def test_the_factory_gets_the_container_services_and_each_bundles_piece(build):
     kwargs = agents.factory.kwargs
     assert kwargs["services"] is SERVICES
     expected = {"config": config, "fact_search": SEARCH.fact_search, "deploy_topology": BOOT.deploy_topology,
-                "coordinator": COORDINATOR, "user_repo": IDENTITY.user_repo, "account_repo": IDENTITY.account_repo,
+                "coordinator": COORDINATOR, "user_repo": IDENTITY.user_repo,
                 "job_registry": JOBS, "image_registry": IMAGES, "video_registry": VIDEOS, "task_queue": OPS.task_queue,
                 "quota_service": OPS.quota_service, "companion_context_assembler": COMPANIONS.context_assembler,
                 "notification_service": NOTIFY, "localization": LANGUAGES.localization,

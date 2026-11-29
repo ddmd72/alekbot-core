@@ -107,6 +107,38 @@ class ConfigurationService:
         return resolve(self._built_in, account.account_defaults if account else None, user.config if user else None,
                        system)
 
+    async def effective_for_system(self) -> EffectiveConfig:
+        """The stored SYSTEM level over the built-in, with no account or user level: what a SYSTEM-only reader takes
+        (the consolidation window of every session). Served from the cached SYSTEM level (`SYSTEM_LEVEL_MAX_AGE_S`,
+        dropped by `invalidate_system_level`), so a caller per message reads the store at most once per maximum age.
+        A failed read is logged as a warning and resolves the built-in."""
+        try:
+            system = await self._system_level()
+        except Exception as e:
+            logger.warning(f"⚙️ effective_for_system: reading the SYSTEM level failed ({type(e).__name__}); "
+                           f"the built-in applies")
+            system = SystemLevel()
+        return resolve(self._built_in, None, None, system)
+
+    async def effective_for_account(self, account_id: str) -> EffectiveConfig:
+        """The account's configuration resolved over ACCOUNT, the stored SYSTEM level and the built-in, with no user
+        level: what an account-wide reader takes (the biographical cache's limits, which only SYSTEM and ACCOUNT set).
+        The account is read fresh; a failed read is logged as a warning and resolves the SYSTEM level over the
+        built-in, as `effective_for` does."""
+        try:
+            system = await self._system_level()
+        except Exception as e:
+            logger.warning(f"⚙️ effective_for_account({account_id[:8]}): reading the SYSTEM level failed "
+                           f"({type(e).__name__}); resolving without it")
+            system = SystemLevel()
+        try:
+            account = await self._account_repo.get_account(account_id)
+        except Exception as e:
+            logger.warning(f"⚙️ effective_for_account({account_id[:8]}): reading the account failed "
+                           f"({type(e).__name__}); the SYSTEM defaults apply")
+            return resolve(self._built_in, None, None, system)
+        return resolve(self._built_in, account.account_defaults if account else None, None, system)
+
     def get_effective_config(
         self,
         user: UserProfile,
@@ -331,62 +363,6 @@ class ConfigurationService:
         )
         return account
 
-    def get_semantic_search_limit(
-        self,
-        user_config: UserBotConfig,
-        account_defaults: Optional[UserBotConfig] = None
-    ) -> int:
-        """
-        Resolve semantic search limit with 3-level priority.
-
-        Priority (highest to lowest):
-        1. USER override (user_config.semantic_search_limit)
-        2. ACCOUNT default (account_defaults.semantic_search_limit)
-        3. SYSTEM default (SearchConfig.DEFAULT_SEMANTIC_SEARCH_LIMIT)
-
-        Session: 2026-02-07 Multi-Vector Semantic Search
-        Plan: docs/SESSION_2026_02_07_MULTI_VECTOR_SEMANTIC_SEARCH.md
-
-        Args:
-            user_config: User's bot configuration
-            account_defaults: Account-level defaults (optional)
-
-        Returns:
-            Resolved semantic search limit (20-100)
-
-        Example:
-            # User override
-            user_config.semantic_search_limit = 100  # → 100
-
-            # Account default
-            account_defaults.semantic_search_limit = 50  # → 50
-
-            # System default
-            no overrides  # → 30
-        """
-        from ..domain.settings import SearchConfig
-
-        # Level 1: User override
-        if user_config.semantic_search_limit is not None:
-            logger.debug(
-                f"🔍 Using USER semantic_search_limit={user_config.semantic_search_limit}"
-            )
-            return user_config.semantic_search_limit
-
-        # Level 2: Account default
-        if account_defaults and account_defaults.semantic_search_limit is not None:
-            logger.debug(
-                f"🔍 Using ACCOUNT semantic_search_limit={account_defaults.semantic_search_limit}"
-            )
-            return account_defaults.semantic_search_limit
-
-        # Level 3: System default
-        search_config = SearchConfig()
-        logger.debug(
-            f"🔍 Using SYSTEM semantic_search_limit={search_config.DEFAULT_SEMANTIC_SEARCH_LIMIT}"
-        )
-        return search_config.DEFAULT_SEMANTIC_SEARCH_LIMIT
-
     def get_max_video_duration(
         self,
         user_config: UserBotConfig,
@@ -423,147 +399,6 @@ class ConfigurationService:
 
         logger.debug(f"🎬 Using SYSTEM max_video_duration_s={DEFAULT_MAX_VIDEO_DURATION_S}")
         return DEFAULT_MAX_VIDEO_DURATION_S
-
-    def get_biographical_cache_limit(
-        self,
-        user_config: UserBotConfig,
-        account_defaults: Optional[UserBotConfig] = None
-    ) -> int:
-        """
-        Resolve biographical cache limit with 3-level priority.
-
-        Priority (highest to lowest):
-        1. USER override (user_config.biographical_cache_limit)
-        2. ACCOUNT default (account_defaults.biographical_cache_limit)
-        3. SYSTEM default (SearchConfig.DEFAULT_BIOGRAPHICAL_CACHE_LIMIT)
-
-        Session: 2026-02-07 Biographical Cache Optimization
-        Plan: docs/SESSION_2026_02_07_BIOGRAPHICAL_CACHE_OPTIMIZATION.md
-        RFC: docs/10_rfcs/BIOGRAPHICAL_CACHE_MULTI_VECTOR_RFC.md
-
-        Args:
-            user_config: User's bot configuration
-            account_defaults: Account-level defaults (optional)
-
-        Returns:
-            Resolved biographical cache limit (30-100)
-
-        Example:
-            # FREE tier: 30, FAMILY: 50, PRO: 70, ENTERPRISE: 100
-            # User can override to any value
-        """
-        from ..domain.settings import SearchConfig
-
-        # Level 1: User override
-        if user_config.biographical_cache_limit is not None:
-            logger.debug(
-                f"📚 Using USER biographical_cache_limit={user_config.biographical_cache_limit}"
-            )
-            return user_config.biographical_cache_limit
-
-        # Level 2: Account default
-        if account_defaults and account_defaults.biographical_cache_limit is not None:
-            logger.debug(
-                f"📚 Using ACCOUNT biographical_cache_limit={account_defaults.biographical_cache_limit}"
-            )
-            return account_defaults.biographical_cache_limit
-
-        # Level 3: System default
-        search_config = SearchConfig()
-        logger.debug(
-            f"📚 Using SYSTEM biographical_cache_limit={search_config.DEFAULT_BIOGRAPHICAL_CACHE_LIMIT}"
-        )
-        return search_config.DEFAULT_BIOGRAPHICAL_CACHE_LIMIT
-
-    def get_principles_cache_limit(
-        self,
-        user_config: UserBotConfig,
-        account_defaults: Optional[UserBotConfig] = None
-    ) -> int:
-        """
-        Resolve principles cache limit with 3-level priority.
-
-        Priority (highest to lowest):
-        1. USER override (user_config.principles_cache_limit)
-        2. ACCOUNT default (account_defaults.principles_cache_limit)
-        3. SYSTEM default (SearchConfig.DEFAULT_PRINCIPLES_CACHE_LIMIT)
-
-        Session: 2026-02-07 Biographical Cache Optimization
-        Plan: docs/SESSION_2026_02_07_BIOGRAPHICAL_CACHE_OPTIMIZATION.md
-        RFC: docs/10_rfcs/BIOGRAPHICAL_CACHE_MULTI_VECTOR_RFC.md
-
-        Args:
-            user_config: User's bot configuration
-            account_defaults: Account-level defaults (optional)
-
-        Returns:
-            Resolved principles cache limit (10-25)
-
-        Example:
-            # FREE tier: 10, FAMILY: 15, PRO: 20, ENTERPRISE: 25
-            # User can override to any value
-        """
-        from ..domain.settings import SearchConfig
-
-        # Level 1: User override
-        if user_config.principles_cache_limit is not None:
-            logger.debug(
-                f"⚖️ Using USER principles_cache_limit={user_config.principles_cache_limit}"
-            )
-            return user_config.principles_cache_limit
-
-        # Level 2: Account default
-        if account_defaults and account_defaults.principles_cache_limit is not None:
-            logger.debug(
-                f"⚖️ Using ACCOUNT principles_cache_limit={account_defaults.principles_cache_limit}"
-            )
-            return account_defaults.principles_cache_limit
-
-        # Level 3: System default
-        search_config = SearchConfig()
-        logger.debug(
-            f"⚖️ Using SYSTEM principles_cache_limit={search_config.DEFAULT_PRINCIPLES_CACHE_LIMIT}"
-        )
-        return search_config.DEFAULT_PRINCIPLES_CACHE_LIMIT
-
-    def get_history_recent_full_turns(
-        self,
-        user_config: UserBotConfig,
-        account_defaults: Optional[UserBotConfig] = None
-    ) -> int:
-        """
-        Resolve history_recent_full_turns with 3-level priority.
-
-        Priority (highest to lowest):
-        1. USER override (user_config.history_recent_full_turns)
-        2. ACCOUNT default (account_defaults.history_recent_full_turns)
-        3. SYSTEM default (SearchConfig.DEFAULT_HISTORY_RECENT_FULL_TURNS = 2)
-
-        Controls how many recent model turns use full_text instead of summary.
-        Older turns beyond this window use the compressed text field.
-        """
-        from ..domain.settings import SearchConfig
-
-        # Level 1: User override
-        if user_config.history_recent_full_turns is not None:
-            logger.debug(
-                f"📜 Using USER history_recent_full_turns={user_config.history_recent_full_turns}"
-            )
-            return user_config.history_recent_full_turns
-
-        # Level 2: Account default
-        if account_defaults and account_defaults.history_recent_full_turns is not None:
-            logger.debug(
-                f"📜 Using ACCOUNT history_recent_full_turns={account_defaults.history_recent_full_turns}"
-            )
-            return account_defaults.history_recent_full_turns
-
-        # Level 3: System default
-        search_config = SearchConfig()
-        logger.debug(
-            f"📜 Using SYSTEM history_recent_full_turns={search_config.DEFAULT_HISTORY_RECENT_FULL_TURNS}"
-        )
-        return search_config.DEFAULT_HISTORY_RECENT_FULL_TURNS
 
     def get_bio_keywords_query1(
         self,

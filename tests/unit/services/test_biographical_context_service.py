@@ -43,7 +43,7 @@ class TestBiographicalContextService:
 
     @pytest.fixture
     def service(self, mock_repo):
-        return BiographicalContextService(repository=mock_repo, config_service=None, account_repo=None)
+        return BiographicalContextService(repository=mock_repo, config_service=None)
 
     # ========================================================================
     # DOMAIN-FIRST SELECTION
@@ -225,7 +225,7 @@ class TestDirectivesChannel:
 
     @pytest.fixture
     def service(self, mock_repo):
-        return BiographicalContextService(repository=mock_repo, config_service=None, account_repo=None)
+        return BiographicalContextService(repository=mock_repo, config_service=None)
 
     async def test_directives_fetched_by_own_query_and_returned(self, service, mock_repo):
         directive = make_fact("Never give partial answers.", directive=True)

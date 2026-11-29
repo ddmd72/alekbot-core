@@ -13,7 +13,10 @@ Shape (what later slices add without changing it):
   declaration plus one more `BuiltInConfig` field), `SET` (members added and removed, never inherited: the whitelist).
 - **storage per level** — the level map (`UserProfile.config`, `BillingAccount.account_defaults`, the SYSTEM document),
   a field of the account entity itself (`ACCOUNT_ENTITY`), or the whitelist's own store.
-- **effect**, **applies_when** and the **proof rule** (which direction of a change needs a fresh proof on the owner's
+- **value kind and minimum** — what a row edits (`ValueKind`: a boolean, an integer, set membership) and, for an
+  integer, its lowest valid value; a stored value below the minimum is no setting (`honours`): the resolver skips it,
+  the write service refuses it, the strip tool removes it.
+- **effects**, **applies_when** and the **proof rule** (which direction of a change needs a fresh proof on the owner's
   session) are data the preview carries and the apply enforces.
 
 This module is the registry's vocabulary: its enums and value objects live together on purpose (one public table, the
@@ -23,6 +26,8 @@ from dataclasses import dataclass
 from enum import Enum
 from types import MappingProxyType
 from typing import Any, FrozenSet, Iterable, Mapping, Optional, Tuple
+
+from .settings import DEFAULT_FACT_REVIEW_INTERVAL_DAYS, ConsolidationSettings, SearchConfig
 
 
 class Level(str, Enum):
@@ -56,6 +61,13 @@ class AppliesWhen(str, Enum):
     NEXT_CONSOLIDATION_CHECK = "next_consolidation_check"
     NEXT_SCHEDULED_RUN = "next_scheduled_run"
     NEXT_CALL = "next_call"
+
+
+class ValueKind(str, Enum):
+    """What a row of the area edits: the client picks its control from it."""
+    BOOLEAN = "boolean"
+    INTEGER = "integer"
+    SET = "set"                          # members added and removed
 
 
 class SettingKind(str, Enum):
@@ -122,12 +134,28 @@ class SettingDeclaration:
     hint_key: str
     levels: FrozenSet[Level]
     storage: Mapping[Level, Storage]
-    effect: Effect
+    effects: Tuple[Effect, ...]                 # run in order after a write; () = none
     applies_when: AppliesWhen
-    built_in: Any = None                        # SCALAR only; a FAMILY's come from BuiltInConfig.family(field)
+    built_in: Any = None                        # SCALAR: the code's default (BuiltInConfig may replace it per process);
+                                                # a FAMILY's come from BuiltInConfig.family(field)
     allowed_values: Optional[Tuple[Any, ...]] = None
     member_format: Optional[MemberFormat] = None    # SET only
     proof: ProofRule = ProofRule()
+    minimum: Optional[int] = None               # an integer's lowest valid value
+
+    @property
+    def value_kind(self) -> ValueKind:
+        if self.kind is SettingKind.SET:
+            return ValueKind.SET
+        return ValueKind.BOOLEAN if self.value_type is bool else ValueKind.INTEGER
+
+    def honours(self, stored: Any) -> bool:
+        """Whether a stored (not None) value is a setting the resolver takes. A value below the minimum, or not an
+        integer where one is declared, is invalid input: it is skipped and the key inherits (the strip tool removes
+        it). Without a minimum every stored value is taken."""
+        if self.minimum is None:
+            return True
+        return type(stored) is int and stored >= self.minimum
 
     @property
     def inherited(self) -> bool:
@@ -171,6 +199,8 @@ class SettingDeclaration:
             return Invalid.BAD_VALUE
         if self.allowed_values is not None and value not in self.allowed_values:
             return Invalid.BAD_VALUE
+        if self.minimum is not None and not self.honours(value):
+            return Invalid.BAD_VALUE
         return None
 
 
@@ -197,7 +227,7 @@ INTENT_ACCESS = SettingDeclaration(
     group="admin.group.access", title_key="admin.intent_access.title", hint_key="admin.intent_access.hint",
     levels=_ALL_LEVELS, storage=_IN_LEVEL_MAPS,
     # The gate asks a fresh effective_for on every delegation, and the declaration filter is built per turn.
-    effect=Effect.NONE, applies_when=AppliesWhen.NEXT_TURN)
+    effects=(), applies_when=AppliesWhen.NEXT_TURN)
 
 EXTERNAL_TASKS_ENABLED = SettingDeclaration(
     key="external_tasks_enabled", kind=SettingKind.SCALAR, field="external_tasks_enabled", value_type=bool,
@@ -205,7 +235,7 @@ EXTERNAL_TASKS_ENABLED = SettingDeclaration(
     hint_key="admin.external_tasks_enabled.hint",
     levels=_ALL_LEVELS, storage=_IN_LEVEL_MAPS, built_in=EXTERNAL_TASKS_BUILT_IN,
     # Smart offers the task specialist from its agent snapshot; the eviction makes that the next turn.
-    effect=Effect.EVICT_AGENT_SNAPSHOT, applies_when=AppliesWhen.NEXT_TURN,
+    effects=(Effect.EVICT_AGENT_SNAPSHOT,), applies_when=AppliesWhen.NEXT_TURN,
     # Turning it on starts sending a user's tasks, quotes and files to outside workers.
     proof=ProofRule(turned_to=True))
 
@@ -214,7 +244,7 @@ WHITELIST_EMAILS = SettingDeclaration(
     group="admin.group.system_access", title_key="admin.whitelist_emails.title",
     hint_key="admin.whitelist_emails.hint",
     levels=frozenset({Level.SYSTEM}), storage=MappingProxyType({Level.SYSTEM: Storage.WHITELIST}),
-    effect=Effect.NONE, applies_when=AppliesWhen.IMMEDIATELY, member_format=MemberFormat.EMAIL,
+    effects=(), applies_when=AppliesWhen.IMMEDIATELY, member_format=MemberFormat.EMAIL,
     # An added address admits a person who then spends the system's keys.
     proof=ProofRule(turned_to=True))
 
@@ -223,10 +253,71 @@ WHITELIST_DOMAINS = SettingDeclaration(
     group="admin.group.system_access", title_key="admin.whitelist_domains.title",
     hint_key="admin.whitelist_domains.hint",
     levels=frozenset({Level.SYSTEM}), storage=MappingProxyType({Level.SYSTEM: Storage.WHITELIST}),
-    effect=Effect.NONE, applies_when=AppliesWhen.IMMEDIATELY, member_format=MemberFormat.DOMAIN,
+    effects=(), applies_when=AppliesWhen.IMMEDIATELY, member_format=MemberFormat.DOMAIN,
     proof=ProofRule(turned_to=True))
 
-REGISTRY: Tuple[SettingDeclaration, ...] = (INTENT_ACCESS, EXTERNAL_TASKS_ENABLED, WHITELIST_EMAILS, WHITELIST_DOMAINS)
+# ------------------------------------------------------------------------------------- memory and context (S3)
+
+_MEMORY_GROUP = "admin.group.memory"
+_SYSTEM_AND_ACCOUNT = frozenset({Level.SYSTEM, Level.ACCOUNT})
+
+
+def _count(key: str, *, levels: FrozenSet[Level], built_in: int, effects: Tuple[Effect, ...],
+           applies_when: AppliesWhen) -> SettingDeclaration:
+    """An integer setting of the memory group, stored under its own key in the level maps; at least 1."""
+    return SettingDeclaration(
+        key=key, kind=SettingKind.SCALAR, field=key, value_type=int, group=_MEMORY_GROUP,
+        title_key=f"admin.{key}.title", hint_key=f"admin.{key}.hint",
+        levels=levels, storage=MappingProxyType({level: Storage.LEVEL_MAP for level in levels}),
+        effects=effects, applies_when=applies_when, built_in=built_in, minimum=1)
+
+
+_SEARCH = SearchConfig()
+_CONSOLIDATION = ConsolidationSettings()
+
+# Read once per agent build (the search enrichment cap and the router's prefetch): the eviction makes it the next turn.
+SEMANTIC_SEARCH_LIMIT = _count(
+    "semantic_search_limit", levels=_ALL_LEVELS, built_in=_SEARCH.DEFAULT_SEMANTIC_SEARCH_LIMIT,
+    effects=(Effect.EVICT_AGENT_SNAPSHOT,), applies_when=AppliesWhen.NEXT_AGENT_BUILD)
+
+# The biographical cache is one per account, so its limits are ACCOUNT-level (RFC §4.4). Every rebuild resolves them
+# fresh, and the consolidator passes them from its agent snapshot: the cache is rebuilt, then the snapshot evicted.
+BIOGRAPHICAL_CACHE_LIMIT = _count(
+    "biographical_cache_limit", levels=_SYSTEM_AND_ACCOUNT, built_in=_SEARCH.DEFAULT_BIOGRAPHICAL_CACHE_LIMIT,
+    effects=(Effect.REBUILD_BIOGRAPHY, Effect.EVICT_AGENT_SNAPSHOT), applies_when=AppliesWhen.NEXT_TURN)
+PRINCIPLES_CACHE_LIMIT = _count(
+    "principles_cache_limit", levels=_SYSTEM_AND_ACCOUNT, built_in=_SEARCH.DEFAULT_PRINCIPLES_CACHE_LIMIT,
+    effects=(Effect.REBUILD_BIOGRAPHY, Effect.EVICT_AGENT_SNAPSHOT), applies_when=AppliesWhen.NEXT_TURN)
+
+HISTORY_RECENT_FULL_TURNS = _count(
+    "history_recent_full_turns", levels=_ALL_LEVELS, built_in=_SEARCH.DEFAULT_HISTORY_RECENT_FULL_TURNS,
+    effects=(Effect.EVICT_AGENT_SNAPSHOT,), applies_when=AppliesWhen.NEXT_AGENT_BUILD)
+
+# SYSTEM-only: the sliding window of every session (`FirestoreSessionStore`'s threshold resolver) and `$consolidate` read
+# the resolved SYSTEM level, the one `ConfigurationService` caches per process, so a message costs no read of its own.
+# The built-in differs per environment: composition passes the process's global consolidation settings in through
+# BuiltInConfig.scalars; the constant here is the code's own default.
+_SYSTEM_ONLY = frozenset({Level.SYSTEM})
+CONSOLIDATION_THRESHOLD = _count(
+    "consolidation_threshold", levels=_SYSTEM_ONLY, built_in=_CONSOLIDATION.threshold,
+    effects=(), applies_when=AppliesWhen.NEXT_CONSOLIDATION_CHECK)
+CONSOLIDATION_BATCH_SIZE = _count(
+    "consolidation_batch_size", levels=_SYSTEM_ONLY, built_in=_CONSOLIDATION.batch_size,
+    effects=(), applies_when=AppliesWhen.NEXT_CONSOLIDATION_CHECK)
+
+# Read fresh by the janitor's run for the account's owner.
+FACT_REVIEW_INTERVAL_DAYS = _count(
+    "fact_review_interval_days", levels=_ALL_LEVELS, built_in=DEFAULT_FACT_REVIEW_INTERVAL_DAYS,
+    effects=(), applies_when=AppliesWhen.NEXT_SCHEDULED_RUN)
+
+MEMORY_AND_CONTEXT: Tuple[SettingDeclaration, ...] = (
+    SEMANTIC_SEARCH_LIMIT, BIOGRAPHICAL_CACHE_LIMIT, PRINCIPLES_CACHE_LIMIT, HISTORY_RECENT_FULL_TURNS,
+    CONSOLIDATION_THRESHOLD, CONSOLIDATION_BATCH_SIZE, FACT_REVIEW_INTERVAL_DAYS,
+)
+
+REGISTRY: Tuple[SettingDeclaration, ...] = (
+    INTENT_ACCESS, EXTERNAL_TASKS_ENABLED, WHITELIST_EMAILS, WHITELIST_DOMAINS, *MEMORY_AND_CONTEXT,
+)
 
 _BY_KEY = {d.key: d for d in REGISTRY}
 

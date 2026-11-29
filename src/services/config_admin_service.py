@@ -131,7 +131,7 @@ class ConfigAdminService:
                 rows.append(SettingRow(
                     SettingRef(decl.key), decl.title_key, decl.hint_key, decl.group, decl.applies_when,
                     built_in=None, system=None, account=None, user=None, effective=None, source=None,
-                    members=tuple(sorted(self._members(decl, state.whitelist)))))
+                    members=tuple(sorted(self._members(decl, state.whitelist))), **self._edits(decl)))
                 continue
             account = state.account_level if target.level is not Level.SYSTEM else None
             user = state.user_level if target.level is Level.USER else None
@@ -142,7 +142,7 @@ class ConfigAdminService:
                     built_in=built_in.value(decl, member), system=state.system.value(decl.path(member)),
                     account=level_value(account, decl, member), user=level_value(user, decl, member),
                     effective=effective.value, source=effective.source,
-                    drift=drift(decl, member, state.system, built_in)))
+                    drift=drift(decl, member, state.system, built_in), **self._edits(decl)))
         return AdminView(target, tuple(rows), read_only=self._read_only(target, state))
 
     # ------------------------------------------------------------------------------------------ preview, apply
@@ -283,6 +283,12 @@ class ConfigAdminService:
         return line.ref.key if decl is not None and decl.kind is SettingKind.SET else line.ref.token
 
     @staticmethod
+    def _edits(decl: SettingDeclaration) -> Dict[str, Any]:
+        """What a row of `decl` edits: its value kind, minimum and accepted levels (most general first)."""
+        return {"value_kind": decl.value_kind, "minimum": decl.minimum,
+                "levels": tuple(level for level in Level if level in decl.levels)}
+
+    @staticmethod
     def _normalize(change: SettingChange) -> SettingChange:
         decl = declaration(change.ref.key)
         if decl is None or decl.kind is not SettingKind.SET or change.ref.member is None:
@@ -385,19 +391,21 @@ class ConfigAdminService:
             remove_domains=changes.get(("allowed_domains", False), []))
 
     async def _run_effects(self, target: AdminTarget, lines: Sequence[ChangePreview]) -> None:
+        """The biographical caches are rebuilt before any agent snapshot is evicted: an agent rebuilt on the next turn
+        then reads the rebuilt cache."""
         evict: Set[str] = set()
         rebuild: Set[str] = set()
         for line in lines:
             decl = declaration(line.ref.key)
             if decl is None:
                 continue
-            if decl.effect is Effect.EVICT_AGENT_SNAPSHOT:
+            if Effect.EVICT_AGENT_SNAPSHOT in decl.effects:
                 evict.update(line.affected.user_ids)
-            elif decl.effect is Effect.REBUILD_BIOGRAPHY:
+            if Effect.REBUILD_BIOGRAPHY in decl.effects:
                 rebuild.update(line.affected_accounts)
-        self._evict(sorted(evict))
         for account_id in sorted(rebuild):
             await self._biography.refresh_cache(account_id)
+        self._evict(sorted(evict))
 
     def _drop_prompts(self, user_id: str) -> None:
         try:
