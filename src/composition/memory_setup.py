@@ -10,16 +10,12 @@ from dataclasses import dataclass
 from typing import Any, Dict, Optional, Tuple
 
 from ..adapters.firestore_memory_write_lease import FirestoreMemoryWriteLease
-from ..adapters.plain_text_interactive_message_adapter import PlainTextInteractiveMessageAdapter
-from ..adapters.slack.interactive_message_adapter import PLATFORM as SLACK_PLATFORM
-from ..adapters.slack.interactive_message_adapter import SlackInteractiveMessageAdapter
 from ..config.environment import EnvironmentConfig
 from ..domain.fact_lifecycle_sweep import sweep_dry_run
 from ..domain.fact_review_question import FACT_QUESTION_KIND
 from ..domain.settings import SearchConfig
 from ..infrastructure.agent_config import CONSOLIDATION as CONSOLIDATION_CFG
 from ..infrastructure.agent_coordinator import AgentCoordinator
-from ..infrastructure.interactive_message_router import InteractiveMessageRouter
 from ..ports.choice_handler_port import ChoiceHandlerPort
 from ..ports.interactive_message_port import InteractiveMessagePort
 from ..services.cabinet_fact_service import CabinetFactService
@@ -128,12 +124,9 @@ def _build_fact_review(*, container: Any, coordinator: AgentCoordinator, agent_f
                            Optional[InteractiveMessagePort]]:
     """The memory review, the owner's answers and the click handler, and the router for the Send button when the click
     handler answers it. Interactive messages (Facts S4 plan §3.20) are buttons on Slack and numbered text on Telegram,
-    picked by platform."""
+    picked by platform, through the notifications' one router."""
     queue, sessions = ops.task_queue, container.session_store
-    interactive = InteractiveMessageRouter({
-        SLACK_PLATFORM: SlackInteractiveMessageAdapter(notifications.slack_app.client),
-        "telegram": PlainTextInteractiveMessageAdapter(notifications.channel_factory),
-    })
+    interactive = notifications.interactive
     texts = FactQuestionTexts(
         language=languages.resolver,
         localization=languages.localization_port,

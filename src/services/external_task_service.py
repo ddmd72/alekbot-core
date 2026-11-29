@@ -108,7 +108,7 @@ from ..domain.external_task import (
     TaskResultMeta,
     WorkerDestination,
 )
-from ..domain.external_task_entry import TaskEntry
+from ..domain.external_task_entry import HELD_ENTRIES, TaskEntry
 from ..domain.external_task_jobs import (
     DELIVER_DEADLINE_S,
     DeliverPayload,
@@ -358,8 +358,9 @@ class ExternalTaskService:
 
     async def create(self, user_id: str, worker_label: str, title: str, text: str, origin: TaskOrigin, *,
                      entry: TaskEntry, note: str, files: Sequence[str] = ()) -> CreatedTask:
-        """`TaskEntry.CHAT`: `held` with a fresh confirmation code (stored as its keyed digest, returned once) and
-        `hold_until = now + HOLD_S`, with the hold timer only; the owner confirms with `$task send`.
+        """`TaskEntry.CHAT` and `TaskEntry.VOICE` (`HELD_ENTRIES`): `held` with a fresh confirmation code (stored as its
+        keyed digest, returned once) and `hold_until = now + HOLD_S`, with the hold timer only; the owner confirms with
+        `$task send`.
         `TaskEntry.REMINDER`: `queued`, with the deadline timer, and no code. The account is the worker's (bound at
         registration). `note` (the bot's return instructions) is required and stored with the entry; checked after the
         title and the text.
@@ -391,7 +392,7 @@ class ExternalTaskService:
         if resolved and self._files is not None:
             task = task.model_copy(update={"files": await self._files.store_all(user_id, task.task_id, resolved)})
         code: Optional[str] = None
-        held = entry is TaskEntry.CHAT
+        held = entry in HELD_ENTRIES
         if held:
             code = self._random_bytes(HOLD_CODE_BYTES).hex()
             hold = TaskHold(code_digest=self._code_digest(code), hold_until=now + timedelta(seconds=HOLD_S))

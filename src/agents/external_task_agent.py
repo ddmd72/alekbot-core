@@ -7,14 +7,18 @@ reached by the orchestrator (Smart) with a natural-language instruction (the wor
 task to read or cancel). It runs its own DelegationEngine loop over the queue's five local tools
 (`infrastructure/external_task_tools.py`) and delegates nothing.
 
-The gate, in code and before any model call: a run with a task entry (the owner's own chat turn, or one of the owner's
-reminders: `task_entry`), reached straight from a top-level orchestrator (the
-call chain is this agent alone: a Smart reached by delegation, and Lelik's `/voice/delegate`, which may name any
-intent, are refused), a task queue in this deployment, and a service that does not refuse the owner (the flag and the
-account lock, read fresh). A refusal is a success carrying one code-written line per reason (`ANSWER_UNAVAILABLE_*`).
+The gate, in code and before any model call: a run with a task entry (the owner's own chat turn, the owner's request
+in a voice call with Lelik, or one of the owner's reminders: `task_entry`), reached straight from that entry's Smart
+(the call chain is exactly `expected_call_chain(entry)`: this agent alone, or on a voice request Lelik, the Alek gateway
+and this agent; a Smart reached by delegation, and Lelik's `/voice/delegate`, which may name any intent, are refused), a
+task queue in this deployment, and a service that does not refuse the owner (the flag and the account lock, read
+fresh). A refusal is a success carrying one code-written line per reason (`ANSWER_UNAVAILABLE_*`).
 
 A task it creates in a chat turn waits for the owner's confirmation (the service's `TaskEntry.CHAT`): the owner is shown
-its exact text and note and a command only they see, and nothing leaves until they send it. One it creates while a
+its exact text and note and a command only they see, and nothing leaves until they send it. One it creates at the
+owner's request in a voice call (`TaskEntry.VOICE`) waits the same way, and its receipt with the command (and on Slack
+the «Send» button) is posted to the owner's chat by the create itself through `notifications`, the moment the task is
+stored: the voice answer path drops delivery items and may be abandoned by the relay. One it creates while a
 reminder runs (`TaskEntry.REMINDER`) is queued at once: the owner approved that reminder when it was set, and is shown
 the task as a show-only notice (no command) that the create posts itself through `notifications`, the moment the task
 is queued, so the notice stands however the reminder's run then ends. Every task carries a note the model writes
@@ -68,7 +72,7 @@ from ..domain.run_deadline import CURRENT_RUN_DEADLINE
 from ..domain.turn_clock import CURRENT_TURN_CLOCK
 from ..infrastructure.agent_config import EXTERNAL_TASKS as CONFIG
 from ..infrastructure.agent_coordinator import AgentCoordinator
-from ..infrastructure.agent_manifest import EXTERNAL_TASKS
+from ..infrastructure.agent_manifest import EXTERNAL_TASKS, VOICE_CALL_CHAIN
 from ..infrastructure.delegation_engine import DelegationEngine, DelegationResult, LocalToolHandler, ToolResult
 from ..infrastructure.external_task_tools import (
     ReceiptPoster,
@@ -110,13 +114,23 @@ def soft_deadline(started: float, now: float) -> float:
     return deadline
 
 
+def expected_call_chain(entry: TaskEntry) -> List[str]:
+    """The one call chain a run of `entry` reaches this agent by: straight from the top-level Smart of a chat turn or a
+    reminder's run (this agent alone), or from the Smart of a voice request (`VOICE_CALL_CHAIN`, then this agent)."""
+    if entry is TaskEntry.VOICE:
+        return [*VOICE_CALL_CHAIN, EXTERNAL_TASKS.agent_id]
+    return [EXTERNAL_TASKS.agent_id]
+
+
 def refusal_reason(context: Mapping[str, Any], has_service: bool) -> Optional[str]:
     """Why this run may not touch the queue (a short log word), or None: a run with a task entry (the owner's own chat
-    turn or a reminder's run), the call chain is this agent alone, a task queue in this deployment and a user. The
-    service's own checks come after."""
-    if task_entry(context) is None:
+    turn, the owner's request in a voice call, or a reminder's run), the call chain is exactly the entry's
+    (`expected_call_chain`: any other hop, such as a nested Smart, is refused), a task queue in this deployment and a
+    user. The service's own checks come after."""
+    entry = task_entry(context)
+    if entry is None:
         return "no_entry"
-    if list(context.get(AgentCoordinator.CALL_CHAIN_KEY) or []) != [EXTERNAL_TASKS.agent_id]:
+    if list(context.get(AgentCoordinator.CALL_CHAIN_KEY) or []) != expected_call_chain(entry):
         return "not_top_level"
     if not has_service:
         return "no_service"
@@ -162,7 +176,8 @@ class ExternalTaskAgent(BaseAgent):
     ) -> None:
         """`service` is None in a deployment without a task queue: every run then answers `ANSWER_UNAVAILABLE_SYSTEM`.
         `thinking` is the user's `agent_thinking["external_tasks"]`; None takes the config's effort. `notifications`
-        posts a reminder create's receipt to the run's channel; None posts none (logged at error level)."""
+        posts a reminder create's or a voice create's receipt to the run's channel; None posts none (logged at error
+        level)."""
         super().__init__(config)
         self._set_execution_context(execution_context)
         self._llm = execution_context.provider
@@ -247,7 +262,8 @@ class ExternalTaskAgent(BaseAgent):
             include_directives=False, include_location=False)
 
     def _receipt_poster(self, user_id: str, account_id: str, origin: TaskOrigin) -> Optional[ReceiptPoster]:
-        """Posts a reminder create's receipt to the channel the run speaks in (the task's origin)."""
+        """Posts a reminder create's or a voice create's receipt to the channel the run speaks in (the task's origin:
+        on a voice request, the owner's primary chat Lelik put in the context)."""
         notifications = self._notifications
         if notifications is None:
             return None
@@ -326,6 +342,6 @@ class ExternalTaskAgent(BaseAgent):
 
 def _receipts(record: Record) -> List[DeliveryItem]:
     """The receipts of every chat create that ran, in call order: the owner's literal record of what waits for their
-    confirmation (a reminder create posted its own and returned none)."""
+    confirmation (a reminder create and a voice create posted their own and returned none)."""
     return [item for _, result in record for item in result.delivery_items
             if item.type == EXTERNAL_TASK_RECEIPT_DELIVERY]

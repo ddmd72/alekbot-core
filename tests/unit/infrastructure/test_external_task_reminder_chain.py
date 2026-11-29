@@ -3,13 +3,15 @@
 The real stack end to end: `ExecuteReminderTask` over the real note adapter, the real `UserNotificationService`, the real
 coordinator and registry, a real Smart and the lazily built `ExternalTaskAgent` over the real `ExternalTaskService`
 (the chain of `test_external_task_specialist_chain.py`); Smart and the specialist are scripted models. The task is queued
-at once, with no receipt and no command, and its origin is the channel the reminder spoke in. Alex Doe is `usr-1`.
+at once, with no confirmation and no command; its show-only receipt is posted by the create through the same
+`UserNotificationService` as in production, and its origin is the channel the reminder spoke in. Alex Doe is `usr-1`.
 """
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 from src.adapters import firestore_agent_note_adapter
+from src.adapters.file_localization_adapter import FileLocalizationAdapter
 from src.adapters.firestore_agent_note_adapter import FirestoreAgentNoteAdapter
 from src.config.environment import EnvironmentConfig
 from src.domain.agent_note import NoteCreate
@@ -21,6 +23,7 @@ from src.domain.user import UserBotConfig
 from src.infrastructure.notification_sla import NOTIFICATION_SLA
 from src.services.execute_reminder_task import ExecuteReminderTask
 from src.services.inactive_user_check import InactiveUserCheck
+from src.services.localization_service import LocalizationService
 from src.services.user_notification_service import UserNotificationService
 from tests.support.clock_instants import pin_datetime
 from tests.support.external_task_world import ORIGIN, TEXT, TITLE, USER_ID, ExternalTaskWorld
@@ -35,11 +38,20 @@ S = ExternalTaskStatus
 
 
 class Channel:
+    """The run's channel: the answer's text in `posts`, the create's receipt (file, literal) in `receipt`."""
+
     def __init__(self) -> None:
         self.posts = []
+        self.receipt = []
 
     async def send_long_text(self, text: str, link_list=None) -> None:
         self.posts.append(text)
+
+    async def send_file(self, content: bytes, filename: str, title: str, thread_id=None) -> None:
+        self.receipt.append(("file", filename))
+
+    async def send_literal(self, text: str, thread_id=None) -> None:
+        self.receipt.append(("literal", text))
 
 
 class Sessions:
@@ -59,7 +71,7 @@ async def test_the_run_origin_constant_is_the_one_the_reminder_runner_stamps(mon
     assert REMINDER_RUN_ORIGIN == f"background:{call['origin_detail']}"      # notify stamps `background:<origin_detail>`
 
 
-async def test_a_reminder_fire_hands_a_task_to_the_queue_with_no_confirmation_and_no_receipt(monkeypatch):
+async def test_a_reminder_fire_hands_a_task_to_the_queue_with_no_confirmation_and_a_show_only_receipt(monkeypatch):
     world = await ExternalTaskWorld().seed()
     notes = FirestoreAgentNoteAdapter(EvalDb(), EnvironmentConfig())
     pin_datetime(monkeypatch, firestore_agent_note_adapter, T0)
@@ -68,7 +80,8 @@ async def test_a_reminder_fire_hands_a_task_to_the_queue_with_no_confirmation_an
 
     smart_llm = ScriptedLLM([tools(HAND_OFF), text("The irrigation comparison went to research.")])
     specialist_llm = ScriptedLLM([tools(CREATE), text("Queued.")])
-    coordinator = _chain(world, specialist_llm)
+    receipts = SimpleNamespace()      # the specialist's notifier: bound below to the one service, as in production
+    coordinator = _chain(world, specialist_llm, notifications=receipts)
     smart = smart_rig(smart_llm, user_id=USER_ID, coordinator=coordinator, session_store=SimpleNamespace(
         load_session=_sessions([])), user_config=UserBotConfig(external_tasks_enabled=True))
     coordinator.register_agent(smart)
@@ -79,7 +92,9 @@ async def test_a_reminder_fire_hands_a_task_to_the_queue_with_no_confirmation_an
     factory.create.return_value = channel
     notifications = UserNotificationService(
         state_repo=state_repo, channel_factory=factory, coordinator=coordinator, notification_sla=NOTIFICATION_SLA,
-        session_store=sessions, inactive_users=InactiveUserCheck(world.users))
+        session_store=sessions, inactive_users=InactiveUserCheck(world.users),
+        localization=LocalizationService(FileLocalizationAdapter()))
+    receipts.post_task_receipt = notifications.post_task_receipt
     runner = ExecuteReminderTask(
         notes_port=notes, user_repo=world.users, ensure_agents=AsyncMock(), notification_service=notifications)
 
@@ -95,4 +110,7 @@ async def test_a_reminder_fire_hands_a_task_to_the_queue_with_no_confirmation_an
     [(_, created)] = tool_results(specialist_llm)
     assert created == NOTE_QUEUED.format(task_id=task.task_id, worker="research", title=TITLE)
     assert channel.posts == ["The irrigation comparison went to research."]                            # text only
+    [(filed, filename), (lit, message)] = channel.receipt                       # the create's show-only receipt
+    assert (filed, filename, lit) == ("file", f"task-{task.task_id}.txt", "literal")
+    assert task.task_id in message and "$task send" not in message
     assert [j["kind"] for j in world.jobs("external_task_timer")] == ["deadline"]
