@@ -6,9 +6,9 @@ it here through its task registry (built by `composition/worker_setup.py`).
 from __future__ import annotations
 
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Tuple
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional, Tuple
 
-from ..domain.complexity_settings import resolve_complexity_settings
+from ..domain.config_resolution import EffectiveConfig, EffectiveFor
 from ..domain.notification_kind import NotificationKind
 from ..domain.notify_result import is_empty_answer, is_retryable_failure, is_turn_cap
 from ..domain.reminder_alert import build_reminder_alert, build_reminder_alert_summary
@@ -48,9 +48,13 @@ class ExecuteReminderTask:
         user_repo: UserRepository,
         ensure_agents: Callable[[str], Awaitable[Any]],
         notification_service: "UserNotificationService",
+        effective_config: Optional[EffectiveFor] = None,
     ) -> None:
         self._notes_port = notes_port
         self._user_repo = user_repo
+        # The user's resolved configuration (ConfigurationService.effective_for), for the SLA tier; None (a task built
+        # without it) reads the built-in table. Production always wires it (tests/unit/composition/wiring_none_ledger.txt).
+        self._effective_config = effective_config
         self._ensure_agents = ensure_agents
         self._notification = notification_service
 
@@ -134,12 +138,13 @@ class ExecuteReminderTask:
         await self._ensure_agents(user_id)
 
         task_complexity = note.complexity.value if note.complexity else "simple_analytics"
-        # The SLA tier comes from the SAME merge TaskExecutionResolver applies (user overrides over the defaults):
+        # The SLA tier comes from the SAME resolution TaskExecutionResolver applies (EffectiveConfig.complexity_settings):
         # the raw defaults table set the clock for one tier while the work ran at another. ``tier=None`` = the kind's
         # default budget (notify()); only kinds with ``tier_overrides`` consume it.
         sla_tier = None
         if note.complexity is not None:
-            settings = resolve_complexity_settings(note.complexity, user_profile.config)
+            resolved = await self._effective_config(user_id) if self._effective_config else EffectiveConfig({})
+            settings = resolved.complexity_settings(note.complexity)
             if settings is not None:
                 sla_tier = settings.tier
 

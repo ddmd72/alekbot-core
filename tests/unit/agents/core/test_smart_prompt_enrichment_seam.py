@@ -45,6 +45,7 @@ from tests.support.seam_world import (
     ACCOUNT, OTHER_SLACK, PRIMARY, T0, USER, ChatChannel, SeamWorld, require, slack_turn,
 )
 from tests.support.tool_e2e import smart_rig
+from tests.support.model_settings import resolved
 
 EMAILS = [
     {"email_id": "m1", "from": "user@example.com", "subject": "Your flight booking AAA→BBB",
@@ -138,7 +139,8 @@ async def seam(monkeypatch: Any, *smart_script: Any, router_script: Optional[Lis
     builder = PromptBuilder(store.repo, assembly_service=build_prompt_assembly_service(world.db, world.env)[0])
     smart_llm = TieredLLM(list(smart_script))
     smart = smart_rig(smart_llm, coordinator=world.coordinator, prompt_builder=builder,
-                      resolver=resolver_over(smart_llm), user_config=UserBotConfig(), session_store=world.sessions)
+                      resolver=resolver_over(smart_llm), user_config=resolved(UserBotConfig()),
+                      session_store=world.sessions)
     world.coordinator.register_agent(smart)
     router_llm: Optional[ScriptedLLM] = None
     slots, search = RecordingSlots(), StoreSearch(store)

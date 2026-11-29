@@ -30,6 +30,7 @@ from tests.support.drive_service_spec_mock import spec_drive_service
 from tests.support.scripted_llm import calls, script
 
 from .drive_eval_samples import MANIFEST
+from tests.support.model_settings import resolved
 
 CONTEXT = {"user_id": "u1", "account_id": "a1"}
 # method: (positional arguments after context and user_id, keywords, the logged arguments)
@@ -228,7 +229,7 @@ async def test_every_write_tool_of_the_specialist_is_stubbed_in_the_dry_run():
     log = DriveOpLog()
     with DryRunDriveOperations(log):
         agent = build_drive_specialist("u1", context_builder=_context_builder(), prompt_builder=prompts,
-                                       user_config=UserBotConfig(), operations=ops, alert_sink=None)
+                                       user_config=UserBotConfig(), operations=ops, alert_sink=None, model_settings=resolved(UserBotConfig()))
         agent.coordinator = MagicMock()
         agent._call_llm, _ = script(
             calls((tt.COPY_FILE_TO_DRIVE, {"source_ref": "report.docx"}),

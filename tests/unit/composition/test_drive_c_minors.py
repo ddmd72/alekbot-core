@@ -21,6 +21,7 @@ from src.domain.drive_index_run import READER_IMAGE_MAX_BYTES, original_fallback
 from src.domain.user import UserBotConfig
 from src.infrastructure.drive_model_call import build_drive_prompt
 from tests.unit.agents.drive_model_fakes import RoutedLLM, context, prompt_builder, reply
+from tests.support.model_settings import resolving
 
 JPEG = b"\xff\xd8\xff\xe0"
 
@@ -43,10 +44,10 @@ def test_the_original_fallback_uses_the_same_cap():
 
 def _reader(llm):
     users = AsyncMock()
-    users.get_user.return_value = SimpleNamespace(config=UserBotConfig())
+    users.get_user.return_value = SimpleNamespace(account_id=None, config=UserBotConfig())
     contexts = MagicMock()
     contexts.build.return_value = context(llm)
-    return DriveReaderRunner(contexts, users, prompt_builder(), MagicMock()), users, contexts
+    return DriveReaderRunner(contexts, users, prompt_builder(), MagicMock(), effective_config=resolving(users)), users, contexts
 
 
 @pytest.mark.parametrize("size,sent", [(MAX_VISION_IMAGE_BYTES, True), (MAX_VISION_IMAGE_BYTES + 1, False)])
@@ -68,10 +69,10 @@ async def test_triage_never_sends_a_thumbnail_over_the_cap():
 
     llm = RoutedLLM(handler)
     users = AsyncMock()
-    users.get_user.return_value = SimpleNamespace(config=UserBotConfig())
+    users.get_user.return_value = SimpleNamespace(account_id=None, config=UserBotConfig())
     contexts = MagicMock()
     contexts.build.return_value = context(llm)
-    runner = DriveTriageRunner(contexts, users, prompt_builder())
+    runner = DriveTriageRunner(contexts, users, prompt_builder(), effective_config=resolving(users))
     images = [TriageImage(item_id="small", thumbnail=JPEG + b"x", mime_type="image/jpeg", camera_prior=False),
               TriageImage(item_id="big", thumbnail=JPEG + b"x" * MAX_VISION_IMAGE_BYTES, mime_type="image/jpeg",
                           camera_prior=False)]
@@ -125,7 +126,7 @@ async def test_a_rejected_assembly_is_rebuilt_once_the_missing_token_is_uploaded
     missing = docs.pop("OUTPUT_FORMAT_DRIVE_READER")
     assembly, _ = build_prompt_assembly_service(_prompt_db(docs), EnvironmentConfig())
     extractors, _ = build_drive_model_extractors(parser=MagicMock(), users=MagicMock(), account_repo=MagicMock(),
-                                                 assembly_service=assembly, keys={})
+                                                 assembly_service=assembly, keys={}, effective_config=resolving(MagicMock()))
     builder = extractors[READER]._prompt_builder
     with pytest.raises(DriveModelUnavailable):
         await build_drive_prompt(builder, "drive_reader")   # incomplete: no output_format section

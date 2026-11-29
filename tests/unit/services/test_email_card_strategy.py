@@ -10,6 +10,7 @@ from src.domain.user import PerformanceTier, UserBotConfig, _DEFAULT_AGENT_TIERS
 from src.ports.llm_port import LLMPort, ProviderCapabilities
 from src.services.agent_context_builder import AgentContextBuilder, AgentProviderStrategy
 from src.services.provider_registry import ProviderRegistry
+from tests.support.model_settings import resolved
 
 
 def _provider(name: str) -> MagicMock:
@@ -32,7 +33,7 @@ def test_no_user_configuration_resolves_a_fallback_or_another_provider(provider)
         registry.register(name, _provider(name))
     config = UserBotConfig(agent_providers={"email_card": provider} if provider else {})
 
-    context = AgentContextBuilder(registry, InMemoryProviderResilience()).build("email_card", config)
+    context = AgentContextBuilder(registry, InMemoryProviderResilience()).build("email_card", resolved(config))
 
     assert context.provider_name == "gemini"
     assert context.fallback_provider is None and context.fallback_provider_name is None

@@ -13,6 +13,7 @@ from src.domain.user import UserBotConfig
 from src.ports.llm_port import LLMPort, ProviderCapabilities
 from src.services.agent_context_builder import AgentContextBuilder, AgentProviderStrategy
 from src.services.provider_registry import ProviderRegistry
+from tests.support.model_settings import resolved
 
 MEMORY_WRITERS = ("consolidation", "tutor_extractor")
 
@@ -39,7 +40,7 @@ def test_no_provider_choice_resolves_a_fallback(agent_type, provider):
     builder = AgentContextBuilder(registry, InMemoryProviderResilience())
     config = UserBotConfig(agent_providers={agent_type: provider})
 
-    context = builder.build(agent_type, config)
+    context = builder.build(agent_type, resolved(config))
 
     assert context.provider_name == provider
     assert context.fallback_provider is None and context.fallback_provider_name is None
@@ -52,6 +53,6 @@ def test_an_agent_that_does_declare_a_fallback_still_resolves_one():
         registry.register(name, llm)
     builder = AgentContextBuilder(registry, InMemoryProviderResilience())
 
-    context = builder.build("tutor", UserBotConfig())
+    context = builder.build("tutor", resolved(UserBotConfig()))
 
     assert context.provider_name == "openai" and context.fallback_provider_name == "gemini"

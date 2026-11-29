@@ -18,6 +18,7 @@ from src.domain.exceptions import LLMClientError, LLMRateLimitError
 from src.domain.user import UserBotConfig
 from src.infrastructure.drive_model_call import DriveModelCallFailed
 from tests.unit.agents.drive_model_fakes import RoutedLLM, ScriptedLLM, context, file_bytes, prompt_builder, reply
+from tests.support.model_settings import resolving
 
 # claude-haiku-5-5 at $0.10 / $0.50 per million tokens; reply() bills 1000 in + 200 out
 CALL_COST = 1000 * 0.10e-6 + 200 * 0.50e-6
@@ -113,7 +114,7 @@ class _Cutter:
 
 def _users():
     users = AsyncMock()
-    users.get_user.return_value = SimpleNamespace(config=UserBotConfig())
+    users.get_user.return_value = SimpleNamespace(account_id=None, config=UserBotConfig())
     return users
 
 
@@ -137,7 +138,7 @@ async def test_reader_outage_on_window_9_carries_windows_1_to_8(tmp_path):
     source = tmp_path / "f.pdf"
     source.write_bytes(b"%PDF")
     llm = RoutedLLM(handler)
-    runner = DriveReaderRunner(_contexts(llm), _users(), prompt_builder(), _Cutter(120))
+    runner = DriveReaderRunner(_contexts(llm), _users(), prompt_builder(), _Cutter(120), effective_config=resolving(_users()))
     request = ExtractionRequest(path=str(source), name="f.pdf", kind="pdf", mime_type="application/pdf",
                                 user_id="u", account_id="a", max_model_pages=500)
     with pytest.raises(DriveModelUnavailable) as failed:
@@ -163,7 +164,7 @@ async def test_triage_outage_after_a_halved_batch_carries_the_answered_half():
         return LLMRateLimitError("429", http_status=429)
 
     llm = RoutedLLM(handler)
-    runner = DriveTriageRunner(_contexts(llm), _users(), prompt_builder())
+    runner = DriveTriageRunner(_contexts(llm), _users(), prompt_builder(), effective_config=resolving(_users()))
     images = [TriageImage(item_id=f"i{n}", thumbnail=JPEG, mime_type="image/jpeg", camera_prior=False)
               for n in range(4)]
     # triage v2 (§25.13.1): the outage is the reply's status, never an exception, and the answered half travels as

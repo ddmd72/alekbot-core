@@ -14,6 +14,7 @@ from src.adapters.firestore_agent_note_adapter import FirestoreAgentNoteAdapter
 from src.config.environment import EnvironmentConfig
 from src.domain.agent import AgentStatus
 from src.domain.agent_note import NoteCreate
+from src.domain import complexity_settings
 from src.domain.complexity_settings import ComplexitySettings
 from src.domain.notification_kind import NotificationKind
 from src.domain.notify_result import TURN_CAP_ERROR, NotifyResult
@@ -27,6 +28,7 @@ from src.adapters import firestore_agent_note_adapter
 from tests.support.clock_instants import pin_datetime
 from tests.support.firestore_eval import EvalDb
 from tests.support.redelivery_world import ACCOUNT, T0, USER, AgentFactoryFake, UserDirectory
+from tests.support.model_settings import resolving
 
 DELIVERED = NotifyResult(delivered=True, agent_status=AgentStatus.SUCCESS, sent=True)
 EMPTY = NotifyResult(delivered=False, agent_status=AgentStatus.FAILED, error="empty_answer")
@@ -75,7 +77,7 @@ class Rig:
         self.sink = sink
         self.task = ExecuteReminderTask(
             notes_port=self.notes, user_repo=self.users, ensure_agents=self._ensure,
-            notification_service=self.notifier)
+            notification_service=self.notifier, effective_config=resolving(self.users))
 
     async def _ensure(self, user_id: str) -> None:
         self.order.append("ensure")
@@ -260,7 +262,8 @@ async def test_the_sla_tier_follows_the_users_override_of_the_notes_complexity(m
 async def test_a_complexity_with_no_settings_leaves_the_tier_to_the_kind(monkeypatch):
     rig = Rig()
     note_id = await rig.seed(monkeypatch, complexity=TaskComplexity.DEEP_REASONING)
-    monkeypatch.setattr("src.services.execute_reminder_task.resolve_complexity_settings", lambda complexity, config: None)
+    # S4: the resolver gives no settings for a complexity the built-in table has no entry for
+    monkeypatch.delitem(complexity_settings.DEFAULT_COMPLEXITY_SETTINGS, TaskComplexity.DEEP_REASONING)
 
     await rig.run(note_id)
 

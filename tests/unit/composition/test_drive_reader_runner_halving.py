@@ -19,6 +19,7 @@ from src.infrastructure.drive_model_call import (
     DriveInputTooLarge, DriveModelCallFailed, DriveModelTimedOut, classify_model_error,
 )
 from tests.unit.agents.drive_model_fakes import RoutedLLM, context, file_bytes, prompt_builder, reply
+from tests.support.model_settings import resolving
 
 S = ExtractionStatus
 
@@ -58,11 +59,11 @@ def _key(request):
 def _runner(handler, pages_total=25):
     llm = RoutedLLM(handler)
     users = AsyncMock()
-    users.get_user.return_value = SimpleNamespace(config=UserBotConfig())
+    users.get_user.return_value = SimpleNamespace(account_id=None, config=UserBotConfig())
     contexts = MagicMock()
     contexts.build.return_value = context(llm)
     cutter = _Cutter(pages_total)
-    return DriveReaderRunner(contexts, users, prompt_builder(), cutter), llm, cutter
+    return DriveReaderRunner(contexts, users, prompt_builder(), cutter, effective_config=resolving(users)), llm, cutter
 
 
 def _request(tmp_path):

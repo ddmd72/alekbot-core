@@ -24,6 +24,7 @@ from src.domain.user import UserBotConfig
 from src.infrastructure.agent_config import DRIVE
 from src.infrastructure.drive_operations import DriveOperations
 from tests.support.scripted_llm import calls, script
+from tests.support.model_settings import resolved
 
 
 def _ctx(config: UserBotConfig) -> _UserContext:
@@ -31,7 +32,7 @@ def _ctx(config: UserBotConfig) -> _UserContext:
     profile.config = config
     prompts = AsyncMock(name="prompt_builder")
     prompts.build_for_agent.return_value = f"DriveAgent extends Agent {{}}\n\n{PROMPT_CACHE_BOUNDARY}"
-    return _UserContext(user_profile=profile, prompt_builder=prompts)
+    return _UserContext(user_profile=profile, prompt_builder=prompts, model_settings=resolved(profile.config))
 
 
 def _factory(**over) -> SimpleNamespace:
@@ -75,7 +76,9 @@ async def test_the_agent_is_built_from_the_users_config():
     agent = UserAgentFactory._build_drive(fake, "user-1", ctx)
     assert (agent.agent_id, agent.agent_type) == ("drive_agent_user-1", "drive")
     assert agent.config.timeout_ms == DRIVE.timeout_ms == 180_000
-    fake.context_builder.build.assert_called_once_with("drive", config)
+    # S4: the builder takes the context's resolved model settings, those of this same profile
+    fake.context_builder.build.assert_called_once_with("drive", ctx.model_settings)
+    assert fake.context_builder.build.call_args.args[1] is ctx.model_settings and ctx.user_profile.config is config
     assert agent.thinking == "medium"
     agent._call_llm, seen = script(calls((tt.REPORT_TOOL, {"note": "Listed nothing."})))
     await agent.execute(_msg())
@@ -88,7 +91,7 @@ async def test_the_agent_is_built_from_the_users_config():
 def test_a_users_agent_thinking_wins_over_the_default():
     agent = build_drive_specialist("u", context_builder=_factory().context_builder, prompt_builder=MagicMock(),
                                    user_config=UserBotConfig(agent_thinking={"drive": "low"}), operations=MagicMock(),
-                                   alert_sink=None)
+                                   alert_sink=None, model_settings=resolved(UserBotConfig(agent_thinking={"drive": "low"})))
     assert agent.thinking == "low"
 
 

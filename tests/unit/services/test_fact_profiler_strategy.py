@@ -11,6 +11,7 @@ from src.ports.llm_port import LLMPort, ProviderCapabilities
 from src.services.agent_context_builder import AgentContextBuilder, AgentProviderStrategy
 from src.services.prompt_cache_strategy import PromptCacheStrategy
 from src.services.provider_registry import ProviderRegistry
+from tests.support.model_settings import resolved
 
 
 def _provider(name: str) -> MagicMock:
@@ -34,7 +35,7 @@ def test_no_user_configuration_resolves_a_fallback_or_another_provider(provider)
     builder = AgentContextBuilder(registry, InMemoryProviderResilience())
     config = UserBotConfig(agent_providers={"fact_profiler": provider} if provider else {})
 
-    context = builder.build("fact_profiler", config)
+    context = builder.build("fact_profiler", resolved(config))
 
     assert context.provider_name == "claude"
     assert context.fallback_provider is None and context.fallback_provider_name is None

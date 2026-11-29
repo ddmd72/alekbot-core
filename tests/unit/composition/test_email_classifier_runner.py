@@ -41,6 +41,7 @@ from src.services.email_indexing_service import EmailIndexingService
 from src.services.provider_registry import ProviderRegistry
 from src.utils.telemetry import get_request_context, request_user_scope
 from tests.support.firestore_eval import EvalDb
+from tests.support.model_settings import resolving
 
 INDEXES_FILE = Path(__file__).resolve().parents[3] / "config" / "firestore.indexes.json"
 ACCOUNTS = "eval_domain_accounts_v2"
@@ -142,7 +143,7 @@ class World:
             context_builder=AgentContextBuilder(registry, resilience_port=InMemoryProviderResilience()),
             user_repo=_Users(*profiles), prompt_builder=_Prompts(),
             quota_service=FirestoreQuotaService(self.accounts), prompt_content_store=self.store,
-        )
+         effective_config=resolving(_Users(*profiles)))
 
     async def seed(self) -> None:
         for account_id in ("acc-1", "acc-2"):
@@ -308,7 +309,7 @@ async def test_a_classifier_that_cannot_be_built_fails_the_batch(world):
 
 
 async def test_a_runner_without_a_user_repository_refuses():
-    runner = EmailClassifierRunner(context_builder=None, user_repo=None, prompt_builder=_Prompts())
+    runner = EmailClassifierRunner(context_builder=None, user_repo=None, prompt_builder=_Prompts(), effective_config=resolving(None))
 
     with pytest.raises(RuntimeError, match="no user repository"):
         await runner.classify_batch([_meta("m1")], "usr-1", account_id="acc-1")

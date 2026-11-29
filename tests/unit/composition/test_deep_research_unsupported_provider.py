@@ -27,6 +27,7 @@ from src.ports.deep_research_port import DeepResearchPort
 from src.ports.prompt_builder_port import PromptBuilderPort
 from src.services.agent_context_builder import AgentContextBuilder
 from src.services.provider_registry import ProviderRegistry
+from tests.support.model_settings import resolved
 
 USER = "u1"
 QUERY = "Heat pumps in Springfield"
@@ -55,7 +56,7 @@ class DeepResearchOnlyFactory(AgentFactoryPort):
         # A working prompt builder: the agent now fails on a prompt-build failure, and this test is about routing.
         prompt_builder = AsyncMock(spec=PromptBuilderPort)
         prompt_builder.build_for_agent.return_value = "stub system prompt"
-        self._ctx = _UserContext(user_profile=SimpleNamespace(config=config), prompt_builder=prompt_builder)
+        self._ctx = _UserContext(user_profile=SimpleNamespace(config=config), prompt_builder=prompt_builder, model_settings=resolved(config))
 
     async def create_agent_on_demand(self, agent_type: str, user_id: str) -> bool:
         agent = UserAgentFactory._build_deep_research(self._owner, user_id, self._ctx)  # type: ignore[arg-type]
@@ -117,7 +118,7 @@ def test_the_chooser_raises_for_the_stale_provider_instead_of_resolving_the_defa
     jobs.register("claude", RecordingClaudeResearch())
 
     with pytest.raises(UnsupportedProviderError) as raised:
-        builder.resolve_async_context("deep_research", jobs, UserBotConfig(agent_providers={"deep_research": "openai"}))
+        builder.resolve_async_context("deep_research", jobs, resolved(UserBotConfig(agent_providers={"deep_research": "openai"})))
 
     assert (raised.value.agent_type, raised.value.provider) == ("deep_research", "openai")
 
@@ -125,7 +126,7 @@ def test_the_chooser_raises_for_the_stale_provider_instead_of_resolving_the_defa
 def test_the_claude_setting_builds_the_agent_over_the_claude_port():
     claude = RecordingClaudeResearch()
     ctx = _UserContext(user_profile=SimpleNamespace(config=UserBotConfig(agent_providers={"deep_research": "claude"})),  # type: ignore[arg-type]
-                       prompt_builder=None)  # type: ignore[arg-type]
+                       prompt_builder=None, model_settings=resolved(UserBotConfig(agent_providers={"deep_research": "claude"})))  # type: ignore[arg-type]
 
     agent = UserAgentFactory._build_deep_research(_owner(claude), USER, ctx)  # type: ignore[arg-type]
 

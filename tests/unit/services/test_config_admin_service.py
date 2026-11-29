@@ -546,3 +546,174 @@ class TestMemoryAndContext:
         row = {r.ref: r for r in (await w.service.view(AdminTarget.user(ALEX))).rows}[
             SettingRef("history_recent_full_turns")]
         assert (row.user, row.system, row.effective, row.source) == (0, 4, 4, Source.SYSTEM)
+
+
+# ------------------------------------------------------------------------------------------- the models group (S4)
+# The same world over the production built-in floor with a catalogue: `claude` serves two models, `gemini` and `openai`
+# one each (smart may run on claude, openai, gemini, grok; postprocessing on gemini only).
+
+from src.composition.built_in_config import build_built_in_config  # noqa: E402
+from src.domain.complexity_settings import ComplexitySettings  # noqa: E402
+from src.domain.model_settings import CodePin  # noqa: E402
+from src.domain.task_complexity import TaskComplexity  # noqa: E402
+from src.domain.user import PerformanceTier  # noqa: E402
+from src.ports.llm_port import LLMPort  # noqa: E402
+from src.services.provider_registry import ProviderRegistry  # noqa: E402
+
+MODELS = {"claude": {"eco": "claude-small", "balanced": "claude-mid", "performance": "claude-mid"},
+          "gemini": {"eco": "gemini-one", "balanced": "gemini-one", "performance": "gemini-one"},
+          "openai": {"eco": "openai-one", "balanced": "openai-one", "performance": "openai-one"}}
+
+
+class _TierModels(LLMPort):
+    def __init__(self, models):
+        self._models = models
+
+    def get_model_for_tier(self, tier):
+        return self._models.get(tier.value, self._models["eco"])
+
+    async def generate_content(self, *a, **k): ...
+    def supports_caching(self): return False
+    async def upload_file(self, *a, **k): ...
+    def get_capabilities(self): ...
+
+
+def _models_world(**configs: UserBotConfig) -> World:
+    world = World()
+    registry = ProviderRegistry()
+    for name, models in MODELS.items():
+        registry.register(name, _TierModels(models))
+    world.configuration = ConfigurationService(user_repo=world.users, account_repo=world.accounts,
+                                               built_in=build_built_in_config(registry=registry), system_store=world.system)
+    world.service = ConfigAdminService(
+        users=world.users, accounts=world.accounts, system_store=world.system, whitelist=world.whitelist,
+        facts_pins=world.pins, agents=world.agents, biography=world.biography, account_lock=world.locks.lock,
+        sessions=world.locks.devices, configuration=world.configuration, owner_user_id=OWNER, clock=world.clock)
+    return world
+
+
+def _ref(key: str, member: str) -> SettingRef:
+    return SettingRef(key, member)
+
+
+class TestModelsView:
+
+    async def test_the_view_carries_the_dense_agent_table_and_the_complexity_table(self):
+        w = _models_world()
+        await w.seed(clara=UserBotConfig(agent_providers={"smart": "claude"}, model_overrides={"smart": "claude-mid"}))
+        view = await w.service.view(AdminTarget.user(CLARA))
+        assert not any(r.group == "admin.group.models" for r in view.rows)           # only as the two tables
+        smart = next(row for row in view.models if row.agent_type == "smart")
+        assert (smart.tier.effective, smart.tier.source) == ("performance", Source.BUILT_IN)
+        assert (smart.provider.user, smart.provider.built_in, smart.provider.source) == ("claude", "gemini",
+                                                                                         Source.USER)
+        assert smart.effective_provider == "claude" and smart.allowed_providers == ("claude", "openai", "gemini",
+                                                                                     "grok")
+        assert smart.catalogue == ("claude-mid", "claude-small") and smart.effective_model == "claude-mid"
+        assert smart.thinking is not None and smart.model is not None and not smart.pin_outside_catalogue
+        quick = next(row for row in view.models if row.agent_type == "quick")
+        assert quick.thinking is None                                               # quick's wiring reads none
+        assert [row.complexity for row in view.complexity] == [c.value for c in TaskComplexity]
+        deep = next(row for row in view.complexity if row.complexity == "deep_reasoning")
+        assert (deep.tier.effective, deep.thinking.effective, deep.provider.effective) == ("performance", "high", None)
+
+    async def test_a_stored_pin_outside_the_catalogue_is_shown_and_kept(self):
+        w = _models_world()
+        await w.seed(clara=UserBotConfig(model_overrides={"smart": "retired-model-7"}))
+        smart = next(r for r in (await w.service.view(AdminTarget.user(CLARA))).models if r.agent_type == "smart")
+        assert smart.pin_outside_catalogue and smart.model.effective == "retired-model-7"
+        assert smart.effective_model == "retired-model-7"                           # applied, never dropped
+        assert w.user_doc(CLARA)["config"]["model_overrides"] == {"smart": "retired-model-7"}
+
+    async def test_a_stored_provider_the_agent_may_not_run_on_is_flagged_and_the_default_shown(self):
+        w = _models_world()
+        await w.seed(clara=UserBotConfig(agent_providers={"postprocessing": "claude"}))
+        row = next(r for r in (await w.service.view(AdminTarget.user(CLARA))).models if r.agent_type == "postprocessing")
+        assert row.provider_not_allowed and row.effective_provider == "gemini"
+        assert row.effective_model == "gemini-one"
+
+    async def test_an_agent_type_without_a_default_tier_shows_the_users_stored_default_tier(self):
+        w = _models_world()
+        await w.seed(clara=UserBotConfig(default_tier=PerformanceTier.BALANCED))
+        rows = {r.agent_type: r for r in (await w.service.view(AdminTarget.user(CLARA))).models}
+        assert rows["fact_query_slots"].effective_tier == "balanced"
+        assert rows["smart"].effective_tier == "performance"
+        alex = {r.agent_type: r for r in (await w.service.view(AdminTarget.user(ALEX))).models}
+        assert alex["fact_query_slots"].effective_tier == "eco"
+
+    async def test_the_code_pin_is_the_consolidation_models_built_in_on_claude(self):
+        w = _models_world()
+        await w.seed()
+        row = next(r for r in (await w.service.view(AdminTarget.system())).models if r.agent_type == "consolidation")
+        assert isinstance(row.code_pin, CodePin) and row.code_pin.provider == "claude"
+        assert row.effective_provider == "claude" and row.effective_model == row.code_pin.model
+
+
+class TestModelsChanges:
+
+    async def test_a_provider_outside_the_agents_allowed_set_is_refused(self):
+        w = _models_world()
+        await w.seed()
+        preview = await w.service.preview(AdminTarget.user(CLARA), [
+            SettingChange(_ref("agent_providers", "postprocessing"), "claude")])
+        assert preview.refusal is AdminRefusal.INVALID and preview.changes[0].invalid is Invalid.BAD_VALUE
+
+    async def test_a_pin_must_be_in_the_catalogue_of_the_provider_the_agent_runs_on(self):
+        w = _models_world()
+        await w.seed()
+        on_gemini = await w.service.preview(AdminTarget.user(CLARA), [
+            SettingChange(_ref("model_overrides", "smart"), "claude-mid")])
+        assert on_gemini.changes[0].invalid is Invalid.BAD_VALUE
+        with_provider = await w.service.preview(AdminTarget.user(CLARA), [
+            SettingChange(_ref("agent_providers", "smart"), "claude"),
+            SettingChange(_ref("model_overrides", "smart"), "claude-mid")])
+        assert with_provider.refusal is None
+        removing = await w.service.preview(AdminTarget.user(CLARA), [
+            SettingChange(_ref("model_overrides", "smart"), None)])
+        assert removing.refusal is None
+
+    async def test_an_account_tier_is_written_on_the_account_and_evicts_the_members_it_moves(self):
+        w = _models_world()
+        await w.seed(clara=UserBotConfig(agent_tiers={"smart": PerformanceTier.BALANCED}))
+        result = await w.apply(AdminTarget.account("acct-alex"), SettingChange(_ref("agent_tiers", "smart"), "ultra"))
+        assert result.applied
+        assert w.account_doc("acct-alex")["account_defaults"] == {"agent_tiers": {"smart": "ultra"}}
+        line = result.preview.changes[0]
+        assert line.affected.user_ids == (ALEX,)                    # clara keeps her own tier
+        assert w.agents.cached == {OWNER, CLARA}
+        assert (await w.configuration.effective_for(ALEX)).agent_tier("smart") is PerformanceTier.ULTRA
+        assert (await w.configuration.effective_for(CLARA)).agent_tier("smart") is PerformanceTier.BALANCED
+
+    async def test_a_complexity_field_is_written_alone_and_the_others_still_inherit(self):
+        w = _models_world()
+        await w.seed()
+        result = await w.apply(AdminTarget.user(CLARA),
+                               SettingChange(_ref("complexity_thinking", "deep_reasoning"), "medium"))
+        assert result.applied
+        stored = w.user_doc(CLARA)["config"]["complexity_settings_overrides"]
+        assert stored == {"deep_reasoning": {"thinking_effort": "medium"}}
+        got = (await w.configuration.effective_for(CLARA)).complexity_settings(TaskComplexity.DEEP_REASONING)
+        assert (got.tier, got.thinking_effort) == (PerformanceTier.PERFORMANCE, "medium")
+
+    async def test_a_system_tier_records_the_built_in_it_was_set_over(self):
+        w = _models_world()
+        await w.seed()
+        assert (await w.apply(AdminTarget.system(), SettingChange(_ref("agent_tiers", "quick"), "balanced"))).applied
+        assert w.system.entries["agent_tiers.quick"] == SystemEntry("balanced", "eco")
+        assert w.agents.cached == set()                             # every user moved: every snapshot evicted
+
+    async def test_a_tier_value_outside_the_tiers_is_refused(self):
+        w = _models_world()
+        await w.seed()
+        preview = await w.service.preview(AdminTarget.user(CLARA), [
+            SettingChange(_ref("agent_tiers", "smart"), "warp")])
+        assert preview.changes[0].invalid is Invalid.BAD_VALUE
+
+    async def test_a_stored_complexity_entry_of_the_old_shape_resolves_field_by_field(self):
+        w = _models_world()
+        await w.seed(clara=UserBotConfig(complexity_settings_overrides={
+            TaskComplexity.SIMPLE_ANALYTICS: ComplexitySettings(tier=PerformanceTier.ULTRA)}))
+        rows = {r.complexity: r for r in (await w.service.view(AdminTarget.user(CLARA))).complexity}
+        simple = rows["simple_analytics"]
+        assert (simple.tier.user, simple.tier.source) == ("ultra", Source.USER)
+        assert (simple.thinking.effective, simple.thinking.source) == ("low", Source.BUILT_IN)

@@ -206,3 +206,200 @@ class TestMemoryAndContext:
         empty = EffectiveConfig({})
         assert {d.key: getattr(empty, d.key) for d in MEMORY_AND_CONTEXT} == {
             d.key: d.built_in for d in MEMORY_AND_CONTEXT}
+
+
+# ------------------------------------------------------------------------------------------------ the models group
+# (CONFIG_OVERRIDE_HIERARCHY_RFC §5 S4) Each family at each level through the typed accessors the context builder reads.
+
+from src.domain import complexity_settings  # noqa: E402
+from src.domain.complexity_settings import DEFAULT_COMPLEXITY_SETTINGS, ComplexitySettings  # noqa: E402
+from src.domain.config_resolution import with_level_value  # noqa: E402
+from src.domain.model_settings import model_built_ins  # noqa: E402
+from src.domain.provider_catalogue import ProviderCatalogue  # noqa: E402
+from src.domain.setting_registry import (  # noqa: E402
+    AGENT_PROVIDERS, AGENT_THINKING, AGENT_TIERS, COMPLEXITY_PROVIDER, COMPLEXITY_THINKING, COMPLEXITY_TIER, MODEL_PINS,
+)
+from src.domain.task_complexity import TaskComplexity  # noqa: E402
+from src.domain.user import PerformanceTier, _DEFAULT_AGENT_TIERS  # noqa: E402
+
+# A floor as composition builds it, over a two-entry strategy: `smart` and `wiki_digest` (an agent type with no default
+# tier); thinking read by `smart` only, pins applied to both.
+FLOOR = BuiltInConfig(intent_access={}, **model_built_ins(
+    agent_types=("smart", "wiki_digest"), default_providers={"smart": "gemini", "wiki_digest": "claude"},
+    thinking_agents=("smart",), pinned_agents=("smart", "wiki_digest"),
+    catalogue=ProviderCatalogue(allowed_providers={"smart": ("claude", "gemini")})))
+DEEP, SIMPLE, SMALL = TaskComplexity.DEEP_REASONING, TaskComplexity.SIMPLE_ANALYTICS, TaskComplexity.SMALL_TALK
+
+# (declaration, member, a value each level stores, how the context builder reads it back)
+FAMILIES = [
+    (AGENT_TIERS, "smart", ("balanced", "ultra", "tier1"), lambda e: e.agent_tier("smart")),
+    (AGENT_PROVIDERS, "smart", ("claude", "openai", "grok"), lambda e: e.agent_provider("smart")),
+    (AGENT_THINKING, "smart", ("low", "medium", "xhigh"), lambda e: e.agent_thinking("smart")),
+    (MODEL_PINS, "smart", ("model-a", "model-b", "model-c"), lambda e: e.model_pin("smart")),
+    (COMPLEXITY_TIER, DEEP.value, ("eco", "balanced", "ultra"), lambda e: e.complexity_settings(DEEP).tier),
+    (COMPLEXITY_THINKING, DEEP.value, ("low", "medium", "none"), lambda e: e.complexity_settings(DEEP).thinking_effort),
+    (COMPLEXITY_PROVIDER, DEEP.value, ("grok", "openai", "claude"),
+     lambda e: e.complexity_settings(DEEP).provider_override),
+]
+
+
+def _levels(decl, member, system=None, account=None, user=None):
+    """The three levels storing `system` / `account` / `user` (None: the level does not set it) for one setting."""
+    sys_level = SystemLevel() if system is None else SystemLevel(
+        {decl.path(member): SystemEntry(system, FLOOR.value(decl, member))})
+    acct = None if account is None else with_level_value(None, decl, member, account)
+    own = None if user is None else with_level_value(None, decl, member, user)
+    return sys_level, acct, own
+
+
+@pytest.mark.parametrize("decl, member, values, read", FAMILIES, ids=lambda x: getattr(x, "key", None))
+class TestModelFamilies:
+
+    def test_the_most_specific_level_that_sets_it_wins(self, decl, member, values, read):
+        system_value, account_value, user_value = values
+        sys_level, acct, own = _levels(decl, member, system_value, account_value, user_value)
+        assert read(resolve(FLOOR, acct, own, sys_level)) == user_value
+        assert read(resolve(FLOOR, acct, None, sys_level)) == account_value
+        assert read(resolve(FLOOR, None, None, sys_level)) == system_value
+
+    def test_each_level_alone_reaches_the_reader_with_its_source(self, decl, member, values, read):
+        for index, source in enumerate((Source.SYSTEM, Source.ACCOUNT, Source.USER)):
+            stored = [None, None, None]
+            stored[index] = values[index]
+            effective = resolve(FLOOR, *(_levels(decl, member, *stored)[1:]), _levels(decl, member, *stored)[0])
+            assert read(effective) == values[index]
+            assert effective.get(SettingRef(decl.key, member)).source is source
+
+
+class TestModelBuiltIns:
+
+    def test_without_levels_the_agent_reads_its_built_ins(self):
+        effective = resolve(FLOOR, None, None)
+        assert effective.agent_tier("smart") is PerformanceTier.PERFORMANCE
+        assert effective.agent_provider("smart") == "gemini"                 # the strategy default, as a built-in
+        assert effective.agent_thinking("smart") is None and effective.model_pin("smart") is None
+        assert effective.get(SettingRef("agent_tiers", "smart")).source is Source.BUILT_IN
+
+    def test_an_agent_type_without_a_default_tier_runs_at_eco(self):
+        assert "wiki_digest" not in _DEFAULT_AGENT_TIERS
+        assert resolve(FLOOR, None, None).agent_tier("wiki_digest") is PerformanceTier.ECO
+        assert FLOOR.value(AGENT_TIERS, "wiki_digest") == "eco"
+        assert resolve(FLOOR, None, None).agent_tier("no_such_agent") is PerformanceTier.ECO
+
+    def test_a_stored_member_no_family_has_is_no_setting(self):
+        own = UserBotConfig(agent_tiers={"email_card": PerformanceTier.ULTRA},
+                            agent_thinking={"wiki_digest": "high"})      # wiki_digest reads no thinking
+        effective = resolve(FLOOR, None, own)
+        assert effective.agent_tier("email_card") is PerformanceTier.ECO
+        assert effective.agent_thinking("wiki_digest") is None
+
+    def test_a_tier_loaded_by_the_model_and_one_stored_as_text_read_alike(self):
+        own = UserBotConfig.model_validate({"agent_tiers": {"smart": "ultra"}})
+        assert resolve(FLOOR, None, own).agent_tier("smart") is PerformanceTier.ULTRA
+        text = SystemLevel({"agent_tiers.smart": SystemEntry("balanced", "performance")})
+        assert resolve(FLOOR, None, None, text).agent_tier("smart") is PerformanceTier.BALANCED
+
+    def test_an_agent_type_without_a_default_tier_falls_back_to_the_stored_default_tier(self):
+        """The getter's fallback before the registry (2 live users store BALANCED): kept, so no tier moves."""
+        own = UserBotConfig(default_tier=PerformanceTier.BALANCED)
+        assert resolve(FLOOR, None, own).agent_tier("wiki_digest") is PerformanceTier.BALANCED
+        assert resolve(FLOOR, None, own).agent_tier("no_such_agent") is PerformanceTier.BALANCED
+        assert resolve(FLOOR, None, own).agent_tier("smart") is PerformanceTier.PERFORMANCE      # a built-in wins
+        set_tier = with_level_value(own, AGENT_TIERS, "wiki_digest", "ultra")
+        assert resolve(FLOOR, None, set_tier).agent_tier("wiki_digest") is PerformanceTier.ULTRA  # a level wins
+        account = UserBotConfig(default_tier=PerformanceTier.TIER3)
+        assert resolve(FLOOR, account, None).agent_tier("wiki_digest") is PerformanceTier.TIER3   # no user level
+        assert resolve(FLOOR, account, UserBotConfig()).agent_tier("wiki_digest") is PerformanceTier.ECO
+
+    def test_a_thinking_effort_and_a_pin_read_as_stored(self):
+        """An empty effort stays empty (the drive and task agents tell it from None); a pin keeps its text, an empty
+        one is no pin."""
+        own = UserBotConfig(agent_thinking={"smart": ""}, model_overrides={"smart": " model-a "})
+        assert resolve(FLOOR, None, own).agent_thinking("smart") == ""
+        assert resolve(FLOOR, None, own).model_pin("smart") == " model-a "
+        assert resolve(FLOOR, None, UserBotConfig(model_overrides={"smart": ""})).model_pin("smart") is None
+
+    def test_a_system_tier_that_names_no_tier_reads_the_built_in(self):
+        bad = SystemLevel({"agent_tiers.smart": SystemEntry("warp", "performance")})
+        assert resolve(FLOOR, None, None, bad).agent_tier("smart") is PerformanceTier.PERFORMANCE
+
+    def test_a_provider_name_is_folded_and_an_empty_one_is_unset(self):
+        """An empty stored name reads as no provider (the context builder then takes the strategy's default)."""
+        assert resolve(FLOOR, None, UserBotConfig(agent_providers={"smart": " OpenAI "})).agent_provider("smart") \
+            == "openai"
+        assert resolve(FLOOR, None, UserBotConfig(agent_providers={"smart": ""})).agent_provider("smart") is None
+
+    def test_an_empty_resolution_reads_the_domain_built_ins(self):
+        """A consumer handed no resolution at all (`EffectiveConfig({})`: the card writer, the fact profiler)."""
+        empty = EffectiveConfig({})
+        assert empty.agent_tier("smart") is PerformanceTier.PERFORMANCE and empty.agent_tier("wiki_digest") \
+            is PerformanceTier.ECO
+        assert empty.agent_provider("smart") is None and empty.model_pin("smart") is None
+        assert empty.complexity_settings(SIMPLE) == DEFAULT_COMPLEXITY_SETTINGS[SIMPLE]
+
+    def test_the_provider_family_allows_the_strategy_providers_per_agent(self):
+        assert FLOOR.allowed(AGENT_PROVIDERS, "smart") == ("claude", "gemini")
+        assert FLOOR.allowed(COMPLEXITY_PROVIDER, DEEP.value) == ("claude", "gemini")      # Smart's
+        assert FLOOR.allowed(AGENT_TIERS, "smart") is None
+        assert declaration("agent_providers").validate(
+            level=list(declaration("agent_providers").levels)[0], member="smart", value="grok",
+            family_members=FLOOR.family("agent_providers"), allowed=FLOOR.allowed(AGENT_PROVIDERS, "smart")) \
+            is not None
+
+
+class TestComplexitySettings:
+    """Smart's settings per router complexity, field by field over the levels and the built-in table (the merge
+    `resolve_complexity_settings` did for one stored level, now over three)."""
+
+    @pytest.mark.parametrize("complexity", list(TaskComplexity))
+    def test_without_levels_every_complexity_takes_its_built_in_entry(self, complexity):
+        assert resolve(FLOOR, None, None).complexity_settings(complexity) == DEFAULT_COMPLEXITY_SETTINGS[complexity]
+
+    def test_a_full_override_wins_on_every_field(self):
+        own = UserBotConfig(complexity_settings_overrides={SIMPLE: ComplexitySettings(
+            tier=PerformanceTier.PERFORMANCE, thinking_effort="medium", provider_override="grok")})
+        got = resolve(FLOOR, None, own).complexity_settings(SIMPLE)
+        assert (got.tier, got.thinking_effort, got.provider_override) == (PerformanceTier.PERFORMANCE, "medium", "grok")
+
+    def test_a_partial_override_keeps_the_other_fields(self):
+        """tier only: the built-in thinking effort ("low") survives."""
+        own = UserBotConfig(complexity_settings_overrides={SIMPLE: ComplexitySettings(tier=PerformanceTier.ULTRA)})
+        got = resolve(FLOOR, None, own).complexity_settings(SIMPLE)
+        assert (got.tier, got.thinking_effort, got.provider_override) == (PerformanceTier.ULTRA, "low", None)
+
+    def test_fields_of_one_complexity_come_from_different_levels(self):
+        system = SystemLevel({"complexity_settings_overrides.deep_reasoning.tier": SystemEntry("ultra", "performance")})
+        account = UserBotConfig(complexity_settings_overrides={DEEP: ComplexitySettings(thinking_effort="medium")})
+        own = UserBotConfig(complexity_settings_overrides={DEEP: ComplexitySettings(provider_override="claude")})
+        got = resolve(FLOOR, account, own, system).complexity_settings(DEEP)
+        assert (got.tier, got.thinking_effort, got.provider_override) == (PerformanceTier.ULTRA, "medium", "claude")
+
+    def test_an_override_of_another_complexity_does_not_leak(self):
+        own = UserBotConfig(complexity_settings_overrides={DEEP: ComplexitySettings(
+            tier=PerformanceTier.ULTRA, provider_override="grok")})
+        got = resolve(FLOOR, None, own).complexity_settings(SIMPLE)
+        assert got.tier is PerformanceTier.BALANCED and got.provider_override is None
+
+    def test_resolving_does_not_mutate_the_built_in_table(self):
+        own = UserBotConfig(complexity_settings_overrides={SMALL: ComplexitySettings(tier=PerformanceTier.ULTRA)})
+        resolve(FLOOR, None, own).complexity_settings(SMALL)
+        assert DEFAULT_COMPLEXITY_SETTINGS[SMALL].tier is PerformanceTier.ECO
+
+    def test_a_stored_intent_remap_is_no_setting(self):
+        own = UserBotConfig(complexity_settings_overrides={SIMPLE: ComplexitySettings(intent_remap={"a": "b"})})
+        assert resolve(FLOOR, None, own).complexity_settings(SIMPLE).intent_remap == {}
+
+    def test_a_complexity_absent_from_the_built_in_table_resolves_to_none(self, monkeypatch):
+        monkeypatch.setattr(complexity_settings, "DEFAULT_COMPLEXITY_SETTINGS", {})
+        assert resolve(FLOOR, None, None).complexity_settings(SMALL) is None
+
+    def test_a_level_written_field_by_field_keeps_the_entry_sparse(self):
+        """The area writes one field of an entry; the others stay unset at that level."""
+        one = with_level_value(None, COMPLEXITY_THINKING, DEEP.value, "medium")
+        entry = one.complexity_settings_overrides[DEEP.value]
+        assert (entry.tier, entry.thinking_effort, entry.provider_override) == (None, "medium", None)
+        both = with_level_value(one, COMPLEXITY_TIER, DEEP.value, "eco")
+        assert both.complexity_settings_overrides[DEEP.value].thinking_effort == "medium"
+        cleared = with_level_value(both, COMPLEXITY_THINKING, DEEP.value, None)
+        got = resolve(FLOOR, None, cleared).complexity_settings(DEEP)
+        assert (got.tier, got.thinking_effort) == (PerformanceTier.ECO, "high")

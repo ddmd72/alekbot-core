@@ -67,10 +67,9 @@ DEFAULT_VOICE_FACT_DOMAINS = voice_open_default()
 # reads as DEFAULT_VOICE_FACT_DOMAINS (UserBotConfig.voice_domain_keys).
 LEGACY_DEFAULT_VOICE_FACT_DOMAINS = ("biographical", "preference")
 
-# Default per-agent tiers used as a fallback in get_tier_for_agent.
-# Kept outside the class so it can be referenced by both default_factory and the method
-# without a forward reference. Add new agent types here; existing users with stale
-# stored agent_tiers dicts will pick up the new defaults automatically.
+# The built-in tier of each agent type: the tier family's built-in (`model_settings.model_built_ins`), under the
+# USER, ACCOUNT and SYSTEM levels; an agent type absent here runs at the stored `default_tier` (ECO unless set). Add new agent
+# types here.
 _DEFAULT_AGENT_TIERS: Dict[str, "PerformanceTier"] = {
     "router": PerformanceTier.ECO,
     "quick": PerformanceTier.ECO,
@@ -89,7 +88,7 @@ _DEFAULT_AGENT_TIERS: Dict[str, "PerformanceTier"] = {
     # is a cheap-tier job" — unlike tutor_extractor, this is mechanical
     # end-of-call summarization, not a judgment call about what to remember
     # (it has no CompanionRecord store to write judgment calls into at all).
-    # Explicit pin, not left to fall through to self.default_tier: not
+    # Explicit pin, not left to fall through to the ECO fallback: not
     # manifest-registered (same as tutor_extractor), so
     # test_every_llm_agent_has_a_default_tier can't catch a missing entry here.
     "lelik_summarizer": PerformanceTier.ECO,
@@ -168,7 +167,7 @@ _DEFAULT_AGENT_TIERS: Dict[str, "PerformanceTier"] = {
     "video_generation": PerformanceTier.PERFORMANCE,  # motion-prompt quality — same reasoning as image_generation
 }
 # Every entry here was missing until 2026-08-23 for "compute"/"tasks"/"image_generation" —
-# each agent fell through silently to self.default_tier (ECO unless the user configured
+# each agent fell through silently to the user's default tier (ECO unless the user configured
 # otherwise) with no error, no log line, nothing. NEW_AGENT_PLAYBOOK.md's "Which
 # PerformanceTier?" question never told implementers to add the answer HERE. Every agent_type
 # in agent_manifest.ALL_DESCRIPTORS that makes an LLM call must have an entry — enforced by
@@ -205,16 +204,24 @@ class UserBotConfig(BaseModel):
     # Plan: docs/architecture/provider_refactor/PROVIDER_REFACTOR_EXECUTION_PLAN.md
     # Purpose: Abstract performance tier from provider-specific model strings
     # ========================================================================
+    # The tier of an agent type with no `_DEFAULT_AGENT_TIERS` entry when no level sets one
+    # (`EffectiveConfig.agent_tier`; CONFIG_OVERRIDE_HIERARCHY_RFC §5 S4 keeps it so no user's tier moves). Not a setting
+    # of the area; the strip tool reports a stored value other than ECO.
     default_tier: PerformanceTier = PerformanceTier.ECO
-    agent_tiers: Optional[Dict[str, PerformanceTier]] = Field(
-        default_factory=lambda: dict(_DEFAULT_AGENT_TIERS)
-    )
+    # The models group (USER: UserProfile.config, ACCOUNT: BillingAccount.account_defaults): per-agent tier, provider,
+    # thinking effort and model pin, and Smart's settings per complexity, each a registry family
+    # (`setting_registry.MODEL_SETTINGS`). Sparse: an absent member inherits; every consumer reads the resolved value
+    # (`EffectiveConfig.agent_tier` / `agent_provider` / `agent_thinking` / `model_pin` / `complexity_settings`),
+    # never these fields. A stored value equal to what it inherits is removed by `scripts/config/strip_inherited.py`.
+    agent_tiers: Optional[Dict[str, PerformanceTier]] = Field(default_factory=dict)
 
     # ========================================================================
     # NEW Provider Refactor Session 9: Provider preference & model overrides
     # Plan: docs/architecture/provider_refactor/PROVIDER_REFACTOR_EXECUTION_PLAN.md
     # Purpose: Allow user-level provider choice and power-user model overrides
     # ========================================================================
+    # Unread since S4 (a global provider between the per-agent one and the strategy default): the strip tool reports
+    # every stored value for the owner to move into per-agent providers or drop; the field goes in S6.
     provider_preference: Optional[str] = None  # "gemini" | "claude" | "openai"
     
     # ========================================================================
@@ -385,40 +392,6 @@ class UserBotConfig(BaseModel):
     # Purpose: Single source of truth for prompt customization
     # ========================================================================
     prompt_preferences: PromptPreferences = Field(default_factory=PromptPreferences)
-
-    def get_tier_for_agent(self, agent_type: str) -> PerformanceTier:
-        """Return the configured performance tier for a given agent type.
-
-        Resolution order:
-        1. Per-agent override from self.agent_tiers (user/account stored config)
-        2. Class-level default from _DEFAULT_AGENT_TIERS (for known agent types)
-        3. self.default_tier (for unknown agent types)
-
-        The class-level fallback ensures that new agent types added to
-        _DEFAULT_AGENT_TIERS are picked up even for users whose stored
-        agent_tiers dict predates the addition of that agent.
-        """
-        stored = self.agent_tiers or {}
-        return stored.get(
-            agent_type,
-            _DEFAULT_AGENT_TIERS.get(agent_type, self.default_tier),
-        )
-
-    def get_model_override(self, agent_type: str) -> Optional[str]:
-        """Return model override for agent type if exists."""
-        return self.model_overrides.get(agent_type)
-    
-    def get_provider_for_agent(self, agent_type: str) -> Optional[str]:
-        """Return provider override for specific agent type if exists."""
-        if not self.agent_providers:
-            return None
-        return self.agent_providers.get(agent_type)
-
-    def get_thinking_for_agent(self, agent_type: str) -> Optional[str]:
-        """Return thinking effort override for specific agent type if exists."""
-        if not self.agent_thinking:
-            return None
-        return self.agent_thinking.get(agent_type)
 
     def voice_domain_keys(self) -> Tuple[Tuple[str, ...], Tuple[str, ...]]:
         """Lelik's voice list as registry keys, and the stored values that map to none (fact profile RFC §6 row 4).

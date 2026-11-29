@@ -10,6 +10,7 @@ from src.ports.llm_port import LLMPort, ProviderCapabilities
 from src.ports.image_generation_port import GeneratedImage, ImageGenerationPort
 from src.ports.video_generation_port import VideoGenerationPort, VideoPollResult
 from src.adapters.in_memory_provider_resilience import InMemoryProviderResilience
+from tests.support.model_settings import resolved
 
 
 class FakeProvider(LLMPort):
@@ -53,7 +54,7 @@ def builder(registry):
 def test_build_default_strategy(builder):
     config = UserBotConfig()
     # quick agent defaults to claude, tier ECO (from agent_tiers default)
-    ctx = builder.build("quick", config)
+    ctx = builder.build("quick", resolved(config))
 
     assert ctx.agent_type == "quick"
     assert ctx.provider.name == "claude"
@@ -62,26 +63,9 @@ def test_build_default_strategy(builder):
     assert ctx.capabilities.context_caching is True
 
 
-def test_build_respects_user_provider_preference(builder):
-    config = UserBotConfig(provider_preference="claude")
-    # smart agent allows claude override, tier PERFORMANCE (from agent_tiers default)
-    ctx = builder.build("smart", config)
-
-    assert ctx.provider.name == "claude"
-    assert ctx.model_name == "claude-model-for-performance"
-
-
-def test_build_ignores_unsupported_provider_preference(builder):
-    config = UserBotConfig(provider_preference="unsupported_provider")
-    ctx = builder.build("web_search", config)
-
-    # web_search default is openai, unsupported preference ignored
-    assert ctx.provider.name == "openai"
-
-
 def test_build_respects_agent_tier_override(builder):
     config = UserBotConfig(agent_tiers={"quick": PerformanceTier.PERFORMANCE})
-    ctx = builder.build("quick", config)
+    ctx = builder.build("quick", resolved(config))
 
     assert ctx.tier == PerformanceTier.PERFORMANCE
     assert ctx.model_name == "claude-model-for-performance"
@@ -89,7 +73,7 @@ def test_build_respects_agent_tier_override(builder):
 
 def test_build_respects_model_override(builder):
     config = UserBotConfig(model_overrides={"quick": "custom-model-123"})
-    ctx = builder.build("quick", config)
+    ctx = builder.build("quick", resolved(config))
 
     assert ctx.model_name == "custom-model-123"
 
@@ -97,7 +81,7 @@ def test_build_respects_model_override(builder):
 def test_build_smart_agent_defaults_to_gemini(builder):
     config = UserBotConfig()
     # smart agent now defaults to gemini, tier PERFORMANCE (from agent_tiers default)
-    ctx = builder.build("smart", config)
+    ctx = builder.build("smart", resolved(config))
 
     assert ctx.provider.name == "gemini"
     assert ctx.tier == PerformanceTier.PERFORMANCE
@@ -108,24 +92,11 @@ def test_build_router_agent_defaults_to_gemini(builder):
     """Test router strategy added in Session 20"""
     config = UserBotConfig()
     # router agent defaults to gemini for fast inference, tier ECO
-    ctx = builder.build("router", config)
+    ctx = builder.build("router", resolved(config))
 
     assert ctx.provider.name == "gemini"
     assert ctx.tier == PerformanceTier.ECO
     assert ctx.model_name == "gemini-model-for-eco"
-
-
-def test_build_router_respects_provider_preference(builder):
-    """Test router can use grok if user prefers (claude not allowed for router)"""
-    config = UserBotConfig(provider_preference="grok")
-    
-    # Need to register grok in registry for this test
-    builder.registry.register("grok", FakeProvider("grok"))
-    
-    ctx = builder.build("router", config)
-
-    assert ctx.provider.name == "grok"
-    assert ctx.model_name == "grok-model-for-eco"
 
 
 def test_build_consolidation_defaults_to_claude_performance(builder):
@@ -137,7 +108,7 @@ def test_build_consolidation_defaults_to_claude_performance(builder):
     See _DEFAULT_AGENT_TIERS in src/domain/user.py.
     """
     config = UserBotConfig()
-    ctx = builder.build("consolidation", config)
+    ctx = builder.build("consolidation", resolved(config))
 
     assert ctx.provider.name == "claude"
     assert ctx.tier == PerformanceTier.PERFORMANCE
@@ -158,8 +129,8 @@ def test_build_with_default_tier_override(builder):
         }
     )
     
-    quick_ctx = builder.build("quick", config)
-    smart_ctx = builder.build("smart", config)
+    quick_ctx = builder.build("quick", resolved(config))
+    smart_ctx = builder.build("smart", resolved(config))
     
     # Agent-specific tier overrides are respected
     assert quick_ctx.tier == PerformanceTier.PERFORMANCE
@@ -184,7 +155,7 @@ def builder_with_cache(registry):
 def test_build_wraps_provider_when_caching_strategy_applies(builder_with_cache):
     """Consolidation (Claude, caching capable) → provider wrapped in CachingLLMProxy."""
     config = UserBotConfig()
-    ctx = builder_with_cache.build("consolidation", config)
+    ctx = builder_with_cache.build("consolidation", resolved(config))
 
     assert isinstance(ctx.provider, CachingLLMProxy)
 
@@ -192,7 +163,7 @@ def test_build_wraps_provider_when_caching_strategy_applies(builder_with_cache):
 def test_build_no_wrapping_without_cache_strategy(builder):
     """Without cache_strategy, provider is raw (backward compatible)."""
     config = UserBotConfig()
-    ctx = builder.build("consolidation", config)
+    ctx = builder.build("consolidation", resolved(config))
 
     assert not isinstance(ctx.provider, CachingLLMProxy)
     assert isinstance(ctx.provider, FakeProvider)
@@ -201,7 +172,7 @@ def test_build_no_wrapping_without_cache_strategy(builder):
 def test_build_no_wrapping_for_non_caching_provider(builder_with_cache):
     """Gemini (non-caching) → no wrapping even with cache strategy."""
     config = UserBotConfig()
-    ctx = builder_with_cache.build("web_search", config)  # web_search defaults to gemini
+    ctx = builder_with_cache.build("web_search", resolved(config))  # web_search defaults to gemini
 
     # Gemini has context_caching=False, so strategy returns None
     assert not isinstance(ctx.provider, CachingLLMProxy)
@@ -211,7 +182,7 @@ def test_build_no_wrapping_for_non_caching_provider(builder_with_cache):
 def test_build_no_wrapping_for_router(builder_with_cache):
     """Router → no caching even if provider supports it."""
     config = UserBotConfig()
-    ctx = builder_with_cache.build("router", config)
+    ctx = builder_with_cache.build("router", resolved(config))
 
     assert not isinstance(ctx.provider, CachingLLMProxy)
 
@@ -219,7 +190,7 @@ def test_build_no_wrapping_for_router(builder_with_cache):
 def test_wrapped_provider_delegates_capabilities(builder_with_cache):
     """CachingLLMProxy delegates get_capabilities correctly."""
     config = UserBotConfig()
-    ctx = builder_with_cache.build("consolidation", config)
+    ctx = builder_with_cache.build("consolidation", resolved(config))
 
     # Should delegate to inner Claude provider
     caps = ctx.provider.get_capabilities()
@@ -234,7 +205,7 @@ def test_wrapped_provider_delegates_capabilities(builder_with_cache):
 def test_resolve_next_provider_skips_attempted(builder):
     # smart allowed order: claude, openai, gemini, grok. claude attempted → openai.
     ctx = builder.resolve_next_provider(
-        "smart", UserBotConfig(), PerformanceTier.PERFORMANCE, attempted={"claude"}
+        "smart", resolved(UserBotConfig()), PerformanceTier.PERFORMANCE, attempted={"claude"}
     )
     assert ctx.provider.name == "openai"
     assert ctx.model_name == "openai-model-for-performance"
@@ -242,7 +213,7 @@ def test_resolve_next_provider_skips_attempted(builder):
 
 def test_resolve_next_provider_preserves_tier(builder):
     ctx = builder.resolve_next_provider(
-        "smart", UserBotConfig(), PerformanceTier.ECO, attempted={"claude"}
+        "smart", resolved(UserBotConfig()), PerformanceTier.ECO, attempted={"claude"}
     )
     assert ctx.tier == PerformanceTier.ECO
     assert ctx.model_name == "openai-model-for-eco"
@@ -258,7 +229,7 @@ def test_resolve_next_provider_skips_breaker_open():
     b = AgentContextBuilder(reg, resilience_port=resilience)
 
     ctx = b.resolve_next_provider(
-        "smart", UserBotConfig(), PerformanceTier.BALANCED, attempted=set()
+        "smart", resolved(UserBotConfig()), PerformanceTier.BALANCED, attempted=set()
     )
     # claude breaker open → skipped → openai (next in allowed order)
     assert ctx.provider.name == "openai"
@@ -268,7 +239,7 @@ def test_resolve_next_provider_skips_unresolvable_provider(builder):
     # grok is NOT registered in the fixture; claude+openai+gemini attempted →
     # only grok remains, _build raises inside registry.get → skipped → None.
     ctx = builder.resolve_next_provider(
-        "smart", UserBotConfig(), PerformanceTier.PERFORMANCE,
+        "smart", resolved(UserBotConfig()), PerformanceTier.PERFORMANCE,
         attempted={"claude", "openai", "gemini"},
     )
     assert ctx is None
@@ -276,7 +247,7 @@ def test_resolve_next_provider_skips_unresolvable_provider(builder):
 
 def test_resolve_next_provider_exhausted_returns_none(builder):
     ctx = builder.resolve_next_provider(
-        "smart", UserBotConfig(), PerformanceTier.PERFORMANCE,
+        "smart", resolved(UserBotConfig()), PerformanceTier.PERFORMANCE,
         attempted={"claude", "openai", "gemini", "grok"},
     )
     assert ctx is None
@@ -309,7 +280,7 @@ def test_resolve_image_generation_context_default_provider(builder, image_regist
     config = UserBotConfig()
 
     port, provider_name = builder.resolve_image_generation_context(
-        "image_generation", image_registry, config
+        "image_generation", image_registry, resolved(config)
     )
 
     assert isinstance(port, FakeImagePort)
@@ -325,7 +296,7 @@ def test_resolve_image_generation_context_respects_per_agent_override(builder, i
     # "openai" is not yet in allowed_providers for image_generation — override
     # must be ignored and fall back to the strategy default ("grok").
     port, provider_name = builder.resolve_image_generation_context(
-        "image_generation", reg, config
+        "image_generation", reg, resolved(config)
     )
 
     assert provider_name == "grok"
@@ -340,7 +311,7 @@ def test_resolve_image_generation_context_raises_when_provider_not_registered():
 
     with pytest.raises(ValueError, match="not registered"):
         builder_local.resolve_image_generation_context(
-            "image_generation", empty_registry, config
+            "image_generation", empty_registry, resolved(config)
         )
 
 
@@ -382,7 +353,7 @@ def test_resolve_video_generation_context_default_provider(builder, video_regist
     config = UserBotConfig()
 
     port, provider_name = builder.resolve_video_generation_context(
-        "video_generation", video_registry, config
+        "video_generation", video_registry, resolved(config)
     )
 
     assert isinstance(port, FakeVideoPort)
@@ -398,7 +369,7 @@ def test_resolve_video_generation_context_respects_per_agent_override(builder, v
     # "openai" is not yet in allowed_providers for video_generation — override
     # must be ignored and fall back to the strategy default ("grok").
     port, provider_name = builder.resolve_video_generation_context(
-        "video_generation", reg, config
+        "video_generation", reg, resolved(config)
     )
 
     assert provider_name == "grok"
@@ -413,5 +384,183 @@ def test_resolve_video_generation_context_raises_when_provider_not_registered():
 
     with pytest.raises(ValueError, match="not registered"):
         builder_local.resolve_video_generation_context(
-            "video_generation", empty_registry, config
+            "video_generation", empty_registry, resolved(config)
         )
+
+
+# -------------------------------------------------------------------- the models group on the resolver (S4)
+# CONFIG_OVERRIDE_HIERARCHY_RFC §5 S4: the builder reads the user's resolved model settings (USER → ACCOUNT → SYSTEM →
+# built-in) instead of `UserBotConfig` getters. The golden case: for a user who did not change, every strategy key
+# resolves the provider, tier, model, thinking and fallback the getters resolved, and every complexity the settings
+# `resolve_complexity_settings` merged. The oracles below are the old algorithms verbatim (provider: own if allowed,
+# else `provider_preference` if allowed, else the strategy default; tier: own, else `_DEFAULT_AGENT_TIERS`, else the
+# stored `default_tier`; model: own pin, else the tier's model; thinking: own, as stored). A non-empty
+# `provider_preference` and a stored `intent_remap` are no longer read: no live user stores either.
+
+from src.composition.built_in_config import NOT_USER_RESOLVED, THINKING_AGENTS, build_built_in_config  # noqa: E402
+from src.domain.billing import BillingAccount  # noqa: E402
+from src.domain.config_resolution import EffectiveConfig, resolve  # noqa: E402
+from src.domain.user import UserProfile, _DEFAULT_AGENT_TIERS  # noqa: E402
+from src.services.agent_context_builder import AgentProviderStrategy  # noqa: E402
+from src.services.configuration_service import ConfigurationService  # noqa: E402
+from src.domain.complexity_settings import DEFAULT_COMPLEXITY_SETTINGS, ComplexitySettings  # noqa: E402
+from src.domain.task_complexity import TaskComplexity  # noqa: E402
+
+ALL_PROVIDERS = ("gemini", "claude", "openai", "grok")
+
+
+def _full_registry() -> ProviderRegistry:
+    reg = ProviderRegistry()
+    for name in ALL_PROVIDERS:
+        reg.register(name, FakeProvider(name))
+    return reg
+
+
+def _before(agent: str, config: UserBotConfig, reg: ProviderRegistry) -> tuple:
+    strategy = AgentProviderStrategy.get_strategy(agent)
+    provider = strategy["default_provider"]
+    own = ((config.agent_providers or {}).get(agent) or "").strip().lower() or None
+    pref = (config.provider_preference or "").strip().lower() or None
+    if own and own in strategy["allowed_providers"]:
+        provider = own
+    elif pref and pref in strategy["allowed_providers"]:
+        provider = pref
+    tier = (config.agent_tiers or {}).get(agent, _DEFAULT_AGENT_TIERS.get(agent, config.default_tier))
+    model = config.model_overrides.get(agent) or reg.get(provider).get_model_for_tier(tier)
+    fallback = strategy.get("fallback")
+    if fallback and fallback != provider:
+        fb = (fallback, reg.get(fallback).get_model_for_tier(strategy.get("fallback_tier") or tier))
+    else:
+        fb = (None, None)
+    thinking = (config.agent_thinking or {}).get(agent) if agent in THINKING_AGENTS else None
+    return provider, tier, model, fb, thinking
+
+
+def _after(builder_: AgentContextBuilder, agent: str, settings: EffectiveConfig) -> tuple:
+    ctx = builder_.build(agent, settings)
+    thinking = settings.agent_thinking(agent) if agent in THINKING_AGENTS else None
+    return (ctx.provider_name, ctx.tier, ctx.model_name, (ctx.fallback_provider_name, ctx.fallback_model_name),
+            thinking)
+
+
+# Users who did not change: one created before S4 (the dense default tiers stored at creation), one whose stored
+# defaults were stripped (nothing stored), one with choices of its own on several agents (allowed and not, mixed case,
+# own tiers, thinking efforts and pins, a pin no catalogue holds), and the legacy inputs live documents carry: a stored
+# `default_tier` of BALANCED (the tier of an agent type with no built-in one), an empty `provider_preference`, an
+# empty thinking effort and model pin, a pin with surrounding spaces, complexity entries with a tier only.
+UNCHANGED_USERS = {
+    "created_before_s4": UserBotConfig(agent_tiers=dict(_DEFAULT_AGENT_TIERS)),
+    "stripped": UserBotConfig(),
+    "own_choices": UserBotConfig(
+        agent_tiers={**_DEFAULT_AGENT_TIERS, "quick": PerformanceTier.BALANCED, "drive": PerformanceTier.ULTRA,
+                     "fact_query_slots": PerformanceTier.TIER1},
+        agent_providers={"smart": " Claude", "quick": "openai", "web_search": "grok", "drive": "openai",
+                         "drive_reader": "claude", "postprocessing": "claude", "tutor": "OpenAI"},
+        agent_thinking={"smart": "high", "drive": "low", "drive_triage": "medium", "external_tasks": "none"},
+        model_overrides={"quick": "pinned-quick-model", "notes": "pinned-notes-model"}),
+    "stored_default_tier": UserBotConfig(agent_tiers=dict(_DEFAULT_AGENT_TIERS), default_tier=PerformanceTier.BALANCED),
+    "legacy_inputs": UserBotConfig(
+        default_tier=PerformanceTier.TIER2, provider_preference="", agent_providers={"router": ""},
+        agent_thinking={"drive": "", "drive_reader": "low"},
+        model_overrides={"quick": " spaced-pin ", "notes": ""},
+        complexity_settings_overrides={
+            TaskComplexity.SIMPLE_ANALYTICS: ComplexitySettings(tier=PerformanceTier.ULTRA),
+            TaskComplexity.DEEP_REASONING: ComplexitySettings(tier=PerformanceTier.BALANCED, thinking_effort=""),
+            TaskComplexity.SMALL_TALK: ComplexitySettings(tier=PerformanceTier.ECO, provider_override="grok")}),
+}
+
+
+def _merged_before(complexity: "TaskComplexity", config: UserBotConfig) -> tuple:
+    """`resolve_complexity_settings` as it stood before S4."""
+    default = DEFAULT_COMPLEXITY_SETTINGS[complexity]
+    override = config.complexity_settings_overrides.get(complexity)
+    if override is None:
+        return default.tier, default.thinking_effort, default.provider_override
+    return (override.tier or default.tier,
+            override.thinking_effort if override.thinking_effort is not None else default.thinking_effort,
+            override.provider_override or default.provider_override)
+
+
+@pytest.mark.parametrize("user", sorted(UNCHANGED_USERS))
+@pytest.mark.parametrize("complexity", list(TaskComplexity), ids=lambda c: c.value)
+def test_an_unchanged_user_resolves_every_complexity_as_before(complexity, user):
+    config = UNCHANGED_USERS[user]
+    got = resolve(build_built_in_config(registry=_full_registry()), None, config).complexity_settings(complexity)
+    assert (got.tier, got.thinking_effort, got.provider_override) == _merged_before(complexity, config)
+
+
+@pytest.mark.parametrize("user", sorted(UNCHANGED_USERS))
+@pytest.mark.parametrize("agent", sorted(AgentProviderStrategy.STRATEGIES))
+def test_an_unchanged_user_resolves_every_strategy_key_as_before(agent, user):
+    reg = _full_registry()
+    builder_ = AgentContextBuilder(reg, resilience_port=InMemoryProviderResilience())
+    config = UNCHANGED_USERS[user]
+    if agent in NOT_USER_RESOLVED:
+        # Built with no user's settings: before, a default `UserBotConfig()`; now the built-in resolution.
+        assert _after(builder_, agent, EffectiveConfig({})) == _before(agent, UserBotConfig(), reg)
+        return
+    settings = resolve(build_built_in_config(registry=reg), None, config)
+    assert _after(builder_, agent, settings) == _before(agent, config, reg)
+
+
+class _Users:
+    def __init__(self, *users: UserProfile) -> None:
+        self._users = {u.user_id: u for u in users}
+
+    async def get_user(self, user_id: str):
+        return self._users.get(user_id)
+
+
+class _Accounts:
+    def __init__(self, *accounts: BillingAccount) -> None:
+        self._accounts = {a.account_id: a for a in accounts}
+
+    async def get_account(self, account_id: str):
+        return self._accounts.get(account_id)
+
+
+async def test_an_account_level_tier_and_provider_reach_its_members_agents():
+    reg = _full_registry()
+    builder_ = AgentContextBuilder(reg, resilience_port=InMemoryProviderResilience())
+    account = BillingAccount(account_id="acct-1", account_defaults=UserBotConfig(
+        agent_tiers={"smart": PerformanceTier.ULTRA, "quick": PerformanceTier.BALANCED},
+        agent_providers={"smart": "claude", "router": "openai"}))
+    plain = UserProfile(user_id="usr-plain", account_id="acct-1")
+    own = UserProfile(user_id="usr-own", account_id="acct-1",
+                      config=UserBotConfig(agent_tiers={"smart": PerformanceTier.BALANCED}))
+    service = ConfigurationService(user_repo=_Users(plain, own), account_repo=_Accounts(account),
+                                   built_in=build_built_in_config(registry=reg))
+
+    plain_settings = await service.effective_for("usr-plain")
+    smart = builder_.build("smart", plain_settings)
+    assert (smart.provider_name, smart.tier, smart.model_name) == ("claude", PerformanceTier.ULTRA,
+                                                                   "claude-model-for-ultra")
+    assert builder_.build("router", plain_settings).provider_name == "openai"
+    assert builder_.build("quick", plain_settings).tier is PerformanceTier.BALANCED
+
+    own_smart = builder_.build("smart", await service.effective_for("usr-own"))
+    assert (own_smart.provider_name, own_smart.tier) == ("claude", PerformanceTier.BALANCED)   # own tier, account's provider
+
+
+async def test_an_account_level_complexity_setting_reaches_the_per_task_context():
+    from src.domain.complexity_settings import ComplexitySettings
+    from src.domain.task_complexity import TaskComplexity
+    from src.infrastructure.task_execution_resolver import TaskExecutionResolver
+
+    reg = _full_registry()
+    builder_ = AgentContextBuilder(reg, resilience_port=InMemoryProviderResilience())
+    account = BillingAccount(account_id="acct-1", account_defaults=UserBotConfig(complexity_settings_overrides={
+        TaskComplexity.SIMPLE_ANALYTICS: ComplexitySettings(tier=PerformanceTier.PERFORMANCE)}))
+    service = ConfigurationService(user_repo=_Users(UserProfile(user_id="usr-1", account_id="acct-1")),
+                                   account_repo=_Accounts(account), built_in=build_built_in_config(registry=reg))
+    override = TaskExecutionResolver(builder_).resolve({"task_complexity": "simple_analytics"},
+                                                       await service.effective_for("usr-1"))
+    assert override.execution_context.tier is PerformanceTier.PERFORMANCE
+    assert override.thinking_effort == "low"                                    # the built-in field survives
+
+
+def test_a_resolved_provider_outside_the_allowed_set_is_skipped_for_the_default():
+    reg = _full_registry()
+    builder_ = AgentContextBuilder(reg, resilience_port=InMemoryProviderResilience())
+    settings = resolve(build_built_in_config(registry=reg), UserBotConfig(agent_providers={"postprocessing": "claude"}), None)
+    assert builder_.build("postprocessing", settings).provider_name == "gemini"

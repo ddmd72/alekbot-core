@@ -294,6 +294,22 @@ administration area only: there, a change reaches other people. Actions go throu
   (ACCOUNT-level), recent full turns, consolidation threshold and batch (SYSTEM-only), fact review interval.
 - **S4 Models** onto the resolver and editable: tiers, providers, thinking, model pins per agent, Smart by complexity;
   the account level for all of them; `agent_tiers` stripped (the owner's diff first).
+  As built: seven families in one group (`setting_registry.MODEL_SETTINGS`): per agent type `agent_tiers`,
+  `agent_providers`, `agent_thinking`, `model_overrides`; per `TaskComplexity` `complexity_tier`,
+  `complexity_thinking`, `complexity_provider` (fields of the sparse `ComplexitySettings` entry; `intent_remap` is no
+  setting). The built-ins come from composition (`composition/built_in_config.py`): the strategy's default and allowed
+  providers, `_DEFAULT_AGENT_TIERS` with ECO for an agent type without one; when no level sets that type's tier, the
+  user's stored `default_tier` still applies (owner decision 2026-11-29: S4 changes no user's behaviour), the agent types
+  whose wiring reads a thinking effort or applies a pin (a member nobody reads is no setting; the card writer and the
+  fact profiler, built with no user's settings, are no member), the catalogue of the registered adapters' tier models,
+  and consolidation's Claude pin shown as a built-in. Consumers read `EffectiveConfig` accessors; the context builder
+  takes the resolved configuration, and `provider_preference` is unread (the strip tool reports stored values; the field
+  goes in S6). A pin is written only from the catalogue of the provider the agent runs on at the target (after the
+  change set's provider change); a stored one outside it is applied and shown with a warning. The view carries the two
+  tables (`AdminView.models`, `.complexity`) instead of the group's flat rows. The strip tool's models group also strips
+  a dense tier map's entries for agent types no family has when they equal that type's default tier, and reports a
+  stored `default_tier` other than ECO and every stored `intent_remap`. The deploy's only live write is the account-level
+  `--never-effective` strip (no code read an account's models values before S4); user-level values stay as stored.
 - **S5 Voice & limits:** voice provider, voice fact domains, the video cap (gains ACCOUNT), the cost alert threshold
   (an account-entity setting).
 - **S6 Freshness and dead configuration.** An absolute maximum age for the agent snapshot instead of the sliding TTL

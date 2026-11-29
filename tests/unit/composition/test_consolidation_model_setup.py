@@ -8,6 +8,7 @@ from src.infrastructure.agent_config import CONSOLIDATION
 from src.ports.llm_port import LLMPort, ProviderCapabilities
 from src.services.agent_context_builder import AgentContextBuilder
 from src.services.provider_registry import ProviderRegistry
+from tests.support.model_settings import resolved
 
 
 class _Provider(LLMPort):
@@ -39,7 +40,7 @@ def builder():
 
 
 def test_on_claude_consolidation_runs_the_pinned_model(builder):
-    context = consolidation_context(builder, UserBotConfig())
+    context = consolidation_context(builder, resolved(UserBotConfig()))
 
     assert context.model_name == CONSOLIDATION.claude_model
     assert context.provider_name == "claude"
@@ -54,15 +55,15 @@ def test_the_pin_is_sonnet_5_5():
 def test_a_users_model_override_still_wins(builder):
     config = UserBotConfig(model_overrides={"consolidation": "x-model"})
 
-    assert consolidation_context(builder, config).model_name == "x-model"
+    assert consolidation_context(builder, resolved(config)).model_name == "x-model"
 
 
 def test_another_provider_keeps_its_tier_model(builder):
     config = UserBotConfig(agent_providers={"consolidation": "gemini"})
 
-    assert consolidation_context(builder, config).model_name == "gemini-model-for-performance"
+    assert consolidation_context(builder, resolved(config)).model_name == "gemini-model-for-performance"
 
 
 def test_other_agents_are_built_as_before(builder):
-    assert builder.build("tutor_extractor", UserBotConfig()).model_name == "claude-model-for-performance"
-    assert builder.build("smart", UserBotConfig()).model_name != CONSOLIDATION.claude_model
+    assert builder.build("tutor_extractor", resolved(UserBotConfig())).model_name == "claude-model-for-performance"
+    assert builder.build("smart", resolved(UserBotConfig())).model_name != CONSOLIDATION.claude_model

@@ -10,7 +10,8 @@ from src.config.environment import EnvironmentConfig
 from tests.support.firestore_eval import EvalDb
 
 CONTAINER = SimpleNamespace(repository=object(), embedding_service=object(), context_builder=object(),
-                            assembly_service=object(), prompt_content_store=object(), user_drive_service=object())
+                            assembly_service=object(), prompt_content_store=object(), user_drive_service=object(),
+                            config_service=SimpleNamespace(effective_for=object()))
 USERS, QUOTA, QUEUE, NOTIFY, SEARCH = object(), object(), object(), object(), object()
 LANGUAGES = SimpleNamespace(resolver=object(), localization_port=object())
 

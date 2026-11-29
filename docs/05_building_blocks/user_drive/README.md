@@ -810,12 +810,14 @@ prompt change does not re-read anything already read: bump the agent's version (
 **Provider.** The strategies are `AgentProviderStrategy.STRATEGIES` entries `drive_reader`, `drive_triage`,
 `drive_profiler`, `drive_passages` in `src/services/agent_context_builder.py`: default OpenAI (ECO), allowed `claude` and
 `openai` (a `gemini` setting is ignored: as a primary it would resolve at ECO to a model never checked on these inputs),
-required capability vision for reader and triage. Per user the provider is resolved in order by
-`AgentContextBuilder.resolve_provider_name`: `config.agent_providers["drive_reader"]` (etc.), then the global
-`provider_preference` when allowed, then the default. OpenAI is the default because in the owner's live check Claude Haiku
-shifted the captions of a triage batch while the OpenAI model did not. To read with Claude, set `agent_providers` on the
-user document (`{"drive_reader": "claude"}`, `drive_triage` too); there is no Cabinet control. It applies from the next
-read, with no deploy, as long as the indexer holds that provider's key (a primary without a key is a model outage with no
+required capability vision for reader and triage. Per user the provider is resolved by
+`AgentContextBuilder.resolve_provider_name` over the user's resolved configuration (each runner takes the indexer's
+`ConfigurationService.effective_for` per call): `agent_providers["drive_reader"]` (etc.) at the user, account or system
+level when allowed, else the default (CONFIG_OVERRIDE_HIERARCHY_RFC §5 S4; the global `provider_preference` is unread).
+OpenAI is the default because in the owner's live check Claude Haiku shifted the captions of a triage batch while the
+OpenAI model did not. To read with Claude, set the drive agents' provider in the owner's administration area (models
+table; `drive_reader`, `drive_triage` too). It applies from the next read, with no deploy (the indexer re-reads a
+system-level change after its bounded maximum age), as long as the indexer holds that provider's key (a primary without a key is a model outage with no
 failover, because the context is never built). To have already-read files read by the new provider, bump `READER_VERSION`
 (re-reads and re-bills every reader-decided file of every user). Compare providers first with
 `scripts/validation/drive_model_check.py read <folder> --providers claude,openai`, and re-record the eval bars with
@@ -1460,11 +1462,12 @@ within a soft deadline (earlier under the caller's budget) through local tools, 
 `find_passages`, `read_passages`, `search_deleted_recordings_and_notes`, `list_folder`, `open_drive_file`, `get_recording_link`, `copy_file_to_drive`,
 `save_text_file`, `create_folder`, `move_file`, `append_to_file`, `replace_file_content`, `delete_drive_item`, then
 `report_to_orchestrator`; with the notes switch on, `get_note` and, on an owner turn, the note writers (§4.24). A turn-cap exit
-is logged at ERROR. **Provider trap:** per user the provider is resolved by `AgentContextBuilder.resolve_provider_name` (per-agent override, then the global `provider_preference` when the strategy allows it, then the default); `openai` is in the `drive` strategy's allowed providers, so a user whose global preference is `openai` runs the specialist on OpenAI at the user's tier (the strategy comment in `src/services/agent_context_builder.py` notes OpenAI's BALANCED is a small model, which is why the fallback is pinned to PERFORMANCE). Pin `config.agent_providers["drive"] = "claude"` for such a user. **Provider trap:** per user the provider is resolved by `AgentContextBuilder.resolve_provider_name` (per-agent override, then the global `provider_preference` when the strategy allows it, then the default); `openai` is in the `drive` strategy's allowed providers, so a user whose global preference is `openai` runs the specialist on OpenAI at the user's tier (the strategy comment in `src/services/agent_context_builder.py` notes OpenAI's BALANCED is a small model, which is why the fallback is pinned to PERFORMANCE). Pin `config.agent_providers["drive"] = "claude"` for such a user. **Provider trap:** per user the provider is resolved by `AgentContextBuilder.resolve_provider_name` (per-agent
-override, then the global `provider_preference` when the strategy allows it, then the default); `openai` is in the `drive`
-strategy's allowed providers, so a user whose global preference is `openai` runs the specialist on OpenAI at the user's tier
-(the strategy comment notes OpenAI's BALANCED is a small model, which is why the fallback is pinned to PERFORMANCE). Pin
-`config.agent_providers["drive"] = "claude"` for such a user (`src/services/agent_context_builder.py`). An identical search is not run twice in one commission; there is no search cap in production (G3 only reports
+is logged at ERROR. **Provider trap:** per user the provider is the resolved per-agent provider (`agent_providers["drive"]` at the
+user, account or system level) when the strategy allows it, else the default (`AgentContextBuilder.resolve_provider_name`,
+`src/services/agent_context_builder.py`; the global `provider_preference` is unread since CONFIG_OVERRIDE_HIERARCHY_RFC
+§5 S4); `openai` is in the `drive` strategy's allowed providers, so a `drive` provider of `openai` runs the specialist on
+OpenAI at its tier (the strategy comment notes OpenAI's BALANCED is a small model, which is why the fallback is pinned to
+PERFORMANCE). An identical search is not run twice in one commission; there is no search cap in production (G3 only reports
 the count, §7). The `execute_as_given` rule of `COGNITIVE_PROCESS_DRIVE` splits the two: changes the commission names on refs
 it gives run as given; a read method in the commission is a hint, never an order.
 

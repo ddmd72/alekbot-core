@@ -15,12 +15,13 @@ from src.domain.user_drive import DeleteOutcome, DriveItem
 from src.infrastructure.drive_operations import DriveOperations
 from tests.support.drive_service_spec_mock import spec_drive_service
 from tests.support.opened_file import opened_body
+from tests.support.model_settings import resolved
 
 
 def _ctx() -> _UserContext:
     profile = MagicMock()
     profile.config.timezone = "Europe/Madrid"
-    return _UserContext(user_profile=profile, prompt_builder=MagicMock())
+    return _UserContext(user_profile=profile, prompt_builder=MagicMock(), model_settings=resolved(profile.config))
 
 
 def _factory(**over) -> SimpleNamespace:

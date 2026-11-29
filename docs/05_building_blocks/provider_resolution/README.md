@@ -2,6 +2,8 @@
 covers:
   src/services/provider_registry.py
   src/services/agent_context_builder.py
+  src/domain/model_settings.py
+  src/composition/built_in_config.py
   src/services/alerting_llm_proxy.py
   src/services/provider_breaker_alerter.py
   src/adapters/in_memory_provider_resilience.py
@@ -18,8 +20,8 @@ covers:
 ## Purpose
 
 This block keeps agent code independent of LLM vendors. An agent asks for a **performance tier**
-(`src/domain/user.py::PerformanceTier`); the block turns the request, the user's configuration and the agent type into
-a concrete provider, model and failover plan, delivered as one `AgentExecutionContext`
+(`src/domain/user.py::PerformanceTier`); the block turns the request, the user's resolved model settings and the agent
+type into a concrete provider, model and failover plan, delivered as one `AgentExecutionContext`
 (`src/ports/llm_port.py::AgentExecutionContext`). It also owns what happens when a provider fails (circuit breaker,
 fallback, rotation), the per-model capability gates inside the adapters, and the declaration of which file formats a
 model reads natively.
@@ -54,15 +56,27 @@ Nothing is stored. All state is in process memory:
 
 ### Resolving a context
 
-`AgentContextBuilder.build(agent_type, config)` (`src/services/agent_context_builder.py`):
+`AgentContextBuilder.build(agent_type, config)` (`src/services/agent_context_builder.py`). `config` is the user's
+`EffectiveConfig` (`ConfigurationService.effective_for`, `docs/10_rfcs/CONFIG_OVERRIDE_HIERARCHY_RFC.md` §5 S4): the
+models group of the setting registry (`setting_registry.MODEL_SETTINGS`: tier, provider, thinking effort and model pin
+per agent type; Smart's tier, thinking and provider per router complexity) resolved USER → ACCOUNT → SYSTEM →
+built-in, read through its accessors (`agent_tier`, `agent_provider`, `agent_thinking`, `model_pin`,
+`complexity_settings`; the reading rules are `src/domain/model_settings.py`). The agent factory resolves it once per
+agent snapshot; the drive indexer's runners, the email classifier, the companion extractor and the reminder's SLA tier
+resolve it per call (the indexer re-reads the SYSTEM level after its bounded maximum age). The built-ins come from
+`src/composition/built_in_config.py`: the strategy's default providers, `_DEFAULT_AGENT_TIERS`, the agent types that
+read a thinking effort or apply a pin, and the catalogue of the registered adapters' tier models.
 
-1. **Provider name** — `AgentContextBuilder.resolve_provider_name`: the user's per-agent choice
-   (`UserBotConfig.agent_providers`), else the global `provider_preference`, else the strategy default. A value that is
-   not in the strategy's `allowed_providers` is **silently skipped**, not an error; names are lowercased first.
-2. **Tier** — `UserBotConfig.get_tier_for_agent`: the stored per-agent tier, else `_DEFAULT_AGENT_TIERS`
-   (`src/domain/user.py`), else `default_tier`. An agent type with no `_DEFAULT_AGENT_TIERS` entry gets the user's
-   `default_tier`, so a new agent that needs a specific tier needs its entry there.
-3. **Model** — `UserBotConfig.model_overrides[agent_type]`, else `provider.get_model_for_tier(tier)`.
+1. **Provider name** — `AgentContextBuilder.resolve_provider_name`: the resolved per-agent provider (any level, else
+   the strategy default as the family's built-in). A value that is not in the strategy's `allowed_providers` is
+   **silently skipped** for the strategy default, not an error; names are lowercased first. The global
+   `UserBotConfig.provider_preference` is unread (S4); the strip tool reports stored values for the owner.
+2. **Tier** — `EffectiveConfig.agent_tier`: the resolved per-agent tier, else `_DEFAULT_AGENT_TIERS`
+   (`src/domain/user.py`), else the user's stored `default_tier` (ECO unless set), so a new agent that needs a specific tier needs
+   its entry there.
+3. **Model** — the resolved model pin (`model_overrides[agent_type]` at any level), else
+   `provider.get_model_for_tier(tier)`. A pin outside the catalogue of the agent's provider is applied as stored; the
+   administration area shows it with a warning and refuses to write one.
 4. **Wrapping** — `AgentContextBuilder._build` wraps the provider in `CachingLLMProxy` when the cache strategy returns a
    config for the agent type, then in `AlertingLLMProxy` (outermost, so it sees the real provider's errors).
 5. **Fallback** — the strategy's `fallback`, when it differs from the primary: resolved at build time to a provider and
@@ -71,8 +85,9 @@ Nothing is stored. All state is in process memory:
    (`llm_fallback_provider_unavailable`) and the context is built without one.
 
 `resolve_for_task` is the same build with the tier taken from `ComplexitySettings.tier` instead of config; if
-`ComplexitySettings.provider_override` is set it replaces the provider name and `agent_providers` and `provider_preference`
-are not consulted. Smart applies it per request; the per-request override pattern is in
+`ComplexitySettings.provider_override` is set it replaces the provider name and the per-agent provider is not consulted.
+The settings come from `EffectiveConfig.complexity_settings`: per field the resolved member, else
+`DEFAULT_COMPLEXITY_SETTINGS` (a level that sets only the tier keeps the inherited thinking effort). Smart applies it per request; the per-request override pattern is in
 [hybrid_router](../hybrid_router/README.md).
 Agents whose work is not an `LLMPort` call use the same name resolution against another registry:
 `resolve_async_context` (deep research; a per-agent override outside `allowed_providers` raises
@@ -160,8 +175,11 @@ What a model reads as file bytes instead of converted text (`docs/10_rfcs/EXTERN
   the `drive` specialist runs at BALANCED and pins PERFORMANCE for its OpenAI fallback, whose BALANCED is a smaller model.
 - **The breaker is per process.** With more than one Cloud Run instance each keeps its own view; the port is the seam for
   a shared implementation. The drive indexer service has its own builder and breaker.
-- **Names are lowercased in two places** (`resolve_provider_name` and `_build`) because the registry keys are lowercase
-  and a mixed-case user value reaches the registry as an unknown name.
+- **Names are lowercased in two places** (`EffectiveConfig.agent_provider`, which `resolve_provider_name` reads, and
+  `_build`) because the registry keys are lowercase and a mixed-case user value reaches the registry as an unknown name.
+- **A model setting nobody reads is no setting.** The families' members are the agent types whose wiring reads them
+  (`built_in_config.THINKING_AGENTS`, `NOT_PINNABLE`, `NOT_USER_RESOLVED`); a stored value for another member is ignored
+  at every level. A new reader of `agent_thinking` adds its agent type there, or the setting does not reach it.
 
 ## Links
 

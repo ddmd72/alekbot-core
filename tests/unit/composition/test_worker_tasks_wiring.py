@@ -26,7 +26,8 @@ async def test_the_reminder_runner_is_built_from_the_graphs_note_store_users_age
     assert runner._user_repo is app.user_repo
     assert runner._ensure_agents == app.agent_factory.ensure_agents_for_user
     assert runner._notification is app.notification_service
-    assert vars(runner).keys() == {"_notes_port", "_user_repo", "_ensure_agents", "_notification"}
+    assert runner._effective_config == app.container.config_service.effective_for    # S4: the graph's one resolver
+    assert vars(runner).keys() == {"_notes_port", "_user_repo", "_effective_config", "_ensure_agents", "_notification"}
 
 
 async def test_the_static_reading_of_the_registry_is_the_production_handlers_registry(prod_graph: ProdGraph):

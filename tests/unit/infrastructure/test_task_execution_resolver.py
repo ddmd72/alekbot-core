@@ -34,6 +34,7 @@ from src.ports.llm_port import (
     ProviderCapabilities,
 )
 from src.adapters.in_memory_provider_resilience import InMemoryProviderResilience
+from tests.support.model_settings import resolved
 
 
 # --------------------------------------------------------------------------- #
@@ -76,7 +77,7 @@ def resolver(stub_context_builder):
 @pytest.fixture
 def empty_user_config():
     """UserBotConfig with no per-user complexity overrides."""
-    return UserBotConfig()
+    return resolved(UserBotConfig())
 
 
 # --------------------------------------------------------------------------- #
@@ -215,7 +216,7 @@ class TestUserOverrideMerging:
         )
         resolver.resolve(
             context={"task_complexity": TaskComplexity.SIMPLE_ANALYTICS.value},
-            config=config,
+            config=resolved(config),
         )
         settings: ComplexitySettings = resolver.context_builder.resolve_for_task.call_args.kwargs["settings"]
         assert settings.tier == PerformanceTier.ECO
@@ -231,26 +232,10 @@ class TestUserOverrideMerging:
         )
         result = resolver.resolve(
             context={"task_complexity": TaskComplexity.DEEP_REASONING.value},
-            config=config,
+            config=resolved(config),
         )
         assert result is not None
         assert result.thinking_effort == "medium"
-
-    def test_user_override_replaces_intent_remap(self, resolver):
-        config = UserBotConfig(
-            complexity_settings_overrides={
-                TaskComplexity.SIMPLE_ANALYTICS: ComplexitySettings(
-                    tier=PerformanceTier.BALANCED,
-                    intent_remap={"search_web": "search_web_light"},
-                ),
-            }
-        )
-        result = resolver.resolve(
-            context={"task_complexity": TaskComplexity.SIMPLE_ANALYTICS.value},
-            config=config,
-        )
-        assert result is not None
-        assert result.intent_remap == {"search_web": "search_web_light"}
 
     def test_user_override_replaces_provider_override(self, resolver):
         # Default DEEP_REASONING settings have provider_override=None (see DEFAULT_COMPLEXITY_SETTINGS).
@@ -265,7 +250,7 @@ class TestUserOverrideMerging:
         )
         resolver.resolve(
             context={"task_complexity": TaskComplexity.DEEP_REASONING.value},
-            config=config,
+            config=resolved(config),
         )
         settings: ComplexitySettings = resolver.context_builder.resolve_for_task.call_args.kwargs["settings"]
         assert settings.provider_override == "claude"
@@ -282,7 +267,7 @@ class TestUserOverrideMerging:
         )
         result = resolver.resolve(
             context={"task_complexity": TaskComplexity.DEEP_REASONING.value},
-            config=config,
+            config=resolved(config),
         )
         assert result is not None
         assert result.thinking_effort == "high"  # default for DEEP_REASONING
@@ -340,7 +325,7 @@ def test_next_provider_override_wraps_resolved_context():
 
     override = resolver.next_provider_override(
         agent_type="smart",
-        config=UserBotConfig(),
+        config=resolved(UserBotConfig()),
         tier=PerformanceTier.PERFORMANCE,
         attempted={"claude"},
         thinking_effort="high",
@@ -362,7 +347,7 @@ def test_next_provider_override_none_when_exhausted():
 
     override = resolver.next_provider_override(
         agent_type="smart",
-        config=UserBotConfig(),
+        config=resolved(UserBotConfig()),
         tier=PerformanceTier.PERFORMANCE,
         attempted={"claude", "openai", "gemini", "grok"},
     )

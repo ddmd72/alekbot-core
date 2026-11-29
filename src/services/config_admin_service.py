@@ -5,9 +5,10 @@ cache, rebuild biography).
 
 Public interface:
 - `list_users()` / `list_accounts()` — the two lists the area opens cards from.
-- `view(target)` — per registry setting: built-in, SYSTEM, ACCOUNT, USER, effective value and source, drift; plus the
-  read-only blocks of a user card (user-decided settings, lock state) and an account card (spend, members, the stored
-  but unapplied fields).
+- `view(target)` — per registry setting: built-in, SYSTEM, ACCOUNT, USER, effective value and source, drift; the
+  models group as its two tables (per agent: tier, provider, thinking, pin with the allowed providers, the catalogue of
+  the provider it runs on and a stored pin outside it; Smart per complexity); plus the read-only blocks of a user card
+  (user-decided settings, lock state) and an account card (spend, members, the stored but unapplied fields).
 - `preview(target, changes)` — per change: stored old → new at the target, effective old → new with sources, who is
   affected (the users whose effective value actually changes), when, effects, revert, whether it needs a fresh proof;
   `expected` (what the apply must find stored).
@@ -29,14 +30,18 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Mapping, Optional, 
 from ..domain.config_admin import (
     ACCOUNT_STORED_NOT_APPLIED, ACTION_LEVEL, USER_DECIDED_FIELDS, AccountSummary, ActionPreview, AdminAction,
     AdminActor, AdminRefusal, AdminTarget, AdminView, AffectedUsers, ApplyResult, ChangePreview, EffectPreview,
-    LevelMember, Preview, SettingChange, SettingRow, UserSummary, expected_of, invalid_change, preview_change,
-    preview_set_change,
+    LevelMember, Preview, SettingChange, SettingRow, UserSummary, expected_of, invalid_change, model_tables,
+    preview_change, preview_set_change,
 )
-from ..domain.config_resolution import SystemEntry, SystemLevel, drift, level_value, resolve_one
+from ..domain.config_resolution import (
+    SystemEntry, SystemLevel, drift, level_value, resolve_one, with_level_value,
+)
+from ..domain.model_settings import catalogue_models, effective_provider
 from ..domain.device_session_policy import DeviceSessionPolicy
 from ..domain.field_update import UNSET
 from ..domain.setting_registry import (
-    REGISTRY, Effect, Invalid, Level, SettingDeclaration, SettingKind, SettingRef, Storage, declaration,
+    AGENT_PROVIDERS, MODEL_PINS, MODELS_GROUP, REGISTRY, Effect, Invalid, Level, SettingDeclaration, SettingKind,
+    SettingRef, Storage, declaration,
 )
 from ..domain.billing import BillingAccount
 from ..domain.user import InactiveReason, UserBotConfig, UserProfile
@@ -124,6 +129,7 @@ class ConfigAdminService:
             return AdminView(target, (), refusal=AdminRefusal.NOT_FOUND)
         built_in = self._configuration.built_in
         rows: List[SettingRow] = []
+        model_rows: Dict[SettingRef, SettingRow] = {}
         for decl in REGISTRY:
             if target.level not in decl.levels:
                 continue
@@ -137,13 +143,21 @@ class ConfigAdminService:
             user = state.user_level if target.level is Level.USER else None
             for member in built_in.members(decl):
                 effective = resolve_one(decl, member, built_in, state.system, account, user)
-                rows.append(SettingRow(
+                row = SettingRow(
                     SettingRef(decl.key, member), decl.title_key, decl.hint_key, decl.group, decl.applies_when,
                     built_in=built_in.value(decl, member), system=state.system.value(decl.path(member)),
                     account=level_value(account, decl, member), user=level_value(user, decl, member),
                     effective=effective.value, source=effective.source,
-                    drift=drift(decl, member, state.system, built_in), **self._edits(decl)))
-        return AdminView(target, tuple(rows), read_only=self._read_only(target, state))
+                    drift=drift(decl, member, state.system, built_in), **self._edits(decl))
+                if decl.group == MODELS_GROUP:
+                    model_rows[row.ref] = row
+                else:
+                    rows.append(row)
+        stored = state.user_level if target.level is Level.USER else (
+            state.account_level if target.level is Level.ACCOUNT else None)
+        models, complexity = model_tables(model_rows, built_in, stored.default_tier if stored is not None else None)
+        return AdminView(target, tuple(rows), read_only=self._read_only(target, state), models=models,
+                         complexity=complexity)
 
     # ------------------------------------------------------------------------------------------ preview, apply
 
@@ -161,7 +175,8 @@ class ConfigAdminService:
         seen: Set[str] = set()
         storages: Set[Storage] = set()
         for change, decl in zip(normalized, decls):
-            invalid = self._invalid(decl, target.level, change, seen)
+            invalid = self._invalid(decl, target.level, change, seen, self._allowed(decl, change, target, state,
+                                                                                    normalized))
             seen.add(change.ref.token)
             if invalid is not None or decl is None:
                 lines.append(invalid_change(decl, change, invalid or Invalid.UNKNOWN_KEY))
@@ -296,13 +311,43 @@ class ConfigAdminService:
         return SettingChange(SettingRef(change.ref.key, decl.normalize_member(change.ref.member)), change.value)
 
     def _invalid(self, decl: Optional[SettingDeclaration], level: Level, change: SettingChange,
-                 seen: Set[str]) -> Optional[Invalid]:
+                 seen: Set[str], allowed: Optional[Tuple[Any, ...]] = None) -> Optional[Invalid]:
         if decl is None:
             return Invalid.UNKNOWN_KEY
         if change.ref.token in seen:
             return Invalid.DUPLICATE
-        members = self._configuration.built_in.family(decl.field) if decl.kind is SettingKind.FAMILY else ()
-        return decl.validate(level, change.ref.member, change.value, members)
+        members = self._configuration.built_in.family(decl.key) if decl.kind is SettingKind.FAMILY else ()
+        return decl.validate(level, change.ref.member, change.value, members, allowed)
+
+    def _allowed(self, decl: Optional[SettingDeclaration], change: SettingChange, target: AdminTarget,
+                 state: _State, changes: Sequence[SettingChange]) -> Optional[Tuple[Any, ...]]:
+        """A member's own allowed values: the built-in data (an agent's providers), or for a model pin the catalogue
+        of the provider the agent runs on at the target once this change set's provider change of the same agent is
+        applied (no models known for any provider: no check)."""
+        if decl is None or decl.kind is not SettingKind.FAMILY:
+            return None
+        built_in = self._configuration.built_in
+        if decl.key != MODEL_PINS.key:
+            return built_in.allowed(decl, change.ref.member)
+        if not built_in.catalogue.models:
+            return None
+        agent = change.ref.member or ""
+        system = state.system
+        account = state.account_level if target.level is not Level.SYSTEM else None
+        user = state.user_level if target.level is Level.USER else None
+        moved = next((c for c in changes if c.ref == SettingRef(AGENT_PROVIDERS.key, agent)), None)
+        if moved is not None:
+            if target.level is Level.SYSTEM:
+                system = system.with_entry(AGENT_PROVIDERS.path(agent), None if moved.value is None else SystemEntry(
+                    moved.value, built_in.value(AGENT_PROVIDERS, agent)))
+            elif target.level is Level.ACCOUNT:
+                account = with_level_value(account, AGENT_PROVIDERS, agent, moved.value)
+            else:
+                user = with_level_value(user, AGENT_PROVIDERS, agent, moved.value)
+        resolved = resolve_one(AGENT_PROVIDERS, agent, built_in, system, account, user).value
+        provider = effective_provider(resolved, built_in.value(AGENT_PROVIDERS, agent),
+                                      built_in.allowed(AGENT_PROVIDERS, agent))
+        return catalogue_models(built_in.catalogue, provider)
 
     @staticmethod
     def _members(decl: SettingDeclaration, whitelist: Optional[WhitelistEntry]) -> Set[str]:

@@ -19,6 +19,7 @@ from src.ports.repository import FactRepository
 from src.ports.session_store import SessionStore
 from src.services.prompt_builder import UserPromptBuilder
 from src.services.prompt_v3.prompt_assembly_service import PromptAssemblyService
+from tests.support.model_settings import resolved
 
 KEY = "lamp-orbit-fern"
 
@@ -71,7 +72,7 @@ class TestTurnKeyCarriage:
         smart = SmartResponseAgent(
             config=_config("smart_response_agent"), execution_context=_context(),
             session_store=MagicMock(spec=SessionStore), prompt_builder=AsyncMock(spec=PromptBuilderPort),
-            resolver=MagicMock(spec=TaskExecutionResolver), user_config=UserBotConfig(), turn_key_source=source,
+            resolver=MagicMock(spec=TaskExecutionResolver), user_config=resolved(UserBotConfig()), turn_key_source=source,
         )
         quick = QuickResponseAgent(
             config=_config("quick_response_agent"), execution_context=_context(),
@@ -85,7 +86,7 @@ class TestTurnKeyCarriage:
         smart = SmartResponseAgent(
             config=_config("smart_response_agent"), execution_context=_context(),
             session_store=MagicMock(spec=SessionStore), prompt_builder=AsyncMock(spec=PromptBuilderPort),
-            resolver=MagicMock(spec=TaskExecutionResolver), user_config=UserBotConfig(),
+            resolver=MagicMock(spec=TaskExecutionResolver), user_config=resolved(UserBotConfig()),
         )
         quick = QuickResponseAgent(
             config=_config("quick_response_agent"), execution_context=_context(),

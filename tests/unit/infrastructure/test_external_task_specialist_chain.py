@@ -41,6 +41,7 @@ from tests.support.external_task_world import ORIGIN, TEXT, TITLE, USER_ID, Exte
 from tests.support.recording_task_queue import make_task_queue
 from tests.support.scripted_llm import ScriptedLLM, execution_context, text, tool_results, tools
 from tests.support.tool_e2e import StubPromptBuilder, smart_message, smart_rig
+from tests.support.model_settings import resolved
 
 S = ExternalTaskStatus
 HAND_OFF = ("delegate_to_specialist", {"intent": Intent.WORK_WITH_EXTERNAL_TASKS,
@@ -74,7 +75,7 @@ def _chain(world: ExternalTaskWorld, specialist_llm: ScriptedLLM, notifications=
     context_builder = MagicMock()
     context_builder.build.return_value = execution_context(specialist_llm, "external_tasks")
     profile = SimpleNamespace(config=UserBotConfig(external_tasks_enabled=True))
-    ctx = _UserContext(user_profile=profile, prompt_builder=StubPromptBuilder("TASK SPECIALIST PROMPT"))
+    ctx = _UserContext(user_profile=profile, prompt_builder=StubPromptBuilder("TASK SPECIALIST PROMPT"), model_settings=resolved(profile.config))
     fake = SimpleNamespace(
         _cache={USER_ID: {"_user_context": ctx, "_lazy_agent_ids": [], "last_used": time.time()}},
         _creation_locks={}, _LAZY_BUILDERS=UserAgentFactory._LAZY_BUILDERS,

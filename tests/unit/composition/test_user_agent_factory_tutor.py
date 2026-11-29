@@ -5,12 +5,13 @@ import pytest
 
 from src.agents.tutor_agent import TutorAgent
 from src.composition.user_agent_factory import UserAgentFactory, _UserContext
+from tests.support.model_settings import resolved
 
 
 def _make_ctx() -> _UserContext:
     user_profile = MagicMock()
     user_profile.config.timezone = "Europe/Madrid"
-    return _UserContext(user_profile=user_profile, prompt_builder=MagicMock())
+    return _UserContext(user_profile=user_profile, prompt_builder=MagicMock(), model_settings=resolved(user_profile.config))
 
 
 def _make_factory_self(assembler=None) -> SimpleNamespace:

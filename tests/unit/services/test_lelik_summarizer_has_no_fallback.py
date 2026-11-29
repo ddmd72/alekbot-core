@@ -13,6 +13,7 @@ from src.domain.user import UserBotConfig
 from src.ports.llm_port import LLMPort, ProviderCapabilities
 from src.services.agent_context_builder import AgentContextBuilder, AgentProviderStrategy
 from src.services.provider_registry import ProviderRegistry
+from tests.support.model_settings import resolved
 
 PROVIDERS = ("claude", "gemini", "openai", "grok")
 
@@ -39,7 +40,7 @@ def test_the_primary_providers_are_the_ones_it_inherited_from_quick():
 
 
 def test_the_default_config_runs_on_claude_with_no_fallback():
-    context = _builder().build("lelik_summarizer", UserBotConfig())
+    context = _builder().build("lelik_summarizer", resolved(UserBotConfig()))
 
     assert context.provider_name == "claude"
     assert context.fallback_provider is None and context.fallback_provider_name is None
@@ -47,7 +48,7 @@ def test_the_default_config_runs_on_claude_with_no_fallback():
 
 @pytest.mark.parametrize("provider", PROVIDERS)
 def test_no_provider_choice_resolves_a_fallback(provider):
-    context = _builder().build("lelik_summarizer", UserBotConfig(agent_providers={"lelik_summarizer": provider}))
+    context = _builder().build("lelik_summarizer", resolved(UserBotConfig(agent_providers={"lelik_summarizer": provider})))
 
     assert context.provider_name == provider
     assert context.fallback_provider is None and context.fallback_provider_name is None

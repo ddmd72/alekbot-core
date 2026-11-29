@@ -4,6 +4,7 @@ from src.domain.user import (
     PerformanceTier, UserBotConfig, LLMProvider, PromptPreferences, _DEFAULT_AGENT_TIERS,
 )
 from src.infrastructure.agent_manifest import ALL_DESCRIPTORS
+from tests.support.model_settings import resolved
 
 # Agents that make no LLM call at all — a tier is meaningless for them, so they are
 # deliberately absent from _DEFAULT_AGENT_TIERS. Verified by grep: neither module
@@ -25,42 +26,22 @@ def test_performance_tier_enum_values():
 def test_user_bot_config_tier_defaults():
     config = UserBotConfig()
     assert config.default_tier == PerformanceTier.ECO
-    assert config.agent_tiers
-
-
-def test_get_tier_for_agent_returns_specific_tier():
-    config = UserBotConfig()
-    assert config.get_tier_for_agent("smart") == PerformanceTier.PERFORMANCE
-
-
-def test_get_tier_for_agent_falls_back_to_class_defaults_when_key_missing():
-    # Simulates a user with stale stored agent_tiers that lacks a new agent type.
-    config = UserBotConfig(agent_tiers={})
-    # "quick" has a class-level default of ECO, not default_tier (ECO).
-    assert config.get_tier_for_agent("quick") == PerformanceTier.ECO
-
-
-def test_get_tier_for_agent_returns_default_tier_for_unknown_agent():
-    config = UserBotConfig(agent_tiers=None)
-    assert config.get_tier_for_agent("unknown_agent_xyz") == PerformanceTier.ECO
-
-
-def test_get_tier_for_agent_returns_default_when_none():
-    config = UserBotConfig(agent_tiers=None)
-    # "router" is in _DEFAULT_AGENT_TIERS as ECO — result is the same but via class default
-    assert config.get_tier_for_agent("router") == PerformanceTier.ECO
+    # S4: the field stores only differences (unset by default); the default tiers are the built-in floor's
+    assert config.agent_tiers == {}
+    effective = resolved(config)
+    assert _DEFAULT_AGENT_TIERS and all(effective.agent_tier(a) == t for a, t in _DEFAULT_AGENT_TIERS.items())
 
 
 def test_maps_search_defaults_to_balanced_tier():
     # maps_search pinned to BALANCED → gpt-5.4-mini on OpenAI. Resolved via class default
     # even for users whose stored agent_tiers predates the entry.
-    assert UserBotConfig(agent_tiers={}).get_tier_for_agent("maps_search") == PerformanceTier.BALANCED
-    assert UserBotConfig(agent_tiers=None).get_tier_for_agent("maps_search") == PerformanceTier.BALANCED
+    assert resolved(UserBotConfig(agent_tiers={})).agent_tier("maps_search") == PerformanceTier.BALANCED
+    assert resolved(UserBotConfig(agent_tiers=None)).agent_tier("maps_search") == PerformanceTier.BALANCED
 
 
 def test_video_generation_has_performance_tier_by_default():
-    assert UserBotConfig(agent_tiers={}).get_tier_for_agent("video_generation") == PerformanceTier.PERFORMANCE
-    assert UserBotConfig(agent_tiers=None).get_tier_for_agent("video_generation") == PerformanceTier.PERFORMANCE
+    assert resolved(UserBotConfig(agent_tiers={})).agent_tier("video_generation") == PerformanceTier.PERFORMANCE
+    assert resolved(UserBotConfig(agent_tiers=None)).agent_tier("video_generation") == PerformanceTier.PERFORMANCE
 
 
 def test_lelik_summarizer_defaults_to_eco_tier():
@@ -73,8 +54,8 @@ def test_lelik_summarizer_defaults_to_eco_tier():
     # _DEFAULT_AGENT_TIERS entry at all, which is exactly the "not an intentional
     # design choice, just an accident of fallback behavior" gap this guards against.
     assert _DEFAULT_AGENT_TIERS.get("lelik_summarizer") == PerformanceTier.ECO
-    assert UserBotConfig(agent_tiers={}).get_tier_for_agent("lelik_summarizer") == PerformanceTier.ECO
-    assert UserBotConfig(agent_tiers=None).get_tier_for_agent("lelik_summarizer") == PerformanceTier.ECO
+    assert resolved(UserBotConfig(agent_tiers={})).agent_tier("lelik_summarizer") == PerformanceTier.ECO
+    assert resolved(UserBotConfig(agent_tiers=None)).agent_tier("lelik_summarizer") == PerformanceTier.ECO
 
 
 def test_user_bot_config_provider_defaults_intact():

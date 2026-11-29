@@ -65,6 +65,7 @@ from src.config.settings import load_settings
 from src.domain.agent import AgentIntent, AgentMessage
 from src.domain.billing import calculate_cost
 from src.domain.complexity_settings import ComplexitySettings
+from src.domain.config_resolution import resolve
 from src.domain.user import PerformanceTier
 from src.infrastructure.agent_coordinator import AgentCoordinator
 
@@ -83,7 +84,7 @@ def pin_provider(agent, container, config, provider_name: str, tier: Performance
     """Re-point the built agent at `provider_name` @ `tier` via the production path."""
     ctx = container.context_builder.resolve_for_task(
         "html_page",
-        config,
+        resolve(container.config_service.built_in, None, config),   # the user's own level over the built-ins
         ComplexitySettings(tier=tier, provider_override=provider_name),
     )
     # A transient error must fail loudly as THIS provider, not silently become the

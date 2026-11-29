@@ -25,6 +25,7 @@ from ..adapters.claude_adapter import ClaudeAdapter
 from ..adapters.mcp.mcp_client import MCPClient
 from ..adapters.mcp.mcp_maps_adapter import MCPMapsAdapter
 from .consolidation_model_setup import consolidation_context as build_consolidation_context
+from ..domain.config_resolution import EffectiveConfig
 from ..domain.agent import AgentConfig
 from ..domain.exceptions import UnsupportedProviderError
 from ..domain.language import LanguageCode
@@ -147,6 +148,8 @@ class _UserContext:
     """Per-user shared context cached for lazy agent creation."""
     user_profile: UserProfile
     prompt_builder: UserPromptBuilder
+    # The user's resolved configuration of this snapshot (EffectiveConfig): every lazy agent's model settings.
+    model_settings: EffectiveConfig
     history_summary_service: Optional[HistorySummaryService] = None
     # The user's one DriveOperations (DRIVE_SPECIALIST_RFC §5.5): FileManagement and the drive specialist share its
     # per-user mutation lock, shielded tasks and late-failure notices. Built on first use by _drive_operations().
@@ -371,22 +374,22 @@ class UserAgentFactory(AgentFactoryPort):
         )
         await prompt_builder.preload_components()
 
-        router_context = self.context_builder.build("router", user_profile.config)
-        quick_context = self.context_builder.build("quick", user_profile.config)
-        smart_context = self.context_builder.build("smart", user_profile.config)
-        consolidation_context = build_consolidation_context(self.context_builder, user_profile.config)
+        # The user's configuration, resolved once per agent build (USER → ACCOUNT → SYSTEM → built-in; RFC §4.4): the
+        # models group and the memory and context limits (the biographical ones ACCOUNT-level: the consolidator passes
+        # the same values every other cache rebuild resolves).
+        effective = await self.config_service.effective_for(user_id)
+        router_context = self.context_builder.build("router", effective)
+        quick_context = self.context_builder.build("quick", effective)
+        smart_context = self.context_builder.build("smart", effective)
+        consolidation_context = build_consolidation_context(self.context_builder, effective)
         self._validate_anthropic_key(quick_context, user_profile.user_id)
         self._validate_anthropic_key(smart_context, user_profile.user_id)
-        postprocessing_context = self.context_builder.build("postprocessing", user_profile.config)
+        postprocessing_context = self.context_builder.build("postprocessing", effective)
         history_summary_service = HistorySummaryService(
             llm_port=postprocessing_context.provider,
             model_name=postprocessing_context.model_name,
         )
 
-        # The memory and context limits, resolved once per agent build (USER → ACCOUNT → SYSTEM → built-in;
-        # CONFIG_OVERRIDE_HIERARCHY_RFC §4.4). The biographical limits are ACCOUNT-level: the consolidator passes the
-        # same values every other cache rebuild resolves.
-        effective = await self.config_service.effective_for(user_id)
         semantic_limit = effective.semantic_search_limit
         facts_limit = effective.biographical_cache_limit
         principles_limit = effective.principles_cache_limit
@@ -432,7 +435,7 @@ class UserAgentFactory(AgentFactoryPort):
             session_store=self.session_store,
             prompt_builder=prompt_builder,
             resolver=TaskExecutionResolver(self.context_builder),
-            user_config=user_profile.config,
+            user_config=effective,
             repository=self.repository,
             embedding_service=self.embedding_service,
             coordinator=self.coordinator,
@@ -441,7 +444,7 @@ class UserAgentFactory(AgentFactoryPort):
             history_recent_full_turns=history_recent_full_turns,
             history_summary_service=history_summary_service,
             user_timezone=user_timezone,
-            thinking_effort=user_profile.config.get_thinking_for_agent("smart"),
+            thinking_effort=effective.agent_thinking("smart"),
             skill_service=self.skill_service,
             memory_fact_service=self.memory_fact_service,
             workspace_service=self.workspace_service,
@@ -450,7 +453,7 @@ class UserAgentFactory(AgentFactoryPort):
 
         notes_agent = None
         if self.notes_provider and self.recurrence:
-            notes_context = self.context_builder.build("notes", user_profile.config)
+            notes_context = self.context_builder.build("notes", effective)
             notes_agent = NotesAgent(
                 config=AgentConfig(
                     agent_id=f"notes_agent_{user_id}",
@@ -493,8 +496,8 @@ class UserAgentFactory(AgentFactoryPort):
         account_id = user_profile.account_id
 
         slots_agent = build_search_slots_agent(
-            context_builder=self.context_builder, user_config=user_profile.config, prompt_builder=prompt_builder,
-            user_id=user_id, model=search_slots_model(os.getenv("FACT_QUERY_SLOTS_MODEL")),
+            context_builder=self.context_builder, user_config=user_profile.config, model_settings=effective,
+            prompt_builder=prompt_builder, user_id=user_id, model=search_slots_model(os.getenv("FACT_QUERY_SLOTS_MODEL")),
         )
         memory_agent = FactsMemoryAgent(
             config=AgentConfig(
@@ -510,7 +513,7 @@ class UserAgentFactory(AgentFactoryPort):
             user_location=user_profile.config.location or "",
         )
 
-        web_search_context = self.context_builder.build("web_search", user_profile.config)
+        web_search_context = self.context_builder.build("web_search", effective)
         web_agent = WebSearchAgent(
             config=AgentConfig(
                 agent_id=f"web_search_agent_{user_id}",
@@ -523,7 +526,7 @@ class UserAgentFactory(AgentFactoryPort):
             user_id=user_id,
         )
 
-        email_search_context = self.context_builder.build("email_search", user_profile.config)
+        email_search_context = self.context_builder.build("email_search", effective)
         email_search_agent = EmailSearchAgent(
             config=AgentConfig(
                 agent_id=f"email_search_agent_{user_id}",
@@ -540,7 +543,7 @@ class UserAgentFactory(AgentFactoryPort):
             card_search=self.email_card_search,
         )
 
-        maps_search_context = self.context_builder.build("maps_search", user_profile.config)
+        maps_search_context = self.context_builder.build("maps_search", effective)
         mcp_client = MCPClient(
             base_url="https://mapstools.googleapis.com/mcp",
             api_key=self.config.get("GOOGLE_SEARCH_API_KEY", ""),
@@ -559,7 +562,7 @@ class UserAgentFactory(AgentFactoryPort):
             user_id=user_id,
         )
 
-        compute_context = self.context_builder.build("compute", user_profile.config)
+        compute_context = self.context_builder.build("compute", effective)
         compute_agent = ComputeAgent(
             config=AgentConfig(
                 agent_id=f"compute_agent_{user_id}",
@@ -574,7 +577,7 @@ class UserAgentFactory(AgentFactoryPort):
 
         tasks_agent = None
         if self.tasks_provider and self.task_indexing:
-            tasks_context = self.context_builder.build("tasks", user_profile.config)
+            tasks_context = self.context_builder.build("tasks", effective)
             tasks_agent = TasksAgent(
                 config=AgentConfig(
                     agent_id=f"tasks_agent_{user_id}",
@@ -662,7 +665,7 @@ class UserAgentFactory(AgentFactoryPort):
         cached = {
             "last_used": time.time(),
             "_user_context": _UserContext(
-                user_profile=user_profile, prompt_builder=prompt_builder,
+                user_profile=user_profile, prompt_builder=prompt_builder, model_settings=effective,
                 history_summary_service=history_summary_service,
             ),
             "_lazy_agent_ids": [],  # tracks lazy agents for eviction
@@ -839,7 +842,7 @@ class UserAgentFactory(AgentFactoryPort):
     # -- Builder methods: one per lazy agent type -----------------------
 
     def _build_doc_generator(self, user_id: str, ctx: _UserContext) -> DocGeneratorAgent:
-        execution_context = self.context_builder.build("doc_generator", ctx.user_profile.config)
+        execution_context = self.context_builder.build("doc_generator", ctx.model_settings)
         return DocGeneratorAgent(
             config=AgentConfig(
                 agent_id=f"doc_generator_agent_{user_id}",
@@ -854,7 +857,7 @@ class UserAgentFactory(AgentFactoryPort):
         )
 
     def _build_doc_planner(self, user_id: str, ctx: _UserContext) -> DocPlannerAgent:
-        execution_context = self.context_builder.build("doc_planner", ctx.user_profile.config)
+        execution_context = self.context_builder.build("doc_planner", ctx.model_settings)
         return DocPlannerAgent(
             config=AgentConfig(
                 agent_id=f"doc_planner_agent_{user_id}",
@@ -869,7 +872,7 @@ class UserAgentFactory(AgentFactoryPort):
         )
 
     def _build_pdf_generator(self, user_id: str, ctx: _UserContext) -> PdfGeneratorAgent:
-        execution_context = self.context_builder.build("pdf_generator", ctx.user_profile.config)
+        execution_context = self.context_builder.build("pdf_generator", ctx.model_settings)
         return PdfGeneratorAgent(
             config=AgentConfig(
                 agent_id=f"pdf_generator_agent_{user_id}",
@@ -884,7 +887,7 @@ class UserAgentFactory(AgentFactoryPort):
         )
 
     def _build_html_page(self, user_id: str, ctx: _UserContext) -> HtmlPageGeneratorAgent:
-        execution_context = self.context_builder.build("html_page", ctx.user_profile.config)
+        execution_context = self.context_builder.build("html_page", ctx.model_settings)
         return HtmlPageGeneratorAgent(
             config=AgentConfig(
                 agent_id=f"html_page_generator_agent_{user_id}",
@@ -905,7 +908,7 @@ class UserAgentFactory(AgentFactoryPort):
             return None
         try:
             job_port, tier, _ = self.context_builder.resolve_async_context(
-                "deep_research", self.job_registry, ctx.user_profile.config
+                "deep_research", self.job_registry, ctx.model_settings
             )
         except UnsupportedProviderError as exc:
             logger.error(
@@ -957,7 +960,7 @@ class UserAgentFactory(AgentFactoryPort):
                 timeout_ms=WEB_SEARCH_LIGHT_CFG.timeout_ms,
                 capabilities=["web_search"],
             ),
-            execution_context=self.context_builder.build("web_search_light", ctx.user_profile.config),
+            execution_context=self.context_builder.build("web_search_light", ctx.model_settings),
             prompt_builder=ctx.prompt_builder,
             user_id=user_id,
         )
@@ -1013,6 +1016,7 @@ class UserAgentFactory(AgentFactoryPort):
             context_builder=self.context_builder,
             prompt_builder=ctx.prompt_builder,
             user_config=ctx.user_profile.config,
+            model_settings=ctx.model_settings,
             operations=operations,
             alert_sink=self.alert_sink,   # the ops sink consolidation gets: a turn-cap exit posts one 🚨 line
             notes=self.drive_note_service,
@@ -1030,15 +1034,15 @@ class UserAgentFactory(AgentFactoryPort):
                 timeout_ms=EXTERNAL_TASKS_CFG.timeout_ms,
                 capabilities=["external_tasks"],
             ),
-            execution_context=self.context_builder.build(EXTERNAL_TASKS.agent_type, ctx.user_profile.config),
+            execution_context=self.context_builder.build(EXTERNAL_TASKS.agent_type, ctx.model_settings),
             service=self.external_tasks,
             prompt_builder=ctx.prompt_builder,
-            thinking=ctx.user_profile.config.get_thinking_for_agent(EXTERNAL_TASKS.agent_type),
+            thinking=ctx.model_settings.agent_thinking(EXTERNAL_TASKS.agent_type),
             notifications=self.notification_service,
         )
 
     def _build_domain_researcher(self, user_id: str, ctx: _UserContext) -> DomainResearcherAgent:
-        execution_context = self.context_builder.build("domain_researcher", ctx.user_profile.config)
+        execution_context = self.context_builder.build("domain_researcher", ctx.model_settings)
         return DomainResearcherAgent(
             config=AgentConfig(
                 agent_id=f"domain_researcher_agent_{user_id}",
@@ -1058,7 +1062,7 @@ class UserAgentFactory(AgentFactoryPort):
                 "[UserAgentFactory] No companion_context_assembler configured, skipping tutor"
             )
             return None
-        execution_context = self.context_builder.build("tutor", ctx.user_profile.config)
+        execution_context = self.context_builder.build("tutor", ctx.model_settings)
         return TutorAgent(
             config=AgentConfig(
                 agent_id=f"tutor_agent_{user_id}",
@@ -1141,9 +1145,9 @@ class UserAgentFactory(AgentFactoryPort):
             )
             return None
         try:
-            execution_context = self.context_builder.build("image_generation", ctx.user_profile.config)
+            execution_context = self.context_builder.build("image_generation", ctx.model_settings)
             image_port, _ = self.context_builder.resolve_image_generation_context(
-                "image_generation", self.image_registry, ctx.user_profile.config
+                "image_generation", self.image_registry, ctx.model_settings
             )
         except ValueError:
             logger.warning(
@@ -1176,9 +1180,9 @@ class UserAgentFactory(AgentFactoryPort):
             logger.error("[UserAgentFactory] No video duration probe wired, skipping video generation")
             return None
         try:
-            execution_context = self.context_builder.build("video_generation", ctx.user_profile.config)
+            execution_context = self.context_builder.build("video_generation", ctx.model_settings)
             video_port, _ = self.context_builder.resolve_video_generation_context(
-                "video_generation", self.video_registry, ctx.user_profile.config
+                "video_generation", self.video_registry, ctx.model_settings
             )
         except ValueError:
             logger.warning(

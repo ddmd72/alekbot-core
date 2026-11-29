@@ -75,10 +75,14 @@ def build_real_content() -> Tuple[Dict[str, ContentExtractorPort], ImageTriagePo
         parser = SubprocessContentExtractor()
         context_builder = drive_model_setup.build_drive_context_builder(
             {key: os.getenv(key) for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY")})
+        from scripts.validation.user_level_settings import resolving_user_level
+
         reader = DriveReaderRunner(context_builder=context_builder, user_repo=users,
-                                   prompt_builder=prompt_builder, splitter=parser, quota_service=None)
+                                   prompt_builder=prompt_builder, splitter=parser, quota_service=None,
+                                   effective_config=resolving_user_level(users))
         triage = DriveTriageRunner(context_builder=context_builder, user_repo=users,
-                                   prompt_builder=prompt_builder, quota_service=None)
+                                   prompt_builder=prompt_builder, quota_service=None,
+                                   effective_config=resolving_user_level(users))
     except Exception as exc:   # noqa: BLE001 — any setup failure is "no verdict", never a silent fallback
         raise ContentSetupError(f"content ports could not be built: {type(exc).__name__}: {exc}") from exc
     return {PARSER: parser, READER: reader}, triage

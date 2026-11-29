@@ -7,13 +7,14 @@ from src.composition.document_service_setup import build_document_service
 from src.composition.drive_reader_runner import DriveReaderRunner
 from src.services.document_service import DocumentService
 from src.services.prompt_builder import PromptBuilder
+from tests.support.model_settings import resolving
 
 CONTEXT, USERS, ASSEMBLY, QUOTA, TRANSCRIBER, CACHE, PARSER = (object() for _ in range(7))
 
 
 def _build() -> DocumentService:
     return build_document_service(context_builder=CONTEXT, users=USERS, assembly_service=ASSEMBLY, quota=QUOTA,
-                                  transcriber=TRANSCRIBER, transcript_cache=CACHE, parser=PARSER)
+                                  transcriber=TRANSCRIBER, transcript_cache=CACHE, parser=PARSER, effective_config=resolving(USERS))
 
 
 @pytest.fixture

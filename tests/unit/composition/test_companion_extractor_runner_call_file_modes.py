@@ -15,6 +15,7 @@ from src.domain.user import PerformanceTier
 from src.domain.voice_mode import CALL_FILE_SUMMARIZER_TYPES, VoiceMode
 from src.ports.language_service_port import LanguageServicePort
 from src.ports.llm_port import AgentExecutionContext, LLMPort, ProviderCapabilities
+from tests.support.model_settings import resolving
 
 _TURNS = [{"request_text": "We have a booking under RM-55120.", "response_text": "Abbiamo una prenotazione con il codice RM-55120."},
           {"request_text": "Is this Albergo Immaginario?",
@@ -69,7 +70,7 @@ def _runner(language_service):
     users.get_user = AsyncMock(return_value=MagicMock(config=MagicMock()))
     contexts, prompts = _ContextBuilder(), _PromptBuilder()
     runner = CompanionExtractorRunner(context_builder=contexts, user_repo=users, prompt_builder=prompts,
-                                      language_service=language_service)
+                                      language_service=language_service, effective_config=resolving(users))
     return runner, contexts, prompts
 
 

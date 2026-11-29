@@ -16,6 +16,7 @@ from src.domain.workspace import WorkspaceResult
 from src.infrastructure.task_execution_resolver import TaskExecutionResolver
 from src.ports.llm_port import LLMPort, LLMResponse, Message, MessagePart, ProviderCapabilities, ToolCall, UsageMetadata
 from src.services.agent_context_builder import AgentExecutionContext
+from tests.support.model_settings import resolved
 
 F = "reminder:1729401234567@2026-10-20T06:00:00+00:00"
 CHAT = {"interactive_delivery": True}
@@ -52,7 +53,7 @@ def _agent(workspace_service, skills=(), list_skills=None):
         config=AgentConfig(agent_id="smart_response_agent_u1", agent_type="smart_response", llm_model="m",
                            timeout_ms=60000, metadata={"user_id": "u1"}),
         execution_context=ctx, session_store=store, prompt_builder=builder, resolver=resolver,
-        user_config=UserBotConfig(), coordinator=coordinator, skill_service=skill_service,
+        user_config=resolved(UserBotConfig()), coordinator=coordinator, skill_service=skill_service,
         workspace_service=workspace_service,
     )
     return agent, llm

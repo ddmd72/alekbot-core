@@ -9,6 +9,7 @@ from src.domain.user import UserBotConfig
 from src.services.agent_context_builder import AgentProviderStrategy
 from tests.support.scripted_llm import ScriptedLLM, execution_context, text
 from tests.unit.agents.test_fact_query_slots_agent import _Builder
+from tests.support.model_settings import resolved
 
 NOW = datetime(2026, 11, 8, 12, 0, tzinfo=timezone.utc)
 SLOTS = json.dumps({
@@ -34,7 +35,7 @@ def _built(llm, model):
     agent = build_search_slots_agent(
         context_builder=builder, user_config=UserBotConfig(timezone="Europe/Madrid"), prompt_builder=_Builder(),
         user_id="usr-1", model=model,
-    )
+     model_settings=resolved(UserBotConfig(timezone="Europe/Madrid")))
     return agent, builder
 
 

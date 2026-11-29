@@ -31,19 +31,22 @@ and it does not own provider and model tables
 
 ## Owned data
 
-The block stores nothing. It reads these `UserBotConfig` fields and produces these message-context keys.
+The block stores nothing. It reads the models group of the user's resolved configuration and produces these
+message-context keys.
 
-**Read from the user's config** (`src/domain/user.py::UserBotConfig`): `complexity_settings_overrides` (per
-`TaskComplexity`, a `ComplexitySettings`), `agent_tiers` (default tier per agent type, `_DEFAULT_AGENT_TIERS`),
-`agent_providers` and `provider_preference` (provider choice), `model_overrides` (a model pin per agent type),
-`agent_thinking` (thinking effort per agent type). Only `tier` of a `ComplexitySettings` is required. Every
-`TaskComplexity` has an entry in `DEFAULT_COMPLEXITY_SETTINGS`.
+**Read from the user's resolved configuration** (`EffectiveConfig`, USER → ACCOUNT → SYSTEM → built-in;
+`docs/10_rfcs/CONFIG_OVERRIDE_HIERARCHY_RFC.md` §5 S4): Smart's tier, thinking effort and provider override per
+`TaskComplexity` (`EffectiveConfig.complexity_settings`, stored in `complexity_settings_overrides` as a sparse
+`ComplexitySettings` per complexity: a level may set one field and inherit the others), the tier, provider, model pin
+and thinking effort per agent type (`agent_tiers`, `agent_providers`, `model_overrides`, `agent_thinking`; built-ins
+`_DEFAULT_AGENT_TIERS` and the strategy). Every `TaskComplexity` has an entry in `DEFAULT_COMPLEXITY_SETTINGS`.
+`provider_preference` and a stored `intent_remap` are unread (S4; the strip tool reports them).
 
-These are read from the `UserBotConfig` snapshot the user's agents took when they were built
-(`UserAgentFactory`). A Firestore edit of any of them reaches Smart only after the user's agents are rebuilt: run
-`$admin_cache_reset` as a command (see Invariants). A blank `thinking_effort` or `provider_override` is coerced to
-`None` and a non-dict `intent_remap` to `{}` (`ComplexitySettings` validators), so a blank console field inherits the
-default.
+These are read from the resolution the user's agents took when they were built (`UserAgentFactory`). An edit from the
+administration area evicts the affected users' snapshots, so it reaches Smart on the next turn; a Firestore edit made
+outside it reaches Smart only after the user's agents are rebuilt: run `$admin_cache_reset` as a command (see
+Invariants). A blank `tier`, `thinking_effort` or `provider_override` is coerced to `None` and a non-dict
+`intent_remap` to `{}` (`ComplexitySettings` validators), so a blank console field inherits.
 
 **Written by the router into the routed message's context** (`RouterAgent.execute`): `classification` (the raw triage
 dict), `routing` (`RoutingMetadata.to_dict()`), `task_complexity` (the enum's string value, so it survives a Cloud
@@ -86,9 +89,9 @@ classifier `RouterAgent._classify_request`: the dict has no `metadata`, so `buil
    `message.context["execution_override"]`, else `TaskExecutionResolver.resolve` on `context["task_complexity"]`, else
    the agent's own context.
 2. `TaskExecutionResolver.resolve` parses the string (an invalid one logs `invalid_task_complexity` and returns
-   `None`), takes `resolve_complexity_settings(complexity, config)`, and asks
+   `None`), takes `config.complexity_settings(complexity)`, and asks
    `AgentContextBuilder.resolve_for_task` to build the context for `settings.tier`, with
-   `settings.provider_override` winning over the 3-level provider choice (`decisions/two_layer_provider_override.md`).
+   `settings.provider_override` winning over the per-agent provider (`decisions/two_layer_provider_override.md`).
 3. Thinking effort: `message.context["thinking_effort"]`, else the override's `thinking_effort` when it is not `None`,
    else `agent_thinking["smart"]`.
 4. `SmartResponseAgent._run` runs `DelegationEngine.execute` with that context for every turn of the loop.
@@ -179,11 +182,11 @@ that does (`src/infrastructure/agent_manifest.py::LELIK`).
 - **A complexity default always applies when `task_complexity` is present.** `agent_tiers["smart"]` is the tier only
   when the context carries no (valid) complexity. A `model_overrides` pin beats any tier in both cases
   (`AgentContextBuilder._build`).
-- **Merge is per field, one function.** `resolve_complexity_settings` is the only merge of user overrides onto the
-  defaults; the reminder SLA clock uses it too, so the clock and the work agree
+- **Merge is per field, one reading.** `EffectiveConfig.complexity_settings` is the only merge of the levels onto the
+  defaults; the reminder SLA clock uses it too (the task takes the resolver), so the clock and the work agree
   (`src/services/execute_reminder_task.py`; the split reading killed a reminder at the wrong budget). A partial
-  override keeps the default `thinking_effort`; `thinking_effort` of `None` in an override inherits the default
-  (`tests/unit/infrastructure/test_task_execution_resolver.py`).
+  override keeps the inherited `thinking_effort`; a field of `None` at a level inherits
+  (`tests/unit/domain/test_config_resolution.py::TestComplexitySettings`).
 - **An override entry without `tier` is dropped on load** (`src/adapters/firestore_user_repo.py::_sanitize_user_doc`),
   so one blank console edit cannot block the user's messages.
 - **`provider_override` is a `ProviderRegistry` key, not a vendor name** (the Claude provider is `claude`), and
@@ -215,7 +218,7 @@ that does (`src/infrastructure/agent_manifest.py::LELIK`).
 
 - `src/agents/core/router_agent.py::RouterAgent.execute` — the whole routed turn.
 - `src/domain/tone.py::build_routing_metadata` — triage dict to `RoutingMetadata`.
-- `src/domain/complexity_settings.py::resolve_complexity_settings` — defaults plus user overrides.
+- `src/domain/config_resolution.py::EffectiveConfig.complexity_settings` — the defaults under the levels.
 - `src/infrastructure/task_execution_resolver.py::TaskExecutionResolver` — complexity string to `ExecutionOverride`.
 - `src/agents/core/smart_response_agent.py::SmartResponseAgent._resolve_effective` — the per-call context.
 - `src/infrastructure/delegation_engine.py::DelegationEngine.execute` — the loop; `DelegationEngine.dispatch` for one call.

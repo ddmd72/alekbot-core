@@ -8,9 +8,13 @@ availability), a scalar's from the constant next to its declaration; titles and 
 string table, rendered by the client.
 
 Shape (what later slices add without changing it):
-- **kind** — `SCALAR` (one value at `field`), `FAMILY` (one value per member at `field.<member>`; the members and their
-  built-ins are `BuiltInConfig.family(field)`, so a family keyed by agent type or by `TaskComplexity` is one more
-  declaration plus one more `BuiltInConfig` field), `SET` (members added and removed, never inherited: the whitelist).
+- **kind** — `SCALAR` (one value at `field`), `FAMILY` (one value per member at `field.<member>`, or
+  `field.<member>.<subfield>` when the member's stored value is an object; the members and their built-ins are
+  `BuiltInConfig.family(key)`, so a family keyed by agent type or by `TaskComplexity` is one more declaration plus one
+  more `BuiltInConfig` field), `SET` (members added and removed, never inherited: the whitelist).
+- **allowed values** — on the declaration when they are one closed set; per member when they are built-in data of that
+  member (a provider from the agent's allowed providers, `BuiltInConfig.allowed`), or of the resolved configuration (a
+  model pin from the catalogue of the agent's resolved provider, checked by the write service).
 - **storage per level** — the level map (`UserProfile.config`, `BillingAccount.account_defaults`, the SYSTEM document),
   a field of the account entity itself (`ACCOUNT_ENTITY`), or the whitelist's own store.
 - **value kind and minimum** — what a row edits (`ValueKind`: a boolean, an integer, set membership) and, for an
@@ -27,6 +31,7 @@ from enum import Enum
 from types import MappingProxyType
 from typing import Any, FrozenSet, Iterable, Mapping, Optional, Tuple
 
+from .user import PerformanceTier
 from .settings import DEFAULT_FACT_REVIEW_INTERVAL_DAYS, ConsolidationSettings, SearchConfig
 
 
@@ -67,6 +72,7 @@ class ValueKind(str, Enum):
     """What a row of the area edits: the client picks its control from it."""
     BOOLEAN = "boolean"
     INTEGER = "integer"
+    CHOICE = "choice"                    # one of the allowed values (a tier, a provider, a model)
     SET = "set"                          # members added and removed
 
 
@@ -142,11 +148,14 @@ class SettingDeclaration:
     member_format: Optional[MemberFormat] = None    # SET only
     proof: ProofRule = ProofRule()
     minimum: Optional[int] = None               # an integer's lowest valid value
+    subfield: Optional[str] = None              # FAMILY only: the field of the member's stored object
 
     @property
     def value_kind(self) -> ValueKind:
         if self.kind is SettingKind.SET:
             return ValueKind.SET
+        if self.value_type is str:
+            return ValueKind.CHOICE
         return ValueKind.BOOLEAN if self.value_type is bool else ValueKind.INTEGER
 
     def honours(self, stored: Any) -> bool:
@@ -163,8 +172,10 @@ class SettingDeclaration:
         return self.kind is not SettingKind.SET
 
     def path(self, member: Optional[str] = None) -> str:
-        """The path inside a level's shape: `field`, or `field.<member>` for a FAMILY."""
-        return self.field if self.kind is not SettingKind.FAMILY else f"{self.field}.{member}"
+        """The path inside a level's shape: `field`, or `field.<member>` (`field.<member>.<subfield>`) for a FAMILY."""
+        if self.kind is not SettingKind.FAMILY:
+            return self.field
+        return f"{self.field}.{member}" if self.subfield is None else f"{self.field}.{member}.{self.subfield}"
 
     def stored_path(self, level: Level, member: Optional[str] = None) -> str:
         """The dotted path a write at `level` uses on that level's document."""
@@ -180,9 +191,10 @@ class SettingDeclaration:
         return member.strip().lower()
 
     def validate(self, level: Level, member: Optional[str], value: Any,
-                 family_members: Iterable[str] = ()) -> Optional[Invalid]:
+                 family_members: Iterable[str] = (), allowed: Optional[Iterable[Any]] = None) -> Optional[Invalid]:
         """None when setting `value` (None = remove, inherit) at `level` is a valid change; otherwise why not. A SET
-        change's value is membership: True adds the member, None removes it."""
+        change's value is membership: True adds the member, None removes it. `allowed`: the member's own allowed values,
+        checked besides the declaration's (None = the member has none of its own)."""
         if level not in self.levels:
             return Invalid.LEVEL_NOT_ACCEPTED
         if self.kind is not SettingKind.SCALAR and not member:
@@ -200,6 +212,8 @@ class SettingDeclaration:
         if self.allowed_values is not None and value not in self.allowed_values:
             return Invalid.BAD_VALUE
         if self.minimum is not None and not self.honours(value):
+            return Invalid.BAD_VALUE
+        if allowed is not None and value not in set(allowed):
             return Invalid.BAD_VALUE
         return None
 
@@ -315,8 +329,44 @@ MEMORY_AND_CONTEXT: Tuple[SettingDeclaration, ...] = (
     CONSOLIDATION_THRESHOLD, CONSOLIDATION_BATCH_SIZE, FACT_REVIEW_INTERVAL_DAYS,
 )
 
+
+# ------------------------------------------------------------------------------------------------ the models group
+# (CONFIG_OVERRIDE_HIERARCHY_RFC §5 S4) Per agent type: tier, provider, thinking effort, model pin; Smart per router
+# complexity: tier, thinking effort, provider override. Every one is read by the agent snapshot (and by the consumers
+# that build an agent per call: the drive indexer, the email classifier, the companion extractor, the reminder's SLA),
+# so a change evicts the affected users' snapshots and reaches them on their next turn. The members and built-ins come
+# from `BuiltInConfig` (`model_settings.model_built_ins`, fed by composition from the provider strategy and the
+# adapters' tier maps); the catalogue and the allowed providers stay in code (§6.2 item 7).
+MODELS_GROUP = "admin.group.models"
+TIER_VALUES: Tuple[str, ...] = tuple(tier.value for tier in PerformanceTier)
+# What every adapter maps to its model (UserBotConfig.agent_thinking).
+THINKING_EFFORTS: Tuple[str, ...] = ("none", "low", "medium", "high", "xhigh")
+COMPLEXITY_FIELD = "complexity_settings_overrides"
+
+
+def _model_family(key: str, *, allowed: Optional[Tuple[str, ...]] = None, field_name: Optional[str] = None,
+                  subfield: Optional[str] = None) -> SettingDeclaration:
+    return SettingDeclaration(
+        key=key, kind=SettingKind.FAMILY, field=field_name or key, value_type=str, group=MODELS_GROUP,
+        title_key=f"admin.{key}.title", hint_key=f"admin.{key}.hint", levels=_ALL_LEVELS, storage=_IN_LEVEL_MAPS,
+        effects=(Effect.EVICT_AGENT_SNAPSHOT,), applies_when=AppliesWhen.NEXT_TURN, allowed_values=allowed,
+        subfield=subfield)
+
+
+AGENT_TIERS = _model_family("agent_tiers", allowed=TIER_VALUES)
+AGENT_PROVIDERS = _model_family("agent_providers")          # allowed per agent: its strategy's allowed providers
+AGENT_THINKING = _model_family("agent_thinking", allowed=THINKING_EFFORTS)
+MODEL_PINS = _model_family("model_overrides")              # allowed: the catalogue of the agent's resolved provider
+COMPLEXITY_TIER = _model_family("complexity_tier", allowed=TIER_VALUES, field_name=COMPLEXITY_FIELD, subfield="tier")
+COMPLEXITY_THINKING = _model_family("complexity_thinking", allowed=THINKING_EFFORTS, field_name=COMPLEXITY_FIELD,
+                                    subfield="thinking_effort")
+COMPLEXITY_PROVIDER = _model_family("complexity_provider", field_name=COMPLEXITY_FIELD,  # allowed: Smart's providers
+                                    subfield="provider_override")
+MODEL_SETTINGS: Tuple[SettingDeclaration, ...] = (
+    AGENT_TIERS, AGENT_PROVIDERS, AGENT_THINKING, MODEL_PINS, COMPLEXITY_TIER, COMPLEXITY_THINKING, COMPLEXITY_PROVIDER)
+
 REGISTRY: Tuple[SettingDeclaration, ...] = (
-    INTENT_ACCESS, EXTERNAL_TASKS_ENABLED, WHITELIST_EMAILS, WHITELIST_DOMAINS, *MEMORY_AND_CONTEXT,
+    INTENT_ACCESS, EXTERNAL_TASKS_ENABLED, WHITELIST_EMAILS, WHITELIST_DOMAINS, *MEMORY_AND_CONTEXT, *MODEL_SETTINGS,
 )
 
 _BY_KEY = {d.key: d for d in REGISTRY}

@@ -23,6 +23,7 @@ from src.composition.drive_specialist_build import build_drive_specialist
 from src.domain.agent import AgentConfig
 from src.adapters.subprocess_content_extractor import SubprocessContentExtractor
 from src.composition.drive_reader_runner import DriveReaderRunner
+from scripts.validation.user_level_settings import resolving_user_level, user_level
 from src.domain.drive_connection import DriveConnection
 from src.domain.drive_extraction import (
     ExtractionOutcome, ExtractionRequest, DriveModelUnavailable)
@@ -152,8 +153,9 @@ def _document_service(user_config: Any, prompt_builder: Any, context_builder: An
     production reader over the given model setup, else one that answers model-unavailable."""
     parser = SubprocessContentExtractor(sandbox_user=None)
     if user_config is not None and prompt_builder is not None and context_builder is not None:
-        reader: ContentExtractorPort = DriveReaderRunner(context_builder, _CaseUsers(user_config), prompt_builder,
-                                                         parser)
+        users = _CaseUsers(user_config)
+        reader: ContentExtractorPort = DriveReaderRunner(context_builder, users, prompt_builder, parser,
+                                                         effective_config=resolving_user_level(users))
     else:
         reader = _NoReader()
     return DocumentService(parser, reader, parser)
@@ -193,7 +195,8 @@ def build_drive_fixture(user_id: str, drive: Any, search: Any, *, user_config: A
     agent: Optional[DriveAgent] = None
     if user_config is not None and prompt_builder is not None and context_builder is not None:
         agent = build_drive_specialist(user_id, context_builder=context_builder, prompt_builder=prompt_builder,
-                                       user_config=user_config, operations=operations, alert_sink=None)
+                                       user_config=user_config, model_settings=user_level(user_config),
+                                       operations=operations, alert_sink=None)
         agent.coordinator = coordinator
         coordinator.register_agent(agent)
     return DriveFixture(DelegationEngine(coordinator), coordinator, operations, files, agent, as_user)

@@ -174,7 +174,7 @@ def reader_document_service(container: Any = None) -> DocumentService:
     return build_document_service(
         context_builder=container.context_builder, users=users, assembly_service=container.assembly_service,
         quota=FirestoreQuotaService(accounts), transcriber=None, transcript_cache=None,
-        parser=SubprocessContentExtractor())
+        parser=SubprocessContentExtractor(), effective_config=container.config_service.effective_for)
 
 
 async def open_session(user_id: Optional[str] = None, account_id: Optional[str] = None, *,

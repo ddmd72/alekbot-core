@@ -7,12 +7,13 @@ import pytest
 from src.composition.user_agent_factory import UserAgentFactory, _UserContext
 from src.domain.user import UserBotConfig
 from src.domain.voice_provider_profile import DEFAULT_VOICE_PROVIDER, VOICE_PROVIDER_PROFILES
+from tests.support.model_settings import resolved
 
 
 def _build(voice_provider=None):
     profile = MagicMock()
     profile.config = UserBotConfig(timezone="Europe/Madrid", voice_provider=voice_provider)
-    ctx = _UserContext(user_profile=profile, prompt_builder=MagicMock())
+    ctx = _UserContext(user_profile=profile, prompt_builder=MagicMock(), model_settings=resolved(profile.config))
     fake = SimpleNamespace(
         _telephony=MagicMock(),
         config={"TWILIO_PHONE_NUMBER": "+15550101"},

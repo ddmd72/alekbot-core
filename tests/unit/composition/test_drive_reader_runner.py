@@ -21,6 +21,7 @@ from src.domain.exceptions import LLMClientError, LLMRateLimitError
 from src.domain.llm import FinishReason
 from src.domain.user import UserBotConfig
 from tests.unit.agents.drive_model_fakes import RoutedLLM, context, file_bytes, prompt_builder, reply
+from tests.support.model_settings import resolved, resolving
 
 S = ExtractionStatus
 JPEG = b"\xff\xd8\xff\xe0" + b"j" * 20
@@ -93,11 +94,11 @@ def _text(request, payload_text=None):
 def _runner(handler, *, splitter=None, config=None, builder=None, budget=600.0, quota=None, user_missing=False):
     llm = RoutedLLM(handler)
     users = AsyncMock()
-    users.get_user.return_value = None if user_missing else SimpleNamespace(config=config or UserBotConfig())
+    users.get_user.return_value = None if user_missing else SimpleNamespace(account_id=None, config=config or UserBotConfig())
     contexts = MagicMock()
     contexts.build.return_value = context(llm)
     runner = DriveReaderRunner(contexts, users, builder or prompt_builder(), splitter or FakeSplitter(25),
-                               quota_service=quota, file_budget_s=budget)
+                               quota_service=quota, file_budget_s=budget, effective_config=resolving(users))
     return runner, llm, contexts
 
 
@@ -334,7 +335,10 @@ class TestAgentWiring:
         quota = AsyncMock()
         runner, llm, contexts = _runner(_text, config=config, quota=quota)
         await runner.extract(_request(tmp_path))
-        contexts.build.assert_called_once_with("drive_reader", config)
+        # S4: the builder takes the user's resolved configuration, holding the profile's values at the user level
+        contexts.build.assert_called_once_with("drive_reader", resolved(config))
+        settings = contexts.build.call_args.args[1]
+        assert (settings.agent_provider("drive_reader"), settings.agent_thinking("drive_reader")) == ("openai", "medium")
         assert {r.thinking for r in llm.requests} == {"medium"}
         assert quota.record_usage.await_count == 3
         assert {c.kwargs["account_id"] for c in quota.record_usage.await_args_list} == {"acc-1"}

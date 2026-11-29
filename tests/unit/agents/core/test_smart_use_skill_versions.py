@@ -12,6 +12,7 @@ from src.domain.user import PerformanceTier, UserBotConfig
 from src.infrastructure.task_execution_resolver import TaskExecutionResolver
 from src.ports.llm_port import LLMPort, LLMResponse, Message, MessagePart, ProviderCapabilities, ToolCall, UsageMetadata
 from src.services.agent_context_builder import AgentExecutionContext
+from tests.support.model_settings import resolved
 
 
 @dataclass
@@ -49,7 +50,7 @@ async def test_a_newer_saved_version_is_loaded_over_a_stale_visible_body():
         config=AgentConfig(agent_id="smart_response_agent_u1", agent_type="smart_response", llm_model="m",
                            timeout_ms=60000, metadata={"user_id": "u1"}),
         execution_context=ctx, session_store=store, prompt_builder=builder, resolver=resolver,
-        user_config=UserBotConfig(), coordinator=coordinator, skill_service=skills,
+        user_config=resolved(UserBotConfig()), coordinator=coordinator, skill_service=skills,
     )
     message = AgentMessage.create(
         sender="notification_service", recipient="smart_response_agent_u1", intent=AgentIntent.QUERY,

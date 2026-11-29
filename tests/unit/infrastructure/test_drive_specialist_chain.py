@@ -31,6 +31,7 @@ from src.services.user_drive_service import UserDriveService
 from tests.support.drive_service_connections import ConnectionReads, connection_of
 from tests.support.opened_file import opened_native
 from tests.support.scripted_llm import calls, script
+from tests.support.model_settings import resolved
 
 USER, ACCOUNT = "u1", "a1"
 CHAT = {"user_id": USER, "account_id": ACCOUNT, "session_id": f"{USER}:C1", "turn_id": "turn-7",
@@ -87,7 +88,7 @@ def _world(monkeypatch):
     profile.config = UserBotConfig(timezone="Europe/Madrid")
     context_builder = MagicMock()
     context_builder.build.return_value = MagicMock(provider=MagicMock(), model_name="claude-sonnet-5-5")
-    ctx = _UserContext(user_profile=profile, prompt_builder=prompts)
+    ctx = _UserContext(user_profile=profile, prompt_builder=prompts, model_settings=resolved(profile.config))
     fake = SimpleNamespace(
         _cache={USER: {"_user_context": ctx, "_lazy_agent_ids": [], "last_used": time.time()}},
         _creation_locks={}, _LAZY_BUILDERS=UserAgentFactory._LAZY_BUILDERS,

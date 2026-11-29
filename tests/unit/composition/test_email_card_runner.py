@@ -4,7 +4,7 @@ import pytest
 
 from src.composition.email_card_runner import EmailCardRunner, card_writer_model
 from src.domain.email_card_reply import CardWriterStatus
-from src.domain.user import UserBotConfig
+from src.domain.config_resolution import EffectiveConfig
 from tests.unit.agents.drive_model_fakes import ScriptedLLM, context, prompt_builder, reply
 from tests.unit.domain.email_card_fixtures import answer
 
@@ -39,7 +39,7 @@ async def test_the_agent_is_built_once_with_the_pinned_model_a_default_user_and_
 
     assert first.status is CardWriterStatus.OK and first.answer is not None
     assert len(builder.calls) == 1 and builder.calls[0][0] == "email_card"
-    assert builder.calls[0][1] == UserBotConfig()
+    assert builder.calls[0][1] == EffectiveConfig({})      # S4: a default user is the empty resolution (the built-ins)
     assert llm.requests[0].model_name == "gemini-3.5-flash-lite"
     agent = runner._agent
     assert agent is not None and agent._prompt_content_store is None

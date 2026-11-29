@@ -14,6 +14,7 @@ from src.ports.video_generation_port import VideoGenerationPort, VideoPollResult
 from src.services.provider_registry import ProviderRegistry
 from tests.support.agent_services_kit import user_agent_factory_kwargs
 from tests.support.effective_config import built_in_only
+from tests.support.model_settings import resolved
 
 
 @pytest.fixture
@@ -119,15 +120,17 @@ def test_build_image_generation_returns_configured_agent(mock_dependencies):
 
     user_profile = Mock(spec=UserProfile)
     user_profile.config = UserBotConfig()
-    ctx = _UserContext(user_profile=user_profile, prompt_builder=Mock())
+    ctx = _UserContext(user_profile=user_profile, prompt_builder=Mock(), model_settings=resolved(user_profile.config))
 
     agent = factory_with_registry._build_image_generation("user123", ctx)
 
     assert agent is not None
     assert agent.agent_id == "image_generation_agent_user123"
+    # S4: the context's resolved model settings of this profile, not the raw config
     mock_dependencies["context_builder"].resolve_image_generation_context.assert_called_once_with(
-        "image_generation", image_registry, user_profile.config
+        "image_generation", image_registry, ctx.model_settings
     )
+    assert mock_dependencies["context_builder"].resolve_image_generation_context.call_args.args[2] is ctx.model_settings
 
 
 def test_build_image_generation_returns_none_without_registry(mock_dependencies):
@@ -135,7 +138,7 @@ def test_build_image_generation_returns_none_without_registry(mock_dependencies)
 
     user_profile = Mock(spec=UserProfile)
     user_profile.config = UserBotConfig()
-    ctx = _UserContext(user_profile=user_profile, prompt_builder=Mock())
+    ctx = _UserContext(user_profile=user_profile, prompt_builder=Mock(), model_settings=resolved(user_profile.config))
 
     agent = factory_without_registry._build_image_generation("user123", ctx)
 
@@ -176,15 +179,17 @@ def test_build_video_generation_returns_configured_agent(mock_dependencies):
 
     user_profile = Mock(spec=UserProfile)
     user_profile.config = UserBotConfig()
-    ctx = _UserContext(user_profile=user_profile, prompt_builder=Mock())
+    ctx = _UserContext(user_profile=user_profile, prompt_builder=Mock(), model_settings=resolved(user_profile.config))
 
     agent = factory_with_registry._build_video_generation("user123", ctx)
 
     assert agent is not None
     assert agent.agent_id == "video_generation_agent_user123"
+    # S4: the context's resolved model settings of this profile, not the raw config
     mock_dependencies["context_builder"].resolve_video_generation_context.assert_called_once_with(
-        "video_generation", video_registry, user_profile.config
+        "video_generation", video_registry, ctx.model_settings
     )
+    assert mock_dependencies["context_builder"].resolve_video_generation_context.call_args.args[2] is ctx.model_settings
 
 
 def test_build_video_generation_returns_none_without_registry(mock_dependencies):
@@ -192,7 +197,7 @@ def test_build_video_generation_returns_none_without_registry(mock_dependencies)
 
     user_profile = Mock(spec=UserProfile)
     user_profile.config = UserBotConfig()
-    ctx = _UserContext(user_profile=user_profile, prompt_builder=Mock())
+    ctx = _UserContext(user_profile=user_profile, prompt_builder=Mock(), model_settings=resolved(user_profile.config))
 
     agent = factory_without_registry._build_video_generation("user123", ctx)
 
@@ -217,7 +222,7 @@ def test_build_video_generation_resolves_max_duration_from_config_service(mock_d
 
     user_profile = Mock(spec=UserProfile)
     user_profile.config = UserBotConfig(max_video_duration_s=25)
-    ctx = _UserContext(user_profile=user_profile, prompt_builder=Mock())
+    ctx = _UserContext(user_profile=user_profile, prompt_builder=Mock(), model_settings=resolved(user_profile.config))
 
     agent = factory_with_registry._build_video_generation("user123", ctx)
 

@@ -10,13 +10,14 @@ from src.composition.drive_profiler_runner import DriveProfilerRunner
 from src.composition.drive_reader_runner import DriveReaderRunner
 from src.composition.drive_triage_runner import DriveTriageRunner
 from src.domain.document_extraction import PARSER, READER
+from tests.support.model_settings import resolving
 
 KEYS = {"ANTHROPIC_API_KEY": "a", "OPENAI_API_KEY": "o", "GEMINI_API_KEY": "g"}
 
 
 def _models(parser=None) -> DriveModels:
     return build_drive_models(parser=parser or MagicMock(), users=MagicMock(), account_repo=MagicMock(),
-                              assembly_service=MagicMock(), keys=KEYS, alert_sink=None)
+                              assembly_service=MagicMock(), keys=KEYS, alert_sink=None, effective_config=resolving(MagicMock()))
 
 
 def test_every_runner_shares_one_context_prompt_and_quota():
@@ -34,6 +35,6 @@ def test_every_runner_shares_one_context_prompt_and_quota():
 def test_the_v1_builder_keeps_its_shape():
     parser = MagicMock()
     extractors, triage = build_drive_model_extractors(parser=parser, users=MagicMock(), account_repo=MagicMock(),
-                                                      assembly_service=MagicMock(), keys=KEYS, alert_sink=None)
+                                                      assembly_service=MagicMock(), keys=KEYS, alert_sink=None, effective_config=resolving(MagicMock()))
     assert set(extractors) == {PARSER, READER} and extractors[PARSER] is parser
     assert isinstance(triage, DriveTriageRunner)

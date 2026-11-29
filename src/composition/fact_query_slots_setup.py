@@ -14,6 +14,7 @@ from typing import Any, Optional
 
 from ..agents.fact_query_slots_agent import FactQuerySlotsAgent
 from ..domain.agent import AgentConfig
+from ..domain.config_resolution import EffectiveConfig
 from ..domain.user import UserBotConfig
 from ..infrastructure.agent_config import FACT_QUERY_SLOTS
 from ..ports.prompt_builder_port import PromptBuilderPort
@@ -28,9 +29,11 @@ def search_slots_model(raw: Optional[str]) -> str:
 
 
 def build_search_slots_agent(
-    *, context_builder: Any, user_config: UserBotConfig, prompt_builder: PromptBuilderPort, user_id: str, model: str,
+    *, context_builder: Any, user_config: UserBotConfig, model_settings: EffectiveConfig, prompt_builder: PromptBuilderPort,
+    user_id: str, model: str,
 ) -> FactQuerySlotsAgent:
-    context = context_builder.build(AGENT_TYPE, user_config).model_copy(update={"model_name": model})
+    """`user_config`: the user's own profile (the timezone); `model_settings`: the user's resolved configuration."""
+    context = context_builder.build(AGENT_TYPE, model_settings).model_copy(update={"model_name": model})
     return FactQuerySlotsAgent(
         AgentConfig(agent_id=f"fact_query_slots_{user_id}", agent_type=AGENT_TYPE),
         execution_context=context,

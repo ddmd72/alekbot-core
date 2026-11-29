@@ -29,6 +29,7 @@ from ..ports.user_repository import UserRepository
 from ..services.document_service import DocumentService
 from ..services.prompt_builder import PromptBuilder
 from ..utils.logger import logger
+from ..domain.config_resolution import EffectiveFor
 from .drive_reader_runner import DriveReaderRunner
 
 
@@ -56,10 +57,11 @@ def build_document_backends(config: dict, *, parser: Any) -> DocumentBackends:
 def build_document_service(*, context_builder: Any, users: UserRepository, assembly_service: Any,
                            quota: Optional[QuotaService], transcriber: Optional[AudioTranscriptionPort],
                            transcript_cache: Optional[TranscriptCachePort],
-                           parser: Any) -> DocumentService:
+                           parser: Any, effective_config: EffectiveFor) -> DocumentService:
     """The document service of the main service. `parser` is one object implementing `ContentExtractorPort` and
-    `PdfSplitterPort` (the sandbox's parse adapter)."""
+    `PdfSplitterPort` (the sandbox's parse adapter); `effective_config` resolves the reader's model settings per user."""
     prompt_builder = PromptBuilder(repo=None, assembly_service=assembly_service)
-    reader = DriveReaderRunner(context_builder, users, prompt_builder, parser, quota_service=quota)
+    reader = DriveReaderRunner(context_builder, users, prompt_builder, parser, quota_service=quota,
+                               effective_config=effective_config)
     return DocumentService(parser, reader, parser, transcriber=transcriber, transcript_cache=transcript_cache,
                            quota=quota)

@@ -270,3 +270,17 @@ class TestCompareAndSetFields:
         assert sorted(u.user_id for u in await repo.list_users()) == ["u1", "u2", "u3"]
         assert sorted(u.user_id for u in await repo.list_users_of_account("a1")) == ["u1", "u3"]
         assert await repo.list_users_of_account("a9") == []
+
+
+async def test_a_sparse_complexity_entry_loads_and_a_tier_naming_no_tier_is_dropped(repo):
+    """An entry a level writes field by field (CONFIG_OVERRIDE_HIERARCHY_RFC §5 S4) has no tier, or a null one."""
+    await repo.create_user(alex())
+    config = dict(docs(repo)["u1"]["config"])
+    config["complexity_settings_overrides"] = {
+        "small_talk": {"thinking_effort": "medium"}, "deep_reasoning": {"tier": None, "provider_override": "claude"},
+        "info_search": {"tier": "warp"}}
+    docs(repo)["u1"]["config"] = config
+    got = (await repo.get_user("u1")).config.complexity_settings_overrides
+    assert sorted(got) == [TaskComplexity.DEEP_REASONING, TaskComplexity.SMALL_TALK]
+    assert (got[TaskComplexity.SMALL_TALK].tier, got[TaskComplexity.SMALL_TALK].thinking_effort) == (None, "medium")
+    assert got[TaskComplexity.DEEP_REASONING].provider_override == "claude"

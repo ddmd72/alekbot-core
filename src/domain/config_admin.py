@@ -14,12 +14,16 @@ from typing import Any, Collection, Dict, FrozenSet, List, Mapping, Optional, Se
 
 from .channel_link import LinkRefusal
 from .config_resolution import (
-    BuiltInConfig, Drift, SystemEntry, SystemLevel, level_value, resolve_one, with_level_value,
+    BuiltInConfig, Drift, EffectiveConfig, ResolvedValue, SystemEntry, SystemLevel, level_value, resolve_one,
+    with_level_value,
 )
+from .model_settings import CodePin, as_name, catalogue_models, effective_provider
 from .setting_registry import (
+    AGENT_PROVIDERS, AGENT_THINKING, AGENT_TIERS, COMPLEXITY_PROVIDER, COMPLEXITY_THINKING, COMPLEXITY_TIER, MODEL_PINS,
     AppliesWhen, Effect, Invalid, Level, SettingDeclaration, SettingRef, Source, ValueKind,
 )
-from .user import UserBotConfig
+from .task_complexity import TaskComplexity
+from .user import PerformanceTier, UserBotConfig
 
 
 # The user-decided settings (RFC §2 "USER only, decided by the user"): the user card shows them read-only and the area
@@ -212,11 +216,51 @@ class SettingRow:
 
 
 @dataclass(frozen=True)
+class AgentModelRow:
+    """One agent of the models table (RFC §4.9): its tier, provider, thinking effort and model pin as setting rows
+    (`thinking` / `model` None: the agent's wiring reads none, so it is no setting), and what the table shows beside
+    them: the providers the agent may run on, the provider it runs on (`provider`, the resolved one when allowed, else
+    the strategy's default; `provider_not_allowed` when the resolved one is outside the allowed set and so skipped),
+    the tier it runs at (`effective_tier`: the tier row's value, or for an agent type with no built-in tier the target's
+    stored `default_tier` when no level sets one, as `EffectiveConfig.agent_tier` reads it),
+    the models a pin may choose (the catalogue of that provider), the model that runs (`effective_model`: the pin, else
+    a code pin on its provider, else the provider's model for the tier; None when the catalogue does not know it), a
+    code pin shown as the built-in, and `pin_outside_catalogue` for a stored pin the catalogue does not hold (kept and
+    applied, never dropped)."""
+    agent_type: str
+    tier: SettingRow
+    provider: SettingRow
+    thinking: Optional[SettingRow]
+    model: Optional[SettingRow]
+    allowed_providers: Tuple[str, ...]
+    effective_tier: str
+    effective_provider: Optional[str]
+    provider_not_allowed: bool
+    catalogue: Tuple[str, ...]
+    effective_model: Optional[str]
+    code_pin: Optional[CodePin]
+    pin_outside_catalogue: bool
+
+
+@dataclass(frozen=True)
+class ComplexityRow:
+    """Smart's settings for one router complexity (the second models table): tier, thinking effort, provider override."""
+    complexity: str
+    tier: SettingRow
+    thinking: SettingRow
+    provider: SettingRow
+
+
+@dataclass(frozen=True)
 class AdminView:
+    """`rows`: every registry setting at the target except the models group, which comes as its two tables (`models`
+    per agent, `complexity` per router complexity), built from the same rows."""
     target: AdminTarget
     rows: Tuple[SettingRow, ...]
     read_only: Mapping[str, Any] = field(default_factory=dict)
     refusal: Optional[AdminRefusal] = None
+    models: Tuple[AgentModelRow, ...] = ()
+    complexity: Tuple[ComplexityRow, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "read_only", MappingProxyType(dict(self.read_only)))
@@ -326,6 +370,46 @@ def _effects(effects: Sequence[Effect], affected: AffectedUsers,
         elif effect is Effect.REBUILD_BIOGRAPHY:
             previews.append(EffectPreview(effect, accounts=len(accounts)))
     return tuple(previews)
+
+
+def model_tables(rows: Mapping[SettingRef, SettingRow], built_in: BuiltInConfig,
+                 stored_default_tier: Optional[PerformanceTier] = None,
+                 ) -> Tuple[Tuple[AgentModelRow, ...], Tuple[ComplexityRow, ...]]:
+    """The two models tables from the target's setting rows of the models group (`rows`, by ref); `stored_default_tier`
+    is the target's stored `default_tier` (the user's, else the account's)."""
+    catalogue = built_in.catalogue
+    agents: List[AgentModelRow] = []
+    for agent in sorted(built_in.family(AGENT_TIERS.key)):
+        tier = rows[SettingRef(AGENT_TIERS.key, agent)]
+        provider = rows[SettingRef(AGENT_PROVIDERS.key, agent)]
+        thinking = rows.get(SettingRef(AGENT_THINKING.key, agent))
+        model = rows.get(SettingRef(MODEL_PINS.key, agent))
+        allowed = built_in.allowed(AGENT_PROVIDERS, agent)
+        runs_on = effective_provider(provider.effective, built_in.value(AGENT_PROVIDERS, agent), allowed)
+        resolved = as_name(provider.effective)
+        models = catalogue_models(catalogue, runs_on)
+        pin = str(model.effective) if model is not None and model.effective else None   # as applied
+        code_pin = built_in.code_pins.get(agent)
+        tier_value = EffectiveConfig({tier.ref: ResolvedValue(tier.effective, tier.source or Source.BUILT_IN)},
+                                     stored_default_tier=stored_default_tier).agent_tier(agent).value
+        if pin is not None:
+            effective_model: Optional[str] = pin
+        elif code_pin is not None and code_pin.provider == runs_on:
+            effective_model = code_pin.model
+        else:
+            effective_model = (catalogue.models.get(runs_on or "") or {}).get(tier_value)
+        agents.append(AgentModelRow(
+            agent_type=agent, tier=tier, provider=provider, thinking=thinking, model=model,
+            allowed_providers=tuple(allowed or ()), effective_tier=tier_value, effective_provider=runs_on,
+            provider_not_allowed=bool(resolved) and (resolved or "").lower() != runs_on,
+            catalogue=models, effective_model=effective_model, code_pin=code_pin,
+            pin_outside_catalogue=pin is not None and bool(catalogue.models) and pin not in models))
+    complexity = tuple(
+        ComplexityRow(member, rows[SettingRef(COMPLEXITY_TIER.key, member)],
+                      rows[SettingRef(COMPLEXITY_THINKING.key, member)],
+                      rows[SettingRef(COMPLEXITY_PROVIDER.key, member)])
+        for member in (c.value for c in TaskComplexity) if member in built_in.family(COMPLEXITY_TIER.key))
+    return tuple(agents), complexity
 
 
 def expected_of(changes: Sequence[ChangePreview]) -> Dict[str, Any]:

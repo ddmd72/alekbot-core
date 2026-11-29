@@ -5,7 +5,7 @@ DriveReaderRunner — the document reader agent as a ContentExtractorPort, on th
 Public interface:
     READER_VERSION = 2
     DriveReaderRunner(context_builder, user_repo, prompt_builder, splitter, quota_service=None,
-                      file_budget_s=MODEL_FILE_BUDGET_S, temp_root=None)
+                      file_budget_s=MODEL_FILE_BUDGET_S, temp_root=None, *, effective_config)
         extractor_id -> READER, version -> READER_VERSION
         async extract(request) -> ExtractionOutcome      raises DriveModelUnavailable only
     `splitter` is a PdfSplitterPort (ports/pdf_splitter_port.py); the runner calls only pdf_page_count and
@@ -14,8 +14,8 @@ Public interface:
     in page order, stopping at the budget or the deadline, the finished prefix kept; the indexer sets neither and
     reads as before.
 
-Per file it reads the user's UserBotConfig, builds the agent through AgentContextBuilder (provider and tier are the
-user's configuration, D7), sets the quota service and bills every call to `request.account_id` — the
+Per file it reads the user's resolved configuration (`effective_config`), builds the agent through AgentContextBuilder
+(provider, tier and thinking are the user's resolved model settings, D7), sets the quota service and bills every call to `request.account_id` — the
 CompanionExtractorRunner pattern. No prompt-content store: verbatim scans are not copied into BigQuery (§24.2).
 
 A PDF's pages are counted by the sandboxed parser, then read in windows of MODEL_PAGES_PER_CALL pages, capped by the
@@ -73,6 +73,7 @@ from ..ports.prompt_builder_port import PromptBuilderPort
 from ..ports.quota_service import QuotaService
 from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
+from ..domain.config_resolution import EffectiveFor
 
 READER_VERSION = 2   # 2: `capture`, no brief doc type (§26.3, Δ64)
 # The vision input cap of both reader providers, base64-safe (drive_image_mime); a bigger image is not sent.
@@ -134,9 +135,11 @@ class DriveReaderRunner(ContentExtractorPort):
 
     def __init__(self, context_builder: Any, user_repo: UserRepository, prompt_builder: PromptBuilderPort,
                  splitter: PdfSplitterPort, quota_service: Optional[QuotaService] = None,
-                 file_budget_s: float = MODEL_FILE_BUDGET_S, temp_root: Optional[str] = None) -> None:
+                 file_budget_s: float = MODEL_FILE_BUDGET_S, temp_root: Optional[str] = None, *,
+                 effective_config: EffectiveFor) -> None:
         self._context_builder = context_builder
         self._user_repo = user_repo
+        self._effective_config = effective_config
         self._prompt_builder = prompt_builder
         self._splitter = splitter
         self._quota_service = quota_service
@@ -176,14 +179,15 @@ class DriveReaderRunner(ContentExtractorPort):
         if user is None:
             logger.error(f"[DriveReader] user {user_id[:8]} not found")
             raise DriveModelUnavailable("user not found")
+        settings = await self._effective_config(user_id)
         try:
-            context = self._context_builder.build(AGENT_TYPE, user.config)
+            context = self._context_builder.build(AGENT_TYPE, settings)
         except Exception as exc:
             logger.error(f"[DriveReader] cannot build the reader for user {user_id[:8]}: {type(exc).__name__}: {exc}")
             raise DriveModelUnavailable("reader provider unavailable") from exc
         agent = DriveDocumentReaderAgent(
             AgentConfig(agent_id=f"{AGENT_TYPE}_{user_id}", agent_type=AGENT_TYPE, capabilities=[AGENT_TYPE]),
-            context, self._prompt_builder, thinking=user.config.get_thinking_for_agent(AGENT_TYPE))
+            context, self._prompt_builder, thinking=settings.agent_thinking(AGENT_TYPE))
         # Without the quota service _flush_billing is a silent no-op.
         agent.bind_runtime(AgentRuntime(quota_service=self._quota_service))
         return agent

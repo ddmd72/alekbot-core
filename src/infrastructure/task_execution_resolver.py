@@ -26,9 +26,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Dict, Optional
 
-from ..domain.complexity_settings import resolve_complexity_settings
+from ..domain.config_resolution import EffectiveConfig
 from ..domain.task_complexity import TaskComplexity
-from ..domain.user import UserBotConfig, PerformanceTier
+from ..domain.user import PerformanceTier
 from ..ports.llm_port import AgentExecutionContext
 from ..utils.logger import logger
 
@@ -59,8 +59,9 @@ class ExecutionOverride:
 class TaskExecutionResolver:
     """Resolve ``task_complexity`` (string) into an ``ExecutionOverride``.
 
-    Reads ``message.context["task_complexity"]``, merges per-user overrides
-    on top of system defaults, and asks ``AgentContextBuilder`` to translate
+    Reads ``message.context["task_complexity"]``, takes the user's resolved
+    settings for it (``EffectiveConfig.complexity_settings``: USER → ACCOUNT →
+    SYSTEM → the built-in table, field by field), and asks ``AgentContextBuilder`` to translate
     the resulting ``ComplexitySettings`` into an ``AgentExecutionContext``.
 
     Returns ``None`` when no complexity is requested or when the value is
@@ -73,7 +74,7 @@ class TaskExecutionResolver:
     def resolve(
         self,
         context: dict,
-        config: UserBotConfig,
+        config: EffectiveConfig,
         agent_type: str = "smart",
     ) -> Optional[ExecutionOverride]:
         complexity_str = context.get("task_complexity")
@@ -92,7 +93,7 @@ class TaskExecutionResolver:
             )
             return None
 
-        settings = resolve_complexity_settings(complexity, config)
+        settings = config.complexity_settings(complexity)
         if not settings:
             return None
 
@@ -111,7 +112,7 @@ class TaskExecutionResolver:
     def next_provider_override(
         self,
         agent_type: str,
-        config: UserBotConfig,
+        config: EffectiveConfig,
         tier: PerformanceTier,
         attempted: set[str],
         thinking_effort: Optional[str] = None,

@@ -58,6 +58,7 @@ from src.composition.drive_model_setup import build_drive_model_registry
 from src.composition.drive_passage_runner import DrivePassageRunner
 from src.composition.drive_profiler_runner import DriveProfilerRunner
 from src.composition.drive_reader_runner import DriveReaderRunner
+from scripts.validation.user_level_settings import resolving_user_level
 from src.composition.drive_triage_runner import DriveTriageRunner
 from src.composition.prompt_assembly_setup import build_prompt_assembly_service
 from src.config.environment import EnvironmentConfig
@@ -224,8 +225,9 @@ async def check_read(folder: Path, providers: Sequence[str], *, registry: Provid
             continue
         meter = CostMeter()
         timed, timer = _timed(registry, provider)
-        runner = DriveReaderRunner(_context_builder(timed), _Users(provider), PromptBuilder(repo=None, assembly_service=assembly),
-                                   splitter, quota_service=meter)
+        users = _Users(provider)
+        runner = DriveReaderRunner(_context_builder(timed), users, PromptBuilder(repo=None, assembly_service=assembly),
+                                   splitter, quota_service=meter, effective_config=resolving_user_level(users))
         all_calls: List[Dict[str, Any]] = []
         target = out_dir / "read" / provider
         target.mkdir(parents=True, exist_ok=True)
@@ -291,8 +293,9 @@ async def check_triage(folder: Path, providers: Sequence[str], sizes: Sequence[s
         for size, paths in groups.items():
             timer.calls = []
             meter = CostMeter()
-            runner = DriveTriageRunner(_context_builder(alone), _Users(provider), PromptBuilder(repo=None, assembly_service=assembly),
-                                       quota_service=meter)
+            users = _Users(provider)
+            runner = DriveTriageRunner(_context_builder(alone), users, PromptBuilder(repo=None, assembly_service=assembly),
+                                       quota_service=meter, effective_config=resolving_user_level(users))
             images = [TriageImage(item_id=_RENDITION.match(p.name).group("item"),  # type: ignore[union-attr]
                                   thumbnail=p.read_bytes(), mime_type="", camera_prior=False) for p in paths]
             for start in range(0, len(images), TRIAGE_BATCH):
@@ -348,8 +351,10 @@ async def check_profile(folder: Path, providers: Sequence[str], *, registry: Pro
             continue
         meter = CostMeter()
         timed, timer = _timed(registry, provider)
-        runner = DriveProfilerRunner(_context_builder(timed), _Users(provider),
-                                     PromptBuilder(repo=None, assembly_service=assembly), quota_service=meter)
+        users = _Users(provider)
+        runner = DriveProfilerRunner(_context_builder(timed), users,
+                                     PromptBuilder(repo=None, assembly_service=assembly), quota_service=meter,
+                                     effective_config=resolving_user_level(users))
         target = out_dir / "profile" / provider
         target.mkdir(parents=True, exist_ok=True)
         rows: List[Dict[str, Any]] = []
@@ -397,8 +402,10 @@ async def check_passages(folder: Path, providers: Sequence[str], *, registry: Pr
             continue
         meter = CostMeter()
         timed, timer = _timed(registry, provider)
-        runner = DrivePassageRunner(_context_builder(timed), _Users(provider),
-                                    PromptBuilder(repo=None, assembly_service=assembly), quota_service=meter)
+        users = _Users(provider)
+        runner = DrivePassageRunner(_context_builder(timed), users,
+                                    PromptBuilder(repo=None, assembly_service=assembly), quota_service=meter,
+                                    effective_config=resolving_user_level(users))
         target = out_dir / "passages" / provider
         target.mkdir(parents=True, exist_ok=True)
         rows: List[Dict[str, Any]] = []

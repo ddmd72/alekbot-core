@@ -21,6 +21,7 @@ from src.domain.user import PerformanceTier, UserBotConfig
 from src.infrastructure.agent_config import DRIVE_PASSAGES, DRIVE_PROFILER, DRIVE_TRIAGE
 from src.services.agent_context_builder import AgentContextBuilder, AgentProviderStrategy
 from src.services.provider_registry import ProviderRegistry
+from tests.support.model_settings import resolved
 
 AGENTS = ["drive_profiler", "drive_passages"]
 
@@ -39,20 +40,20 @@ def _builder(monkeypatch):
 
 @pytest.mark.parametrize("agent_type", AGENTS)
 def test_default_is_openai_gpt_6_luna_at_eco(monkeypatch, agent_type):
-    assert UserBotConfig().get_tier_for_agent(agent_type) is PerformanceTier.ECO
-    ctx = _builder(monkeypatch).build(agent_type, UserBotConfig())
+    assert resolved(UserBotConfig()).agent_tier(agent_type) is PerformanceTier.ECO
+    ctx = _builder(monkeypatch).build(agent_type, resolved(UserBotConfig()))
     assert (ctx.provider_name, ctx.tier, ctx.model_name) == ("openai", PerformanceTier.ECO, "gpt-6-luna")
 
 
 @pytest.mark.parametrize("agent_type", AGENTS)
 def test_a_user_switch_to_claude_resolves_haiku(monkeypatch, agent_type):
-    ctx = _builder(monkeypatch).build(agent_type, UserBotConfig(agent_providers={agent_type: "claude"}))
+    ctx = _builder(monkeypatch).build(agent_type, resolved(UserBotConfig(agent_providers={agent_type: "claude"})))
     assert (ctx.provider_name, ctx.model_name) == ("claude", "claude-haiku-5-5")
 
 
 @pytest.mark.parametrize("agent_type", AGENTS)
 def test_gemini_is_never_a_primary(monkeypatch, agent_type):
-    ctx = _builder(monkeypatch).build(agent_type, UserBotConfig(provider_preference="gemini"))
+    ctx = _builder(monkeypatch).build(agent_type, resolved(UserBotConfig(provider_preference="gemini")))
     assert ctx.provider_name == "openai"
 
 
@@ -61,7 +62,7 @@ def test_gemini_flash_is_the_fallback_at_balanced(monkeypatch, agent_type):
     strategy = AgentProviderStrategy.get_strategy(agent_type)
     assert strategy["allowed_providers"] == ["claude", "openai"] and strategy["required_capabilities"] == []
     assert strategy["fallback"] == "gemini" and strategy["fallback_tier"] is PerformanceTier.BALANCED
-    ctx = _builder(monkeypatch).build(agent_type, UserBotConfig())
+    ctx = _builder(monkeypatch).build(agent_type, resolved(UserBotConfig()))
     assert (ctx.fallback_provider_name, ctx.fallback_model_name) == ("gemini", "gemini-3.8-flash")
 
 
