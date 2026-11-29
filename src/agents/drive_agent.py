@@ -47,6 +47,7 @@ from ..infrastructure.agent_config import DRIVE
 from ..infrastructure.delegation_engine import DelegationEngine, DelegationResult
 from ..infrastructure.drive_note_tools import DRIVE_NOTE_CONTEXT_KEY, DriveNoteToolRun, note_provenance, owner_turn
 from ..infrastructure.drive_tools import DriveToolRun
+from ..infrastructure.voice_call import is_voice_call
 from ..ports.alert_sink import AlertSinkPort
 from ..ports.llm_port import AgentExecutionContext
 from ..utils.logger import logger
@@ -83,12 +84,13 @@ def soft_deadline(started: float, now: float) -> float:
 
 
 def origin_label(context: Mapping[str, Any]) -> str:
-    """Whose words `user_message` holds (§5.3)."""
+    """Whose words `user_message` holds (§5.3). A call only on a genuine one (`is_voice_call`: a voice origin with the
+    call chain of Lelik and the Alek gateway); a voice origin without that chain is labelled as any other run."""
     if context.get("interactive_delivery"):
         return "chat"
-    origin = str(context.get("run_origin") or "")
-    if origin.startswith("voice:"):
+    if is_voice_call(context):
         return "call (Lelik's words)"
+    origin = str(context.get("run_origin") or "")
     if origin.startswith("background:"):
         return "background: " + origin[len("background:"):]
     return "fallback"
