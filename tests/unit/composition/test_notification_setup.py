@@ -79,3 +79,12 @@ def test_no_part_of_the_bot_token_is_logged(build, caplog):
     caplog.set_level(logging.DEBUG)
     build()
     assert "xoxb-test" not in caplog.text
+
+
+def test_the_one_interactive_router_is_built_here_and_the_service_posts_the_send_button_through_it(build):
+    built = build()
+
+    router = built.interactive._adapters
+    assert router["slack"]._client is built.slack_app.client
+    assert router["telegram"]._channels is built.channel_factory
+    assert built.service._task_send_buttons is built.interactive

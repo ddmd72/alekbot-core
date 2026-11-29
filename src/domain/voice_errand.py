@@ -9,13 +9,20 @@ question: no dispatch filler, no waiting notes, no abandon at call end.
 The names live here because services/ may not import infrastructure/ (the manifest reads them from here
 too, so they have one source).
 """
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Dict, FrozenSet, Mapping, Optional
 
 # The tool the session declares and the internal intent it runs as: one vocabulary.
 SEND_TO_CHAT = "send_to_chat"
 SEND_TO_CHAT_INTENT = SEND_TO_CHAT
 # The tool's one argument.
 SEND_TO_CHAT_REQUEST = "request"
+
+# The `run_origin` the Alek gateway sets on the run it routes to the Router: a question asked on the line (`ask_alek`)
+# and an errand (`send_to_chat`). Both are the owner's own request in a call; the drive notes and the external task
+# queue read them from here, by exact value.
+ASK_ALEK_RUN_ORIGIN = "voice:ask_alek"
+SEND_TO_CHAT_RUN_ORIGIN = "voice:send_to_chat"
+VOICE_RUN_ORIGINS: FrozenSet[str] = frozenset({ASK_ALEK_RUN_ORIGIN, SEND_TO_CHAT_RUN_ORIGIN})
 
 
 def delegation_arguments(tool_name: Optional[str], arguments: Mapping[str, Any]) -> Dict[str, Any]:

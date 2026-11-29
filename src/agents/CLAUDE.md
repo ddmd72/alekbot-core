@@ -86,7 +86,8 @@ Map: agent → where it is documented (intents: `src/infrastructure/agent_manife
 - **Task specialist** (`ExternalTaskAgent`): `internal=True` by design: Smart adds the intent itself, under its own
   gate; an orchestrator with `allowed_intents=None` never sees it. `NO_RETRY_POLICY` (a retry would create the task
   twice). It answers success whenever a tool ran: a failure drops the receipts in the engine's rejection branch. It
-  refuses, with no model call, any run whose call chain is not itself alone (the coordinator checks no allowlist).
+  refuses, with no model call, any run whose call chain is not exactly its entry's: itself alone, or on a voice request
+  `VOICE_CALL_CHAIN` (Lelik, the Alek gateway) then itself (the coordinator checks no allowlist).
 - **HtmlPageGenerator:** `_call_llm_recitation_aware` retries only on Gemini; a Grok refusal is non-empty text, passes the
   `if not html_code` guard and would be published as the page.
 - **Drive specialist:** a `still_running` mutation ends the commission (a later change is `not started`); the status is set

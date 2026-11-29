@@ -6,20 +6,26 @@ from types import SimpleNamespace
 
 import pytest
 
+from src.adapters.plain_text_interactive_message_adapter import PlainTextInteractiveMessageAdapter
+from src.adapters.slack.interactive_message_adapter import SlackInteractiveMessageAdapter
 from src.composition import memory_setup
 from src.composition.memory_setup import build_memory
 from src.config.environment import EnvironmentConfig
 from src.domain.fact_review_question import FACT_QUESTION_KIND
 from src.domain.settings import SearchConfig
 from src.infrastructure.agent_config import CONSOLIDATION
+from src.infrastructure.interactive_message_router import InteractiveMessageRouter
 from tests.support.firestore_eval import EvalDb
 
 COORDINATOR, FACTORY = object(), object()
 IDENTITY = SimpleNamespace(account_repo=object(), user_repo=object(), iam_service=object())
 ROUTING = SimpleNamespace(consolidation_queue=object(), channel_binding_adapter=object())
 SEARCH = SimpleNamespace(person_cards=object(), place_atlas=object())
-NOTIFICATIONS = SimpleNamespace(slack_app=SimpleNamespace(client=object()), channel_factory=object(), state_repo=object(),
-                                service=object())
+_SLACK_APP, _CHANNELS = SimpleNamespace(client=object()), object()
+NOTIFICATIONS = SimpleNamespace(slack_app=_SLACK_APP, channel_factory=_CHANNELS, state_repo=object(), service=object(),
+                                interactive=InteractiveMessageRouter({
+                                    "slack": SlackInteractiveMessageAdapter(_SLACK_APP.client),
+                                    "telegram": PlainTextInteractiveMessageAdapter(_CHANNELS)}))
 LANGUAGES = SimpleNamespace(resolver=object(), localization_port=object(), system_default=object())
 URL = "https://svc.example.test/cabinet?tab=memory"
 
