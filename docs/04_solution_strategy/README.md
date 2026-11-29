@@ -34,7 +34,8 @@ Decisions: [one application-graph builder](./decisions/application_graph_builder
 
 Memory is formed in the background by consolidation, which reads the owner's own messages (and, where he connected
 it, his mail) and decides what to keep. Text the bot wrote never becomes memory on its own. Text written by the bot or
-by an outside assistant has exactly two ways into memory, and both go through the owner: the bot may propose facts,
+by an outside assistant has exactly two ways into memory (the third way in, restoring facts from his own data export, brings back what
+memory already held), and both go through the owner: the bot may propose facts,
 which become memory only when the owner pastes the confirmation command; and an outside assistant may submit what it
 learned about him, which waits until he confirms each item in the Cabinet.
 

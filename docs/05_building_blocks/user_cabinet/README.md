@@ -121,7 +121,8 @@ to change them.
 13. **Restore from an archive.** The owner loads an archive back; a protected one asks for its password first. The
     archive is read in the browser and sent in small pieces, and a protected file is opened on the server one slice at
     a time, so neither side holds it whole; a file that was cut short is refused before anything is read. Then the
-    dialog asks what to restore. The mail index and the drive transcripts are ticked at the start, memory facts never.
+    dialog asks what to restore. For an archive of the same user and account the mail index and the drive transcripts are ticked at the start;
+    memory facts never are.
     - **Mail index and transcripts** serve the case where a disconnect deleted them: once the same mailbox or drive is
       connected again, the long and costly part of indexing is not redone. They are accepted only for the same user
       and account, only for a mailbox or drive that is connected now and not in a deletion window, and never overwrite

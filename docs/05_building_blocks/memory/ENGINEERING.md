@@ -1332,8 +1332,9 @@ never pre-selected, and a caller that names no parts sends no facts (`cabinet-zi
 - **Which archives.** Any `alek-export` v1 (`check_format`), also another account's; mail and transcripts still use
   `check_manifest` (same user and account). `archived_fact` rewrites `account_id` and `created_by_user_id` to the
   caller's when the archive is from another user or account. It skips a user-private fact whose creator is not the
-  archive's user (`other_user`), and counts a record that is not a valid fact as `invalid` (id mismatch, a missing clock
-  field, a failed `FactEntity` validation, a record of another account in a same-account archive).
+  archive's user (`other_user`), and counts a record that is not a valid fact as `invalid` (id mismatch, an id that cannot be
+  a document id, an id repeated inside the batch, a missing clock field, a failed `FactEntity` validation, a record of
+  another account in a same-account archive).
 - **Create-only by id.** `FactRepository.stored_account_ids` reads the ids; one stored under the caller's account is
   `present`, one under another account is skipped `id_taken`; the rest go to `create_absent` (one transaction per chunk of
   at most 100, a document written meanwhile counts as present). An existing fact is never changed, whatever its state.
