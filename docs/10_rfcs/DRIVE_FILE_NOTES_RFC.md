@@ -4,8 +4,8 @@
 **History:** a point-in-time design record; how it works now: [README.md](../05_building_blocks/user_drive/README.md)
 deleted-files search and the deletion "why" with the transcripts mirror (§0.3); rev 3.2 records the owner's ruling on
 editing archived and other-drive notes (D21) and the deltas of the built S1 core (§0.4); rev 3.3 moves the write side
-from Smart into the drive specialist (`DRIVE_SPECIALIST_RFC.md` §9) and records what that build changed (§0.5). S1–S3
-are deployed, with the note tools in the drive specialist.
+from Smart into the drive specialist (`DRIVE_SPECIALIST_RFC.md` §9) and records what that build changed (§0.5); rev 3.4
+(2026-11-29) checks a call by its call chain (§0.6). S1–S3 are deployed, with the note tools in the drive specialist.
 **Date:** rev 1 2026-10-21; rev 2 2026-10-21, after the builder-check review (`scripts/memory/review_drive_file_notes_rfc.md`,
 private): C1 and I1–I10 fixed, the cheap minors folded in, the per-slice test gaps added; rev 3 2026-10-21, the owner's
 answers to OD1–OD12 (§0.1).
@@ -134,6 +134,21 @@ N2 and N7.
 | — | The deleted-files search (§6.4) is the specialist's `search_deleted_recordings_and_notes` tool, not a `drive_deleted` field; its ref lines are tool-neutral ("this ref works only with the note tools") | `drive_note_render.py` |
 | Δ1 | The notes plan on `plan/drive-notes-assembled` is superseded and not carried; its commit ids were rewritten on 2026-10-25 (its code head is `9132d5c4`, the reviewer's test edits `c198bbe4`) | — |
 
+### 0.6 Rev 3.4: a call is checked by its call chain (2026-11-29)
+
+D18 admitted a call by `run_origin` alone, on the premise that the Alek gateway is reached only from Lelik's live
+session (§4.2). It is not: the coordinator and the delegation engine enforce no allowlist of intents (seen live on
+2026-11-28: a Smart delegated an intent it was not offered), so a Smart of any run, a background run reading outside
+content included, that names `ask_alek` reaches the gateway, which stamps the voice origin on the nested run; the
+drive specialist then counted it as the owner's turn and declared the writers. A voice `run_origin` now counts only
+when the run's call chain (`AgentCoordinator.CALL_CHAIN_KEY`) starts with `VOICE_CALL_CHAIN` (Lelik, then the gateway):
+`src/infrastructure/voice_call.py::is_voice_call`, the one test behind the writer declaration, each writer's re-check
+and the note's `voice` provenance (`drive_note_tools.owner_turn`, `note_provenance`; the domain `is_owner_turn` takes the
+verdict as `voice_call`). Only `LelikAgent.delegate_outcome` seeds a chain that starts with Lelik (Lelik is never a
+delegation target) and the coordinator only appends, so the prefix cannot be forged; a prefix, not an exact match as the
+external task queue checks (`decisions/external_task_voice_entry.md`), because the drive specialist sits further down
+the chain. A chat turn (`interactive_delivery`) is unchanged.
+
 ---
 
 ## Owner decisions
@@ -159,7 +174,7 @@ Binding. Recorded, not reopened.
 | D15 | **A file is identified only by the current provider's item id.** A provider switch, another drive, or a file deleted and uploaded again is a **migration** (possibly LLM-assisted, a separate future feature): a deliberate boundary, not a gap. No content-key re-binding in v1. The content key stays in the note's snapshot, as data for that migration. |
 | D16 | **The deleted-files search also shows dormant notes** (bound to a drive that is not connected), labelled. |
 | D17 | **Indexing off: writing allowed. Disconnected: new notes and edits refused; delete, undo and erase allowed.** Amended by D21: edits by `drive_note:` ref are allowed too. |
-| D18 | **A call with Lelik counts as chat**, as a voice memo in chat does: a note may be written from a call. Lelik forwards it to Alek through `ask_alek` / `tell_alek`; the receipt goes to chat (§4.9). |
+| D18 | **A call with Lelik counts as chat**, as a voice memo in chat does: a note may be written from a call. Lelik forwards it to Alek through `ask_alek` / `tell_alek`; the receipt goes to chat (§4.9). A call is recognised by its call chain starting with Lelik and the Alek gateway, not by the gateway's `run_origin` alone, which any run that reaches the gateway carries (§0.6, 2026-11-29). |
 | D19 | **No Cabinet page for notes** — later, maybe never. |
 | D20 | **The note is not shown in folder listings** (`list_files_in_drive`); it is shown in search cards and when a file is opened. *(Amended 2026-10-28, USER_DRIVE_INDEXING_RFC §28.3 A18, built, not deployed: also in passages results, a file's own note and the notes of its ancestor folders, as display only; D8's no-inheritance stands.)* **Notes on files the bot cannot open (§26.2) are refused**, with the copy instruction. |
 | D21 | **Amends D17 (rev 3.2).** A note that is archived, or bound to another (no longer connected) drive, can still be edited (`set`), undone, cleared and erased through its `drive_note:` ref; none of these needs the live file, and the note stays archived or bound to its drive. The one thing refused is creating a NEW note for a file that no longer exists or is not on the connected drive. |
@@ -431,7 +446,9 @@ amended by D18). `owner_turn(context)` (a static helper on Smart) is true when e
 - `context["run_origin"]` is exactly `voice:ask_alek` or `voice:tell_alek` — set only by `AlekGatewayAgent`
   (`alek_gateway_agent.py:102`), which is reached only from Lelik's live session through the OIDC-protected
   `/voice/delegate` (`ask_alek`) or the Cloud Task that `tell_alek` enqueues: a call the owner is on, his identity
-  proven by the call's ticket.
+  proven by the call's ticket. **Amended (rev 3.4, §0.6):** the gateway is reachable from any Smart that names
+  `ask_alek` (no intent allowlist is enforced), so the origin alone proves nothing; it counts only with a call chain
+  that starts with Lelik and the gateway (`is_voice_call`), a chain only Lelik's own delegation seeds.
 
 Every other path stays out: `notify` sets `run_origin = background:<detail>` (`user_notification_service.py:392`), and
 reminders, the daily review and `/worker` carry neither key. The value list is an explicit allowlist, never a prefix
@@ -643,7 +660,8 @@ so he forwards it, as he forwards every errand and question he cannot serve hims
   Alek what he does not hold — documents and actions among it — with the caller's last lines attached (`_commission`,
   `alek_gateway_agent.py:49-65`).
 - **The gate admits it**: `AlekGatewayAgent` sets `run_origin = voice:tell_alek` / `voice:ask_alek`
-  (`alek_gateway_agent.py:102`), which `owner_turn` accepts (§4.2). Today `interactive_delivery` is not set on this
+  (`alek_gateway_agent.py:102`), which `owner_turn` accepts (§4.2) when the call chain starts with Lelik and the
+  gateway (rev 3.4, §0.6). Today `interactive_delivery` is not set on this
   path, and it stays unset: it also gates `draft_skill` and `propose_memory_facts`, whose confirmation commands are
   chat-shaped. Notes get their own gate, so admitting calls changes nothing else.
 - **What counts as the owner's say**: the caller's own lines in the commission ("The last exchanges on the call"),
