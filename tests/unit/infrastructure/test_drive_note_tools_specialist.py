@@ -26,7 +26,9 @@ from src.domain.drive_report import DriveReport
 from src.domain.llm import ToolCall
 from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
 from src.infrastructure import drive_note_tools as module
-from src.infrastructure.drive_note_tools import DriveNoteSession, DriveNoteToolRun, note_provenance
+from src.infrastructure.agent_coordinator import AgentCoordinator
+from src.infrastructure.agent_manifest import VOICE_CALL_CHAIN
+from src.infrastructure.drive_note_tools import DriveNoteSession, DriveNoteToolRun, note_provenance, owner_turn
 from src.infrastructure.drive_operations import DriveOperations
 from src.infrastructure.drive_tools import DriveToolRun
 from src.services.drive_note_service import DriveNoteService
@@ -151,6 +153,58 @@ def test_handlers_follow_the_writes_switch():
 def test_note_provenance(context, expected):
     provenance = note_provenance(context)
     assert (provenance.origin, provenance.session_id, provenance.turn_id) == expected
+
+
+# A voice origin counts only on a genuine call: the call chain starts with Lelik and the Alek gateway (D18). The gateway
+# reached from a background or chat Smart carries the same origin with a chain that starts with the gateway.
+CHAIN = AgentCoordinator.CALL_CHAIN_KEY
+ON_A_CALL = [*VOICE_CALL_CHAIN, "drive_agent"]
+NESTED = ["alek_agent", "drive_agent"]
+
+
+@pytest.mark.parametrize("context,expected", [
+    ({"run_origin": "voice:ask_alek", CHAIN: ON_A_CALL, "session_id": "call", TURN_ID_CONTEXT_KEY: "v8"},
+     ("voice", "call", "v8")),
+    ({"run_origin": "voice:send_to_chat", CHAIN: ON_A_CALL, "session_id": "call", TURN_ID_CONTEXT_KEY: "v9"},
+     ("voice", "call", "v9")),
+    ({"run_origin": "voice:ask_alek", CHAIN: NESTED, "session_id": "s3", TURN_ID_CONTEXT_KEY: "t3"},
+     ("chat", "s3", "t3")),
+    ({"run_origin": "voice:ask_alek", CHAIN: [], "session_id": "s4", TURN_ID_CONTEXT_KEY: "t4"}, ("chat", "s4", "t4")),
+    ({"run_origin": "voice:ask_alek", "session_id": "s5", TURN_ID_CONTEXT_KEY: "t5"}, ("chat", "s5", "t5")),
+], ids=["ask_alek_on_a_call", "send_to_chat_on_a_call", "gateway_from_a_smart", "empty_chain", "no_chain"])
+def test_a_note_is_voice_only_on_the_call_chain(context, expected):
+    provenance = note_provenance(context)
+    assert (provenance.origin, provenance.session_id, provenance.turn_id) == expected
+
+
+@pytest.mark.parametrize("context,expected", [
+    ({"run_origin": "voice:ask_alek", CHAIN: ON_A_CALL}, True),
+    ({"run_origin": "voice:send_to_chat", CHAIN: ON_A_CALL}, True),
+    ({"run_origin": "voice:ask_alek", CHAIN: NESTED}, False),
+    ({"run_origin": "voice:send_to_chat", CHAIN: NESTED}, False),
+    ({"run_origin": "voice:ask_alek", CHAIN: []}, False),
+    ({"run_origin": "voice:ask_alek"}, False),
+    ({"interactive_delivery": True}, True),                                  # a chat turn: unchanged, no chain needed
+    ({"interactive_delivery": True, CHAIN: NESTED}, True),
+    ({"run_origin": "background:daily_email_review", CHAIN: ON_A_CALL}, False),
+], ids=["ask_alek_on_a_call", "send_to_chat_on_a_call", "ask_alek_nested", "send_to_chat_nested", "empty_chain",
+        "no_chain", "chat", "chat_with_a_chain", "background"])
+def test_owner_turn_counts_a_call_only_by_its_chain(context, expected):
+    assert owner_turn(context) is expected
+
+
+@pytest.mark.parametrize("tool,args", [
+    (nt.CREATE_NOTE, {"text": REPAIR}), (nt.DELETE_NOTE, {}), (nt.ERASE_NOTE, {}),
+], ids=lambda v: v if isinstance(v, str) else "")
+async def test_a_writer_on_a_voice_origin_without_the_call_chain_is_refused(tool, args):
+    service = _service()
+    context = {"user_id": U, "account_id": ACC, "run_origin": "voice:ask_alek", CHAIN: NESTED,
+               TURN_ID_CONTEXT_KEY: "t9"}
+    notes, _, collector = _tools(service, context=context, writes=True)     # declared by mistake
+    await _call(notes, tool, item_ref="drive:a1:a", **args)
+    assert service.mock_calls == []
+    outcome = collector.results[0].outcome
+    assert (outcome.cls, outcome.text) == (OutcomeClass.REFUSED, nt.NOT_OWNER_TURN)
 
 
 # -- one tool, one service call -----------------------------------------------------------------------------------
