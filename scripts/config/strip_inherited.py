@@ -35,7 +35,7 @@ the resolver (each slice that moves a group runs it for that group).
 group stores at the account level, equal or not, each listed with what it will inherit: for a group no code read at the
 account level before its slice (the models group before S4: the agents read `UserProfile.config` alone), an account
 value was never effective, so keeping it would change members' settings the day the group gains its account level.
-Members of a family no family has and an entry's dead `intent_remap` go too. It covers the families' maps only: a
+Members of a family no family has go too. It covers the families' maps only: a
 scalar's account value is not touched (the voice group's account values were never read before S5, and the S5 dry run
 found none stored; the cost alert threshold on the account entity was always read). Run it before the slice deploys.
 
@@ -45,9 +45,8 @@ paths it strips (the repositories' `compare_and_set_fields`): a value that chang
 document, which is reported and left as it is. Values compare by their plain form (a tier enum as its value), so a
 tier the model loaded equals the same tier the SYSTEM document stores as text.
 
-Reported, never stripped (the owner decides; they retire in S6): every stored `provider_preference` (unread since S4:
-move it into per-agent providers or drop it), a stored `default_tier` other than ECO (still the tier of an agent type
-with no built-in tier), a stored `intent_remap` of a complexity entry (no setting). With the models group,
+Reported, never stripped (the owner decides): a stored `default_tier` other than ECO (still the tier of an agent type
+with no built-in tier). With the models group,
 also every stored member of a family that is no member of it (an agent type no level reaches, or one that no longer
 exists): it resolves nowhere. One exception is stripped: a dense tier map's entry for such an agent type that equals
 its default tier (nothing reads it, and the dense maps of every document carry it). Only the first 8 characters of an id are printed.
@@ -75,7 +74,7 @@ from src.domain.config_resolution import (
 from src.domain.field_update import UNSET, FieldUpdates
 from src.domain.model_settings import TIER_FALLBACK, default_tier
 from src.domain.setting_registry import (
-    AGENT_TIERS, COMPLEXITY_FIELD, MODELS_GROUP, REGISTRY, Level, SettingDeclaration, SettingKind, SettingRef, Storage, declaration,
+    AGENT_TIERS, MODELS_GROUP, REGISTRY, Level, SettingDeclaration, SettingKind, SettingRef, Storage, declaration,
 )
 from src.domain.user import UserBotConfig
 from src.ports.account_repository import AccountRepository
@@ -83,8 +82,6 @@ from src.ports.system_config_store import SystemConfigStore
 from src.ports.user_repository import UserRepository
 
 GROUP_PREFIX = "admin.group."
-# Stored fields listed for the owner by every run and never stripped here (RFC §5 S6: retired with the owner).
-REPORTED_FIELDS = ("provider_preference",)
 INVALID = "invalid"
 LEVEL_NOT_ACCEPTED = "not a setting at this level"
 NEVER_EFFECTIVE = "never effective"
@@ -201,7 +198,7 @@ def _dead_tiers(decl: SettingDeclaration, level: Level, config: Optional[UserBot
 def plan_never_effective(decls: Sequence[SettingDeclaration], config: Optional[UserBotConfig],
                          built_in: BuiltInConfig, system: SystemLevel) -> List[KeyVerdict]:
     """Every value an account stores for the group's level-map fields, each stripped with what it will inherit (the
-    SYSTEM level, else the built-in; "no setting" for a member no family has and an entry's `intent_remap`). Object
+    SYSTEM level, else the built-in; "no setting" for a member no family has). Object
     entries (Smart's per-complexity settings) go field by field, each path compared with its own stored value."""
     if config is None:
         return []
@@ -214,8 +211,8 @@ def plan_never_effective(decls: Sequence[SettingDeclaration], config: Optional[U
         by_sub = {d.subfield: d for d in stored_decls if d.field == field_name}
         for raw_member, entry in sorted(stored.items(), key=lambda kv: str(_plain(kv[0]))):
             member = str(_plain(raw_member))
-            subs = [(sub, getattr(entry, sub, None)) for sub in ("tier", "thinking_effort", "provider_override",
-                                                                 "intent_remap")] if None not in by_sub else [(None, entry)]
+            subs = [(sub, getattr(entry, sub, None)) for sub in ("tier", "thinking_effort", "provider_override")
+                    ] if None not in by_sub else [(None, entry)]
             for sub, value in subs:
                 if value is None or value == {}:
                     continue
@@ -225,7 +222,7 @@ def plan_never_effective(decls: Sequence[SettingDeclaration], config: Optional[U
                     below = resolve_one(decl, member, built_in, system, None, None)
                     verdicts.append(KeyVerdict(SettingRef(decl.key, member), path, value, below.value,
                                                below.source.value, reason=NEVER_EFFECTIVE))
-                else:                    # no member of a family, or no setting at all (`intent_remap`)
+                else:                    # no member of a family
                     ref = SettingRef(decl.key, member) if decl is not None else SettingRef(field_name, f"{member}.{sub}")
                     verdicts.append(KeyVerdict(ref, path, value, None, "no setting", reason=NEVER_EFFECTIVE))
     return verdicts
@@ -257,12 +254,11 @@ def after_strip(config: Optional[UserBotConfig], verdicts: Sequence[KeyVerdict],
 
 def _reported(config: Optional[UserBotConfig], decls: Sequence[SettingDeclaration] = (),
               built_in: Optional[BuiltInConfig] = None) -> List[Tuple[str, Any]]:
-    """What a level stores that no strip decides: the retired fields (every run), and with the models group a
-    `default_tier` other than ECO, the stored members no family has, and the dead `intent_remap` of a complexity
-    entry."""
+    """What a level stores that no strip decides, with the models group: a `default_tier` other than ECO and the stored
+    members no family has."""
     if config is None:
         return []
-    found = [(name, getattr(config, name, None)) for name in REPORTED_FIELDS if getattr(config, name, None) is not None]
+    found: List[Tuple[str, Any]] = []
     families = [d for d in decls if d.kind is SettingKind.FAMILY and d.group == MODELS_GROUP]
     if not families or built_in is None:
         return found
@@ -278,11 +274,6 @@ def _reported(config: Optional[UserBotConfig], decls: Sequence[SettingDeclaratio
             if field_name == AGENT_TIERS.field and value == default_tier(member).value:
                 continue                                         # a dead default: stripped (`_dead_tiers`)
             found.append((f"{field_name}.{member}", value))
-        if field_name == COMPLEXITY_FIELD:
-            for member, entry in sorted(stored.items(), key=lambda kv: str(_plain(kv[0]))):
-                remap = getattr(entry, "intent_remap", None)
-                if remap:
-                    found.append((f"{field_name}.{_plain(member)}.intent_remap", dict(remap)))
     return found
 
 

@@ -4,7 +4,7 @@ TaskExecutionResolver and ExecutionOverride
 
 Config-resolution infrastructure: maps a per-call ``task_complexity``
 value to an ``ExecutionOverride`` describing the effective provider,
-model, thinking effort, and intent remap for one agent call.
+model and thinking effort for one agent call.
 
 Lives in ``infrastructure/`` because it is the only layer importable by
 both ``agents/`` (which need to consume ``ExecutionOverride`` at runtime)
@@ -23,8 +23,8 @@ See: docs/10_rfcs/NOTIFICATION_DELIVERY_REFACTOR_RFC.md § 4
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Dict, Optional
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Optional
 
 from ..domain.config_resolution import EffectiveConfig
 from ..domain.task_complexity import TaskComplexity
@@ -48,12 +48,9 @@ class ExecutionOverride:
         execution_context: provider/model/tier resolved for this call.
         thinking_effort: "low" / "medium" / "high"; ``None`` means "no
             override on top of agent default".
-        intent_remap: dispatch-time substitutions applied by
-            ``DelegationEngine`` for this call only. Empty dict = no remap.
     """
     execution_context: AgentExecutionContext
     thinking_effort: Optional[str] = None
-    intent_remap: Dict[str, str] = field(default_factory=dict)
 
 
 class TaskExecutionResolver:
@@ -106,7 +103,6 @@ class TaskExecutionResolver:
         return ExecutionOverride(
             execution_context=execution_context,
             thinking_effort=settings.thinking_effort,
-            intent_remap=settings.intent_remap or {},
         )
 
     def next_provider_override(

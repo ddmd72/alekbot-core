@@ -16,7 +16,7 @@ Reading rules the resolver's accessors apply (`EffectiveConfig.agent_tier` and i
 - **provider** — lowercased and stripped; None or empty = the strategy's default. Whether it is allowed for the agent
   is the context builder's check (a value outside `allowed_providers` is skipped there, as before).
 - **thinking / pin** — None = the agent's own default (the adapter's, the code's).
-- **complexity** — per field: the resolved member, else the built-in table; `intent_remap` is never resolved.
+- **complexity** — per field: the resolved member, else the built-in table.
 
 This module is the group's vocabulary: its value objects and rules live together on purpose.
 """

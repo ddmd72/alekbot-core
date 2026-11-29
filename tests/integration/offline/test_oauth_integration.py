@@ -2,29 +2,22 @@
 Integration tests for OAuth Multi-Tenant system (Session 9).
 
 Tests complete flows with multiple services working together:
-- AuthenticationService + SessionService + ConfigurationService
+- AuthenticationService + SessionService
 - UserRepository + AccountRepository
 - End-to-end OAuth registration and login
-- Configuration inheritance
 
 RFC: docs/10_rfcs/MULTI_TENANT_OAUTH_RFC.md
 """
 import jwt
 import pytest
-from datetime import datetime, timezone
-from unittest.mock import AsyncMock, MagicMock, patch
-from uuid import uuid4
+from unittest.mock import AsyncMock, MagicMock
 
 from src.services.authentication_service import AuthenticationService
 from src.services.auth_provider_registry import AuthProviderRegistry
 from src.services.session_service import SessionService
 from src.domain.device_session import SessionAuthKind
 from tests.support.cabinet_session_kit import CabinetSessionKit
-from src.services.configuration_service import ConfigurationService
-from src.domain.config_resolution import BuiltInConfig
-from src.ports.account_repository import AccountRepository
-from src.ports.user_repository import UserRepository
-from src.domain.user import UserProfile, UserBotConfig
+from src.domain.user import UserProfile
 from src.domain.billing import BillingAccount, AccountTier
 from src.domain.whitelist import WhitelistEntry
 from src.ports.iam_port import Role
@@ -89,12 +82,6 @@ def auth_service(mock_user_repo, mock_account_repo, mock_auth_provider):
 def session_service():
     """Create SessionService."""
     return SessionService(secret_key="test-secret-key-must-be-32-characters-minimum")
-
-
-@pytest.fixture
-def config_service():
-    """Create ConfigurationService."""
-    return ConfigurationService(user_repo=MagicMock(spec=UserRepository), account_repo=MagicMock(spec=AccountRepository), built_in=BuiltInConfig(intent_access={}))
 
 
 # ============================================================================
@@ -273,78 +260,6 @@ async def test_jwt_session_flow(session_service):
 
 
 # ============================================================================
-# Integration Test: Configuration Inheritance
-# ============================================================================
-@pytest.mark.asyncio
-async def test_config_inheritance_account_defaults(config_service):
-    """Test configuration inheritance: user with no overrides uses account defaults."""
-    user = UserProfile(
-        user_id="user-1",
-        email="user1@example.com",
-        account_id="account-1",
-        config=UserBotConfig(),  # Default config (no overrides)
-    )
-    account = BillingAccount(
-        account_id="account-1",
-        tier=AccountTier.FAMILY,
-        iam_policy={"user-1": "member"},
-        account_defaults=UserBotConfig(
-            temperature=0.7,
-            default_tier="eco",
-            agent_tiers={"router": "eco", "planning": "balanced"},
-        ),
-    )
-
-    # Get effective config
-    effective = config_service.get_effective_config(user, account)
-
-    # Should use account defaults
-    assert effective.temperature == 0.7
-    assert effective.default_tier == "eco"
-    assert effective.agent_tiers == {"router": "eco", "planning": "balanced"}
-
-
-@pytest.mark.asyncio
-async def test_config_inheritance_user_overrides(config_service):
-    """Test configuration inheritance: user overrides merge with account defaults."""
-    user = UserProfile(
-        user_id="user-2",
-        email="user2@example.com",
-        account_id="account-1",
-        config=UserBotConfig(
-            temperature=0.9,  # Override temperature
-            agent_tiers={"quick": "balanced"},  # Override specific agent
-        ),
-    )
-    account = BillingAccount(
-        account_id="account-1",
-        tier=AccountTier.FAMILY,
-        iam_policy={"user-2": "member"},
-        account_defaults=UserBotConfig(
-            temperature=0.7,
-            default_tier="eco",
-            agent_tiers={"router": "eco", "planning": "balanced"},
-        ),
-    )
-
-    # Get effective config
-    effective = config_service.get_effective_config(user, account)
-
-    # User override wins for temperature
-    assert effective.temperature == 0.9
-
-    # Account default used for default_tier
-    assert effective.default_tier == "eco"
-
-    # Dict deep merge: both account and user tiers
-    assert effective.agent_tiers == {
-        "router": "eco",  # from account
-        "planning": "balanced",  # from account
-        "quick": "balanced",  # from user
-    }
-
-
-# ============================================================================
 # Integration Test: Platform Linking
 # ============================================================================
 @pytest.mark.asyncio
@@ -382,75 +297,3 @@ async def test_platform_linking_flow(mock_user_repo):
         platform="slack",
         platform_user_id="U123456",
     )
-
-
-# ============================================================================
-# Integration Test: Complete OAuth → Config Flow
-# ============================================================================
-@pytest.mark.asyncio
-async def test_complete_oauth_to_config_flow(
-    auth_service, config_service,
-    mock_user_repo, mock_account_repo, mock_auth_provider
-):
-    """
-    Test complete flow: OAuth registration → IAM check → Config resolution
-
-    Scenario: Parent creates family account, sets defaults, child user uses them.
-    """
-    # Step 1: Parent registers via OAuth
-    mock_auth_provider.exchange_code_for_tokens.return_value = MagicMock(
-        access_token="access", refresh_token="refresh", id_token="id"
-    )
-    verify_claims = MagicMock()
-    verify_claims.sub = "parent123"
-    verify_claims.email = "clara@example.com"
-    verify_claims.email_verified = True
-    verify_claims.name = "Parent User"
-    mock_auth_provider.verify_token.return_value = verify_claims
-
-    user_info = MagicMock()
-    user_info.email = "clara@example.com"
-    user_info.name = "Parent User"
-    user_info.picture = None
-    user_info.locale = None
-    user_info.email_verified = True
-    user_info.sub = "parent123"
-    mock_auth_provider.get_user_info.return_value = user_info
-    mock_user_repo.get_user_by_external_id.return_value = None
-
-    # Wire get_account to return the account created by create_account
-    async def get_created_account(account_id):
-        if mock_account_repo.create_account.called:
-            acct = mock_account_repo.create_account.call_args[0][0]
-            if acct.account_id == account_id:
-                return acct
-        return None
-    mock_account_repo.get_account.side_effect = get_created_account
-
-    parent_user, parent_account, _ = await auth_service.handle_oauth_callback(
-        code="oauth_code",
-        redirect_uri="http://localhost/callback",
-    )
-
-    # Step 2: Parent sets account defaults
-    parent_account.account_defaults = UserBotConfig(
-        temperature=0.7,
-        default_tier="eco",
-    )
-    await mock_account_repo.update_account(parent_account)
-
-    # Step 3: Parent invites child (simulated - just add to IAM)
-    child_user = UserProfile(
-        user_id="child-user",
-        email="jamie@example.com",
-        display_name="Child User",
-        account_id=parent_account.account_id,
-        config=UserBotConfig(),  # Default config (no overrides)
-    )
-    parent_account.iam_policy[child_user.user_id] = "member"
-    await mock_account_repo.update_account(parent_account)
-
-    # Step 4: Verify child uses parent's account defaults
-    effective_config = config_service.get_effective_config(child_user, parent_account)
-    assert effective_config.temperature == 0.7  # Parent's default
-    assert effective_config.default_tier == "eco"  # Parent's default

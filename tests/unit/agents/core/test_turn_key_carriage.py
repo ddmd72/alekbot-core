@@ -9,7 +9,7 @@ from src.agents.core.smart_response_agent import SmartResponseAgent
 from src.domain.agent import AgentConfig
 from src.domain.llm import LLMRequest, Message, MessagePart
 from src.domain.system_fingerprint import is_valid_key
-from src.domain.user import PerformanceTier, PromptPreferences, UserBotConfig
+from src.domain.user import PerformanceTier, UserBotConfig
 from src.infrastructure.delegation_engine import DelegationEngine
 from src.infrastructure.task_execution_resolver import TaskExecutionResolver
 from src.infrastructure.turn_key import draw_turn_key
@@ -55,8 +55,8 @@ class TestTurnKeyCarriage:
         repo.get_biographical_context_cached = AsyncMock(return_value=[])
         assembly = MagicMock()
         assembly.assemble = AsyncMock(return_value="PROMPT")
-        builder = UserPromptBuilder(repo=repo, user_id="u1", config=UserBotConfig(
-            prompt_preferences=PromptPreferences()), assembly_service=assembly)
+        builder = UserPromptBuilder(repo=repo, user_id="u1", config=UserBotConfig(),
+            assembly_service=assembly)
         await builder.build_for_agent(agent_type="smart", user_id="u1", account_id="a1", session_key=KEY)
         assert assembly.assemble.call_args.kwargs["session_key"] == KEY
         await builder.build_for_agent(agent_type="smart", user_id="u1", account_id="a1")

@@ -42,8 +42,11 @@ Nothing is stored. State is in memory, per process:
 - **Registry**: `AgentRegistry._agents` (agent id to descriptor) and `_intent_to_agent`. Filled once at startup from
   `src/infrastructure/agent_manifest.py::ALL_DESCRIPTORS` by `src/composition/application_graph.py::_build_coordinator`.
 - **Coordinator**: `AgentCoordinator.agents`, the live per-user instances, keyed `{base_agent_id}_{user_id}`.
-- **Factory cache**: per user, a profile plus the built agents, a TTL swept periodically (`UserAgentFactory._cache_ttl`, `_evict_expired_cache`), plus a per-user
-  generation counter that eviction bumps (`UserAgentFactory._evict_user`).
+- **Factory cache**: per user, a profile plus the built agents, plus a per-user generation counter that eviction bumps
+  (`UserAgentFactory._evict_user`). Two clocks: an entry idle for `_cache_ttl` (one hour, refreshed on every use) is
+  swept (`_evict_expired_cache`); an entry older than `_max_age` (one hour from the start of its build, never
+  refreshed) is rebuilt on its next use, never torn down while in use, so an edit made outside the administration
+  area reaches an active user within the hour.
 - **Circuit breaker**: failure counts per agent id (`src/agents/base_agent.py::CircuitBreaker`), one instance per agent.
 
 `AgentDescriptor` (`src/infrastructure/agent_registry.py`) has two halves. Part A is what an agent offers (its

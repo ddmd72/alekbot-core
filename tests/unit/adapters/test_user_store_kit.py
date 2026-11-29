@@ -284,3 +284,33 @@ async def test_a_sparse_complexity_entry_loads_and_a_tier_naming_no_tier_is_drop
     assert sorted(got) == [TaskComplexity.DEEP_REASONING, TaskComplexity.SMALL_TALK]
     assert (got[TaskComplexity.SMALL_TALK].tier, got[TaskComplexity.SMALL_TALK].thinking_effort) == (None, "medium")
     assert got[TaskComplexity.DEEP_REASONING].provider_override == "claude"
+
+
+# Keys of the fields retired in CONFIG_OVERRIDE_HIERARCHY_RFC §5 S6, as a document stored before then carries them.
+RETIRED_CONFIG_KEYS = {
+    "temperature": 0.9, "tools_enabled": ["search_memory"], "is_paranoid_mode": True, "memory_search_limit": 12,
+    "prompt_preferences": {"language": "en", "vibe": "witty"}, "bio_keywords_query1": ["identity"],
+    "bio_keywords_query2": ["health"], "bio_keywords_query3": ["assets"], "provider_preference": "claude",
+}
+
+
+async def test_a_stored_config_with_the_retired_keys_loads_and_a_field_write_leaves_them_stored(repo):
+    await repo.create_user(alex())
+    config = dict(docs(repo)["u1"]["config"])
+    config.update(RETIRED_CONFIG_KEYS, timezone="Europe/Lisbon")
+    config["complexity_settings_overrides"] = {"deep_reasoning": {"tier": "performance", "intent_remap": {"a": "b"}}}
+    docs(repo)["u1"]["config"] = config
+
+    got = await repo.get_user("u1")
+
+    assert got.config.timezone == "Europe/Lisbon"
+    assert got.config.complexity_settings_overrides[TaskComplexity.DEEP_REASONING].tier == PerformanceTier.PERFORMANCE
+    assert not any(key in got.config.model_dump() for key in RETIRED_CONFIG_KEYS)
+    assert "intent_remap" not in got.config.complexity_settings_overrides[TaskComplexity.DEEP_REASONING].model_dump()
+
+    got.config.location = "Springfield"
+    await repo.update_user_fields(got, ("config.location",))
+
+    stored = docs(repo)["u1"]["config"]
+    assert stored["location"] == "Springfield"
+    assert {key: stored[key] for key in RETIRED_CONFIG_KEYS} == RETIRED_CONFIG_KEYS

@@ -385,10 +385,6 @@ class TestComplexitySettings:
         resolve(FLOOR, None, own).complexity_settings(SMALL)
         assert DEFAULT_COMPLEXITY_SETTINGS[SMALL].tier is PerformanceTier.ECO
 
-    def test_a_stored_intent_remap_is_no_setting(self):
-        own = UserBotConfig(complexity_settings_overrides={SIMPLE: ComplexitySettings(intent_remap={"a": "b"})})
-        assert resolve(FLOOR, None, own).complexity_settings(SIMPLE).intent_remap == {}
-
     def test_a_complexity_absent_from_the_built_in_table_resolves_to_none(self, monkeypatch):
         monkeypatch.setattr(complexity_settings, "DEFAULT_COMPLEXITY_SETTINGS", {})
         assert resolve(FLOOR, None, None).complexity_settings(SMALL) is None

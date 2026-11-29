@@ -31,7 +31,7 @@ import time
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from src.domain.user import UserBotConfig, PromptPreferences
+from src.domain.user import UserBotConfig
 from src.services.prompt_builder import PromptBuilder, UserPromptBuilder
 from src.ports.repository import FactRepository
 
@@ -267,12 +267,7 @@ class TestGetCacheStats:
 class TestUserPromptBuilderInit:
 
     def test_constructor_sets_user_and_config(self, mock_repo):
-        prefs = PromptPreferences(
-            custom_kernel_id=None,
-            custom_kernel_light_id=None,
-            custom_examples_id=None,
-        )
-        config = UserBotConfig(prompt_preferences=prefs)
+        config = UserBotConfig()
         builder = UserPromptBuilder(repo=mock_repo, user_id="user1", config=config)
         assert builder.user_id == "user1"
         assert builder.config is config

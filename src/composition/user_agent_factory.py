@@ -126,6 +126,11 @@ if TYPE_CHECKING:
 # rebuilds the entry as many times before it gives up.
 _MAX_BUILD_ATTEMPTS = 3
 
+# The cache entry keys of its two clocks (`UserAgentFactory._build_stamped`): when its build started (the maximum age
+# counts from it) and when it was last used (the idle TTL counts from it).
+_BUILT_AT = "built_at"
+_LAST_USED = "last_used"
+
 
 def _voice_profile_for(user_id: str, settings: EffectiveConfig) -> VoiceProviderProfile:
     """The profile of the user's resolved voice provider (USER → ACCOUNT → SYSTEM → built-in)."""
@@ -165,6 +170,14 @@ class UserAgentFactory(AgentFactoryPort):
     instances within a worker process. All shared services are injected
     via constructor — this class owns only per-user lifecycle logic.
     """
+
+    # The clock that ages a cache entry; a test replaces it on the instance.
+    _clock: Callable[[], float] = staticmethod(time.time)
+    # The absolute maximum age of a cache entry, counted from the start of its build (the profile read) and never
+    # refreshed by use: an older entry is rebuilt on its next use, so an edit made outside the administration area (a
+    # console write, a script) reaches an active user within this age. It never tears down an entry in use: only the
+    # idle TTL (`_cache_ttl`) sweeps. The value is the idle TTL's (CONFIG_OVERRIDE_HIERARCHY_RFC §5 S6, no tuning).
+    _max_age: float = 3600
 
     def __init__(
         self,
@@ -253,6 +266,7 @@ class UserAgentFactory(AgentFactoryPort):
         )
 
         self._cache: Dict[str, Dict[str, object]] = {}
+        # The idle TTL: an entry unused this long is swept (refreshed on every use); the maximum age is `_max_age`.
         self._cache_ttl = 3600
         self._creation_locks: Dict[str, asyncio.Lock] = {}  # Per-user locks
         # Per-user eviction counter. `_evict_user` runs without the per-user lock (a reset, the TTL sweep), so a build in
@@ -321,8 +335,8 @@ class UserAgentFactory(AgentFactoryPort):
     async def ensure_agents_for_user(self, user_id: str) -> Dict[str, object]:
         # Fast path: check cache without acquiring a lock
         cached = self._cache.get(user_id)
-        if cached and (time.time() - cached["last_used"]) < self._cache_ttl:
-            cached["last_used"] = time.time()
+        if cached and self._is_fresh(cached):
+            cached[_LAST_USED] = self._clock()
             return cached
 
         # Slow path: per-user lock prevents duplicate agent creation on concurrent requests
@@ -330,8 +344,8 @@ class UserAgentFactory(AgentFactoryPort):
         async with lock:
             # Re-check: another coroutine may have populated the cache while we waited
             cached = self._cache.get(user_id)
-            if cached and (time.time() - cached["last_used"]) < self._cache_ttl:
-                cached["last_used"] = time.time()
+            if cached and self._is_fresh(cached):
+                cached[_LAST_USED] = self._clock()
                 return cached
             # An entry can be expired but not yet swept (the sweep lags between requests).
             # Rebuilding without evicting it leaves the stale agents registered, so every new
@@ -346,19 +360,40 @@ class UserAgentFactory(AgentFactoryPort):
         check the build would cache and keep routing to the profile read before the reset."""
         for _ in range(_MAX_BUILD_ATTEMPTS - 1):
             generation = self._generation(user_id)
-            cached = await self._create_and_cache_agents(user_id)
+            cached = await self._build_stamped(user_id)
             if self._generation(user_id) == generation:
                 return cached
             logger.info("[UserAgentFactory] user %s was evicted during the build; rebuilding", user_id[:8])
             self._evict_user(user_id)
         generation = self._generation(user_id)
-        cached = await self._create_and_cache_agents(user_id)
+        cached = await self._build_stamped(user_id)
         if self._generation(user_id) != generation:
             logger.warning(
                 "[UserAgentFactory] user %s was evicted during each of %d builds; keeping the last one",
                 user_id[:8], _MAX_BUILD_ATTEMPTS,
             )
         return cached
+
+    async def _build_stamped(self, user_id: str) -> Dict[str, object]:
+        """One build, its entry stamped with the time the build started (its age counts from the profile read, so a
+        slow build does not extend the life of what it read) and used now."""
+        started = self._clock()
+        cached = await self._create_and_cache_agents(user_id)
+        cached[_BUILT_AT] = started
+        cached[_LAST_USED] = self._clock()
+        return cached
+
+    def _is_idle(self, entry: Dict[str, object]) -> bool:
+        """Whether the entry has gone unused for the idle TTL (or carries no use stamp)."""
+        last_used = entry.get(_LAST_USED)
+        return not isinstance(last_used, (int, float)) or self._clock() - last_used >= self._cache_ttl
+
+    def _is_fresh(self, entry: Dict[str, object]) -> bool:
+        """Whether a use may take the entry as it is: younger than the maximum age and not idle (an idle entry the
+        sweep has not reached yet is expired all the same). An entry without a build stamp is never fresh."""
+        built_at = entry.get(_BUILT_AT)
+        return (isinstance(built_at, (int, float)) and self._clock() - built_at < self._max_age
+                and not self._is_idle(entry))
 
     async def _create_and_cache_agents(self, user_id: str) -> Dict[str, object]:
         """Create all agents for a user and store them in the cache. Called under per-user lock."""
@@ -664,7 +699,6 @@ class UserAgentFactory(AgentFactoryPort):
         await self._register_and_preload(agents_to_register, account_id, user_id)
 
         cached = {
-            "last_used": time.time(),
             "_user_context": _UserContext(
                 user_profile=user_profile, prompt_builder=prompt_builder, model_settings=effective,
                 history_summary_service=history_summary_service,
@@ -1088,7 +1122,8 @@ class UserAgentFactory(AgentFactoryPort):
     async def get_lelik(self, user_id: str) -> Optional[LelikAgent]:
         """The user's LelikAgent, built on first use like any lazy agent. The voice
         webhooks and /voice/delegate reach it here; the coordinator never routes to it."""
-        # Refreshes last_used so the TTL sweep cannot unregister the Router/gateway mid-call.
+        # Refreshes last_used so the idle sweep cannot unregister the Router/gateway mid-call; an entry past its
+        # maximum age is rebuilt here, before this turn uses it.
         await self.ensure_agents_for_user(user_id)
         if not await self.create_agent_on_demand("lelik", user_id):
             return None
@@ -1273,14 +1308,15 @@ class UserAgentFactory(AgentFactoryPort):
         """Periodically evict expired user-agent sets to bound memory usage."""
         while True:
             await asyncio.sleep(300)  # sweep every 5 minutes
-            now = time.time()
-            expired = [
-                uid for uid, c in list(self._cache.items())
-                if now - c["last_used"] > self._cache_ttl
-            ]
-            for uid in expired:
-                if self._evict_user(uid):
-                    logger.info("♻️ [AgentFactory] Evicted expired cache for user %s", uid[:8])
+            self._sweep_expired()
+
+    def _sweep_expired(self) -> None:
+        """One sweep: evict every idle entry (through `_evict_user`, the single eviction path). An entry past its
+        maximum age but in use is left alone: its next use rebuilds it, so no turn or call loses its agents."""
+        expired = [uid for uid, c in list(self._cache.items()) if self._is_idle(c)]
+        for uid in expired:
+            if self._evict_user(uid):
+                logger.info("♻️ [AgentFactory] Evicted expired cache for user %s", uid[:8])
 
     # ------------------------------------------------------------------
     # Provider validation

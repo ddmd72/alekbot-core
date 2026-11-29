@@ -42,24 +42,6 @@ class PerformanceTier(str, Enum):
     TIER3 = "tier3"
 
 
-# ============================================================================
-# NEW Provider Refactor Session 3: Prompt preferences abstraction
-# Plan: docs/architecture/provider_refactor/PROVIDER_REFACTOR_EXECUTION_PLAN.md
-# Purpose: Centralize prompt customization settings
-# ============================================================================
-class PromptPreferences(BaseModel):
-    """User preferences for prompt customization."""
-    # NOTE: Semantic meaning of custom_kernel_* fields is not fully documented.
-    # These fields are actively used by UserPromptBuilder but may need clarification.
-    # Keep for now pending usage verification.
-    custom_kernel_id: Optional[str] = None
-    custom_kernel_light_id: Optional[str] = None
-    custom_examples_id: Optional[str] = None
-    custom_anchors_id: Optional[str] = None
-    custom_instructions: Optional[str] = None
-    language: str = "uk"
-    vibe: str = "friendly"  # friendly, professional, witty
-
 # Registry keys (fact_domains.py) Lelik's call-start prompt carries by default: the registry's
 # `voice_open` domains (FACT_PROFILE_RFC §6 row 4); the built-in of the `voice_fact_domains` setting.
 DEFAULT_VOICE_FACT_DOMAINS = voice_open_default()
@@ -198,30 +180,11 @@ _DEFAULT_AGENT_TIERS: Dict[str, "PerformanceTier"] = {
 
 
 class UserBotConfig(BaseModel):
-    """Configuration for the user's personalized bot."""
-    # ========================================================================
-    # Provider Configuration
-    # ========================================================================
-    # ========================================================================
-    # LEGACY Provider Refactor Session 16: Provider fields deprecated
-    # Plan: docs/architecture/provider_refactor/PROVIDER_REFACTOR_EXECUTION_PLAN.md
-    # Reason: Domain must not contain infrastructure coupling per Master Spec §2.1
-    # Use provider_preference instead (added in Session 9)
-    # Removal: After UAT and full migration complete
-    # ========================================================================
-    # light_llm_provider: LLMProvider = LLMProvider.GEMINI
-    # smart_llm_provider: LLMProvider = LLMProvider.ANTHROPIC
+    """Configuration for the user's personalized bot.
 
-    # ========================================================================
-    # LEGACY Provider Refactor Session 2: Model-based configuration
-    # Plan: docs/architecture/provider_refactor/PROVIDER_REFACTOR_EXECUTION_PLAN.md
-    # Reason: Replaced by tier abstraction for provider independence
-    # Removal: Session 10 after UserAgentFactory refactor completes
-    # ========================================================================
-    # light_model: str = "gemini-3-flash-preview"
-    # full_model: str = "gemini-3-flash-preview"
-    # smart_model: str = "models/gemini-3-pro-preview"
-
+    A stored document may still carry keys of retired fields (`temperature`, `tools_enabled`, `is_paranoid_mode`,
+    `memory_search_limit`, `prompt_preferences`, `bio_keywords_query1..3`, `provider_preference`;
+    CONFIG_OVERRIDE_HIERARCHY_RFC §5 S6): pydantic ignores them on load, and they are left in Firestore."""
     # ========================================================================
     # NEW Provider Refactor Session 2: Tier-based configuration
     # Plan: docs/architecture/provider_refactor/PROVIDER_REFACTOR_EXECUTION_PLAN.md
@@ -239,15 +202,6 @@ class UserBotConfig(BaseModel):
     agent_tiers: Optional[Dict[str, PerformanceTier]] = Field(default_factory=dict)
 
     # ========================================================================
-    # NEW Provider Refactor Session 9: Provider preference & model overrides
-    # Plan: docs/architecture/provider_refactor/PROVIDER_REFACTOR_EXECUTION_PLAN.md
-    # Purpose: Allow user-level provider choice and power-user model overrides
-    # ========================================================================
-    # Unread since S4 (a global provider between the per-agent one and the strategy default): the strip tool reports
-    # every stored value for the owner to move into per-agent providers or drop; the field goes in S6.
-    provider_preference: Optional[str] = None  # "gemini" | "claude" | "openai"
-    
-    # ========================================================================
     # NEW Session 2026-02-12: Per-agent provider selection
     # Purpose: Allow different providers for different agents (e.g., Gemini for router, Claude for smart)
     # ========================================================================
@@ -262,23 +216,6 @@ class UserBotConfig(BaseModel):
     # NEW Task Complexity Settings (RFC: TASK_COMPLEXITY_EXECUTION_SETTINGS_RFC)
     # ========================================================================
     complexity_settings_overrides: Dict[TaskComplexity, "ComplexitySettings"] = Field(default_factory=dict)
-
-    temperature: float = 0.7
-    
-    # Prompt Overrides (Lineage IDs of custom components)
-    # ========================================================================
-    # LEGACY Provider Refactor Session 3: Scattered prompt overrides
-    # Plan: docs/architecture/provider_refactor/PROVIDER_REFACTOR_EXECUTION_PLAN.md
-    # Reason: Replaced by centralized PromptPreferences model
-    # Removal: Session 13 after PromptBuilder refactor completes
-    # ========================================================================
-    # custom_kernel_id: Optional[str] = None
-    # custom_kernel_light_id: Optional[str] = None
-    # custom_examples_id: Optional[str] = None
-    
-    # Feature Flags
-    tools_enabled: List[str] = ["search_memory", "ask_web_search_agent"]
-    is_paranoid_mode: bool = False  # Disables vector search, enables encryption
 
     # Per-intent availability override at this level (USER: UserProfile.config, ACCOUNT:
     # BillingAccount.account_defaults): only differences from the inherited value are stored; an absent intent
@@ -300,7 +237,6 @@ class UserBotConfig(BaseModel):
     # Purpose: Account-level control over semantic search context size
     # ========================================================================
     semantic_search_limit: Optional[int] = None  # enriched_context cap (default: 30)
-    memory_search_limit: Optional[int] = None    # future: MemorySearchAgent
     
     # ========================================================================
     # NEW Biographical Cache Optimization (2026-02-07): Cache context limits
@@ -392,32 +328,6 @@ class UserBotConfig(BaseModel):
     # A creation path leaves it None, and `scripts/config/strip_inherited.py` removes a stored value equal to the
     # inherited one.
     external_tasks_enabled: Optional[bool] = None
-    
-    # ========================================================================
-    # NEW Biographical Keywords (2026-02-07): Configurable query keywords
-    # Plan: docs/SESSION_2026_02_07_BIOGRAPHICAL_CACHE_REFACTORING.md
-    # Purpose: 3-level resolution for biographical search query keywords
-    # Backward compatible: If only query1 provided → use for all 3 queries
-    # ========================================================================
-    bio_keywords_query1: Optional[List[str]] = None  # Query 1: tags + metadata (e.g. ["identity", "name", "bio"])
-    bio_keywords_query2: Optional[List[str]] = None  # Query 2: vector + tags (e.g. ["medical", "health"])
-    bio_keywords_query3: Optional[List[str]] = None  # Query 3: vector + metadata (e.g. ["assets", "vehicles"])
-    
-    # ========================================================================
-    # LEGACY Provider Refactor Session 3: Prompt UI preferences
-    # Plan: docs/architecture/provider_refactor/PROVIDER_REFACTOR_EXECUTION_PLAN.md
-    # Reason: Replaced by centralized PromptPreferences model
-    # Removal: Session 13 after PromptBuilder refactor completes
-    # ========================================================================
-    # language: str = "en"
-    # response_style: str = "standard" # concise, standard, detailed
-
-    # ========================================================================
-    # NEW Provider Refactor Session 3: Centralized prompt preferences
-    # Plan: docs/architecture/provider_refactor/PROVIDER_REFACTOR_EXECUTION_PLAN.md
-    # Purpose: Single source of truth for prompt customization
-    # ========================================================================
-    prompt_preferences: PromptPreferences = Field(default_factory=PromptPreferences)
 
 
 class UsageStats(BaseModel):

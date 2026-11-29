@@ -1,7 +1,7 @@
 """build_for_agent forwards its arguments to the assembly service (mutation survivors)."""
 from unittest.mock import AsyncMock, MagicMock
 
-from src.domain.user import PromptPreferences, UserBotConfig
+from src.domain.user import UserBotConfig
 from src.ports.repository import FactRepository
 from src.services.prompt_builder import UserPromptBuilder
 
@@ -11,7 +11,7 @@ def _builder():
     repo.get_biographical_context_cached = AsyncMock(return_value=[])
     assembly = MagicMock()
     assembly.assemble = AsyncMock(return_value="PROMPT")
-    config = UserBotConfig(prompt_preferences=PromptPreferences())
+    config = UserBotConfig()
     return UserPromptBuilder(repo=repo, user_id="u1", config=config, assembly_service=assembly), assembly
 
 

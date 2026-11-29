@@ -337,7 +337,16 @@ administration area only: there, a change reaches other people. Actions go throu
   retired by rule, not by the list: `default_tier` (the fallback tier of an agent type without a built-in one) becomes
   the built-in ECO of the tier family, and the field goes once no stored value differs from it; `provider_preference`
   (a global provider between the per-agent one and the strategy default) is reported by a dry run, each stored value
-  is moved to per-agent providers or dropped with the owner, then the field goes.
+  is moved to per-agent providers or dropped with the owner, then the field goes. Freshness implemented
+  (2026-11-29): an entry older than the maximum age (the former TTL's hour, unchanged) from the start of its build
+  is rebuilt on its next use through the one eviction path; the sweep still evicts only an entry idle for the TTL, so
+  nothing in use (a call, a long turn) is torn down. Dead configuration
+  deleted (2026-11-29, owner's list): `temperature`, `tools_enabled`, `is_paranoid_mode`, `memory_search_limit`,
+  `prompt_preferences` with `PromptPreferences`, `bio_keywords_query1..3` with their getters and the
+  `SearchConfig` defaults (`DEFAULT_BIO_KEYWORDS_QUERY1..3`, the unread `DEFAULT_BIOGRAPHICAL_QUERIES`), `provider_preference`,
+  the merge API of `ConfigurationService`, and `ComplexitySettings.intent_remap` with its plumbing into
+  `ExecutionOverride` (the delegation engine's own remap, fed by the agent descriptors, stays). `default_tier` stays
+  (two users store BALANCED). Stored values of the deleted fields stay in Firestore; a load ignores them.
 - **S7 System skills:** the availability default in the skill's own description (built-in), `skill_access` at
   SYSTEM, ACCOUNT and USER through the registry, checked by the skill service when listing and when opening.
 - **S8 Prompts onto the same primitive**, keeping their own storage. First a check that the prompt semantics (an
@@ -386,6 +395,8 @@ administration area only: there, a change reaches other people. Actions go throu
 - **An intent is not a feature.** Denying the email intent does not stop the daily email review, the drive MCP
   connector or `$` commands. A "feature off" need gets its own gate at that entry point.
 - **ASYNC tasks queued before a deny still run.**
+- **No biographical search keywords.** The three keyword lists of the biographical search existed as configuration
+  but were never wired, and were deleted in S6; if they are needed again they come back as a registry setting.
 - **A step another feature takes internally is not gated by the step's own intent.** Deep research delivers its report
   by enqueueing the HTML page generator directly, so denying `create_html_page` does not stop the report page of an
   allowed deep research.
