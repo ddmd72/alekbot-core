@@ -66,10 +66,10 @@ class UserDataImportService:
 
     def __init__(self, *, users: UserRepository, mail_restore: MailIndexRestorePort,
                  email_index: IndexedEmailRepository, credentials: OAuthCredentialsPort,
+                 facts: FactRepository, embeddings: EmbeddingService, bio_cache: BiographicalCacheRefresher,
+                 quota: Optional[QuotaService],
                  drive_connections: Optional[DriveConnectionRepository] = None,
                  drive_index: Optional[DriveIndexRepository] = None,
-                 facts: Optional[FactRepository] = None, embeddings: Optional[EmbeddingService] = None,
-                 bio_cache: Optional[BiographicalCacheRefresher] = None, quota: Optional[QuotaService] = None,
                  clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> None:
         self._users, self._mail_restore, self._email_index = users, mail_restore, email_index
         self._credentials, self._connections, self._drive_index = credentials, drive_connections, drive_index
@@ -108,8 +108,6 @@ class UserDataImportService:
     async def _facts_batch(self, user_id: str, account_id: str, manifest: Mapping[str, Any], records: _Records,
                            part: PartReport) -> None:
         store = self._facts
-        if store is None or self._embeddings is None:
-            raise ImportRefused(ImportRefusal.EMBEDDING_UNAVAILABLE, "facts restore is not wired")
         archive_user, archive_account = str(manifest.get("user_id")), str(manifest.get("account_id"))
         candidates: Dict[str, FactEntity] = {}
         for record_id, data in records:
@@ -134,15 +132,14 @@ class UserDataImportService:
                 part.skip(SkipReason.ID_TAKEN)
         if not absent:
             return
-        embedded = await self._embed_facts(self._embeddings, account_id, absent)
+        embedded = await self._embed_facts(account_id, absent)
         created = set(await store.create_absent(embedded))
         part.imported += len(created)
         part.present += len(embedded) - len(created)
-        if created and self._bio_cache is not None:
+        if created:
             await self._bio_cache.refresh_cache(owner_id=account_id)
 
-    async def _embed_facts(self, embeddings: EmbeddingService, account_id: str,
-                           facts: List[FactEntity]) -> List[FactEntity]:
+    async def _embed_facts(self, account_id: str, facts: List[FactEntity]) -> List[FactEntity]:
         """The facts with their vectors: one embedding call for every fact's three texts (as `FactWriteService`) and
         label text (as `FactProfileService`). Any failure refuses the batch; no fact text reaches the log."""
         texts: List[str] = []
@@ -152,7 +149,7 @@ class UserDataImportService:
         texts.extend(t for t in labels if t is not None)
         try:
             async with billed_scope(self._quota, account_id, "fact restore"):
-                vectors = await embeddings.get_embeddings_batch(texts, "RETRIEVAL_DOCUMENT")
+                vectors = await self._embeddings.get_embeddings_batch(texts, "RETRIEVAL_DOCUMENT")
         except Exception as exc:
             logger.error(f"[DataImport] fact embedding failed: {type(exc).__name__}", exc_info=True)
             raise ImportRefused(ImportRefusal.EMBEDDING_UNAVAILABLE) from exc
