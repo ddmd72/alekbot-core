@@ -29,6 +29,7 @@ from tests.support.external_task_stores import FakeExternalTaskStore, FakeExtern
 from tests.support.firestore_eval import EvalDb
 from tests.support.recording_task_queue import make_task_queue
 from tests.support.external_task_world import NOTE
+from tests.support.effective_config import resolving
 USERS = "users"
 ORIGIN = TaskOrigin(platform="slack", channel_id="C-garden", session_id="usr-1:C-garden")
 BODY = {"label": "research", "description": "web research for home projects"}
@@ -46,7 +47,7 @@ class Site:
         self.service = ExternalTaskService(self.tasks, self.workers, self.queue, self.users,
                                            InactiveUserCheck(self.users), digest_key=bytes(range(32)),
                                            clock=lambda: datetime.now(timezone.utc),
-                                           new_id=self._new_id, random_bytes=self._random_bytes)
+                                           new_id=self._new_id, random_bytes=self._random_bytes, effective_config=resolving(self.users))
         self.kit = CabinetSessionKit()
         self.app = Quart("workers")
         self.app.register_blueprint(create_user_cabinet_blueprint(

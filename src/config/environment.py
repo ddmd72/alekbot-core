@@ -181,6 +181,17 @@ class EnvironmentConfig:
         prefix = self.firestore_collection_prefix
         return f"{prefix}domain_whitelist_v1"
 
+    @property
+    def system_config_collection(self) -> str:
+        """
+        Get the system configuration collection: one document holding the SYSTEM level of configuration
+        (CONFIG_OVERRIDE_HIERARCHY_RFC §4.3).
+        Dev: development_system_config_v1
+        Prod: system_config_v1
+        """
+        prefix = self.firestore_collection_prefix
+        return f"{prefix}system_config_v1"
+
     # --- Email Indexing Collections ---
 
     @property

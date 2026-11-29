@@ -11,7 +11,7 @@ import pytest
 from src.adapters.file_localization_adapter import FileLocalizationAdapter
 from src.domain.agent import AgentErrorCode, AgentResponse
 from src.domain.channel_binding import ChannelBinding
-from src.domain.config_resolution import SystemConfig, resolve
+from src.domain.config_resolution import BuiltInConfig, resolve
 from src.domain.messaging import MessageContext
 from src.domain.ui_messages import StatusType, UIMessage
 from src.domain.user import UserBotConfig
@@ -62,7 +62,7 @@ class _Bindings:
 def _bind_handler(intent_access: dict, existing=None):
     registry = AgentRegistry()
     registry.register(TUTOR)
-    effective = resolve(SystemConfig(intent_access={"tutor_chat": True}), None, UserBotConfig(intent_access=intent_access))
+    effective = resolve(BuiltInConfig(intent_access={"tutor_chat": True}), None, UserBotConfig(intent_access=intent_access))
 
     async def effective_config(user_id):
         return effective

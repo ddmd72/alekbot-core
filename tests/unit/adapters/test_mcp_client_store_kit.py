@@ -35,6 +35,7 @@ from src.domain.secret_digest import keyed_digest
 from src.services.mcp_authorization_service import MCPAuthorizationService, MCPInvalidGrant
 from tests.support.aes_gcm_cipher import AesGcmTestCipher
 from tests.support.mcp_gate_fakes import allowing_repos, SCOPE_OF
+from tests.support.effective_config import resolving
 
 INDEXES_FILE = Path(__file__).resolve().parents[3] / "config" / "firestore.indexes.json"
 CLIENTS, CODES, REFRESH = "eval_mcp_oauth_clients", "eval_mcp_auth_codes", "eval_mcp_refresh_tokens"
@@ -78,7 +79,7 @@ class MCPStore:
             consent_base_url="https://dev.example/mcp/consent", allowed_redirect_hosts=("claude.ai",),
             drive_resource_uri="https://dev.example/drive-mcp",
             scope_of=SCOPE_OF,
-            user_repo=allowing_repos("usr-1", "usr-x", "usr-cli-a", "usr-cli-b")[0], whitelist_repo=allowing_repos("usr-1", "usr-x", "usr-cli-a", "usr-cli-b")[1])
+            user_repo=allowing_repos("usr-1", "usr-x", "usr-cli-a", "usr-cli-b")[0], whitelist_repo=allowing_repos("usr-1", "usr-x", "usr-cli-a", "usr-cli-b")[1], effective_config=resolving(allowing_repos("usr-1", "usr-x", "usr-cli-a", "usr-cli-b")[0]))
         provider = MCPSdkOAuthProvider(self.service)
         self.handler = TokenHandler(provider=provider, client_authenticator=ClientAuthenticator(provider))
 

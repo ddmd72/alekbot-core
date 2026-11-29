@@ -52,6 +52,7 @@ from tests.support.task_file_fakes import (
     InMemoryMediaStorage,
     ScriptedFileSource,
 )
+from tests.support.effective_config import resolving
 
 T0 = UTC_MIDNIGHT.utc
 S = ExternalTaskStatus
@@ -89,7 +90,7 @@ class World:
         self.service = ExternalTaskService(
             self.tasks, self.workers, self.queue, self.users, InactiveUserCheck(self.users),
             digest_key=bytes(range(32)), clock=lambda: self.now, new_id=self._new_id, random_bytes=self._random_bytes,
-            files=ExternalTaskFiles(self.source, self.bucket) if files else None)
+            files=ExternalTaskFiles(self.source, self.bucket) if files else None, effective_config=resolving(self.users))
 
     def _new_id(self) -> str:
         self._ids += 1
@@ -372,5 +373,5 @@ async def test_logs_name_the_task_and_the_file_number_never_the_link_the_name_or
 async def test_a_server_without_the_file_backend_gives_no_link_and_says_it_may_come_back(world):
     claim = await world.claimed()
     bare = ExternalTaskService(world.tasks, world.workers, world.queue, world.users, InactiveUserCheck(world.users),
-                               digest_key=bytes(range(32)), clock=lambda: world.now)
+                               digest_key=bytes(range(32)), clock=lambda: world.now, effective_config=resolving(world.users))
     assert await refused(bare.get_task_file(world.alex, claim.task_id, claim.lease_id, 1)) is R.LINK_UNAVAILABLE

@@ -1,0 +1,431 @@
+"""ConfigAdminService (CONFIG_OVERRIDE_HIERARCHY_RFC §4.7, §4.8) over the real Firestore user, account, whitelist and
+facts PIN stores on one `EvalDb`, the SYSTEM store twin (`tests/support/system_config_store.py`), the real
+`ConfigurationService`, and the account lock world of `tests/support/pin_lock_world.py` (device sessions, the real
+`AccountLockService`, notices to recording channels). Assertions are on the stored documents, what readers resolve,
+and what reached the channels; the agent factory and the biography refresher are fakes holding their state.
+
+The cast: `user-owner` (the system owner, account `acct-owner`), `user-alex` and `user-clara` (both in `acct-alex`).
+"""
+import logging
+from types import SimpleNamespace
+from typing import List, Set
+
+import pytest
+
+from src.adapters.firestore_account_repo import FirestoreAccountRepository
+from src.adapters.firestore_facts_pin_repo import FirestoreFactsPinRepository
+from src.adapters.firestore_user_repo import FirestoreUserRepository
+from src.adapters.firestore_whitelist_repo import FirestoreWhitelistRepository
+from src.domain.billing import BillingAccount
+from src.domain.config_admin import AdminAction, AdminActor, AdminRefusal, AdminTarget, SettingChange
+from src.domain.config_resolution import BuiltInConfig, SystemEntry
+from src.domain.device_session import SessionAuthKind
+from src.domain.setting_registry import Effect, Invalid, SettingRef, Source
+from src.domain.ui_messages import UIMessage
+from src.domain.user import UserBotConfig, UserProfile
+from src.ports.agent_factory_port import AgentFactoryPort
+from src.ports.biographical_cache_port import BiographicalCacheRefresher
+from src.services.config_admin_service import ConfigAdminService
+from src.services.configuration_service import ConfigurationService
+from tests.support.firestore_eval import EvalDb
+from tests.support.pin_lock_world import PinLockWorld, en
+from tests.support.system_config_store import FakeSystemConfigStore
+
+USERS, ACCOUNTS, WHITELIST, PINS = "adm_users", "adm_accounts", "adm_whitelist", "adm_pins"
+OWNER, ALEX, CLARA = "user-owner", "user-alex", "user-clara"
+BUILT_IN = BuiltInConfig(intent_access={"tutor_chat": True, "generate_image": True, "generate_video": False})
+IMAGE = SettingRef("intent_access", "generate_image")
+FLAG = SettingRef("external_tasks_enabled")
+
+
+class Agents(AgentFactoryPort):
+    """A factory holding which users have a built agent snapshot, and how often the prompt cache was reset."""
+
+    def __init__(self, cached: Set[str]) -> None:
+        self.cached = set(cached)
+        self.prompt_resets = 0
+
+    async def create_agent_on_demand(self, agent_type: str, user_id: str) -> bool:
+        return True
+
+    def invalidate_user_cache(self, user_id: str) -> None:
+        self.cached.discard(user_id)
+
+    def invalidate_prompt_cache(self) -> None:
+        self.prompt_resets += 1
+
+
+class Biography(BiographicalCacheRefresher):
+    def __init__(self) -> None:
+        self.rebuilt: List[str] = []
+
+    async def refresh_cache(self, owner_id, facts_limit=None, principles_limit=None) -> None:
+        self.rebuilt.append(owner_id)
+
+
+class World:
+    def __init__(self) -> None:
+        self.locks = PinLockWorld()
+        self.clock = self.locks.clock
+        self.db = EvalDb()
+        self.accounts = FirestoreAccountRepository(self.db, ACCOUNTS)
+        self.users = FirestoreUserRepository(
+            self.db, SimpleNamespace(domain_users_collection=USERS, is_production=False), self.accounts)
+        self.whitelist = FirestoreWhitelistRepository(self.db, SimpleNamespace(domain_whitelist_collection=WHITELIST))
+        self.pins = FirestoreFactsPinRepository(self.db, PINS, USERS)
+        self.system = FakeSystemConfigStore()
+        self.configuration = ConfigurationService(
+            user_repo=self.users, account_repo=self.accounts, built_in=BUILT_IN, system_store=self.system)
+        self.agents = Agents({OWNER, ALEX, CLARA})
+        self.biography = Biography()
+        self.service = ConfigAdminService(
+            users=self.users, accounts=self.accounts, system_store=self.system, whitelist=self.whitelist,
+            facts_pins=self.pins, agents=self.agents, biography=self.biography, account_lock=self.locks.lock,
+            sessions=self.locks.devices, configuration=self.configuration, owner_user_id=OWNER, clock=self.clock)
+        self.owner = AdminActor(OWNER, "sid-owner")
+
+    async def seed(self, **configs: UserBotConfig) -> None:
+        await self.locks.seed()
+        await self.locks.add_session("sid-owner", user_id=OWNER)        # a Google sign-in now: a fresh proof
+        await self.accounts.create_account(BillingAccount(account_id="acct-owner"))
+        await self.accounts.create_account(BillingAccount(account_id="acct-alex"))
+        for user_id, account_id, email in ((OWNER, "acct-owner", "owner@example.org"),
+                                           (ALEX, "acct-alex", "alex@example.com"),
+                                           (CLARA, "acct-alex", "clara@example.com")):
+            await self.users.create_user(UserProfile(
+                user_id=user_id, account_id=account_id, email=email, display_name=user_id.removeprefix("user-"),
+                config=configs.get(user_id.removeprefix("user-"), UserBotConfig())))
+        self.db.collection(WHITELIST).docs["config"] = {"allowed_emails": ["alex@example.com"],
+                                                        "allowed_domains": ["example.org"]}
+
+    def user_doc(self, user_id: str) -> dict:
+        return self.db.collection(USERS).docs[user_id]
+
+    def account_doc(self, account_id: str) -> dict:
+        return self.db.collection(ACCOUNTS).docs[account_id]
+
+    async def apply(self, target, *changes, actor=None):
+        preview = await self.service.preview(target, list(changes))
+        return await self.service.apply(actor or self.owner, target, list(changes), preview.expected)
+
+    def stale_proof(self) -> None:
+        self.clock.advance(minutes=6)
+
+
+@pytest.fixture
+async def world():
+    w = World()
+    await w.seed()
+    return w
+
+
+def access(**values: bool) -> UserBotConfig:
+    return UserBotConfig(intent_access=values)
+
+
+# ------------------------------------------------------------------------------------------------------ preview
+
+class TestPreviewAffected:
+
+    async def test_a_system_change_reaches_every_user_not_overriding_it_below(self):
+        w = World()
+        await w.seed(clara=access(generate_image=True))
+        preview = await w.service.preview(AdminTarget.system(), [SettingChange(IMAGE, False)])
+        (line,) = preview.changes
+        assert (line.old, line.new, line.source_old, line.source_new) == (True, False, Source.BUILT_IN, Source.SYSTEM)
+        assert line.affected.user_ids == (ALEX, OWNER) and line.affected.count == 2
+        assert preview.expected == {"intent_access:generate_image": None} and preview.refusal is None
+
+    async def test_an_account_change_reaches_its_members_not_overriding_it(self):
+        w = World()
+        await w.seed(clara=access(generate_image=True))
+        preview = await w.service.preview(AdminTarget.account("acct-alex"), [SettingChange(IMAGE, False)])
+        (line,) = preview.changes
+        assert line.affected.user_ids == (ALEX,)
+        assert (line.source_old, line.source_new) == (Source.BUILT_IN, Source.ACCOUNT)
+
+    async def test_a_user_change_reaches_that_user_and_a_change_that_moves_nothing_reaches_nobody(self, world):
+        moving = await world.service.preview(AdminTarget.user(ALEX), [SettingChange(IMAGE, False)])
+        same = await world.service.preview(AdminTarget.user(ALEX), [SettingChange(IMAGE, True)])
+        assert moving.changes[0].affected.user_ids == (ALEX,)
+        assert same.changes[0].affected.count == 0 and same.changes[0].source_new is Source.USER
+
+    async def test_a_system_flag_edit_reaches_nobody_while_users_store_a_dense_false(self):
+        w = World()
+        await w.seed(**{name: UserBotConfig(external_tasks_enabled=False) for name in ("owner", "alex", "clara")})
+        (line,) = (await w.service.preview(AdminTarget.system(), [SettingChange(FLAG, True)])).changes
+        assert line.affected.count == 0 and line.requires_proof is True
+
+    async def test_the_flag_names_its_effect_and_an_intent_none(self, world):
+        flag = await world.service.preview(AdminTarget.account("acct-alex"), [SettingChange(FLAG, True)])
+        intent = await world.service.preview(AdminTarget.account("acct-alex"), [SettingChange(IMAGE, False)])
+        assert [(e.effect, e.users) for e in flag.changes[0].effects] == [(Effect.EVICT_AGENT_SNAPSHOT, 2)]
+        assert intent.changes[0].effects == ()
+
+    async def test_a_revert_restores_the_stored_value(self):
+        w = World()
+        await w.seed(alex=access(generate_image=False))
+        (line,) = (await w.service.preview(AdminTarget.user(ALEX), [SettingChange(IMAGE, None)])).changes
+        assert line.revert == SettingChange(IMAGE, False) and (line.stored_old, line.stored_new) == (False, None)
+
+    @pytest.mark.parametrize("change, invalid", [
+        (SettingChange(SettingRef("no_such_key"), True), Invalid.UNKNOWN_KEY),
+        (SettingChange(SettingRef("intent_access", "ask_alek"), False), Invalid.UNKNOWN_MEMBER),
+        (SettingChange(FLAG, "yes"), Invalid.BAD_VALUE),
+        (SettingChange(SettingRef("whitelist_emails", "robin@example.net"), True), Invalid.LEVEL_NOT_ACCEPTED),
+    ])
+    async def test_an_invalid_change_refuses_the_set(self, world, change, invalid):
+        preview = await world.service.preview(AdminTarget.user(ALEX), [SettingChange(IMAGE, False), change])
+        assert preview.refusal is AdminRefusal.INVALID and preview.changes[1].invalid is invalid
+
+    async def test_a_missing_target_is_not_found(self, world):
+        assert (await world.service.preview(AdminTarget.user("user-none"), [])).refusal is AdminRefusal.NOT_FOUND
+
+
+# -------------------------------------------------------------------------------------------------------- apply
+
+class TestApply:
+
+    async def test_a_user_change_writes_only_its_path(self, world):
+        before = world.user_doc(ALEX)
+        result = await world.apply(AdminTarget.user(ALEX), SettingChange(IMAGE, False))
+        after = world.user_doc(ALEX)
+        assert result.applied and after["config"]["intent_access"] == {"generate_image": False}
+        assert {k: v for k, v in after["config"].items() if k != "intent_access"} == \
+            {k: v for k, v in before["config"].items() if k != "intent_access"}
+        assert {k for k in after if after[k] != before[k]} == {"config", "updated_at"}
+        assert (await world.configuration.effective_for(ALEX)).is_intent_available("generate_image") is False
+
+    async def test_removing_a_value_deletes_the_key_and_the_user_inherits(self):
+        w = World()
+        await w.seed(alex=access(generate_image=False, tutor_chat=False))
+        assert (await w.apply(AdminTarget.user(ALEX), SettingChange(IMAGE, None))).applied
+        assert w.user_doc(ALEX)["config"]["intent_access"] == {"tutor_chat": False}
+
+    async def test_an_account_change_writes_the_account_defaults_path_only(self, world):
+        before = world.account_doc("acct-alex")
+        assert (await world.apply(AdminTarget.account("acct-alex"), SettingChange(IMAGE, False))).applied
+        after = world.account_doc("acct-alex")
+        assert after["account_defaults"] == {"intent_access": {"generate_image": False}}
+        assert {k for k in after if after[k] != before.get(k)} == {"account_defaults"}
+        assert (await world.configuration.effective_for(CLARA)).get(IMAGE).source is Source.ACCOUNT
+
+    async def test_a_system_change_is_recorded_over_its_built_in_and_resolves_at_once(self, world):
+        assert (await world.configuration.effective_for(ALEX)).is_intent_available("generate_image") is True
+        assert (await world.apply(AdminTarget.system(), SettingChange(IMAGE, False))).applied
+        assert world.system.entries == {"intent_access.generate_image": SystemEntry(value=False, set_over=True)}
+        resolved = (await world.configuration.effective_for(ALEX)).get(IMAGE)
+        assert (resolved.value, resolved.source) == (False, Source.SYSTEM)
+
+    async def test_a_stale_expected_value_refuses_and_writes_nothing(self, world):
+        before = world.user_doc(ALEX)
+        result = await world.service.apply(world.owner, AdminTarget.user(ALEX), [SettingChange(IMAGE, False)],
+                                           {"intent_access:generate_image": True})
+        assert (result.applied, result.refusal) == (False, AdminRefusal.STALE)
+        assert world.user_doc(ALEX) == before
+
+    async def test_a_value_changed_after_the_preview_refuses_the_whole_set(self, world):
+        changes = [SettingChange(IMAGE, False), SettingChange(FLAG, False)]
+        preview = await world.service.preview(AdminTarget.user(ALEX), changes)
+        await world.users.update_user_fields(
+            (await world.users.get_user(ALEX)).model_copy(update={"config": access(generate_image=True)}),
+            ["config.intent_access"])
+        before = world.user_doc(ALEX)
+        result = await world.service.apply(world.owner, AdminTarget.user(ALEX), changes, preview.expected)
+        assert result.refusal is AdminRefusal.STALE and world.user_doc(ALEX) == before
+
+    async def test_a_system_compare_that_fails_writes_nothing(self, world):
+        preview = await world.service.preview(AdminTarget.system(), [SettingChange(IMAGE, False)])
+        world.system.entries["intent_access.generate_image"] = SystemEntry(True, True)
+        result = await world.service.apply(world.owner, AdminTarget.system(), [SettingChange(IMAGE, False)],
+                                           preview.expected)
+        assert result.refusal is AdminRefusal.STALE and world.system.writes == 0
+
+    async def test_turning_the_flag_on_evicts_the_affected_snapshots_and_an_intent_evicts_none(self, world):
+        assert (await world.apply(AdminTarget.account("acct-alex"), SettingChange(IMAGE, False))).applied
+        assert world.agents.cached == {OWNER, ALEX, CLARA}
+        assert (await world.apply(AdminTarget.account("acct-alex"), SettingChange(FLAG, True))).applied
+        assert world.agents.cached == {OWNER}
+
+    async def test_a_set_spanning_two_documents_is_refused(self, world):
+        result = await world.apply(AdminTarget.system(), SettingChange(IMAGE, False),
+                                   SettingChange(SettingRef("whitelist_domains", "example.net"), None))
+        assert result.refusal is AdminRefusal.MIXED_DOCUMENTS and world.system.writes == 0
+
+    async def test_anyone_but_the_system_owner_is_refused(self, world):
+        before = world.user_doc(ALEX)
+        result = await world.apply(AdminTarget.user(ALEX), SettingChange(IMAGE, False),
+                                   actor=AdminActor(ALEX, "sid-alex"))
+        assert result.refusal is AdminRefusal.NOT_OWNER and world.user_doc(ALEX) == before
+
+    async def test_each_change_logs_one_line_with_the_owner_prefix(self, world, caplog):
+        with caplog.at_level(logging.INFO):
+            await world.apply(AdminTarget.user(ALEX), SettingChange(IMAGE, False), SettingChange(FLAG, False))
+        lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("⚙️ Admin")]
+        assert lines == ["⚙️ Admin user-own: user:user-ale/intent_access:generate_image: None → False",
+                         "⚙️ Admin user-own: user:user-ale/external_tasks_enabled: None → False"]
+
+
+# -------------------------------------------------------------------------------------------------------- proof
+
+class TestFreshProof:
+
+    async def test_turning_the_flag_on_without_a_fresh_proof_is_refused_and_writes_nothing(self, world):
+        world.stale_proof()
+        before = world.user_doc(ALEX)
+        result = await world.apply(AdminTarget.user(ALEX), SettingChange(FLAG, True))
+        assert result.refusal is AdminRefusal.PROOF_REQUIRED and result.refusal.value == "passkey_required"
+        assert world.user_doc(ALEX) == before
+
+    async def test_a_fresh_google_sign_in_turns_the_flag_on(self, world):
+        assert (await world.apply(AdminTarget.user(ALEX), SettingChange(FLAG, True))).applied
+        assert (await world.configuration.effective_for(ALEX)).external_tasks_enabled is True
+
+    async def test_a_fresh_passkey_assertion_on_an_old_session_turns_the_flag_on(self, world):
+        await world.locks.add_session("sid-old", user_id=OWNER, auth_kind=SessionAuthKind.PASSKEY,
+                                      auth_at=world.clock.now)
+        world.stale_proof()
+        assert await world.locks.devices.record_passkey_assertion("sid-old", OWNER, world.clock.now)
+        result = await world.apply(AdminTarget.user(ALEX), SettingChange(FLAG, True),
+                                   actor=AdminActor(OWNER, "sid-old"))
+        assert result.applied
+
+    async def test_another_users_session_is_no_proof(self, world):
+        result = await world.apply(AdminTarget.user(CLARA), SettingChange(FLAG, True),
+                                   actor=AdminActor(OWNER, "sid-alex"))
+        assert result.refusal is AdminRefusal.PROOF_REQUIRED
+
+    async def test_turning_the_flag_off_needs_no_proof(self):
+        w = World()
+        await w.seed(alex=UserBotConfig(external_tasks_enabled=True))
+        w.stale_proof()
+        assert (await w.apply(AdminTarget.user(ALEX), SettingChange(FLAG, False))).applied
+        assert w.user_doc(ALEX)["config"]["external_tasks_enabled"] is False
+
+    async def test_a_whitelist_add_without_a_fresh_proof_is_refused_and_writes_nothing(self, world):
+        world.stale_proof()
+        before = dict(world.db.collection(WHITELIST).docs["config"])
+        result = await world.apply(AdminTarget.system(), SettingChange(SettingRef("whitelist_emails", "Robin@Example.net"),
+                                                                       True))
+        assert result.refusal is AdminRefusal.PROOF_REQUIRED
+        assert world.db.collection(WHITELIST).docs["config"] == before
+
+    async def test_a_whitelist_add_with_a_fresh_proof_is_stored_lowercased(self, world):
+        result = await world.apply(AdminTarget.system(), SettingChange(SettingRef("whitelist_emails", "Robin@Example.net"),
+                                                                       True))
+        assert result.applied
+        assert (await world.whitelist.get_whitelist()).allowed_emails == {"alex@example.com", "robin@example.net"}
+
+    async def test_a_whitelist_removal_needs_no_proof(self, world):
+        world.stale_proof()
+        result = await world.apply(AdminTarget.system(), SettingChange(SettingRef("whitelist_domains", "example.org"),
+                                                                       None))
+        assert result.applied and world.db.collection(WHITELIST).docs["config"]["allowed_domains"] == []
+
+
+# ------------------------------------------------------------------------------------------------------ actions
+
+class TestActions:
+
+    async def apply(self, world, target, action, actor=None):
+        preview = await world.service.preview_action(target, action)
+        return await world.service.apply_action(actor or world.owner, target, action, preview.expected)
+
+    async def test_a_lock_writes_the_operator_reason_and_runs_the_follow_up(self, world):
+        result = await self.apply(world, AdminTarget.user(ALEX), AdminAction.LOCK)
+        doc = world.user_doc(ALEX)
+        assert result.applied and (doc["is_active"], doc["inactive_reason"]) == (False, "operator")
+        assert world.locks.devices.sessions["sid-alex"].revoked_at is not None
+        assert world.locks.devices.sessions["sid-owner"].revoked_at is None
+        notice = en(UIMessage.ACCOUNT_LOCKED_OPERATOR_NOTICE)
+        assert world.locks.sent == [("slack", "C-alex", notice), ("telegram", "chat-alex", notice)]
+        assert ALEX not in world.agents.cached
+        assert (await world.users.get_user(ALEX)).is_active is False
+
+    async def test_locking_the_system_owner_is_refused_and_writes_nothing(self, world):
+        before = world.user_doc(OWNER)
+        preview = await world.service.preview_action(AdminTarget.user(OWNER), AdminAction.LOCK)
+        result = await world.service.apply_action(world.owner, AdminTarget.user(OWNER), AdminAction.LOCK,
+                                                  {"is_active": True, "inactive_reason": None})
+        assert preview.refusal is result.refusal is AdminRefusal.OWNER_LOCK_REFUSED
+        assert world.user_doc(OWNER) == before and world.locks.sent == []
+
+    async def test_a_lock_on_a_changed_state_is_stale(self, world):
+        result = await world.service.apply_action(world.owner, AdminTarget.user(ALEX), AdminAction.LOCK,
+                                                  {"is_active": False, "inactive_reason": None})
+        assert result.refusal is AdminRefusal.STALE and world.user_doc(ALEX)["is_active"] is True
+
+    async def test_an_unlock_clears_both_fields_resets_the_counter_and_keeps_the_digests(self, world):
+        assert await world.pins.set_codes(ALEX, "pin-digest", "duress-digest", world.clock.now, replace=False)
+        for _ in range(5):
+            await world.pins.check(ALEX, "wrong", "wrong", world.clock.now)
+        assert world.user_doc(ALEX)["is_active"] is False
+        preview = await world.service.preview_action(AdminTarget.user(ALEX), AdminAction.UNLOCK)
+        assert preview.has_pin is True
+        result = await world.service.apply_action(world.owner, AdminTarget.user(ALEX), AdminAction.UNLOCK,
+                                                  preview.expected)
+        doc, record = world.user_doc(ALEX), world.db.collection(PINS).docs[ALEX]
+        assert result.applied and (doc["is_active"], doc["inactive_reason"]) == (True, None)
+        assert record["wrong_in_row"] == 0
+        assert (record["pin_digest"], record["duress_digest"]) == ("pin-digest", "duress-digest")
+
+    async def test_a_user_without_a_pin_record_unlocks(self, world):
+        await world.users.compare_and_set_fields(CLARA, {"is_active": (True, False),
+                                                         "inactive_reason": (None, "operator")})
+        result = await self.apply(world, AdminTarget.user(CLARA), AdminAction.UNLOCK)
+        assert result.applied and world.user_doc(CLARA)["is_active"] is True
+        assert CLARA not in world.db.collection(PINS).docs
+
+    async def test_unlocking_an_active_user_is_refused(self, world):
+        result = await self.apply(world, AdminTarget.user(ALEX), AdminAction.UNLOCK)
+        assert result.refusal is AdminRefusal.NOT_LOCKED
+
+    async def test_the_cache_actions_reach_the_factory_and_the_rebuild_the_account(self, world):
+        assert (await self.apply(world, AdminTarget.user(CLARA), AdminAction.RESET_AGENT_SNAPSHOT)).applied
+        assert (await self.apply(world, AdminTarget.system(), AdminAction.RESET_PROMPT_CACHE)).applied
+        assert (await self.apply(world, AdminTarget.account("acct-alex"), AdminAction.REBUILD_BIOGRAPHY)).applied
+        assert world.agents.cached == {OWNER, ALEX} and world.agents.prompt_resets == 1
+        assert world.biography.rebuilt == ["acct-alex"]
+
+    async def test_an_action_on_the_wrong_kind_of_target_is_refused(self, world):
+        result = await self.apply(world, AdminTarget.account("acct-alex"), AdminAction.LOCK)
+        assert result.refusal is AdminRefusal.WRONG_TARGET
+
+
+# --------------------------------------------------------------------------------------------------------- view
+
+class TestView:
+
+    async def test_a_user_card_shows_every_level_the_effective_value_and_its_source(self):
+        w = World()
+        await w.seed(alex=access(generate_video=True))
+        await w.accounts.compare_and_set_fields("acct-alex", {"account_defaults.intent_access.generate_image":
+                                                              (None, False)})
+        w.system.entries["intent_access.tutor_chat"] = SystemEntry(False, True)
+        rows = {r.ref: r for r in (await w.service.view(AdminTarget.user(ALEX))).rows}
+        video, image, tutor = (rows[SettingRef("intent_access", m)] for m in ("generate_video", "generate_image",
+                                                                               "tutor_chat"))
+        assert (video.built_in, video.user, video.effective, video.source) == (False, True, True, Source.USER)
+        assert (image.account, image.effective, image.source) == (False, False, Source.ACCOUNT)
+        assert (tutor.system, tutor.effective, tutor.source, tutor.drift) == (False, False, Source.SYSTEM, None)
+        assert rows[FLAG].effective is False and rows[FLAG].source is Source.BUILT_IN
+
+    async def test_the_system_page_shows_drift_and_the_whitelist(self, world):
+        world.system.entries["intent_access.generate_video"] = SystemEntry(True, True)    # recorded over True; now False
+        view = await world.service.view(AdminTarget.system())
+        rows = {r.ref: r for r in view.rows}
+        drift = rows[SettingRef("intent_access", "generate_video")].drift
+        assert (drift.recorded, drift.current) == (True, False)
+        assert rows[SettingRef("whitelist_emails")].members == ("alex@example.com",)
+        assert rows[SettingRef("whitelist_domains")].members == ("example.org",)
+
+    async def test_the_read_only_blocks_of_a_user_and_an_account(self, world):
+        user = await world.service.view(AdminTarget.user(ALEX))
+        account = await world.service.view(AdminTarget.account("acct-alex"))
+        assert user.read_only["user_decided"]["timezone"] == "UTC" and user.read_only["is_active"] is True
+        assert set(account.read_only["stored_not_applied"]) == {"tier", "daily_token_limit", "monthly_cost_limit"}
+
+    async def test_the_lists(self, world):
+        assert [u.user_id for u in await world.service.list_users()] == [ALEX, CLARA, OWNER]
+        assert {(a.account_id, a.members) for a in await world.service.list_accounts()} == {
+            ("acct-alex", 2), ("acct-owner", 1)}

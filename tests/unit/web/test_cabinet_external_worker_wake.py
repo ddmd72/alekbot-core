@@ -18,6 +18,7 @@ from src.web.user_cabinet_app import create_user_cabinet_blueprint
 from tests.support.aes_gcm_cipher import AesGcmTestCipher
 from tests.unit.services.test_external_task_wake import RecordingWebhook
 from tests.unit.web.test_cabinet_external_workers import BODY, Site
+from tests.support.effective_config import resolving
 
 URL = "https://hooks.example.com/wake?token=s3cret-query"
 LINES = "Authorization: Bearer s3cret-header\nX-Lane: research"
@@ -31,7 +32,7 @@ class WakeSite(Site):
             self.tasks, self.workers, self.queue, self.users, InactiveUserCheck(self.users),
             digest_key=bytes(range(32)), clock=lambda: datetime.now(timezone.utc), new_id=self._new_id,
             random_bytes=self._random_bytes, wake=WakeKit(cipher=AesGcmTestCipher() if cipher else None,
-                                                          webhook=self.webhook, own_hosts=("svc.example.org",)))
+                                                          webhook=self.webhook, own_hosts=("svc.example.org",)), effective_config=resolving(self.users))
         self.app = Quart("workers-wake")
         self.app.register_blueprint(create_user_cabinet_blueprint(
             invite_service=MagicMock(), cabinet_sessions=self.kit.verifier, user_repo=MagicMock(),

@@ -78,7 +78,7 @@ The wire contract is in `src/domain/agent.py`: `AgentMessage` (its `AgentIntent`
    registered for intent") with the available intent names as suggestions.
    Then the availability gate (`AgentCoordinator.is_intent_available`, a fresh `effective_for` read) refuses an intent
    turned off for the user with `AgentResponse.intent_unavailable` (`error_code=AgentErrorCode.INTENT_UNAVAILABLE`).
-   `access_gated=False` descriptors (the DOCX generator, the Alek gateway) are never gated; the SYSTEM default of the
+   `access_gated=False` descriptors (the DOCX generator, the Alek gateway) are never gated; the built-in default of the
    others is `available_by_default` (`system_intent_defaults`). Without a wired `effective_config` every intent is
    available. The gate runs before the SYNC/ASYNC split, so an ASYNC intent is refused at enqueue.
 3. The cycle guard (`_refuse_if_looping`) refuses a target already in the call chain (`CALL_CHAIN_KEY` in the context)

@@ -31,6 +31,7 @@ from quart import Quart
 
 from src.domain.user import InactiveReason
 from tests.support.prod_graph import prod_graph  # noqa: F401  (the fixture)
+from tests.support.effective_config import resolving
 
 ROOT = Path(__file__).resolve().parents[2]
 URL_MAP = Path(__file__).with_name("main_boots_offline_url_map.txt")
@@ -262,7 +263,7 @@ class World:
         self.mcp = build_mcp_components(
             db_client=self.db, env_config=EnvironmentConfig(), auth_config=app.auth_config,
             memory_search=app.agent_factory.get_memory_search, cipher=app.cipher, digest_key=app.digest_key,
-            user_repo=app.user_repo, whitelist_repo=app.whitelist_repo)
+            user_repo=app.user_repo, whitelist_repo=app.whitelist_repo, effective_config=resolving(app.user_repo))
         auth = self.mcp.authorization_service
         client = MCPClient(client_id="mcp-claude", client_secret="s", client_name="Claude",
                            redirect_uris=["https://claude.ai/api/mcp/auth_callback"],

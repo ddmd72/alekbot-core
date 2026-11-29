@@ -59,6 +59,7 @@ from tests.support.external_task_stores import FakeExternalTaskStore, FakeExtern
 from tests.support.firestore_eval import EvalDb
 from tests.support.recording_task_queue import make_task_queue
 from tests.support.external_task_world import NOTE
+from tests.support.effective_config import resolving
 
 T0 = UTC_MIDNIGHT.utc
 S = ExternalTaskStatus
@@ -101,7 +102,7 @@ class World:
         self.service = ExternalTaskService(self.tasks, self.workers, self.queue, self.users,
                                            InactiveUserCheck(self.users), digest_key=DIGEST_KEY,
                                            clock=lambda: self.now, new_id=self._new_id,
-                                           random_bytes=self._random_bytes)
+                                           random_bytes=self._random_bytes, effective_config=resolving(self.users))
 
     def _new_id(self) -> str:
         self._ids += 1

@@ -201,7 +201,7 @@
         <!-- Settings (CABINET_REDESIGN_RFC §5.1): groups of rows, each collapsed to its title and current value; a row
              opens its body on click, one at a time (cabinet-settings.js). Classes only, no inline style. -->
         <section id="section-settings" class="section">
-          <div class="c-col">
+          <div class="c-col" id="settings-main">
             <h1 class="c-title" id="settings-title">Settings</h1>
 
             <h2 class="c-glabel" id="settings-account-label">Account</h2>
@@ -580,7 +580,22 @@
                 </div>
               </div>
             </div>
+
+            <!-- Administration: the system owner only, never the account role (cabinet-admin.js shows it when the
+                 owner-only probe answers 200; CONFIG_OVERRIDE_HIERARCHY_RFC §4.9) -->
+            <div id="admin-entry" class="hidden">
+              <h2 class="c-glabel" id="admin-entry-label">Administration</h2>
+              <div class="c-group">
+                <button type="button" class="c-row" id="admin-entry-row" onclick="openAdmin()">
+                  <span class="c-row-title" id="admin-entry-title">Admin</span><span class="c-row-value" id="admin-entry-value"></span>
+                  <svg class="c-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>
+                </button>
+              </div>
+            </div>
           </div>
+
+          <!-- The administration view (?tab=admin): drawn by cabinet-admin.js in place of the Settings column -->
+          <div class="c-col hidden" id="admin-view"></div>
         </section>
 
         <!-- Reminders (CABINET_REDESIGN_RFC §5.5): the list as rows; one form, placed in a row's body or above the list -->
@@ -649,6 +664,7 @@
     <script src="/cabinet/assets/cabinet-shell.js"></script>
     <script src="/cabinet/assets/cabinet-sections.js"></script>
     <script src="/cabinet/assets/cabinet-settings.js"></script>
+    <script src="/cabinet/assets/cabinet-admin.js"></script>
     <script src="/cabinet/assets/cabinet-home.js"></script>
     <script src="/cabinet/assets/cabinet-memory.js"></script>
     <script src="/cabinet/assets/cabinet-reminders.js"></script>

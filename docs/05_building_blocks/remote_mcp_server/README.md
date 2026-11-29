@@ -209,7 +209,7 @@ grant.
 **A grant of the tasks resource** (`EXTERNAL_TASK_QUEUE_RFC.md` §5.4 "OAuth") is bound to one worker:
 `issue_auth_code_for_consent(..., worker_id)` refuses a tasks consent without a worker and any other consent with one,
 and stamps the worker on the code; the code exchange copies it onto the refresh token and into the access token as
-`wid`, and every rotation keeps it. The user's flag (`external_tasks_enabled`) joins the allow rule for this resource
+`wid`, and every rotation keeps it. The user's flag (`external_tasks_enabled`, the resolved value from `ConfigurationService.effective_for`) joins the allow rule for this resource
 only (`_allow_reason(user_id, resource)`): it is checked at consent (no code), at code exchange (the code is consumed
 and refused) and at every refresh rotation (the presented token is revoked). The service does not check that the
 worker is the user's: the consent page does, and every tool call does through the queue.

@@ -17,6 +17,7 @@ from src.services.mcp_authorization_service import MCPAuthError, MCPAuthorizatio
 from tests.support.firestore_eval import EvalDb
 from tests.support.aes_gcm_cipher import AesGcmTestCipher
 from tests.support.mcp_gate_fakes import allowing_repos, SCOPE_OF
+from tests.support.effective_config import resolving
 
 REDIRECT = "https://claude.ai/api/mcp/auth_callback"
 
@@ -30,7 +31,7 @@ async def test_a_redirect_uri_the_client_never_registered_is_refused():
         consent_base_url="https://mcp.example.test/mcp/consent", allowed_redirect_hosts=("claude.ai",),
         drive_resource_uri="https://mcp.example.test/drive-mcp",
         scope_of=SCOPE_OF,
-        user_repo=allowing_repos("u1")[0], whitelist_repo=allowing_repos("u1")[1])
+        user_repo=allowing_repos("u1")[0], whitelist_repo=allowing_repos("u1")[1], effective_config=resolving(allowing_repos("u1")[0]))
     await service.save_client(MCPClient(client_id="c1", client_secret="s", redirect_uris=[REDIRECT],
                                         created_at=datetime.now(timezone.utc)))
     provider = MCPSdkOAuthProvider(service)

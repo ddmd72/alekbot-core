@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from typing import List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from google.cloud import firestore
 from google.cloud.firestore import FieldFilter
@@ -10,6 +10,7 @@ from ..domain.billing import (
     BillingAccount,
     UsageIncrement,
 )
+from ..domain.field_update import UNSET, FieldUpdates, expectations_hold
 from ..ports.account_repository import AccountRepository
 from ..utils.logger import logger
 
@@ -21,6 +22,7 @@ class FirestoreAccountRepository(AccountRepository):
     `increment_account_usage` is lock-free (server-side `Increment`s in one `update`, the returned position read from
     the write's transform results) unless a window rotates; the rotation runs in one transaction
     (decisions/billing_usage_increment_lock_free.md). `list_all_accounts` is one equality on `is_active`.
+    `compare_and_set_fields` reads and updates the named paths in one transaction (the paths escaped by `FieldPath`).
     """
 
     def __init__(self, db_client, collection_name: str):
@@ -54,6 +56,22 @@ class FirestoreAccountRepository(AccountRepository):
         doc_ref = self.accounts_collection.document(account.account_id)
         await doc_ref.update(account.model_dump(exclude={"usage", "iam_policy"}))
         return account
+
+    async def compare_and_set_fields(self, account_id: str, updates: FieldUpdates) -> bool:
+        ref = self.accounts_collection.document(account_id)
+        changes: Dict[str, Any] = {FieldPath(*path.split(".")).to_api_repr(): (
+            firestore.DELETE_FIELD if new is UNSET else new) for path, (_expected, new) in updates.items()}
+
+        @firestore.async_transactional
+        async def _cas(transaction: Any) -> bool:
+            snap = await ref.get(transaction=transaction)
+            if not snap.exists or not expectations_hold(snap.to_dict() or {}, updates):
+                return False
+            transaction.update(ref, changes)
+            return True
+
+        written: bool = await _cas(self.db_client.transaction())
+        return written
 
     async def set_member_role(self, account_id: str, user_id: str, role: str) -> None:
         # The one map entry by its field path: a whole-map write would drop a member another writer added since its read.

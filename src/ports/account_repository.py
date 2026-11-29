@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 from typing import List, Optional, Tuple
 
 from ..domain.billing import BillingAccount, UsageIncrement
+from ..domain.field_update import FieldUpdates
 
 
 class AccountRepository(ABC):
@@ -28,6 +29,14 @@ class AccountRepository(ABC):
         """Store the account's fields as given, except usage and iam_policy, which are kept as stored: a usage
         increment or a member (set_member_role) that landed since the caller's get_account is kept. Members change only
         through set_member_role. Errors: an absent account raises (NotFound)."""
+        pass
+
+    @abstractmethod
+    async def compare_and_set_fields(self, account_id: str, updates: FieldUpdates) -> bool:
+        """In one transaction: every dotted path's stored value (None when the field is absent or null) must equal its
+        expected value; then each path is written with its new value, or removed for `UNSET` (domain/field_update.py).
+        Only the named paths are written (usage and iam_policy are never named). False, and nothing written, when the
+        account is missing or any stored value differs."""
         pass
 
     @abstractmethod

@@ -1,7 +1,9 @@
-from typing import Any, Dict, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 from datetime import datetime, timezone
 from google.cloud import firestore
 from google.cloud.firestore import FieldFilter
+from google.cloud.firestore_v1.field_path import FieldPath
+from ..domain.field_update import UNSET, FieldUpdates, expectations_hold
 from ..domain.user import UserProfile
 from ..ports.user_repository import UserRepository
 from ..ports.account_repository import AccountRepository
@@ -51,7 +53,9 @@ class FirestoreUserRepository(UserRepository):
     update_user_fields (the given dotted paths) are an `update` of those paths and `updated_at` (a missing document
     raises NotFound). Lookups are single-field equality queries with `limit(1)`
     (`platform_identities.<platform>` is a dotted path). link_platform_identity reads the user and queries the identity
-    inside one transaction, then sets the whole document.
+    inside one transaction, then sets the whole document. compare_and_set_fields reads and updates the named paths in
+    one transaction (the paths escaped by `FieldPath`). list_users is a full scan; list_users_of_account one equality on
+    `account_id`.
     """
     
     def __init__(self, db_client, env_config: EnvironmentConfig, account_repo: AccountRepository):
@@ -252,6 +256,30 @@ class FirestoreUserRepository(UserRepository):
         changes["updated_at"] = user.updated_at
         await self.users_col.document(user.user_id).update(changes)
         return user
+
+    async def compare_and_set_fields(self, user_id: str, updates: FieldUpdates) -> bool:
+        ref = self.users_col.document(user_id)
+        changes: Dict[str, Any] = {FieldPath(*path.split(".")).to_api_repr(): (
+            firestore.DELETE_FIELD if new is UNSET else new) for path, (_expected, new) in updates.items()}
+        changes["updated_at"] = datetime.now(timezone.utc)
+
+        @firestore.async_transactional
+        async def _cas(transaction) -> bool:
+            snap = await ref.get(transaction=transaction)
+            if not snap.exists or not expectations_hold(snap.to_dict() or {}, updates):
+                return False
+            transaction.update(ref, changes)
+            return True
+
+        written: bool = await _cas(self.db.transaction())
+        return written
+
+    async def list_users(self) -> List[UserProfile]:
+        return [UserProfile(**_sanitize_user_doc(doc.to_dict())) async for doc in self.users_col.stream()]
+
+    async def list_users_of_account(self, account_id: str) -> List[UserProfile]:
+        query = self.users_col.where(filter=FieldFilter("account_id", "==", account_id))
+        return [UserProfile(**_sanitize_user_doc(doc.to_dict())) async for doc in query.stream()]
 
     async def delete_user(self, user_id: str) -> bool:
         # Production safety check

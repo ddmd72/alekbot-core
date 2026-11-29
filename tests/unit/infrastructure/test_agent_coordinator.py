@@ -39,7 +39,7 @@ import pytest
 from unittest.mock import AsyncMock, MagicMock
 
 from src.domain.agent import AgentMessage, AgentResponse, AgentIntent, AgentStatus
-from src.domain.config_resolution import EffectiveConfig, SystemConfig, resolve
+from src.domain.config_resolution import EffectiveConfig, BuiltInConfig, resolve
 from src.domain.user import UserBotConfig
 from src.domain.document_open import Prefetched
 from src.domain.document_open_texts import open_failed_note
@@ -485,7 +485,7 @@ class _EffectiveConfigs:
     """effective_for over fixed per-user levels, counting the reads."""
 
     def __init__(self, **users: dict) -> None:
-        self.system = SystemConfig(intent_access={"search_memory": True, "tutor_chat": True})
+        self.system = BuiltInConfig(intent_access={"search_memory": True, "tutor_chat": True})
         self.users = users
         self.calls: list = []
 

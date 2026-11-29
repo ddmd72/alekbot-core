@@ -1,6 +1,8 @@
 <!-- living-doc
 covers:
   src/web/user_cabinet_app.py
+  src/web/cabinet_admin.py
+  src/web/cabinet_owner.py
   src/web/cabinet_auth.py
   src/web/facts_pin_app.py
   src/web/static/cabinet.html
@@ -9,6 +11,7 @@ covers:
   src/web/static/cabinet-shell.js
   src/web/static/cabinet-sections.js
   src/web/static/cabinet-settings.js
+  src/web/static/cabinet-admin.js
   src/web/static/cabinet-home.js
   src/web/static/cabinet-memory.js
   src/web/static/cabinet-reminders.js
@@ -21,13 +24,15 @@ The Cabinet is the owner's web page for what chat is a poor place for: seeing an
 connecting and disconnecting integrations (Gmail, drives, Microsoft To Do), and setting personal preferences (language,
 timezone, schedules, reminders, team invites). It is one page served at `/cabinet`: a shell
 (`src/web/static/cabinet.html`: header, menu, section markup) and its assets (`cabinet.css`, `cabinet-strings.js`,
-`cabinet-shell.js`, `cabinet-sections.js`, `cabinet-settings.js`, `cabinet-home.js`, `cabinet-memory.js`,
-`cabinet-reminders.js`: one
+`cabinet-shell.js`, `cabinet-sections.js`, `cabinet-settings.js`, `cabinet-admin.js`, `cabinet-home.js`,
+`cabinet-memory.js`, `cabinet-reminders.js`: one
 stylesheet and plain scripts sharing one global scope, loaded in that order, no build), with five sections: Home,
 Memory, Drives, Reminders, Settings
 ([CABINET_REDESIGN_RFC](../../10_rfcs/CABINET_REDESIGN_RFC.md)). Settings (`cabinet-settings.js`, RFC §5.1) is groups of
 collapsed rows (Account, Profile, Connections, Security, Voice, More), one row open at a time; a switch or a select
-saves at once, City alone has a Save button.
+saves at once, City alone has a Save button. A seventh group, Administration, is shown to the system owner only (the owner-only
+probe `GET /api/admin/probe`, never the account role); its one row opens the administration view (`cabinet-admin.js`,
+`?tab=admin&view=system|accounts|users[&id=…]`), where nothing saves at once (§ Settings below).
 Reminders is its own section of rows (label, next run in the user's timezone, repeat); a row opens to Edit and Delete, and
 "+ New" and Edit open the one form (`#reminder-form`), which `cabinet-reminders.js` moves into the row's body or above the
 list, so one form is open at a time. The preset rules are named in words, any other rule is shown raw.
@@ -205,6 +210,14 @@ one line with an ellipsis (the opened row shows it whole), so a long value never
   recurrence rule is normalized and phrased by `RecurrencePort`, so the page never parses a rule. An explicit empty
   `recurrence` on update stops the repeat; an absent one leaves it unchanged.
 
+- The administration view (`cabinet-admin.js`, CONFIG_OVERRIDE_HIERARCHY_RFC §4.7–§4.9): a segmented control System ·
+  Accounts · Users, the lists open cards, and a card draws the server's view rows by group: the effective value, a
+  source chip (`c-src-own` / `-account` / `-system` / `-built_in`) and the inherited value as a hint; a family is one
+  row opening its members. Every edit enters a pending set (the sticky `c-pending` bar); "Review and apply" renders the
+  server's preview in the shared modal, Apply sends the preview's `expected`, a 409 reviews again, and
+  `passkey_required` runs the passkey step-up or a Google sign-in that comes back with `resume=admin_apply` (the set
+  waits in sessionStorage). The access list (whitelist) has its own set and apply; actions use the same modal.
+
 ### Devices and passkeys
 
 Settings → Security (`src/web/device_auth_app.py`, CABINET_DEVICE_SESSIONS_RFC §7.3, §7.5): the Devices row lists the
@@ -297,6 +310,11 @@ facts route without the decorator fails `test_facts_pin_app.py`.
   the Cabinet only (`decisions/drive_unreadable_files_cabinet_only.md`).
 - **The `/cabinet/docs` routes are owner-only and answer `404`, not `401`,** to anyone else, and are off when
   `DOCS_OWNER_USER_ID` is unset.
+- **The administration area is owner-only, by user id.** Its routes are `/api/admin/*` (`cabinet_admin.py`, generic over
+  the setting registry, over `ConfigAdminService`); they share the docs routes' gate (`cabinet_owner.py::make_owner_only`),
+  so anyone else, signed in or not, gets `404`, and an account role grants nothing. Every change goes through a
+  server-computed preview and a confirmation; one that widens access or sends data outside also needs a fresh proof
+  on the session (`passkey_required`, `400`). Without the service the routes answer `501`. Design and owner decisions: `docs/10_rfcs/CONFIG_OVERRIDE_HIERARCHY_RFC.md`.
 - **A delete never removes text the owner did not see** (the `409` above, `cabinet_invalidation`). The Cabinet never
   writes a fact's text.
 - **Composite indexes before deploy.** Browse and the domain counts need the `account_id, state, created_at` index and

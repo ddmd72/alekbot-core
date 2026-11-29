@@ -178,7 +178,7 @@ instructions (decision record `external_task_confirmation_and_alerts.md`).
 
 **The specialist** (`src/agents/external_task_agent.py`, intent `work_with_external_tasks`,
 `decisions/external_task_specialist.md`). Smart has no queue tool. It offers the internal intent only when
-`task_entry` gives an entry, the turn was not reached by delegation and the cached profile has the flag
+`task_entry` gives an entry, the turn was not reached by delegation and the snapshot's resolved flag is on
 (`smart_response_agent.py`); Quick never sees it. The specialist repeats the gate in code before any model call (an
 entry, a call chain of itself alone, a service, a user; then the service's fresh flag and lock check) and answers a
 refusal with one code-written line, so a nested Smart or the voice delegate naming the intent gets no model call. It
@@ -349,8 +349,11 @@ memo of recently resolved keys are in each instance's memory only.
 - **Indexes first.** The queue's composite indexes in `config/firestore.indexes.json` must be `READY` before the code
   deploys; a missing one fails at claim or list time.
 - **The flag is operator-only.** `config.external_tasks_enabled` is set by `scripts/set_external_tasks_flag.py` (dry run
-  unless `--apply`) or the console; no route, command or API writes it. Smart's offer follows the flag within the agent
-  factory's profile cache (about an hour); the specialist, the service and OAuth read it fresh. Switching off deletes
+  unless `--apply`), the console, or the system owner's administration area (turning it on needs a fresh proof); never a
+  user-facing route, command or API (`docs/10_rfcs/CONFIG_OVERRIDE_HIERARCHY_RFC.md` §6.2 item 12). Every reader takes the value from the resolver
+  (`ConfigurationService.effective_for`: USER, else ACCOUNT, else SYSTEM, else off), not from the stored user config alone.
+  Smart's offer reads it once when the factory builds the agent snapshot, and a change of the flag evicts the snapshot;
+  the specialist, the service and OAuth read it fresh. Switching off deletes
   nothing: open tasks are not served and run to their deadlines.
 - **Upload before the deploy.** The specialist's profile `external_tasks`, blueprint `external_task_agent_v1`,
   `COGNITIVE_PROCESS_EXTERNAL_TASKS` (it says how to write the note), `OUTPUT_FORMAT_EXTERNAL_TASKS` and the

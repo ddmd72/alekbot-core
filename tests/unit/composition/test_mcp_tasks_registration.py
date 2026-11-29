@@ -17,6 +17,7 @@ from src.composition.mcp_setup import build_mcp_components
 from tests.support.aes_gcm_cipher import AesGcmTestCipher
 from tests.support.firestore_eval import EvalDb
 from tests.support.mcp_gate_fakes import ALLOWED_EMAIL, FakeUserRepo, FakeWhitelistRepo
+from tests.support.effective_config import resolving
 
 RESOURCE = "https://mcp.example.test/mcp"
 TASKS = "https://mcp.example.test/tasks-mcp"
@@ -35,7 +36,7 @@ class World:
         self.components = build_mcp_components(db_client=EvalDb(), env_config=ENV, auth_config=AUTH,
                                                memory_search=MagicMock(), cipher=AesGcmTestCipher(),
                                                digest_key=bytes(range(32)), user_repo=users,
-                                               whitelist_repo=FakeWhitelistRepo())
+                                               whitelist_repo=FakeWhitelistRepo(), effective_config=resolving(users))
         self.service = self.components.authorization_service
         self.asgi = self.components.fastmcp.streamable_http_app()
 

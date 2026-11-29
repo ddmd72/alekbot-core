@@ -1,8 +1,8 @@
 # RFC: Configuration override hierarchy — SYSTEM → ACCOUNT → USER, and the owner's administration area
 
-**Status:** Accepted (2026-11-25); step 1 implemented (2026-11-28); revised 2026-11-29 (owner decisions §6.2: an
+**Status:** Accepted (2026-11-25); step 1 implemented (2026-11-28); S1 implemented (2026-11-29); revised 2026-11-29 (owner decisions §6.2: an
 owner-only administration area over three editable levels replaces the "No editor" limit; steps renumbered as slices
-S1–S8, none built).
+S1–S8).
 **History:** a point-in-time design record; how it works now: root [CLAUDE.md](../../CLAUDE.md) § Where things live.
 Direction and the owner decisions in §6 are the owner's and final. Slices, cards and the test plan: the private
 delivery plan.
@@ -175,8 +175,10 @@ Invariants:
 the source (`user`, `account`, `system`, `built-in`) of every key. Consumers read typed accessors (per group: access,
 memory and context, models per agent, Smart by complexity, voice and limits), never string keys.
 `ConfigurationService.effective_for(user_id)` stays the one entry point:
-- A read error of any level resolves without that level and below it to the built-in, with a logged warning (the
-  step-1 decision, extended: not fail-closed).
+- A read error skips only the level that failed, with a logged warning (the step-1 decision, extended: not
+  fail-closed). A failed SYSTEM read resolves USER → ACCOUNT → built-in, so an outage of the system document never
+  undoes a user's or an account's own value (a denied intent stays denied); a failed user or account read resolves
+  SYSTEM over the built-in, as step 1 did.
 - Fresh consumers (the intent gate, the external task service, the consolidation check, the review and triage runs)
   call it per use; snapshot consumers (the agent factory and its builders) call it once per agent build.
 - The model layer (`AgentContextBuilder` and its callers) takes the resolved per-agent model settings instead of a

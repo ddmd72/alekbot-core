@@ -25,6 +25,7 @@ from google.cloud.firestore_v1.types.write import WriteResult
 import src.adapters.firestore_account_repo as account_module
 from src.adapters.firestore_account_repo import FirestoreAccountRepository
 from src.domain.billing import AccountTier, AccountUsageStats, BillingAccount
+from src.domain.field_update import UNSET
 from src.ports.account_repository import AccountRepository
 from tests.support.clock_instants import UTC_MIDNIGHT, pin_datetime
 from tests.support.firestore_eval import EvalDocRef
@@ -335,3 +336,29 @@ async def test_only_an_increment_that_rotates_a_window_opens_a_transaction(accou
         assert (len(opened), writes) == (1, [])
     if window in ("daily", "no_stamps"):
         assert result.daily_cost_before == 0.0
+
+
+async def test_compare_and_set_writes_only_the_named_account_default_paths(accounts):
+    await accounts.seed()
+    before = accounts.docs["a1"]
+    assert before["account_defaults"] is None
+
+    assert await accounts.repo.compare_and_set_fields("a1", {"account_defaults.intent_access.tutor_chat": (None, False)})
+
+    after = accounts.docs["a1"]
+    assert after["account_defaults"] == {"intent_access": {"tutor_chat": False}}
+    assert {k for k in after if after[k] != before[k]} == {"account_defaults"}
+    assert (await accounts.repo.get_account("a1")).account_defaults.intent_access == {"tutor_chat": False}
+
+
+async def test_compare_and_set_with_a_differing_value_or_no_account_writes_nothing(accounts):
+    await accounts.seed()
+    assert await accounts.repo.compare_and_set_fields("a1", {"account_defaults.external_tasks_enabled": (None, True)})
+    before = accounts.docs["a1"]
+
+    assert not await accounts.repo.compare_and_set_fields("a1", {
+        "account_defaults.intent_access.tutor_chat": (None, False),
+        "account_defaults.external_tasks_enabled": (False, UNSET)})
+    assert not await accounts.repo.compare_and_set_fields("a9", {"account_defaults.external_tasks_enabled": (None, True)})
+
+    assert accounts.docs["a1"] == before and "a9" not in accounts.docs

@@ -30,6 +30,7 @@ from src.services.inactive_user_check import InactiveUserCheck
 from tests.support.external_task_world import (
     ACCOUNT_ID, DIGEST_KEY, ORIGIN, TEXT, TITLE, USER_ID, USERS, ExternalTaskWorld, NOTE)
 from tests.support.fact_review_world import FakeLanguageService
+from tests.support.effective_config import resolving
 
 S = ExternalTaskStatus
 REF = MessageRef("slack", "D1", "1761295900.000200")
@@ -124,7 +125,7 @@ async def test_a_press_after_the_hold_lapsed_gets_not_found_and_sends_nothing(wo
     created = await _held(world)
     later = ExternalTaskService(
         world.tasks, world.workers, world.queue, world.users, InactiveUserCheck(world.users), digest_key=DIGEST_KEY,
-        clock=lambda: datetime(2026, 11, 23, 9, 0, tzinfo=timezone.utc) + timedelta(seconds=HOLD_S))
+        clock=lambda: datetime(2026, 11, 23, 9, 0, tzinfo=timezone.utc) + timedelta(seconds=HOLD_S), effective_config=resolving(world.users))
 
     outcome = await _handler(later).handle(_choice(created.task_id, created.code), USER_ID, ACCOUNT_ID)
 

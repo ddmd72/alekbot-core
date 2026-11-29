@@ -158,6 +158,7 @@ Owner decisions. This RFC specifies them; it does not argue them again.
 - **D11 No voice hand-off.** Lelik cannot create or read external tasks. This is out of scope (§4).
 - **D12 The flag is set only by an operator**, by a direct database write (a script or the console). It is never a
   Cabinet switch and never self-service (§5.10).
+  *Amended 2026-11-29:* the flag is set by the operator (the system owner) through the owner-only administration area, where turning it on needs a fresh passkey or Google proof, or by a direct write; never self-service. See [CONFIG_OVERRIDE_HIERARCHY_RFC.md](./CONFIG_OVERRIDE_HIERARCHY_RFC.md) §4.8, §6.2 item 12.
 - **D13 The drive destination is the primary drive's Inbox only.** No other drive and no other folder (§5.9).
 - **D14 The task specialist (2026-11-24).** Smart has no queue tool. The five tools belong to one LLM specialist,
   `ExternalTaskAgent` (intent `work_with_external_tasks`, internal), which Smart reaches with a natural-language
@@ -364,7 +365,7 @@ The security review's fixes are folded into §5–§7 and are not listed again h
 - No scheduling of tasks by the bot itself: a task exists only because the user asked in a chat turn.
 - No voice hand-off: Lelik neither creates nor reads tasks (D11).
 - No task status in background runs (E2).
-- No user-facing switch for the feature (D12).
+- No user-facing switch for the feature (D12; *amended 2026-11-29: an operator-only switch exists in the owner-only administration area*).
 - No guarantee that any worker comes. The bot reports what happened (§7).
 
 ## 5. Design
@@ -698,7 +699,7 @@ operations inventory (§6a) in the same PR, by review.
   rotation.
 - **Revoke key**, **Revoke grant** (§5.4) and **Remove worker**. Removing a worker revokes its keys and grants and
   cancels its non-final tasks.
-- There is no switch for the feature itself (D12).
+- There is no user-facing switch for the feature itself (D12; *amended 2026-11-29: the operator-only switch lives in the owner-only administration area*).
 
 The Cabinet calls `/api/external-workers…` routes, which sit behind the Cabinet gate.
 
@@ -920,6 +921,7 @@ worker reported a failure and how to read its reason. It never quotes the reason
 D7's flag is `UserBotConfig.external_tasks_enabled`, false by default.
 - It is set only by an operator, by a direct database write: a script or the console (D12).
 - No Cabinet route, no `$` command and no API writes it.
+- *Amended 2026-11-29:* the flag is set by the operator (the system owner) through the owner-only administration area, where turning it on needs a fresh passkey or Google proof, or by a direct write; never self-service. See [CONFIG_OVERRIDE_HIERARCHY_RFC.md](./CONFIG_OVERRIDE_HIERARCHY_RFC.md) §4.8, §6.2 item 12.
 
 It is read fresh by:
 - the service, on every operation;

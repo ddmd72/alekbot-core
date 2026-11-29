@@ -34,6 +34,7 @@ Today the second is impossible. Tokens are stateless JWTs, and nothing can revok
   entry point and every background job of the user stops, and every session is revoked. Only an operator unlocks it,
   flipping the flag by hand in Firestore. Typos can therefore lock the account until an operator acts: an accepted
   risk.
+  *Amended 2026-11-29:* the system owner can now unlock another user from the owner-only administration area, [CONFIG_OVERRIDE_HIERARCHY_RFC.md](./CONFIG_OVERRIDE_HIERARCHY_RFC.md) §4.8, §6.2 item 12 (the unlock also resets the wrong-PIN counter; PIN and duress code are kept; sessions stay revoked). His own locked account still needs a hand edit.
 - **No concealment.** After the lock fires, the bot and the Cabinet say plainly that the account is locked, and the
   notice goes to every chat channel.
 - **Accepted exposure.** A stolen phone whose passcode is known keeps whatever the phone's live sessions give until
@@ -139,7 +140,7 @@ literally. Every proactive delivery resolves its target through `resolve_channel
 - forcing biometrics;
 - native apps;
 - coercion resistance;
-- an unlock path inside the product;
+- an unlock path inside the product (*amended 2026-11-29: for the system owner only, see [CONFIG_OVERRIDE_HIERARCHY_RFC.md](./CONFIG_OVERRIDE_HIERARCHY_RFC.md) §6.2 item 12*);
 - logging out chat apps.
 
 ## 6. Platform facts for passkeys (checked 2026-11-22)
@@ -391,7 +392,7 @@ Because the read, the decision and the increment share one transaction, parallel
 concurrent attempt conflicts and retries against the new count. A transactional increment, not a client-side check,
 is required. The UI shows "Wrong code" and the attempts left.
 
-Typos can lock the account, and only an operator can unlock it: an accepted risk.
+Typos can lock the account, and only an operator can unlock it: an accepted risk. *Amended 2026-11-29:* for another user the system owner can also unlock from the administration area ([CONFIG_OVERRIDE_HIERARCHY_RFC.md](./CONFIG_OVERRIDE_HIERARCHY_RFC.md) §4.8).
 
 **Reset when forgotten.**
 1. A Google sign-in less than 5 minutes old (`auth_kind = google`, `auth_at`) asks "Forgot PIN".
@@ -424,6 +425,8 @@ entry points. Facts and the account document are untouched, and no data is delet
 
 **Unlock:** an operator flips the flag by hand in Firestore (`is_active = true`, clearing `inactive_reason` and
 `wrong_in_row`). No route, command or script in the product unlocks.
+
+*Amended 2026-11-29:* this no longer holds for the system owner only. The owner-only administration area unlocks another user through `ConfigAdminService` ([CONFIG_OVERRIDE_HIERARCHY_RFC.md](./CONFIG_OVERRIDE_HIERARCHY_RFC.md) §4.8, §6.2 item 12): it sets `is_active = true`, clears `inactive_reason` and resets the wrong-PIN counter; the PIN and duress code are kept and sessions stay revoked. The owner's own locked account still needs the hand edit above.
 
 **Entry points** (one check per entry point class; a test lists them):
 

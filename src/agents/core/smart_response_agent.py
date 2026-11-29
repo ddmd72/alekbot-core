@@ -246,6 +246,7 @@ class SmartResponseAgent(BaseAgent):
         memory_fact_service: Optional["MemoryFactService"] = None,
         workspace_service: Optional["WorkspaceService"] = None,
         turn_key_source: Optional[TurnKeySource] = None,
+        external_tasks_enabled: bool = False,
     ):
         super().__init__(config)
         self.execution_context = execution_context
@@ -255,6 +256,9 @@ class SmartResponseAgent(BaseAgent):
         self.prompt_builder = prompt_builder
         self.resolver = resolver
         self.user_config = user_config
+        # The user's resolved flag (USER, ACCOUNT, SYSTEM, built-in), read once by the factory when it builds this
+        # snapshot; a change of the flag evicts the snapshot (setting_registry Effect.EVICT_AGENT_SNAPSHOT).
+        self._external_tasks_enabled = external_tasks_enabled
         self.repository = repository
         self.embedding_service = embedding_service
         self.coordinator = coordinator
@@ -525,7 +529,7 @@ class SmartResponseAgent(BaseAgent):
             # specialist repeats the gate in code and checks the flag fresh.
             offer_external_tasks = bool(
                 prompt_user_id and task_entry(message.context) is not None
-                and not self._reached_by_delegation(message) and self.user_config.external_tasks_enabled)
+                and not self._reached_by_delegation(message) and self._external_tasks_enabled)
             offered, turned_off = await self._offered_intents(offer_external_tasks, prompt_user_id)
             tools = self._get_tool_declarations(offer_external_tasks, offered, turned_off)
             local_tools = None
@@ -934,6 +938,7 @@ def create_smart_response_agent(
     long_turn_registry: Optional[LongTurnRegistry] = None,
     memory_fact_service: Optional["MemoryFactService"] = None,
     workspace_service: Optional["WorkspaceService"] = None,
+    external_tasks_enabled: bool = False,
 ) -> SmartResponseAgent:
     """Factory function to create SmartResponseAgent."""
     agent_id = f"smart_response_agent_{user_id}" if user_id else "smart_response_agent"
@@ -969,5 +974,6 @@ def create_smart_response_agent(
         long_turn_registry=long_turn_registry,
         memory_fact_service=memory_fact_service,
         workspace_service=workspace_service,
+        external_tasks_enabled=external_tasks_enabled,
     )
 
