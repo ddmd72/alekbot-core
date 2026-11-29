@@ -113,6 +113,7 @@ CABINET_ASSETS: Dict[str, str] = {
     "cabinet-reminders.js": "application/javascript",
     "cabinet-consents.js": "application/javascript",
     "cabinet-zip.js": "application/javascript",
+    "cabinet-age.js": "application/javascript",
     "cabinet-admin.js": "application/javascript",
 }
 
