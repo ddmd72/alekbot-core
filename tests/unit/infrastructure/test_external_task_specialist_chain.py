@@ -224,7 +224,7 @@ async def test_a_voice_request_reaches_the_specialist_with_the_voice_chain_and_w
         user_id=USER_ID, platform=ORIGIN.platform, channel_id=ORIGIN.channel_id, updated_at=datetime.now(timezone.utc))
     lelik = LelikAgent(config=AgentConfig(agent_id=f"{LELIK.agent_id}_{USER_ID}", agent_type=LELIK.agent_type),
                        telephony=AsyncMock(), from_number="+15550100", status_callback_url="https://bot.example.test/s",
-                       prompt_builder=StubPromptBuilder("LELIK"), persona=persona, notifications=notifications,
+                       prompt_builder=StubPromptBuilder("LELIK"), persona=persona,
                        voice_profile=VOICE_PROVIDER_PROFILES["openai"])
     for agent in (smart, gateway, router, lelik):
         agent.coordinator = coordinator
@@ -291,7 +291,7 @@ async def test_a_send_to_chat_errand_keeps_the_voice_chain_through_the_cloud_tas
         user_id=USER_ID, platform=ORIGIN.platform, channel_id=ORIGIN.channel_id, updated_at=datetime.now(timezone.utc))
     lelik = LelikAgent(config=AgentConfig(agent_id=f"{LELIK.agent_id}_{USER_ID}", agent_type=LELIK.agent_type),
                        telephony=AsyncMock(), from_number="+15550100", status_callback_url="https://bot.example.test/s",
-                       prompt_builder=StubPromptBuilder("LELIK"), persona=persona, notifications=notifications,
+                       prompt_builder=StubPromptBuilder("LELIK"), persona=persona,
                        voice_profile=VOICE_PROVIDER_PROFILES["openai"])
     for agent in (smart, gateway, router, lelik):
         agent.coordinator = coordinator

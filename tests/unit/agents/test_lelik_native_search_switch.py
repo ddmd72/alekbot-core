@@ -29,7 +29,7 @@ def _lelik(provider: str, native_web_search: bool) -> LelikAgent:
     agent = LelikAgent(
         config=MagicMock(agent_id="lelik_agent_u1"), telephony=AsyncMock(),
         from_number="+1", status_callback_url="https://x/voice/status",
-        prompt_builder=prompt_builder, persona=persona, notifications=AsyncMock(),
+        prompt_builder=prompt_builder, persona=persona,
         voice_profile=VOICE_PROVIDER_PROFILES[provider], native_web_search=native_web_search,
     )
     agent.coordinator = AgentCoordinator(registry=registry, task_queue=None, alert_sink=AsyncMock())
@@ -96,7 +96,7 @@ class TestSwitchedOffOrNotXai:
         agent = LelikAgent(
             config=MagicMock(agent_id="lelik_agent_u1"), telephony=AsyncMock(), from_number="+1",
             status_callback_url="https://x/voice/status", prompt_builder=AsyncMock(), persona=AsyncMock(),
-            notifications=AsyncMock(), voice_profile=VOICE_PROVIDER_PROFILES["xai"],
+            voice_profile=VOICE_PROVIDER_PROFILES["xai"],
         )
         assert agent._native_web_search is False
 
