@@ -216,6 +216,12 @@ For a long task or a recurring job I can keep my own working files — a plan, a
 
 ---
 
+*How to work with me*
+A guide to getting the most out of me: how memory, chats as projects, skills, working files, cases, outside workers and search fit together, and when to change how you work with me, with phrases you can send me.
+Send `$guide` and I deliver it as a file; it is also a page in the Cabinet.
+
+---
+
 *Cabinet — what you can configure at your personal dashboard*
 
 *Integrations tab*

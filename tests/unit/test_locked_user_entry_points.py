@@ -71,6 +71,7 @@ NOT_A_USER_ENTRY: Dict[Tuple[str, str], str] = {
         "/cabinet/call/manifest.webmanifest", "/cabinet/call/modes", "/cabinet/call/modes/manifest.webmanifest",
         "/cabinet/call/tutor", "/cabinet/call/tutor/icon-<int:size>.png", "/cabinet/call/tutor/manifest.webmanifest",
         "/auth/session.js", "/cabinet/assets/<name>",
+        "/cabinet/help/guide", "/cabinet/help/guide/content",  # user guide: fixed static file and public text, no session read
         "/cabinet/help/workers",  # reviewer edit, External workers help page: one fixed static file, no session read
         "/privacy", "/terms")},  # reviewer edit, legal pages (consent_records_and_legal_pages.md): fixed static files, no session read
     ("GET", "/join"): "the invite confirm page, served after a session check (no live session: a redirect to the "
