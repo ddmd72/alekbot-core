@@ -232,9 +232,11 @@
           </div>
           <p class="c-hint">${escapeHtml(t("data.enc_min").replace("{min}", String(EXPORT_PASSPHRASE_MIN)))}</p>
           <p class="c-hint">${escapeHtml(t("data.enc_warning"))}</p>`,
-          `<button type="button" class="c-btn c-sec" onclick="closeModal()">${escapeHtml(t("platform.cancel"))}</button>
-          <button type="button" class="c-btn c-sec" onclick="closeModal(); downloadMyData()">${escapeHtml(t("data.enc_plain_btn"))}</button>
-          <button type="button" class="c-btn c-pri" id="export-enc-btn" disabled onclick="startEncryptedDownload()">${escapeHtml(t("data.enc_download_btn"))}</button>`);
+          `<div class="c-btns c-btns-col">
+            <button type="button" class="c-btn c-pri" id="export-enc-btn" disabled onclick="startEncryptedDownload()">${escapeHtml(t("data.enc_download_btn"))}</button>
+            <button type="button" class="c-btn c-sec" onclick="closeModal(); downloadMyData()">${escapeHtml(t("data.enc_plain_btn"))}</button>
+            <button type="button" class="c-lnk" onclick="closeModal()">${escapeHtml(t("platform.cancel"))}</button>
+          </div>`);
       }
 
       function exportPassphraseChanged() {
@@ -515,8 +517,8 @@
       // account offers the facts only. The run goes on in `startImportChoice`.
       function restoreChoiceRow(part, count, checked, disabled, extra) {
         const cons = extra ? `<ul class="c-hint">${extra.map((k) => `<li>${escapeHtml(t(k))}</li>`).join("")}</ul>` : "";
-        return `<div class="c-stack">
-          <label><input type="checkbox" id="restore-pick-${part}" onchange="restoreChoiceChanged()"${checked ? " checked" : ""}${disabled ? " disabled" : ""}>
+        return `<div class="c-field">
+          <label class="c-radio"><input type="checkbox" id="restore-pick-${part}" onchange="restoreChoiceChanged()"${checked ? " checked" : ""}${disabled ? " disabled" : ""}>
             <b>${escapeHtml(t(`data.restore_choice_${part}`).replace("{count}", String(count)))}</b></label>
           <p class="c-hint">${escapeHtml(t(`data.restore_choice_${part}_desc`))}</p>${cons}</div>`;
       }
@@ -550,10 +552,10 @@
           return;
         }
         const when = new Date(manifest.exported_at);
-        const date = isNaN(when) ? String(manifest.exported_at || "") : when.toLocaleDateString();
+        const date = isNaN(when) ? String(manifest.exported_at || "") : when.toLocaleDateString(_currentLang, { dateStyle: "medium" });
         _importRun = run;
         renderModal("import-choice", escapeHtml(t("data.restore_choice_title").replace("{date}", date)),
-          note + rows.join(""),
+          note + `<div class="c-radios">${rows.join("")}</div>`,
           `<button type="button" class="c-btn c-sec" onclick="cancelImportPin()">${escapeHtml(t("platform.cancel"))}</button>
           <button type="button" class="c-btn c-pri" id="restore-choice-go" disabled onclick="startImportChoice()">${escapeHtml(t("data.restore_choice_go"))}</button>`);
         restoreChoiceChanged();

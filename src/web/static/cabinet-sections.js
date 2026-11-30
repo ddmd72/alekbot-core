@@ -1418,9 +1418,11 @@
         const overlay = document.querySelector(".modal-overlay");
         if (overlay) {
           overlay.classList.remove("visible");
+          // Wait for the transition, then remove only the overlay that was closed: a dialog rendered into the
+          // container meanwhile (a close that opens the next step) replaced it already and stays.
           setTimeout(() => {
-            document.getElementById("modal-container").innerHTML = "";
-          }, 300); // Wait for transition
+            if (overlay.isConnected) overlay.remove();
+          }, 300);
         }
         document.removeEventListener("keydown", handleEsc, true);
       }
