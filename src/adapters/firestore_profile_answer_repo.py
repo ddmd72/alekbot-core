@@ -55,3 +55,18 @@ class FirestoreProfileAnswerRepository(ProfileAnswerRepository):
 
         recorded: bool = await _record(self._db.transaction())
         return recorded
+
+    async def create_absent(self, account_id: str, answers: ProfileAnswers) -> bool:
+        ref = self._answers.document(account_id)
+
+        @firestore.async_transactional
+        async def _create(transaction: Any) -> bool:
+            snap = await ref.get(transaction=transaction)
+            if snap.exists and _parsed(account_id, snap.to_dict()) != EMPTY_ANSWERS:
+                return False
+            transaction.set(ref, {"account_id": account_id, **profile_answers_document(answers),
+                                  "updated_at": datetime.now(timezone.utc)})
+            return True
+
+        created: bool = await _create(self._db.transaction())
+        return created
