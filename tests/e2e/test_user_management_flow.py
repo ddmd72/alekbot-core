@@ -94,7 +94,7 @@ async def test_team_invite_consumption(invite_service, mock_user_repo, mock_acco
     
     # Account IAM policy updated (the one member entry, written by its field path)
     _, member, role = mock_account_repo.set_member_role.call_args.args
-    assert (member, role) == ("joiner", "MEMBER")
+    assert (member, role) == ("joiner", "member")         # iam_policy holds the Role value, lowercase
     
     # Code marked used
     stored_invite = await invite_service.repo.get_by_code(code.code)
