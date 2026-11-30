@@ -62,7 +62,9 @@ def test_the_real_load_settings_asks_secret_manager_for_nothing(monkeypatch):
     config, fallbacks = prod_env.prod_settings(monkeypatch)
     assert fallbacks == []
     assert config["SERVICE_ACCOUNT_EMAIL"] == prod_env.SECRET_VALUES["SERVICE_ACCOUNT_EMAIL"]
-    assert config["SYSTEM_DEFAULT_LANGUAGE"].value == "uk"
+    # English is also the code's fallback: the deploy must state it, not leave it to the fallback
+    assert prod_env.deploy_env()["SYSTEM_DEFAULT_LANGUAGE"] == "en"
+    assert config["SYSTEM_DEFAULT_LANGUAGE"].value == "en"
     assert config["ENABLE_HTML_RENDERER"] is True
 
 
