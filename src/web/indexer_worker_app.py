@@ -26,13 +26,14 @@ Untrusted-content processing is not a route here: it lives in the separate sandb
 """
 from __future__ import annotations
 
+import traceback
 from typing import TYPE_CHECKING, Awaitable, Callable, Collection, Optional
 
 from quart import Blueprint, jsonify, request
 
 from ..domain.cloud_task_delivery import CloudTaskDelivery
 from ..domain.drive_task_keys import DRIVE_SYNC_TASK, parse_nudge, payload_scope
-from ..utils.logger import logger
+from ..utils.logger import exc_brief, logger
 from .worker_oidc_verifier import verify_worker_oidc
 
 if TYPE_CHECKING:
@@ -117,8 +118,10 @@ def create_indexer_worker_blueprint(indexing: "Optional[DriveIndexingService]",
         try:
             result = await indexing.tick(scope, parse_nudge(payload))
         except Exception as exc:
+            # type, digest and frames (code lines, no values): a message can quote a path or a file name
             logger.error(f"[Indexer] drive_sync failed for {scope.user_id[:8]} connection "
-                         f"{scope.connection_id[:8]}: {exc}", exc_info=True)
+                         f"{scope.connection_id[:8]}: {exc_brief(exc)}\n"
+                         f"{''.join(traceback.format_tb(exc.__traceback__))}")
             return jsonify({"error": "tick_failed"}), 500
         return jsonify({"status": result.status, **result.summary}), 200
 
