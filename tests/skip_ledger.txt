@@ -287,7 +287,7 @@ tests/unit/web/test_cabinet_settings.py :: skipif :: shutil.which('node') is Non
 tests/unit/web/test_cabinet_shell.py :: skipif :: shutil.which('node') is None :: x5  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_user_export.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/web/test_cabinet_xss_sinks.py :: skipif :: shutil.which('node') is None :: x1  # ci: node is on the ubuntu-latest runner image
-tests/unit/web/test_cabinet_zip_reader.py :: skipif :: shutil.which('node') is None :: x14  # ci: node is on the ubuntu-latest runner image
+tests/unit/web/test_cabinet_zip_reader.py :: skipif :: shutil.which('node') is None :: x17  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_call_page_ask_lelik.py :: skipif :: shutil.which('node') is None :: x9  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_call_page_control_channel.py :: skipif :: shutil.which('node') is None :: x6  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_call_page_geo_button.py :: skipif :: shutil.which('node') is None :: x7  # ci: node is on the ubuntu-latest runner image
