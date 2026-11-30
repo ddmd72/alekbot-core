@@ -9,7 +9,7 @@ from src.domain.llm import ToolCall
 from src.domain.user_drive import DriveRefRefused
 from src.domain.workspace import WorkspaceCall, WorkspaceRefused, WorkspaceReferences, parse_generation
 from src.infrastructure.workspace_tools import build_workspace_tool_declaration, make_workspace_handler
-from src.services.dry_run_workspace import DRY_RUN_ACCEPTED, DryRunWorkspace
+from scripts.validation.dry_run_workspace import DRY_RUN_ACCEPTED, DryRunWorkspace
 from src.services.workspace_service import WorkspaceService
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 
