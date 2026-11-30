@@ -9,17 +9,21 @@ from src.agents.lelik_agent import LelikAgent
 from src.domain.voice_provider_profile import VOICE_PROVIDER_PROFILES
 from src.domain.agent import AgentResponse
 from src.infrastructure.agent_coordinator import AgentCoordinator
+from src.services.lelik_persona_service import LelikPersonaService
 
 
 def _agent():
     prompt_builder = AsyncMock()
-    persona = AsyncMock()
-    persona.primary_channel.return_value = None
+    # The persona's notification service is the only one Lelik reaches (it resolves the primary channel),
+    # so the no-copy guard sits on it.
     notifications = AsyncMock()
+    notifications.resolve_channel.return_value = None
+    persona = LelikPersonaService(fact_repository=AsyncMock(), session_store=AsyncMock(),
+                                  notification_service=notifications, config=MagicMock(), settings=MagicMock())
     agent = LelikAgent(
         config=MagicMock(agent_id="lelik_agent_u1"), telephony=AsyncMock(),
         from_number="+1", status_callback_url="https://x/voice/status",
-        prompt_builder=prompt_builder, persona=persona, notifications=notifications,
+        prompt_builder=prompt_builder, persona=persona,
         voice_profile=VOICE_PROVIDER_PROFILES["openai"],
     )
     coordinator = MagicMock()
