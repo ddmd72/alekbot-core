@@ -65,6 +65,9 @@ make test-affected     # pytest --testmon: the unit tests testmon selects by exe
 make test-unit         # the whole unit/architecture suite, xdist, without `slow` and `timing` tests
 make check             # lint + typecheck + the unit suite without `slow` tests + the offline integration tests + the offline G2 test
 make ci                # make check + `slow` tests (RUN_SLOW_TESTS=1) + coverage gates per file and per layer; CI runs exactly this
+make ci-static         # CI job: lint + typecheck + the offline integration tests + the offline G2 test
+make ci-shard SHARD=K SHARDS=N [DURATIONS=f.json]  # CI job: shard K of N of the unit suite (slow tests, coverage data kept, no gate)
+make ci-coverage-gates # CI job: combine the shards' coverage data, then the global floor, per-file thresholds and per-layer floors
 make test-timing       # `timing` tests only (RUN_TIMING_TESTS=1); CI runs it after a merge to `main`, never on a PR
 make test-integration  # tests/integration/offline (mocked or scripted) under the network guard, without `slow` tests and the G2 case
 make test-e2e-all      # e2e tests of all agents (call real services)
@@ -87,7 +90,10 @@ make check-pricing     # audit src/domain/billing.py against two price catalogs
 - `@pytest.mark.slow` (over 0.5 s with coverage on) is skipped unless `RUN_SLOW_TESTS=1`, so a bare `pytest <file>` skips it
   silently. `@pytest.mark.timing` (any wall-clock/CPU threshold) is skipped unless `RUN_TIMING_TESTS=1`; a new time
   threshold gets the marker, and a suite is never re-run because a timing test failed.
-- **CI** (`.github/workflows/ci.yml`) runs `make ci` on every pull request and every push to `main` and posts ✅/❌ to Slack. A docs-only change skips it
+- **CI** (`.github/workflows/ci.yml`) runs the same checks as `make ci` on every pull request and every push to `main`, split into
+  parallel jobs: `ci-static`, `ci-shard` ×4 (the unit files split by `scripts/ci/shard.py`, balanced by the last `main` run's
+  per-file durations) and `ci-coverage-gates` (over the combined coverage data); one Slack ✅/❌ at the end. `make ci` stays the
+  single-machine equivalent. A docs-only change skips the checks
   but still runs the doc-reading tests; "docs" is defined in `scripts/ci/docs_only.py`. More: `docs/11_quality/README.md`.
 
 ## Code Navigation (CodeGraph)
