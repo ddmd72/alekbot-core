@@ -46,7 +46,7 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: "3.14"
           cache: pip
 
       - name: Install dependencies
@@ -54,7 +54,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          # Mirrors the sandbox image's distro node: python:3.13-slim is Debian 13 (trixie), whose nodejs is 20.x.
+          # Mirrors the sandbox image's distro node: python:3.14-slim is Debian 13 (trixie), whose nodejs is 20.x.
           node-version: "20"
           cache: npm
           cache-dependency-path: |
@@ -160,7 +160,7 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: "3.14"
           cache: pip
 
       - name: Install dependencies

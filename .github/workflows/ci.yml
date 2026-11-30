@@ -50,7 +50,7 @@ jobs:
         if: steps.classify.outputs.docs_only == 'true'
         id: py
         with:
-          python-version: "3.13"
+          python-version: "3.14"
 
       - name: Cache the Python environment
         if: steps.classify.outputs.docs_only == 'true'
@@ -90,7 +90,7 @@ jobs:
       - uses: actions/setup-python@v5
         id: py
         with:
-          python-version: "3.13"
+          python-version: "3.14"
 
       - name: Cache the Python environment
         id: venv
@@ -171,7 +171,7 @@ jobs:
       - uses: actions/setup-python@v5
         id: py
         with:
-          python-version: "3.13"
+          python-version: "3.14"
 
       - name: Cache the Python environment
         id: venv
@@ -267,7 +267,7 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: "3.14"
 
       - name: Install coverage
         # The gate scripts import only the standard library; coverage is the one pinned package they need.
@@ -391,7 +391,7 @@ jobs:
       - uses: actions/setup-python@v5
         if: steps.changes.outputs.docs_only != 'true'
         with:
-          python-version: "3.13"
+          python-version: "3.14"
           cache: pip
 
       - name: Install dependencies
