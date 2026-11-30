@@ -531,3 +531,35 @@ async def test_late_answer_link_is_fetched_once_and_passed_in(lt):
     lt.channel.message_link.assert_awaited_once()
     assert lt.channel.send_late_answer.call_args.kwargs["link"] == "https://example.invalid/msg"
     assert "https://example.invalid/msg" in lt.service.save_late_answer.call_args.kwargs["note_text"]
+
+
+# Tails: delivery after the answer, live-set leaks, user-local time ---------------------
+
+
+async def test_delivery_item_failing_after_the_answer_is_not_a_failed_turn(lt):
+    from src.domain.agent import DeliveryItem
+
+    async def _route(message):
+        await asyncio.sleep(0.2)
+        return AgentResponse(
+            task_id="t", agent_id="smart", status=AgentStatus.SUCCESS,
+            result=SmartResponse(text="the long answer"), confidence=1.0, metadata={},
+            delivery_items=[DeliveryItem(type="message", data={"text": "extra"})],
+        )
+    lt.coordinator.route_message.side_effect = _route
+    lt.channel.send_message.side_effect = RuntimeError("slack down")
+    await lt.handle()
+    texts = [c.args[0] for c in lt.channel.send_late_answer.call_args_list]
+    assert texts == ["the long answer"]                       # no failed line under the answer
+    lt.service.finish.assert_awaited_with(lt.turn_id, LongTurnStatus.DONE)
+
+
+async def test_rich_content_failing_after_the_answer_is_not_a_failed_turn(lt):
+    lt.handler._deliver_rich_content = AsyncMock(side_effect=RuntimeError("render down"))
+    from src.domain.messaging import RichContent
+    structured = RichContent(content_type="table", data={"rows": []}, fallback_text="fb")
+    lt.route(result=SmartResponse(text="the long answer", structured_data=structured), delay=0.2)
+    await lt.handle()
+    texts = [c.args[0] for c in lt.channel.send_late_answer.call_args_list]
+    assert texts == ["the long answer"]
+    lt.service.finish.assert_awaited_with(lt.turn_id, LongTurnStatus.DONE)

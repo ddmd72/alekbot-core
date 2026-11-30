@@ -13,6 +13,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Callable, Coroutine, List, Optional, Any, TYPE_CHECKING
 
 from ..domain.messaging import MessageContext, ResponseChannel, SmartResponse, RichContent
@@ -104,6 +105,15 @@ def _plain_label(label: str) -> str:
 
 def _utc_minute(moment: datetime) -> str:
     return moment.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def _local_hhmm(epoch_s: float, tz_name: str) -> str:
+    """`HH:MM` of an instant in the user's time zone; an empty or unknown zone name is UTC."""
+    try:
+        zone: Any = ZoneInfo(tz_name) if tz_name else timezone.utc
+    except (ZoneInfoNotFoundError, ValueError):
+        zone = timezone.utc
+    return datetime.fromtimestamp(epoch_s, tz=zone).strftime("%H:%M")
 
 
 _MEMORY_CODE = re.compile(r"[0-9a-f]{4}")   # secrets.token_hex(2): the only shape a memory draft code has
@@ -1357,10 +1367,6 @@ class ConversationHandler(ConversationHandlerPort):
             try:
                 await response_channel.send_late_answer(
                     shown, prefix, origin, link_list=link_list or None, link=link)
-                if structured:
-                    await self._deliver_rich_content(structured, response_channel, None, context.user_id)
-                for item in response.delivery_items:
-                    await self._deliver_item(item, response_channel, None, user_id=context.user_id)
             except Exception as e:
                 logger.error("❌ [LongTurn] %s late answer delivery failed: %s", lt.turn_id, e,
                              exc_info=True)
@@ -1372,6 +1378,20 @@ class ConversationHandler(ConversationHandlerPort):
                     logger.error("❌ [LongTurn] %s failure line not delivered either: %s",
                                  lt.turn_id, line_err)
                 return
+            # The answer is posted: a failing rich block or delivery item is logged, never a
+            # failed line under a visible answer, and the turn still ends DONE.
+            try:
+                if structured:
+                    await self._deliver_rich_content(structured, response_channel, None, context.user_id)
+            except Exception as e:
+                logger.error("❌ [LongTurn] %s rich content delivery failed after the answer: %s",
+                             lt.turn_id, e, exc_info=True)
+            for item in response.delivery_items:
+                try:
+                    await self._deliver_item(item, response_channel, None, user_id=context.user_id)
+                except Exception as e:
+                    logger.error("❌ [LongTurn] %s delivery item %s failed after the answer: %s",
+                                 lt.turn_id, item.type, e, exc_info=True)
             status = LongTurnStatus.DONE
             logger.info("🏁 [LongTurn] %s late answer delivered", lt.turn_id)
         finally:
@@ -1388,6 +1408,16 @@ class ConversationHandler(ConversationHandlerPort):
         except Exception as e:
             logger.warning("⚠️ [LongTurn] origin link lookup failed: %s", e)
             return None
+
+    async def _user_timezone(self, user_id: str) -> str:
+        """The user's `config.timezone`; "UTC" when the profile or the lookup is unavailable."""
+        try:
+            user = await self.agent_factory.user_repo.get_user(user_id)
+            if user and user.config and user.config.timezone:
+                return user.config.timezone
+        except Exception as e:
+            logger.warning("⚠️ [LongTurn] timezone lookup failed for %s: %s", user_id[:8], e)
+        return "UTC"
 
     async def _close_long_turn_in_session(self, context, long_turns, link: Optional[str],
                                           model_text: str, *, full_text: Optional[str] = None) -> None:
