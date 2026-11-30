@@ -198,3 +198,42 @@ def test_another_account_disables_mail_and_transcripts_and_offers_only_the_facts
     assert "box.checked && !box.disabled" in pick
     assert 'id="restore-choice-go" disabled' in _HTML and 'pickedImportParts().length === 0' in _HTML
     assert 't("data.restore_choice_none")' in _HTML
+
+
+# ── Memory: the summary says what became of the confirmed people list and the profile answers ──────────────────────
+
+_MEMORY_DOC_KEYS = ["data.restore_sum_memory_docs", "data.restore_doc_restored", "data.restore_doc_present",
+                    "data.restore_doc_invalid", "data.restore_doc_missing"]
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_every_memory_document_string_exists_in_every_language_with_its_placeholders(lang):
+    dicts = _dicts()[lang]
+    assert [k for k in _MEMORY_DOC_KEYS if not dicts.get(k, "").strip()] == []
+    assert set(re.findall(r"\{[a-z]+\}", dicts["data.restore_sum_memory_docs"])) == {"{people}", "{answers}"}
+    assert set(re.findall(r"\{[a-z]+\}", dicts["data.restore_choice_facts"])) == {"{count}"}
+
+
+def test_the_memory_line_of_the_summary_fills_both_placeholders_from_the_two_parts():
+    summary = _HTML[_HTML.index("function importSummary"):_HTML.index("function importRefusalText")]
+    filled = summary[summary.index('t("data.restore_sum_memory_docs")'):]
+    filled = filled[:filled.index(";")]
+    assert set(re.findall(r'\.replace\("(\{[a-z]+\})"', filled)) == {"{people}", "{answers}"}
+    assert "importDocState(totals.confirmed_people)" in filled and "importDocState(totals.profile_answers)" in filled
+    state = _HTML[_HTML.index("function importDocState"):_HTML.index("function importSummary")]
+    assert set(re.findall(r'"(data\.restore_doc_[a-z]+)"', state)) == {k for k in _MEMORY_DOC_KEYS if "_doc_" in k}
+    totals = _HTML[_HTML.index("function emptyImportTotals"):_HTML.index("function addImportSkips")]
+    assert "confirmed_people: part()" in totals and "profile_answers: part()" in totals
+
+
+def test_every_restore_key_the_code_uses_is_declared_and_every_declared_one_is_used():
+    declared = {k for k in _dicts()["en"] if k.startswith("data.restore_")}
+    known = set(_CHOICE_KEYS) | set(_RESTORE_KEYS) | set(_MEMORY_DOC_KEYS)
+    used = set(re.findall(r'"(data\.restore_[a-z_0-9]+)"', _HTML))
+    templated = {f"data.restore_choice_{p}" for p in ("mail", "transcripts", "facts")} | {
+        f"data.restore_choice_{p}_desc" for p in ("mail", "transcripts", "facts")} | {
+        f"data.restore_part_{p}" for p in ("mail", "transcripts", "facts")}
+    assert used <= known and used <= declared
+    assert declared - used - templated == set()          # no dead string left behind
+    for lang in LANGS:
+        assert {k for k in _dicts()[lang] if k.startswith("data.restore_")} == declared, lang

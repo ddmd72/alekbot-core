@@ -39,7 +39,7 @@ from src.domain.email import GMAIL_INDEX_PROVIDER, IndexedEmail, IndexingState
 from src.domain.email_card_lifecycle import CardExpect
 from src.domain.provider_account import ProviderAccount
 from src.domain.user import UserProfile
-from src.domain.user_data_import import IMPORT_BATCH_MAX_LINES, ImportReport, parse_batch
+from src.domain.user_data_import import IMPORT_BATCH_MAX_LINES, IMPORT_FACTS_BATCH_LINES, ImportReport, parse_batch
 from src.ports.biographical_cache_port import BiographicalCacheRefresher
 from src.services.memory_restore_service import MemoryRestoreService
 from src.services.user_data_export_service import UserDataExportService
@@ -298,4 +298,29 @@ def batches(archive: bytes, max_lines: int = IMPORT_BATCH_MAX_LINES) -> List[Dic
         keys = [json.loads(line)["data"].get("content_key") for line in batch]
         out.append({"manifest": manifest, "part": "transcripts", "lines": batch,
                     "mapping": {k: mapping[k] for k in keys if isinstance(k, str) and k in mapping}})
+    return out
+
+
+def _without_vectors(line: str) -> str:
+    record = json.loads(line)
+    for name in _FACT_VECTORS:
+        record["data"].pop(name, None)
+    return json.dumps(record)
+
+
+def memory_batches(archive: bytes) -> List[Dict[str, Any]]:
+    """The bodies the Cabinet sends for this archive when memory is chosen (`importRequests` with "facts"), in order:
+    the confirmed people list and the profile answers (the file's one line each, when the archive has the file), then
+    the facts without their vectors in batches of IMPORT_FACTS_BATCH_LINES."""
+    files = zipfile.ZipFile(io.BytesIO(archive))
+    manifest = json.loads(files.read("manifest.json"))
+    out: List[Dict[str, Any]] = []
+    for part, name in (("confirmed_people", "memory/confirmed_people.jsonl"),
+                       ("profile_answers", "memory/profile_answers.jsonl")):
+        lines = _lines(files, name)
+        if lines:
+            out.append({"manifest": manifest, "part": part, "lines": lines[:1]})
+    facts = [_without_vectors(line) for line in _lines(files, "memory/facts.jsonl")]
+    out.extend({"manifest": manifest, "part": "facts", "lines": batch}
+               for batch in _grouped(facts, IMPORT_FACTS_BATCH_LINES))
     return out

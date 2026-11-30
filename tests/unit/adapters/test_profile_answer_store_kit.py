@@ -1,5 +1,6 @@
 """Profile answer store kit (fact profile RFC §4.7): `FirestoreProfileAnswerRepository` checked against its port docstring
 on the evaluating Firestore fake. Examples come from the invented universe."""
+import asyncio
 from datetime import datetime, timezone
 
 import pytest
@@ -100,3 +101,51 @@ async def test_a_document_that_does_not_parse_raises_and_is_not_empty(db, store)
         await store.get(ACC)
     with pytest.raises(ValueError):
         await store.record(ACC, DOE)
+
+
+# -- create_absent: the restore from a data export -------------------------------------------------------------------
+
+RESTORED = EMPTY_ANSWERS.with_answer(ROME).with_answer(DOE)
+
+
+async def test_create_absent_writes_the_whole_answers_when_the_account_has_none(db, store):
+    assert await store.create_absent(ACC, RESTORED) is True
+
+    assert await store.get(ACC) == RESTORED
+    stored = docs(db)[ACC]
+    assert stored["account_id"] == ACC and stored["updated_at"] is not None
+
+
+async def test_create_absent_fills_a_stored_document_that_holds_no_answer(db, store):
+    docs(db)[ACC] = {"account_id": ACC, "places": [], "people": [], "dates": [], "updated_at": AT}
+    assert await store.create_absent(ACC, RESTORED) is True
+    assert await store.get(ACC) == RESTORED
+
+
+async def test_create_absent_never_changes_stored_answers(db, store):
+    await store.record(ACC, ROME_LOCAL)
+    before = dict(docs(db)[ACC])
+
+    assert await store.create_absent(ACC, RESTORED) is False
+
+    assert docs(db)[ACC] == before
+
+
+async def test_create_absent_over_an_unreadable_or_foreign_document_raises_and_writes_nothing(db, store):
+    broken = {"account_id": ACC, "places": [{"key": ROME.key, "resolution": "atlas", "answered_at": AT}]}
+    docs(db)[ACC] = broken
+    with pytest.raises(ValueError):
+        await store.create_absent(ACC, RESTORED)
+    assert docs(db)[ACC] == broken
+    await store.record(OTHER, ROME)
+    docs(db)[ACC] = dict(docs(db)[OTHER])
+    with pytest.raises(ValueError):
+        await store.create_absent(ACC, RESTORED)
+
+
+async def test_concurrent_creates_write_one_whole_document(db, store):
+    db.collection(COLLECTION).yield_on_get = True      # both read the absent document before either writes
+    other = EMPTY_ANSWERS.with_answer(ACME)
+    results = await asyncio.gather(store.create_absent(ACC, RESTORED), store.create_absent(ACC, other))
+    assert sorted(results) == [False, True]
+    assert await store.get(ACC) == (RESTORED if results[0] else other)
