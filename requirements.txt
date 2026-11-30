@@ -28,7 +28,10 @@ anthropic==0.121.0
 # read that model, and Grok's Chat Completions details stayed optional), but bumps must be deliberate.
 openai==2.53.0
 python-dotenv
-aiohttp
+# Pinned: it was unpinned, so CI and every image build took the newest release while local runs sat on an older one
+# (3.14 vs 3.13). 3.14.5 = what CI and the image already install. Bumps are deliberate: the Google, Microsoft, Slack, Telegram
+# and MCP adapters speak HTTP through it (tests/support/http_boundary_fake.py fakes its surface).
+aiohttp==3.14.5
 beautifulsoup4==4.15.0  # HTML → plain text for Gmail email bodies
 aiofiles  # Async file I/O for Claude vision support
 openpyxl==3.1.5  # CSV → xlsx conversion in RichContentService
