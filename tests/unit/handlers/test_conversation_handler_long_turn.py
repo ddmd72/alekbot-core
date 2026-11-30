@@ -594,3 +594,27 @@ async def test_live_set_is_emptied_when_a_marked_turn_is_cancelled_while_the_rec
     with pytest.raises(asyncio.CancelledError):
         await task
     assert not lt.handler._live_turns
+
+
+@pytest.mark.parametrize("zone,instant", [
+    ("Europe/Lisbon", "2026-01-15T12:34:00+00:00"),
+    ("Europe/Lisbon", "2026-07-15T12:34:00+00:00"),
+    ("Europe/Kyiv", "2026-01-15T12:34:00+00:00"),
+    ("Not/AZone", "2026-01-15T12:34:00+00:00"),
+    ("", "2026-01-15T12:34:00+00:00"),
+])
+async def test_asked_at_is_the_users_local_time(lt, zone, instant):
+    from datetime import datetime, timezone as dtz
+    from zoneinfo import ZoneInfo
+    moment = datetime.fromisoformat(instant)
+    try:
+        expected = moment.astimezone(ZoneInfo(zone)).strftime("%H:%M")
+    except Exception:
+        expected = moment.astimezone(dtz.utc).strftime("%H:%M")
+    lt.handler.agent_factory.user_repo.get_user = AsyncMock(
+        return_value=SimpleNamespace(config=SimpleNamespace(timezone=zone)))
+    context = lt.make_context()
+    context.metadata["event_time"] = moment.timestamp()
+    await lt.handler._close_long_turn_in_session(context, lt.service, None, "answer")
+    note = lt.service.save_late_answer.call_args.kwargs["note_text"]
+    assert expected in note

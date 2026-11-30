@@ -1429,8 +1429,9 @@ class ConversationHandler(ConversationHandlerPort):
         Used for every outcome — answer, failure, cancel, lost — so history never ends on an
         open question. Best effort: a failed write is logged, the user still gets the post.
         """
-        asked_at = time.strftime(
-            "%H:%M", time.localtime(context.metadata.get("event_time") or time.time()))
+        asked_at = _local_hhmm(
+            context.metadata.get("event_time") or time.time(),
+            await self._user_timezone(context.user_id))
         try:
             await long_turns.save_late_answer(
                 session_id=context.session_id, owner_id=context.user_id,
