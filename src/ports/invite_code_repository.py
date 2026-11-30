@@ -14,6 +14,9 @@ class InviteCodeRepository(ABC):
       (tz-aware UTC); the caller refuses them with InviteCode.is_valid (invite_code_service.py:91).
     - Legacy documents: a missing role reads as "MEMBER"; a missing or unknown type, or another missing field,
       raises on read (observed); callers treat a raise as a refusal.
+    - Handle: every read, and create, sets `invite_id`, a non-secret id of the stored record that cannot redeem the
+      code (get_by_id, delete_unused); records stored before it existed have one too.
+    - Storage clean-up: `purge_after`, when set, is stored as given; the backend may delete the record after it.
     - Errors: backend errors propagate.
     """
 
@@ -54,9 +57,27 @@ class InviteCodeRepository(ABC):
         pass
 
     @abstractmethod
+    async def get_by_id(self, invite_id: str) -> Optional[InviteCode]:
+        """Return the invite whose handle is `invite_id` (code None), or None; an id of another shape is None.
+
+        Tenancy: none; the caller checks the creator and account.
+        """
+        pass
+
+    @abstractmethod
+    async def delete_unused(self, invite_id: str, user_id: str, account_id: str) -> bool:
+        """Delete the invite whose handle is `invite_id` only while it is unused and was created by `user_id` in
+        `account_id`. True when this call deleted it; False when it is absent, used or another creator's (nothing
+        written).
+
+        Atomicity: against claim: of a concurrent claim and delete of one invite exactly one takes effect.
+        """
+        pass
+
+    @abstractmethod
     async def complete(self, invite_code: InviteCode) -> None:
-        """Store invite_code's completed_at on the stored invite (the accept its claim was made for has finished);
-        every other stored field is kept.
+        """Store invite_code's completed_at, and its purge_after when set, on the stored invite (the accept its claim
+        was made for has finished); every other stored field is kept.
 
         Idempotency: a repeat rewrites the stamp. Errors: an absent code raises (NotFound), nothing written.
         """

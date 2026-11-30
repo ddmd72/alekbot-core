@@ -1,9 +1,10 @@
 import base64
 import secrets
-from typing import Optional
+from typing import List, Optional
 from datetime import datetime, timezone, timedelta
 
-from ..domain.invite_code import InviteCode, InviteType, group_invite_code, invite_hint
+from ..domain.invite_code import (ACCEPT_RESUME_GRACE, InviteCode, InviteStatus, InviteType, group_invite_code,
+                                  invite_hint, normalise_invitee_email, purge_after_complete, purge_after_issue)
 from ..ports.iam_port import Role
 from ..ports.invite_code_repository import InviteCodeRepository
 from ..ports.user_repository import UserRepository
@@ -12,12 +13,23 @@ from ..ports.whitelist_repository import WhitelistRepository
 from ..utils.logger import logger
 
 
-# How long past a code's expiry its claimant may still finish an interrupted accept.
-_RESUME_GRACE = timedelta(days=1)
+_TEAM_ROLES = ("OWNER", "MEMBER", "VIEWER")
 
 
 class InviteForAnotherEmailError(ValueError):
     """The invite names an email other than the signed-in user's."""
+
+
+class InvalidInviteEmailError(ValueError):
+    """The invitee's address is not a plausible email address."""
+
+
+class InviteEmailNotWhitelistedError(ValueError):
+    """The whitelist does not allow the invitee's address; nothing adds it there from an invite."""
+
+
+class InviteExistsError(ValueError):
+    """The creator already holds an active team invite for this address."""
 
 
 class InviteCodeService:
@@ -56,7 +68,7 @@ class InviteCodeService:
         code = group_invite_code(plain)
 
         expires_at = datetime.now(timezone.utc) + timedelta(days=self.code_ttl_days)
-        
+
         invite = InviteCode(
             code=code,
             hint=invite_hint(code),
@@ -67,8 +79,9 @@ class InviteCodeService:
             platform=platform,
             role=role,
             email=email,
+            purge_after=purge_after_issue(expires_at),
         )
-        
+
         await self.repo.create(invite)
         logger.info(f"Generated {invite_type.value} code for user {user_id}")
         return invite
@@ -84,15 +97,60 @@ class InviteCodeService:
 
     async def generate_team_invite(self, user_id: str, account_id: str, role: str = "MEMBER",
                                    email: Optional[str] = None) -> InviteCode:
-        """Generate a code to invite another user to join the team. With `email`, only the user signed in with that
-        address may redeem it (`consume_team_invite`)."""
-        # Validate role (simple check for MVP)
-        if role not in ["OWNER", "MEMBER", "VIEWER"]:
-            raise ValueError(f"Invalid role: {role}")
+        """Generate a code to invite the user signed in with `email` to join the team (`consume_team_invite`).
 
-        return await self._create_code(
-            user_id, account_id, InviteType.TEAM_INVITE, role=role, email=(email or "").strip() or None
-        )
+        Refused: an unknown role (ValueError), an implausible address (InvalidInviteEmailError), one the whitelist
+        does not allow (InviteEmailNotWhitelistedError), one this creator already holds an active invite for in this
+        account (InviteExistsError).
+        """
+        invitee = await self._checked_invitee(role, email)
+        now = datetime.now(timezone.utc)
+        for held in await self._team_invites(user_id, account_id):
+            if (held.status(now) is InviteStatus.ACTIVE
+                    and normalise_invitee_email(held.email) == invitee):
+                raise InviteExistsError("An active invite for this address exists")
+        return await self._create_code(user_id, account_id, InviteType.TEAM_INVITE, role=role, email=invitee)
+
+    async def list_team_invites(self, user_id: str, account_id: str) -> List[InviteCode]:
+        """The creator's team invites in this account that the list shows (InviteCode.is_listed), newest first."""
+        now = datetime.now(timezone.utc)
+        listed = [i for i in await self._team_invites(user_id, account_id) if i.is_listed(now)]
+        return sorted(listed, key=lambda i: i.created_at, reverse=True)
+
+    async def revoke_team_invite(self, user_id: str, account_id: str, invite_id: str) -> bool:
+        """Delete the creator's unused invite; False when there is none to delete (absent, used, another's)."""
+        revoked = await self.repo.delete_unused(invite_id, user_id, account_id)
+        logger.info(f"[InviteCodeService] Revoke by {user_id}: {'deleted' if revoked else 'nothing to delete'}")
+        return revoked
+
+    async def regenerate_team_invite(self, user_id: str, account_id: str, invite_id: str) -> Optional[InviteCode]:
+        """Replace the creator's unused invite (active or expired) with a new code for the same address and role and
+        a fresh expiry. None when there is none to replace; the generate refusals (role, address, whitelist) are
+        raised before anything is removed, and nothing is created unless the old record was removed."""
+        old = await self.repo.get_by_id(invite_id)
+        if (old is None or old.type != InviteType.TEAM_INVITE or old.user_id != user_id
+                or old.account_id != account_id or old.used_at is not None):
+            return None
+        invitee = await self._checked_invitee(old.role, old.email)
+        if not await self.repo.delete_unused(invite_id, user_id, account_id):
+            return None
+        return await self._create_code(user_id, account_id, InviteType.TEAM_INVITE, role=old.role, email=invitee)
+
+    async def _checked_invitee(self, role: str, email: Optional[str]) -> str:
+        """The normalised invitee address, once role, address and whitelist pass."""
+        if role not in _TEAM_ROLES:
+            raise ValueError(f"Invalid role: {role}")
+        invitee = normalise_invitee_email(email)
+        if invitee is None:
+            raise InvalidInviteEmailError("Not a plausible email address")
+        if not (await self.whitelist_repo.get_whitelist()).is_allowed(invitee):
+            logger.warning("⛔ [InviteCodeService] Invitee address not in the whitelist; invite not created")
+            raise InviteEmailNotWhitelistedError("The whitelist does not allow this address")
+        return invitee
+
+    async def _team_invites(self, user_id: str, account_id: str) -> List[InviteCode]:
+        return [i for i in await self.repo.list_by_user(user_id)
+                if i.type == InviteType.TEAM_INVITE and i.account_id == account_id]
 
     async def validate_code(self, code: str) -> InviteCode:
         """Validate if a code exists and is active."""
@@ -123,7 +181,7 @@ class InviteCodeService:
             raise ValueError("Invalid invite code")
         resuming = (invite.used_at is not None and invite.completed_at is None
                     and invite.used_by_user_id == new_member_user_id
-                    and datetime.now(timezone.utc) < invite.expires_at + _RESUME_GRACE)
+                    and datetime.now(timezone.utc) < invite.expires_at + ACCEPT_RESUME_GRACE)
         if not resuming and not invite.is_valid():
             raise ValueError("Invite code expired or already used")
         
@@ -192,6 +250,7 @@ class InviteCodeService:
 
         # Written last and durable: once stamped, the code resumes nothing, whatever account the user is in later.
         invite.completed_at = datetime.now(timezone.utc)
+        invite.purge_after = purge_after_complete(invite.completed_at)
         await self.repo.complete(invite)
 
         logger.info(f"User {new_member_user_id} joined account {invite.account_id} as {invite.role}")

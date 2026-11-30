@@ -455,3 +455,103 @@ async def test_a_legacy_invite_without_an_email_still_joins_a_whitelisted_user(s
     assert (await store.repo.get_by_code("ABC-DEF-123")).email is None
     await store.service.consume_team_invite("ABC-DEF-123", "usr-new")
     assert await store.account_of("usr-new") == OWNER_ACC
+
+
+# ------------------------------------------------------------------------------------------ handle and clean-up
+
+async def test_create_and_every_read_carry_the_records_handle(store):
+    inv = invite()
+    await store.repo.create(inv)
+    assert inv.invite_id == key()
+    assert (await store.repo.get_by_code("abc-def-123")).invite_id == key()
+    assert [i.invite_id for i in await store.repo.list_by_user(OWNER)] == [key()]
+    assert (await store.repo.get_by_id(key())).invite_id == key()
+
+
+async def test_a_legacy_record_has_a_handle_too(store):
+    raw(store)
+    assert [i.invite_id for i in await store.repo.list_by_user(OWNER)] == [key()]
+
+
+async def test_get_by_id_returns_the_invite_without_its_code(store):
+    await store.repo.create(invite(email="clara@example.com", role="VIEWER"))
+    got = await store.repo.get_by_id(key())
+    assert got == replace(invite(email="clara@example.com", role="VIEWER"), code=None)
+
+
+@pytest.mark.parametrize("invite_id", ["0" * 64, "", "ABC-DEF-123", "../x", "a" * 63, "g" * 64, key().upper(), None])
+async def test_get_by_id_of_an_absent_or_malformed_handle_is_none(store, invite_id):
+    await store.repo.create(invite())
+    assert await store.repo.get_by_id(invite_id) is None
+
+
+async def test_purge_after_is_stored_as_given_and_read_back(store):
+    purge = LATER + timedelta(days=8)
+    await store.repo.create(invite(purge_after=purge))
+    assert store.docs[key()]["purge_after"] == purge
+    assert (await store.repo.get_by_code("ABC-DEF-123")).purge_after == purge
+
+
+async def test_complete_stores_the_stamp_and_the_new_purge_time_and_keeps_the_rest(store):
+    await store.repo.create(invite(used_at=NOW, used_by_user_id="usr-2", purge_after=LATER + timedelta(days=8)))
+    before = dict(store.docs[key()])
+    done = NOW + timedelta(minutes=1)
+    await store.repo.complete(invite(completed_at=done, purge_after=done + timedelta(days=7)))
+    assert store.docs[key()] == {**before, "completed_at": done, "purge_after": done + timedelta(days=7)}
+
+
+# ----------------------------------------------------------------------------------------------- delete_unused
+
+async def test_delete_unused_deletes_the_creators_unused_invite(store):
+    await store.repo.create(invite())
+    await store.repo.create(invite("OTH-OTH-OTH"))
+    assert await store.repo.delete_unused(key(), OWNER, OWNER_ACC) is True
+    assert list(store.docs) == [key("OTH-OTH-OTH")]
+    assert await store.repo.get_by_code("ABC-DEF-123") is None
+
+
+async def test_delete_unused_deletes_an_expired_unused_invite(store):
+    await store.repo.create(invite(expires_at=NOW - timedelta(days=1)))
+    assert await store.repo.delete_unused(key(), OWNER, OWNER_ACC) is True
+    assert store.docs == {}
+
+
+@pytest.mark.parametrize("over, user_id, account_id", [
+    (dict(used_at=NOW, used_by_user_id="usr-2"), OWNER, OWNER_ACC),
+    ({}, "usr-other", OWNER_ACC),
+    ({}, OWNER, "acc-other"),
+], ids=["used", "another-creator", "another-account"])
+async def test_delete_unused_refuses_a_used_or_foreign_invite_and_writes_nothing(store, over, user_id, account_id):
+    await store.repo.create(invite(**over))
+    before = {k: dict(v) for k, v in store.docs.items()}
+    assert await store.repo.delete_unused(key(), user_id, account_id) is False
+    assert store.docs == before
+
+
+@pytest.mark.parametrize("invite_id", ["0" * 64, "../x", ""])
+async def test_delete_unused_of_an_absent_or_malformed_handle_is_false(store, invite_id):
+    await store.repo.create(invite())
+    assert await store.repo.delete_unused(invite_id, OWNER, OWNER_ACC) is False
+    assert list(store.docs) == [key()]
+
+
+async def test_of_a_concurrent_claim_and_delete_exactly_one_takes_effect(store):
+    await store.repo.create(invite())
+    store.db.collection(INVITES).yield_on_get = True      # both read the invite unused before either commits
+    claimed, deleted = await asyncio.gather(store.repo.claim(invite(used_at=NOW, used_by_user_id="usr-a")),
+                                            store.repo.delete_unused(key(), OWNER, OWNER_ACC))
+    assert [claimed, deleted].count(True) == 1
+    if claimed:
+        assert store.docs[key()]["used_by_user_id"] == "usr-a"
+    else:
+        assert store.docs == {}
+
+
+async def test_a_deleted_invite_is_refused_to_its_invitee_and_nothing_changes(store):
+    await store.team("usr-new")
+    await store.repo.create(invite(email="usr-new@example.com"))
+    await store.repo.delete_unused(key(), OWNER, OWNER_ACC)
+    with pytest.raises(ValueError, match="Invalid invite code"):
+        await store.service.consume_team_invite("ABC-DEF-123", "usr-new")
+    assert await store.account_of("usr-new") == "acc-usr-new"
+    assert store.docs == {}
