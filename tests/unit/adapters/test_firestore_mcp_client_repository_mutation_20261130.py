@@ -2,7 +2,7 @@
 backend (not only the Python post-filter) and the transactional reads really run inside their transaction.
 
 Kills: 1c4534b0 (user_id filter of `revoke_user_refresh_tokens`), 9d4240c1 / 67319f3d (field and user_id filters of
-`_unrevoked`), 1059a4c6 (`transaction=` of `revoke_user_refresh_tokens`), 5fa58bd4 (`transaction=` of `_revoke_matching`).
+`_unrevoked`), 1059a4c6 (`transaction=` of `revoke_user_refresh_tokens`), 5fa58bd4 (`transaction=` of `_revoke_matching`), 95f21ba0 (`transaction=` of `revoke_refresh_token`).
 """
 import pytest
 
@@ -45,19 +45,17 @@ async def test_revoke_refresh_token_reads_inside_its_transaction(store):
 
 @pytest.mark.h1_only("interfere_on_txn_query: a commit after a transactional query exists only on the fake")
 async def test_revoke_user_tokens_reads_inside_its_transaction(store):
-    """Kills 1059a4c6: a commit to a matched token after the query aborts the revoke, whose re-run keeps that change."""
+    """Kills 1059a4c6: another revoke committed after the query aborts this one, whose re-run finds nothing left to revoke."""
     await store.repo.save_refresh_token(refresh("rt-a", user_id="usr-1"))
-    store.db.interfere_on_txn_query(REFRESH, sha("rt-a"), {"scopes": ["changed"]})
-    assert await store.repo.revoke_user_refresh_tokens("usr-1", NOW) == 1
-    doc = store.db.collection(REFRESH).docs[sha("rt-a")]
-    assert doc["scopes"] == ["changed"] and doc["revoked_at"] == NOW
+    store.db.interfere_on_txn_query(REFRESH, sha("rt-a"), {"revoked_at": PAST})
+    assert await store.repo.revoke_user_refresh_tokens("usr-1", NOW) == 0
+    assert store.db.collection(REFRESH).docs[sha("rt-a")]["revoked_at"] == PAST
 
 
 @pytest.mark.h1_only("interfere_on_txn_query: a commit after a transactional query exists only on the fake")
 async def test_revoke_matching_reads_inside_its_transaction(store):
-    """Kills 5fa58bd4: a commit to a matched token after the query aborts the revoke, whose re-run keeps that change."""
+    """Kills 5fa58bd4: another revoke committed after the query aborts this one, whose re-run finds nothing left to revoke."""
     await store.repo.save_refresh_token(refresh("rt-a", user_id="usr-1", grant_id="g-1"))
-    store.db.interfere_on_txn_query(REFRESH, sha("rt-a"), {"scopes": ["changed"]})
-    assert await store.repo.revoke_grant("usr-1", "g-1", NOW) == 1
-    doc = store.db.collection(REFRESH).docs[sha("rt-a")]
-    assert doc["scopes"] == ["changed"] and doc["revoked_at"] == NOW
+    store.db.interfere_on_txn_query(REFRESH, sha("rt-a"), {"revoked_at": PAST})
+    assert await store.repo.revoke_grant("usr-1", "g-1", NOW) == 0
+    assert store.db.collection(REFRESH).docs[sha("rt-a")]["revoked_at"] == PAST
