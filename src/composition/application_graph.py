@@ -407,6 +407,7 @@ def _build_slack(config: dict, db_client: Any, *, container: ServiceContainer, c
         facts_pin=facts_pin,
         external_tasks=external_tasks,
         task_send_buttons=memory.task_send_buttons,
+        guide_page_url=boot.deploy_topology.cabinet_guide_url,
     )
     slack_adapter = SlackAdapterFactory.create_adapter(
         app=notifications.slack_app,

@@ -667,6 +667,7 @@ class UserAgentFactory(AgentFactoryPort):
                 timeout_ms=5_000,
                 capabilities=["system_help"],
             ),
+            guide_page_url=self.deploy_topology.cabinet_guide_url,
         )
 
         agents_to_register = [

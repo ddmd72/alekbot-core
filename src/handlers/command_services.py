@@ -27,6 +27,7 @@ class CommandServices:
     drive_notes: Optional["DriveNoteService"] = None     # `$drive-notes` (DRIVE_FILE_NOTES_RFC §4.8); None with notes off
     geo_marks: Optional["GeoMarkService"] = None         # `$geo` and the Telegram pin (GEO_MARKS_RFC §4.5, §4.6)
     device_sessions: Optional["DeviceSessionService"] = None   # `$devices`, `$devices off` (CABINET_DEVICE_SESSIONS_RFC §7.5, §7.6)
+    guide_page_url: Optional[str] = None   # `$guide`: the guide page's base address (Cabinet); None sends no link line
     facts_pin: Optional["FactsPinService"] = None   # `$<digits>` (the duress code / PIN), `$pin cancel` (§7.9, §7.7)
     external_tasks: Optional["ExternalTaskService"] = None   # `$task send` (EXTERNAL_TASK_QUEUE_RFC §5.3)
     # The Slack «Send» button on a held task's command message, the button form of `$task send`; None: the command alone.
