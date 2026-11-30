@@ -40,6 +40,9 @@ class Lists(ConfirmedPeopleRepository):
     async def replace(self, account_id: str, people: ConfirmedPeople, source: str) -> None:
         self.people = people
 
+    async def create_absent(self, account_id, people, source) -> bool:
+        raise AssertionError("the data-export restore is not under test here")
+
 
 class Recording:
     """Wraps the world's profiler to record the people each call carried."""

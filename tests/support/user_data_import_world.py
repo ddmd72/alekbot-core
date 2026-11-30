@@ -21,10 +21,12 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Iterator, List, Optional
 
 from src.adapters.firestore_account_repo import FirestoreAccountRepository
+from src.adapters.firestore_confirmed_people_repo import FirestoreConfirmedPeopleRepository
 from src.adapters.firestore_drive_index_repo import FirestoreDriveIndexRepository
 from src.adapters.firestore_email_card_store import FirestoreEmailCardStore
 from src.adapters.firestore_indexed_email_repo import FirestoreIndexedEmailRepository
 from src.adapters.firestore_mail_index_restore import FirestoreMailIndexRestore
+from src.adapters.firestore_profile_answer_repo import FirestoreProfileAnswerRepository
 from src.adapters.firestore_user_data_export_source import FirestoreUserDataExportSource
 from src.adapters.firestore_repo import FirestoreFactRepository
 from src.adapters.firestore_user_repo import FirestoreUserRepository
@@ -39,6 +41,7 @@ from src.domain.provider_account import ProviderAccount
 from src.domain.user import UserProfile
 from src.domain.user_data_import import IMPORT_BATCH_MAX_LINES, ImportReport, parse_batch
 from src.ports.biographical_cache_port import BiographicalCacheRefresher
+from src.services.memory_restore_service import MemoryRestoreService
 from src.services.user_data_export_service import UserDataExportService
 from src.services.user_data_import_service import UserDataImportService
 from src.utils.zip_stream import zip_stream
@@ -135,13 +138,17 @@ class ImportWorld:
         self.embedder = CountingEmbedder()
         self.cache = CountingCache()
         self.facts = FirestoreFactRepository(self.db, self.env, embedding_service=self.embedder)
+        self.people = FirestoreConfirmedPeopleRepository(self.db, self.env)
+        self.answers = FirestoreProfileAnswerRepository(self.db, self.env)
         self.service = self.build()
 
     def build(self, **over: Any) -> UserDataImportService:
         parts: Dict[str, Any] = dict(
             users=self.users, mail_restore=FirestoreMailIndexRestore(self.db, self.env), email_index=self.mail,
             credentials=self.credentials.repo, drive_connections=self.connections, drive_index=self.drive_index,
-            facts=self.facts, embeddings=self.embedder, bio_cache=self.cache, quota=None, clock=lambda: T_IMPORT)
+            memory=MemoryRestoreService(facts=self.facts, embeddings=self.embedder, bio_cache=self.cache, quota=None,
+                                        confirmed_people=self.people, profile_answers=self.answers),
+            clock=lambda: T_IMPORT)
         parts.update(over)
         return UserDataImportService(**parts)
 
