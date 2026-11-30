@@ -6,8 +6,11 @@ this in the user's language via LANG_MIRROR/LANG_FIXED.
 Update this file when adding new agents or cabinet features.
 Referenced from: CLAUDE.md, README.md
 """
+from ..domain.ui_messages import UIMessage
+from ..locales.en import UI_STRINGS as _EN_UI_STRINGS
 
-CAPABILITIES_TEXT = """
+
+_GUIDE = """
 *What I can do for you*
 
 ---
@@ -127,7 +130,7 @@ Connect your drive in the Cabinet. Then:
 - "Write this down as a note" — I create a text file (md, txt, csv, json, html and similar) in your drive
 - "What's in Meetings?" — I browse your folders
 - "Find the lease contract", "photos from Rome last August", "all my spreadsheets" — I search your drive by name (typos and transliteration are fine), type, date, folder and where a photo was taken. Turn on "Search my drive" in the Cabinet first
-- "This one is the bathroom repair invoice from Reformas Exemplo", "it's an invoice, not a receipt" — I keep what you tell me about that file or folder with it (never on the drive itself, never in memory) and search then finds the file by it; you see exactly what was kept, and "add the IVA amount", "undo that", "forget what I said about it" or "erase its history" work too. What you said about a file you deleted is kept: ask me to "search in deleted files" to find it; to erase all of them with their history, type `$drive-notes erase-all`
+- "This one is the bathroom repair invoice from Reformas Exemplo", "it's an invoice, not a receipt" — I keep what you tell me about that file or folder with it (never on the drive itself, never in memory) and search then finds the file by it; you see exactly what was kept, and "add the IVA amount", "undo that", "forget what I said about it" or "erase its history" work too. What you said about a file you deleted is kept: ask me to "search in deleted files" to find it; to erase everything you told me about all your files (present and deleted) with its history, type `$drive-notes erase-all`; I reply with a confirming command to send back
 - "What's the notice period in my lease?", "how much was the March electricity bill?", "find invoice INV-2024-417" — I answer from what is written in your documents, and I read scans, screenshots and photographed receipts too; I tell you which file the answer came from
 - Recordings (audio and video) on your drive, once transcription is on for you: I find them by what was said and open their transcript; the recording itself comes as a link when you ask for it
 - Once transcription is on, transcripts of recordings that were deleted stay in the Archive of the `_Transcripts` folder on your drive: ask me to "search in deleted files" and I find them by what was said
@@ -169,7 +172,7 @@ memory pipeline as a phone call.
 Tell me your position on purpose, and I keep it in our conversation so I can relate to it later ("if you are still at the gym").
 
 How to use:
-- Slack: send `$geo`. I reply with a one-time link (valid for 10 minutes). Open it on your phone or computer, and the page shares your position with me. `$geo is the Iron Temple gym still open?` asks that question together with the place
+- Slack, in your direct messages with me: send `$geo`. I reply with a one-time link (valid for 10 minutes). Open it on your phone or computer, and the page shares your position with me. `$geo is the Iron Temple gym still open?` asks that question together with the place
 - Telegram: send a location pin (the attachment menu → Location). I note the point, its accuracy and the nearest address, and answer if you wrote text with it
 - Lelik: during a web call, press the geo button on the call page to share where you are
 - Your home location is not changed by any of this
@@ -200,12 +203,7 @@ How saving works: I draft the skill and send it to you as a file (so you can rea
 you're approving), plus a short command below it. Paste that command back to me and it's saved —
 nothing is active until you do that.
 
-Commands (type these to me directly):
-- `$skill list` — see your saved skills
-- `$skill save <code>` — confirm a skill I just drafted (the code comes with the draft)
-- `$skill delete <name>` — remove one of your skills
-- `$drive-notes erase-all` — erase all your drive notes and their history for good (I send a code to confirm)
-- `$devices` — list the devices signed in to your Cabinet; `$devices off` signs all of them out (the lost-phone switch)
+All chat commands, with when to use each: `$help`.
 
 Built-in skills everyone has: one that walks you through creating your own skill, and one that
 maps the competencies of a profession into a Domain Manifest (e.g. to design an agent or a
@@ -286,3 +284,6 @@ Bot Reminders:
 3. They open the link, complete signup, and join your account
 4. Monitor invite status in the table below (Active / Used)
 """.strip()
+
+_COMMANDS_HELP_EN = _EN_UI_STRINGS[UIMessage.COMMANDS_HELP.value]
+CAPABILITIES_TEXT = _GUIDE + "\n---\n\n" + _COMMANDS_HELP_EN

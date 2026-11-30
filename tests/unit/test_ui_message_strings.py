@@ -189,7 +189,9 @@ def test_handler_ui_string_localized_for_context_language():
     handler = _make_handler(LocalizationService(FileLocalizationAdapter()))
     ctx = _make_context("en")
     assert handler._ui_string(ctx, UIMessage.EMPTY_MODEL_RESPONSE) == "*(empty response from the model)*"
-    assert handler._ui_string(ctx, UIMessage.UNKNOWN_COMMAND, command="x") == "Unknown command: `x`"
+    assert handler._ui_string(ctx, UIMessage.UNKNOWN_COMMAND, command="x") == (
+        "Unknown command: `x`\nAll commands: `$help`"
+    )
 
 
 @pytest.mark.requirement("REQ-UI-06")
