@@ -10,7 +10,7 @@ How to stand up Alek-Core locally and on GCP. Solo-developer setup; one live env
 
 ## 1. Prerequisites
 
-- **Python 3.11** (matches the Docker base image `python:3.11-slim`)
+- **Python 3.11** (matches the Docker base image `python:3.11-slim-trixie`)
 - **Node.js 18+** — only to run the render sandbox's engines locally (the main service renders DOCX/PDF through the sandbox)
 - **gcloud CLI** authenticated against your GCP project (`gcloud auth login` +
   `gcloud auth application-default login`)
