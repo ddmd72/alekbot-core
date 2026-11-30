@@ -7,7 +7,7 @@ from src.domain.drive_connection import DriveConnection
 from src.domain.drive_connection_state import ConnectionState
 from src.domain.drive_connector_access import ConnectorAccess
 from src.domain.drive_connector_listing import (
-    CONNECTOR_STAND_IN_HEADING, CONNECTOR_TOPS_HEAD, PRIMARY_STAND_IN_LABEL, connector_mount_row, render_connector_mount_listing,
+    CONNECTOR_STAND_IN_HEADING, CONNECTOR_TOPS_HEAD, PRIMARY_STAND_IN_LABEL, STAND_IN_LABEL, connector_mount_row, render_connector_mount_listing,
 )
 from src.domain.drive_mount import Mount
 from src.domain.drive_mounts import MOUNT_LISTING_HEADING
@@ -72,7 +72,7 @@ def test_a_real_primary_prints_as_primary():
 
 def test_a_stand_in_primary_is_the_default_for_unprefixed_paths_not_the_users_primary():
     mount = Mount(connection=replace(DRIVE, connector_access=ConnectorAccess.whole_drive()), primary=True,
-                  primary_stand_in=True)
+                  primary_stand_in=True, primary_hidden=True)
     text = render_connector_mount_listing([connector_mount_row(mount, None, note="", folder_paths=(), more=0)]
                                           ).split("\n")[1]
     assert text.startswith(f"- Drive: {PRIMARY_STAND_IN_LABEL}; connected;")
@@ -86,8 +86,17 @@ def test_the_heading_follows_the_primary_case_and_never_contradicts_the_row():
                                                                folder_paths=(), more=0)]).split("\n")
     assert real[0] == MOUNT_LISTING_HEADING and real[1].startswith("- Drive: primary;")
     stand = render_connector_mount_listing([connector_mount_row(
-        Mount(connection=whole, primary=True, primary_stand_in=True), None, note="", folder_paths=(), more=0)]
+        Mount(connection=whole, primary=True, primary_stand_in=True, primary_hidden=True), None, note="", folder_paths=(), more=0)]
     ).split("\n")
     assert stand[0] == CONNECTOR_STAND_IN_HEADING
     assert "primary" not in stand[0] and "marked default" in stand[0]
     assert stand[1].startswith(f"- Drive: {PRIMARY_STAND_IN_LABEL};") and stand[1].split(";")[0].count("default") == 1
+
+
+def test_a_stand_in_without_a_hidden_primary_claims_nothing_about_a_primary():
+    whole = replace(DRIVE, connector_access=ConnectorAccess.whole_drive())
+    mount = Mount(connection=whole, primary=True, primary_stand_in=True)
+    head, row = render_connector_mount_listing(
+        [connector_mount_row(mount, None, note="", folder_paths=(), more=0)]).split("\n")
+    assert head == CONNECTOR_STAND_IN_HEADING
+    assert row.startswith(f"- Drive: {STAND_IN_LABEL}; connected;") and "primary" not in row

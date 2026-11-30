@@ -219,9 +219,19 @@ async def test_the_primary_stands_in_only_when_the_owners_primary_is_hidden():
     assert [m.primary_stand_in for m in outside.mounts] == [False, False]
 
 
-async def test_no_stand_in_without_a_primary_pointer():
+async def test_a_missing_pointer_or_a_pointer_not_live_stands_in_without_claiming_a_hidden_primary():
     repo, svc = setup()
     repo.settings.pop(USER)
     with connector_audience():
         table = await svc.mounts(USER)
-    assert [(m.name, m.primary_stand_in) for m in table.mounts] == [("Acme", False)]
+    assert [(m.name, m.primary, m.primary_stand_in, m.primary_hidden) for m in table.mounts] == [
+        ("Acme", True, True, False)]
+    repo, svc = setup(drive_access=ConnectorAccess.whole_drive())          # the primary is visible but disconnected
+    repo.connections[(USER, "conn-1")] = replace(repo.connections[(USER, "conn-1")], state=ConnectionState.DISCONNECTED,
+                                                 disconnected_at=datetime(2026, 11, 2, tzinfo=timezone.utc))
+    with connector_audience():
+        table = await svc.mounts(USER)
+    assert [(m.name, m.primary, m.primary_stand_in, m.primary_hidden) for m in table.mounts] == [
+        ("Acme", True, True, False)]
+    outside = await svc.mounts(USER)
+    assert [m.primary_stand_in for m in outside.mounts] == [False]

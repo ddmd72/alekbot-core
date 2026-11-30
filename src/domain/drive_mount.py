@@ -12,7 +12,8 @@ class Mount:
     connection: DriveConnection        # ACTIVE or NEEDS_RECONNECT only
     primary: bool
     former_names: Tuple[str, ...] = ()  # held former names (§11.8), newest first; never the current name
-    primary_stand_in: bool = False     # connector audience: `primary` was moved here because the owner's own primary is hidden
+    primary_stand_in: bool = False     # connector audience: `primary` was moved here, it is not the owner's primary
+    primary_hidden: bool = False       # with `primary_stand_in`: the owner's primary exists but is hidden from the connector
 
     @property
     def name(self) -> str:
