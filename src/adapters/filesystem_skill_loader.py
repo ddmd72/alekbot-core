@@ -11,7 +11,7 @@ from ..utils.skill_md import parse_skill_md
 SYSTEM_SKILLS_ROOT = Path(__file__).resolve().parent.parent / "skills" / "smart"
 
 
-def _load_files(folder: Path, skill_name: str) -> Tuple[List[SkillFile], Dict[str, str]]:
+def _load_files(folder: Path) -> Tuple[List[SkillFile], Dict[str, str]]:
     manifest: List[SkillFile] = []
     contents: Dict[str, str] = {}
     for path in sorted(folder.rglob("*")):
@@ -58,7 +58,7 @@ def load_system_skill_bundle(root: Path) -> Tuple[List[Skill], Dict[str, Dict[st
         skill = parse_skill_md(skill_file.read_text(encoding="utf-8"))
         if skill.name != folder.name:
             raise SkillValidationError(f"{skill_file}: name '{skill.name}' must equal folder '{folder.name}'")
-        files, contents = _load_files(folder, skill.name)
+        files, contents = _load_files(folder)
         try:
             skill = Skill(name=skill.name, description=skill.description, body=skill.body, files=files)
         except ValueError as e:
