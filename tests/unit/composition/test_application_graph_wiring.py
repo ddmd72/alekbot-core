@@ -72,7 +72,7 @@ def platform_problems(graph: ProdGraph) -> List[str]:
           f"platform media are {sorted(app.notification_service._platform_media)}, not slack and telegram")
     check(factory.create("slack", "C1") is not None, "the channel factory builds no Slack channel")
     check(factory.create("telegram", "1") is not None, "the channel factory builds no Telegram channel")
-    check(app.language_service._system_default == LanguageCode.UK, "the language default is not SYSTEM_DEFAULT_LANGUAGE=uk of the deploy")
+    check(app.language_service._system_default == LanguageCode.EN, "the language default is not SYSTEM_DEFAULT_LANGUAGE=en of the deploy")
     # D1: a synchronous document item is delivered by the ConversationHandler through the same service the async path uses.
     handlers = {"slack": app.slack_adapter.conversation_handler,
                 "telegram": app.telegram_adapter.conversation_handler if app.telegram_adapter else None}
