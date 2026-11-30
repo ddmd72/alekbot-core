@@ -350,7 +350,8 @@
 
       function emptyImportTotals() {
         const part = () => ({ imported: 0, present: 0, invalid: 0, skipped: null, skipped_counts: {} });
-        return { facts: part(), mail: part(), mail_state: part(), transcripts: part(), drives: [] };
+        return { facts: part(), confirmed_people: part(), profile_answers: part(), mail: part(), mail_state: part(),
+                 transcripts: part(), drives: [] };
       }
 
       function addImportSkips(into, reason, n) {
@@ -368,7 +369,16 @@
         if (part === "transcripts" && answer.drives && answer.drives.length) totals.drives = answer.drives;
       }
 
+      // What became of one of memory's two documents (the confirmed people list, the profile answers).
+      function importDocState(into) {
+        if (into.imported) return t("data.restore_doc_restored");
+        if (into.present) return t("data.restore_doc_present");
+        if (into.invalid) return t("data.restore_doc_invalid");
+        return t("data.restore_doc_missing");
+      }
+
       // The summed counts, one sentence per selected part: restored, already there, left out (with the reasons), not valid.
+      // The memory line also says what became of the confirmed people list and the profile answers.
       function importSummary(totals, parts) {
         const lines = [];
         for (const part of ["facts", "mail", "transcripts"]) {
@@ -387,6 +397,10 @@
           if (left) {
             line += " " + t("data.restore_sum_why").replace("{reasons}",
               reasons.map(([reason, n]) => `${importReason(reason)} (${n})`).join(", "));
+          }
+          if (part === "facts") {
+            line += " " + t("data.restore_sum_memory_docs").replace("{people}", importDocState(totals.confirmed_people))
+              .replace("{answers}", importDocState(totals.profile_answers));
           }
           lines.push(line);
         }
@@ -511,8 +525,9 @@
       }
 
       // The choice of what to restore: the archive's manifest says what it holds and whose it is; the dialog shows a
-      // row for each part with records. Mail and transcripts start checked, the facts never do; an archive of another
-      // account offers the facts only. The run goes on in `startImportChoice`.
+      // row for each part with records. Mail and transcripts start checked, memory (the facts, with the confirmed people
+      // list and the profile answers) never does; an archive of another account offers memory only. The run goes on in
+      // `startImportChoice`.
       function restoreChoiceRow(part, count, checked, disabled, extra) {
         const cons = extra ? `<ul class="c-hint">${extra.map((k) => `<li>${escapeHtml(t(k))}</li>`).join("")}</ul>` : "";
         return `<div class="c-stack">

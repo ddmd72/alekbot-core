@@ -1,12 +1,13 @@
       /* ── The index restore's archive reader (docs: user_cabinet README "Import") ───────────────────────────────
          The export ZIP (src/utils/zip_stream.py: deflated entries with data descriptors, declared zip64; zip64 end
          records when the archive is that large) is read here, in the browser, straight from the chosen file: the
-         central directory from its tail, then only the six files the restore uses, each inflated with the native
+         central directory from its tail, then only the eight files the restore uses, each inflated with the native
          `DecompressionStream("deflate-raw")` (or taken as is when stored) and split into JSON Lines while it streams.
-         `importRequests` turns them into the bodies of POST /api/user/import/batch, in order: facts, mail, the mail
-         state, transcripts. No DOM, no fetch: cabinet-consents.js sends them, and the tests run this file under node. */
+         `importRequests` turns them into the bodies of POST /api/user/import/batch, in order: the confirmed people list,
+         the profile answers, facts, mail, the mail state, transcripts. No DOM, no fetch: cabinet-consents.js sends them, and the tests run this file under node. */
       const IMPORT_FILES = ["manifest.json", "mail/indexing_state.jsonl", "mail/indexed_emails.jsonl",
-        "drive/index_records.jsonl", "drive/transcripts.jsonl", "memory/facts.jsonl"];
+        "drive/index_records.jsonl", "drive/transcripts.jsonl", "memory/confirmed_people.jsonl",
+        "memory/profile_answers.jsonl", "memory/facts.jsonl"];
       const IMPORT_FACTS_LINES = 200;                    // the route's IMPORT_FACTS_BATCH_LINES (each fact is embedded again)
       const _FACT_VECTORS = ["vector", "tags_vector", "metadata_vector", "label_vector"];
       const IMPORT_BATCH_BYTES = 4 * 1024 * 1024;        // half the route's cap (IMPORT_BATCH_CAP_BYTES, 8 MiB)
@@ -162,9 +163,10 @@
         try { return ((JSON.parse(line) || {}).data || {}).content_key; } catch { return undefined; }
       }
 
-      // The parts a restore can bring back and the files each one reads. "mail" is the mail documents and the mail state.
+      // The parts a restore can bring back and the files each one reads. "mail" is the mail documents and the mail state;
+      // "facts" is memory: the confirmed people list, the profile answers and the facts.
       const IMPORT_PART_FILES = {
-        facts: ["memory/facts.jsonl"],
+        facts: ["memory/confirmed_people.jsonl", "memory/profile_answers.jsonl", "memory/facts.jsonl"],
         mail: ["mail/indexing_state.jsonl", "mail/indexed_emails.jsonl"],
         transcripts: ["drive/index_records.jsonl", "drive/transcripts.jsonl"],
       };
@@ -187,7 +189,9 @@
 
       // Every request of the restore, in order: { part, body, oversized }. `body` is null for a batch made only of
       // records too large to send. `parts` (an array or Set of "facts", "mail", "transcripts") is what to restore;
-      // without it only mail and transcripts, never facts. Files of unselected parts are not read. Facts come first.
+      // without it only mail and transcripts, never memory. Files of unselected parts are not read. Memory comes first:
+      // "facts" sends the confirmed people list and the profile answers (one batch of the file's one line each, when
+      // the archive has it), then the facts, so a fact naming a listed person finds the list in place.
       // `onProgress(fraction)` follows the inflated bytes of the files read.
       async function* importRequests(blob, onProgress, parts = IMPORT_DEFAULT_PARTS) {
         const chosen = new Set(parts);
@@ -202,6 +206,13 @@
         const progress = (n) => { done += n; if (onProgress) onProgress(Math.min(1, done / total)); };
         const lines = (name) => zipEntryLines(blob, entries.get(name), progress);
 
+        for (const [part, name] of [["confirmed_people", "memory/confirmed_people.jsonl"],
+                                    ["profile_answers", "memory/profile_answers.jsonl"]]) {
+          if (!chosen.has("facts") || !entries.has(name)) continue;
+          let first = null;
+          for await (const line of lines(name)) { if (first === null) first = line; }   // one document: one line
+          if (first !== null) yield { part, oversized: 0, body: { manifest, part, lines: [first] } };
+        }
         if (chosen.has("facts") && entries.has("memory/facts.jsonl")) {
           for await (const batch of importBatches(_strippedFacts(lines("memory/facts.jsonl")),
                                                   IMPORT_BATCH_BYTES, IMPORT_FACTS_LINES)) {
