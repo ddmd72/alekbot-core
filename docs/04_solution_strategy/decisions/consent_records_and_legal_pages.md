@@ -21,8 +21,9 @@ are separate changes.
   the kind, and `tests/unit/domain/test_consent.py` fails when a page's bytes differ from the row of the current
   version, when a page does not show that version in its `Version` line, or when a row repeats the bytes of another.
   Any byte counts, markup and whitespace included: there is no "small edit" that skips the round. The failure says
-  what to do: set a new id in `CURRENT_VERSIONS` that sorts after the previous one, add a row with the new digests, put the id and the effective date on both pages. A row
-  of a published version is never edited (that is the guard's one blind spot: a review catches it in the diff).
+  what to do: set a new id in `CURRENT_VERSIONS` that sorts after the previous one, add a row with the new digests,
+  put the id and the effective date on both pages. A row of a published version is never edited: the guard's test
+  file pins every published row, so a rewritten one fails; a new version's row joins that pin with the next bump.
 - **What a signed-in user sees after a bump:** on the next Cabinet visit the Terms & privacy sheet opens on entry
   (once per page load) with Accept as its only button; it can be dismissed and comes back on the next visit. Nothing
   else waits on it: no route checks the terms consent; mail and drive connects check only their own kinds.
