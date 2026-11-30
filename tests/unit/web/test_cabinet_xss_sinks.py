@@ -55,7 +55,8 @@ def test_a_toast_message_is_set_as_text_never_as_markup():
 
 # -- invite codes and linked ids ------------------------------------------------------------
 
-@pytest.mark.parametrize("raw", ["${data.code}", "${c.code}", "${c.hint}", "${linkedId}", 'value="${deepLink}"'])
+@pytest.mark.parametrize("raw", ["${data.code}", "${c.code}", "${c.hint}", "${linkedId}", 'value="${deepLink}"',
+                                 "${c.email"])
 def test_codes_and_linked_ids_are_escaped(raw):
     assert raw not in _page()
 
@@ -70,7 +71,7 @@ def test_the_escaper_wraps_them(escaped):
 
 # -- ids handed to inline handlers ----------------------------------------------------------
 
-@pytest.mark.parametrize("value", ["r.note_id", "activeJobId", "c.value"])
+@pytest.mark.parametrize("value", ["r.note_id", "activeJobId", "c.value", "c.id"])
 def test_server_ids_never_land_inside_an_inline_handler(value):
     handlers = re.findall(r'on[a-z]+="([^"]*)"', _page())
     assert [h for h in handlers if "${" + value in h] == []
@@ -81,6 +82,8 @@ def test_server_ids_never_land_inside_an_inline_handler(value):
     ('data-note-id="${escapeHtml(r.note_id)}"', 'onclick="deleteReminder(this.dataset.noteId)"'),
     ('data-job-id="${escapeHtml(activeJobId)}"', 'onclick="cancelGmailIndex(this.dataset.jobId, this)"'),
     ('data-domain="${escapeHtml(c.value)}"', 'onclick="setDomainFilter(this.dataset.domain)"'),
+    ('data-invite-id="${escapeHtml(c.id)}"', 'onclick="generateTeamInvite(this.dataset.inviteId)"'),
+    ('data-invite-id="${escapeHtml(c.id)}"', 'onclick="revokeTeamInvite(this.dataset.inviteId)"'),
 ])
 def test_they_travel_as_escaped_data_attributes(attr, handler):
     page = _page()

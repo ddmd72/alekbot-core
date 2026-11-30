@@ -640,3 +640,115 @@ def test_the_counts_of_the_security_rows_take_the_plural_form_of_the_language(la
     out = subprocess.run(["node", str(path)], capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
     assert json.loads(out.stdout) == text
+
+
+# ---------------------------------------------------------------------------------------------- the team row
+
+_TEAM = ["teamInviteError", "setTeamEmailError", "generateTeamInvite", "revokeTeamInvite", "teamInviteRow", "loadCodes",
+         "escapeHtml"]
+_TEAM_ERRORS = ("invalid_email", "email_not_whitelisted", "invite_exists", "failed")
+
+
+def test_the_team_row_asks_the_address_in_a_field_with_an_error_line_never_a_prompt():
+    body = _element("srow-team-body")
+    assert '<input id="team-email-input" type="email"' in body
+    assert '<p class="c-msg c-msg-err hidden" id="team-email-error" role="alert"></p>' in body
+    assert "prompt(" not in _function("generateTeamInvite")
+
+
+def test_every_refusal_code_of_the_invite_routes_has_its_text_in_all_four_languages():
+    dicts = {lang: _dict(lang) for lang in LANGS}
+    for code in _TEAM_ERRORS:
+        for lang in LANGS:
+            assert dicts[lang].get(f"team.err_{code}"), (lang, code)
+    assert "`team.err_${code}`" in _function("teamInviteError")
+
+
+def _team(body: str):
+    return _run_settings("globalThis.confirm = () => { asked += 1; return answer; }; let asked = 0, answer = true;\n"
+                         + body, _TEAM, ["TEAM_STATUS_CHIPS"])
+
+
+@_node
+@pytest.mark.parametrize("code", ["invalid_email", "email_not_whitelisted", "invite_exists", "something_else"])
+def test_a_refused_create_shows_its_reason_under_the_field_and_keeps_the_address(code):
+    out = _team(f"""els["team-email-input"].value = " clara@example.com ";
+      replies = [{{status: {409 if code == "invite_exists" else 400}, body: {{error: "{code}"}}}}];
+      await generateTeamInvite();
+      return [calls, els["team-email-error"].textContent, els["team-email-error"].classList.contains("hidden"),
+        els["team-email-input"].value, toasts];""")
+    en = _dict("en")
+    expected = en.get(f"team.err_{code}", en["team.err_failed"])
+    assert out[0] == [{"url": "/api/user/invite-codes", "method": "POST",
+                       "body": {"type": "team_invite", "email": "clara@example.com", "role": "MEMBER"}}]
+    assert out[1:] == [expected, False, " clara@example.com ", []]
+
+
+@_node
+def test_an_empty_address_sends_nothing():
+    out = _team("""await generateTeamInvite();
+      return [calls, els["team-email-error"].textContent];""")
+    assert out == [[], _dict("en")["team.err_invalid_email"]]
+
+
+@_node
+def test_a_created_invite_is_shown_once_with_its_address_and_the_list_reloads():
+    out = _team("""els["team-email-input"].value = "clara@example.com";
+      replies = [{status: 201, body: {code: "AAAAA-BBBBB-CCCCC-DDDDD-EEEEEE", email: "clara@example.com", hint: "EEEE",
+        id: "f".repeat(64), role: "MEMBER", type: "team_invite", expires_at: "2030-05-08T12:00:00+00:00"}},
+        {status: 200, body: {invites: []}}];
+      await generateTeamInvite();
+      return [calls.map((c) => c.method + " " + c.url), els["generated-code-container"].innerHTML,
+        els["team-email-input"].value, els["team-email-error"].classList.contains("hidden")];""")
+    assert out[0] == ["POST /api/user/invite-codes", "GET /api/user/invite-codes"]
+    assert "clara@example.com" in out[1] and "AAAAA-BBBBB-CCCCC-DDDDD-EEEEEE" in out[1]
+    assert out[2:] == ["", True]
+
+
+def _row(**over):
+    row = {"id": "a" * 64, "email": "clara@example.com", "role": "MEMBER", "hint": "WXYZ", "status": "active",
+           "created_at": "2030-05-01T12:00:00+00:00", "expires_at": "2030-05-08T12:00:00+00:00", "used_at": None}
+    row.update(over)
+    return row
+
+
+@_node
+@pytest.mark.parametrize("row, chip, present, absent", [
+    (_row(), "c-chip-ok", ["Regenerate", "Revoke", "clara@example.com"], []),
+    (_row(status="expired"), "c-chip-warn", ["Regenerate"], ["Revoke"]),
+    (_row(status="accepted", used_at="2030-05-02T12:00:00+00:00"), "c-chip-off", [], ["Regenerate", "Revoke"]),
+    (_row(email=None, status="expired"), "c-chip-warn", ["—"], []),
+    (_row(email="<img src=x>"), "c-chip-ok", ["&#60;img src=x&#62;"], ["<img"]),
+], ids=["active", "expired", "accepted", "legacy-no-email", "escaped"])
+def test_each_list_row_shows_who_state_and_its_actions(row, chip, present, absent):
+    out = _team(f"""replies = [{{status: 200, body: {{invites: [{json.dumps(row)}]}}}}]; await loadCodes();
+      return els["codes-list-container"].innerHTML;""")
+    assert f"c-chip {chip}" in out
+    for text in present:
+        assert text in out, text
+    for text in absent:
+        assert text not in out, text
+
+
+@_node
+@pytest.mark.parametrize("answer, calls", [
+    (True, [f"DELETE /api/user/invite-codes/{'a' * 64}", "GET /api/user/invite-codes"]), (False, [])])
+def test_revoke_asks_first_then_deletes_toasts_and_reloads(answer, calls):
+    out = _team(f"""answer = {json.dumps(answer)};
+      replies = [{{status: 204, body: {{}}}}, {{status: 200, body: {{invites: []}}}}];
+      await revokeTeamInvite("{'a' * 64}");
+      return [asked, calls.map((c) => c.method + " " + c.url), toasts];""")
+    assert out == [1, calls, ["success"] if answer else []]
+
+
+@_node
+def test_regenerate_posts_for_the_row_and_shows_the_new_code_without_reading_the_field():
+    out = _team(f"""els["team-email-input"].value = "typed@example.invalid";
+      replies = [{{status: 201, body: {{code: "NEWNE-WNEWN-EWNEW-NEWNE-WNEWNE", email: "clara@example.com",
+        expires_at: "2030-05-08T12:00:00+00:00"}}}}, {{status: 200, body: {{invites: []}}}}];
+      await generateTeamInvite("{'a' * 64}");
+      return [calls, els["generated-code-container"].innerHTML, els["team-email-input"].value, toasts];""")
+    assert [(c["method"], c["url"], c["body"]) for c in out[0]] == [
+        ("POST", f"/api/user/invite-codes/{'a' * 64}/regenerate", None), ("GET", "/api/user/invite-codes", None)]
+    assert "NEWNE-WNEWN-EWNEW-NEWNE-WNEWNE" in out[1] and "clara@example.com" in out[1]
+    assert out[2:] == ["typed@example.invalid", ["success"]]

@@ -259,8 +259,9 @@
         "#team-title": "team.title",
         "#team-subtitle": "team.subtitle",
         "#team-generate-btn": "team.generate_invite",
+        "#team-email-label": "team.email_label",
       });
-      Object.assign(I18N_PLACEHOLDERS, { "#location-input": "settings.city.placeholder",
+      Object.assign(I18N_PLACEHOLDERS, { "#location-input": "settings.city.placeholder", "#team-email-input": "team.email_placeholder",
         "#workers-label-input": "workers.label_placeholder", "#workers-description-input": "workers.description_placeholder" });
 
       // Every row that opens a body: the button is #srow-<id>, the body #srow-<id>-body.
@@ -1642,38 +1643,104 @@
       }
 
       /* ── Settings → More: team invites (owners only) ────────────────────────── */
-      async function generateTeamInvite() {
-        const email = prompt("Enter email to invite:");
-        if (!email || !email.trim()) return;
+      // A refusal code of the invite routes is a string of its own; anything else is the generic failure.
+      async function teamInviteError(res) {
+        let code = "";
+        try { code = (await res.json()).error || ""; } catch { /* no body */ }
+        const key = `team.err_${code}`;
+        return t(key) === key ? t("team.err_failed") : t(key);
+      }
+
+      function setTeamEmailError(text) {
+        const el = document.getElementById("team-email-error");
+        el.textContent = text;
+        el.classList.toggle("hidden", !text);
+      }
+
+      // Issues a code: a new invite for the typed address, or, given `replaceId`, a new code in place of that unused
+      // invite. The code is shown once, with the address it is for; later reads carry only the hint.
+      async function generateTeamInvite(replaceId) {
+        const input = document.getElementById("team-email-input");
+        const email = input.value.trim();
+        if (!replaceId) {
+          setTeamEmailError("");
+          if (!email) { setTeamEmailError(t("team.err_invalid_email")); return; }
+        }
+        let data;
         try {
-          const res = await authFetch(`${API}/api/user/invite-codes`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            credentials: "include",
-            body: JSON.stringify({
-              type: "team_invite",
-              email: email.trim(),
-              role: "MEMBER",
-            }),
-          });
-          if (!res.ok) throw new Error("Could not create invite");
-          const data = await res.json();
-          const deepLink = `${window.location.origin}/join?code=${encodeURIComponent(data.code)}`;
-          const expiry = new Date(data.expires_at).toLocaleString();
-          const el = document.getElementById("generated-code-container");
-          el.classList.remove("hidden");
-          el.innerHTML = `
-          <p class="c-mini-t">Share this code</p>
+          const res = replaceId
+            ? await authFetch(`${API}/api/user/invite-codes/${encodeURIComponent(replaceId)}/regenerate`, {
+              method: "POST", credentials: "include",
+            })
+            : await authFetch(`${API}/api/user/invite-codes`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              credentials: "include",
+              body: JSON.stringify({ type: "team_invite", email, role: "MEMBER" }),
+            });
+          if (!res.ok) {
+            const reason = await teamInviteError(res);
+            if (replaceId) { showToast(reason, "error"); loadCodes(); } else setTeamEmailError(reason);
+            return;
+          }
+          data = await res.json();
+        } catch {
+          if (replaceId) showToast(t("team.err_failed"), "error"); else setTeamEmailError(t("team.err_failed"));
+          return;
+        }
+        if (!replaceId) input.value = "";
+        const deepLink = `${window.location.origin}/join?code=${encodeURIComponent(data.code)}`;
+        const expiry = new Date(data.expires_at).toLocaleString();
+        const el = document.getElementById("generated-code-container");
+        el.classList.remove("hidden");
+        el.innerHTML = `
+          <p class="c-mini-t">${escapeHtml(t("team.share_title"))}</p>
+          <p class="c-hint">${escapeHtml(t("team.share_for"))} <span class="c-mono">${escapeHtml(data.email || "\u2014")}</span></p>
           <div class="c-code">${escapeHtml(data.code)}</div>
-          <p class="c-hint">Copy it now, it will not be shown again. Valid until ${expiry}</p>
+          <p class="c-hint">${escapeHtml(t("team.share_once"))} ${escapeHtml(expiry)}</p>
           <div class="c-inline">
             <input type="text" id="deep-link-input" class="c-input" value="${escapeHtml(deepLink)}" readonly />
-            <button type="button" onclick="copyDeepLink()" class="c-btn c-blk">Copy Link</button>
+            <button type="button" onclick="copyDeepLink()" class="c-btn c-blk">${escapeHtml(t("team.copy_link"))}</button>
           </div>`;
+        if (replaceId) showToast(t("team.regenerated"), "success");
+        loadCodes();
+      }
+
+      async function revokeTeamInvite(inviteId) {
+        if (!confirm(t("team.revoke_confirm"))) return;
+        try {
+          const res = await authFetch(`${API}/api/user/invite-codes/${encodeURIComponent(inviteId)}`, {
+            method: "DELETE", credentials: "include",
+          });
+          if (!res.ok) { showToast(await teamInviteError(res), "error"); loadCodes(); return; }
+          showToast(t("team.revoked"), "success");
           loadCodes();
-        } catch (e) {
-          showToast(e.message, "error");
+        } catch {
+          showToast(t("team.err_failed"), "error");
         }
+      }
+
+      const TEAM_STATUS_CHIPS = { active: ["ok", "team.status_active"], accepted: ["off", "team.status_accepted"],
+        expired: ["warn", "team.status_expired"] };
+
+      function teamInviteRow(c) {
+        const day = (iso) => new Date(iso).toLocaleDateString();
+        const [chip, label] = TEAM_STATUS_CHIPS[c.status] || TEAM_STATUS_CHIPS.expired;
+        const finished = c.status === "accepted"
+          ? `${escapeHtml(t("team.accepted_on"))} ${escapeHtml(day(c.used_at))}`
+          : `${escapeHtml(t(c.status === "expired" ? "team.expired_on" : "team.expires_on"))} ${escapeHtml(day(c.expires_at))}`;
+        const regenerate = c.status === "accepted" ? "" : `<button type="button" class="c-lnk" data-invite-id="${escapeHtml(c.id)}" onclick="generateTeamInvite(this.dataset.inviteId)">${escapeHtml(t("team.regenerate"))}</button>`;
+        const revoke = c.status === "active" ? `<button type="button" class="c-lnk c-lnk-danger" data-invite-id="${escapeHtml(c.id)}" onclick="revokeTeamInvite(this.dataset.inviteId)">${escapeHtml(t("team.revoke"))}</button>` : "";
+        return `
+            <div class="c-mini">
+              <div class="c-mini-main">
+                <div class="c-mini-t">${escapeHtml(c.email || "\u2014")} <span class="c-chip c-chip-${chip}">${escapeHtml(t(label))}</span></div>
+                <div class="c-mini-s">${escapeHtml(t(c.role === "VIEWER" ? "team.role_viewer" : c.role === "OWNER" ? "team.role_owner" : "team.role_member"))} · ${escapeHtml(t("team.created_on"))} ${escapeHtml(day(c.created_at))} · ${finished}</div>
+                <div class="c-mini-s c-mono">${escapeHtml(c.hint ? "\u2026" + c.hint : "\u2014")}</div>
+              </div>
+              ${regenerate}
+              ${revoke}
+            </div>`;
       }
 
       async function loadCodes() {
@@ -1685,23 +1752,12 @@
           const data = await res.json();
           const list = document.getElementById("codes-list-container");
           if (!data.invites.length) {
-            list.innerHTML = `<p class="c-hint">No codes generated yet.</p>`;
+            list.innerHTML = `<p class="c-hint">${escapeHtml(t("team.empty"))}</p>`;
             return;
           }
-          list.innerHTML = data.invites
-            .map(
-              (c) => `
-            <div class="c-mini">
-              <div class="c-mini-main">
-                <div class="c-mini-t c-mono">${escapeHtml(c.hint ? "\u2026" + c.hint : "\u2014")}</div>
-                <div class="c-mini-s">Created ${new Date(c.created_at).toLocaleDateString()} · Used ${c.used_at ? new Date(c.used_at).toLocaleDateString() : "—"}</div>
-              </div>
-              <span class="c-chip ${c.is_valid ? "c-chip-ok" : "c-chip-off"}">${c.is_valid ? "Active" : "Used"}</span>
-            </div>`,
-            )
-            .join("");
+          list.innerHTML = data.invites.map(teamInviteRow).join("");
         } catch (e) {
-          showToast("Error loading codes", "error");
+          showToast(t("team.err_load"), "error");
         }
       }
 
