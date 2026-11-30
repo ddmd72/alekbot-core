@@ -517,10 +517,13 @@ HELP = AgentDescriptor(
     description="System capabilities reference",
     capability_descriptions={
         Intent.USER_GUIDE: (
-            "Returns a structured list of everything this system can do — "
-            "all available agents and their capabilities. "
-            "Call when the user asks what you can do, what features are available, "
-            "or how to use the system. "
+            "Returns two parts: the catalog of everything this system can do (all available agents and "
+            "their capabilities), and a guide to working well with the assistant (how memory, chats as "
+            "projects, skills, working files, cases, outside workers and search work, and what to say to "
+            "make each work), with a page address for each part of the guide. "
+            "Call when the user asks what you can do or what features are available, how to use the "
+            "system well, how to organise long-running work (projects, cases), or how memory, chats, "
+            "skills, working files, outside workers or search work. "
             'payload: {"query": "<user\'s question about capabilities>"}'
         ),
     },
