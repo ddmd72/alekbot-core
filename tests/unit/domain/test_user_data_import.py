@@ -93,6 +93,8 @@ def test_the_report_json_names_every_part_and_counts_skips_by_reason():
         "mail_state": {"imported": 0, "present": 0, "invalid": 0, "skipped": None},
         "transcripts": {"imported": 0, "present": 0, "invalid": 0, "skipped": None, "skipped_counts": {"no_drive": 2}},
         "facts": {"imported": 0, "present": 0, "invalid": 0, "skipped": None},
+        "confirmed_people": {"imported": 0, "present": 0, "invalid": 0, "skipped": None},
+        "profile_answers": {"imported": 0, "present": 0, "invalid": 0, "skipped": None},
         "drives": []}
 
 
@@ -272,7 +274,7 @@ def test_the_facts_report_counts_like_the_mail_and_skips_by_reason():
     out = report.to_json()
     assert out["facts"] == {"imported": 3, "present": 1, "invalid": 2, "skipped": None,
                             "skipped_counts": {"id_taken": 1, "other_user": 2}}
-    assert set(out) == {"mail", "mail_state", "transcripts", "facts", "drives"}
+    assert set(out) == {"mail", "mail_state", "transcripts", "facts", "confirmed_people", "profile_answers", "drives"}
 
 
 # ------------------------------------------------------------------- the confirmed people list and the profile answers

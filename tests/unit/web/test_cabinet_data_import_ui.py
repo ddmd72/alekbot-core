@@ -30,7 +30,10 @@ def test_the_summary_strings_keep_their_placeholders(lang):
     # importSummary fills exactly these placeholders: each string holds every one of them and no other
     for key, placeholders in (("data.restore_sum_line", {"{part}", "{imported}", "{present}", "{skipped}", "{invalid}"}),
                               ("data.restore_sum_why", {"{reasons}"}),
-                              ("data.restore_sum_not", {"{part}", "{reason}"})):
+                              ("data.restore_sum_not", {"{part}", "{reason}"}),
+                              ("data.restore_sum_memory_docs", {"{people}", "{answers}"}),
+                              *((f"data.restore_doc_{state}", set())
+                                for state in ("restored", "present", "invalid", "missing"))):
         assert set(re.findall(r"\{[a-z]+\}", dicts[key])) == placeholders, (lang, key)
         filled = _HTML[_HTML.index(f't("{key}")'):]
         filled = filled[:filled.index(";")]                       # the replace chain of that one string
@@ -153,7 +156,9 @@ _CHOICE_KEYS = ["data.restore_choice_title", "data.restore_choice_mail", "data.r
                 "data.restore_choice_facts_desc", *(f"data.restore_choice_facts_cons_{n}" for n in (1, 2, 3, 4)),
                 "data.restore_choice_other_account", "data.restore_choice_go", "data.restore_choice_none",
                 "data.restore_part_mail", "data.restore_part_transcripts", "data.restore_part_facts",
-                "data.restore_sum_line", "data.restore_sum_why", "data.restore_sum_not"]
+                "data.restore_sum_line", "data.restore_sum_why", "data.restore_sum_not",
+                "data.restore_sum_memory_docs", "data.restore_doc_restored", "data.restore_doc_present",
+                "data.restore_doc_invalid", "data.restore_doc_missing"]
 
 
 @pytest.mark.parametrize("lang", LANGS)
