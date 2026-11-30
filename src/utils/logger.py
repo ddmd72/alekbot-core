@@ -85,7 +85,8 @@ def setup_logger() -> logging.Logger:
         # Cloud Run: structured JSON stdout → Cloud Logging
         # The runtime sets K_SERVICE (service) or CLOUD_RUN_JOB (job); on_cloud_run() covers both.
         # StructuredLogHandler emits one JSON object per line; Cloud Logging
-        # parses severity and labels without any extra configuration.
+        # parses severity and labels without any extra configuration, and stores a
+        # message-only line as textPayload (json_fields lines as jsonPayload).
         # ----------------------------------------------------------------
         from google.cloud.logging.handlers import StructuredLogHandler
 

@@ -24,16 +24,22 @@ Why the content stores (BigQuery, Logfire) are split as they are, and their sens
 
 - **Cloud Run (service or job):** `StructuredLogHandler` at INFO writes one JSON object per line to stdout. `_CloudContextFilter` adds
   the labels `user_id`, `session_id`, `event_id`, `trace_id` (from `src/utils/logging_context.py` and the active span),
-  so they are filterable as `labels.user_id=...` in Cloud Logging. Only INFO and above reach it.
+  so they are filterable as `labels.user_id=...` in Cloud Logging. Only INFO and above reach it. Cloud Logging lifts
+  the special fields out of each line (severity, labels, `sourceLocation`); a line left with only its message is stored
+  as **`textPayload`** — most lines. A line with `extra={"json_fields": {...}}` is stored as **`jsonPayload`** (the
+  fields plus `message`): the memory telemetry lines and the OpenAI payload line. An entry in `textPayload` with
+  `sourceLocation` and `labels.python_logger` is therefore a parsed structured line, not a plain print.
 - **Otherwise (local only):** INFO to the console through `AlekFormatter`, DEBUG to `alek_debug.log` (truncated on every start).
 
 Traps:
 - `LOG_TRACE_CONTEXT` (`make logs-mode-clean` / `logs-mode-full`) is read only by `AlekFormatter`. A Cloud Run service
   uses no such formatter, so on the service those two targets change nothing in the logs.
-- `extra={...}` fields of a log call do not reach Cloud Logging: the handler serializes the message and the labels
-  only. A `jsonPayload.event=...` filter finds nothing; grep message text.
-- `fetch-logs`, `-relay` and `-indexer` write the `textPayload` of each entry; `fetch-logs-job` writes gcloud's default
-  job-log format. Once fetched, grep the local file instead of looping `gcloud logging read`.
+- Plain `extra={...}` fields of a log call do not reach Cloud Logging: the handler serializes the message, the labels
+  and `json_fields` only. A `jsonPayload.event=...` filter finds only `json_fields` lines (memory telemetry); for any
+  other line grep the message text.
+- `fetch-logs`, `-relay` and `-indexer` write the `textPayload` of each entry, so a `jsonPayload` line (memory
+  telemetry) comes out as an empty line; `fetch-logs-job` writes gcloud's default job-log format. Once fetched, grep
+  the local file instead of looping `gcloud logging read`.
 
 ## Cloud Logging
 
