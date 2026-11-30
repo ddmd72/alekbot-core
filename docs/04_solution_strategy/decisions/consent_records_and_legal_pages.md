@@ -10,8 +10,9 @@ are separate changes.
 - **Two public pages**, `/privacy` and `/terms` (`src/web/static/privacy.html`, `terms.html`, served by the landing
   blueprint), in English only: the English text is the authoritative one. They are linked from the landing footer, the
   sign-in page, the MCP consent page and the Cabinet.
-- **A versioned consent per kind** (`domain/consent.py`): `terms`, `mail`, `drive`. Each text has a version constant (the
-  date of its effective day); the user document holds `consents.<kind> = {version, accepted_at}`, written field by
+- **A versioned consent per kind** (`domain/consent.py`): `terms`, `mail`, `drive`. Each text has a version constant: a
+  date-shaped label that only has to sort after the previous one; the effective date is printed next to it on the
+  pages and may differ from the id; the user document holds `consents.<kind> = {version, accepted_at}`, written field by
   field through `UserRepository.update_user_fields`. A record counts only at the current version, so a text change bumps
   the constant and every user is asked again.
 - **Any change of a legal page is a new consent round** (owner's rule, 2026-11-30). The terms consent is the Privacy
@@ -20,7 +21,7 @@ are separate changes.
   the kind, and `tests/unit/domain/test_consent.py` fails when a page's bytes differ from the row of the current
   version, when a page does not show that version in its `Version` line, or when a row repeats the bytes of another.
   Any byte counts, markup and whitespace included: there is no "small edit" that skips the round. The failure says
-  what to do: set the new date in `CURRENT_VERSIONS`, add a row with the new digests, put the date on both pages. A row
+  what to do: set a new id in `CURRENT_VERSIONS` that sorts after the previous one, add a row with the new digests, put the id and the effective date on both pages. A row
   of a published version is never edited (that is the guard's one blind spot: a review catches it in the diff).
 - **What a signed-in user sees after a bump:** on the next Cabinet visit the Terms & privacy sheet opens on entry
   (once per page load) with Accept as its only button; it can be dismissed and comes back on the next visit. Nothing
@@ -45,7 +46,7 @@ are separate changes.
 ## Triggers
 
 - A change to either page: bump the terms version in `CURRENT_VERSIONS`, add its row to `LEGAL_PAGE_DIGESTS` and put
-  the date on both pages, in the same change (the test above fails otherwise).
+  the id and the effective date on both pages, in the same change (the test above fails otherwise).
 - A change to what a connection reads or who processes it: bump the mail or drive version (their texts are the
   Cabinet's sheet strings; no digest guards them).
 - Users must be held until they accept (a blocking sheet, a server gate on the terms consent): today nothing waits.

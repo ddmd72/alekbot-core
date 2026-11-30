@@ -41,7 +41,7 @@ def test_a_profile_round_trips_its_consents_through_a_dump():
 
 STATIC = Path(__file__).resolve().parents[3] / "src" / "web" / "static"
 FIX = ("Changing a legal page changes what users accepted, so it must open a consent round: in src/domain/consent.py "
-       "set CURRENT_VERSIONS[{kind}] to the new effective date, add that version to LEGAL_PAGE_DIGESTS[{kind}] with the "
+       "set CURRENT_VERSIONS[{kind}] to a new id that sorts after the previous one, add that version to LEGAL_PAGE_DIGESTS[{kind}] with the "
        "sha256 of each page ({digests}), show 'Version <date>' on every page of the kind, and never edit the row of a "
        "published version.")
 
