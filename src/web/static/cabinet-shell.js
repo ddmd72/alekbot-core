@@ -23,6 +23,8 @@
         "#home-call-title":           "home.call_title",
         "#home-call-sub":             "home.call_sub",
         "#home-modes-label":          "home.modes",
+        "#home-guide-title":          "home.guide_title",
+        "#home-guide-sub":            "home.guide_sub",
         "#home-tile-memory .c-tile-title":       "nav.memory",
         "#home-tile-drives .c-tile-title":       "nav.drives",
         "#home-tile-reminders .c-tile-title":    "nav.reminders",
@@ -68,6 +70,7 @@
           const el = document.querySelector(sel);
           if (el) el.textContent = t(key);
         }
+        document.getElementById("home-guide").href = `/cabinet/help/guide?lang=${encodeURIComponent(_currentLang)}`;
         for (const [sel, key] of Object.entries(I18N_PLACEHOLDERS)) {
           const el = document.querySelector(sel);
           if (el) el.placeholder = t(key);

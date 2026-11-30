@@ -11,7 +11,7 @@ about:
   src/services/skill_service.py
   src/services/skill_file_resolver.py
   src/services/workspace_service.py
-  src/services/dry_run_workspace.py
+  scripts/validation/dry_run_workspace.py
   src/infrastructure/skill_tools.py
   src/infrastructure/workspace_tools.py
   src/utils/skill_md.py

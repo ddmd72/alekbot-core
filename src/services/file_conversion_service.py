@@ -68,7 +68,7 @@ from ..domain.exceptions import (
 )
 from ..domain.llm import MessagePart
 from ..domain.native_format import NativeFormat
-from ..domain.skill import DELIVERED_REF_PREFIXES, SKILL_REF_PREFIX
+from ..domain.skill import SKILL_REF_PREFIX, is_delivered_ref
 from ..domain.user_drive import (
     DriveFileTooLarge,
     DriveFileTooLargeError,
@@ -205,11 +205,6 @@ def _log_unread(outcome: ReadOutcome, store: str, ref: str) -> None:
     level(line, outcome.status.value, store, ref, outcome.kind, outcome.detail)
 
 
-def _is_delivered_key(ref: str) -> bool:
-    """True if ref is a system-delivered document key (vs a user-upload filename)."""
-    return ref.startswith(DELIVERED_REF_PREFIXES)
-
-
 def _is_workspace_ref(ref: str) -> bool:
     """`workspace:<path>` — Smart's own working files (AGENT_WORKSPACE_RFC §12)."""
     return ref.startswith(WORKSPACE_REF_PREFIX)
@@ -222,7 +217,7 @@ def _is_drive_ref(ref: str) -> bool:
     skill ref, a workspace ref or a delivered-document key whose *filename* contains `drive:` must keep its
     own store: those shapes are decided by prefix first.
     """
-    if ref.startswith(SKILL_REF_PREFIX) or _is_workspace_ref(ref) or _is_delivered_key(ref):
+    if ref.startswith(SKILL_REF_PREFIX) or _is_workspace_ref(ref) or is_delivered_ref(ref):
         return False
     return drive_ref.is_drive_ref(ref)
 
@@ -553,7 +548,7 @@ class FileConversionService:
             return (await self._read_workspace(ref, user_id))[1]
         if ref.startswith(SKILL_REF_PREFIX):
             return (await self._read_skill(ref, user_id)).encode("utf-8")
-        if _is_delivered_key(ref):
+        if is_delivered_ref(ref):
             if not self._media_storage:
                 raise FileNotFoundError(ref)
             # Ownership: the second path segment must be the requesting user.

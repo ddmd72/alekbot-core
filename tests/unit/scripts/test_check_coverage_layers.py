@@ -1,6 +1,7 @@
 """scripts/check_coverage_layers.py: per-layer branch-aware floors that only rise."""
 
 import json
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -167,18 +168,31 @@ class TestScript:
 class TestNeverRunFile:
     """A measured file with statements and no covered line fails the gate; the layer floors' headroom would hide it."""
 
-    def all_layers_full(self):
-        return {f"src/{layer}/x.py": summary(100, 100) for layer in ("domain", "ports", "infrastructure", "agents", "services",
-                                                                      "handlers", "adapters", "web", "composition", "utils")}
+    def all_layers_full(self, other_missed=0):
+        """Every layer fully covered; `src (other)` padded so `other_missed` uncovered units keep it above its floor.
+
+        The padding is derived from the committed floor (halfway between it and 100 %), so a ratchet of
+        FLOORS cannot push the fixture below the floor and turn these tests into floor tests.
+        """
+        files = {f"src/{layer}/x.py": summary(100, 100) for layer in ("domain", "ports", "infrastructure", "agents", "services",
+                                                                       "handlers", "adapters", "web", "composition", "utils")}
+        floor = layers.FLOORS["src (other)"]
+        assert floor < 100.0                                   # a never-run file can only sit under a floor below 100 %
+        target = (floor + 100.0) / 2
+        covered = max(100, math.ceil(other_missed * target / (100.0 - target)) + 1)
+        files["src/utils/x.py"] = summary(covered, covered)
+        return files
 
     def test_a_never_run_file_fails_naming_it(self, tmp_path):
-        files = {**self.all_layers_full(), "src/utils/dead.py": summary(5, 0, 2, 0)}
+        files = {**self.all_layers_full(other_missed=7), "src/utils/dead.py": summary(5, 0, 2, 0)}
+        assert layers.aggregate(files)["src (other)"].percent > layers.FLOORS["src (other)"]
         done = TestScript().run(tmp_path, files)
         assert done.returncode == 1 and "src/utils/dead.py: no test runs a single line" in done.stderr
         assert "< floor" not in done.stderr                    # the layer itself is above its floor
 
     def test_every_file_partly_run_passes(self, tmp_path):
-        files = {**self.all_layers_full(), "src/utils/barely.py": summary(5, 1)}
+        files = {**self.all_layers_full(other_missed=4), "src/utils/barely.py": summary(5, 1)}
+        assert layers.aggregate(files)["src (other)"].percent > layers.FLOORS["src (other)"]
         done = TestScript().run(tmp_path, files)
         assert done.returncode == 0, done.stderr
 
