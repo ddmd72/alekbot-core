@@ -40,7 +40,7 @@ async def _run_help(channel: MagicMock, lang: str) -> None:
     await _handler().handle_command("help", context, channel)
 
 
-@pytest.mark.parametrize("lang", ["uk", "en"])
+@pytest.mark.parametrize("lang", ["uk", "en", "fr", "es"])
 async def test_help_sends_one_markdown_file_and_no_chat_message(lang):
     channel = _channel()
     await _run_help(channel, lang)
