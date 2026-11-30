@@ -187,6 +187,17 @@
         return parts.length ? parts[parts.length - 1] : "";
       }
       const driveFolderName = (f) => driveLast(f.path) || f.id;
+      // Chip labels of a selection: the last path segment, or "parent/name" when another selected entry ends in the same
+      // segment, so two folders called alike stay tellable apart. The chip's aria-label keeps the full path.
+      function driveChipLabels(sel) {
+        const last = sel.map((s) => driveLast(s.path));
+        return sel.map((s, i) => {
+          if (!last[i]) return s.id;
+          if (last.filter((l) => l === last[i]).length < 2) return last[i];
+          const parts = String(s.path).split("/").filter(Boolean);
+          return parts.length > 1 ? parts[parts.length - 2] + "/" + last[i] : last[i];
+        });
+      }
 
       // What the drive's scope means to the page. `empty_means` comes from the server and is the only thing that tells an
       // empty scope apart: "area" (the bot's own folder is seen), "nothing" (an account-wide drive: no files are seen),
@@ -969,6 +980,15 @@
         } else closeDrivePicker(id);
       }
 
+      // From the bot-scope picker to the connector's own picker: asks before dropping an unsaved scope draft.
+      function changeDriveConnectorFromPicker(id) {
+        const p = driveUiOf(id).picker;
+        if (!p) return;
+        if (drivePickerChanges(p) > 0 && !p.busy) { requestCloseDrivePicker(id); return; }
+        closeDrivePicker(id);
+        openDrivePicker(id, "connector");
+      }
+
       function resumeDrivePicker(id) {
         driveUiOf(id).picker.confirm = false;
         renderDrivePickerPart(id, "foot");
@@ -1152,13 +1172,15 @@
         }
         let tray = "";
         if (p.purpose === "connector") {
-          const chips = p.sel.map((s, i) => `<span class="dv-tchip">${escapeHtml(driveLast(s.path) || s.id)}<button type="button" onclick="removeDrivePickerChip('${q}', ${i})"
+          const labels = driveChipLabels(p.sel);
+          const chips = p.sel.map((s, i) => `<span class="dv-tchip">${escapeHtml(labels[i])}<button type="button" onclick="removeDrivePickerChip('${q}', ${i})"
             aria-label="${escapeHtml(driveText("drive.pk_remove", { name: s.path || s.id }))}">${driveIcon("x", "sm")}</button></span>`);
           tray = chips.length ? chips.join("") : t("drive.connector_nothing");
         } else if (p.purpose === "scope") {
           const chips = [];
           if (p.whole) chips.push(`<span class="dv-tchip">${t("drive.whole_title")}<button type="button" onclick="toggleDrivePickerWhole('${q}', false)" aria-label="${escapeHtml(t("drive.stop_whole"))}">${driveIcon("x", "sm")}</button></span>`);
-          p.sel.forEach((s, i) => chips.push(`<span class="dv-tchip">${escapeHtml(driveLast(s.path) || s.id)}<button type="button" onclick="removeDrivePickerChip('${q}', ${i})"
+          const labels = driveChipLabels(p.sel);
+          p.sel.forEach((s, i) => chips.push(`<span class="dv-tchip">${escapeHtml(labels[i])}<button type="button" onclick="removeDrivePickerChip('${q}', ${i})"
             aria-label="${escapeHtml(driveText("drive.pk_remove", { name: s.path || s.id }))}">${driveIcon("x", "sm")}</button></span>`));
           tray = chips.length ? chips.join("")
             : sv.means === "area" ? t("drive.pk_tray_empty_area") : `<span class="dv-warn-text">${t("drive.pk_tray_empty")}</span>`;
@@ -1168,7 +1190,13 @@
           tray = t("drive.pk_saves_to").replace("{v}", `<strong>${value}</strong>`);
         }
         const narrow = p.purpose === "scope" && !p.whole && n > 0 && sv.whole;
+        // The bot-scope picker says what the connector reads, a separate and narrower set, so the two are not mixed up.
+        const row = driveRowOf(drivePickerId);
+        const connector = p.purpose === "scope" && row
+          ? `<div class="dv-msg">${t("drive.pk_connector_line").replace("{v}", `<strong>${driveConnectorValue(row)}</strong>`)}
+            <button type="button" class="dv-link" onclick="changeDriveConnectorFromPicker('${q}')">${t("drive.pk_connector_change")}</button></div>` : "";
         return `<div class="dv-tray" aria-label="${escapeHtml(t("drive.pk_selected"))}">${tray}</div>
+          ${connector}
           ${narrow ? `<div class="dv-msg dv-warn-text" role="alert">${t("drive.scope_narrow_warning")}</div>` : ""}
           ${p.error ? `<div class="dv-msg err" role="alert">${escapeHtml(p.error)}</div>` : ""}
           <div class="dv-foot-row"><div class="dv-pk-actions"><button type="button" class="btn btn-secondary dv-btn-sm" onclick="closeDrivePicker('${q}')">${t("drive.cancel")}</button>

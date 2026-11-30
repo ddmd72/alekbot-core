@@ -201,3 +201,47 @@ async def test_a_connection_gone_before_the_write_is_not_connected():
     with pytest.raises(DriveNotConnectedError):
         await svc.set_connector_access(USER, "conn-1", ConnectorAccess.whole_drive(), capabilities=AREA,
                                        root_item_id=ROOT, folder_ancestries={})
+
+
+async def test_the_primary_stands_in_only_when_the_owners_primary_is_hidden():
+    _, hidden_primary = setup()                          # conn-1 is the primary and has no connector access
+    with connector_audience():
+        table = await hidden_primary.mounts(USER)
+    assert [(m.name, m.primary, m.primary_stand_in) for m in table.mounts] == [("Acme", True, True)]
+
+    _, visible_primary = setup(drive_access=ConnectorAccess.whole_drive())
+    with connector_audience():
+        table = await visible_primary.mounts(USER)
+    assert [(m.name, m.primary, m.primary_stand_in) for m in table.mounts] == [
+        ("Drive", True, False), ("Acme", False, False)]
+
+    outside = await hidden_primary.mounts(USER)
+    assert [m.primary_stand_in for m in outside.mounts] == [False, False]
+
+
+async def test_a_missing_pointer_or_a_pointer_not_live_stands_in_without_claiming_a_hidden_primary():
+    repo, svc = setup()
+    repo.settings.pop(USER)
+    with connector_audience():
+        table = await svc.mounts(USER)
+    assert [(m.name, m.primary, m.primary_stand_in, m.primary_hidden) for m in table.mounts] == [
+        ("Acme", True, True, False)]
+    repo, svc = setup(drive_access=ConnectorAccess.whole_drive())          # the primary is visible but disconnected
+    repo.connections[(USER, "conn-1")] = replace(repo.connections[(USER, "conn-1")], state=ConnectionState.DISCONNECTED,
+                                                 disconnected_at=datetime(2026, 11, 2, tzinfo=timezone.utc))
+    with connector_audience():
+        table = await svc.mounts(USER)
+    assert [(m.name, m.primary, m.primary_stand_in, m.primary_hidden) for m in table.mounts] == [
+        ("Acme", True, True, False)]
+    outside = await svc.mounts(USER)
+    assert [m.primary_stand_in for m in outside.mounts] == [False]
+
+
+async def test_a_hidden_primary_that_is_disconnected_makes_no_claim_that_it_is_not_shared():
+    repo, svc = setup()                                   # conn-1 is the primary and has no connector access
+    repo.connections[(USER, "conn-1")] = replace(repo.connections[(USER, "conn-1")], state=ConnectionState.DISCONNECTED,
+                                                 disconnected_at=datetime(2026, 11, 2, tzinfo=timezone.utc))
+    with connector_audience():
+        table = await svc.mounts(USER)
+    assert [(m.name, m.primary, m.primary_stand_in, m.primary_hidden) for m in table.mounts] == [
+        ("Acme", True, True, False)]
