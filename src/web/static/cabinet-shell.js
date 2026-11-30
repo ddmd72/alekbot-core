@@ -249,7 +249,7 @@
           offerPasskey();
           await resumePasskeyFlow(qs).catch(() => {});
         } catch {
-          showToast("Please log in first", "error");
+          showToast(t("toast.login_first"), "error");
           setTimeout(() => (window.location.href = "/auth/login"), 2000);
         }
       }

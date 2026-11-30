@@ -378,7 +378,7 @@
           sel.value = data.timezone || "UTC";
           if (!sel.value) sel.value = "UTC"; // fallback if stored value not in list
         } catch {
-          showToast("Failed to load settings", "error");
+          showToast(t("toast.settings_load_failed"), "error");
         }
         try {
           const locRes = await authFetch(`${API}/api/user/location`, { credentials: "include" });
@@ -418,17 +418,17 @@
             body: JSON.stringify({ second_pass: secondPass }),
           });
           if (!res.ok) throw new Error();
-          showToast(secondPass ? "Two-pass mode enabled" : "Single-pass mode", "success");
+          showToast(t(secondPass ? "toast.dr_two_pass" : "toast.dr_single_pass"), "success");
         } catch {
           input.checked = !secondPass;
-          showToast("Failed to save deep research settings", "error");
+          showToast(t("toast.dr_save_failed"), "error");
         }
       }
 
       // The select saves at once.
       async function saveTimezone() {
         const tz = document.getElementById("timezone-input").value.trim();
-        if (!tz) { showToast("Enter a timezone", "error"); return; }
+        if (!tz) { showToast(t("toast.tz_enter"), "error"); return; }
         try {
           const res = await authFetch(`${API}/api/user/timezone`, {
             method: "PUT",
@@ -438,7 +438,7 @@
           });
           if (!res.ok) {
             const err = await res.json().catch(() => ({}));
-            showToast(err.error || "Invalid timezone", "error");
+            showToast(err.error || t("toast.tz_invalid"), "error");
             return;
           }
           renderSettingsValues();
@@ -460,14 +460,14 @@
           });
           if (!res.ok) {
             const err = await res.json().catch(() => ({}));
-            showToast(err.error || "Failed to save location", "error");
+            showToast(err.error || t("toast.location_save_failed"), "error");
             return;
           }
           _settingsLocation = loc;
           renderSettingsValues();
-          showToast("Location saved", "success");
+          showToast(t("toast.location_saved"), "success");
         } catch {
-          showToast("Failed to save location", "error");
+          showToast(t("toast.location_save_failed"), "error");
         }
       }
 
@@ -732,9 +732,9 @@
         if (res.ok) return "";
         try {
           const body = await res.clone().json();
-          return (body && body.error) || "Link failed";
+          return (body && body.error) || t("toast.link_failed");
         } catch {
-          return "Link failed";
+          return t("toast.link_failed");
         }
       }
 
@@ -760,7 +760,7 @@
         const resumed = resumedValue !== undefined;
         const value = resumed ? resumedValue : document.getElementById(`input-${id}`).value.trim();
         if (!value) {
-          showToast("Enter your " + label + " ID", "error");
+          showToast(t("toast.enter_platform_id").replace("{name}", () => label), "error");
           return "failed";
         }
         try {
@@ -780,7 +780,7 @@
             return "pin";
           }
           if (error) throw new Error(error === "passkey_required" ? t("platform.link_proof_failed") : error);
-          showToast(`${label} linked`, "success");
+          showToast(t("toast.platform_linked").replace("{name}", () => label), "success");
           loadPlatforms();
           return "linked";
         } catch (e) {
@@ -819,14 +819,14 @@
       }
 
       async function unlinkPlatform(platform) {
-        if (!confirm(`Disconnect ${platform}?`)) return;
+        if (!confirm(t("confirm.disconnect_platform").replace("{name}", () => platform))) return;
         try {
           const res = await authFetch(
             `${API}/api/user/link-platform?platform=${platform}`,
             { method: "DELETE", credentials: "include" },
           );
-          if (!res.ok) throw new Error("Unlink failed");
-          showToast(`${platform} disconnected`, "success");
+          if (!res.ok) throw new Error(t("toast.disconnect_failed"));
+          showToast(t("toast.platform_disconnected").replace("{name}", () => platform), "success");
           loadPlatforms();
         } catch (e) {
           showToast(e.message, "error");
@@ -840,9 +840,9 @@
         tasks: "toast.todo_connected",
         drive: "toast.drive_connected",
       };
-      const SCOPE_TOASTS = {
-        mail: "Google did not grant access to your mail — reconnect and tick the Gmail checkbox",
-        tasks: "Google did not grant access to your tasks — reconnect and tick the Tasks checkbox",
+      const SCOPE_TOAST_KEYS = {
+        mail: "toast.scope_mail",
+        tasks: "toast.scope_tasks",
       };
       let _connectorsPromise = null;
 
@@ -880,19 +880,20 @@
         if (!connected && !error) return;
         const connectors = await loadConnectors();
         const connector = connectors.find((c) => c.kind === (connected || qs.get("kind")));
-        const label = connector ? connector.label : "Integration";
+        const label = connector ? connector.label : t("platform.integration");
         if (connected) {
           const key = connector && CONNECTED_TOAST_KEYS[connector.integration];
-          showToast(key ? t(key) : `${label} connected`, "success");
+          showToast(key ? t(key) : t("toast.platform_connected").replace("{name}", () => label), "success");
           return;
         }
-        if (error === "scope")
-          showToast((connector && SCOPE_TOASTS[connector.integration]) ||
-            `${label} did not get the access it needs — reconnect and allow every permission asked`, "error");
+        if (error === "scope") {
+          const scopeKey = connector && SCOPE_TOAST_KEYS[connector.integration];
+          showToast(scopeKey ? t(scopeKey) : t("toast.scope_generic").replace("{name}", () => label), "error");
+        }
         else if (error === "account")
-          showToast(`${label}: you signed in with another account — reconnect with the account this connection uses`, "error");
+          showToast(t("toast.connect_other_account").replace("{name}", () => label), "error");
         else
-          showToast(`${label} connection error`, "error");
+          showToast(t("toast.connect_error").replace("{name}", () => label), "error");
       }
 
       async function loadGmailStatus() {
@@ -947,9 +948,9 @@
             body: JSON.stringify({ enabled, hour }),
           });
           if (!res.ok) throw new Error();
-          showToast(enabled ? `Auto-index enabled at ${hour}:00` : "Auto-index disabled", "success");
+          showToast(enabled ? t("toast.auto_index_on").replace("{hour}", () => hour) : t("toast.auto_index_off"), "success");
         } catch {
-          showToast("Failed to save auto-index settings", "error");
+          showToast(t("toast.auto_index_save_failed"), "error");
         }
       }
 
@@ -980,7 +981,7 @@
         if (linked) {
           const fmt = (iso) =>
             iso
-              ? new Date(iso).toLocaleDateString("en-US", {
+              ? new Date(iso).toLocaleDateString(_currentLang, {
                   month: "short",
                   year: "numeric",
                 })
@@ -988,11 +989,11 @@
           const from = fmt(data.oldest_indexed_through),
             to = fmt(data.indexed_through);
           const cov =
-            from && to ? `${from} – ${to}` : to ? `Up to ${to}` : "Not indexed";
+            from && to ? `${from} – ${to}` : to ? t("gmail.coverage_up_to").replace("{date}", () => to) : t("gmail.not_indexed");
           metaHtml = `
             <div class="c-mini">
-              <div class="c-mini-main"><div class="c-mini-t">Coverage</div><div class="c-mini-s">${cov}</div></div>
-              ${data.indexed_through ? `<button type="button" class="c-lnk c-lnk-danger" onclick="deleteGmailData()">Delete Data</button>` : ""}
+              <div class="c-mini-main"><div class="c-mini-t">${escapeHtml(t("gmail.coverage"))}</div><div class="c-mini-s">${cov}</div></div>
+              ${data.indexed_through ? `<button type="button" class="c-lnk c-lnk-danger" onclick="deleteGmailData()">${escapeHtml(t("gmail.delete_data"))}</button>` : ""}
             </div>`;
 
           const makeHourOptions = (selectedHour) =>
@@ -1047,26 +1048,26 @@
       function triggerGmailIndex() {
         renderModal(
           "index-gmail",
-          "Index Gmail",
+          escapeHtml(t("gmail.index_title")),
           `<div class="c-flow">
             <div class="c-field">
-              <span class="c-field-label">Index Mode</span>
+              <span class="c-field-label">${escapeHtml(t("gmail.index_mode"))}</span>
               <div class="c-radios">
-                <label class="c-radio"><input type="radio" name="index-mode" value="incremental" checked onchange="updateIndexModal()"> Incremental (New only)</label>
-                <label class="c-radio"><input type="radio" name="index-mode" value="backfill" onchange="updateIndexModal()"> Backfill (To specific date)</label>
+                <label class="c-radio"><input type="radio" name="index-mode" value="incremental" checked onchange="updateIndexModal()"> ${escapeHtml(t("gmail.mode_incremental"))}</label>
+                <label class="c-radio"><input type="radio" name="index-mode" value="backfill" onchange="updateIndexModal()"> ${escapeHtml(t("gmail.mode_backfill"))}</label>
               </div>
             </div>
             <div id="backfill-date-row" class="c-field hidden">
-              <label for="backfill-until-input">Index until date</label>
+              <label for="backfill-until-input">${escapeHtml(t("gmail.backfill_until"))}</label>
               <input type="date" id="backfill-until-input" class="c-input" />
             </div>
             <div id="index-pages-row" class="c-field">
-              <label for="index-pages-input">Max pages to fetch</label>
-              <input type="number" id="index-pages-input" class="c-input" value="1" min="1" placeholder="Empty = fetch all" />
+              <label for="index-pages-input">${escapeHtml(t("gmail.max_pages"))}</label>
+              <input type="number" id="index-pages-input" class="c-input" value="1" min="1" placeholder="${escapeHtml(t("gmail.max_pages_hint"))}" />
             </div>
           </div>`,
-          `<button onclick="closeModal()" class="c-btn c-sec">Cancel</button>
-           <button id="modal-index-btn" onclick="submitIndexModal()" class="c-btn c-pri">Start Indexing</button>`,
+          `<button onclick="closeModal()" class="c-btn c-sec">${escapeHtml(t("platform.cancel"))}</button>
+           <button id="modal-index-btn" onclick="submitIndexModal()" class="c-btn c-pri">${escapeHtml(t("gmail.start_indexing"))}</button>`,
         );
       }
 
@@ -1091,12 +1092,12 @@
           (document.getElementById("backfill-until-input") || {}).value || null;
 
         if (mode === "backfill" && !backfillUntil) {
-          showToast("Select date for Backfill", "error");
+          showToast(t("toast.backfill_date_needed"), "error");
           return;
         }
 
         const btn = document.getElementById("modal-index-btn");
-        btn.textContent = "Starting...";
+        btn.textContent = t("gmail.starting");
         btn.disabled = true;
 
         const body = { mode };
@@ -1114,26 +1115,26 @@
           });
           closeModal();
           if (res.status === 202) {
-            showToast("Indexing started in background.", "success");
+            showToast(t("toast.indexing_started"), "success");
             loadGmailStatus();
           } else if (!res.ok) {
             const err = await res.json().catch(() => ({}));
-            showToast(`Error: ${err.error || res.status}`, "error");
+            showToast(t("toast.error_detail").replace("{detail}", () => err.error || res.status), "error");
           } else {
             const data = await res.json();
-            showToast(`Done: ${data.emails_stored} stored`, "success");
+            showToast(t("toast.indexing_done").replace("{n}", () => data.emails_stored), "success");
             loadGmailStatus();
           }
         } catch (e) {
-          showToast(`Error: ${e.message}`, "error");
-          btn.textContent = "Start";
+          showToast(t("toast.error_detail").replace("{detail}", () => e.message), "error");
+          btn.textContent = t("gmail.start_indexing");
           btn.disabled = false;
         }
       }
 
       async function cancelGmailIndex(jobId, btn) {
-        if (!confirm("Cancel indexing?")) return;
-        btn.textContent = "Canceling...";
+        if (!confirm(t("gmail.cancel_confirm"))) return;
+        btn.textContent = t("gmail.canceling");
         btn.disabled = true;
         try {
           const res = await authFetch(`${API}/api/gmail/jobs/${jobId}/cancel`, {
@@ -1141,27 +1142,27 @@
             credentials: "include",
           });
           if (!res.ok) throw new Error();
-          showToast("Indexing canceled.", "success");
+          showToast(t("toast.indexing_canceled"), "success");
           loadGmailStatus();
         } catch {
-          showToast("Error canceling", "error");
-          btn.textContent = "Cancel";
+          showToast(t("toast.cancel_failed"), "error");
+          btn.textContent = t("platform.cancel");
           btn.disabled = false;
         }
       }
 
       async function deleteGmailData() {
-        if (!confirm("Delete all indexed emails? Cannot be undone.")) return;
+        if (!confirm(t("gmail.delete_data_confirm"))) return;
         try {
           const res = await authFetch(`${API}/api/gmail/data`, {
             method: "DELETE",
             credentials: "include",
           });
           if (!res.ok) throw new Error();
-          showToast("Data deleted.", "success");
+          showToast(t("toast.data_deleted"), "success");
           loadGmailStatus();
         } catch {
-          showToast("Failed to delete", "error");
+          showToast(t("toast.delete_failed"), "error");
         }
       }
 
@@ -1173,10 +1174,10 @@
             credentials: "include",
           });
           if (!res.ok) throw new Error();
-          showToast("Gmail disconnected.", "success");
+          showToast(t("toast.platform_disconnected").replace("{name}", "Gmail"), "success");
           loadGmailStatus();
         } catch {
-          showToast("Failed to disconnect", "error");
+          showToast(t("toast.disconnect_failed"), "error");
         }
       }
 
@@ -1224,17 +1225,17 @@
 
       async function disconnectService(id) {
         const name = "MS ToDo";
-        if (!confirm(`Disconnect ${name}?`)) return;
+        if (!confirm(t("confirm.disconnect_platform").replace("{name}", name))) return;
         try {
           const res = await authFetch(`${API}/api/tasks/microsoft/disconnect`, {
             method: "DELETE",
             credentials: "include",
           });
           if (!res.ok) throw new Error();
-          showToast(`${name} disconnected`, "success");
+          showToast(t("toast.platform_disconnected").replace("{name}", name), "success");
           loadTasksStatus();
         } catch (e) {
-          showToast("Error disconnecting", "error");
+          showToast(t("toast.disconnect_failed"), "error");
         }
       }
 
