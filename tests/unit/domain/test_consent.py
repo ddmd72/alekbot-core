@@ -15,7 +15,8 @@ WHEN = datetime(2026, 12, 2, 9, 30, tzinfo=timezone.utc)
 
 def test_every_kind_has_a_current_version():
     assert set(CURRENT_VERSIONS) == set(ConsentKind)
-    assert set(CURRENT_VERSIONS.values()) == {"2026-12-01", "2026-12-02"}
+    assert dict(CURRENT_VERSIONS) == {ConsentKind.TERMS: "2026-12-02", ConsentKind.MAIL: "2026-12-01",
+                                      ConsentKind.DRIVE: "2026-12-01"}
 
 
 @pytest.mark.parametrize("kind", list(ConsentKind))
@@ -85,3 +86,27 @@ def test_the_terms_consent_is_the_privacy_policy_and_the_terms_of_use():
     assert set(LEGAL_PAGE_DIGESTS) == {ConsentKind.TERMS}
     assert set(LEGAL_PAGE_DIGESTS[ConsentKind.TERMS][CURRENT_VERSIONS[ConsentKind.TERMS]]) == {"privacy.html",
                                                                                               "terms.html"}
+
+
+# The rows of published versions, copied here so that rewriting one in src/domain/consent.py (a page edited and its
+# current row's digest replaced, with no new version) fails: a published row is never edited. A version is added to
+# this table once it is published; at most one version (the newest, not yet published) may be missing from it.
+PUBLISHED = {
+    ConsentKind.TERMS: {
+        "2026-12-01": {"privacy.html": "01e89bc4877089c6ac084fad1e8b42480d08c70ccdca82a404cbd944a3f517fe",
+                       "terms.html": "9c1c33902ad14e2076abefc8869b5522a733a5114ae480b392b0537c00b01473"},
+        "2026-12-02": {"privacy.html": "3f0bff9fdccf6cac06927e6bda3c255027c5b01b30233b64eb606ce45089ec90",
+                       "terms.html": "10136cb1bea3e033f13ebf00143156dddd7b171d4b50c0bf0dcca3ad47d9b27a"},
+    },
+}
+
+
+@pytest.mark.parametrize("kind", list(LEGAL_PAGE_DIGESTS))
+def test_a_published_version_row_is_never_rewritten(kind):
+    rows, published = LEGAL_PAGE_DIGESTS[kind], PUBLISHED[kind]
+    for version, digests in published.items():
+        assert dict(rows.get(version, {})) == digests, (
+            f"the {kind.value} row of the published version {version} was edited or removed. " + how_to_fix(kind))
+    unpublished = set(rows) - set(published)
+    assert len(unpublished) <= 1 and all(v > max(published) for v in unpublished), (
+        f"{sorted(unpublished)}: add each published {kind.value} version's row to PUBLISHED in this file")
