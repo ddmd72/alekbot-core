@@ -244,10 +244,12 @@ def test_note_checks_on_the_sync_state_is_exempt_from_single_field_indexes():
 # -- texts: C-I3, C-I5, C-M9 -------------------------------------------------------------------------------------------
 
 def test_erase_all_is_named_in_the_capabilities():
-    from src.utils import capabilities
-    text = Path(capabilities.__file__).read_text()
-    assert "to erase all of them with their history, type `$drive-notes erase-all`" in text
-    assert "- `$drive-notes erase-all` — erase all your drive notes" in text
+    from src.utils.capabilities import CAPABILITIES_TEXT as text
+    assert ("What you said about a file you deleted is kept: ask me to \"search in deleted files\" to find it; "
+            "to erase everything you told me about all your files (present and deleted) with its history, "
+            "type `$drive-notes erase-all`") in text
+    assert ("• `$drive-notes erase-all` — erases everything you told me about your files, with its history, "
+            "for good. I first reply with a confirming command; send it back to erase.") in text
 
 
 @pytest.mark.parametrize("module", [en, es, fr], ids=["en", "es", "fr"])
