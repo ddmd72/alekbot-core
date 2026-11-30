@@ -55,8 +55,8 @@ hold the layering rules of the hexagonal design and check that the production wi
 CI runs the same full check on every pull request and every push to the trunk, and that check is what "green" means.
 The check is split into parallel jobs to keep the wait short, and nothing is dropped: lint, types and the offline
 integration tests in one job; the unit suite split by file into four shards, balanced by the previous trunk run's per-file
-durations; and one last job that combines the shards' coverage data and enforces the coverage floors. `make ci` runs
-the same checks on one machine.
+durations; and one last job that combines the shards' coverage data and enforces the coverage floors. A developer can
+still run the same checks on one machine.
 A change that touches only documentation skips it but still runs the tests that read documentation. Tests with a
 wall-clock threshold are kept off the pull-request gate, because they fail on a busy runner for reasons that have
 nothing to do with the change; they run after a merge instead. Tests that need a real browser or document toolchain
@@ -121,6 +121,6 @@ and the sentences that misled are rewritten ([the procedure](NEWCOMER_AUDIT.md))
 
 - tests/CLAUDE.md: the test layout, the fakes, the guards, the coverage gates and the mutation rules.
 - docs/how_to/ADAPTER_WIRE_TESTING.md: how adapters are tested at the SDK boundary and how contract rules work.
-- .github/workflows/ci.yml: what CI runs on every pull request (the parallel jobs; `scripts/ci/shard.py` splits the unit files).
+- .github/workflows/ci.yml: what CI runs on every pull request (the parallel jobs; scripts/ci/shard.py splits the unit files).
 - tests/contracts/adapter_contracts.py: the per-provider contract rules.
 - scripts/ci/: the docs-only rule and the documentation checks.
