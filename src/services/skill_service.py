@@ -90,7 +90,7 @@ class SkillService:
     async def _check_text(self, user_id: str, name: str, field: str, text: str) -> None:
         try:
             result = await self._security.validate(
-                text, context=f"skill_{field}_user_{user_id}", zone=TrustZone.UNTRUSTED,
+                text, context=f"skill_{field}_user_{user_id[:8]}", zone=TrustZone.UNTRUSTED,
             )
         except ValueError as e:  # the regex/composite adapters raise on HIGH/CRITICAL
             logger.warning("🛡️ [Skills] Rejected skill %s: %s blocked (%s)", name, field, e)
@@ -232,8 +232,12 @@ class SkillService:
             logger.error("❌ [Skills] Draft %s of user %s has staged content not matching its hash",
                          skill.name, user_id[:8])
             raise SkillRejected("draft files corrupted")
-        for content in staged.values():
-            await self._check_text(user_id, skill.name, "file", content)
+        paths_by_sha: Dict[str, str] = {}
+        for f in sorted(skill.files, key=lambda f: f.path):
+            paths_by_sha.setdefault(f.sha256, f.path)
+        for sha, content in staged.items():
+            label = f"file {paths_by_sha[sha]}" if sha in paths_by_sha else "file"
+            await self._check_text(user_id, skill.name, label, content)
         try:
             version = await self._repo.save_version(
                 user_id, account_id, skill, cap=MAX_CUSTOM_SKILLS_PER_USER,

@@ -820,7 +820,7 @@ async def build_world(args: argparse.Namespace, gold: Sequence[Mapping[str, Any]
     from src.infrastructure.agent_registry import AgentRegistry
     from src.infrastructure.delegation_engine import DelegationEngine, ToolResult
     from src.services.drive_search_service import DriveSearchService
-    from src.services.dry_run_workspace import DryRunWorkspace
+    from scripts.validation.dry_run_workspace import DryRunWorkspace
 
     from .dry_run_drive import DriveOpLog, DryRunDriveOperations
     from .dry_run_drive_notes import DryRunDriveNotes

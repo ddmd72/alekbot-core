@@ -3,7 +3,7 @@
 **Status:** Implemented v1 (2026-11-19); landmarks around the position added the same day (§2, §4.1–§4.4, §4.7).
 **History:** a point-in-time design record; how it works now: root [CLAUDE.md](../../CLAUDE.md) § Where things live
 Product decisions are the owner's (2026-11-18) and final; this RFC turns them into a
-design. Open: §8 and the Telegram picked-point probe (§9). Slices, file anchors and tests: the private delivery plan.
+design. Open: §8.2 and the Telegram picked-point probe (§9). Slices, file anchors and tests: the private delivery plan.
 
 ## 1. Problem
 
@@ -403,7 +403,7 @@ docs use the invented universe only.
 ## 8. Open questions
 
 1. **Google Maps Platform terms on storing geocoding results.** The address stays in session history (and may reach
-   facts through consolidation). Accept at one-user scale, or ask for another source?
+   facts through consolidation). **Decided 2026-11-18:** the owner accepted this at one-user scale; no other source.
 2. **Consolidation of marks.** Wait for live evidence; if state facts appear, change the consolidation token.
 
 ## 9. Rollout
