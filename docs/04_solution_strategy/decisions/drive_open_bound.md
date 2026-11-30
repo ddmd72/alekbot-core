@@ -1,6 +1,6 @@
 # Drive opens are bounded at 60 000 characters (2026-10-29)
 
-**Decision (owner rule; design `USER_DRIVE_INDEXING_RFC.md` §29, rev 3.34; built: no).** A text file from the user's drive
+**Decision (owner rule; design `USER_DRIVE_INDEXING_RFC.md` §29, rev 3.34; built and live).** A text file from the user's drive
 above `OPEN_MAX_CHARS` (60 000) is never handed to a model whole, on any origin, through either caller (`open_drive_file`,
 `open_file` on a `drive:` ref), with no override. When the index can page it, the open is refused before any download and
 the file is read through the index: `find_passages` by meaning first, `read_passages from N` a page at a time only when the
