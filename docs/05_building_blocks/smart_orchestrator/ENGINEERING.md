@@ -134,7 +134,11 @@ Smart agent directly (`src/services/execute_reminder_task.py`).
    intent returns `Tool error: <intent> is turned off for this user; ...` without that line, since retrying cannot
    help (`CONFIG_OVERRIDE_HIERARCHY_RFC.md` §3.4). A specialist that timed out (`AgentStatus.TIMEOUT`) returns a
    `Tool error:` saying its result is unknown — not empty, and for a change not known either way — with no retry
-   instruction: each orchestrator's own protocol decides retries. Delegate arguments the model puts beside
+   instruction: each orchestrator's own protocol decides retries. A call to a name the engine never declared returns
+   `Tool error: unknown tool '<name>'` with the declared tools; when the name is an intent this caller's delegate tool
+   offers (Smart passes its offered set), it also says to call `delegate_to_specialist` with that intent. An intent
+   that exists but was not offered gets no such line, so the error never widens the offer
+   (`DelegationEngine._unknown_tool`). Delegate arguments the model puts beside
    `intent`/`query` move into `context` when the intent declares them in its `context_schemas`; a context copy wins,
    undeclared keys are dropped and logged by name. The loop is bounded by
    `QUICK.max_delegation_turns` / `SMART.max_delegation_turns` (`src/infrastructure/agent_config.py`); under a turn

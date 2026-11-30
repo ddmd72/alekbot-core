@@ -176,3 +176,36 @@ async def test_a_reconnected_connection_keeps_its_links_and_another_connection_w
     assert await world.service().open(raw_of(again.url)) is None
     assert world.media.calls == []
     assert refused_for(caplog, "connection")
+
+
+def _plant_native(world: LinkWorld, name: str, mime: str, *, exported: bool) -> str:
+    """A drive item the provider reports as `exported` (a Google native: its mime is the export's)."""
+    from dataclasses import replace
+    item_id = world.adapter.plant(world.handle, world.rnd, name, b"# body", mime=mime)
+    original = world.adapter._item
+
+    def item(tree, node):
+        built = original(tree, node)
+        return replace(built, exported=exported) if node.item_id == item_id else built
+    world.adapter._item = item
+    return item_id
+
+
+@pytest.mark.parametrize("name,mime,expected", [
+    ("Budget", "text/markdown", "Budget.md"),
+    ("Report", "application/pdf", "Report.pdf"),
+    ("Report.md", "text/markdown", "Report.md"),
+])
+async def test_a_google_native_download_is_named_by_its_export(world, name, mime, expected):
+    item_id = _plant_native(world, name, mime, exported=True)
+    world.media.bodies[(await world.adapter.media_source(world.handle, item_id)).url] = b"# body"
+    issued = await issue(world, item_id)
+    links = world.service()
+    assert (await links.head(raw_of(issued.url))).name == expected
+    assert (await links.open(raw_of(issued.url))).name == expected
+
+
+async def test_a_plain_drive_file_keeps_its_name_on_the_link(world):
+    item_id = _plant_native(world, "Budget", "text/markdown", exported=False)
+    issued = await issue(world, item_id)
+    assert (await world.service().head(raw_of(issued.url))).name == "Budget"
