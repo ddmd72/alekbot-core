@@ -6,6 +6,7 @@ from src.services.invite_code_service import (InvalidInviteEmailError, InviteCod
                                               InviteExistsError)
 from src.domain.invite_code import InviteCode, InviteStatus, InviteType
 from src.domain.user import UserProfile
+from src.domain.whitelist import WhitelistEntry
 from src.domain.billing import BillingAccount
 from tests.unit.adapters.test_invite_code_store_kit import OWNER, OWNER_ACC, WHITELIST, InviteStore, invite, key
 
@@ -52,8 +53,11 @@ async def test_generate_self_link(service, mock_invite_repo):
     assert created.platform == "slack"
 
 @pytest.mark.asyncio
-async def test_generate_team_invite(service, mock_invite_repo):
-    code = await service.generate_team_invite("u1", "a1", "MEMBER")
+async def test_generate_team_invite(service, mock_invite_repo, mock_whitelist_repo):
+    mock_invite_repo.list_by_user.return_value = []
+    mock_whitelist_repo.get_whitelist.return_value = WhitelistEntry(allowed_emails={"colleague@example.com"},
+                                                                    allowed_domains=set())
+    code = await service.generate_team_invite("u1", "a1", "MEMBER", email="colleague@example.com")
     
     assert code.type == InviteType.TEAM_INVITE
     assert code.role == "MEMBER"

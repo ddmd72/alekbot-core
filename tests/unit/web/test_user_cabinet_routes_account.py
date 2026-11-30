@@ -146,6 +146,7 @@ async def test_the_platforms_read_shows_only_the_callers_links(world):
 
 class TestInviteCodes:
     async def test_an_owner_creates_a_code_stored_for_the_tokens_account_and_user(self, world):
+        await world.allow("clara@example.com")
         resp = await world.client.post("/api/user/invite-codes", headers=world.token(ALEX, role="owner"),
                                        json={"type": "team_invite", "email": "clara@example.com", "role": "VIEWER"})
         body = await resp.get_json()
@@ -173,6 +174,7 @@ class TestInviteCodes:
         assert world.db.collection("invites").docs == {}
 
     async def test_the_list_shows_only_the_callers_codes_and_never_a_code_value(self, world):
+        await world.allow("a@example.com", "b@example.com")
         mine = await world.client.post("/api/user/invite-codes", headers=world.token(ALEX),
                                        json={"email": "a@example.com"})
         theirs = await world.client.post("/api/user/invite-codes", headers=world.token(CLARA),
@@ -318,8 +320,9 @@ class TestJoinTeam:
         assert again.status_code == 400
 
     async def test_a_user_outside_the_whitelist_is_400_and_nothing_changes(self, world):
-        await world.allow("alex@example.com")
+        await world.allow("alex@example.com", "clara@example.com")
         code = await _invite(world)
+        await world.allow("alex@example.com")                  # the invitee's address leaves the list before the join
         accounts_before = {k: dict(v) for k, v in world.db.collection("accounts").docs.items()}
         resp = await world.client.post("/api/user/join-team", headers=world.token(CLARA), json={"code": code})
         assert resp.status_code == 400
@@ -336,7 +339,7 @@ class TestJoinTeam:
         assert world.user_doc("usr-2")["account_id"] == "acc-2"
 
     async def test_the_owner_of_the_account_cannot_join_it_again(self, world):
-        await world.allow("alex@example.com")
+        await world.allow("alex@example.com", "clara@example.com")
         code = await _invite(world)
         resp = await world.client.post("/api/user/join-team", headers=world.token(ALEX), json={"code": code})
         assert resp.status_code == 400
@@ -369,6 +372,7 @@ class TestJoinLink:
         assert (await world.client.get("/join")).status_code == 400
 
     async def test_an_anonymous_visitor_goes_to_the_sign_in_with_the_code_and_nothing_is_consumed(self, world):
+        await world.allow("clara@example.com")
         code = await _invite(world)
         resp = await world.client.get(f"/join?code={code}")
         assert resp.status_code == 302 and resp.headers["Location"].startswith("/auth/login?next=/cabinet&code=")
@@ -378,6 +382,7 @@ class TestJoinLink:
 
 class TestJoinConfirmPage:
     async def test_the_invite_stores_the_email_the_owner_named(self, world):
+        await world.allow("clara@example.com")
         await _invite(world)
         (stored,) = world.db.collection("invites").docs.values()
         assert stored["email"] == "clara@example.com"
@@ -416,7 +421,7 @@ class TestJoinConfirmPage:
         assert resp.headers["Location"] == "/auth/login?next=/cabinet&code=AB%26next%3D%2Fx+y"
 
     async def test_an_invite_for_another_email_is_refused_and_nothing_changes(self, world):
-        await world.allow("alex@example.com", "clara@example.com")
+        await world.allow("alex@example.com", "clara@example.com", "b@example.com")
         resp = await world.client.post("/api/user/invite-codes", headers=world.token(ALEX),
                                        json={"email": "b@example.com"})
         code = (await resp.get_json())["code"]
@@ -431,8 +436,9 @@ class TestJoinConfirmPage:
 
 class TestErrorBodiesCarryNoExceptionText:
     async def test_a_refused_join_names_no_email_and_no_reason(self, world):
-        await world.allow("alex@example.com")
+        await world.allow("alex@example.com", "clara@example.com")
         code = await _invite(world)
+        await world.allow("alex@example.com")                  # the invitee's address leaves the list before the join
         resp = await world.client.post("/api/user/join-team", headers=world.token(CLARA), json={"code": code})
         assert resp.status_code == 400
         assert await resp.get_json() == {"error": "This invite cannot be used"}
@@ -459,7 +465,7 @@ class TestErrorBodiesCarryNoExceptionText:
 
 class TestJoinInviteForAnotherEmail:
     async def test_the_refusal_is_a_fixed_code_the_page_can_branch_on(self, world):
-        await world.allow("clara@example.com")
+        await world.allow("clara@example.com", "alex@example.com")
         made = await world.client.post("/api/user/invite-codes", headers=world.token(ALEX),
                                        json={"email": "alex@example.com", "role": "MEMBER"})
         code = (await made.get_json())["code"]

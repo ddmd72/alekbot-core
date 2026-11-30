@@ -130,7 +130,8 @@ async def test_create_stores_platform_and_use_when_set(store):
 
 
 async def test_create_through_the_service_stores_a_new_unused_invite(store):
-    inv = await store.service.generate_team_invite(OWNER, OWNER_ACC, "VIEWER")
+    store.db.collection(WHITELIST).docs["config"] = {"allowed_emails": ["clara@example.com"], "allowed_domains": []}
+    inv = await store.service.generate_team_invite(OWNER, OWNER_ACC, "VIEWER", email="clara@example.com")
     doc = store.docs[key(inv.code)]
     assert (doc["user_id"], doc["account_id"], doc["type"], doc["role"]) == (OWNER, OWNER_ACC, "team_invite", "VIEWER")
     assert "used_at" not in doc and "used_by_user_id" not in doc
@@ -425,6 +426,7 @@ async def test_a_backend_error_in_list_propagates(store):
 # ---------------------------------------------------------------------------------------------- invitee email
 
 async def test_a_team_invite_stores_its_invitees_email_and_reads_it_back(store):
+    store.db.collection(WHITELIST).docs["config"] = {"allowed_emails": ["usr-new@example.com"], "allowed_domains": []}
     inv = await store.service.generate_team_invite(OWNER, OWNER_ACC, "MEMBER", email=" usr-new@example.com ")
     assert store.docs[key(inv.code)]["email"] == "usr-new@example.com"
     assert (await store.repo.get_by_code(inv.code)).email == "usr-new@example.com"

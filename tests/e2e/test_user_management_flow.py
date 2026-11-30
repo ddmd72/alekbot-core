@@ -31,7 +31,7 @@ def mock_account_repo():
 @pytest.fixture
 def mock_whitelist_repo():
     repo = AsyncMock(spec=WhitelistRepository)
-    whitelist = WhitelistEntry(allowed_emails=set(), allowed_domains={"test.com"})
+    whitelist = WhitelistEntry(allowed_emails={"joiner@example.com"}, allowed_domains={"test.com"})
     repo.get_whitelist = AsyncMock(return_value=whitelist)
     return repo
 
@@ -55,7 +55,7 @@ def mock_invite_repo():
     repo.create = AsyncMock(side_effect=create)
     repo.get_by_code = AsyncMock(side_effect=get_by_code)
     repo.update = AsyncMock(side_effect=update)
-    repo.list_by_user = AsyncMock()
+    repo.list_by_user = AsyncMock(return_value=[])
     return repo
 
 @pytest.fixture
@@ -78,7 +78,7 @@ async def test_team_invite_consumption(invite_service, mock_user_repo, mock_acco
     mock_account_repo.get_account.return_value = account
     
     # 2. Generate Team Invite
-    code = await invite_service.generate_team_invite("owner", "acc-owner", "MEMBER")
+    code = await invite_service.generate_team_invite("owner", "acc-owner", "MEMBER", email="joiner@example.com")
     
     # 3. Setup Joining User (currently in their own default account)
     joiner = UserProfile(user_id="joiner", account_id="acc-joiner-default", email="joiner@example.com")
