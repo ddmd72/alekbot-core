@@ -75,6 +75,13 @@ then the account (see [configuration hierarchy](../configuration_hierarchy/READM
    nothing. Only pressing the button does. The redeemer must be the named person, still on the access list, and
    not already a member. Redemption claims the code, writes the role, moves the person's account and marks the code
    complete. If it fails halfway, the same person can try again for a while, and a completed code is never usable again.
+   Creating one checks the address first: it must look like an email address, it must already be on the access list
+   (an invitation never adds anyone to the list; that stays with the administration area), and the owner must not
+   already hold an active invitation for it. The owner's list shows each invitation's email, role and state (active,
+   accepted or expired). An unused invitation can be revoked, which deletes it so its code stops working at once, or
+   regenerated, which replaces it with a new code for the same email and role and a fresh expiry; an accepted one
+   cannot be touched. A finished invitation leaves the list seven days after it was accepted or expired, and storage
+   drops the record shortly after that.
 7. **Roles.** An account member is an owner, a member or a viewer. The owner may invite. Role and tier shown in a session
    come from the stored account at each sign-in and renewal, never from an older token.
 8. **The system owner is a different thing.** The one identity that may open the owner-only administration area is not an
@@ -104,6 +111,8 @@ then the account (see [configuration hierarchy](../configuration_hierarchy/READM
   Google, decides, and why renewal re-checks it.
 - [Cabinet device sessions](../../10_rfcs/CABINET_DEVICE_SESSIONS_RFC.md): the sign-in as a revocable session and the
   account lock.
+- [Team invite lifecycle](../../04_solution_strategy/decisions/team_invite_lifecycle.md): why revoking deletes, why an
+  address off the access list is refused rather than added, and how long finished invitations are kept.
 - [Link platform identity under a transaction](../../04_solution_strategy/decisions/link_platform_identity_transaction_toctou.md):
   what binding a platform identity protects against, and what it still does not.
 - [Configuration override hierarchy](../../10_rfcs/CONFIG_OVERRIDE_HIERARCHY_RFC.md): where account-level settings

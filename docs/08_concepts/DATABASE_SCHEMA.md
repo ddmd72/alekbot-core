@@ -51,7 +51,9 @@ and most adapters state the document layout in their module docstring.
   passed, and policies are set on `expires_at` or `purge_after`. A collection whose documents must not be deleted gets no policy, and the janitor's state uses other names (the
   memory-write lease uses `lease_until`). Some collections still write `expires_at` with no policy on them
   (`sessions`, `invite_codes_v2`, `task_config`, `drive_links`): the field is checked in code, and the registry
-  says `never`.
+  says `never`. `invite_codes_v2` also writes `purge_after` (a code's expiry plus the accept-resume grace and the
+  7-day list retention, reset to the completed accept plus 7 days), which a TTL policy deletes on; invites stored
+  before the field existed carry none and stay.
 - **`config/ttl_registry.json` lists every writer of `expires_at` or `purge_after`** and what deletes the document
   (`deleted_by`: a TTL policy, the janitor, a provider, nobody, or not yet verified). The policy runbook in `../07_deployment/README.md` is generated from
   it by `scripts/generate_ttl_runbook.py`; `tests/unit/test_ttl_registry.py` fails when a writer is not registered or
@@ -74,7 +76,7 @@ and most adapters state the document layout in their module docstring.
 | `{p}domain_accounts_v2` | `account_id` | `BillingAccount`, `src/domain/billing.py` |
 | `{p}domain_whitelist_v1` | `config` (one document: the emails and domains allowed in, chat and Cabinet) | `src/adapters/firestore_whitelist_repo.py` |
 | `{p}system_config_v1` | `system` (one document: `entries` by setting path, each `{value, set_over}`: the SYSTEM level of configuration the owner set over the built-in defaults) | `src/adapters/firestore_system_config_store.py` |
-| `{p}invite_codes_v2` | keyed digest of the normalised code | `InviteCode`, `src/domain/invite_code.py`; `src/adapters/firestore_invite_code_repo.py` |
+| `{p}invite_codes_v2` | keyed digest of the normalised code (also the invite's non-secret `invite_id`) | `InviteCode`, `src/domain/invite_code.py`; `src/adapters/firestore_invite_code_repo.py` |
 | `{p}credentials` | `{user_id}:{credential_id}` | `OAuthCredential`, `src/domain/oauth_credential.py`; `FirestoreCredentialStore` |
 | `{p}oauth_flows` | `oauth_flow:<keyed digest of the state>`; single use | `src/services/oauth_connect_service.py` |
 | `{p}auth_device_sessions_v1` (a Cabinet device session; expires on `purge_after`; stores the SHA-256 of the refresh secret, never the secret) | the random `sid` | `DeviceSession`, `src/domain/device_session.py`; `src/adapters/firestore_device_session_repo.py`; `../10_rfcs/CABINET_DEVICE_SESSIONS_RFC.md` §7.1 |
