@@ -20,6 +20,21 @@ CONNECTORS = [
     {"kind": "microsoft_todo", "integration": "tasks", "label": "Microsoft To Do"},
     {"kind": "microsoft_onedrive", "integration": "drive", "label": "OneDrive"},
 ]
+# The callback's error toasts (and the "Integration" fallback name) come from LANG_DICT templates the connector's label
+# fills in, so the t() stub serves their real English text: the toast then proves the key, the template and the name
+# together. Every other key stays "T:<key>".
+_ENGLISH_KEYS = ("toast.scope_mail", "toast.scope_tasks", "toast.scope_generic", "toast.connect_other_account",
+                 "toast.connect_error", "toast.platform_connected", "platform.integration")
+
+
+def _english() -> dict:
+    body = re.search(r"const LANG_DICT = \{(.*?)\n      \};", _HTML, re.S).group(1)
+    block = re.search(r"\n        en: \{(.*?)\n        \},", body, re.S).group(1)
+    return dict(re.findall(r'^\s*"([\w.]+)": "((?:[^"\\]|\\.)*)",?$', block, re.M))
+
+
+_EN = _english()
+_TEXTS = {key: _EN.get(key) for key in _ENGLISH_KEYS}
 
 
 def _helpers() -> str:
@@ -32,7 +47,8 @@ def _helpers() -> str:
 def _run(body: str, connectors=CONNECTORS):
     script = (
         'const API = ""; const toasts = []; let fetches = 0;\n'
-        'function t(key) { return "T:" + key; }\n'
+        f'const TEXTS = {json.dumps(_TEXTS)};\n'
+        'function t(key) { return key in TEXTS ? TEXTS[key] : "T:" + key; }\n'
         'function showToast(msg, type) { toasts.push([msg, type]); }\n'
         f'const CONNECTORS = {json.dumps(connectors)};\n'
         'globalThis.fetch = async (url) => { fetches += 1; if (url !== "/api/connectors") throw new Error(url);\n'

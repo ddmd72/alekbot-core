@@ -45,7 +45,8 @@ _PAGE = """
                 "link-pin-error": {{ textContent: "" }}, "passkeys-resume-hint": {{ classList: {{ remove() {{}} }} }} }};
   const document = {{ getElementById: (id) => els[id] }};
   const API = "";
-  const t = (k) => k;
+  const TEXTS = {texts};
+  const t = (k) => (k in TEXTS ? TEXTS[k] : k);
   const escapeHtml = (s) => String(s);
   const showToast = (m, kind) => log.toasts.push([m, kind || "success"]);
   const loadPlatforms = () => {{ log.loaded++; }};
@@ -83,10 +84,21 @@ _OK = [200, {"success": True}]
 _PENDING = {"id": "telegram", "label": "Telegram", "value": "555"}
 
 
+def _english() -> dict:
+    body = re.search(r"const LANG_DICT = \{(.*?)\n      \};", _HTML, re.S).group(1)
+    block = re.search(r"\n        en: \{(.*?)\n        \},", body, re.S).group(1)
+    return dict(re.findall(r'^\s*"([\w.]+)": "((?:[^"\\]|\\.)*)",?$', block, re.M))
+
+
+# The "linked" toast is a LANG_DICT template the platform's label fills in, so t() serves its real English text and the
+# toast proves the key, the template and the name together; every other key stays the bare key.
+_TEXTS = json.dumps({"toast.platform_linked": _english().get("toast.platform_linked")})
+
+
 def _page(call: str, *, answers, marker="false", step_up="true", pin_answers="[]", stored=None, search='""') -> dict:
     script = _PAGE.format(
         call=call, answers=json.dumps(answers), marker=marker, step_up=step_up, pin_answers=pin_answers,
-        stored=json.dumps(stored or {}), search=search,
+        stored=json.dumps(stored or {}), search=search, texts=_TEXTS,
         constants="\n".join(_constant(n) for n in ("PENDING_LINK_KEY", "LINKABLE")) + "\nlet _linkAwaitingPin = null;",
         functions="\n".join(_function(n) for n in _NAMES))
     out = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30, check=True).stdout
@@ -171,7 +183,7 @@ def test_a_locked_account_closes_the_pin_entry():
 def _field_page(call, *, answers, stored):
     script = _PAGE.format(
         call=call, answers=json.dumps(answers), marker="false", step_up="true", pin_answers="[]",
-        stored=json.dumps(stored), search='""',
+        stored=json.dumps(stored), search='""', texts=_TEXTS,
         constants="\n".join(_constant(n) for n in ("PENDING_LINK_KEY", "LINKABLE")) + "\nlet _linkAwaitingPin = null;",
         functions="\n".join(_function(n) for n in _NAMES)).replace(
         "process.stdout.write(JSON.stringify({ outcome,", 'process.stdout.write(JSON.stringify({ field: els["input-telegram"].value, outcome,')
