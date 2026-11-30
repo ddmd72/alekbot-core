@@ -10,6 +10,7 @@ from ..domain.owner_timezone import FALLBACK_TIMEZONE, ResolvedOwnerZone, failur
 from ..ports.account_repository import AccountRepository
 from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
+from ..domain.account_log_id import short_account_id
 
 
 class OwnerTimezoneResolver:
@@ -33,7 +34,7 @@ class OwnerTimezoneResolver:
                 return self._unresolved(account_id, None, step.unresolved or "")
             if step.owner_count > 1:
                 logger.warning(
-                    "[OwnerZone] account %s has %d owners; the timezone of the first is used", account_id[:8], step.owner_count,
+                    "[OwnerZone] account %s has %d owners; the timezone of the first is used", short_account_id(account_id), step.owner_count,
                 )
             resolved = owner_zone(await self._user_repo.get_user(step.owner_id))
             if resolved.unresolved is not None:
@@ -45,6 +46,6 @@ class OwnerTimezoneResolver:
     @staticmethod
     def _unresolved(account_id: str, owner_id: Optional[str], why: str) -> ResolvedOwnerZone:
         logger.warning(
-            "[OwnerZone] owner timezone unresolved for account %s: %s; using %s", account_id[:8], why, FALLBACK_TIMEZONE,
+            "[OwnerZone] owner timezone unresolved for account %s: %s; using %s", short_account_id(account_id), why, FALLBACK_TIMEZONE,
         )
         return ResolvedOwnerZone(owner_id, FALLBACK_TIMEZONE)

@@ -42,6 +42,7 @@ from ..ports.biographical_cache_port import BiographicalCacheRefresher
 from ..ports.repository import FactRepository
 from ..ports.task_queue import TaskQueue
 from ..utils.logger import logger
+from ..domain.account_log_id import short_account_id
 
 if TYPE_CHECKING:
     from .configuration_service import ConfigurationService
@@ -254,7 +255,7 @@ class FactLifecycleSweepService:
         # Written in log-only mode too: the numbers are what the owner reads before the janitor is switched on.
         await self._counters.record_sweep(account_id, day, snapshot)
         logger.info(
-            f"[FactLifecycle] account={account_id[:8]} due={snapshot.due} newly_due={plan.newly_due} "
+            f"[FactLifecycle] account={short_account_id(account_id)} due={snapshot.due} newly_due={plan.newly_due} "
             f"no_decision={snapshot.no_decision} staled={staled} would_stale={would_stale} deferred={deferred} conflicts={conflicts} "
             f"backlog={stale_count} breaker={reason or BREAKER_OK} review_enqueued={snapshot.review_enqueued} dry_run={self._dry_run}"
         )
@@ -296,10 +297,10 @@ class FactLifecycleSweepService:
         if reason is None:
             return 0
         if owner.owner_user_id is None:
-            logger.warning(f"[FactLifecycle] review due for account {account_id[:8]} ({reason}) but it has no owner; not enqueued")
+            logger.warning(f"[FactLifecycle] review due for account {short_account_id(account_id)} ({reason}) but it has no owner; not enqueued")
             return 0
         if self._task_queue is None:
-            logger.warning(f"[FactLifecycle] review due for account {account_id[:8]} ({reason}) but there is no task queue; not enqueued")
+            logger.warning(f"[FactLifecycle] review due for account {short_account_id(account_id)} ({reason}) but there is no task queue; not enqueued")
             return 0
         created = await self._task_queue.enqueue_worker_task(
             FACT_REVIEW_TASK,
@@ -309,7 +310,7 @@ class FactLifecycleSweepService:
         )
         await self._review_store.mark_enqueued(account_id, now)
         logger.info(
-            f"[FactLifecycle] review {'enqueued' if created else 'already queued today'} for account {account_id[:8]} ({reason})"
+            f"[FactLifecycle] review {'enqueued' if created else 'already queued today'} for account {short_account_id(account_id)} ({reason})"
         )
         return 1
 
@@ -331,7 +332,7 @@ class FactLifecycleSweepService:
                     logger.info(f"[FactLifecycle] fact {due.fact_id[:8]} changed since it was read; skipped until the next run")
                 except Exception as error:
                     logger.error(
-                        f"[FactLifecycle] staling fact {due.fact_id[:8]} of account {account_id[:8]} failed "
+                        f"[FactLifecycle] staling fact {due.fact_id[:8]} of account {short_account_id(account_id)} failed "
                         f"({type(error).__name__}); the run stops", exc_info=True,
                     )
                     raise
@@ -345,7 +346,7 @@ class FactLifecycleSweepService:
     def _hold_back(self, account_id: str, reason: str, held: int) -> Optional[str]:
         """The breaker is tripped in write mode: log it; the alert line is returned only when a due fact with a decision was
         actually held back (the snapshot and the ops line report a tripped breaker either way)."""
-        logger.warning(f"[FactLifecycle] breaker tripped for account {account_id[:8]}: {reason}; {held} due facts not staled")
+        logger.warning(f"[FactLifecycle] breaker tripped for account {short_account_id(account_id)}: {reason}; {held} due facts not staled")
         return breaker_alert(account_id, reason, held) if held else None
 
     async def _alert(
@@ -392,7 +393,7 @@ class FactLifecycleSweepService:
     async def _mark(account_id: str, what: str, write: Awaitable[bool]) -> None:
         """A review-state mark; an account without a state document gives False, which only means the alert may repeat."""
         if not await write:
-            logger.warning(f"[FactLifecycle] the {what} of account {account_id[:8]} was not recorded: no review state")
+            logger.warning(f"[FactLifecycle] the {what} of account {short_account_id(account_id)} was not recorded: no review state")
 
     async def _post_line(
         self,

@@ -8,6 +8,7 @@ from ..ports.account_repository import AccountRepository
 from ..ports.alert_sink import AlertSinkPort
 from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
+from ..domain.account_log_id import short_account_id
 
 
 class BillingDailySummaryTask:
@@ -53,7 +54,7 @@ class BillingDailySummaryTask:
                 None,
             )
             profile = await self._user_repo.get_user(owner_id) if owner_id else None
-            name = profile.display_name if profile else account.account_id[:8]
+            name = profile.display_name if profile else short_account_id(account.account_id)
 
             lines.append(
                 f"*{name}*\n"

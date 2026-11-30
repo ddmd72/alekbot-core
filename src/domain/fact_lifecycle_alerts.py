@@ -9,6 +9,7 @@ from .fact_review_question import FactReviewQuestion, QuestionStatus
 from .fact_review_rules import POOL_CAP, QUEUE_ALERT, REVIVE_WINDOW, QueueAlertAction, queue_alert
 from .fact_review_state import FactReviewState
 from .fact_write_context import as_utc
+from .account_log_id import short_account_id
 
 OLDEST_STALE_GRACE: Final[timedelta] = timedelta(days=2)       # the oldest stale fact may be this much older than the interval
 OLDEST_ALERT_REPEAT: Final[timedelta] = timedelta(days=7)      # while it stays so, the alert repeats this often
@@ -85,7 +86,7 @@ def revive_alert(account_id: str, revived: Sequence[Tuple[str, int]]) -> str:
     """The 🚨 for facts this run revived again within `REVIVE_WINDOW`: each fact's id and its revives in the window."""
     named = ", ".join(f"{fact_id[:8]} ({count}×)" for fact_id, count in revived)
     return (
-        f"🚨 [FactReview] account {account_id[:8]}: revived again within {REVIVE_WINDOW.days} days, the horizon is "
+        f"🚨 [FactReview] account {short_account_id(account_id)}: revived again within {REVIVE_WINDOW.days} days, the horizon is "
         f"probably wrong: {named}"
     )
 
@@ -99,7 +100,7 @@ def expiry_errors_alert(expiry_tool_errors: int) -> Optional[str]:
 
 def breaker_alert(account_id: str, reason: str, held: int) -> str:
     """The line for a tripped breaker that held back `held` due facts."""
-    return f"breaker tripped for account {account_id[:8]}: {reason}. {held} due facts were not staled."
+    return f"breaker tripped for account {short_account_id(account_id)}: {reason}. {held} due facts were not staled."
 
 
 def account_message(account_id: str, breaker: Optional[str], lines: Iterable[str]) -> Optional[str]:
@@ -112,7 +113,7 @@ def account_message(account_id: str, breaker: Optional[str], lines: Iterable[str
         items.insert(0, breaker)
     if not items:
         return None
-    return "\n".join([f"🚨 Fact lifecycle, account {account_id[:8]}:", *(f"- {item}" for item in items)])
+    return "\n".join([f"🚨 Fact lifecycle, account {short_account_id(account_id)}:", *(f"- {item}" for item in items)])
 
 
 def purge_alert(overdue: int) -> str:

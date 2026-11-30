@@ -36,6 +36,7 @@ from ..ports.quota_service import QuotaService
 from ..ports.repository import FactRepository
 from ..utils.billed_scope import billed_scope
 from ..utils.logger import logger
+from ..domain.account_log_id import short_account_id
 
 Records = List[Tuple[str, Mapping[str, Any]]]
 
@@ -62,7 +63,7 @@ class MemoryRestoreService:
             try:
                 created = await self._people.create_absent(account_id, people, source)
             except ValueError as exc:
-                logger.error(f"[DataImport] stored confirmed people list unreadable account={account_id[:8]}: {exc}")
+                logger.error(f"[DataImport] stored confirmed people list unreadable account={short_account_id(account_id)}: {exc}")
                 created = False
             if created:
                 part.imported += 1
@@ -83,7 +84,7 @@ class MemoryRestoreService:
             try:
                 created = await self._answers.create_absent(account_id, answers)
             except ValueError as exc:
-                logger.error(f"[DataImport] stored profile answers unreadable account={account_id[:8]}: {exc}")
+                logger.error(f"[DataImport] stored profile answers unreadable account={short_account_id(account_id)}: {exc}")
                 created = False
             if created:
                 part.imported += 1

@@ -11,6 +11,7 @@ from ..ports.account_repository import AccountRepository
 from ..ports.system_config_store import SystemConfigStore
 from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
+from ..domain.account_log_id import short_account_id
 
 
 # How long a process trusts its cached SYSTEM level (CONFIG_OVERRIDE_HIERARCHY_RFC §4.3): the main service's write
@@ -104,13 +105,13 @@ class ConfigurationService:
         try:
             system = await self._system_level()
         except Exception as e:
-            logger.warning(f"⚙️ effective_for_account({account_id[:8]}): reading the SYSTEM level failed "
+            logger.warning(f"⚙️ effective_for_account({short_account_id(account_id)}): reading the SYSTEM level failed "
                            f"({type(e).__name__}); resolving without it")
             system = SystemLevel()
         try:
             account = await self._account_repo.get_account(account_id)
         except Exception as e:
-            logger.warning(f"⚙️ effective_for_account({account_id[:8]}): reading the account failed "
+            logger.warning(f"⚙️ effective_for_account({short_account_id(account_id)}): reading the account failed "
                            f"({type(e).__name__}); the SYSTEM defaults apply")
             return resolve(self._built_in, None, None, system)
         return resolve(self._built_in, account_level(account), None, system)

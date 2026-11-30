@@ -114,6 +114,7 @@ from ..ports.email_memory_batches import EmailMemoryBatches
 from ..ports.agent_factory_port import AgentFactoryPort
 from ..ports.long_turn_registry import LongTurnRegistry
 from ..utils.logger import logger
+from ..domain.account_log_id import short_account_id
 
 if TYPE_CHECKING:
     from ..infrastructure.agent_coordinator import AgentCoordinator
@@ -763,7 +764,7 @@ class UserAgentFactory(AgentFactoryPort):
             return
         exc = task.exception()
         if exc is not None:
-            logger.error(f"[UserAgentFactory] search snapshot warm-up failed for account {account_id[:8]}: "
+            logger.error(f"[UserAgentFactory] search snapshot warm-up failed for account {short_account_id(account_id)}: "
                          f"{type(exc).__name__}: {exc}", exc_info=exc)
 
     def _preload_agent_types(self) -> List[str]:

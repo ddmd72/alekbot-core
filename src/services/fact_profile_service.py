@@ -68,6 +68,7 @@ from ..ports.quota_service import QuotaService
 from ..ports.repository import FactRepository
 from ..utils.billed_scope import billed_scope
 from ..utils.logger import logger
+from ..domain.account_log_id import short_account_id
 
 SYSTEM_ACCOUNT = "SYSTEM"
 Atlas = Callable[[], Awaitable[Tuple[PlaceNames, str]]]
@@ -241,11 +242,11 @@ class FactProfileService:
         except Exception:
             tally.error = True
             points = ()
-            logger.error(f"[FactProfile] run failed account={account_id[:8]}", exc_info=True)
+            logger.error(f"[FactProfile] run failed account={short_account_id(account_id)}", exc_info=True)
         run = replace(tally.freeze(), open_points=points)
         scan = run.scan
         logger.info(
-            f"[FactProfile] run account={account_id[:8]} scanned={scan.scanned} missing={scan.missing} "
+            f"[FactProfile] run account={short_account_id(account_id)} scanned={scan.scanned} missing={scan.missing} "
             f"stale={scan.stale_input + scan.stale_derivation} rederived={run.rederived} written={run.written} "
             f"failed={run.failed} deferred={run.deferred} lost_cas={run.lost_cas} flagged={run.flagged} usd={run.usd:.4f}")
         return run
@@ -295,7 +296,7 @@ class FactProfileService:
         try:
             return await self._confirmed_people.get(account_id)
         except Exception:
-            logger.error(f"[FactProfile] confirmed people unreadable account={account_id[:8]}")
+            logger.error(f"[FactProfile] confirmed people unreadable account={short_account_id(account_id)}")
             raise
 
     async def _read_answers(self, account_id: str) -> ProfileAnswers:
@@ -306,7 +307,7 @@ class FactProfileService:
         try:
             return await self._profile_answers.get(account_id)
         except Exception:
-            logger.error(f"[FactProfile] profile answers unreadable account={account_id[:8]}")
+            logger.error(f"[FactProfile] profile answers unreadable account={short_account_id(account_id)}")
             raise
 
     @staticmethod
@@ -360,7 +361,7 @@ class FactProfileService:
                 await self._bio_cache.refresh_cache(owner_id=account_id)
                 tally.refreshed = True
             except Exception:
-                logger.warning(f"[FactProfile] baseline refresh failed account={account_id[:8]}", exc_info=True)
+                logger.warning(f"[FactProfile] baseline refresh failed account={short_account_id(account_id)}", exc_info=True)
 
     async def _rebuild_cards(self, account_id: str, tally: _Tally) -> None:
         """People cards (RFC §7): rebuilt from the current facts after the writes, so this run's profiles count and a fact
@@ -371,10 +372,10 @@ class FactProfileService:
             built = build_person_cards_counted(await self._repo.list_profile_people(account_id))
             await self._person_cards.replace_cards(account_id, built.cards)
         except Exception:
-            logger.error(f"[FactProfile] cards failed account={account_id[:8]}", exc_info=True)
+            logger.error(f"[FactProfile] cards failed account={short_account_id(account_id)}", exc_info=True)
             return
         tally.cards = len(built.cards)
-        logger.info(f"[FactProfile] cards account={account_id[:8]} cards={len(built.cards)} ambiguous={built.ambiguous}")
+        logger.info(f"[FactProfile] cards account={short_account_id(account_id)} cards={len(built.cards)} ambiguous={built.ambiguous}")
 
     # ------------------------------------------------------------------------------------------------ model calls
 

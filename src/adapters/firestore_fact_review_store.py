@@ -52,6 +52,7 @@ from ..domain.fact_review_state import FactReviewState
 from ..domain.messaging import MessageRef
 from ..ports.fact_review_store import FactReviewStore
 from ..utils.logger import logger
+from ..domain.account_log_id import short_account_id
 
 T = TypeVar("T")
 
@@ -261,7 +262,7 @@ class FirestoreFactReviewStore(FactReviewStore):
             transaction.set(state_ref, state_write, merge=list(state_write))
             return claimed
 
-        return await self._in_transaction(body, f"claim for account {account_id[:8]}")
+        return await self._in_transaction(body, f"claim for account {short_account_id(account_id)}")
 
     async def mark_appended(self, question_id: str, at: datetime) -> bool:
         return await self._move(question_id, lambda q: q.appended(at))
@@ -392,7 +393,7 @@ class FirestoreFactReviewStore(FactReviewStore):
             for ref, document in documents:
                 transaction.set(ref, document)
 
-        await self._in_transaction(body, f"quote translations of account {account_id[:8]}")
+        await self._in_transaction(body, f"quote translations of account {short_account_id(account_id)}")
 
     async def get_quote_translations(
         self, account_id: str, language: str, digests: Sequence[str],
@@ -499,7 +500,7 @@ class FirestoreFactReviewStore(FactReviewStore):
             transaction.set(state_ref, write, merge=list(write))
             return True
 
-        return await self._in_transaction(body, f"review state of account {account_id[:8]}")
+        return await self._in_transaction(body, f"review state of account {short_account_id(account_id)}")
 
     async def _move(
         self,

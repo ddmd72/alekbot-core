@@ -63,6 +63,7 @@ from ..ports.repository import FactRepository
 from ..ports.session_store import SessionStore
 from ..ports.task_queue import TaskQueue
 from ..utils.logger import logger
+from ..domain.account_log_id import short_account_id
 
 if TYPE_CHECKING:
     from .fact_question_texts import FactQuestionTexts
@@ -136,7 +137,7 @@ class FactAnswerService(ChoiceHandlerPort):
         now = as_utc(at)
         question = await self._question(question_id)
         if question is None or not question.asked_of(account_id, user_id):
-            logger.info(f"[FactAnswer] question {question_id} not found for account {account_id[:8]}")
+            logger.info(f"[FactAnswer] question {question_id} not found for account {short_account_id(account_id)}")
             return AnswerResult.NOT_FOUND
         if question.is_profile:
             return await self._not_applied(question, now, "a profile question is answered by its own path, not by apply")
@@ -585,15 +586,15 @@ class FactAnswerService(ChoiceHandlerPort):
         kept). Best effort: the answer is written, so a failure here is a WARNING and never the answer's."""
         try:
             if not await self._review_store.mark_undigested(account_id, now):
-                logger.warning(f"[FactAnswer] account {account_id[:8]} has no review state; undigested_since not set")
+                logger.warning(f"[FactAnswer] account {short_account_id(account_id)} has no review state; undigested_since not set")
         except Exception as exc:
-            logger.warning(f"[FactAnswer] undigested_since of account {account_id[:8]} not set: {type(exc).__name__}: {exc}")
+            logger.warning(f"[FactAnswer] undigested_since of account {short_account_id(account_id)} not set: {type(exc).__name__}: {exc}")
 
     async def _count(self, account_id: str, now: datetime, counts: Dict[CounterField, int]) -> None:
         try:
             await self._counters.add(account_id, counter_day(now), counts)
         except Exception as exc:
             logger.warning(
-                f"[FactAnswer] {', '.join(c.value for c in counts)} not counted for account {account_id[:8]}: "
+                f"[FactAnswer] {', '.join(c.value for c in counts)} not counted for account {short_account_id(account_id)}: "
                 f"{type(exc).__name__}"
             )
