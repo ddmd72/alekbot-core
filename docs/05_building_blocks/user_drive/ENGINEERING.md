@@ -203,7 +203,10 @@ no drive id. Every move to `DISCONNECTED` or `NEEDS_RECONNECT` opens the deletio
   file again". A tag of a DISCONNECTED connection answers "no longer connected".
 - **Mounts and paths.** Every chat-facing path is `<mount>/<path>` (`src/domain/drive_mounts.py::canonical_path`,
   `resolve_path`). A path without a drive name is on the primary; with no primary and exactly one live mount it resolves
-  to that mount. Below the chat-facing producers paths stay connection-relative (index, mirror, stored note snapshots).
+  to that mount. Under the connector audience, when the owner's primary is hidden from the connector, `mounts` moves the
+  pointer to the first visible live drive and marks it `Mount.primary_stand_in`; the connector's `/` listing then prints
+  `PRIMARY_STAND_IN_LABEL` for that drive instead of "primary". The Cabinet's bot-scope picker shows what the connector
+  reads (a separate, narrower set) under its tray, with a link to the connector's own picker. Below the chat-facing producers paths stay connection-relative (index, mirror, stored note snapshots).
 - **Settings and the access policy.** Written only by `DriveConnectionService` from the Cabinet (the specialist has no
   tool for them, REQ-ARCH-34): `searched_by_default`, the **scope** (`scope_folder_ids` or `scope_whole_drive`, never
   both; neither means the feed's default: the App Folder, or nothing on an account-wide drive), the **write folder**

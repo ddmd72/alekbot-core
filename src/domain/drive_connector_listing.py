@@ -5,7 +5,7 @@ connector access, never its write folder, its search scope or a writable / read-
 use for. The heading is chat's `MOUNT_LISTING_HEADING`.
 
 Public interface:
-    CONNECTOR_TOPS_HEAD
+    CONNECTOR_TOPS_HEAD, PRIMARY_STAND_IN_LABEL
     ConnectorMountRow (frozen)
     connector_mount_row(mount, search, *, note, folder_paths, more) -> ConnectorMountRow
     render_connector_mount_listing(rows) -> str
@@ -22,6 +22,10 @@ from .drive_mounts import MOUNT_LISTING_HEADING, canonical_path, drive_note_line
 from .drive_search_line import SearchLine
 
 CONNECTOR_TOPS_HEAD = "Folders shared with this connector on {drive}:"
+# The connector's table moved the primary pointer here because the owner's own primary drive is not shared with it:
+# the model must not read this drive as the owner's primary, only as where a path without a drive name goes.
+PRIMARY_STAND_IN_LABEL = ("default for paths without a drive name here; the user's primary drive is not shared "
+                          "with this connector")
 
 
 @dataclass(frozen=True)
@@ -35,6 +39,7 @@ class ConnectorMountRow:
     more: int                        # how many connector folders the row does not name
     searched_by_default: bool
     note: str                        # the owner's drive note, already bounded
+    primary_stand_in: bool = False   # `primary` is the connector's stand-in, not the owner's primary drive
 
 
 def connector_mount_row(mount: Mount, search: Optional[SearchLine], *, note: str, folder_paths: Sequence[str],
@@ -48,13 +53,13 @@ def connector_mount_row(mount: Mount, search: Optional[SearchLine], *, note: str
                              whole=access is not None and access.whole,
                              folders=tuple(canonical_path(mount.name, p) for p in folder_paths), more=max(0, more),
                              searched_by_default=connection.searched_by_default,
-                             note=drive_note_line(note) if note else "")
+                             note=drive_note_line(note) if note else "", primary_stand_in=mount.primary_stand_in)
 
 
 def _render(row: ConnectorMountRow) -> str:
     parts: List[str] = []
     if row.primary:
-        parts.append("primary")
+        parts.append(PRIMARY_STAND_IN_LABEL if row.primary_stand_in else "primary")
     parts.append(row.drive.value)
     if row.search is not None:
         parts.append(f"search {row.search.value}")

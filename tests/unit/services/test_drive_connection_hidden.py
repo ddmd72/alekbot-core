@@ -201,3 +201,27 @@ async def test_a_connection_gone_before_the_write_is_not_connected():
     with pytest.raises(DriveNotConnectedError):
         await svc.set_connector_access(USER, "conn-1", ConnectorAccess.whole_drive(), capabilities=AREA,
                                        root_item_id=ROOT, folder_ancestries={})
+
+
+async def test_the_primary_stands_in_only_when_the_owners_primary_is_hidden():
+    _, hidden_primary = setup()                          # conn-1 is the primary and has no connector access
+    with connector_audience():
+        table = await hidden_primary.mounts(USER)
+    assert [(m.name, m.primary, m.primary_stand_in) for m in table.mounts] == [("Acme", True, True)]
+
+    _, visible_primary = setup(drive_access=ConnectorAccess.whole_drive())
+    with connector_audience():
+        table = await visible_primary.mounts(USER)
+    assert [(m.name, m.primary, m.primary_stand_in) for m in table.mounts] == [
+        ("Drive", True, False), ("Acme", False, False)]
+
+    outside = await hidden_primary.mounts(USER)
+    assert [m.primary_stand_in for m in outside.mounts] == [False, False]
+
+
+async def test_no_stand_in_without_a_primary_pointer():
+    repo, svc = setup()
+    repo.settings.pop(USER)
+    with connector_audience():
+        table = await svc.mounts(USER)
+    assert [(m.name, m.primary_stand_in) for m in table.mounts] == [("Acme", False)]

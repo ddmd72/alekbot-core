@@ -348,15 +348,22 @@ class DriveConnectionService:
     async def mounts(self, user_id: str) -> MountTable:
         """The user's mount tree, read fresh (RFC §11.1): the live connections, oldest first, with their held former
         names, and the primary the pointer names (ACTIVE or NEEDS_RECONNECT). Under the connector audience only the
-        visible drives, the pointer moved to the first visible live one when it names a hidden drive (§7.4)."""
+        visible drives, the pointer moved to the first visible live one when it names a hidden drive (§7.4); that mount
+        then carries `primary_stand_in` (it is the default for the connector, not the owner's primary)."""
         every = await self._visible_of(user_id)
         settings = await self._connections.get_settings(user_id)
         pointer = None if settings is None else settings.primary_connection_id
+        stand_in = False
         if _connector_reads():
             live = [c.connection_id for c in every if c.state in _LIVE]
             if pointer not in live:
+                pointed = await self._pointed(user_id)
+                stand_in = pointed is not None and not _visible(pointed) and bool(live)
                 pointer = live[0] if live else None
-        return mount_table(every, pointer, self._clock())
+        table = mount_table(every, pointer, self._clock())
+        if not stand_in:
+            return table
+        return MountTable(mounts=tuple(replace(m, primary_stand_in=m.primary) for m in table.mounts))
 
     async def connection_of_tag(self, user_id: str, tag: str) -> Optional[DriveConnection]:
         """The user's connection whose ref tag is `tag`, in any state (DISCONNECTED included); None when the user never

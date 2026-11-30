@@ -7,7 +7,7 @@ from src.domain.drive_connection import DriveConnection
 from src.domain.drive_connection_state import ConnectionState
 from src.domain.drive_connector_access import ConnectorAccess
 from src.domain.drive_connector_listing import (
-    CONNECTOR_TOPS_HEAD, connector_mount_row, render_connector_mount_listing,
+    CONNECTOR_TOPS_HEAD, PRIMARY_STAND_IN_LABEL, connector_mount_row, render_connector_mount_listing,
 )
 from src.domain.drive_mount import Mount
 from src.domain.drive_mounts import MOUNT_LISTING_HEADING
@@ -62,3 +62,19 @@ def test_a_search_line_prints_after_the_drive_line():
                                     primary=False), SearchLine.ON, note="", folder_paths=(), more=0)
     assert render_connector_mount_listing([row]).split("\n")[1] == (
         "- Drive: connected; search on; connector reads everything the bot sees on it; searched by default")
+
+
+def test_a_real_primary_prints_as_primary():
+    text = line(replace(DRIVE, connector_access=ConnectorAccess.whole_drive()))
+    assert text.startswith("- Drive: primary; connected;")
+    assert "not shared" not in text
+
+
+def test_a_stand_in_primary_is_the_default_for_unprefixed_paths_not_the_users_primary():
+    mount = Mount(connection=replace(DRIVE, connector_access=ConnectorAccess.whole_drive()), primary=True,
+                  primary_stand_in=True)
+    text = render_connector_mount_listing([connector_mount_row(mount, None, note="", folder_paths=(), more=0)]
+                                          ).split("\n")[1]
+    assert text.startswith(f"- Drive: {PRIMARY_STAND_IN_LABEL}; connected;")
+    assert "; primary;" not in text and not text.startswith("- Drive: primary")
+    assert "without a drive name" in text and "primary drive is not shared" in text
