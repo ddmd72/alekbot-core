@@ -15,7 +15,7 @@ designed in §26 and **built (slices S1–S6) and deployed 2026-10-19** (PRs #81
 **Answer from content** (the drive specialist retrieves, reads and passes to Smart the passages nearest a content request;
 Smart says what, the specialist decides how; owner questions OQ-A1–OQ-A3 resolved 2026-10-28) is designed in §28 and **built (rev 3.33, 2026-10-28) and deployed 2026-10-29**; §28.10 records what the build decided beyond the design.
 **Open bound and paging** (owner rule 2026-10-29: a drive text over 60 000 characters is never handed to a model whole; it is read
-through the index, by meaning or a page at a time; reverses A16, resolves OQ-2) is designed in §29 (rev 3.34), **built, not deployed** (§29.16 lists the build's deltas).
+through the index, by meaning or a page at a time; reverses A16, resolves OQ-2) is designed in §29 (rev 3.34), **built and live** (§29.16 lists the build's deltas).
 **Builds on:** [USER_DRIVE_RFC.md](USER_DRIVE_RFC.md) (Step 1, live: CRUD over the user's OneDrive App Folder).
 Replaces that RFC's §5 "Step 2" placeholder.
 **Precedents reused:** email index ([GMAIL_EMAIL_INDEXING_RFC.md](GMAIL_EMAIL_INDEXING_RFC.md), `IndexedEmail`),
@@ -2325,7 +2325,7 @@ Values in `src/domain/drive_index_params.py` unless named otherwise.
 
 ---
 
-## 25. Search v2 (rev 3.20 design, 2026-10-13; implemented on `asm/drive-search-v2`, not deployed, rev 3.21)
+## 25. Search v2 (rev 3.20 design, 2026-10-13; implemented, live, rev 3.21)
 
 Owner decisions D14–D28, and D29 by the arbiter under the owner's delegation (§21). Built on branch
 `asm/drive-search-v2`, created from tag `drive-search-v1` (the Slice 2+4 tip after the GPT-6 Luna switch). There is
@@ -5564,7 +5564,7 @@ unmeasured language.
 | `MIRROR_PLAN_VERSION` / `RENDER_VERSION` | 1 / 1 | the mirror digest and the file layout; either bump re-seeds the due flags (§27.9.4) |
 | `DRIVE_TRANSCRIBE_ENABLED` | off until the owner enables | `os.getenv`, an optional knob, deployed as a Cloud Build substitution (Δ145) |
 
-### 27.19 T1 as built (rev 3.26, 2026-10-21; branch `feat/drive-transcripts`, not deployed)
+### 27.19 T1 as built (rev 3.26, 2026-10-21; live)
 What the code does today, so the reasoning above is not read as the state of the system. Where this list and an older paragraph
 disagree, the Δ136–Δ175 rows win.
 
@@ -5617,7 +5617,7 @@ that text, and where they disagree with an older paragraph the row wins. No mode
 
 ---
 
-## 28. Answer from content (rev 3.33, 2026-10-28; built, not deployed)
+## 28. Answer from content (rev 3.33, 2026-10-28; live)
 
 *Built and deployed 2026-10-29 (rev 3.33; §28.10 lists the build's deltas). Serves G2 (§1, "a clause, an amount or a date inside a document, with the file it came from")
 and the third query type of the owner decisions of 2026-10-11 (Smart uses the documents as a knowledge base), from the
@@ -6173,11 +6173,11 @@ Engineering decisions taken here: A1–A18, each with its reason above. The para
 | evals | `scripts/validation/drive_eval/excerpts_eval.py`, `specialist_ab.py`, `owner_notes_overlay.py`, `fixture_texts_afc.py`; gold `tests/fixtures/drive_eval/gold_specialist_afc.json` |
 | mutation targets | `tests/support/mutation_targets.py` (the six domain modules) |
 
-## 29. Open bound and paging (rev 3.34, 2026-10-29; built, not deployed)
+## 29. Open bound and paging (rev 3.34, 2026-10-29; live)
 
 *Designed 2026-10-29 after an incident on a call (§29.1). The owner fixed the rule (§29.2) and the scope; the engineering
 decisions are L1–L13. Reverses A16 and resolves OQ-2 (§29.12). Code is cited at `main` `55c2d298`. Every example is
-invented; a file's path in a text below is written `‹path›`. Built: no.*
+invented; a file's path in a text below is written `‹path›`. Built and live.*
 
 ### 29.1 Problem
 
@@ -6534,7 +6534,7 @@ reaches Smart whole as an attachment. One log line per vision open measures the 
   recall at or above the AFC bar; the call origin passes as chat does.
 - **G3 `smart_dry_run`, before and after** at equal repeats: the `whole_file` cases (short files) still open whole.
 
-### 29.16 As built: deltas and code citations (built, not deployed)
+### 29.16 As built: deltas and code citations (built and live)
 
 Deltas from the plan and the text above, declared:
 - **B1** `drive_open_bound.py` holds `refuses`, `bound`, `refusal_text`, `path_subject`. The cut itself (`head_at_paragraph`,

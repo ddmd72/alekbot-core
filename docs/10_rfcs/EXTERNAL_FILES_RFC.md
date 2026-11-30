@@ -210,12 +210,15 @@ Facts that shape the design:
   `src/composition/application_graph.py:362-368`). All three consumers (DocPlanner, PdfGenerator, HtmlPageGenerator)
   are ASYNC. FileManagement and the drive specialist opt out (`src/infrastructure/agent_manifest.py:528`, `:572`;
   USER_DRIVE_RFC §4.4: waste, double fetch, a page per not-connected call).
-- **Audio is not transcribed on open.** The production `FileConversionService` gets no transcriber
-  (`src/composition/service_container.py:449-459`; `audio_service` stays `None`, `file_conversion_service.py:117`,
-  `:127`), so an opened audio file answers "Audio transcription is not available" (`file_conversion.py:240-246`).
-  Only voice messages are transcribed (the handler's own `audio_service`, `application_graph.py:936-943`). A drive
-  recording the indexer has transcribed opens as its transcript (`drive_operations.py:1031-1041`, USER_DRIVE_INDEXING_RFC
-  §27). The gap is a recorded defect: `tests/unit/composition/wiring_none_ledger.txt:72` (`defect:D3`, deferred to U3).
+- **Audio is transcribed on open only for a chat file.** The transcriber (the OpenAI transcription adapter, built only
+  when `OPENAI_API_KEY` is set, `src/composition/document_service_setup.py:44-54`) is passed into the document service
+  (`src/composition/service_container.py:463-471`), which the `FileConversionService` reads through
+  (`file_conversion_service.py:277-278`, `:376-381`). `DocumentService._audio` transcribes only a `chat`-store file and
+  never for a prefetch (`document_service.py:259-262`); a drive, email, workspace or skill audio file, and an audio
+  file without a transcriber (no OpenAI key), answers "Audio transcription is not available"
+  (`document_presentation.py:66-67`, `document_open_texts.py:50-55`). Voice messages are transcribed by the handler's
+  own `audio_service`, the same transcriber (`application_graph.py:393`). A drive recording the indexer has transcribed
+  opens as its transcript (`drive_operations.py:1036-1041`, USER_DRIVE_INDEXING_RFC §27).
 - **The drive's store branches live in `DriveOperations`** (`src/infrastructure/drive_operations.py`), shared by the
   drive specialist and FileManagement: folders, the archived and live transcripts, the owner's note line, the §29 open
   bound (refusal before download for an indexed text above 60 000 characters, head and cut line otherwise), the vision
