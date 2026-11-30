@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from src.domain.account_log_id import short_account_id
 from src.domain.agent import AgentStatus
 from src.domain.request_context import RequestContext
 from src.ports.fact_management_port import FactManagementPort
@@ -25,7 +26,7 @@ async def test_consolidate_without_a_fact_management_port_fails_logs_and_touches
 
     assert response.status == AgentStatus.FAILED
     assert response.error == "Consolidation needs the fact management port; none is wired"
-    assert len(errors) == 1 and "no fact management port is wired" in errors[0] and _ACCOUNT_ID[:8] in errors[0]
+    assert len(errors) == 1 and "no fact management port is wired" in errors[0] and short_account_id(_ACCOUNT_ID) in errors[0]
     deliberate.assert_not_awaited()
     agent._llm.generate_content.assert_not_awaited()
     agent._bio_cache.refresh_cache.assert_not_awaited()

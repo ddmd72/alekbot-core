@@ -8,6 +8,7 @@ from typing import List
 
 import pytest
 
+from src.domain.account_log_id import short_account_id
 from src.domain.owner_timezone import FALLBACK_TIMEZONE, ResolvedOwnerZone
 from src.services.owner_timezone_resolver import OwnerTimezoneResolver
 from tests.unit.services.test_consolidation_owner_timezone import ACCOUNT, Accounts, Users, account, profile
@@ -41,7 +42,7 @@ async def test_no_account_gives_no_owner_utc_and_one_warning(caplog):
     assert resolved == ResolvedOwnerZone(None, FALLBACK_TIMEZONE) and FALLBACK_TIMEZONE == "UTC"
     assert users.asked == []
     (found,) = warnings(caplog)
-    assert UNRESOLVED in found and ACCOUNT[:8] in found and "account not found" in found and found.endswith("; using UTC")
+    assert UNRESOLVED in found and short_account_id(ACCOUNT) in found and "account not found" in found and found.endswith("; using UTC")
 
 
 async def test_an_account_without_an_owner_gives_no_owner_utc_and_one_warning(caplog):
@@ -66,7 +67,7 @@ async def test_several_owners_give_the_first_ones_zone_and_one_warning(caplog):
     assert resolved == ResolvedOwnerZone("ann", TOKYO)
     assert users.asked == ["ann"]
     (found,) = warnings(caplog)
-    assert "2 owners" in found and ACCOUNT[:8] in found and UNRESOLVED not in found
+    assert "2 owners" in found and short_account_id(ACCOUNT) in found and UNRESOLVED not in found
 
 
 @pytest.mark.parametrize("zone", ["Mars/Olympus", ""])

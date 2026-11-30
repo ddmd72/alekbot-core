@@ -20,6 +20,7 @@ from src.adapters.firestore_memory_write_lease import FirestoreMemoryWriteLease
 from src.adapters.in_memory_provider_resilience import InMemoryProviderResilience
 from src.agents.consolidation_agent import ConsolidationAgent
 from src.config.environment import EnvironmentConfig
+from src.domain.account_log_id import short_account_id
 from src.domain.agent import AgentConfig, AgentResponse
 from src.domain.billing import BillingAccount
 from src.domain.email import IndexedEmail
@@ -191,7 +192,7 @@ async def test_several_owners_use_the_first_in_sorted_order_and_warn_once(queue,
 
     assert coordinator.zones == [TOKYO]
     several = [w for w in warnings(caplog) if "2 owners" in w]
-    assert len(several) == 1 and ACCOUNT[:8] in several[0]
+    assert len(several) == 1 and short_account_id(ACCOUNT) in several[0]
     assert unresolved(caplog) == []
 
 
@@ -228,7 +229,7 @@ async def test_anything_unresolved_gives_utc_one_warning_and_the_batch_still_run
     assert coordinator.zones == ["UTC"], "the batch is still routed, with UTC"
     assert (await queue.collection.document("b1").get()).exists is False, "and consolidated"
     found = unresolved(caplog)
-    assert len(found) == 1 and ACCOUNT[:8] in found[0] and found[0].endswith("; using UTC")
+    assert len(found) == 1 and short_account_id(ACCOUNT) in found[0] and found[0].endswith("; using UTC")
 
 
 async def test_a_raising_store_names_the_exception_in_the_warning(queue, db, coordinator, caplog):
