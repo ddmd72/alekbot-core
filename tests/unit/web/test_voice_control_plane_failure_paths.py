@@ -87,3 +87,48 @@ async def test_a_summary_failure_whose_alert_also_fails_still_closes_the_call():
     assert resp.status_code == 200
     assert len(w.alerts.calls) == 1 and f"summary failed for call {fingerprint('c1')}" in w.alerts.calls[0]
     assert "voice_one_call:u1" not in w.keys()                 # the marker is released all the same
+
+
+async def test_the_marker_is_released_before_the_summary_is_written():
+    w = World()
+    await w.store.set("voice_one_call:u1", {"in_flight": True}, ttl_s=600)
+    seen = []
+
+    async def summary(**kwargs) -> None:
+        seen.append("voice_one_call:u1" in w.keys())
+
+    app = Quart("voice_control_plane_marker_first")
+    app.register_blueprint(create_voice_control_plane_blueprint(
+        ephemeral_store=w.store, quota_service=Recorder(), prompt_content_store=Recorder(),
+        summary_consumer=summary, oidc_verifier=_relay_only, alert_sink=w.alerts, digest_key=b"k" * 32))
+    resp = await app.test_client().post("/voice/submit-transcript", json=CALL, headers=RELAY)
+    assert resp.status_code == 200
+    assert seen == [False]           # a caller ringing straight back is not refused while the summary runs
+
+
+class _DeleteFailsOnce(FirestoreEphemeralStore):
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.failed = False
+
+    async def delete(self, key: str) -> None:
+        if not self.failed:
+            self.failed = True
+            raise RuntimeError("firestore unavailable")
+        await super().delete(key)
+
+
+async def test_a_failed_early_release_is_retried_when_the_call_closes(caplog):
+    db = EvalDb()
+    store = _DeleteFailsOnce(db, collection="voice")
+    await store.set("voice_one_call:u1", {"in_flight": True}, ttl_s=600)
+    summaries = Recorder()
+    app = Quart("voice_control_plane_release_retry")
+    app.register_blueprint(create_voice_control_plane_blueprint(
+        ephemeral_store=store, quota_service=Recorder(), prompt_content_store=Recorder(),
+        summary_consumer=summaries.summary, oidc_verifier=_relay_only, alert_sink=Recorder(), digest_key=b"k" * 32))
+    resp = await app.test_client().post("/voice/submit-transcript", json=CALL, headers=RELAY)
+    assert resp.status_code == 200
+    assert summaries.calls == ["c1"]                            # the summary still runs
+    assert "voice_one_call:u1" not in set(db.collection("voice").docs)
+    assert "one-call marker release failed, retried at the end" in caplog.text
