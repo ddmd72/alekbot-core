@@ -83,7 +83,7 @@ from src.infrastructure.agent_manifest import ALL_DESCRIPTORS, Intent
 from src.infrastructure.agent_registry import AgentRegistry
 from src.infrastructure.delegation_engine import DelegationEngine, ToolResult
 from src.infrastructure.drive_operations import DriveOperations
-from src.services.dry_run_workspace import DryRunWorkspace
+from scripts.validation.dry_run_workspace import DryRunWorkspace
 
 from scripts.validation.drive_intent_text_scan_logic import OLD_INTENTS
 
