@@ -58,6 +58,7 @@ covers:
   src/services/memory_inbox_service.py
   src/services/memory_inbox_triage_pass.py
   src/services/memory_inbox_final_pass.py
+  src/services/memory_restore_service.py
   src/services/overflow_routing_service.py
   src/services/search_enrichment_service.py
   src/services/interactive_choice_service.py
@@ -1327,7 +1328,22 @@ The third owner-confirmed path into facts (`docs/04_solution_strategy/decisions/
 owner restores `memory/facts.jsonl` of an export of this system from the Cabinet's "Restore" dialog; the part is
 never pre-selected, and a caller that names no parts sends no facts (`cabinet-zip.js` `importRequests`). Route
 `POST /api/user/import/batch` with `part: "facts"`, at most `IMPORT_FACTS_BATCH_LINES` (200) records per batch
-(`src/domain/user_data_import.py`, `src/services/user_data_import_service.py::UserDataImportService._facts_batch`).
+(`src/domain/user_data_import.py`; `UserDataImportService` checks the user and the format and hands every memory part
+to `src/services/memory_restore_service.py::MemoryRestoreService`).
+
+- **Order and the two documents.** The same choice brings back `memory/confirmed_people.jsonl` (part
+  `confirmed_people`) and `memory/profile_answers.jsonl` (part `profile_answers`), one batch of the file's one line each
+  (`IMPORT_DOCUMENT_BATCH_LINES`), sent before the facts batches so a fact naming a listed person finds the list in
+  place; a file the archive lacks sends nothing. Each is read through its domain parser (`archived_confirmed_people`:
+  `parse_confirmed_people`, entry ids and counter kept, `source` one of `CONFIRMED_SOURCES`; `archived_profile_answers`:
+  `parse_profile_answers`, `answered_at` read back from ISO) and is `invalid` when the record id or its `account_id` is
+  not the archive's account. It is written whole under the caller's account by `create_absent` on its port (one
+  transaction: read, create) only when the account has none: for the list, no document (a stored list always holds at
+  least the user entry, and is the owner's); for the answers, what `get` reads as `EMPTY_ANSWERS` (no document, or one
+  with no answer). Otherwise `present`, nothing changed; a stored document that does not parse is also left as it is
+  (`present`, logged). Into another account each answer's `question_id` is derived again for the caller
+  (`profile_question_id`); `lineage_id` and names are kept (facts keep their lineages). No refresh follows: the
+  profiler, consolidation, the mail cards and the review read both stores fresh.
 
 - **Which archives.** Any `alek-export` v1 (`check_format`), also another account's; mail and transcripts still use
   `check_manifest` (same user and account). `archived_fact` rewrites `account_id` and `created_by_user_id` to the
@@ -1345,8 +1361,7 @@ never pre-selected, and a caller that names no parts sends no facts (`cabinet-zi
   written, and the same batch can be sent again. No fact text is logged.
 - **After a batch that created something** the biographical cache of the account is refreshed (§4.1). Cards of people are
   rebuilt by the next profile run.
-- **Not restored.** The confirmed people list and the profile answers (both are in the archive), and anything derived
-  (person cards, the baseline cache).
+- **Not restored.** Anything derived (person cards, the baseline cache).
 - **Safe re-run.** Every ingredient is idempotent: a batch sent twice reports the second time `present` and writes
   nothing; an interrupted restore is finished by sending the whole archive again.
 

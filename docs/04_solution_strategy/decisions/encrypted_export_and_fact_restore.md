@@ -29,8 +29,15 @@ route limits concurrent scrypt runs.
   keep the same-user, same-account rule.
 - The restore asks what to restore. Mail index and transcripts are pre-selected, memory facts never; a caller that passes
   no selection sends no facts.
-- Not restored: the confirmed people list and the profile answers (they are in the archive); people cards and the
-  biographical cache are derived and rebuilt. Mail restore still trusts the vectors of archived mail cards.
+- The confirmed people list and the profile answers come back with the facts, in the same choice (the dialog's memory
+  row), as their own parts (`confirmed_people`, `profile_answers`, one line each) sent before the facts batches: whole,
+  create-only, under the caller's account, and only when that account has none (for the answers: none stored, or a
+  stored document with no answer). An existing one is never changed and counts `present`; a record that does not read
+  as the archive account's document counts `invalid` and does not stop the facts. Into another account each answer's
+  question id is derived again for the caller's account; fact lineages and names are kept. Nothing is refreshed after
+  either document: every reader reads the store fresh. The memory parts live in `MemoryRestoreService`.
+- People cards and the biographical cache are derived and rebuilt. Mail restore still trusts the vectors of archived
+  mail cards.
 
 ## Why
 
@@ -52,6 +59,10 @@ again explicitly at restore time.
   facts carry no space stamp.
 - **Overwrite or merge on restore.** The live store always wins; a restore never changes what memory holds now.
 - **Restoring facts by default.** It cannot be undone and can duplicate.
+- **A separate choice for the people list and the profile answers.** Facts depend on them (a fact naming a listed person,
+  a profile question already answered); restoring facts without them asks the questions again and re-profiles by model.
+- **Merging an archived list or answers into stored ones.** Both are whole documents the owner wrote; a merge would
+  write a list or answers the owner never confirmed.
 
 ## Accepted effects
 
@@ -60,10 +71,10 @@ again explicitly at restore time.
 - Each open costs one scrypt run of about a quarter of a gigabyte of memory, hence the limit on concurrent runs.
 - A restored file travels about three times: sealed up, plain back, then in batches.
 - Restored facts are embedded now, which counts as use on the account.
+- An account that already has a people list or answers keeps them as they are: the archived ones are not added to them.
 
 ## Triggers
 
 - An installation with another embedding space: the mail vectors must then be computed again too.
-- A restore into an empty installation must keep the confirmed people or the profile answers.
 - Restores time out.
 - Duplicates are reported after a restore.
