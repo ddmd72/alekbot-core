@@ -1,3 +1,4 @@
+import re
 from typing import List, Optional
 from google.cloud import firestore
 from google.cloud.firestore import FieldFilter
@@ -10,6 +11,7 @@ from ..utils.timer import log_execution_time
 
 
 _PURPOSE = "invite"
+_DOC_ID = re.compile(r"[0-9a-f]{64}")   # the hex keyed digest: any other id never reaches a document path
 
 
 class FirestoreInviteCodeRepository(InviteCodeRepository):
@@ -17,7 +19,8 @@ class FirestoreInviteCodeRepository(InviteCodeRepository):
     Firestore implementation of InviteCodeRepository.
 
     The doc id is the keyed digest of the normalised code (SECRETS_AT_REST_RFC §2.5); no field holds the code, only
-    its non-secret hint. A lookup rebuilds the invite from the presented value.
+    its non-secret hint. A lookup rebuilds the invite from the presented value. The doc id is also the invite's
+    `invite_id`: a digest cannot be turned back into the code that redeems it.
     """
 
     def __init__(self, db_client, env_config: EnvironmentConfig, *, digest_key: bytes):
@@ -57,7 +60,10 @@ class FirestoreInviteCodeRepository(InviteCodeRepository):
 
         if invite_code.completed_at:
             data["completed_at"] = invite_code.completed_at
-            
+
+        if invite_code.purge_after:
+            data["purge_after"] = invite_code.purge_after
+
         return data
 
     def _doc_id(self, code: Optional[str]) -> str:
@@ -65,7 +71,7 @@ class FirestoreInviteCodeRepository(InviteCodeRepository):
             raise ValueError("An invite code is required to address its document")
         return keyed_digest(self._digest_key, _PURPOSE, normalise_invite_code(code))
 
-    def _from_firestore(self, doc_dict: dict, code: Optional[str] = None) -> InviteCode:
+    def _from_firestore(self, doc_dict: dict, doc_id: str, code: Optional[str] = None) -> InviteCode:
         """Convert Firestore document to InviteCode domain entity."""
         # Convert string type back to Enum
         invite_type = InviteType(doc_dict["type"])
@@ -84,12 +90,15 @@ class FirestoreInviteCodeRepository(InviteCodeRepository):
             used_at=doc_dict.get("used_at"),
             used_by_user_id=doc_dict.get("used_by_user_id"),
             completed_at=doc_dict.get("completed_at"),
+            purge_after=doc_dict.get("purge_after"),
+            invite_id=doc_id,
         )
 
     @log_execution_time
     async def create(self, invite_code: InviteCode) -> InviteCode:
         """Create a new invite code; refuse (ValueError) a code that is already stored, keeping the stored invite."""
-        ref = self.collection.document(self._doc_id(invite_code.code))
+        doc_id = self._doc_id(invite_code.code)
+        ref = self.collection.document(doc_id)
         data = self._to_firestore(invite_code)
 
         @firestore.async_transactional
@@ -102,6 +111,7 @@ class FirestoreInviteCodeRepository(InviteCodeRepository):
         if not await _create(self.db.transaction()):
             logger.error("Invite code collision: a new code matches a stored invite; refused")
             raise ValueError("Invite code already exists")
+        invite_code.invite_id = doc_id
         logger.debug("Created an invite code")
         return invite_code
 
@@ -110,10 +120,71 @@ class FirestoreInviteCodeRepository(InviteCodeRepository):
         """Retrieve an invite code by its code string."""
         if not normalise_invite_code(code or ""):
             return None
-        doc = await self.collection.document(self._doc_id(code)).get()
+        doc_id = self._doc_id(code)
+        doc = await self.collection.document(doc_id).get()
         if doc.exists:
-            return self._from_firestore(doc.to_dict(), code)
+            return self._from_firestore(doc.to_dict(), doc_id, code)
         return None
+
+    @log_execution_time
+    async def get_by_id(self, invite_id: str) -> Optional[InviteCode]:
+        """Retrieve an invite by its handle (the doc id); a malformed id reads nothing."""
+        if not isinstance(invite_id, str) or not _DOC_ID.fullmatch(invite_id):
+            return None
+        doc = await self.collection.document(invite_id).get()
+        return self._from_firestore(doc.to_dict(), invite_id) if doc.exists else None
+
+    @staticmethod
+    def _deletable(snap, user_id: str, account_id: str) -> bool:
+        """delete_unused's rule on the snapshot read in the transaction: present, unused, the caller's."""
+        if not snap.exists:
+            return False
+        doc = snap.to_dict()
+        return (doc.get("used_at") is None and doc.get("user_id") == user_id
+                and doc.get("account_id") == account_id)
+
+    @log_execution_time
+    async def delete_unused(self, invite_id: str, user_id: str, account_id: str) -> bool:
+        """Delete the creator's unused invite in one transaction; claim's transaction reads the same document, so a
+        concurrent claim and delete serialize and the loser sees the winner's state."""
+        if not isinstance(invite_id, str) or not _DOC_ID.fullmatch(invite_id):
+            return False
+        ref = self.collection.document(invite_id)
+
+        @firestore.async_transactional
+        async def _delete(transaction) -> bool:
+            if not self._deletable(await ref.get(transaction=transaction), user_id, account_id):
+                return False
+            transaction.delete(ref)
+            return True
+
+        deleted: bool = await _delete(self.db.transaction())
+        return deleted
+
+    @log_execution_time
+    async def replace_unused(self, invite_id: str, user_id: str, account_id: str, new_invite: InviteCode) -> bool:
+        """Delete the old invite and store the new one in one transaction (both reads before either write)."""
+        if not isinstance(invite_id, str) or not _DOC_ID.fullmatch(invite_id):
+            return False
+        old_ref = self.collection.document(invite_id)
+        new_id = self._doc_id(new_invite.code)
+        new_ref = self.collection.document(new_id)
+        data = self._to_firestore(new_invite)
+
+        @firestore.async_transactional
+        async def _replace(transaction) -> bool:
+            old_snap = await old_ref.get(transaction=transaction)
+            new_snap = await new_ref.get(transaction=transaction)
+            if not self._deletable(old_snap, user_id, account_id) or new_snap.exists:
+                return False
+            transaction.delete(old_ref)
+            transaction.set(new_ref, data)
+            return True
+
+        replaced: bool = await _replace(self.db.transaction())
+        if replaced:
+            new_invite.invite_id = new_id
+        return replaced
 
     @log_execution_time
     async def update(self, invite_code: InviteCode) -> InviteCode:
@@ -142,8 +213,11 @@ class FirestoreInviteCodeRepository(InviteCodeRepository):
 
     @log_execution_time
     async def complete(self, invite_code: InviteCode) -> None:
-        """Write the accept's completion stamp alone (a field update: NotFound on an absent code)."""
-        await self.collection.document(self._doc_id(invite_code.code)).update({"completed_at": invite_code.completed_at})
+        """Write the accept's completion stamp and new purge time alone (a field update: NotFound on an absent code)."""
+        fields = {"completed_at": invite_code.completed_at}
+        if invite_code.purge_after:
+            fields["purge_after"] = invite_code.purge_after
+        await self.collection.document(self._doc_id(invite_code.code)).update(fields)
 
     @log_execution_time
     async def list_by_user(self, user_id: str) -> List[InviteCode]:
@@ -153,6 +227,6 @@ class FirestoreInviteCodeRepository(InviteCodeRepository):
         
         results = []
         async for doc in docs:
-            results.append(self._from_firestore(doc.to_dict()))
+            results.append(self._from_firestore(doc.to_dict(), doc.id))
             
         return results

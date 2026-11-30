@@ -592,6 +592,11 @@
                   </button>
                   <div class="c-row-body hidden" id="srow-team-body">
                     <p class="c-hint" id="team-subtitle">Only the account owner sees this. An invite link works once.</p>
+                    <div class="c-field">
+                      <label for="team-email-input" id="team-email-label">Email of the person you invite</label>
+                      <input id="team-email-input" type="email" class="c-input" autocomplete="off" maxlength="254" placeholder="colleague@example.com" aria-describedby="team-email-error" onkeydown="if (event.key === 'Enter') generateTeamInvite();" />
+                      <p class="c-msg c-msg-err hidden" id="team-email-error" role="alert"></p>
+                    </div>
                     <div class="c-btns"><button type="button" class="c-btn c-sec" id="team-generate-btn" onclick="generateTeamInvite()">Create invite</button></div>
                     <div id="generated-code-container" class="c-invite hidden"></div>
                     <div class="c-stack" id="codes-list-container"></div>

@@ -8,6 +8,7 @@ DELETE /api/gmail/data
 DELETE /api/gmail/disconnect
 DELETE /api/tasks/disconnect
 DELETE /api/tasks/microsoft/disconnect
+DELETE /api/user/invite-codes/<invite_id>
 DELETE /api/user/link-platform
 DELETE /api/user/memory-inbox/apps/<grant_id>
 DELETE /api/user/reminders/<note_id>
@@ -123,6 +124,7 @@ POST /api/user/import/batch
 POST /api/user/import/decrypt/chunks
 POST /api/user/import/decrypt/open
 POST /api/user/invite-codes
+POST /api/user/invite-codes/<invite_id>/regenerate
 POST /api/user/join-team
 POST /api/user/language
 POST /api/user/link-platform

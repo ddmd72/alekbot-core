@@ -130,7 +130,8 @@ async def test_create_stores_platform_and_use_when_set(store):
 
 
 async def test_create_through_the_service_stores_a_new_unused_invite(store):
-    inv = await store.service.generate_team_invite(OWNER, OWNER_ACC, "VIEWER")
+    store.db.collection(WHITELIST).docs["config"] = {"allowed_emails": ["clara@example.com"], "allowed_domains": []}
+    inv = await store.service.generate_team_invite(OWNER, OWNER_ACC, "VIEWER", email="clara@example.com")
     doc = store.docs[key(inv.code)]
     assert (doc["user_id"], doc["account_id"], doc["type"], doc["role"]) == (OWNER, OWNER_ACC, "team_invite", "VIEWER")
     assert "used_at" not in doc and "used_by_user_id" not in doc
@@ -425,6 +426,7 @@ async def test_a_backend_error_in_list_propagates(store):
 # ---------------------------------------------------------------------------------------------- invitee email
 
 async def test_a_team_invite_stores_its_invitees_email_and_reads_it_back(store):
+    store.db.collection(WHITELIST).docs["config"] = {"allowed_emails": ["usr-new@example.com"], "allowed_domains": []}
     inv = await store.service.generate_team_invite(OWNER, OWNER_ACC, "MEMBER", email=" usr-new@example.com ")
     assert store.docs[key(inv.code)]["email"] == "usr-new@example.com"
     assert (await store.repo.get_by_code(inv.code)).email == "usr-new@example.com"
@@ -455,3 +457,172 @@ async def test_a_legacy_invite_without_an_email_still_joins_a_whitelisted_user(s
     assert (await store.repo.get_by_code("ABC-DEF-123")).email is None
     await store.service.consume_team_invite("ABC-DEF-123", "usr-new")
     assert await store.account_of("usr-new") == OWNER_ACC
+
+
+# ------------------------------------------------------------------------------------------ handle and clean-up
+
+async def test_create_and_every_read_carry_the_records_handle(store):
+    inv = invite()
+    await store.repo.create(inv)
+    assert inv.invite_id == key()
+    assert (await store.repo.get_by_code("abc-def-123")).invite_id == key()
+    assert [i.invite_id for i in await store.repo.list_by_user(OWNER)] == [key()]
+    assert (await store.repo.get_by_id(key())).invite_id == key()
+
+
+async def test_a_legacy_record_has_a_handle_too(store):
+    raw(store)
+    assert [i.invite_id for i in await store.repo.list_by_user(OWNER)] == [key()]
+
+
+async def test_get_by_id_returns_the_invite_without_its_code(store):
+    await store.repo.create(invite(email="clara@example.com", role="VIEWER"))
+    got = await store.repo.get_by_id(key())
+    assert got == replace(invite(email="clara@example.com", role="VIEWER"), code=None)
+
+
+@pytest.mark.parametrize("invite_id", ["0" * 64, "", "ABC-DEF-123", "../x", "a" * 63, "g" * 64, key().upper(), None])
+async def test_get_by_id_of_an_absent_or_malformed_handle_is_none(store, invite_id):
+    await store.repo.create(invite())
+    assert await store.repo.get_by_id(invite_id) is None
+
+
+async def test_purge_after_is_stored_as_given_and_read_back(store):
+    purge = LATER + timedelta(days=8)
+    await store.repo.create(invite(purge_after=purge))
+    assert store.docs[key()]["purge_after"] == purge
+    assert (await store.repo.get_by_code("ABC-DEF-123")).purge_after == purge
+
+
+async def test_complete_stores_the_stamp_and_the_new_purge_time_and_keeps_the_rest(store):
+    await store.repo.create(invite(used_at=NOW, used_by_user_id="usr-2", purge_after=LATER + timedelta(days=8)))
+    before = dict(store.docs[key()])
+    done = NOW + timedelta(minutes=1)
+    await store.repo.complete(invite(completed_at=done, purge_after=done + timedelta(days=7)))
+    assert store.docs[key()] == {**before, "completed_at": done, "purge_after": done + timedelta(days=7)}
+
+
+# ----------------------------------------------------------------------------------------------- delete_unused
+
+async def test_delete_unused_deletes_the_creators_unused_invite(store):
+    await store.repo.create(invite())
+    await store.repo.create(invite("OTH-OTH-OTH"))
+    assert await store.repo.delete_unused(key(), OWNER, OWNER_ACC) is True
+    assert list(store.docs) == [key("OTH-OTH-OTH")]
+    assert await store.repo.get_by_code("ABC-DEF-123") is None
+
+
+async def test_delete_unused_deletes_an_expired_unused_invite(store):
+    await store.repo.create(invite(expires_at=NOW - timedelta(days=1)))
+    assert await store.repo.delete_unused(key(), OWNER, OWNER_ACC) is True
+    assert store.docs == {}
+
+
+@pytest.mark.parametrize("over, user_id, account_id", [
+    (dict(used_at=NOW, used_by_user_id="usr-2"), OWNER, OWNER_ACC),
+    ({}, "usr-other", OWNER_ACC),
+    ({}, OWNER, "acc-other"),
+], ids=["used", "another-creator", "another-account"])
+async def test_delete_unused_refuses_a_used_or_foreign_invite_and_writes_nothing(store, over, user_id, account_id):
+    await store.repo.create(invite(**over))
+    before = {k: dict(v) for k, v in store.docs.items()}
+    assert await store.repo.delete_unused(key(), user_id, account_id) is False
+    assert store.docs == before
+
+
+@pytest.mark.parametrize("invite_id", ["0" * 64, "../x", ""])
+async def test_delete_unused_of_an_absent_or_malformed_handle_is_false(store, invite_id):
+    await store.repo.create(invite())
+    assert await store.repo.delete_unused(invite_id, OWNER, OWNER_ACC) is False
+    assert list(store.docs) == [key()]
+
+
+async def test_of_a_concurrent_claim_and_delete_exactly_one_takes_effect(store):
+    await store.repo.create(invite())
+    store.db.collection(INVITES).yield_on_get = True      # both read the invite unused before either commits
+    claimed, deleted = await asyncio.gather(store.repo.claim(invite(used_at=NOW, used_by_user_id="usr-a")),
+                                            store.repo.delete_unused(key(), OWNER, OWNER_ACC))
+    assert [claimed, deleted].count(True) == 1
+    if claimed:
+        assert store.docs[key()]["used_by_user_id"] == "usr-a"
+    else:
+        assert store.docs == {}
+
+
+async def test_a_deleted_invite_is_refused_to_its_invitee_and_nothing_changes(store):
+    await store.team("usr-new")
+    await store.repo.create(invite(email="usr-new@example.com"))
+    await store.repo.delete_unused(key(), OWNER, OWNER_ACC)
+    with pytest.raises(ValueError, match="Invalid invite code"):
+        await store.service.consume_team_invite("ABC-DEF-123", "usr-new")
+    assert await store.account_of("usr-new") == "acc-usr-new"
+    assert store.docs == {}
+
+
+# ---------------------------------------------------------------------------------------------- replace_unused
+
+NEW_CODE = "NEW-NEW-NEW"
+
+
+async def test_replace_unused_deletes_the_old_and_stores_the_new_in_one_go(store):
+    await store.team("usr-new")
+    await store.repo.create(invite(email="usr-new@example.com"))
+    new = invite(NEW_CODE, email="usr-new@example.com")
+    assert await store.repo.replace_unused(key(), OWNER, OWNER_ACC, new) is True
+    assert list(store.docs) == [key(NEW_CODE)] and new.invite_id == key(NEW_CODE)
+    with pytest.raises(ValueError, match="Invalid invite code"):
+        await store.service.consume_team_invite("ABC-DEF-123", "usr-new")
+    await store.service.consume_team_invite(NEW_CODE, "usr-new")
+    assert await store.account_of("usr-new") == OWNER_ACC
+
+
+@pytest.mark.parametrize("over, user_id, account_id", [
+    (dict(used_at=NOW, used_by_user_id="usr-2"), OWNER, OWNER_ACC),
+    ({}, "usr-other", OWNER_ACC),
+    ({}, OWNER, "acc-other"),
+], ids=["used", "another-creator", "another-account"])
+async def test_replace_unused_of_a_used_or_foreign_invite_is_false_and_writes_nothing(store, over, user_id, account_id):
+    await store.repo.create(invite(**over))
+    before = {k: dict(v) for k, v in store.docs.items()}
+    new = invite(NEW_CODE)
+    assert await store.repo.replace_unused(key(), user_id, account_id, new) is False
+    assert store.docs == before and new.invite_id is None
+
+
+@pytest.mark.parametrize("invite_id", ["0" * 64, "../x", ""])
+async def test_replace_unused_of_an_absent_or_malformed_handle_is_false(store, invite_id):
+    await store.repo.create(invite())
+    assert await store.repo.replace_unused(invite_id, OWNER, OWNER_ACC, invite(NEW_CODE)) is False
+    assert list(store.docs) == [key()]
+
+
+async def test_a_refused_replace_keeps_the_old_invite_intact(store):
+    """The new code's document already exists: nothing is written, so the old invite cannot be lost."""
+    await store.repo.create(invite())
+    await store.repo.create(invite(NEW_CODE, user_id="usr-other", account_id="acc-other"))
+    before = {k: dict(v) for k, v in store.docs.items()}
+    assert await store.repo.replace_unused(key(), OWNER, OWNER_ACC, invite(NEW_CODE)) is False
+    assert store.docs == before
+
+
+async def test_a_backend_error_in_replace_writes_nothing(store, monkeypatch):
+    await store.repo.create(invite())
+    before = {k: dict(v) for k, v in store.docs.items()}
+    real = store.repo.collection.document
+    monkeypatch.setattr(store.repo.collection, "document",
+                        lambda doc_id: _Down() if doc_id == key(NEW_CODE) else real(doc_id))
+    with pytest.raises(RuntimeError, match="backend down"):
+        await store.repo.replace_unused(key(), OWNER, OWNER_ACC, invite(NEW_CODE))
+    assert store.docs == before
+
+
+async def test_of_a_concurrent_claim_and_replace_exactly_one_takes_effect(store):
+    await store.repo.create(invite())
+    store.db.collection(INVITES).yield_on_get = True      # both read the invite unused before either commits
+    claimed, replaced = await asyncio.gather(store.repo.claim(invite(used_at=NOW, used_by_user_id="usr-a")),
+                                             store.repo.replace_unused(key(), OWNER, OWNER_ACC, invite(NEW_CODE)))
+    assert [claimed, replaced].count(True) == 1
+    if claimed:
+        assert list(store.docs) == [key()] and store.docs[key()]["used_by_user_id"] == "usr-a"
+    else:
+        assert list(store.docs) == [key(NEW_CODE)]

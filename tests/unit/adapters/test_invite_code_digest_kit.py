@@ -122,7 +122,7 @@ async def test_update_rewrites_the_same_document(world):
 
 async def test_a_code_is_consumed_once_and_typed_variants_all_work(world):
     await world.team()
-    invite = await world.service.generate_team_invite(OWNER, OWNER_ACC)
+    invite = await world.service.generate_team_invite(OWNER, OWNER_ACC, email="clara@example.com")
     typed = invite.code.lower().replace("-", " ")
     await world.service.consume_team_invite(typed, MEMBER)
     assert (await world.users.get_user(MEMBER)).account_id == OWNER_ACC
@@ -133,7 +133,8 @@ async def test_a_code_is_consumed_once_and_typed_variants_all_work(world):
 
 
 async def test_service_creation_stores_a_digest_and_hint_only(world):
-    invite = await world.service.generate_team_invite(OWNER, OWNER_ACC)
+    await world.team()
+    invite = await world.service.generate_team_invite(OWNER, OWNER_ACC, email="clara@example.com")
     plain = normalise_invite_code(invite.code)
     assert list(world.docs) == [keyed_digest(DIGEST_KEY, "invite", plain)]
     assert world.docs[next(iter(world.docs))]["hint"] == plain[-4:] == invite.hint
@@ -142,7 +143,7 @@ async def test_service_creation_stores_a_digest_and_hint_only(world):
 async def test_no_log_record_holds_the_code_across_create_and_consume(world, caplog):
     caplog.set_level(logging.DEBUG)
     await world.team()
-    invite = await world.service.generate_team_invite(OWNER, OWNER_ACC)
+    invite = await world.service.generate_team_invite(OWNER, OWNER_ACC, email="clara@example.com")
     await world.service.consume_team_invite(invite.code, MEMBER)
     with pytest.raises(ValueError):
         await world.service.consume_team_invite(invite.code, MEMBER)

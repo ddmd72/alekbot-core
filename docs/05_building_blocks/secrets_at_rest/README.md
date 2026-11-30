@@ -57,7 +57,8 @@ for tickets. This block supplies the two tools and the rule for choosing between
    readable. The tokens sit in one encrypted blob. So listing and checking "is it connected" never touches the key.
 6. **Voice tickets and invitation codes** follow the same split. Where a ticket must be handed back to someone building a
    web address it is kept encrypted. Everywhere else it is only a digest. An invitation code is long and random, is shown
-   once at creation, and only its digest and a short hint are stored.
+   once at creation, and only its digest and a short hint are stored. The digest also names the invitation in its
+   owner's list: being long and random, the code cannot be found from it.
 
 ## Principles and what must never break
 

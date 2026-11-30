@@ -161,12 +161,24 @@
    "collection": "invite_codes_v2",
    "field": "expires_at",
    "deleted_by": "never",
-   "note": "expiry is checked when a code is redeemed; nothing deletes the document",
+   "note": "expiry is checked when a code is redeemed; the record is deleted by the `purge_after` policy",
    "writers": [
     "src/domain/invite_code.py",
     "src/adapters/firestore_invite_code_repo.py",
     "src/services/invite_code_service.py",
     "src/web/user_cabinet_app.py"
+   ]
+  },
+  {
+   "id": "invite_codes_purge_after",
+   "collection": "invite_codes_v2",
+   "field": "purge_after",
+   "deleted_by": "ttl-policy",
+   "what_expires": "finished invite codes (7 days after an accept completes, or 8 days after the code expires unused); records stored before the field existed are never purged",
+   "writers": [
+    "src/domain/invite_code.py",
+    "src/adapters/firestore_invite_code_repo.py",
+    "src/services/invite_code_service.py"
    ]
   },
   {

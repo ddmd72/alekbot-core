@@ -11,7 +11,8 @@ import asyncio
 import os
 import re
 
-from ..services.invite_code_service import InviteCodeService, InviteForAnotherEmailError
+from ..services.invite_code_service import (InvalidInviteEmailError, InviteCodeService, InviteEmailNotWhitelistedError,
+                                            InviteExistsError, InviteForAnotherEmailError)
 from ..services.credential_revocation_service import CredentialRevocationService
 from ..services.email_indexing_service import REINDEX_DISABLED, EmailIndexingService
 from ..services.drive_connection_service import DriveConnectionService
@@ -603,57 +604,57 @@ def create_user_cabinet_blueprint(
             logger.error(f"Error verifying phone OTP: {e}", exc_info=True)
             return jsonify({"error": "Internal server error"}), 500
 
+    def _created_invite(invite):
+        return jsonify({
+            "code": invite.code,  # shown once; later reads carry only the hint
+            "hint": invite.hint,
+            "type": invite.type.value,
+            "id": invite.invite_id,
+            "email": invite.email,
+            "role": invite.role,
+            "expires_at": invite.expires_at.isoformat(),
+        }), 201
+
+    def _invite_refusal(e: ValueError):
+        """A create or regenerate refusal as its fixed error code; the reason stays in the log."""
+        logger.warning(f"Invite not created for user {g.user_id}: {type(e).__name__}: {e}")
+        if isinstance(e, InvalidInviteEmailError):
+            return jsonify({"error": "invalid_email"}), 400
+        if isinstance(e, InviteEmailNotWhitelistedError):
+            return jsonify({"error": "email_not_whitelisted"}), 400
+        if isinstance(e, InviteExistsError):
+            return jsonify({"error": "invite_exists"}), 409
+        return jsonify({"error": "The invite could not be created"}), 400
+
     @bp.route("/api/user/invite-codes", methods=["POST"])
     @auth_required
     async def create_invite():
         """
-        Generate a new invite code.
+        Generate a new team invite code (account owners only).
         Body:
-            type: "team_invite"
-            email: "colleague@example.com" (required for team_invite)
+            type: "team_invite" (optional, the only type created here)
+            email: "colleague@example.com" (required)
             role: "MEMBER" (optional, default MEMBER)
+        Refusals: 400 invalid_email / email_not_whitelisted, 409 invite_exists.
         """
         try:
             body, bad_body = await _json_object_body()
             if bad_body is not None:
                 return bad_body
-            invite_type = body.get("type", "team_invite")
-
-            if invite_type == "team_invite":
-                email = body.get("email")
-                role = body.get("role", "MEMBER")
-                
-                if not email:
-                    return jsonify({"error": "email is required for team_invite"}), 400
-                
-                # Only OWNER can generate team invites
-                if g.role != "owner":
-                    return jsonify({"error": "Only account owners can invite members"}), 403
-                
-                if not isinstance(email, str):
-                    return jsonify({"error": "email must be a string"}), 400
-
-                # The invite stores the invitee's email: only the user signed in with it may redeem the code.
-                code = await invite_service.generate_team_invite(
-                    user_id=g.user_id,
-                    account_id=g.account_id,
-                    role=role,
-                    email=email,
-                )
-            else:
+            if g.role != "owner":
+                return jsonify({"error": "Only account owners can invite members"}), 403
+            if body.get("type", "team_invite") != "team_invite":
                 return jsonify({"error": "Invalid invite type"}), 400
-
-            return jsonify({
-                "code": code.code,  # shown once; later reads carry only the hint
-                "hint": code.hint,
-                "type": code.type.value,
-                "expires_at": code.expires_at.isoformat()
-            }), 201
-
+            # The invite stores the invitee's email: only the user signed in with it may redeem the code.
+            invite = await invite_service.generate_team_invite(
+                user_id=g.user_id,
+                account_id=g.account_id,
+                role=body.get("role", "MEMBER"),
+                email=body.get("email"),
+            )
+            return _created_invite(invite)
         except ValueError as e:
-            # Validation errors (an unknown role): the reason stays in the log, the client gets a fixed text.
-            logger.warning(f"Invite not created for user {g.user_id}: {e}")
-            return jsonify({"error": "The invite could not be created"}), 400
+            return _invite_refusal(e)
         except Exception as e:
             logger.error(f"Error creating invite: {e}", exc_info=True)
             return jsonify({"error": "Internal server error"}), 500
@@ -661,23 +662,54 @@ def create_user_cabinet_blueprint(
     @bp.route("/api/user/invite-codes", methods=["GET"])
     @auth_required
     async def list_invites():
-        """List active invite codes created by user."""
+        """The caller's team invites the list shows (active ones, finished ones for the retention period)."""
         try:
-            codes = await invite_service.repo.list_by_user(g.user_id)
-            # Filter only valid codes? Or return all? Let's return all but mark validity
-            result = []
-            for code in codes:
-                result.append({
-                    "hint": code.hint,
-                    "type": code.type.value,
-                    "is_valid": code.is_valid(),
-                    "expires_at": code.expires_at.isoformat(),
-                    "created_at": code.created_at.isoformat(),
-                    "used_at": code.used_at.isoformat() if code.used_at else None
-                })
-            return jsonify({"invites": result}), 200
+            now = datetime.now(timezone.utc)
+            invites = await invite_service.list_team_invites(g.user_id, g.account_id)
+            return jsonify({"invites": [{
+                "id": invite.invite_id,
+                "email": invite.email,
+                "role": invite.role,
+                "hint": invite.hint,
+                "status": invite.status(now).value,
+                "created_at": invite.created_at.isoformat(),
+                "expires_at": invite.expires_at.isoformat(),
+                "used_at": invite.used_at.isoformat() if invite.used_at else None,
+            } for invite in invites]}), 200
         except Exception as e:
             logger.error(f"Error listing invites: {e}", exc_info=True)
+            return jsonify({"error": "Internal server error"}), 500
+
+    @bp.route("/api/user/invite-codes/<invite_id>", methods=["DELETE"])
+    @auth_required
+    async def revoke_invite(invite_id: str):
+        """Revoke (delete) the caller's unused invite: 204, or 404 when there is none (absent, used, another's)."""
+        if g.role != "owner":
+            return jsonify({"error": "Only account owners can manage invites"}), 403
+        try:
+            if not await invite_service.revoke_team_invite(g.user_id, g.account_id, invite_id):
+                return jsonify({"error": "Invite not found"}), 404
+            return Response(status=204)
+        except Exception as e:
+            logger.error(f"Error revoking invite: {e}", exc_info=True)
+            return jsonify({"error": "Internal server error"}), 500
+
+    @bp.route("/api/user/invite-codes/<invite_id>/regenerate", methods=["POST"])
+    @auth_required
+    async def regenerate_invite(invite_id: str):
+        """Replace the caller's unused invite with a new code for the same email and role: 201 as create, 404 when
+        there is none to replace, or a create refusal."""
+        if g.role != "owner":
+            return jsonify({"error": "Only account owners can manage invites"}), 403
+        try:
+            invite = await invite_service.regenerate_team_invite(g.user_id, g.account_id, invite_id)
+            if invite is None:
+                return jsonify({"error": "Invite not found"}), 404
+            return _created_invite(invite)
+        except ValueError as e:
+            return _invite_refusal(e)
+        except Exception as e:
+            logger.error(f"Error regenerating invite: {e}", exc_info=True)
             return jsonify({"error": "Internal server error"}), 500
 
     @bp.route("/api/user/platforms", methods=["GET"])
