@@ -268,7 +268,7 @@ async def test_a_call_through_lelik_gives_the_specialist_the_writers_and_the_not
                                                                updated_at=datetime(2026, 10, 28, tzinfo=timezone.utc))
     lelik = LelikAgent(config=AgentConfig(agent_id=f"{LELIK.agent_id}_{U}", agent_type=LELIK.agent_type),
                        telephony=AsyncMock(), from_number="+15550100", status_callback_url="https://bot.example.test/s",
-                       prompt_builder=StubPromptBuilder("LELIK"), persona=persona, notifications=AsyncMock(),
+                       prompt_builder=StubPromptBuilder("LELIK"), persona=persona,
                        voice_profile=VOICE_PROVIDER_PROFILES["openai"])
     lelik.coordinator = coordinator
     coordinator.register_agent(lelik)
