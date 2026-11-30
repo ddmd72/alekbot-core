@@ -119,11 +119,11 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.EMPTY_MODEL_RESPONSE.value: "*(empty response from the model)*",
     UIMessage.UNKNOWN_COMMAND.value: "Unknown command: `{command}`\nAll commands: `$help`",
     UIMessage.COMMANDS_HELP.value: """*Commands*
-Send a command as its own message, starting with `$`. I run it at once, without thinking it over.
+Send a command yourself, as its own message starting with `$`: it runs at once, without me thinking it over. I cannot run a command for you — I can only tell you which one to send.
 
 *Memory*
 • `$memory save CODE` — saves the facts I proposed from a document, file, email or search result. The code comes with my list; nothing is saved until you send it.
-• `$consolidate` — moves the oldest part of this chat's history into memory now and tells you what was kept (it can take a few minutes). Memory fills in the background anyway; use this when you want what you just told me to be known at once in your other chats and in calls.
+• `$consolidate` — sends the oldest part of this chat's history to memory now instead of waiting, and tells you how it went (it can take a few minutes). Those messages then leave this chat's history. Memory fills in the background anyway; use this when you want what you told me to be known sooner in your other chats and in calls.
 
 *Skills*
 • `$skill list` — your saved skills and the built-in ones.
@@ -136,9 +136,9 @@ Send a command as its own message, starting with `$`. I run it at once, without 
 *Chats and notifications*
 • `$primary` — makes this chat the one where reminders, daily reviews and alerts arrive. Use it when they come to the wrong place. A chat bound to an agent cannot be primary.
 • `$agent list` — the agents a chat can be bound to.
-• `$agent NAME` — binds this chat to one agent: every message goes straight to it instead of to me. Use it for a dedicated chat — a tutor, a researcher, a companion. What you write in a bound chat is not kept in memory.
+• `$agent NAME` — binds this chat to one agent: every message goes straight to it instead of to me. Use it for a dedicated chat — a tutor, a researcher, a companion. What you write in a bound chat does not go into your memory; a companion keeps its own.
 • `$agent` — shows whether this chat is bound; `$agent off` unbinds it.
-• `$new` (or `$reset`) — in a Slack channel bound to an agent, starts a new topic: the agent no longer sees the messages above it. Where it changes nothing, I tell you so.
+• `$new` (or `$reset`) — in a Slack channel bound to an agent that is not a companion, starts a new topic: the agent no longer sees the messages above it. Where it changes nothing, I tell you so.
 
 *Location*
 • `$geo` — in Slack, in your direct messages with me: a one-time link (valid 10 minutes) that shares where you are. `$geo QUESTION` asks the question together with the place. In Telegram, send your location with the attachment button instead.
@@ -155,7 +155,7 @@ Send a command as its own message, starting with `$`. I run it at once, without 
 • `$admin_cache_reset` — makes me re-read your settings and rebuild my instructions. Use it when a settings change has not taken effect.
 • `$help` — this list.""",
     UIMessage.NEW_TOPIC_ACK.value: "New topic. History cleared.",
-    UIMessage.NEW_TOPIC_NO_EFFECT.value: "Nothing changes in this chat: `$new` starts a new topic only in a Slack channel bound to an agent.",
+    UIMessage.NEW_TOPIC_NO_EFFECT.value: "Nothing changes in this chat: `$new` starts a new topic only in a Slack channel bound to an agent that is not a companion.",
     UIMessage.SOURCES_HEADING.value: "Sources:",
     UIMessage.CONSOLIDATION_STARTED.value: "🧠 Memory consolidation started…",
     UIMessage.VOICE_REQUEST_FAILED.value: "The request did not go through.",

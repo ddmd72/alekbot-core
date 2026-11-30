@@ -95,11 +95,11 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.EMPTY_MODEL_RESPONSE.value: "*(respuesta vacía del modelo)*",
     UIMessage.UNKNOWN_COMMAND.value: "Comando desconocido: `{command}`\nTodos los comandos: `$help`",
     UIMessage.COMMANDS_HELP.value: """*Comandos*
-Envía un comando como mensaje aparte, que empiece por `$`. Lo ejecuto al instante, sin darle vueltas.
+Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta al instante, sin que yo le dé vueltas. No puedo ejecutar un comando por ti — solo puedo decirte cuál enviar.
 
 *Memoria*
 • `$memory save CÓDIGO` — guarda los hechos que propuse a partir de un documento, archivo, correo o resultado de búsqueda. El código llega con mi lista; no se guarda nada hasta que lo envíes.
-• `$consolidate` — pasa ahora a la memoria la parte más antigua del historial de este chat y te dice qué se conservó (puede tardar unos minutos). La memoria se llena igualmente en segundo plano; úsalo cuando quieras que lo que acabas de contarme se conozca al instante en tus otros chats y en las llamadas.
+• `$consolidate` — pasa ahora a la memoria la parte más antigua del historial de este chat, sin esperar, y te dice cómo fue (puede tardar unos minutos). Esos mensajes salen entonces del historial de este chat. La memoria se llena igualmente en segundo plano; úsalo cuando quieras que lo que me contaste se conozca antes en tus otros chats y en las llamadas.
 
 *Habilidades*
 • `$skill list` — tus habilidades guardadas y las integradas.
@@ -112,9 +112,9 @@ Envía un comando como mensaje aparte, que empiece por `$`. Lo ejecuto al instan
 *Chats y notificaciones*
 • `$primary` — hace de este chat el lugar donde llegan los recordatorios, las revisiones diarias y las alertas. Úsalo cuando lleguen al sitio equivocado. Un chat vinculado a un agente no puede ser el principal.
 • `$agent list` — los agentes a los que se puede vincular un chat.
-• `$agent NAME` — vincula este chat a un agente: cada mensaje va directo a él en vez de a mí. Úsalo para un chat dedicado: un tutor, un investigador, un acompañante. Lo que escribas en un chat vinculado no se guarda en la memoria.
+• `$agent NAME` — vincula este chat a un agente: cada mensaje va directo a él en vez de a mí. Úsalo para un chat dedicado: un tutor, un investigador, un acompañante. Lo que escribas en un chat vinculado no pasa a tu memoria; un acompañante guarda la suya.
 • `$agent` — muestra si este chat está vinculado; `$agent off` lo desvincula.
-• `$new` (o `$reset`) — en un canal de Slack vinculado a un agente, empieza un tema nuevo: el agente ya no ve los mensajes de arriba. Donde no cambia nada, te lo digo.
+• `$new` (o `$reset`) — en un canal de Slack vinculado a un agente que no es un acompañante, empieza un tema nuevo: el agente ya no ve los mensajes de arriba. Donde no cambia nada, te lo digo.
 
 *Ubicación*
 • `$geo` — en Slack, en tus mensajes directos conmigo: un enlace de un solo uso (válido 10 minutos) que comparte dónde estás. `$geo PREGUNTA` hace la pregunta junto con el lugar. En Telegram, envía tu ubicación con el botón de adjuntos.
@@ -131,7 +131,7 @@ Envía un comando como mensaje aparte, que empiece por `$`. Lo ejecuto al instan
 • `$admin_cache_reset` — hace que relea tus ajustes y reconstruya mis instrucciones. Úsalo cuando un cambio de ajustes no haya surtido efecto.
 • `$help` — esta lista.""",
     UIMessage.NEW_TOPIC_ACK.value: "Nuevo tema. Historial borrado.",
-    UIMessage.NEW_TOPIC_NO_EFFECT.value: "No cambia nada en este chat: `$new` empieza un tema nuevo solo en un canal de Slack vinculado a un agente.",
+    UIMessage.NEW_TOPIC_NO_EFFECT.value: "No cambia nada en este chat: `$new` empieza un tema nuevo solo en un canal de Slack vinculado a un agente que no es un acompañante.",
     UIMessage.SOURCES_HEADING.value: "Fuentes:",
     UIMessage.CONSOLIDATION_STARTED.value: "🧠 Consolidación de memoria iniciada…",
     UIMessage.VOICE_REQUEST_FAILED.value: "La solicitud no se pudo completar.",
