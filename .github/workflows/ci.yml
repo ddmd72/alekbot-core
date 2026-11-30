@@ -13,19 +13,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: ruff lint + mypy + unit/architecture tests
+  # The checks of `make ci`, split into parallel jobs (Makefile: ci-static, ci-shard, ci-coverage-gates); `make ci` stays
+  # the single-machine run. Nothing is dropped: static = lint + mypy + offline integration + G2; unit = the whole
+  # tests/unit/ split by file into 4 shards (scripts/ci/shard.py, balanced by the last main run's per-file durations);
+  # gates = the coverage verdict over the combined shard data. `notify` posts the one Slack message.
+  changes:
+    name: classify the change
     runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
       - name: Classify the change
-        # A change of documentation only (docs/, root *.md, CLAUDE.md files, .github/*.md) skips `make ci` and runs
+        # A change of documentation only (docs/, root *.md, CLAUDE.md files, .github/*.md) skips the checks and runs
         # only the tests that read docs. scripts/ci/docs_only.py is the one place that defines "docs"; an empty or
         # unknown diff runs everything. --no-renames lists the old path of a rename. Runs before setup-python (stdlib python3).
-        id: changes
+        id: classify
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
@@ -41,25 +47,78 @@ jobs:
           echo "docs_only=$(printf '%s\n' "$FILES" | python3 scripts/ci/docs_only.py)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-python@v5
+        if: steps.classify.outputs.docs_only == 'true'
+        id: py
         with:
-          python-version: "3.13"
-          cache: pip
+          python-version: "3.14"
+
+      - name: Cache the Python environment
+        if: steps.classify.outputs.docs_only == 'true'
+        id: venv
+        uses: actions/cache@v4
+        with:
+          path: ~/venv
+          key: venv-${{ runner.os }}-${{ steps.py.outputs.python-version }}-${{ hashFiles('requirements*.txt') }}
 
       - name: Install dependencies
-        run: pip install -r requirements-dev.txt
+        if: steps.classify.outputs.docs_only == 'true' && steps.venv.outputs.cache-hit != 'true'
+        run: |
+          python -m venv ~/venv
+          ~/venv/bin/pip install -r requirements-dev.txt
+
+      - name: Doc-reading tests
+        # Docs-only change: the tests that read documentation still run (scripts/ci/docs_only.py: DOC_READING_TESTS).
+        if: steps.classify.outputs.docs_only == 'true'
+        env:
+          RUN_SLOW_TESTS: "1"
+        run: |
+          export PATH="$HOME/venv/bin:$PATH"
+          TESTS=$(python scripts/ci/docs_only.py --doc-reading-tests)
+          [ -n "$TESTS" ] || { echo "no doc-reading tests listed"; exit 1; }
+          python -m pytest $TESTS -q -p no:cacheprovider
+          echo "::notice title=docs-only::the checks were skipped: only documentation changed; doc-reading tests ran"
+
+  static:
+    name: lint + types + integration
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        id: py
+        with:
+          python-version: "3.14"
+
+      - name: Cache the Python environment
+        id: venv
+        uses: actions/cache@v4
+        with:
+          path: ~/venv
+          key: venv-${{ runner.os }}-${{ steps.py.outputs.python-version }}-${{ hashFiles('requirements*.txt') }}
+
+      - name: Install dependencies
+        if: steps.venv.outputs.cache-hit != 'true'
+        run: |
+          python -m venv ~/venv
+          ~/venv/bin/pip install -r requirements-dev.txt
+
+      - name: Put the environment on PATH
+        run: echo "$HOME/venv/bin" >> "$GITHUB_PATH"
 
       - name: Cache ffmpeg
-        # The media extractor tests run the real ffmpeg/ffprobe (they skip without them). A pinned static
-        # build from the Actions cache, not apt: `apt-get update` took 31-39 min on 2026-10-22 (normally 16 s).
+        # The offline integration tests (sandbox media tunnel) run the real ffmpeg/ffprobe (they skip without them). A pinned
+        # static build from the Actions cache, not apt: `apt-get update` took 31-39 min on 2026-10-22 (normally 16 s).
         id: ffmpeg-cache
-        if: steps.changes.outputs.docs_only != 'true'
         uses: actions/cache@v4
         with:
           path: ~/.cache/ffmpeg
           key: ffmpeg-autobuild-2026-10-22-13-06-n8.1.3-gpl
 
       - name: Install ffmpeg
-        if: steps.changes.outputs.docs_only != 'true' && steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         # BtbN may prune the pinned tag; then fall back to apt (and cache nothing) instead of failing every run.
         timeout-minutes: 15
         run: |
@@ -73,71 +132,211 @@ jobs:
           fi
 
       - name: Put ffmpeg on PATH
-        if: steps.changes.outputs.docs_only != 'true'
         run: echo "$HOME/.cache/ffmpeg/bin" >> "$GITHUB_PATH"
 
-      - name: Doc-reading tests
-        # Docs-only change: the tests that read documentation still run (scripts/ci/docs_only.py: DOC_READING_TESTS).
-        if: steps.changes.outputs.docs_only == 'true'
-        env:
-          RUN_SLOW_TESTS: "1"
-        run: |
-          TESTS=$(python scripts/ci/docs_only.py --doc-reading-tests)
-          [ -n "$TESTS" ] || { echo "no doc-reading tests listed"; exit 1; }
-          python -m pytest $TESTS -q -p no:cacheprovider
-          echo "::notice title=docs-only::make ci skipped: only documentation changed; doc-reading tests ran"
-
-      - name: make ci
-        # make ci = ruff check src/ and the root entry points + mypy (domain/ports) + the unit suite once (slow tests, coverage gate)
-        # + the offline G2 end to end.
-        # No secrets: the unit suite mocks all I/O at the port/SDK boundary.
-        # A hung test otherwise holds the job for GitHub's 6 h default.
-        if: steps.changes.outputs.docs_only != 'true'
-        timeout-minutes: 30
+      - name: make ci-static
+        # ruff check src/ and the root entry points + mypy (domain/ports) + the offline integration tests + the offline G2.
+        # No secrets: everything is mocked or scripted at the port/SDK boundary.
         run: |
           set -o pipefail
-          make ci 2>&1 | tee ci-output.log
+          make ci-static 2>&1 | tee ci-output.log
 
       - name: Failure summary as an annotation
         # Job logs are served from blob storage that a cloud session cannot reach; check-run annotations are read
         # through the API. One annotation carries the failure lines and the tail of the output.
-        if: failure() && steps.changes.outputs.docs_only != 'true'
+        if: failure()
+        run: |
+          {
+            grep -E "FAILED|ERROR|Error:|error:|make(\[[0-9]+\])?: \*\*\*" ci-output.log | tail -60
+            echo "----- tail -----"
+            tail -40 ci-output.log
+          } | sed 's/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}' > summary.txt
+          echo "::error title=make ci-static failed::$(cat summary.txt)"
+
+  unit:
+    name: unit tests (shard ${{ matrix.shard }}/4)
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      SHARDS: 4
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        id: py
+        with:
+          python-version: "3.14"
+
+      - name: Cache the Python environment
+        id: venv
+        uses: actions/cache@v4
+        with:
+          path: ~/venv
+          key: venv-${{ runner.os }}-${{ steps.py.outputs.python-version }}-${{ hashFiles('requirements*.txt') }}
+
+      - name: Install dependencies
+        if: steps.venv.outputs.cache-hit != 'true'
+        run: |
+          python -m venv ~/venv
+          ~/venv/bin/pip install -r requirements-dev.txt
+
+      - name: Put the environment on PATH
+        run: echo "$HOME/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Restore the per-file durations
+        # Written by the last main run (job `gates`); balance only: a missing file makes scripts/ci/shard.py weigh files
+        # by their count of tests, and every file still lands in exactly one shard (`gates` verifies it).
+        uses: actions/cache/restore@v4
+        with:
+          path: test-durations.json
+          key: test-durations-${{ github.run_id }}
+          restore-keys: test-durations-
+
+      - name: Cache ffmpeg
+        # The media extractor tests run the real ffmpeg/ffprobe (they skip without them). A pinned static
+        # build from the Actions cache, not apt: `apt-get update` took 31-39 min on 2026-10-22 (normally 16 s).
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ffmpeg
+          key: ffmpeg-autobuild-2026-10-22-13-06-n8.1.3-gpl
+
+      - name: Install ffmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        # BtbN may prune the pinned tag; then fall back to apt (and cache nothing) instead of failing every run.
+        timeout-minutes: 15
+        run: |
+          T=autobuild-2026-10-22-13-06; A=ffmpeg-n8.1.3-23-g5c4f5744cd-linux64-gpl-8.1.tar.xz
+          if ! { curl -fsSL --retry 5 --retry-all-errors --max-time 300 -o "$RUNNER_TEMP/$A" "https://github.com/BtbN/FFmpeg-Builds/releases/download/$T/$A" \
+            && echo "1aa0c5526768bf4db3e62cba954169e3e0be38327c9cbbb6c5675794df6c03df  $RUNNER_TEMP/$A" | sha256sum -c - \
+            && mkdir -p ~/.cache/ffmpeg && tar -xJf "$RUNNER_TEMP/$A" -C ~/.cache/ffmpeg --strip-components=1; }; then
+            echo "::warning::pinned ffmpeg build unavailable, falling back to apt"
+            rm -rf ~/.cache/ffmpeg
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+
+      - name: Put ffmpeg on PATH
+        run: echo "$HOME/.cache/ffmpeg/bin" >> "$GITHUB_PATH"
+
+      - name: make ci-shard
+        # This shard's files of tests/unit/ (slow tests on, coverage data kept for the `gates` job).
+        # No secrets: the unit suite mocks all I/O at the port/SDK boundary.
+        run: |
+          set -o pipefail
+          make ci-shard SHARD=${{ matrix.shard }} SHARDS=4 DURATIONS=test-durations.json 2>&1 | tee ci-output.log
+
+      - name: Failure summary as an annotation
+        # Job logs are served from blob storage that a cloud session cannot reach; check-run annotations are read
+        # through the API. One annotation carries the failure lines and the tail of the output.
+        if: failure()
+        run: |
+          {
+            grep -E "FAILED|ERROR|Error:|make(\[[0-9]+\])?: \*\*\*" ci-output.log | tail -60
+            echo "----- tail -----"
+            tail -40 ci-output.log
+          } | sed 's/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}' > summary.txt
+          echo "::error title=unit shard ${{ matrix.shard }}/4 failed::$(cat summary.txt)"
+
+      - name: Upload the shard results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-shard-${{ matrix.shard }}
+          path: |
+            .coverage
+            junit-shard-${{ matrix.shard }}.xml
+            skip-report-shard-${{ matrix.shard }}.json
+            shard-files-${{ matrix.shard }}.txt
+          include-hidden-files: true
+          if-no-files-found: warn
+
+  gates:
+    name: coverage gates
+    needs: [changes, unit]
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install coverage
+        # The gate scripts import only the standard library; coverage is the one pinned package they need.
+        run: pip install "$(grep -E '^coverage==' requirements-dev.txt)"
+
+      - name: Download the shard results
+        uses: actions/download-artifact@v4
+        with:
+          pattern: unit-shard-*
+          path: .
+
+      - name: Every test file ran in exactly one shard
+        run: >
+          python scripts/ci/shard.py verify --of 4
+          unit-shard-1/shard-files-1.txt unit-shard-2/shard-files-2.txt
+          unit-shard-3/shard-files-3.txt unit-shard-4/shard-files-4.txt
+
+      - name: make ci-coverage-gates
+        # The coverage data of the four shards combined, then the global floor, the per-file table and the per-layer floors.
+        run: |
+          set -o pipefail
+          make ci-coverage-gates 2>&1 | tee ci-output.log
+
+      - name: Failure summary as an annotation
+        if: failure()
         run: |
           {
             grep -E "FAILED|ERROR|Error:|threshold|floor|Required test coverage|make(\[[0-9]+\])?: \*\*\*" ci-output.log | tail -60
             echo "----- tail -----"
             tail -40 ci-output.log
           } | sed 's/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}' > summary.txt
-          echo "::error title=make ci failed::$(cat summary.txt)"
+          echo "::error title=coverage gates failed::$(cat summary.txt)"
 
       - name: Coverage per layer as a notice
         # The runner's per-layer table, on green runs too: the floors are calibrated on it (scripts/check_coverage_layers.py).
-        if: always() && steps.changes.outputs.docs_only != 'true'
+        if: always()
         run: |
           awk '/^layer +statements/{f=1} f&&/^$/{exit} f' ci-output.log | sed 's/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}' > layers.txt
           [ -s layers.txt ] && echo "::notice title=Coverage per layer::$(cat layers.txt)" || true
 
       - name: Skip report as a step summary
-        # Which tests ran and which were skipped, and why (tests/plugins/skip_report.py, written by `make test-ci`). Reporting only:
-        # a missing file prints a note and never fails the job. The ledger of intended gates is tests/skip_ledger.txt.
-        if: always() && steps.changes.outputs.docs_only != 'true'
-        continue-on-error: true
-        run: python scripts/ci/skip_report_summary.py skip-report.json >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload the skip report
-        if: always() && steps.changes.outputs.docs_only != 'true'
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: skip-report
-          path: skip-report.json
-          if-no-files-found: warn
-
-      - name: Notify Slack (pass/fail)
+        # Which tests ran and which were skipped, and why (tests/plugins/skip_report.py, one report per shard, merged here).
+        # Reporting only: a missing file prints a note and never fails the job. The ledger of intended gates is tests/skip_ledger.txt.
         if: always()
+        continue-on-error: true
+        run: python scripts/ci/skip_report_summary.py unit-shard-*/skip-report-shard-*.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Per-file durations for the next runs
+        # Only a run on main writes them; every later run (pull requests too) balances its shards by the newest cache.
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: python scripts/ci/shard.py durations unit-shard-*/junit-shard-*.xml > test-durations.json
+
+      - name: Save the per-file durations
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: test-durations.json
+          key: test-durations-${{ github.run_id }}
+
+  notify:
+    name: notify Slack
+    needs: [changes, static, unit, gates]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Notify Slack (pass/fail)
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-          STATUS: ${{ job.status }}
+          RESULTS: ${{ needs.changes.result }} ${{ needs.static.result }} ${{ needs.unit.result }} ${{ needs.gates.result }}
           # Untrusted inputs passed via env (never inlined into run: — avoids script injection).
           COMMIT_MSG: ${{ github.event.head_commit.message }}
           ACTOR: ${{ github.actor }}
@@ -148,6 +347,11 @@ jobs:
             echo "SLACK_WEBHOOK_URL secret not set — skipping Slack notification."
             exit 0
           fi
+          # success only when every job succeeded or was skipped (a docs-only change skips the checks)
+          STATUS=success
+          for R in $RESULTS; do
+            case "$R" in success|skipped) ;; *) STATUS=failure ;; esac
+          done
           if [ "$STATUS" = "success" ]; then ICON="✅"; else ICON="❌"; fi
           SUMMARY=$(printf '%s' "$COMMIT_MSG" | head -1)
           TEXT="$ICON CI *$STATUS* — \`$REF\` by $ACTOR
@@ -187,7 +391,7 @@ jobs:
       - uses: actions/setup-python@v5
         if: steps.changes.outputs.docs_only != 'true'
         with:
-          python-version: "3.13"
+          python-version: "3.14"
           cache: pip
 
       - name: Install dependencies

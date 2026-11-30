@@ -41,7 +41,7 @@ jobs:
       - uses: actions/setup-python@v5
         if: env.OVERRIDE != 'true'
         with:
-          python-version: "3.13"  # stdlib only: nothing to install, so no pip cache
+          python-version: "3.14"  # stdlib only: nothing to install, so no pip cache
 
       - name: Secrets are set
         id: secrets
