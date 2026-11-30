@@ -77,6 +77,8 @@ GET /cabinet/call/tutor/manifest.webmanifest
 GET /cabinet/docs
 GET /cabinet/docs/
 GET /cabinet/docs/<path:filename>
+GET /cabinet/help/guide
+GET /cabinet/help/guide/content
 GET /cabinet/help/workers
 GET /d/<link_id>
 GET /external-tasks/v1/tasks
