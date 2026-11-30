@@ -118,42 +118,43 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.RESPONSE_TRUNCATED_SUFFIX.value: "\n\n... (response truncated)",
     UIMessage.EMPTY_MODEL_RESPONSE.value: "*(empty response from the model)*",
     UIMessage.UNKNOWN_COMMAND.value: "Unknown command: `{command}`\nAll commands: `$help`",
-    UIMessage.COMMANDS_HELP.value: """*Commands*
+    UIMessage.COMMANDS_HELP.value: """# Commands
 Send a command yourself, as its own message starting with `$`: it runs at once, without me thinking it over. I cannot run a command for you — I can only tell you which one to send.
 
-*Memory*
-• `$memory save CODE` — saves the facts I proposed from a document, file, email or search result. The code comes with my list; nothing is saved until you send it.
-• `$consolidate` — sends the oldest part of this chat's history to memory now instead of waiting, and tells you how it went (it can take a few minutes). Those messages then leave this chat's history. Memory fills in the background anyway; use this when you want what you told me to be known sooner in your other chats and in calls.
+## Memory
+- `$memory save CODE` — saves the facts I proposed from a document, file, email or search result. The code comes with my list; nothing is saved until you send it.
+- `$consolidate` — sends the oldest part of this chat's history to memory now instead of waiting, and tells you how it went (it can take a few minutes). Those messages then leave this chat's history. Memory fills in the background anyway; use this when you want what you told me to be known sooner in your other chats and in calls.
 
-*Skills*
-• `$skill list` — your saved skills and the built-in ones.
-• `$skill save CODE` — confirms a skill I drafted; the code comes with the draft.
-• `$skill delete NAME` — removes one of your skills.
+## Skills
+- `$skill list` — your saved skills and the built-in ones.
+- `$skill save CODE` — confirms a skill I drafted; the code comes with the draft.
+- `$skill delete NAME` — removes one of your skills.
 
-*Drive*
-• `$drive-notes erase-all` — erases everything you told me about your files, with its history, for good. I first reply with a confirming command; send it back to erase. To forget what you said about one file, just ask me: I send the confirming command for that file the same way.
+## Drive
+- `$drive-notes erase-all` — erases everything you told me about your files, with its history, for good. I first reply with a confirming command; send it back to erase. To forget what you said about one file, just ask me: I send the confirming command for that file the same way.
 
-*Chats and notifications*
-• `$primary` — makes this chat the one where reminders, daily reviews and alerts arrive. Use it when they come to the wrong place. A chat bound to an agent cannot be primary.
-• `$agent list` — the agents a chat can be bound to.
-• `$agent NAME` — binds this chat to one agent: every message goes straight to it instead of to me. Use it for a dedicated chat — a tutor, a researcher, a companion. What you write in a bound chat does not go into your memory; a companion keeps its own.
-• `$agent` — shows whether this chat is bound; `$agent off` unbinds it.
-• `$new` (or `$reset`) — in a Slack channel bound to an agent that is not a companion, starts a new topic: the agent no longer sees the messages above it. Where it changes nothing, I tell you so.
+## Chats and notifications
+- `$primary` — makes this chat the one where reminders, daily reviews and alerts arrive. Use it when they come to the wrong place. A chat bound to an agent cannot be primary.
+- `$agent list` — the agents a chat can be bound to.
+- `$agent NAME` — binds this chat to one agent: every message goes straight to it instead of to me. Use it for a dedicated chat — a tutor, a researcher, a companion. What you write in a bound chat does not go into your memory; a companion keeps its own.
+- `$agent` — shows whether this chat is bound; `$agent off` unbinds it.
+- `$new` (or `$reset`) — in a Slack channel bound to an agent that is not a companion, starts a new topic: the agent no longer sees the messages above it. Where it changes nothing, I tell you so.
 
-*Location*
-• `$geo` — in Slack, in your direct messages with me: a one-time link (valid 10 minutes) that shares where you are. `$geo QUESTION` asks the question together with the place. In Telegram, send your location with the attachment button instead.
+## Location
+- `$geo` — in Slack, in your direct messages with me: a one-time link (valid 10 minutes) that shares where you are. `$geo QUESTION` asks the question together with the place. In Telegram, send your location with the attachment button instead.
 
-*Security*
-• `$devices` — the devices signed in to your Cabinet. `$devices off` signs all of them out at once: use it when a phone or laptop is lost or stolen.
-• `$` followed by your duress code — locks your account at once, if someone forces you to open your memory. Any other digits count as a wrong PIN attempt, and five in a row lock the account. Your real facts PIN does nothing here and stays in the chat history, so never send it.
-• `$pin cancel` — stops a facts PIN reset you did not start (the "Not you?" in the reset notice).
+## Security
+- `$devices` — the devices signed in to your Cabinet. `$devices off` signs all of them out at once: use it when a phone or laptop is lost or stolen.
+- `$` followed by your duress code — locks your account at once, if someone forces you to open your memory. Any other digits count as a wrong PIN attempt, and five in a row lock the account. Your real facts PIN does nothing here and stays in the chat history, so never send it.
+- `$pin cancel` — stops a facts PIN reset you did not start (the "Not you?" in the reset notice).
 
-*Tasks*
-• `$task send CODE` — sends a task that waits for your confirmation to the outside worker. The code comes with the task; nothing leaves until you send it.
+## Tasks
+- `$task send CODE` — sends a task that waits for your confirmation to the outside worker. The code comes with the task; nothing leaves until you send it.
 
-*Service*
-• `$admin_cache_reset` — makes me re-read your settings and rebuild my instructions. Use it when a settings change has not taken effect.
-• `$help` — this list.""",
+## Service
+- `$admin_cache_reset` — makes me re-read your settings and rebuild my instructions. Use it when a settings change has not taken effect.
+- `$help` — this list.""",
+    UIMessage.COMMANDS_HELP_TITLE.value: "Commands",
     UIMessage.NEW_TOPIC_ACK.value: "New topic. History cleared.",
     UIMessage.NEW_TOPIC_NO_EFFECT.value: "Nothing changes in this chat: `$new` starts a new topic only in a Slack channel bound to an agent that is not a companion.",
     UIMessage.SOURCES_HEADING.value: "Sources:",

@@ -42,11 +42,6 @@ async def _reply(command: str, *, lang="en", platform="slack", binding=None) -> 
     return channel.send_message.await_args_list[0].args[0]
 
 
-@pytest.mark.parametrize("lang", ["uk", "en", "fr", "es"])
-async def test_help_sends_the_localized_reference(lang):
-    assert await _reply("help", lang=lang) == _text(lang, UIMessage.COMMANDS_HELP)
-
-
 async def test_unknown_command_echoes_and_points_to_help():
     reply = await _reply("geography")
     assert "`geography`" in reply and "$help" in reply

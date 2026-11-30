@@ -26,6 +26,7 @@ class UIMessage(Enum):
     NEW_TOPIC_ACK = "new_topic_ack"
     NEW_TOPIC_NO_EFFECT = "new_topic_no_effect"
     COMMANDS_HELP = "commands_help"
+    COMMANDS_HELP_TITLE = "commands_help_title"
     SOURCES_HEADING = "sources_heading"
     CONSOLIDATION_STARTED = "consolidation_started"
     # A request Lelik sent during a call failed after the call stopped waiting for it.

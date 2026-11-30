@@ -248,7 +248,7 @@ def test_erase_all_is_named_in_the_capabilities():
     assert ("What you said about a file you deleted is kept: ask me to \"search in deleted files\" to find it; "
             "to erase everything you told me about all your files (present and deleted) with its history, "
             "type `$drive-notes erase-all`") in text
-    assert ("• `$drive-notes erase-all` — erases everything you told me about your files, with its history, "
+    assert ("- `$drive-notes erase-all` — erases everything you told me about your files, with its history, "
             "for good. I first reply with a confirming command; send it back to erase.") in text
 
 
