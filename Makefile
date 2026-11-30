@@ -167,6 +167,9 @@ help: ## Show this help message
 	@echo "  make test-unit       Run unit tests"
 	@echo "  make test-affected   Inner loop: only the unit tests testmon selects for your changes"
 	@echo "  make ci              PR job: lint + mypy + unit suite once (slow tests, coverage gate) + offline integration + G2"
+	@echo "  make ci-static       CI job: lint + mypy + offline integration + offline G2"
+	@echo "  make ci-shard        CI job: shard SHARD of SHARDS of the unit suite with coverage (DURATIONS=json optional)"
+	@echo "  make ci-coverage-gates CI job: combine the shard coverage data and enforce the coverage gates"
 	@echo "  make test-coverage   Unit tests + per-file coverage gate"
 	@echo "  make test-integration Offline integration tests (tests/integration/offline, network guard; part of make check)"
 	@echo "  make test-cloud      Cloud gate: the parity scenarios on the Firestore test database and, with TEST_GCS_BUCKET / TEST_TASKS_QUEUE, the GCS test bucket and the paused test queue (serial, by hand)"
@@ -261,8 +264,9 @@ auth: ## Authenticate with Google Cloud
 # them) and run only via `make test-timing`: in CI after a merge to main (job `timing`), or by hand.
 PYTEST_WORKERS ?= auto
 PYTEST_XDIST = $(shell $(PYTHON) -c "import xdist" 2>/dev/null && echo yes)
+# --dist worksteal: idle workers take pending tests from busy ones, so no worker runs long after the others.
 # --durations=25 is an advisory report of the slowest tests.
-PYTEST_UNIT_FLAGS = $(if $(PYTEST_XDIST),-n $(PYTEST_WORKERS) -q,-v) --durations=25
+PYTEST_UNIT_FLAGS = $(if $(PYTEST_XDIST),-n $(PYTEST_WORKERS) --dist worksteal -q,-v) --durations=25
 XDIST_WARNING = $(if $(PYTEST_XDIST),,echo "⚠️  pytest-xdist not installed — running serially (pip install -r requirements-dev.txt)")
 
 test: ## Run all tests
@@ -350,6 +354,35 @@ test-ci: ## Unit suite once: slow tests and the coverage gate (part of `make ci`
 	@$(XDIST_WARNING)
 	SKIP_REPORT_PATH=$(SKIP_REPORT_PATH) RUN_SLOW_TESTS=1 DEBUG_PROMPTS=false $(PYTHON) -m pytest tests/unit/ $(PYTEST_UNIT_FLAGS) \
 	    --asyncio-mode=auto -m "not timing" $(COVERAGE_FLAGS) -p tests.plugins.skip_report
+	@echo "🚦 Enforcing per-file coverage thresholds..."
+	@$(PYTHON) scripts/check_coverage_thresholds.py
+	@echo "🚦 Enforcing per-layer coverage floors..."
+	@$(PYTHON) scripts/check_coverage_layers.py
+
+# CI runs the same checks as `make ci`, split into parallel jobs (.github/workflows/ci.yml): ci-static, ci-shard x4, ci-coverage-gates.
+ci-static: lint typecheck test-integration test-g2-offline ## CI job: lint + mypy + offline integration tests + offline G2
+
+# One shard of the unit suite: pytest runs `tests/unit/` and `tests/plugins/shard_select.py` ignores every test file outside the
+# list `scripts/ci/shard.py` assigns to SHARD of SHARDS (file arguments would make collection quadratic) (balanced by DURATIONS, a JSON of
+# per-file seconds from the last main run; optional). Slow tests and coverage on, no fail-under: the gates run once over
+# the combined data in `ci-coverage-gates`. Leaves .coverage, junit-shard-N.xml and skip-report-shard-N.json for upload.
+SHARD ?= 1
+SHARDS ?= 4
+DURATIONS ?=
+ci-shard: ## CI job: shard SHARD of SHARDS of the unit suite with coverage (DURATIONS=json optional)
+	@echo "🧪 Running unit shard $(SHARD) of $(SHARDS)..."
+	@$(XDIST_WARNING)
+	$(PYTHON) scripts/ci/shard.py files --shard $(SHARD) --of $(SHARDS) $(if $(DURATIONS),--durations $(DURATIONS)) > shard-files-$(SHARD).txt
+	RUN_SLOW_TESTS=1 DEBUG_PROMPTS=false SKIP_REPORT_PATH=skip-report-shard-$(SHARD).json SHARD_FILES=shard-files-$(SHARD).txt $(PYTHON) -m pytest tests/unit/ $(PYTEST_UNIT_FLAGS) \
+	    --asyncio-mode=auto -m "not timing" --cov --cov-report= -p tests.plugins.skip_report -p tests.plugins.shard_select --junitxml=junit-shard-$(SHARD).xml
+
+# Combines the shards' coverage data (the .coverage files in COVERAGE_DATA) and enforces what `test-ci` enforces.
+COVERAGE_DATA ?= $(wildcard unit-shard-*/.coverage)
+ci-coverage-gates: ## CI job: combine the shard coverage data, then the global floor, per-file thresholds and per-layer floors
+	@echo "🚦 Combining the shard coverage data..."
+	$(PYTHON) -m coverage combine --keep $(COVERAGE_DATA)
+	$(PYTHON) -m coverage report --skip-covered --show-missing --fail-under=70
+	$(PYTHON) -m coverage json
 	@echo "🚦 Enforcing per-file coverage thresholds..."
 	@$(PYTHON) scripts/check_coverage_thresholds.py
 	@echo "🚦 Enforcing per-layer coverage floors..."
