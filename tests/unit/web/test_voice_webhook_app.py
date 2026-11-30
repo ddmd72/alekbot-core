@@ -134,16 +134,19 @@ async def test_dial_without_call_sid_is_rejected(deps):
     ephemeral_store.set.assert_not_called()
 
 
-async def _pending():
-    """The record /voice/auth parks under `voice_pending_callback:CAin` for ticket `t1`."""
-    return {"ticket_ct": await seal_ticket(_CIPHER, "voice_pending_callback:CAin", "t1"),
+async def _pending(ticket: str = "t1"):
+    """The record /voice/auth parks under `voice_pending_callback:CAin` for `ticket`."""
+    return {"ticket_ct": await seal_ticket(_CIPHER, "voice_pending_callback:CAin", ticket),
             "user_id": "u1", "account_id": "a1", "to_number": "+15550101"}
 
 
 @pytest.mark.asyncio
 async def test_inbound_completed_originates_the_parked_callback(deps):
     _, ephemeral_store, alert_sink, notification_service, lelik_agent, lelik_agent_factory = deps
-    ephemeral_store.get_and_delete.return_value = await _pending()
+    # "." is outside the reference's URL-safe base64 alphabet, so this ticket can appear in the reference only by
+    # leaking verbatim, never by chance inside the random ciphertext (a bare "t1" sometimes did).
+    ticket = "t1.parked"
+    ephemeral_store.get_and_delete.return_value = await _pending(ticket)
 
     response = await _app(deps).test_client().post(
         "/voice/inbound-status", form={"CallSid": "CAin", "CallStatus": "completed"},
@@ -157,8 +160,8 @@ async def test_inbound_completed_originates_the_parked_callback(deps):
     lelik_agent_factory.assert_awaited_once_with("u1")
     lelik_agent.execute.assert_awaited_once()
     callback_ref = lelik_agent.execute.await_args.kwargs["callback_ref"]
-    assert "t1" not in callback_ref
-    assert await ticket_of(_CIPHER, callback_ref) == "t1"
+    assert ticket not in callback_ref
+    assert await ticket_of(_CIPHER, callback_ref) == ticket
     assert lelik_agent.execute.await_args.kwargs["answer_url"] == "https://main.example.com/voice/answer"
     assert lelik_agent.execute.await_args.kwargs["to_number"] == "+15550101"
     notification_service.notify_raw.assert_awaited_once()

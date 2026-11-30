@@ -629,6 +629,7 @@ class SmartResponseAgent(BaseAgent):
                 local_tools=local_tools,
                 use_turn_clock=True,
                 turn_key=turn_key,
+                offered_intents=frozenset(item["name"] for item in offered),
             )
 
             if delegation_result.failed:
