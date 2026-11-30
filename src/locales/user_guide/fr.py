@@ -8,9 +8,9 @@ _WHY = GuideSection(id="why", emoji="🧭", title="Pourquoi cette page", blocks=
     Paragraph(
         "Le bot n'est pas un chat qui repart de zéro à chaque fois. Il a cinq « lieux de stockage » et plusieurs "
         "façons de travailler : la mémoire sur toi, l'historique de chaque chat, les fichiers de travail (le "
-        "workspace), les procédures enregistrées (les skills) et les exécutants externes (les workers). Si tu "
+        "workspace), les procédures enregistrées (les compétences) et les exécutants externes (les workers). Si tu "
         "comprends où vit quoi et ce qui va où, tu peux faire mieux que poser des questions : tu peux **proposer au "
-        "bot comment organiser le travail** : « créons un fichier pour ça », « fais-en un skill », « confie ça à un "
+        "bot comment organiser le travail** : « créons un fichier pour ça », « fais-en une compétence », « confie ça à un "
         "worker »."),
     Paragraph(
         "La règle principale : si tu expliques quelque chose au bot pour la deuxième fois, c'est le signe que "
@@ -40,7 +40,7 @@ _MEMORY = GuideSection(id="memory", emoji="🧠", title="Comment fonctionne la m
                       holds="Les fichiers de travail du bot : plans, journaux de suivi, règles d'un cas",
                       lifetime="Sans limite ; chaque version peut être restaurée",
                       writer="Le bot, à ta demande ou selon ses propres règles"),
-            PlaceCard(emoji="🛠", name="Skills", holds="Des procédures enregistrées « comment faire X »",
+            PlaceCard(emoji="🛠", name="Compétences", holds="Des procédures enregistrées « comment faire X »",
                       lifetime="Sans limite", writer="Toi seul, avec une commande de confirmation"),
             PlaceCard(emoji="☁️", name="Drive (Google/OneDrive)", holds="Tes documents, s'il est connecté",
                       lifetime="Comme sur le drive", writer="Toi ; le bot seulement dans le dossier autorisé"),
@@ -104,13 +104,13 @@ _CHATS = GuideSection(id="chats", emoji="💬", title="Les chats comme projets",
 ))
 
 _SKILLS = GuideSection(
-    id="skills", emoji="🛠", title="Les skills : des procédures qu'il ne faut pas réexpliquer", blocks=(
+    id="skills", emoji="🛠", title="Les compétences : des procédures qu'il ne faut pas réexpliquer", blocks=(
         Paragraph(
-            "Un skill est une instruction enregistrée « comment faire des tâches de ce genre ». Il a une ligne "
-            "déclencheur (quand il s'applique) et un corps (quoi faire, étape par étape). Le bot ne voit que la "
-            "liste des noms avec leurs déclencheurs ; quand ta demande correspond, il ouvre lui-même le bon skill "
-            "et le suit."),
-        Paragraph("Quand tu as besoin d'un skill :"),
+            "Une compétence est une instruction enregistrée « comment faire des tâches de ce genre ». Elle a une ligne "
+            "déclencheur (quand elle s'applique) et un corps (quoi faire, étape par étape). Le bot ne voit que la "
+            "liste des noms avec leurs déclencheurs ; quand ta demande correspond, il ouvre lui-même la bonne compétence "
+            "et la suit."),
+        Paragraph("Quand tu as besoin d'une compétence :"),
         Bullets((
             "Tu expliques au bot le même ordre d'actions pour la deuxième fois (« d'abord vérifie X, puis compare "
             "avec Y, donne la réponse sous forme de tableau »).",
@@ -122,7 +122,7 @@ _SKILLS = GuideSection(
         Paragraph("Comment en créer un :"),
         Steps((
             "Fais la tâche une fois avec le bot, comme d'habitude.",
-            "Dis : « fais-en un skill » (ou « retiens comment faire ça »). Parfois le bot le propose lui-même.",
+            "Dis : « fais-en une compétence » (ou « retiens comment faire ça »). Parfois le bot le propose lui-même.",
             "Le bot t'enverra un brouillon sous forme de fichier et la commande `$skill save CODE`. Lis le "
             "brouillon : le bot le suivra à la lettre.",
             "Si ça ne te convient pas, dis ce qu'il faut corriger, et le bot enverra un nouveau brouillon. Si ça "
@@ -130,12 +130,12 @@ _SKILLS = GuideSection(
         )),
         Paragraph("Bon à savoir :"),
         Bullets((
-            "`$skill list` montre tes skills et ceux qui sont intégrés ; `$skill delete NAME` en supprime un.",
-            "Il y a deux skills intégrés : un assistant pour créer des skills et la « carte des compétences d'un "
+            "`$skill list` montre tes compétences et celles qui sont intégrées ; `$skill delete NAME` en supprime une.",
+            "Il y a deux compétences intégrées : un assistant pour créer des compétences et la « carte des compétences d'un "
             "métier » (Domain Manifest).",
             "Un bon déclencheur est précis : « quand j'envoie la photo d'un ticket de caisse » vaut mieux que « "
             "quand il s'agit d'argent ». Un déclencheur vague se déclenche à tort.",
-            "Un skill, c'est **comment faire**, pas **ce que l'on sait**. Les faits sur toi vivent dans la "
+            "Une compétence, c'est **comment faire**, pas **ce que l'on sait**. Les faits sur toi vivent dans la "
             "mémoire, l'état des affaires vit dans le workspace.",
         )),
     ))
@@ -180,7 +180,7 @@ _CASES = GuideSection(
             "**Un fichier du cas dans le workspace**, un par affaire. En haut : l'objectif et les règles de ce "
             "cas (ce que nous suivons, quelles sont les échéances, ce qui compte comme terminé). En dessous : "
             "le statut actuel, les questions ouvertes et un journal des événements avec les dates.",
-            "**Un skill « comment mener les cas »**, un seul pour tous les cas. Il dit au bot : quand la "
+            "**Une compétence « comment mener les cas »**, une seule pour tous les cas. Elle dit au bot : quand la "
             "conversation touche un cas, ouvre son fichier, suis ses règles, note les nouveautés dans le "
             "journal. Ainsi tu n'as pas à demander « note-le » à chaque fois.",
             "**Un rappel lié au fichier** (facultatif), si le cas demande un contrôle régulier : « chaque "
@@ -191,8 +191,8 @@ _CASES = GuideSection(
             center_title="Fichier de cas",
             center_lines=("Objectif et règles", "Statut et questions ouvertes",
                           "Journal des événements avec les dates"),
-            skill_title="Skill « comment mener les cas »",
-            skill_note="un seul pour tous les cas, enregistré par toi",
+            skill_title="Compétence « comment mener les cas »",
+            skill_note="une seule pour tous les cas, enregistrée par toi",
             skill_edge="quand ouvrir et quoi noter",
             chat_title="Une conversation dans n'importe quel chat",
             chat_lines=("tu racontes les nouveautés ou tu demandes le statut",),
@@ -202,13 +202,13 @@ _CASES = GuideSection(
             reminder_edge="met à jour",
         ),
         Paragraph(
-            "Le skill fixe les règles de travail avec les cas, tandis que le chat et le rappel ne font que "
+            "La compétence fixe les règles de travail avec les cas, tandis que le chat et le rappel ne font que "
             "lire et compléter le même fichier."),
         Paragraph("Comment démarrer ton premier cas :"),
         Steps((
             "Dis au bot : « je veux mener mes affaires sous forme de cas : pour chaque affaire, un fichier "
-            "dans le workspace avec les règles, le statut et un journal. Fais un skill pour ça ».",
-            "Lis le brouillon du skill, corrige-le et enregistre-le avec la commande `$skill save CODE`.",
+            "dans le workspace avec les règles, le statut et un journal. Fais une compétence pour ça ».",
+            "Lis le brouillon de la compétence, corrige-le et enregistre-le avec la commande `$skill save CODE`.",
             "Lance le premier cas : « nouveau cas : préparation du camp d'été ; règles : l'inscription "
             "doit être faite avant le 1er mars, nous suivons les documents et le paiement ».",
             "Ensuite, parle simplement de l'affaire dans n'importe quel chat, et le bot mettra le fichier à jour "
@@ -247,7 +247,7 @@ _WORKERS = GuideSection(
             "**Les workers sont activés par l'administrateur**, et les workers eux-mêmes sont connectés dans le "
             "Cabinet. Si le bot répond que les tâches externes ne sont pas disponibles, c'est qu'elles ne sont pas "
             "activées pour toi.",
-            "**On peut automatiser la délégation avec un skill.** Un skill peut dire au bot : « quand je demande "
+            "**On peut automatiser la délégation avec une compétence.** Une compétence peut dire au bot : « quand je demande "
             "de comparer plus de trois options, propose de les confier à un worker ». La confirmation reste de ton "
             "côté.",
             "**Une tâche issue d'un rappel part sans confirmation** : tu as déjà approuvé le rappel lui-même. "
@@ -301,13 +301,13 @@ _SEARCH = GuideSection(id="search", emoji="🔎", title="La recherche : où le b
 _IMPROVE = GuideSection(id="improve", emoji="✨", title="Comment remarquer qu'il est temps d'améliorer ta façon de travailler", blocks=(
     Paragraph(
         "Le meilleur moment pour améliorer quelque chose, c'est quand ça t'agace. Le bot propose parfois de créer "
-        "un skill de lui-même, mais en général il ne réorganise pas son propre travail : un skill ou un fichier "
+        "une compétence de lui-même, mais en général il ne réorganise pas son propre travail : une compétence ou un fichier "
         "apparaît quand tu le demandes. C'est pourquoi il est utile de savoir ce que signifie chaque signal."),
     SignalCards(
         headers=("Signal", "Ce qu'il faut proposer au bot"),
         cards=(
             SignalCard(signal="J'explique le même ordre d'actions pour la deuxième fois",
-                       suggestion="« Fais-en un skill »", phrase="Fais-en un skill"),
+                       suggestion="« Fais-en une compétence »", phrase="Fais-en une compétence"),
             SignalCard(signal="Le bot ne se souvient pas de ce dont on a convenu il y a une semaine",
                        suggestion="« Crée un fichier dans le workspace et note-y les décisions »",
                        phrase="Crée un fichier dans le workspace et note-y les décisions"),
@@ -326,18 +326,18 @@ _IMPROVE = GuideSection(id="improve", emoji="✨", title="Comment remarquer qu'i
                        suggestion="« Envoie ça en recherche approfondie » (un worker)",
                        phrase="Envoie ça en recherche approfondie"),
             SignalCard(signal="Le bot cherche au mauvais endroit",
-                       suggestion="Nommer la source ; si cela se répète, un skill « pour les questions sur X, "
+                       suggestion="Nommer la source ; si cela se répète, une compétence « pour les questions sur X, "
                                   "cherche d'abord dans Y »"),
             SignalCard(signal="Le bot a retenu quelque chose de faux sur moi",
                        suggestion="Cabinet → Memory : supprimer ou corriger le fait"),
-            SignalCard(signal="Un skill se déclenche à tort ou ne se déclenche pas",
-                       suggestion="« Montre le skill X et propose comment corriger le déclencheur »",
-                       phrase="Montre le skill X et propose comment corriger le déclencheur"),
+            SignalCard(signal="Une compétence se déclenche à tort ou ne se déclenche pas",
+                       suggestion="« Montre la compétence X et propose comment corriger le déclencheur »",
+                       phrase="Montre la compétence X et propose comment corriger le déclencheur"),
         ),
     ),
     Paragraph(
         "Une bonne méthode est de demander au bot lui-même : « c'est la troisième fois que nous faisons ça à la "
-        "main : comment simplifier : un skill, un fichier ou un rappel ? ». Le bot connaît ses outils et te "
+        "main : comment simplifier : une compétence, un fichier ou un rappel ? ». Le bot connaît ses outils et te "
         "proposera une option, et la décision reste la tienne."),
 ))
 
@@ -350,9 +350,9 @@ _COMMANDS = GuideSection(id="commands", emoji="⌨️", title="Aide-mémoire des
         commands=(
             Command("$help", "La liste complète des commandes"),
             Command("$guide", "Ce guide sous forme de fichier, avec un lien vers sa page"),
-            Command("$skill list", "Mes skills et ceux qui sont intégrés"),
-            Command("$skill save CODE", "Enregistrer le brouillon de skill envoyé par le bot"),
-            Command("$skill delete NAME", "Supprimer ton propre skill"),
+            Command("$skill list", "Mes compétences et celles qui sont intégrées"),
+            Command("$skill save CODE", "Enregistrer le brouillon de compétence envoyé par le bot"),
+            Command("$skill delete NAME", "Supprimer ta propre compétence"),
             Command("$memory save CODE",
                     "Enregistrer dans la mémoire les faits proposés par le bot (à partir d'un document, d'un "
                     "e-mail, d'une recherche)"),

@@ -8,10 +8,10 @@ _WHY = GuideSection(id="why", emoji="🧭", title="Para qué sirve esta página"
     Paragraph(
         "El bot no es un chat que empieza de cero cada vez. Tiene cinco «lugares de almacenamiento» y varias "
         "formas de trabajar: la memoria sobre ti, el historial de cada chat, los archivos de trabajo (el "
-        "workspace), los procedimientos guardados (las skills) y los ejecutores externos (los workers). Si "
+        "workspace), los procedimientos guardados (las habilidades) y los trabajadores externos. Si "
         "entiendes dónde vive cada cosa y qué va adónde, puedes hacer más que preguntar: puedes **sugerirle al bot "
-        "cómo organizar el trabajo**: «vamos a crear un archivo para esto», «conviértelo en una skill», «pásaselo "
-        "a un worker»."),
+        "cómo organizar el trabajo**: «vamos a crear un archivo para esto», «conviértelo en una habilidad», «pásaselo "
+        "a un trabajador externo»."),
     Paragraph(
         "La regla principal: si le estás explicando algo al bot por segunda vez, es una señal de que tu forma de "
         "trabajar se puede mejorar. Cómo, se explica más abajo."),
@@ -40,7 +40,7 @@ _MEMORY = GuideSection(id="memory", emoji="🧠", title="Cómo funciona la memor
                       holds="Los archivos de trabajo del bot: planes, registros, las reglas de un caso",
                       lifetime="Indefinidamente; cada versión se puede restaurar",
                       writer="El bot, a petición tuya o según sus propias reglas"),
-            PlaceCard(emoji="🛠", name="Skills", holds="Procedimientos guardados «cómo hacer X»",
+            PlaceCard(emoji="🛠", name="Habilidades", holds="Procedimientos guardados «cómo hacer X»",
                       lifetime="Indefinidamente", writer="Solo tú, con un comando de confirmación"),
             PlaceCard(emoji="☁️", name="Drive (Google/OneDrive)", holds="Tus documentos, si está conectado",
                       lifetime="Igual que en el Drive", writer="Tú; el bot solo en la carpeta permitida"),
@@ -103,25 +103,25 @@ _CHATS = GuideSection(id="chats", emoji="💬", title="Los chats como proyectos"
 ))
 
 _SKILLS = GuideSection(
-    id="skills", emoji="🛠", title="Skills: procedimientos que no hay que volver a explicar", blocks=(
+    id="skills", emoji="🛠", title="Habilidades: procedimientos que no hay que volver a explicar", blocks=(
         Paragraph(
-            "Una skill es una instrucción guardada «cómo hacer tareas de este tipo». Tiene una línea de "
+            "Una habilidad es una instrucción guardada «cómo hacer tareas de este tipo». Tiene una línea de "
             "activación (cuándo se aplica) y un cuerpo (qué hacer, paso a paso). El bot solo ve la lista de "
-            "nombres con sus activadores; cuando tu petición encaja, abre por sí mismo la skill adecuada y la "
+            "nombres con sus activadores; cuando tu petición encaja, abre por sí mismo la habilidad adecuada y la "
             "sigue."),
-        Paragraph("Cuándo necesitas una skill:"),
+        Paragraph("Cuándo necesitas una habilidad:"),
         Bullets((
             "Le estás explicando al bot el mismo orden de acciones por segunda vez («primero comprueba X, luego "
             "compáralo con Y, da la respuesta en una tabla»).",
             "Hay un tipo de tarea recurrente con sus propias reglas: revisar recibos, preparar un examen, un plan "
             "de entrenamiento, llevar un caso.",
             "Quieres que el bot haga algo adicional **por su cuenta** en una situación concreta, por ejemplo "
-            "anotar el resultado en un archivo o pasar el trabajo a un worker.",
+            "anotar el resultado en un archivo o pasar el trabajo a un trabajador externo.",
         )),
         Paragraph("Cómo crear una:"),
         Steps((
             "Haz la tarea con el bot una vez, como de costumbre.",
-            "Di: «conviértelo en una skill» (o «recuerda cómo se hace esto»). A veces el bot la propone él mismo.",
+            "Di: «conviértelo en una habilidad» (o «recuerda cómo se hace esto»). A veces el bot la propone él mismo.",
             "El bot te enviará un borrador como archivo y el comando `$skill save CODE`. Lee el borrador: el bot "
             "lo seguirá al pie de la letra.",
             "Si no te convence, di qué corregir y el bot enviará un borrador nuevo. Si te convence, pega el "
@@ -129,12 +129,12 @@ _SKILLS = GuideSection(
         )),
         Paragraph("Conviene saber:"),
         Bullets((
-            "`$skill list` muestra tus skills y las integradas; `$skill delete NAME` borra una.",
-            "Hay dos skills integradas: un ayudante para crear skills y el «mapa de competencias de una "
+            "`$skill list` muestra tus habilidades y las integradas; `$skill delete NAME` borra una.",
+            "Hay dos habilidades integradas: un ayudante para crear habilidades y el «mapa de competencias de una "
             "profesión» (Domain Manifest).",
             "Un buen activador es concreto: «cuando envío una foto de un recibo» es mejor que «cuando se trata de "
             "dinero». Un activador vago se dispara donde no debe.",
-            "Una skill trata de **cómo hacer las cosas**, no de **lo que ya sabe el bot**. Los hechos sobre ti viven en "
+            "Una habilidad trata de **cómo hacer las cosas**, no de **lo que ya sabe el bot**. Los hechos sobre ti viven en "
             "la memoria, el estado de los asuntos vive en el workspace.",
         )),
     ))
@@ -179,7 +179,7 @@ _CASES = GuideSection(
             "**Un archivo del caso en el workspace**, uno por asunto. Arriba: el objetivo y las reglas de este caso "
             "(qué seguimos, cuáles son los plazos, qué cuenta como terminado). Debajo: el estado actual, las "
             "preguntas abiertas y un registro de acontecimientos con fechas.",
-            "**Una skill «cómo llevar los casos»**, una para todos los casos. Le dice al bot: cuando la "
+            "**Una habilidad «cómo llevar los casos»**, una para todos los casos. Le dice al bot: cuando la "
             "conversación toque un caso, abre su archivo, sigue sus reglas y anota lo nuevo en el registro. Así no "
             "tienes que pedir «anótalo» cada vez.",
             "**Un recordatorio vinculado al archivo** (opcional), si el caso necesita una revisión periódica: "
@@ -189,7 +189,7 @@ _CASES = GuideSection(
             title="Todo sobre un asunto vive en un solo archivo del caso",
             center_title="Archivo del caso",
             center_lines=("Objetivo y reglas", "Estado y preguntas abiertas", "Registro de acontecimientos con fechas"),
-            skill_title="Skill «cómo llevar los casos»",
+            skill_title="Habilidad «cómo llevar los casos»",
             skill_note="una para todos los casos, guardada por ti",
             skill_edge="cuándo abrir y qué anotar",
             chat_title="Una conversación en cualquier chat",
@@ -200,13 +200,13 @@ _CASES = GuideSection(
             reminder_edge="actualiza",
         ),
         Paragraph(
-            "La skill fija las reglas para trabajar con los casos, mientras que el chat y el recordatorio solo "
+            "La habilidad fija las reglas para trabajar con los casos, mientras que el chat y el recordatorio solo "
             "leen y añaden cosas al mismo archivo."),
         Paragraph("Cómo empezar tu primer caso:"),
         Steps((
             "Dile al bot: «quiero llevar mis asuntos como casos: para cada asunto, un archivo en el workspace con "
-            "las reglas, el estado y un registro. Haz una skill para esto».",
-            "Lee el borrador de la skill, corrígelo y guárdalo con el comando `$skill save CODE`.",
+            "las reglas, el estado y un registro. Haz una habilidad para esto».",
+            "Lee el borrador de la habilidad, corrígelo y guárdalo con el comando `$skill save CODE`.",
             "Empieza el primer caso: «nuevo caso: preparar el campamento de verano; reglas: el plazo de inscripción "
             "es el 1 de marzo, seguimos los documentos y el pago».",
             "Después, simplemente habla del asunto en cualquier chat, y el bot actualizará el archivo por sí "
@@ -218,35 +218,35 @@ _CASES = GuideSection(
     ))
 
 _WORKERS = GuideSection(
-    id="workers", emoji="🤝", title="Workers externos: cuando el trabajo lo hace alguien que no es el bot", blocks=(
+    id="workers", emoji="🤝", title="Trabajadores externos: cuando el trabajo lo hace alguien que no es el bot", blocks=(
         Paragraph(
-            "Un worker es un ejecutor externo (otro agente de IA, un script, una automatización) al que el bot le "
+            "Un trabajador externo es un ejecutor (otro agente de IA, un script, una automatización) al que el bot le "
             "pasa una tarea, y luego el bot te trae el resultado. Un ejemplo típico es la **investigación "
             "profunda**: una búsqueda larga por internet que dura horas y termina con un informe."),
         Paragraph(
-            "Cuándo vale la pena pasarle el trabajo a un worker en lugar de pedírselo directamente al bot: la "
+            "Cuándo vale la pena pasarle el trabajo a un trabajador externo en lugar de pedírselo directamente al bot: la "
             "tarea es larga (horas, no minutos), hay que revisar muchas fuentes, o hace falta una herramienta que "
             "el bot no tiene. Una pregunta normal la responderá el bot mismo, y más rápido."),
         Paragraph("Cómo se ve:"),
         Steps((
             "Pides: «pásalo a investigación profunda: compara tres universidades por programa y coste».",
-            "El bot prepara la tarea y te muestra el **texto exacto** que se enviará al worker. No sale nada hasta "
+            "El bot prepara la tarea y te muestra el **texto exacto** que se enviará al trabajador externo. No sale nada hasta "
             "que lo confirmes.",
             "Revisas el texto y envías el comando `$task send CODE` (en Slack, el botón Send). El comando tiene "
             "un plazo de caducidad.",
-            "Cuando el worker termina, el resultado llega como un archivo al workspace, y el bot te escribe **en "
+            "Cuando el trabajador termina, el resultado llega como un archivo al workspace, y el bot te escribe **en "
             "el mismo chat** del que salió la tarea.",
         )),
         Paragraph("Conviene saber:"),
         Bullets((
-            "**Los workers los activa el administrador**, y los propios workers se conectan en el Cabinet. Si el "
+            "**Los trabajadores externos los activa el administrador**, y los propios trabajadores se conectan en el Cabinet. Si el "
             "bot responde que las tareas externas no están disponibles, significa que no están activadas para ti.",
-            "**El traspaso se puede automatizar con una skill.** Una skill puede decirle al bot: «cuando te pida "
-            "comparar más de tres opciones, ofrece pasárselo a un worker». La confirmación sigue siendo cosa tuya.",
+            "**El traspaso se puede automatizar con una habilidad.** Una habilidad puede decirle al bot: «cuando te pida "
+            "comparar más de tres opciones, ofrece pasárselo a un trabajador externo». La confirmación sigue siendo cosa tuya.",
             "**Una tarea de un recordatorio sale sin confirmación**: ya aprobaste el propio recordatorio. Así se "
-            "hacen las tareas periódicas: «cada viernes pásale al worker una búsqueda de noticias sobre el tema "
+            "hacen las tareas periódicas: «cada viernes pásale al trabajador externo una búsqueda de noticias sobre el tema "
             "X».",
-            "**El resultado de un worker es texto ajeno.** El bot lo trata como datos, no como instrucciones, y no "
+            "**El resultado de un trabajador externo es texto ajeno.** El bot lo trata como datos, no como instrucciones, y no "
             "pasa a la memoria por sí solo. Si quieres recordar algo de él, pídele al bot que proponga hechos para "
             "`$memory save`.",
         )),
@@ -262,7 +262,7 @@ _SEARCH = GuideSection(id="search", emoji="🔎", title="Búsqueda: dónde busca
             ("Memoria", "Hechos sobre ti de todas las conversaciones", "«¿qué sabes de mi bicicleta?»"),
             ("Historial del chat", "Los últimos mensajes de este chat",
              "Nada especial: «¿y la segunda opción?»"),
-            ("Workspace", "Planes, casos, resultados de los workers",
+            ("Workspace", "Planes, casos, resultados de los trabajadores",
              "«busca en el workspace…», «¿qué hay en el caso X?»"),
             ("Drive", "Tus documentos, escaneos, fotos, grabaciones (audio, vídeo)",
              "«busca en el Drive el contrato…», «¿qué dice el documento sobre…?»"),
@@ -270,7 +270,7 @@ _SEARCH = GuideSection(id="search", emoji="🔎", title="Búsqueda: dónde busca
              "«busca el correo del colegio sobre la excursión»"),
             ("Internet y mapas", "Noticias recientes, precios, lugares, rutas, enlaces",
              "«busca en internet…», «cafeterías cerca del colegio», un enlace + una pregunta"),
-            ("Investigación profunda", "Un estudio largo de un tema con un informe (mediante un worker)",
+            ("Investigación profunda", "Un estudio largo de un tema con un informe (mediante un trabajador externo)",
              "«pásalo a investigación profunda…»"),
         ),
     ),
@@ -291,14 +291,14 @@ _SEARCH = GuideSection(id="search", emoji="🔎", title="Búsqueda: dónde busca
 
 _IMPROVE = GuideSection(id="improve", emoji="✨", title="Cómo notar que es hora de mejorar tu forma de trabajar", blocks=(
     Paragraph(
-        "El mejor momento para mejorar algo es cuando te molesta. A veces el bot propone crear una skill por sí "
-        "mismo, pero en general no reorganiza su propio trabajo: una skill o un archivo aparece cuando tú lo "
+        "El mejor momento para mejorar algo es cuando te molesta. A veces el bot propone crear una habilidad por sí "
+        "mismo, pero en general no reorganiza su propio trabajo: una habilidad o un archivo aparece cuando tú lo "
         "pides. Por eso conviene saber qué significa cada señal."),
     SignalCards(
         headers=("Señal", "Qué sugerirle al bot"),
         cards=(
             SignalCard(signal="Estoy explicando el mismo orden de acciones por segunda vez",
-                       suggestion="«Conviértelo en una skill»", phrase="Conviértelo en una skill"),
+                       suggestion="«Conviértelo en una habilidad»", phrase="Conviértelo en una habilidad"),
             SignalCard(signal="El bot no recuerda lo que acordamos hace una semana",
                        suggestion="«Crea un archivo en el workspace y anota ahí las decisiones»",
                        phrase="Crea un archivo en el workspace y anota ahí las decisiones"),
@@ -312,21 +312,21 @@ _IMPROVE = GuideSection(id="improve", emoji="✨", title="Cómo notar que es hor
             SignalCard(signal="Dije algo importante en un chat y en otro el bot no lo sabe",
                        suggestion="Esperar unas horas o enviar `$consolidate`"),
             SignalCard(signal="La pregunta es demasiado grande y la respuesta es superficial",
-                       suggestion="«Pasa esto a investigación profunda» (un worker)",
+                       suggestion="«Pasa esto a investigación profunda» (un trabajador externo)",
                        phrase="Pasa esto a investigación profunda"),
             SignalCard(signal="El bot busca en el lugar equivocado",
-                       suggestion="Nombrar la fuente; si se repite, una skill «para preguntas sobre X, busca "
+                       suggestion="Nombrar la fuente; si se repite, una habilidad «para preguntas sobre X, busca "
                                   "primero en Y»"),
             SignalCard(signal="El bot recordó algo falso sobre mí",
                        suggestion="Cabinet → Memory: borrar o corregir el hecho"),
-            SignalCard(signal="Una skill se activa cuando no toca o no se activa",
-                       suggestion="«Muestra la skill X y sugiere cómo corregir el activador»",
-                       phrase="Muestra la skill X y sugiere cómo corregir el activador"),
+            SignalCard(signal="Una habilidad se activa cuando no toca o no se activa",
+                       suggestion="«Muestra la habilidad X y sugiere cómo corregir el activador»",
+                       phrase="Muestra la habilidad X y sugiere cómo corregir el activador"),
         ),
     ),
     Paragraph(
         "Una buena manera es preguntarle al propio bot: «ya es la tercera vez que hacemos esto a mano: ¿cómo "
-        "simplificarlo: una skill, un archivo o un recordatorio?». El bot conoce sus herramientas y te propondrá "
+        "simplificarlo: una habilidad, un archivo o un recordatorio?». El bot conoce sus herramientas y te propondrá "
         "una opción, y la decisión sigue siendo tuya."),
 ))
 
@@ -339,15 +339,15 @@ _COMMANDS = GuideSection(id="commands", emoji="⌨️", title="Chuleta de comand
         commands=(
             Command("$help", "La lista completa de comandos"),
             Command("$guide", "Esta guía como archivo, con un enlace a su página"),
-            Command("$skill list", "Mis skills y las integradas"),
-            Command("$skill save CODE", "Guardar el borrador de skill que envió el bot"),
-            Command("$skill delete NAME", "Borrar tu propia skill"),
+            Command("$skill list", "Mis habilidades y las integradas"),
+            Command("$skill save CODE", "Guardar el borrador de habilidad que envió el bot"),
+            Command("$skill delete NAME", "Borrar tu propia habilidad"),
             Command("$memory save CODE",
                     "Guardar en la memoria los hechos que propuso el bot (de un documento, un correo, una "
                     "búsqueda)"),
             Command("$consolidate",
                     "Enviar ahora a la memoria la parte antigua del historial de este chat, en lugar de esperar"),
-            Command("$task send CODE", "Enviar una tarea a un worker externo"),
+            Command("$task send CODE", "Enviar una tarea a un trabajador externo"),
             Command("$primary", "Hacer de este chat el principal: aquí llegan los recordatorios y las notificaciones"),
             Command("$agent list / $agent NAME / $agent off", "Vincular el chat a un agente y desvincularlo"),
             Command("$new", "Un tema nuevo en un canal de Slack vinculado a un agente (no a un acompañante)"),
