@@ -228,7 +228,7 @@
             .join("");
           countEl.textContent = t("memory.shown").replace("{n}", facts.length);
         } catch (e) {
-          showToast("Error loading facts: " + e.message, "error");
+          showToast(t("toast.facts_load_failed"), "error");
         }
       }
 
@@ -574,7 +574,7 @@
           renderFacts(newFacts, isFirst, keepList);
           renderAreaSelect();
         } catch (e) {
-          showToast("Error loading facts: " + e.message, "error");
+          showToast(t("toast.facts_load_failed"), "error");
         }
       }
 
@@ -627,7 +627,7 @@
 
           renderFacts(allFacts, true);
         } catch (e) {
-          showToast("Search error: " + e.message, "error");
+          showToast(t("toast.search_failed"), "error");
         }
       }
 
@@ -1040,17 +1040,17 @@
       function openInvalidModal(factIdx) {
         _modalFactIdx = factIdx;
         const fact = allFacts[factIdx];
-        const body = `<p style="margin-bottom:16px; font-size:18px;">Are you sure you want to delete this fact? This cannot be undone.</p>
+        const body = `<p style="margin-bottom:16px; font-size:18px;">${escapeHtml(t("memory.delete_confirm_body"))}</p>
                       <div style="padding: 24px; background-color: var(--bg-active); border-radius: 16px; color: var(--text-muted); font-size: 16px;">${escapeHtml(fact.text)}</div>`;
-        const footer = `<button onclick="closeModal()" class="btn btn-secondary">Cancel</button>
-                        <button id="modal-invalid-btn" onclick="invalidateFactDirect()" class="btn btn-danger">Delete Fact</button>`;
-        renderModal("invalid-fact", "Delete Fact", body, footer);
+        const footer = `<button onclick="closeModal()" class="btn btn-secondary">${escapeHtml(t("platform.cancel"))}</button>
+                        <button id="modal-invalid-btn" onclick="invalidateFactDirect()" class="btn btn-danger">${escapeHtml(t("memory.delete_fact"))}</button>`;
+        renderModal("invalid-fact", escapeHtml(t("memory.delete_fact")), body, footer);
       }
 
       async function invalidateFactDirect() {
         const fact = allFacts[_modalFactIdx];
         const btn = document.getElementById("modal-invalid-btn");
-        btn.textContent = "Deleting...";
+        btn.textContent = t("memory.deleting");
         btn.disabled = true;
         try {
           const res = await factsFetch(
@@ -1059,7 +1059,7 @@
           );
           if (res.status === 409) {
             closeModal();
-            showToast("This fact changed in the meantime; the list was reloaded.", "error");
+            showToast(t("toast.fact_changed"), "error");
             await browseInit();
             return;
           }
@@ -1068,11 +1068,11 @@
           allFacts.splice(_modalFactIdx, 1);
           renderFacts(allFacts, true);
           loadAreaCounts();
-          showToast("Fact deleted", "success");
+          showToast(t("toast.fact_deleted"), "success");
         } catch {
-          btn.textContent = "Delete";
+          btn.textContent = t("memory.delete");
           btn.disabled = false;
-          showToast("Error deleting", "error");
+          showToast(t("toast.delete_failed"), "error");
         }
       }
 
@@ -1080,16 +1080,16 @@
         _modalFactIdx = factIdx;
         const fact = allFacts[factIdx];
         const body = `<div style="margin-bottom:24px;">
-                        <label>Current version</label>
+                        <label>${escapeHtml(t("memory.current_version"))}</label>
                         <div style="padding: 20px; background-color: var(--bg-active); border-radius: 16px; color: var(--text-muted); font-size: 16px;">${escapeHtml(fact.text)}</div>
                       </div>
                       <div style="margin-bottom:0;">
-                        <label for="modal-correct-new">Correct version</label>
-                        <textarea id="modal-correct-new" rows="4" class="inp" placeholder="Enter the correct version..."></textarea>
+                        <label for="modal-correct-new">${escapeHtml(t("memory.correct_version"))}</label>
+                        <textarea id="modal-correct-new" rows="4" class="inp" placeholder="${escapeHtml(t("memory.correct_placeholder"))}"></textarea>
                       </div>`;
-        const footer = `<button onclick="closeModal()" class="btn btn-secondary">Cancel</button>
-                        <button onclick="copyCorrectMessage()" class="btn btn-primary">Copy correction</button>`;
-        renderModal("correct-fact", "Correct Fact", body, footer);
+        const footer = `<button onclick="closeModal()" class="btn btn-secondary">${escapeHtml(t("platform.cancel"))}</button>
+                        <button onclick="copyCorrectMessage()" class="btn btn-primary">${escapeHtml(t("memory.copy_correction"))}</button>`;
+        renderModal("correct-fact", escapeHtml(t("memory.correct_fact")), body, footer);
         setTimeout(
           () => document.getElementById("modal-correct-new").focus(),
           100,
@@ -1102,12 +1102,12 @@
           .getElementById("modal-correct-new")
           .value.trim();
         if (!newText) {
-          showToast("Enter a correction", "error");
+          showToast(t("toast.enter_correction"), "error");
           return;
         }
-        const msg = `I found this fact in my memory database and it needs correction.\nCurrent: "${oldText}"\nCorrect: "${newText}"\nPlease update it.`;
+        const msg = t("memory.correct_message").replace("{old}", () => oldText).replace("{new}", () => newText);
         navigator.clipboard.writeText(msg).then(() => {
           closeModal();
-          showToast("Message copied! Paste to chat.", "success");
+          showToast(t("toast.correction_copied"), "success");
         });
       }

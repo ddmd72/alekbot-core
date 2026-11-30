@@ -8,6 +8,7 @@ import pytest
 
 from src.composition import cipher_setup
 from src.config import settings as settings_module
+from src.domain.language import LanguageCode
 
 PROJECT = "invented-project"
 SPECIAL = {"APP_ENV", "ENVIRONMENT_CONFIG"}
@@ -189,3 +190,12 @@ def test_required_keys_found_only_in_secret_manager_start(bare_env, fake):
     config = settings_module.load_settings()
     assert cipher_setup.digest_key(config["SECRET_DIGEST_KEY"]) == bytes.fromhex(DIGEST_HEX)
     assert cipher_setup.build_cipher(config["KMS_CRYPTO_KEY"]) is not None
+
+
+def test_the_system_default_language_comes_from_the_environment(bare_env, fake):
+    bare_env.setenv("SYSTEM_DEFAULT_LANGUAGE", "FR")
+    assert settings_module.load_settings()["SYSTEM_DEFAULT_LANGUAGE"] == LanguageCode.FR
+
+
+def test_without_a_system_default_language_it_is_english(bare_env, fake):
+    assert settings_module.load_settings()["SYSTEM_DEFAULT_LANGUAGE"] == LanguageCode.EN
