@@ -11,6 +11,7 @@ about:
   src/web/static/cabinet*
   src/web/static/join.html
   src/web/static/workers_help.html
+  src/web/static/user_guide.html
   src/services/cabinet_fact_service.py
   src/services/fact_answer_service.py
   src/services/language_preference_service.py
@@ -43,7 +44,8 @@ administration area.
 
 It is one page with a few sections: a home with a status line per area, memory, drives, reminders and settings. It is
 built from plain static files with no build step, behind a set of JSON routes that other pages, like the voice call page,
-reuse only for their session check.
+reuse only for their session check. Home also links a public guide page, "How to work with the bot", which needs no session;
+it shows the same guide the bot sends when asked for the guide, in the reader's language.
 
 What it deliberately is not:
 - **Not a second way to write memory.** A correction of a fact is written as a message in chat, so it goes through
