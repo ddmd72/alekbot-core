@@ -70,7 +70,7 @@ from ...domain.user_drive import (
 )
 from ...ports.oauth_credentials_port import OAuthCredentialsPort
 from ...ports.user_drive_port import UserDrivePort
-from ...utils.logger import logger
+from ...utils.logger import exc_brief, logger
 from .graph_auth import GraphReauthRequired, MicrosoftGraphTokenProvider
 
 ONEDRIVE_PROVIDER = "microsoft_onedrive"
@@ -787,8 +787,10 @@ class OneDriveAdapter(UserDrivePort):
             async with s.put(upload_url, headers=headers, data=chunk) as resp:
                 if resp.status not in (200, 201, 202):
                     text = await resp.text()
-                    logger.error(f"Drive chunk upload failed ({resp.status}): {text[:300]}")
-                    raise ValueError(f"Drive chunk upload failed ({resp.status})")
+                    # The response body can carry an item name or a path: only a digest reaches the log.
+                    failure = ValueError(f"Drive chunk upload failed ({resp.status})")
+                    logger.error(f"Drive chunk upload failed ({resp.status}): {exc_brief(ValueError(text))}")
+                    raise failure
                 if resp.status in (200, 201):
                     result = dict(await resp.json())
         return result
