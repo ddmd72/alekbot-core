@@ -1699,10 +1699,18 @@ class ConversationHandler(ConversationHandlerPort):
                 )
 
             elif command == "help":
-                await response_channel.send_message(
-                    self._ui_string(context, UIMessage.COMMANDS_HELP),
-                    thread_id=context.thread_id,
-                )
+                # The reference is longer than a chat message survives (adapters truncate), so it goes as a file.
+                help_text = self._ui_string(context, UIMessage.COMMANDS_HELP)
+                try:
+                    await response_channel.send_file(
+                        content=help_text.encode("utf-8"),
+                        filename="commands.md",
+                        title=self._ui_string(context, UIMessage.COMMANDS_HELP_TITLE),
+                        thread_id=context.thread_id,
+                    )
+                except Exception as e:
+                    logger.error("⚠️ [ConversationHandler] $help send_file failed: %s", e, exc_info=True)
+                    await response_channel.send_message(help_text, thread_id=context.thread_id)
 
             else:
                 # A command that is mostly digits may be a mistyped PIN (`$1234.`, `$12 34`): never echoed.
