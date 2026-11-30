@@ -366,7 +366,7 @@ TASKS = AgentDescriptor(
 # Set as class-level _descriptor in their agent classes.
 # ---------------------------------------------------------------------------
 
-# The web+maps pairing every search_web caller gets (Quick, Smart, Lelik).
+# The web+maps pairing every search_web caller gets (Quick and Smart).
 SEARCH_WEB_MAPS_FANOUT = FanoutSpec(
     intents=[Intent.MAPS_QUERY],
     hint=(

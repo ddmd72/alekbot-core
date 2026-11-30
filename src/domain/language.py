@@ -3,12 +3,15 @@ Language domain types for multilingual support.
 
 RFC: docs/10_rfcs/MULTILINGUAL_SUPPORT_RFC.md
 
-Adding a new language:
-  1. Add entry to LanguageCode.
-  2. Create src/locales/{code}.py (copy en.py structure).
-  3. Register in FileLocalizationAdapter._REGISTRY.
-  4. Add LANG_FIXED_{CODE} token to Firestore (migration script).
-  Done — zero other changes.
+Adding a new language touches every place keyed by LanguageCode:
+  1. LanguageCode entry and its _ENGLISH_NAMES row (this module).
+  2. src/locales/{code}.py (copy en.py structure) and its FileLocalizationAdapter._REGISTRY entry; an
+     unregistered language silently shows the English UI.
+  3. The LANG_FIXED_{CODE} token in Firestore (migration script) and its _ALL_LANG_TOKEN_IDS and _LANG_ALERTS
+     entries in services/language_preference_service.py.
+  4. The hand-written <option> list of the language <select> in src/web/static/cabinet.html.
+  5. Every per-language table keyed by LanguageCode (grep "LanguageCode.FR", e.g. domain/voice_opening.py).
+  A miss fails only for users of that language.
 """
 from enum import Enum
 from typing import Optional
