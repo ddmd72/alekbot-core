@@ -4,7 +4,7 @@
 # Debian named, not floating: trixie's OpenSSL 3.5 offers the hybrid post-quantum key exchange (X25519MLKEM768) on
 # every outbound TLS connection; a floating tag that resolved to an older Debian would silently drop it. The sandbox
 # images (Dockerfile.sandbox) name the same release.
-FROM python:3.11-slim-trixie
+FROM python:3.13-slim-trixie
 
 # Disable output buffering so logs stream to the console immediately
 ENV PYTHONUNBUFFERED=1

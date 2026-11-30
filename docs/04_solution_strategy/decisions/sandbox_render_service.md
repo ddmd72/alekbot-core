@@ -125,8 +125,8 @@ Same service, same skeleton; two more ops on the `render` image (RFC §4.2, §4.
 - `killpg` after the leader is reaped has a pid-reuse window; negligible at concurrency 1 and one request per instance.
 - The engine's stderr temp file lives in the server's temp area and counts against instance memory. It is read in full for
   hashing and bounded by `RLIMIT_FSIZE`; the 16 KiB cap applies to `err.txt` (the text handed back), not to the stderr file.
-- **Python 3.13 (CI) vs 3.11 (image).** The suite runs on 3.13 in CI while the image is `python:3.11-slim`; a 3.12+ only
-  feature would pass CI and fail in the image (the image build itself is unproven until S0). The real-node tests skip in CI
+- **One Python for CI and the images.** The suite runs on 3.13 in CI and every image is `python:3.13-slim-trixie`, so a
+  feature newer than the image's Python cannot pass CI and fail in production. (Until the bump the images ran 3.11.) The real-node tests skip in CI
   (no `npm install` there), so the Node path is exercised only locally and in the first real deploy.
 - `GPG_KEY` (the public id of the Python release key, defined by the base image) is allowlisted in the startup
   self-check; an allowlist entry, not a looser pattern.
