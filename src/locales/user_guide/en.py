@@ -6,9 +6,9 @@ from src.domain.user_guide import (
 
 _WHY = GuideSection(id="why", emoji="🧭", title="Why this page", blocks=(
     Paragraph(
-        "The bot is not a chat that starts from scratch every time. It has five “places of storage” and several ways "
+        "The bot is not a chat that starts from scratch every time. It has five “places where things are kept” and several ways "
         "of working: memory about you, the history of each chat, working files (the workspace), saved procedures "
-        "(skills) and external performers (workers). If you understand where things live and what goes where, you can "
+        "(skills) and outside helpers (workers). If you understand where things live and what goes where, you can "
         "do more than ask questions: you can **suggest to the bot how to set up the work**: “let's make a file for "
         "this”, “turn this into a skill”, “hand this to a worker”."),
     Paragraph(
@@ -54,7 +54,7 @@ _MEMORY = GuideSection(id="memory", emoji="🧠", title="How memory works: where
         "are processed in the background: hours, not seconds. If you want another chat or Lelik, the voice companion, "
         "to learn what you said sooner, send `$consolidate`.",
         "**A mistake in memory is fixed in the Cabinet** (the Memory tab): delete the fact, or press Edit and send the "
-        "bot the generated text.",
+        "bot the text the Cabinet generates.",
     )),
 ))
 
@@ -65,11 +65,11 @@ _CHATS = GuideSection(id="chats", emoji="💬", title="Chats as projects", block
     Paragraph("How history really works:"),
     Bullets((
         "**Each chat has its own history.** A channel or a direct message in Slack, a chat in Telegram: each has its "
-        "own feed. The bot in a project chat doesn't see what you talked about in the chat next to it.",
+        "own feed. The bot in a project chat doesn't see what you talked about in another chat.",
         "**Threads in Slack are not a separate context.** To the bot, a reply in a thread is simply the next message "
         "in the channel's shared feed. If you want a separate topic, start a separate channel, not a thread.",
         "**Your words are kept as written, the bot's replies are compressed.** The bot sees its last couple of "
-        "replies in full, and older ones as a short retelling. It no longer remembers the details of a long reply "
+        "replies in full, and older ones as a short summary. It no longer remembers the details of a long reply "
         "from a week ago word for word.",
         "**The window slides.** When a chat collects a few dozen messages, the oldest ones move into long-term memory "
         "and disappear from the chat history. What stays in memory is facts about you, not how the project "
@@ -103,7 +103,7 @@ _SKILLS = GuideSection(id="skills", emoji="🛠", title="Skills: procedures you 
     Bullets((
         "You are explaining the same order of actions to the bot for the second time (“first check X, then compare it "
         "with Y, give the answer as a table”).",
-        "There is a recurring type of task with its own rules: sorting out receipts, preparing for a test, a training "
+        "There is a recurring type of task with its own rules: organizing receipts, preparing for a test, a training "
         "plan, running a case.",
         "You want the bot to do something extra **on its own** in a certain situation, for example write the result "
         "into a file or hand the work to a worker.",
@@ -123,7 +123,7 @@ _SKILLS = GuideSection(id="skills", emoji="🛠", title="Skills: procedures you 
         "There are two built-in skills: a helper for creating skills and the “profession competence map” (Domain "
         "Manifest).",
         "A good trigger is specific: “when I send a photo of a receipt” is better than “when it's about money”. A "
-        "vague trigger fires in the wrong place.",
+        "vague trigger activates at the wrong time.",
         "A skill is about **how to do things**, not about **what is known**. Facts about you live in memory, the state "
         "of things lives in the workspace.",
     )),
@@ -132,7 +132,7 @@ _SKILLS = GuideSection(id="skills", emoji="🛠", title="Skills: procedures you 
 _WORKSPACE = GuideSection(id="workspace", emoji="📂", title="Workspace: the bot's working files", blocks=(
     Paragraph(
         "The workspace is a folder of files the bot keeps for its work: a plan, a log, a checklist, the rules of a "
-        "matter. It is the place for everything that must **outlive the chat history**. The files don't get into "
+        "case. It is the place for everything that must **outlive the chat history**. The files don't get into "
         "every reply by themselves: the bot opens them when the task needs it or when you ask."),
     Paragraph("How the workspace differs from everything else:"),
     Bullets((
@@ -157,14 +157,14 @@ _WORKSPACE = GuideSection(id="workspace", emoji="📂", title="Workspace: the bo
         "date."),
 ))
 
-_CASES = GuideSection(id="cases", emoji="🗂", title="The case practice: how to run a matter for months", blocks=(
+_CASES = GuideSection(id="cases", emoji="🗂", title="The case practice: how to keep track of something for months", blocks=(
     Paragraph(
-        "A case is any matter that stretches over time and has its own rules: getting into university, renovating a "
+        "A case is anything that stretches over time and has its own rules: getting into university, renovating a "
         "room, preparing for a competition, buying a laptop. This practice has already been tested in real life. It "
         "brings together everything described above."),
     Paragraph("What a case is made of:"),
     Bullets((
-        "**A case file in the workspace**, one per matter. At the top: the goal and the rules of this case (what we "
+        "**A case file in the workspace**, one per case. At the top: the goal and the rules of this case (what we "
         "track, what the deadlines are, what counts as done). Below: the current status, the open questions and a log "
         "of events with dates.",
         "**A skill “how to run cases”**, one for all cases. It tells the bot: when the conversation touches a case, "
@@ -174,7 +174,7 @@ _CASES = GuideSection(id="cases", emoji="🗂", title="The case practice: how to
         "the case and remind me what's urgent”.",
     )),
     CaseDiagram(
-        title="Everything about a matter lives in one case file",
+        title="Everything about a case lives in one case file",
         center_title="Case file",
         center_lines=("Goal and rules", "Status and open questions", "Log of events with dates"),
         skill_title="Skill “how to run cases”",
@@ -192,23 +192,23 @@ _CASES = GuideSection(id="cases", emoji="🗂", title="The case practice: how to
         "same file."),
     Paragraph("How to start your first case:"),
     Steps((
-        "Tell the bot: “I want to run my matters as cases: for each matter, a file in the workspace with the rules, "
+        "Tell the bot: “I want to keep track of things as cases: for each one, a file in the workspace with the rules, "
         "the status and a log. Make a skill for this”.",
         "Read the skill draft, fix it and save it with the command `$skill save CODE`.",
         "Start the first case: “new case: getting ready for summer camp; rules: the sign-up deadline is March 1, we "
         "keep track of the documents and the payment”.",
-        "After that, just talk about the matter in any chat, and the bot will update the file itself. Ask “what's up "
+        "After that, just talk about it in any chat, and the bot will update the file itself. Ask “what's up "
         "with the camp case?”, and it will answer from the file.",
     )),
     Paragraph(
         "Why it works: the file doesn't slip out of the chat history, the rules don't need to be retold, and every "
-        "version is saved, so you can see how the matter stood a week ago."),
+        "version is saved, so you can see how things stood a week ago."),
 ))
 
 _WORKERS = GuideSection(
     id="workers", emoji="🤝", title="External workers: when the work is done by someone other than the bot", blocks=(
         Paragraph(
-            "A worker is an outside performer (another AI agent, a script, an automation) that the bot hands a task "
+            "A worker is an outside helper (another AI agent, a script, an automation) that the bot hands a task "
             "to, and then the bot brings you the result. A typical example is **deep research**: a long search "
             "across the internet that runs for hours and ends with a report."),
         Paragraph(
@@ -250,7 +250,7 @@ _SEARCH = GuideSection(id="search", emoji="🔎", title="Search: where the bot l
             ("Memory", "Facts about you from all conversations", "“what do you know about my bike?”"),
             ("Chat history", "The latest messages of this chat", "Nothing special: “and the second option?”"),
             ("Workspace", "Plans, cases, workers' results", "“find in the workspace…”, “what's in case X?”"),
-            ("Drive", "Your documents, scans, photos, notes",
+            ("Drive", "Your documents, scans, photos, recordings",
              "“find the contract on the drive…”, “what does the document say about…”"),
             ("Mail", "Emails and attachments (if Gmail is connected)",
              "“find the email from school about the field trip”"),
@@ -264,13 +264,13 @@ _SEARCH = GuideSection(id="search", emoji="🔎", title="Search: where the bot l
     Bullets((
         "**Name the source** if you know it: “in my mail”, “on the drive”, “on the internet”. Otherwise the bot may "
         "look in the wrong place and say “not found”.",
-        "**Give clues**: the sender, a rough date, a document number, a folder. Typos and transliteration in file "
-        "names are not a problem.",
+        "**Give clues**: the sender, a rough date, a document number, a folder. Typos, or names written in "
+        "a different alphabet, are not a problem.",
         "**Label your files.** Say about a file on the drive “this is the certificate for the swimming pool”: the bot "
         "will remember this about that very file and later find it by these words.",
         "**Ask for the source of the answer**: “which file / email is this from?”. The bot usually names it itself, "
         "but checking doesn't hurt.",
-        "**Memory doesn't know yet what's new from today's conversation**: in another chat the bot won't find it "
+        "**Memory doesn't yet know what you said earlier today**: in another chat the bot won't find it "
         "until the background processing runs (or until you send `$consolidate`).",
     )),
 ))
@@ -288,7 +288,7 @@ _IMPROVE = GuideSection(id="improve", emoji="✨", title="How to notice it's tim
             SignalCard(signal="The bot doesn't remember what we agreed on a week ago",
                        suggestion="“Set up a file in the workspace and write the decisions there”",
                        phrase="Set up a file in the workspace and write the decisions there"),
-            SignalCard(signal="A matter drags on for weeks and has its own rules",
+            SignalCard(signal="Something drags on for weeks and has its own rules",
                        suggestion="“Start a case” (see the case practice)", phrase="Start a case"),
             SignalCard(signal="I keep having to remember to ask the same thing myself",
                        suggestion="“Every Saturday do X and send it to me”: a reminder task",
@@ -304,7 +304,7 @@ _IMPROVE = GuideSection(id="improve", emoji="✨", title="How to notice it's tim
                                   "first”"),
             SignalCard(signal="The bot remembered something untrue about me",
                        suggestion="Cabinet → Memory: delete or correct the fact"),
-            SignalCard(signal="A skill fires in the wrong place or doesn't fire at all",
+            SignalCard(signal="A skill activates at the wrong time or doesn't activate at all",
                        suggestion="“Show skill X and suggest how to fix the trigger”",
                        phrase="Show skill X and suggest how to fix the trigger"),
         ),
