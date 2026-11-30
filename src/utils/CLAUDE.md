@@ -22,4 +22,5 @@
 - **`OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` takes `NO_CONTENT`, `SPAN_ONLY`, `EVENT_ONLY` or
   `SPAN_AND_EVENT`, not a boolean** (`telemetry.py`): any other value falls back to `NO_CONTENT` with a warning and the
   Logfire panels stay empty.
-- **`extra={...}` fields never reach Cloud Logging:** put what you will grep for in the message text.
+- **`extra={...}` fields never reach Cloud Logging** except `extra={"json_fields": {...}}` (stored as `jsonPayload`); a
+  message-only line is stored as `textPayload`. Put what you will grep for in the message text.

@@ -39,7 +39,7 @@ from tests.support.effective_config import resolving
 
 INDEXES_FILE = Path(__file__).resolve().parents[3] / "config" / "firestore.indexes.json"
 CLIENTS, CODES, REFRESH = "eval_mcp_oauth_clients", "eval_mcp_auth_codes", "eval_mcp_refresh_tokens"
-NOW = datetime.now(timezone.utc).replace(microsecond=0)
+NOW = datetime.now(timezone.utc).replace(microsecond=0)   # NOW, SOON, PAST: re-stamped per test by `_instants`
 SOON = NOW + timedelta(minutes=10)
 PAST = NOW - timedelta(seconds=5)
 REDIRECT = "https://claude.ai/api/mcp/auth_callback"
@@ -105,6 +105,15 @@ class MCPStore:
     async def exchange_refresh(self, client_id: str, refresh_token: str):
         return await self.token(grant_type="refresh_token", client_id=client_id, client_secret=f"secret-{client_id}",
                                 refresh_token=refresh_token)
+
+
+@pytest.fixture(autouse=True)
+def _instants(monkeypatch):
+    """NOW, SOON and PAST taken when each test starts. A code lives ten minutes against the real clock the SDK's token
+    handler reads, so instants taken at import had expired by the time a late test of a long run exchanged its code."""
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    for name, value in (("NOW", now), ("SOON", now + timedelta(minutes=10)), ("PAST", now - timedelta(seconds=5))):
+        monkeypatch.setitem(globals(), name, value)
 
 
 @pytest.fixture

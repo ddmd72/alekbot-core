@@ -13,6 +13,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Callable, Coroutine, List, Optional, Any, TYPE_CHECKING
 
 from ..domain.messaging import MessageContext, ResponseChannel, SmartResponse, RichContent
@@ -27,6 +28,8 @@ from ..domain.turn_clock import (
 from ..domain.memory_telemetry import SCOPE_CHAT_TURN
 from ..domain.notification_kind import NotificationKind
 from ..domain.llm import Message, MessagePart
+from ..domain.user_guide import render_markdown
+from ..locales.user_guide import guide_for
 from ..domain.turn_identity import TURN_ID_CONTEXT_KEY
 from ..domain.exceptions import (
     MemoryDraftNotFound,
@@ -102,6 +105,15 @@ def _plain_label(label: str) -> str:
 
 def _utc_minute(moment: datetime) -> str:
     return moment.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def _local_hhmm(epoch_s: float, tz_name: str) -> str:
+    """`HH:MM` of an instant in the user's time zone; an empty or unknown zone name is UTC."""
+    try:
+        zone: Any = ZoneInfo(tz_name) if tz_name else timezone.utc
+    except (ZoneInfoNotFoundError, ValueError):
+        zone = timezone.utc
+    return datetime.fromtimestamp(epoch_s, tz=zone).strftime("%H:%M")
 
 
 _MEMORY_CODE = re.compile(r"[0-9a-f]{4}")   # secrets.token_hex(2): the only shape a memory draft code has
@@ -209,6 +221,7 @@ class ConversationHandler(ConversationHandlerPort):
         # geo marks (GEO_MARKS_RFC §4.5, §4.6): `$geo` and the platform-native share; None answers "unavailable"
         self._geo_marks = commands.geo_marks
         self._device_sessions = commands.device_sessions   # `$devices` (CABINET_DEVICE_SESSIONS_RFC §7.5, §7.6)
+        self._guide_page_base = commands.guide_page_url   # `$guide`'s link line; None leaves the file without one
         self._facts_pin = commands.facts_pin   # `$<digits>`, `$pin cancel` (CABINET_DEVICE_SESSIONS_RFC §7.9, §7.7)
         # turn_ids whose long-turn flow runs in this process (final review C1). With one
         # instance, a RUNNING record not in here belongs to an attempt that died. Plain
@@ -947,6 +960,9 @@ class ConversationHandler(ConversationHandlerPort):
                     "account_id": context.account_id,
                     "thread_id": context.thread_id,
                     "metadata": context.metadata,
+                    # The user's UI language: only HelpAgent reads it (the guide page's `?lang=`); no prompt, log or
+                    # stored record takes the whole context.
+                    "ui_language": context.language,
                     "current_message_parts": message_parts,
                     # A Telegram turn has no `channel` key: its chat is the response channel's id (P13-D1).
                     "origin_channel_id": channel_id or getattr(response_channel, "channel_id", None),
@@ -1311,10 +1327,10 @@ class ConversationHandler(ConversationHandlerPort):
         Every outcome also closes the question in the session (a late-answer pair), and the
         pair is written before delivery, so a failed post never loses the answer from history.
         """
-        prefix = self._ui_string(context, UIMessage.LATE_ANSWER_PREFIX)
-        origin = context.metadata.get("origin_message_id")
         status = LongTurnStatus.FAILED
         try:
+            prefix = self._ui_string(context, UIMessage.LATE_ANSWER_PREFIX)
+            origin = context.metadata.get("origin_message_id")
             link = await self._origin_link(response_channel, origin)
             if lt.cancelled:
                 line = self._ui_string(context, UIMessage.LONG_TURN_CANCELLED)
@@ -1351,10 +1367,6 @@ class ConversationHandler(ConversationHandlerPort):
             try:
                 await response_channel.send_late_answer(
                     shown, prefix, origin, link_list=link_list or None, link=link)
-                if structured:
-                    await self._deliver_rich_content(structured, response_channel, None, context.user_id)
-                for item in response.delivery_items:
-                    await self._deliver_item(item, response_channel, None, user_id=context.user_id)
             except Exception as e:
                 logger.error("❌ [LongTurn] %s late answer delivery failed: %s", lt.turn_id, e,
                              exc_info=True)
@@ -1366,13 +1378,30 @@ class ConversationHandler(ConversationHandlerPort):
                     logger.error("❌ [LongTurn] %s failure line not delivered either: %s",
                                  lt.turn_id, line_err)
                 return
+            # The answer is posted: a failing rich block or delivery item is logged, never a
+            # failed line under a visible answer, and the turn still ends DONE.
+            try:
+                if structured:
+                    await self._deliver_rich_content(structured, response_channel, None, context.user_id)
+            except Exception as e:
+                logger.error("❌ [LongTurn] %s rich content delivery failed after the answer: %s",
+                             lt.turn_id, e, exc_info=True)
+            for item in response.delivery_items:
+                try:
+                    await self._deliver_item(item, response_channel, None, user_id=context.user_id)
+                except Exception as e:
+                    logger.error("❌ [LongTurn] %s delivery item %s failed after the answer: %s",
+                                 lt.turn_id, item.type, e, exc_info=True)
             status = LongTurnStatus.DONE
             logger.info("🏁 [LongTurn] %s late answer delivered", lt.turn_id)
         finally:
             # Always close the record, even when delivery raised — a record left `running`
             # would read as live until its heartbeat goes stale.
-            await long_turns.finish(lt.turn_id, status)
-            self._live_turns.discard(lt.turn_id)
+            try:
+                await long_turns.finish(lt.turn_id, status)
+            finally:
+                # Idempotent; runs on every exit (cancel, a raising prefix lookup, finish itself).
+                self._live_turns.discard(lt.turn_id)
 
     @staticmethod
     async def _origin_link(response_channel, origin: Optional[str]) -> Optional[str]:
@@ -1383,6 +1412,16 @@ class ConversationHandler(ConversationHandlerPort):
             logger.warning("⚠️ [LongTurn] origin link lookup failed: %s", e)
             return None
 
+    async def _user_timezone(self, user_id: str) -> str:
+        """The user's `config.timezone`; "UTC" when the profile or the lookup is unavailable."""
+        try:
+            user = await self.agent_factory.user_repo.get_user(user_id)
+            if user and user.config and user.config.timezone:
+                return user.config.timezone
+        except Exception as e:
+            logger.warning("⚠️ [LongTurn] timezone lookup failed for %s: %s", user_id[:8], e)
+        return "UTC"
+
     async def _close_long_turn_in_session(self, context, long_turns, link: Optional[str],
                                           model_text: str, *, full_text: Optional[str] = None) -> None:
         """Append the late-answer pair that closes a long turn's question in the session.
@@ -1390,8 +1429,9 @@ class ConversationHandler(ConversationHandlerPort):
         Used for every outcome — answer, failure, cancel, lost — so history never ends on an
         open question. Best effort: a failed write is logged, the user still gets the post.
         """
-        asked_at = time.strftime(
-            "%H:%M", time.localtime(context.metadata.get("event_time") or time.time()))
+        asked_at = _local_hhmm(
+            context.metadata.get("event_time") or time.time(),
+            await self._user_timezone(context.user_id))
         try:
             await long_turns.save_late_answer(
                 session_id=context.session_id, owner_id=context.user_id,
@@ -1712,6 +1752,21 @@ class ConversationHandler(ConversationHandlerPort):
                     logger.error("⚠️ [ConversationHandler] $help send_file failed: %s", e, exc_info=True)
                     await response_channel.send_message(help_text, thread_id=context.thread_id)
 
+            elif command == "guide":
+                # The guide is far longer than a chat message survives, so it goes as a file; the last line links its page.
+                guide = guide_for(context.language)
+                guide_text = render_markdown(guide, page_url=self._guide_page_url(context))
+                try:
+                    await response_channel.send_file(
+                        content=guide_text.encode("utf-8"),
+                        filename="guide.md",
+                        title=guide.title,
+                        thread_id=context.thread_id,
+                    )
+                except Exception as e:
+                    logger.error("⚠️ [ConversationHandler] $guide send_file failed: %s", e, exc_info=True)
+                    await response_channel.send_message(guide_text, thread_id=context.thread_id)
+
             else:
                 # A command that is mostly digits may be a mistyped PIN (`$1234.`, `$12 34`): never echoed.
                 shown = command if sum(c.isdigit() for c in command) * 2 <= len(command) else "…"
@@ -1719,6 +1774,12 @@ class ConversationHandler(ConversationHandlerPort):
                     self._ui_string(context, UIMessage.UNKNOWN_COMMAND, command=shown),
                     thread_id=context.thread_id
                 )
+
+    def _guide_page_url(self, context: MessageContext) -> Optional[str]:
+        """The guide's web page in the user's language, or None when no page is wired."""
+        if not self._guide_page_base:
+            return None
+        return f"{self._guide_page_base}?lang={context.language}"
 
     async def _new_topic_takes_effect(self, context: MessageContext) -> bool:
         """True only where a `$new`/`$reset` marker bounds history: a Slack channel bound to a non-companion agent."""

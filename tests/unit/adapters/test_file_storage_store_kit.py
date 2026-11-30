@@ -210,3 +210,13 @@ async def test_list_files_gives_the_metadata_of_the_users_uploads_only(store):
         ("a.txt", "text/plain", 1), ("lease.pdf", "application/pdf", 10)]
     assert all(f.updated is not None for f in listed)
     assert await store.list_files("nobody") == []
+
+
+async def test_upload_and_delete_log_only_the_short_user_id(store, caplog):
+    full_id = "user-0123456789abcdef"
+    with caplog.at_level("INFO"):
+        await store.upload(b"x", "notes.md", full_id, "text/markdown")
+        await store.delete("notes.md", full_id)
+
+    assert full_id not in caplog.text
+    assert full_id[:8] in caplog.text

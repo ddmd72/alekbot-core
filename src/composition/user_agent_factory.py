@@ -667,6 +667,7 @@ class UserAgentFactory(AgentFactoryPort):
                 timeout_ms=5_000,
                 capabilities=["system_help"],
             ),
+            guide_page_url=self.deploy_topology.cabinet_guide_url,
         )
 
         agents_to_register = [
@@ -1155,7 +1156,6 @@ class UserAgentFactory(AgentFactoryPort):
                 config=ctx.user_profile.config,
                 settings=ctx.model_settings,
             ),
-            notifications=self.notification_service,
             voice_profile=_voice_profile_for(user_id, ctx.model_settings),
             native_web_search=_lelik_xai_native_search(),
             mcp_servers=voice_mcp_servers(self.config),

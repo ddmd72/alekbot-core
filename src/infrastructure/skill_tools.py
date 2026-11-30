@@ -20,6 +20,7 @@ from ..domain.skill import (
     SKILL_PREVIEW_DELIVERY,
     USE_SKILL_TOOL,
     DraftResult,
+    FileChangeLine,
     Skill,
     SkillFileChange,
     body_marker,
@@ -171,6 +172,21 @@ def build_draft_skill_tool_declaration() -> Dict[str, Any]:
     }
 
 
+def _staged_changes_note(summary: Sequence[FileChangeLine]) -> str:
+    """The file changes this draft makes, for the model to put in words. The owner already received the same list in
+    the preview, so the model is told not to repeat it, only to say what the draft does to the files. Empty when
+    nothing in the files changes (a body-only re-draft), so the result never announces changes it cannot list."""
+    changed = [f"{line.kind} {line.path}" for line in summary if line.kind != "unchanged"]
+    if not changed:
+        return ""
+    kept = sum(line.count for line in summary if line.kind == "unchanged")
+    tail = f"; {kept} other files carry over unchanged" if kept else ""
+    return (
+        " What this draft does to the skill's files, so you can say it in words (the owner already "
+        "received this list, so do not repeat it): " + "; ".join(changed) + tail + "."
+    )
+
+
 def make_draft_skill_handler(
     draft: Callable[[Skill, List[SkillFileChange]], Awaitable[DraftResult]],
 ) -> LocalToolHandler:
@@ -246,15 +262,18 @@ def make_draft_skill_handler(
             )
 
         logger.info("📝 [draft_skill] drafted name=%s", name)
+        note = _staged_changes_note(res.summary)
         return ToolResult(
             name=tool_call.name,
             result_str=(
                 "Tool note: Done. The draft was created and its preview with the save command was "
                 "delivered to the owner. Your part is complete: do not call draft_skill again for "
                 "this draft. Call it again only if the owner asks for changes. The skill becomes "
-                "active when the owner pastes the save command; that step is the owner's. Now tell "
-                "the owner in one or two sentences what the skill does and that pasting the command "
-                "activates it."
+                "active when the owner pastes the save command; that step is the owner's."
+                + note
+                + " Now tell the owner in one or two sentences what the skill does"
+                + (", what the draft changes in its files" if note else "")
+                + " and that pasting the command activates it."
             ),
             delivery_items=[
                 DeliveryItem(

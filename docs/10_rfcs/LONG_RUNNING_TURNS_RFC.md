@@ -78,9 +78,9 @@ When the deadline minus the reserve is reached, or loop turns run out, the loop 
 
 A timer started with the turn fires at ~90 s, beside the loop. It:
 1. swaps the status line for the notice (§3.2);
-2. appends the pair `[user message, notice]` to the session. The notice is the **model** message, as shown in chat — not a `[System:]` line in the model's mouth, which the model would learn to imitate. The user message keeps the platform event time as `created_at`, not save time. History is append-order, so this changes no ordering; it keeps chat-since (§5.5) from listing the run's own question, since chat-since selects by `created_at` after the run's snapshot;
-3. builds the user parts (cleaned text, file stubs) **before** this write — the end-of-turn path no longer writes them;
-4. creates the job record (§5.4);
+2. creates the job record (§5.4) **first**: `LongTurnService.mark` writes the registry before the session, and each write stands alone, so a failed session write does not cost the record that retry idempotency and cancel depend on, nor the reverse;
+3. appends the pair `[user message, notice]` to the session. The notice is the **model** message, as shown in chat — not a `[System:]` line in the model's mouth, which the model would learn to imitate. The user message keeps the platform event time as `created_at`, not save time. History is append-order, so this changes no ordering; it keeps chat-since (§5.5) from listing the run's own question, since chat-since selects by `created_at` after the run's snapshot;
+4. builds the user parts (cleaned text, file stubs) **before** the pair write — the end-of-turn path no longer writes them;
 5. **releases the Slack thread lock**, so replies in the same thread are processed now, not 5–10 min later out of order.
 
 A turn that ends before 90 s does none of this — today's behaviour.

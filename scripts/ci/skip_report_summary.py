@@ -1,12 +1,13 @@
 """Prints the skip report (tests/plugins/skip_report.py) as a short Markdown summary for the CI step summary.
 
-Usage: python scripts/ci/skip_report_summary.py skip-report.json >> "$GITHUB_STEP_SUMMARY"
-A missing or unreadable file prints a one-line note and exits 0: the summary never decides the build.
+Usage: python scripts/ci/skip_report_summary.py skip-report.json [more.json ...] >> "$GITHUB_STEP_SUMMARY"
+Several files (one per CI shard) are merged: outcome counts and skip counts add up. A missing or unreadable file prints a
+one-line note and exits 0: the summary never decides the build. With several files, an unreadable one is left out of the merge.
 """
 import json
 import sys
 from pathlib import Path
-from typing import Dict
+from typing import Dict, List
 
 
 def render(report: Dict) -> str:
@@ -21,13 +22,32 @@ def render(report: Dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def merge(reports: List[Dict]) -> Dict:
+    """One report from several: outcome counts add up, skipped reasons add counts and join their test lists."""
+    outcomes: Dict[str, int] = {}
+    skipped: Dict[str, Dict] = {}
+    for report in reports:
+        for name, count in report.get("outcomes", {}).items():
+            outcomes[name] = outcomes.get(name, 0) + count
+        for reason, info in report.get("skipped_by_reason", {}).items():
+            slot = skipped.setdefault(reason, {"count": 0, "tests": []})
+            slot["count"] += info["count"]
+            slot["tests"] = slot["tests"] + list(info.get("tests", []))
+    return {"outcomes": outcomes, "skipped_by_reason": skipped}
+
+
 def main(argv) -> int:
-    try:
-        report = json.loads(Path(argv[0]).read_text(encoding="utf-8"))
-    except (IndexError, OSError, ValueError):
+    reports = []
+    for name in argv:
+        try:
+            reports.append(json.loads(Path(name).read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            continue
+    if not reports:
         print("skip report: no readable report file")
         return 0
     try:
+        report = merge(reports) if len(reports) > 1 else reports[0]
         text = render(report)
     except (KeyError, TypeError, AttributeError):
         print("skip report: the file is not a skip report")

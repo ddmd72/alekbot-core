@@ -221,15 +221,15 @@
     "lang": "en",
     "isolate": true,
     "turns": [
-      "Find the file Dogovor red3."
+      "Find the file Dohovir red3."
     ],
     "gold": {
       "drive": true,
       "must_not_open": true,
       "answer_must_include": [
         [
-          "Договор_ред3",
-          "Договор ред3",
+          "Договір_ред3",
+          "Договір ред3",
           "ред3"
         ]
       ]

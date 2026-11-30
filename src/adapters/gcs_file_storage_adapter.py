@@ -72,7 +72,7 @@ class GcsFileStorageAdapter(FileStoragePort, UserFileListingPort):
                 if not await loop.run_in_executor(None, partial(self._upload_landed_sync, key, upload_id)):
                     logger.info("GcsFileStorageAdapter: '%s' was taken by a concurrent upload; next name", final_name)
                     continue
-            logger.info("GcsFileStorageAdapter: uploaded '%s' for user %s", final_name, user_id)
+            logger.info("GcsFileStorageAdapter: uploaded '%s' for user %s", final_name, user_id[:8])
             return final_name
         logger.error("GcsFileStorageAdapter: no free name for '%s' after %d attempts", sanitized, _MAX_NAME_ATTEMPTS)
         raise PreconditionFailed(f"no free name for {sanitized!r} after {_MAX_NAME_ATTEMPTS} attempts")
@@ -98,7 +98,7 @@ class GcsFileStorageAdapter(FileStoragePort, UserFileListingPort):
             # Port contract: a missing file is FileNotFoundError ("nothing to delete"), distinct from an outage.
             logger.warning("GcsFileStorageAdapter: '%s' not found for user %s", filename, user_id[:8])
             raise FileNotFoundError(filename) from e
-        logger.info("GcsFileStorageAdapter: deleted '%s' for user %s", filename, user_id)
+        logger.info("GcsFileStorageAdapter: deleted '%s' for user %s", filename, user_id[:8])
 
     async def exists(self, filename: str, user_id: str) -> bool:
         key = self._key(filename, user_id)

@@ -54,7 +54,7 @@ HEADER_OVERRIDES: dict[str, tuple[str, str]] = {
     "DEEP_RESEARCH_RFC.md": ("implemented", "header lists one status per provider track; the Claude runner and the Cloud Run Job are the live ones"),
     "EMAIL_INDEX_V2_RFC.md": ("implemented", "header is a slice list ('Slices 0-10 and 9b built'), every slice is built"),
     "GPT_5_6_MIGRATION_RFC.md": ("superseded", "'Done - shipped, superseded by decisions/gpt_5_6_adoption.md': a finished migration whose record moved to a decision"),
-    "USER_DRIVE_RFC.md": ("in-progress", "header is 'Step 1 live ... not yet merged': a step list, not a verdict"),
+    "USER_DRIVE_RFC.md": ("in-progress", "header is 'Step 1 is on main ... steps 2-3 were named only here': a step list, not a verdict"),
     "VOICE_MULTI_PROVIDER_RFC.md": ("implemented", "header is a phase list ('A+B merged; C done; D dropped'): everything wanted is done"),
 }
 

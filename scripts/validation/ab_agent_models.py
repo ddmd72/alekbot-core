@@ -56,7 +56,7 @@ load_dotenv()
 
 from google.cloud import firestore
 
-from src.services.dry_run_workspace import DryRunWorkspace
+from scripts.validation.dry_run_workspace import DryRunWorkspace
 from src.adapters.claude_adapter import ClaudeAdapter
 from src.adapters.firestore_account_repo import FirestoreAccountRepository
 from src.adapters.firestore_user_repo import FirestoreUserRepository

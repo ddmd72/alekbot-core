@@ -192,6 +192,7 @@ tests/unit/scripts/test_drive_eval_specialist_afc_gold.py :: skip :: 'DriveIndex
 tests/unit/scripts/test_drive_extract_s1.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/scripts/test_drive_extract_s1_reader.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/scripts/test_drive_transcript_fixtures.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
+tests/unit/scripts/test_pre_commit_phone_check.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/scripts/test_quality_fix_units.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/scripts/test_s3_benches_route.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/services/test_drive_index_hostile_tree.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
@@ -230,8 +231,8 @@ tests/unit/test_arch_single_domain_registry.py :: marker :: slow  # ci-slow: ski
 tests/unit/test_deep_research_failed_notice.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/test_dockerfile_sandbox.py :: marker :: docker  # render-job: the marker of tests that need the built sandbox image (SANDBOX_TEST_IMAGE, SANDBOX_TEST_LIGHT_IMAGE); built by the post-merge workflow render.yml (job `sandbox-image`), which runs the `docker` tests against it and fails when one skips
 tests/unit/test_dockerfile_sandbox.py :: skipif :: not _IMAGE or shutil.which('docker') is None :: x6  # render-job: needs the built sandbox image (SANDBOX_TEST_IMAGE); built by the post-merge workflow render.yml (job `sandbox-image`), which runs the `docker` tests against it and fails when one skips
-tests/unit/test_dockerfile_sandbox_render_browser.py :: skip :: 'docker daemon not running' :: x1  # ci: the same docker assumption: skips only without a daemon
-tests/unit/test_dockerfile_sandbox_render_browser.py :: skipif :: shutil.which('docker') is None :: x1  # ci: assumes the runner's docker daemon (the test builds the render image); the skip report shows whether it ran
+tests/unit/test_dockerfile_sandbox_render_browser.py :: marker :: docker  # render-job: the marker of tests that need the built sandbox image (SANDBOX_TEST_IMAGE, SANDBOX_TEST_LIGHT_IMAGE); built by the post-merge workflow render.yml (job `sandbox-image`), which runs the `docker` tests against it and fails when one skips
+tests/unit/test_dockerfile_sandbox_render_browser.py :: skipif :: not _IMAGE or shutil.which('docker') is None :: x1  # render-job: needs the built sandbox image (SANDBOX_TEST_IMAGE); built by the post-merge workflow render.yml (job `sandbox-image`), which runs the `docker` tests against it and fails when one skips
 tests/unit/test_firestore_database_explicit.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/test_locked_user_entry_points.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/test_main_boots_offline.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
@@ -272,7 +273,7 @@ tests/unit/web/test_cabinet_drive_connect_links_by_kind.py :: skipif :: shutil.w
 tests/unit/web/test_cabinet_drive_index_card_text.py :: skipif :: shutil.which('node') is None :: x4  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_drive_index_content.py :: skipif :: shutil.which('node') is None :: x1  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_drive_model_dollars.py :: skipif :: shutil.which('node') is None :: x1  # ci: node is on the ubuntu-latest runner image
-tests/unit/web/test_cabinet_drive_redesign.py :: skipif :: shutil.which('node') is None :: x33  # ci: node is on the ubuntu-latest runner image
+tests/unit/web/test_cabinet_drive_redesign.py :: skipif :: shutil.which('node') is None :: x37  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_drive_row_collapsed.py :: skipif :: shutil.which('node') is None :: x4  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_drive_scope_saves_at_once.py :: skipif :: shutil.which('node') is None :: x7  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_drive_unreadable_list.py :: skipif :: shutil.which('node') is None :: x1  # ci: node is on the ubuntu-latest runner image

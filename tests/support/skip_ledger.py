@@ -66,7 +66,7 @@ def _r(kind: str, path: str, condition: str, gate: str, reason: str) -> Rule:
 # The files the post-merge workflow render.yml runs, per job (tests/unit/test_render_job_covers_ledger.py compares both ways).
 _RENDER_FILES = (r"^tests/unit/adapters/(sandbox_client/test_(docx_runner_contract|pdf_runner_contract|html_renderer_contract)"
                  r"|sandbox_engine/test_(docx_render_engine|docx_render_engine_limits|html_render_engine_real|html_render_no_network))\.py$")
-_IMAGE_FILES = (r"^tests/unit/(test_dockerfile_sandbox|test_sandbox_light_image)\.py$"
+_IMAGE_FILES = (r"^tests/unit/(test_dockerfile_sandbox|test_dockerfile_sandbox_render_browser|test_sandbox_light_image)\.py$"
                 r"|^tests/unit/adapters/sandbox_engine/(test_child_launcher|test_docx_render_engine_limits)\.py$")
 RENDER_JOB = "installed by the post-merge workflow render.yml (job `render`), which fails when the test skips"
 # The files the workflow widget_renderer.yml runs (tests/unit/test_widget_job_covers_ledger.py compares both ways).
@@ -95,9 +95,6 @@ RULES: Tuple[Rule, ...] = (
     _r("skipif", r"", r"not _LINUX|not _LINUX or _ROOT|not _LINUX or os\.geteuid\(\) == 0|not sys\.platform\.startswith\('linux'\)", "ci",
        "CI runs on Linux (non-root where the condition says so)"),
     _r("skipif", r"", r"not hasattr\(os, 'mkfifo'\)", "ci", "the Linux runner has mkfifo"),
-    _r("skipif", r"", r"shutil\.which\('docker'\) is None", "ci",
-       "assumes the runner's docker daemon (the test builds the render image); the skip report shows whether it ran"),
-    _r("skip", r"", r"'docker daemon not running'", "ci", "the same docker assumption: skips only without a daemon"),
     _r("skip", r"", r"'these tests run children as the invoking user; under root the launcher \(rightly\) needs a user'", "ci",
        "skips only under root; CI runs non-root"),
     _r("skip", r"", r"'no /proc'|'no IPv6 on this machine'|'no IPv6 loopback on this machine'", "ci",
