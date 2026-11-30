@@ -477,3 +477,28 @@ async def test_save_with_own_files_does_not_inherit(svc, repo):
     await svc.save("u1", "a1", incoming)
 
     assert repo.save_version.call_args.args[2].files == [b]
+
+
+async def test_save_draft_rejection_names_the_flagged_staged_file(svc, repo, security):
+    repo.get_draft.return_value = Skill(
+        name="notes-helper", description="Use when x.", body="b", files=[_file("notes.md", "EVIL")])
+    repo.get_draft_files.return_value = {sha256_text("EVIL"): "EVIL"}
+    security.validate.side_effect = lambda text, context, zone=TrustZone.UNTRUSTED: _result(
+        text, "sanitized" if text == "EVIL" else "passed")
+
+    with pytest.raises(SkillRejected) as exc:
+        await svc.save_draft("u1", "a1", "abcd")
+
+    assert str(exc.value).startswith("file notes.md flagged")
+
+
+async def test_security_context_carries_only_the_short_user_id(svc, repo, security):
+    full_id = "user-0123456789abcdef"
+    repo.get_draft.return_value = Skill(
+        name="notes-helper", description="Use when x.", body="b", files=[_file("notes.md", "AAA")])
+    repo.get_draft_files.return_value = {sha256_text("AAA"): "AAA"}
+
+    await svc.save_draft(full_id, "a1", "abcd")
+
+    contexts = [c.kwargs["context"] for c in security.validate.call_args_list]
+    assert contexts and all(full_id not in c and c.endswith(f"_user_{full_id[:8]}") for c in contexts)

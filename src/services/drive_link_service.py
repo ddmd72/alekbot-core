@@ -30,6 +30,7 @@ from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, AsyncIterator, Awaitable, Callable, Optional, TypeVar
 
 from ..domain import drive_ref
+from ..domain.document_kind import export_file_name
 from ..domain.drive_audience import connector_audience
 from ..domain.drive_link import (
     LINK_DIGEST_PURPOSE,
@@ -142,7 +143,7 @@ class DriveLinkService:
             target = await self._checked(link)
             with RequestContext(user_id=link.user_id, account_id=link.account_id), connector_audience():
                 item = await self._access(lambda: self._drive.get_item(target.handle, link.item_id))
-            found = LinkFile(name=item.name, mime=_mime_of(item))
+            found = LinkFile(name=_name_of(item), mime=_mime_of(item))
         except _Refused as refused:
             self._log("head", "refused", refused.reason, user, key)
             return None
@@ -165,7 +166,7 @@ class DriveLinkService:
             with RequestContext(user_id=link.user_id, account_id=link.account_id), connector_audience():
                 item, source = await self._access(lambda: self._drive.media_source(target.handle, link.item_id))
             chunks = await _primed(self._media.chunks(source))
-            opened = OpenedLink(name=item.name, mime=_mime_of(item), chunks=chunks)
+            opened = OpenedLink(name=_name_of(item), mime=_mime_of(item), chunks=chunks)
         except _Refused as refused:
             self._log("get", "refused", refused.reason, user, key)
             return None
@@ -209,6 +210,11 @@ class DriveLinkService:
 
 def _mime_of(item: DriveItem) -> str:
     return item.mime_type or mimetypes.guess_type(item.name)[0] or OCTET_STREAM
+
+
+def _name_of(item: DriveItem) -> str:
+    """The download's file name: a provider export (a Google native) is named by its export's extension."""
+    return export_file_name(item.name, _mime_of(item)) if item.exported else item.name
 
 
 async def _primed(stream: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
