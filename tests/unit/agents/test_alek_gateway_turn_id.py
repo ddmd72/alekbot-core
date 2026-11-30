@@ -36,7 +36,7 @@ def _lelik():
     persona.primary_channel.return_value = None
     agent = LelikAgent(config=MagicMock(agent_id="lelik_agent_u1"), telephony=AsyncMock(), from_number="+1",
                        status_callback_url="https://x/voice/status", prompt_builder=AsyncMock(), persona=persona,
-                       notifications=AsyncMock(), voice_profile=VOICE_PROVIDER_PROFILES["openai"])
+                       voice_profile=VOICE_PROVIDER_PROFILES["openai"])
     coordinator = MagicMock()
     coordinator.is_intent_available = AsyncMock(return_value=True)
     coordinator.CALL_CHAIN_KEY = AgentCoordinator.CALL_CHAIN_KEY

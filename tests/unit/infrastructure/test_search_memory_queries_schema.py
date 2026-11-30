@@ -56,7 +56,7 @@ async def test_lelik_declares_queries_on_a_call_without_the_mcp_servers():
     agent = LelikAgent(
         config=MagicMock(agent_id="lelik_agent_usr-1"), telephony=AsyncMock(), from_number="+1",
         status_callback_url="https://x/voice/status", prompt_builder=prompt_builder, persona=persona,
-        notifications=AsyncMock(), voice_profile=VOICE_PROVIDER_PROFILES["xai"], mcp_servers=(),
+        voice_profile=VOICE_PROVIDER_PROFILES["xai"], mcp_servers=(),
     )
     agent.coordinator = AgentCoordinator(registry=_registry(), task_queue=None, alert_sink=AsyncMock())
 

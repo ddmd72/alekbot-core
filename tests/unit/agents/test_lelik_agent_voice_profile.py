@@ -16,7 +16,7 @@ def _agent(voice_profile):
     agent = LelikAgent(
         config=MagicMock(agent_id="lelik_agent_u1"), telephony=AsyncMock(),
         from_number="+1", status_callback_url="https://x/voice/status",
-        prompt_builder=prompt_builder, persona=persona, notifications=AsyncMock(),
+        prompt_builder=prompt_builder, persona=persona,
         voice_profile=voice_profile,
     )
     agent.coordinator = None

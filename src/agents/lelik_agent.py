@@ -58,7 +58,6 @@ from .base_agent import BaseAgent
 
 if TYPE_CHECKING:
     from ..services.lelik_persona_service import LelikPersonaService
-    from ..services.user_notification_service import UserNotificationService
 
 _DELEGATE_TOOL = "delegate_to_specialist"
 
@@ -76,7 +75,6 @@ class LelikAgent(BaseAgent):
         status_callback_url: str,
         prompt_builder: PromptBuilderPort,
         persona: "LelikPersonaService",
-        notifications: "UserNotificationService",
         voice_profile: VoiceProviderProfile,
         native_web_search: bool = False,
         mcp_servers: Sequence[RemoteToolServer] = (),
@@ -107,7 +105,6 @@ class LelikAgent(BaseAgent):
         self._status_callback_url = status_callback_url
         self._prompt_builder = prompt_builder
         self._persona = persona
-        self._notifications = notifications
         self._voice_profile = voice_profile
 
     async def can_handle(self, message: AgentMessage) -> bool:
