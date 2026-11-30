@@ -1,0 +1,26 @@
+# The user guide is one structured text, rendered three ways
+
+Human docs: docs/05_building_blocks/user_cabinet/README.md
+
+**Date:** 2026-11-30
+**Status:** Built
+**Scope:** `src/domain/user_guide.py`, `src/locales/user_guide/`, the `$guide` command, `HelpAgent` (`user_guide` intent), the Cabinet page `/cabinet/help/guide`.
+## Decision
+
+The guide "How to work with the bot" is kept once as structured content: a model with pure renderers (`render_markdown`, `guide_to_dict`) and one content module per language (`en`, `uk`, `fr`, `es`; English is the fallback). The text is approved once and never shortened per surface. Three surfaces read it:
+1. `$guide` sends `guide.md` in the user's UI language with a link to the page.
+2. `HelpAgent` answers the `user_guide` intent with the capability catalog, a preface, the English guide and the page address of each section (`?lang=<UI language>`, carried to agents as `ui_language`), so the bot links to the section that answers the question.
+3. `GET /cabinet/help/guide` (static page) is fed by `GET /cabinet/help/guide/content?lang=` (JSON). Both are public, like `/cabinet/help/workers`; the guide holds no user data.
+
+## Rejected alternatives
+
+- **A separate text per surface:** the three copies drift apart.
+- **A Markdown file per language, rendered by hand-written JS:** loses the structure the page needs (signal cards with copy buttons, place cards, the case diagram).
+- **The guide in every prompt:** about 10k tokens on every turn.
+- **A system skill:** a second path next to the existing help intent.
+
+## Triggers to revisit
+
+- A fifth language, or a surface that needs a fragment the model cannot express.
+- The guide grows past what one help answer can carry; then HelpAgent returns sections, not the whole.
+- The page needs per-user content; it would then leave the public routes.

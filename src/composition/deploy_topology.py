@@ -27,6 +27,10 @@ class DeployTopology:
     def cabinet_memory_url(self) -> str:
         return f"{self.cabinet_url}?tab=memory"
 
+    @property
+    def cabinet_guide_url(self) -> str:
+        return f"{self.cabinet_url}/help/guide"
+
 
 def build_deploy_topology(config: Mapping[str, Any], env_config: EnvironmentConfig) -> DeployTopology:
     """The one reader of `CLOUD_RUN_SERVICE_URL` and of the development flag for queue and job names."""

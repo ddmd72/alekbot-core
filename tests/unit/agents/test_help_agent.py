@@ -3,7 +3,8 @@ Unit tests for HelpAgent.
 
 Coverage:
   can_handle() — True for QUERY, other intents
-  execute()    — returns success with CAPABILITIES_TEXT
+  execute()    — returns success; the result opens with the whole CAPABILITIES_TEXT
+                 (the guide that follows it: test_help_agent_guide.py)
 """
 import pytest
 from unittest.mock import MagicMock
@@ -43,10 +44,10 @@ class TestHelpAgent:
         response = await agent.execute(_make_message())
         assert response.status == AgentStatus.SUCCESS
 
-    async def test_execute_result_is_capabilities_text(self):
+    async def test_execute_result_starts_with_the_whole_capabilities_text(self):
         agent = HelpAgent(_make_config())
         response = await agent.execute(_make_message())
-        assert response.result == CAPABILITIES_TEXT
+        assert response.result.startswith(CAPABILITIES_TEXT)
 
     async def test_execute_confidence_is_one(self):
         agent = HelpAgent(_make_config())
