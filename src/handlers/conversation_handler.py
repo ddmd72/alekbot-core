@@ -1686,9 +1686,21 @@ class ConversationHandler(ConversationHandlerPort):
 
             elif command in ("new", "reset"):
                 # Topic marker — acknowledged by bot. SlackChannelHistorySource
-                # uses these as history boundaries (fetch stops at marker).
+                # uses these as history boundaries (fetch stops at marker), but only
+                # in a Slack channel bound to an agent without companion_config.
+                ack = (
+                    UIMessage.NEW_TOPIC_ACK
+                    if await self._new_topic_takes_effect(context)
+                    else UIMessage.NEW_TOPIC_NO_EFFECT
+                )
                 await response_channel.send_message(
-                    self._ui_string(context, UIMessage.NEW_TOPIC_ACK),
+                    self._ui_string(context, ack),
+                    thread_id=context.thread_id,
+                )
+
+            elif command == "help":
+                await response_channel.send_message(
+                    self._ui_string(context, UIMessage.COMMANDS_HELP),
                     thread_id=context.thread_id,
                 )
 
@@ -1699,6 +1711,20 @@ class ConversationHandler(ConversationHandlerPort):
                     self._ui_string(context, UIMessage.UNKNOWN_COMMAND, command=shown),
                     thread_id=context.thread_id
                 )
+
+    async def _new_topic_takes_effect(self, context: MessageContext) -> bool:
+        """True only where a `$new`/`$reset` marker bounds history: a Slack channel bound to a non-companion agent."""
+        if context.metadata.get("platform") != "slack" or not self._channel_binding:
+            return False
+        channel_id = context.metadata.get("channel")
+        if not channel_id:
+            return False
+        try:
+            binding = await self._channel_binding.get(channel_id)
+        except Exception:
+            logger.error("Channel binding lookup failed for $new", exc_info=True)
+            return False
+        return bool(binding) and not getattr(binding, "companion_config", None)
 
     async def handle_geo_mark(
         self,
