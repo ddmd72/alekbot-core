@@ -25,10 +25,10 @@ route limits concurrent scrypt runs.
 - Vectors in the archive are never used. The browser strips them, and the server computes them again in the same request
   with the texts a new fact gets. If the embedding call fails the whole batch is refused with nothing written (503); the
   same batch can be sent again.
-- Facts may come from an archive of another account (ids and ownership rewritten to the caller's). Mail and transcripts
+- Facts may come from an archive of another account (the account and the creating user are rewritten to the caller's; ids are kept). Mail and transcripts
   keep the same-user, same-account rule.
-- The restore asks what to restore. Mail index and transcripts are pre-selected, memory facts never; a caller that passes
-  no selection sends no facts.
+- The restore asks what to restore. Mail index and transcripts are pre-selected for an archive of the same user and
+  account, memory never; a caller that passes no selection sends no facts.
 - The confirmed people list and the profile answers come back with the facts, in the same choice (the dialog's memory
   row), as their own parts (`confirmed_people`, `profile_answers`, one line each) sent before the facts batches: whole,
   create-only, under the caller's account, and only when that account has none (for the answers: none stored, or a

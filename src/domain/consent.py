@@ -5,7 +5,7 @@ value; a text change bumps its version here, and every older record then reads a
 
 The terms consent's text is two public pages (`src/web/static/privacy.html`, `terms.html`). `LEGAL_PAGE_DIGESTS` records
 the sha256 of each page's bytes at every version of the kind, so any change of a page (a word, a tag, a space) is a new
-version and a new consent round: tests/unit/domain/test_consent_legal_pages.py fails while a page's bytes differ from
+version and a new consent round: tests/unit/domain/test_consent.py fails while a page's bytes differ from
 the row of the current version. A row of a published version is never edited.
 """
 from dataclasses import dataclass

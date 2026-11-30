@@ -10,7 +10,7 @@ are separate changes.
 - **Two public pages**, `/privacy` and `/terms` (`src/web/static/privacy.html`, `terms.html`, served by the landing
   blueprint), in English only: the English text is the authoritative one. They are linked from the landing footer, the
   sign-in page, the MCP consent page and the Cabinet.
-- **A versioned consent per kind** (`domain/consent.py`): `terms`, `gmail`, `drive`. Each text has a version constant (the
+- **A versioned consent per kind** (`domain/consent.py`): `terms`, `mail`, `drive`. Each text has a version constant (the
   date of its effective day); the user document holds `consents.<kind> = {version, accepted_at}`, written field by
   field through `UserRepository.update_user_fields`. A record counts only at the current version, so a text change bumps
   the constant and every user is asked again.
