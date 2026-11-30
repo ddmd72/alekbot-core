@@ -950,6 +950,9 @@ class ConversationHandler(ConversationHandlerPort):
                     "account_id": context.account_id,
                     "thread_id": context.thread_id,
                     "metadata": context.metadata,
+                    # The user's UI language: only HelpAgent reads it (the guide page's `?lang=`); no prompt, log or
+                    # stored record takes the whole context.
+                    "ui_language": context.language,
                     "current_message_parts": message_parts,
                     # A Telegram turn has no `channel` key: its chat is the response channel's id (P13-D1).
                     "origin_channel_id": channel_id or getattr(response_channel, "channel_id", None),

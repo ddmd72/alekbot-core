@@ -15,6 +15,7 @@ from typing import Optional
 
 from ..agents.base_agent import BaseAgent
 from ..domain.agent import AgentMessage, AgentResponse, AgentConfig, AgentIntent
+from ..domain.language import LanguageCode
 from ..domain.user_guide import render_markdown
 from ..locales.user_guide import guide_for
 from ..utils.capabilities import CAPABILITIES_TEXT
@@ -42,10 +43,11 @@ def _preface(has_page: bool) -> str:
     return _PREFACE_BASE + (_PREFACE_WITH_PAGE if has_page else "") + _PREFACE_FILE
 
 
-def _addresses(page_url: str) -> str:
+def _addresses(page_url: str, lang: Optional[str]) -> str:
     guide = guide_for("en")
-    lines = [f"- {guide.title}: {page_url}"]
-    lines.extend(f"- {section.title}: {page_url}#{section.id}" for section in guide.sections)
+    base = f"{page_url}?lang={lang}" if lang else page_url
+    lines = [f"- {guide.title}: {base}"]
+    lines.extend(f"- {section.title}: {base}#{section.id}" for section in guide.sections)
     return "\n".join(lines)
 
 
@@ -66,7 +68,7 @@ class HelpAgent(BaseAgent):
 
     async def execute(self, message: AgentMessage) -> AgentResponse:
         self._on_agent_start("get_help")
-        text = self._build_text()
+        text = self._build_text(message.context.get("ui_language"))
         self._on_agent_success(char_count=len(text), output_text=text)
         return AgentResponse.success(
             task_id=message.task_id,
@@ -75,9 +77,11 @@ class HelpAgent(BaseAgent):
             confidence=1.0,
         )
 
-    def _build_text(self) -> str:
+    def _build_text(self, ui_language: object) -> str:
+        # Only a code of the known UI languages becomes `?lang=`; anything else leaves the page to the phone's language.
+        lang = ui_language.lower() if isinstance(ui_language, str) and LanguageCode.is_supported(ui_language.lower()) else None
         parts = [CAPABILITIES_TEXT, "\n---\n\n", _preface(bool(self._guide_page_url)), "\n\n",
                  render_markdown(guide_for("en"))]
         if self._guide_page_url:
-            parts.append("\n" + _addresses(self._guide_page_url) + "\n")
+            parts.append("\n" + _addresses(self._guide_page_url, lang) + "\n")
         return "".join(parts)

@@ -15,6 +15,7 @@ async def _result(page_url) -> str:
     msg = MagicMock(spec=AgentMessage)
     msg.task_id = "t1"
     msg.intent = AgentIntent.QUERY
+    msg.context = {}
     return (await agent.execute(msg)).result
 
 
@@ -51,3 +52,31 @@ async def test_preface_differs_per_url_value_and_names_the_guide_command_in_both
     assert "address" in with_page
     assert "address" not in without and "page" not in without
     assert "`$guide`" in with_page and "`$guide`" in without
+
+
+async def _result_in(language, page_url=_PAGE) -> str:
+    agent = HelpAgent(AgentConfig(agent_id="help_agent_u1", agent_type="help"), guide_page_url=page_url)
+    msg = MagicMock(spec=AgentMessage)
+    msg.task_id = "t1"
+    msg.intent = AgentIntent.QUERY
+    msg.context = {} if language is None else {"ui_language": language}
+    return (await agent.execute(msg)).result
+
+
+async def test_every_address_carries_the_ui_language_before_the_anchor():
+    text = await _result_in("fr")
+    assert f"- {guide_for('en').title}: {_PAGE}?lang=fr\n" in text
+    for section_id in SECTION_IDS:
+        assert f"{_PAGE}?lang=fr#{section_id}" in text
+    assert f"{_PAGE}#" not in text
+
+
+async def test_an_unknown_or_missing_language_adds_no_lang_parameter():
+    for language in (None, "xx", "", 7):
+        text = await _result_in(language)
+        assert "?lang=" not in text
+        assert f"{_PAGE}#why" in text
+
+
+async def test_a_lang_without_a_page_adds_nothing():
+    assert "?lang=" not in await _result_in("uk", page_url=None)
