@@ -31,5 +31,9 @@ def test_the_file_refs_text_says_drives_is_not_used_with_them():
 
 
 def test_the_list_folder_text_names_the_tree_root():
-    assert "'/' lists the drives" in tt.LIST_FOLDER_PARAM and "primary drive's top level" in tt.LIST_FOLDER_PARAM
+    # Empty lists the drive unprefixed paths go to, which is the owner's primary or the connector's stand-in: the
+    # text points at the marked drive in '/' and never claims it is the primary.
+    assert "'/' lists the drives" in tt.LIST_FOLDER_PARAM
+    assert "Empty lists the top level of the drive a path without a drive name goes to" in tt.LIST_FOLDER_PARAM
+    assert "(marked in '/')" in tt.LIST_FOLDER_PARAM and "primary" not in tt.LIST_FOLDER_PARAM
     assert "folder path" in tt._FOLDER and "drive: ref" in tt._FOLDER

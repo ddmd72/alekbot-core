@@ -60,7 +60,7 @@ DATE_TO = (
     "for a time span the user gives. For what expires, it bounds the expiry date."
 )
 DELETED_QUERY = "Optional: words to find. Empty lists the newest."
-LIST_FOLDER_PARAM = f"Optional: {_FOLDER}. Empty lists the primary drive's top level; '/' lists the drives."
+LIST_FOLDER_PARAM = f"Optional: {_FOLDER}. Empty lists the top level of the drive a path without a drive name goes to (marked in '/'); '/' lists the drives."
 FILE_REF = ("The drive: ref of the file or folder, from a card, a [Drive: …] label, the commission or the state "
             "block.")
 OPEN_REF = ("The file's drive: ref, from a card, a [Drive: …] label, the commission or the state block. A chat file "

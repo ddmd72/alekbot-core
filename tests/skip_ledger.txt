@@ -270,7 +270,7 @@ tests/unit/web/test_cabinet_drive_connect_links_by_kind.py :: skipif :: shutil.w
 tests/unit/web/test_cabinet_drive_index_card_text.py :: skipif :: shutil.which('node') is None :: x4  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_drive_index_content.py :: skipif :: shutil.which('node') is None :: x1  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_drive_model_dollars.py :: skipif :: shutil.which('node') is None :: x1  # ci: node is on the ubuntu-latest runner image
-tests/unit/web/test_cabinet_drive_redesign.py :: skipif :: shutil.which('node') is None :: x33  # ci: node is on the ubuntu-latest runner image
+tests/unit/web/test_cabinet_drive_redesign.py :: skipif :: shutil.which('node') is None :: x37  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_drive_row_collapsed.py :: skipif :: shutil.which('node') is None :: x4  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_drive_scope_saves_at_once.py :: skipif :: shutil.which('node') is None :: x7  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_drive_unreadable_list.py :: skipif :: shutil.which('node') is None :: x1  # ci: node is on the ubuntu-latest runner image
