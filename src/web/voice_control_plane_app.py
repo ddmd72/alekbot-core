@@ -299,6 +299,7 @@ def create_voice_control_plane_blueprint(
         call_id = body["call_id"]
         user_id = body["user_id"]
         account_id = body["account_id"]
+        marker_released = False
 
         try:
             for model, tokens in body.get("usage_by_model", {}).items():
@@ -341,6 +342,14 @@ def create_voice_control_plane_blueprint(
                 logger.warning(f"voice call {fingerprint(call_id)}: call mode lookup failed, treated as lelik", exc_info=True)
             if not voicemail:
                 await _keep_resume_handle(call_id, user_id, call_mode, mode_known, body)
+            # The call is over: release the one-call marker before the summary's LLM call, so a caller who rings
+            # straight back is not refused while the summary is written. The `finally` below retries a failed release.
+            try:
+                await release_one_call_marker(ephemeral_store, digest_key, user_id, call_id)
+                marker_released = True
+            except Exception:
+                logger.error(f"voice call {fingerprint(call_id)}: one-call marker release failed, retried at the end",
+                             exc_info=True)
             summarised = call_mode in VOICE_MODES_WITH_CALL_SUMMARY
             if not summarised:
                 logger.info(f"[Voice] call summary skipped: mode={call_mode.value}")
@@ -432,16 +441,16 @@ def create_voice_control_plane_blueprint(
                     logger.error(f"voice call {fingerprint(call_id)}: voice MCP call record not deleted, "
                                  f"its tokens live to their exp", exc_info=True)
             # Release the one-call-per-user marker (written by the auth webhook
-            # before dialing out) regardless of usage-recording or
-            # summary-consumer outcome — a stuck marker would permanently lock
-            # the user out of ever calling again. Covers the whole
-            # post-authentication body, not just the summary_consumer call, so
-            # e.g. a malformed usage_by_model payload or a future QuotaService
-            # that raises can never leave the marker stuck either. Only while the
-            # marker is still this call's (the relay's call_id is the ticket): a
-            # phone dial may have taken it over from this web call
+            # before dialing out) if the body did not get to it: a stuck marker
+            # would permanently lock the user out of ever calling again. Covers
+            # the whole post-authentication body, so e.g. a malformed
+            # usage_by_model payload or a future QuotaService that raises can
+            # never leave the marker stuck either. Only while the marker is still
+            # this call's (the relay's call_id is the ticket): a phone dial may
+            # have taken it over from this web call
             # (VOICE_CALL_CONTROL_CHANNEL_RFC §7.5.4).
-            await release_one_call_marker(ephemeral_store, digest_key, user_id, call_id)
+            if not marker_released:
+                await release_one_call_marker(ephemeral_store, digest_key, user_id, call_id)
             # voice_amd:{call_id} is left to its TTL: nothing reads it after this point.
 
         return jsonify({"ok": True}), 200

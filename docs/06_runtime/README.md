@@ -207,8 +207,9 @@ system. The relay calls back into the main service, which runs the request throu
 turn uses. If the call has stopped waiting by the time the answer arrives, the answer goes to the chat exactly once; a
 late failure never does.
 
-When the call ends, the relay hands over the transcript. Usage and cost are recorded, the summary is made, and the
-one-call marker is released even when those steps fail, so the owner is never locked out of the next call. Lelik writes
+When the call ends, the relay hands over the transcript. Usage and cost are recorded, the one-call marker is released
+before the summary is made, so the owner can call straight back, and a failed release is retried when the call closes,
+so the owner is never locked out of the next call. Lelik writes
 no memory. A companion call leaves one note in the chat history, which consolidation later reads like any other
 message. A web call can also run as an interpreter; then Lelik has no tools at all, so a mistranslated phrase cannot
 set anything off

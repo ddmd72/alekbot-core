@@ -69,6 +69,13 @@ class TestRouting:
         resp = await app.test_client().post("/worker", json=_task())
         assert resp.status_code == 500
 
+    async def test_a_failed_tick_logs_no_exception_message(self, caplog):
+        app, _, _ = _app(raises=RuntimeError("cannot read R&D/Tom's plan.docx"))
+        await app.test_client().post("/worker", json=_task())
+        assert "[Indexer] drive_sync failed for u1" in caplog.text
+        assert "RuntimeError (message digest " in caplog.text
+        assert "Tom's plan" not in caplog.text
+
     async def test_unconfigured_indexer_is_503(self):
         app = Quart(__name__)
         app.register_blueprint(create_indexer_worker_blueprint(None, AsyncMock(return_value=True)))
