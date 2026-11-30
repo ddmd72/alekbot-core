@@ -139,3 +139,12 @@ def test_the_split_is_balanced_on_synthetic_weights():
         loads = [sum(weights[f] for f in part) for part in shard.assign(weights, n)]
         mean = sum(weights.values()) / n
         assert max(loads) <= max(1.25 * mean, max(weights.values()))
+
+
+def test_is_test_file_is_the_rule_the_listing_uses(tree):
+    patterns = shard.test_file_patterns(tree)
+    listed = set(shard.list_test_files(tree))
+    for path in (tree / "tests/unit").rglob("*.py"):
+        rel = path.relative_to(tree).as_posix()
+        assert shard.is_test_file(path, patterns) == (rel in listed)
+    assert not shard.is_test_file("tests/unit/__pycache__/test_x.py", patterns)

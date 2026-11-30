@@ -22,14 +22,14 @@ import statistics
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional
+from typing import Dict, Iterable, List, Optional, Union
 
 ROOT = Path(__file__).resolve().parents[2]
 TEST_DIR = "tests/unit"
 DEFAULT_PATTERNS = ["test_*.py", "*_test.py"]
 
 
-def _patterns(root: Path) -> List[str]:
+def test_file_patterns(root: Path) -> List[str]:
     """`python_files` from pytest.ini when set, else pytest's defaults."""
     ini = root / "pytest.ini"
     if ini.is_file():
@@ -41,16 +41,23 @@ def _patterns(root: Path) -> List[str]:
     return DEFAULT_PATTERNS
 
 
+def is_test_file(path: Union[str, Path], patterns: List[str]) -> bool:
+    """True for a file pytest collects as a test module: its name matches `patterns`, and it is not a bytecode cache entry.
+
+    The one definition of "test file": the shard listing and the `tests.plugins.shard_select` plugin both use it.
+    """
+    parts = Path(path).parts
+    if not parts or "__pycache__" in parts:
+        return False
+    return any(fnmatch.fnmatch(parts[-1], pattern) for pattern in patterns)
+
+
 def list_test_files(root: Path = ROOT, test_dir: str = TEST_DIR) -> List[str]:
     """Repo-relative, sorted paths of the test files under `test_dir`, as pytest would collect them."""
-    patterns = _patterns(root)
-    found = []
-    for path in (root / test_dir).rglob("*.py"):
-        if "__pycache__" in path.parts:
-            continue
-        if any(fnmatch.fnmatch(path.name, pattern) for pattern in patterns):
-            found.append(path.relative_to(root).as_posix())
-    return sorted(found)
+    patterns = test_file_patterns(root)
+    return sorted(
+        path.relative_to(root).as_posix() for path in (root / test_dir).rglob("*.py") if is_test_file(path, patterns)
+    )
 
 
 def load_durations(path: Optional[str]) -> Dict[str, float]:
