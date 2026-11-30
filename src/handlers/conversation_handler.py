@@ -1327,10 +1327,10 @@ class ConversationHandler(ConversationHandlerPort):
         Every outcome also closes the question in the session (a late-answer pair), and the
         pair is written before delivery, so a failed post never loses the answer from history.
         """
-        prefix = self._ui_string(context, UIMessage.LATE_ANSWER_PREFIX)
-        origin = context.metadata.get("origin_message_id")
         status = LongTurnStatus.FAILED
         try:
+            prefix = self._ui_string(context, UIMessage.LATE_ANSWER_PREFIX)
+            origin = context.metadata.get("origin_message_id")
             link = await self._origin_link(response_channel, origin)
             if lt.cancelled:
                 line = self._ui_string(context, UIMessage.LONG_TURN_CANCELLED)
@@ -1397,8 +1397,11 @@ class ConversationHandler(ConversationHandlerPort):
         finally:
             # Always close the record, even when delivery raised — a record left `running`
             # would read as live until its heartbeat goes stale.
-            await long_turns.finish(lt.turn_id, status)
-            self._live_turns.discard(lt.turn_id)
+            try:
+                await long_turns.finish(lt.turn_id, status)
+            finally:
+                # Idempotent; runs on every exit (cancel, a raising prefix lookup, finish itself).
+                self._live_turns.discard(lt.turn_id)
 
     @staticmethod
     async def _origin_link(response_channel, origin: Optional[str]) -> Optional[str]:

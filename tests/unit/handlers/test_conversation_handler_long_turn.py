@@ -563,3 +563,34 @@ async def test_rich_content_failing_after_the_answer_is_not_a_failed_turn(lt):
     texts = [c.args[0] for c in lt.channel.send_late_answer.call_args_list]
     assert texts == ["the long answer"]
     lt.service.finish.assert_awaited_with(lt.turn_id, LongTurnStatus.DONE)
+
+
+async def test_live_set_is_emptied_when_the_prefix_lookup_raises(lt):
+    real = lt.handler._ui_string
+
+    def ui(context, message, **fmt):
+        if message is UIMessage.LATE_ANSWER_PREFIX:
+            raise RuntimeError("no prefix")
+        return real(context, message, **fmt)
+    lt.handler._ui_string = ui
+    lt.route(result=SmartResponse(text="late"), delay=0.2)
+    await lt.handle()
+    assert not lt.handler._live_turns
+
+
+async def test_live_set_is_emptied_when_a_marked_turn_is_cancelled_while_the_record_is_closing(lt):
+    gate = asyncio.Event()
+    started = asyncio.Event()
+
+    async def hang(*a, **k):
+        started.set()
+        await gate.wait()
+    lt.service.finish.side_effect = hang
+    lt.route(result=SmartResponse(text="late"), delay=0.2)
+    task = asyncio.create_task(lt.handle())
+    await asyncio.wait_for(started.wait(), 5)
+    assert lt.turn_id in lt.handler._live_turns
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert not lt.handler._live_turns
