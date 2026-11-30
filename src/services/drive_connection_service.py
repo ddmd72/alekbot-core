@@ -360,7 +360,7 @@ class DriveConnectionService:
             if pointer not in live:
                 pointed = await self._pointed(user_id)
                 stand_in = bool(live)
-                hidden = pointed is not None and not _visible(pointed)
+                hidden = pointed is not None and pointed.state in _LIVE and not _visible(pointed)
                 pointer = live[0] if live else None
         table = mount_table(every, pointer, self._clock())
         if not stand_in:
