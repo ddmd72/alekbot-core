@@ -13,8 +13,8 @@ _WHY = GuideSection(id="why", emoji="🧭", title="Pourquoi cette page", blocks=
         "bot comment organiser le travail** : « créons un fichier pour ça », « fais-en un skill », « confie ça à un "
         "worker »."),
     Paragraph(
-        "La règle principale : si tu expliques quelque chose au bot pour la deuxième fois, c'est le signe que le "
-        "flux peut être amélioré. Comment, c'est expliqué plus bas."),
+        "La règle principale : si tu expliques quelque chose au bot pour la deuxième fois, c'est le signe que "
+        "ta façon de travailler peut être améliorée. Comment, c'est expliqué plus bas."),
     Paragraph(
         "Si tu ne sais pas quoi demander, écris simplement au bot « que sais-tu faire ? » ou envoie `$help` : c'est "
         "la liste des commandes."),
@@ -37,7 +37,7 @@ _MEMORY = GuideSection(id="memory", emoji="🧠", title="Comment fonctionne la m
                                "question",
                       writer="Un processus d'arrière-plan, uniquement à partir de tes mots"),
             PlaceCard(emoji="📂", name="Workspace",
-                      holds="Les fichiers de travail du bot : plans, journaux, règles d'un dossier",
+                      holds="Les fichiers de travail du bot : plans, journaux de suivi, règles d'un cas",
                       lifetime="Sans limite ; chaque version peut être restaurée",
                       writer="Le bot, à ta demande ou selon ses propres règles"),
             PlaceCard(emoji="🛠", name="Skills", holds="Des procédures enregistrées « comment faire X »",
@@ -75,8 +75,8 @@ _CHATS = GuideSection(id="chats", emoji="💬", title="Les chats comme projets",
         "**Les fils (threads) de Slack ne sont pas un contexte séparé.** Pour le bot, une réponse dans un fil est "
         "simplement le message suivant dans le fil commun du canal. Si tu veux un sujet à part, crée un canal à "
         "part, pas un fil.",
-        "**Tes mots sont gardés tels que tu les as écrits, les réponses du bot sont compressées.** Le bot voit en "
-        "entier ses deux ou trois dernières réponses, et les plus anciennes sous la forme d'un court résumé. Il ne "
+        "**Tes mots sont gardés tels que tu les as écrits, tandis que les réponses du bot sont compressées.** Le bot voit en "
+        "entier ses deux dernières réponses, et les plus anciennes sous la forme d'un court résumé. Il ne "
         "se souvient plus mot pour mot des détails d'une longue réponse d'il y a une semaine.",
         "**La fenêtre glisse.** Quand un chat accumule quelques dizaines de messages, les plus anciens passent dans "
         "la mémoire à long terme et disparaissent de l'historique du chat. Ce qui reste dans la mémoire, ce sont "
@@ -98,7 +98,7 @@ _CHATS = GuideSection(id="chats", emoji="💬", title="Les chats comme projets",
     )),
     Paragraph(
         "Un cas particulier est le **chat lié à un agent** (`$agent NAME`) : tous les messages vont directement à "
-        "un seul spécialiste, par exemple un tuteur ou un chercheur. Ce que tu écris dans un tel chat **n'entre pas "
+        "un seul spécialiste, par exemple un prof particulier ou un chercheur. Ce que tu écris dans un tel chat **n'entre pas "
         "dans ta mémoire à long terme**. La liste des agents est `$agent list` ; pour délier le chat, envoie "
         "`$agent off`."),
 ))
@@ -115,8 +115,8 @@ _SKILLS = GuideSection(
             "Tu expliques au bot le même ordre d'actions pour la deuxième fois (« d'abord vérifie X, puis compare "
             "avec Y, donne la réponse sous forme de tableau »).",
             "Il y a un type de tâche récurrent avec ses propres règles : trier des tickets de caisse, préparer un "
-            "contrôle, un plan d'entraînement, suivre un dossier.",
-            "Tu veux que le bot fasse quelque chose de plus **de lui-même** dans une situation donnée, par exemple "
+            "contrôle, un plan d'entraînement, suivre un cas.",
+            "Tu veux que le bot fasse **de lui-même** quelque chose en plus dans une situation donnée, par exemple "
             "écrire le résultat dans un fichier ou confier le travail à un worker.",
         )),
         Paragraph("Comment en créer un :"),
@@ -134,16 +134,16 @@ _SKILLS = GuideSection(
             "Il y a deux skills intégrés : un assistant pour créer des skills et la « carte des compétences d'un "
             "métier » (Domain Manifest).",
             "Un bon déclencheur est précis : « quand j'envoie la photo d'un ticket de caisse » vaut mieux que « "
-            "quand il s'agit d'argent ». Un déclencheur vague se déclenche au mauvais endroit.",
-            "Un skill, c'est **comment faire**, pas **ce qui est connu**. Les faits sur toi vivent dans la "
-            "mémoire, l'état des dossiers vit dans le workspace.",
+            "quand il s'agit d'argent ». Un déclencheur vague se déclenche à tort.",
+            "Un skill, c'est **comment faire**, pas **ce que l'on sait**. Les faits sur toi vivent dans la "
+            "mémoire, l'état des affaires vit dans le workspace.",
         )),
     ))
 
 _WORKSPACE = GuideSection(id="workspace", emoji="📂", title="Workspace : les fichiers de travail du bot", blocks=(
     Paragraph(
         "Le workspace est un dossier de fichiers que le bot tient pour son travail : un plan, un journal, une "
-        "liste de contrôle, les règles d'un dossier. C'est la place de tout ce qui doit **survivre à l'historique "
+        "liste de contrôle, les règles d'une affaire. C'est la place de tout ce qui doit **survivre à l'historique "
         "du chat**. Les fichiers n'entrent pas d'eux-mêmes dans chaque réponse : le bot les ouvre quand la tâche "
         "l'exige ou quand tu le demandes."),
     Paragraph("En quoi le workspace diffère du reste :"),
@@ -170,53 +170,53 @@ _WORKSPACE = GuideSection(id="workspace", emoji="📂", title="Workspace : les f
 ))
 
 _CASES = GuideSection(
-    id="cases", emoji="🗂", title="La pratique des dossiers : comment mener une affaire pendant des mois", blocks=(
+    id="cases", emoji="🗂", title="La pratique des cas : comment mener une affaire pendant des mois", blocks=(
         Paragraph(
-            "Un dossier (case) est toute affaire qui s'étire dans le temps et qui a ses propres règles : entrer à "
+            "Un cas est toute affaire qui s'étire dans le temps et qui a ses propres règles : entrer à "
             "l'université, rénover une chambre, se préparer à une compétition, acheter un ordinateur portable. "
             "Cette pratique a déjà été éprouvée dans la vie réelle. Elle réunit tout ce qui est décrit plus haut."),
-        Paragraph("De quoi se compose un dossier :"),
+        Paragraph("De quoi se compose un cas :"),
         Bullets((
-            "**Un fichier de dossier dans le workspace**, un par affaire. En haut : l'objectif et les règles de ce "
-            "dossier (ce que nous suivons, quelles sont les échéances, ce qui compte comme terminé). En dessous : "
+            "**Un fichier du cas dans le workspace**, un par affaire. En haut : l'objectif et les règles de ce "
+            "cas (ce que nous suivons, quelles sont les échéances, ce qui compte comme terminé). En dessous : "
             "le statut actuel, les questions ouvertes et un journal des événements avec les dates.",
-            "**Un skill « comment mener les dossiers »**, un seul pour tous les dossiers. Il dit au bot : quand la "
-            "conversation touche un dossier, ouvre son fichier, suis ses règles, note les nouveautés dans le "
+            "**Un skill « comment mener les cas »**, un seul pour tous les cas. Il dit au bot : quand la "
+            "conversation touche un cas, ouvre son fichier, suis ses règles, note les nouveautés dans le "
             "journal. Ainsi tu n'as pas à demander « note-le » à chaque fois.",
-            "**Un rappel lié au fichier** (facultatif), si le dossier demande un contrôle régulier : « chaque "
-            "lundi, passe le dossier en revue et rappelle-moi ce qui est urgent ».",
+            "**Un rappel lié au fichier** (facultatif), si le cas demande un contrôle régulier : « chaque "
+            "lundi, passe le cas en revue et rappelle-moi ce qui est urgent ».",
         )),
         CaseDiagram(
-            title="Tout sur une affaire vit dans un seul fichier de dossier",
-            center_title="Fichier de dossier",
+            title="Tout sur une affaire vit dans un seul fichier du cas",
+            center_title="Fichier de cas",
             center_lines=("Objectif et règles", "Statut et questions ouvertes",
                           "Journal des événements avec les dates"),
-            skill_title="Skill « comment mener les dossiers »",
-            skill_note="un seul pour tous les dossiers, enregistré par toi",
+            skill_title="Skill « comment mener les cas »",
+            skill_note="un seul pour tous les cas, enregistré par toi",
             skill_edge="quand ouvrir et quoi noter",
             chat_title="Une conversation dans n'importe quel chat",
             chat_lines=("tu racontes les nouveautés ou tu demandes le statut",),
             chat_edge="écrit",
             reminder_title="Rappel",
-            reminder_lines=("à heure fixe, écrit ce qui est urgent",),
+            reminder_lines=("selon un planning, écrit ce qui est urgent",),
             reminder_edge="met à jour",
         ),
         Paragraph(
-            "Le skill fixe les règles de travail avec les dossiers, tandis que le chat et le rappel ne font que "
+            "Le skill fixe les règles de travail avec les cas, tandis que le chat et le rappel ne font que "
             "lire et compléter le même fichier."),
-        Paragraph("Comment démarrer ton premier dossier :"),
+        Paragraph("Comment démarrer ton premier cas :"),
         Steps((
-            "Dis au bot : « je veux mener mes affaires sous forme de dossiers : pour chaque affaire, un fichier "
+            "Dis au bot : « je veux mener mes affaires sous forme de cas : pour chaque affaire, un fichier "
             "dans le workspace avec les règles, le statut et un journal. Fais un skill pour ça ».",
             "Lis le brouillon du skill, corrige-le et enregistre-le avec la commande `$skill save CODE`.",
-            "Lance le premier dossier : « nouveau dossier : préparation du camp d'été ; règles : l'inscription "
+            "Lance le premier cas : « nouveau cas : préparation du camp d'été ; règles : l'inscription "
             "doit être faite avant le 1er mars, nous suivons les documents et le paiement ».",
             "Ensuite, parle simplement de l'affaire dans n'importe quel chat, et le bot mettra le fichier à jour "
-            "lui-même. Demande « où en est le dossier du camp ? », et il répondra à partir du fichier.",
+            "lui-même. Demande « où en est le cas du camp ? », et il répondra à partir du fichier.",
         )),
         Paragraph(
-            "Pourquoi ça marche : le fichier ne s'échappe pas de l'historique du chat, il n'y a pas à "
-            "redire les règles, et chaque version est conservée, donc tu peux voir où en était l'affaire il y a "
+            "Pourquoi ça marche : le fichier ne s'échappe pas de l'historique du chat, pas besoin de "
+            "répéter les règles, et chaque version est conservée, donc tu peux voir où en était l'affaire il y a "
             "une semaine."),
     ))
 
@@ -228,7 +228,7 @@ _WORKERS = GuideSection(
             "confie une tâche, puis le bot t'apporte le résultat. Un exemple typique est la **recherche "
             "approfondie** : une longue recherche sur internet qui dure des heures et se termine par un rapport."),
         Paragraph(
-            "Quand il vaut la peine de confier le travail à un worker plutôt que de le demander directement au "
+            "Quand confier le travail à un worker plutôt que de le demander directement au "
             "bot : la tâche est longue (des heures, pas des minutes), il faut vérifier beaucoup de sources, ou il "
             "faut un outil que le bot n'a pas. Une question ordinaire, le bot y répond lui-même, et plus vite."),
         Paragraph("À quoi ça ressemble :"),
@@ -270,8 +270,8 @@ _SEARCH = GuideSection(id="search", emoji="🔎", title="La recherche : où le b
              "« que sais-tu de mon vélo ? »"),
             ("Historique du chat", "Les derniers messages de ce chat",
              "Rien de spécial : « et la deuxième option ? »"),
-            ("Workspace", "Des plans, des dossiers, les résultats des workers",
-             "« cherche dans le workspace… », « qu'y a-t-il dans le dossier X ? »"),
+            ("Workspace", "Des plans, des cas, les résultats des workers",
+             "« cherche dans le workspace… », « qu'y a-t-il dans le cas X ? »"),
             ("Drive", "Tes documents, scans, photos, enregistrements (audio, vidéo)",
              "« trouve le contrat sur le drive… », « que dit le document sur… »"),
             ("Courrier", "Les e-mails et les pièces jointes (si Gmail est connecté)",
@@ -298,7 +298,7 @@ _SEARCH = GuideSection(id="search", emoji="🔎", title="La recherche : où le b
     )),
 ))
 
-_IMPROVE = GuideSection(id="improve", emoji="✨", title="Comment remarquer qu'il est temps d'améliorer ton flux", blocks=(
+_IMPROVE = GuideSection(id="improve", emoji="✨", title="Comment remarquer qu'il est temps d'améliorer ta façon de travailler", blocks=(
     Paragraph(
         "Le meilleur moment pour améliorer quelque chose, c'est quand ça t'agace. Le bot propose parfois de créer "
         "un skill de lui-même, mais en général il ne réorganise pas son propre travail : un skill ou un fichier "
@@ -312,9 +312,9 @@ _IMPROVE = GuideSection(id="improve", emoji="✨", title="Comment remarquer qu'i
                        suggestion="« Crée un fichier dans le workspace et note-y les décisions »",
                        phrase="Crée un fichier dans le workspace et note-y les décisions"),
             SignalCard(signal="Une affaire traîne depuis des semaines et a ses propres règles",
-                       suggestion="« Ouvre un dossier » (voir la pratique des dossiers)",
-                       phrase="Ouvre un dossier"),
-            SignalCard(signal="Je dois toujours penser moi-même à demander la même chose",
+                       suggestion="« Ouvre un cas » (voir la pratique des cas)",
+                       phrase="Ouvre un cas"),
+            SignalCard(signal="Je pense régulièrement à demander moi-même la même chose",
                        suggestion="« Chaque samedi, fais X et envoie-le-moi » : une tâche de rappel",
                        phrase="Chaque samedi, fais X et envoie-le-moi"),
             SignalCard(signal="Les sujets se sont mélangés dans un chat, et le bot confond le contexte",
@@ -330,7 +330,7 @@ _IMPROVE = GuideSection(id="improve", emoji="✨", title="Comment remarquer qu'i
                                   "cherche d'abord dans Y »"),
             SignalCard(signal="Le bot a retenu quelque chose de faux sur moi",
                        suggestion="Cabinet → Memory : supprimer ou corriger le fait"),
-            SignalCard(signal="Un skill se déclenche au mauvais endroit ou ne se déclenche pas du tout",
+            SignalCard(signal="Un skill se déclenche à tort ou ne se déclenche pas",
                        suggestion="« Montre le skill X et propose comment corriger le déclencheur »",
                        phrase="Montre le skill X et propose comment corriger le déclencheur"),
         ),
