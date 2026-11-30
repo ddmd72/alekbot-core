@@ -127,10 +127,11 @@ _TOOL_DECLARATIONS = [
                         "by what the instruction asks for; the user's own settings decide how that work is carried "
                         "out. "
                         "small_talk — the instruction only tells the user something and needs no analysis. "
-                        "simple_analytics — the instruction needs a look at the user's data or a short answer "
-                        "built from it; the right choice for most reminders. "
-                        "deep_reasoning — the instruction needs several steps of analysis, research or synthesis "
-                        "before the answer. "
+                        "simple_analytics — the instruction needs a lookup or an action (the user's data, a web "
+                        "search, a task or message) and a short answer from it; the right choice for most "
+                        "reminders. "
+                        "deep_reasoning — the instruction needs several steps of analysis, research across sources "
+                        "or synthesis before the answer. "
                         "Omit it and the reminder runs as simple_analytics."
                     ),
                 },
@@ -183,9 +184,9 @@ _TOOL_DECLARATIONS = [
                     "enum": ["small_talk", "simple_analytics", "deep_reasoning"],
                     "description": (
                         "New depth of work when the reminder fires, chosen by what the instruction asks for: "
-                        "small_talk when it only tells the user something, simple_analytics when it needs a look "
-                        "at the user's data or a short answer built from it, deep_reasoning when it needs "
-                        "several steps of analysis, research or synthesis. Omit to keep unchanged."
+                        "small_talk when it only tells the user something, simple_analytics when it needs a "
+                        "lookup or an action and a short answer from it, deep_reasoning when it needs several "
+                        "steps of analysis, research across sources or synthesis. Omit to keep unchanged."
                     ),
                 },
             },

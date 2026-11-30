@@ -80,32 +80,41 @@ async def test_unknown_tool_does_not_block_a_declared_one_in_the_same_batch(coor
     coordinator.handle_delegation.assert_awaited_once()
 
 
-async def test_an_intent_name_called_as_a_tool_is_told_to_go_through_delegate(coordinator):
-    coordinator.is_known_intent.side_effect = lambda name: name == "search_web"
+async def _seen_after_calling(coordinator, name, *, offered, **execute_kwargs):
     call_llm = AsyncMock(side_effect=[
-        LLMResponse(text="", tool_calls=[ToolCall(name="search_web", args={"query": "q"})]),
+        LLMResponse(text="", tool_calls=[ToolCall(name=name, args={"query": "q"})]),
         LLMResponse(text="done", tool_calls=[]),
     ])
-
     await DelegationEngine(coordinator).execute(
         call_llm=call_llm, base_request=_base_request(), context={}, max_turns=3,
+        offered_intents=frozenset(offered), **execute_kwargs,
     )
+    return _tool_result_text(call_llm.await_args_list[1].args[0])
 
-    seen = _tool_result_text(call_llm.await_args_list[1].args[0])
+
+async def test_an_offered_intent_called_as_a_tool_is_told_to_go_through_delegate(coordinator):
+    seen = await _seen_after_calling(coordinator, "search_web", offered={"search_web"})
+
     assert "Tool error: unknown tool 'search_web'" in seen
     assert "call delegate_to_specialist with intent 'search_web'" in seen
     coordinator.handle_delegation.assert_not_awaited()
 
 
-async def test_a_name_that_is_no_intent_gets_no_delegate_hint(coordinator):
-    coordinator.is_known_intent.return_value = False
-    call_llm = AsyncMock(side_effect=[
-        LLMResponse(text="", tool_calls=[ToolCall(name="bogus", args={})]),
-        LLMResponse(text="done", tool_calls=[]),
-    ])
+async def test_a_registered_but_not_offered_intent_gets_no_delegate_hint(coordinator):
+    seen = await _seen_after_calling(coordinator, "work_with_external_tasks", offered={"search_web"})
 
-    await DelegationEngine(coordinator).execute(
-        call_llm=call_llm, base_request=_base_request(), context={}, max_turns=3,
-    )
+    assert "unknown tool 'work_with_external_tasks'" in seen
+    assert "specialist intent" not in seen and "intent 'work_with_external_tasks'" not in seen
 
-    assert "specialist intent" not in _tool_result_text(call_llm.await_args_list[1].args[0])
+
+async def test_no_offer_given_means_no_hint(coordinator):
+    seen = await _seen_after_calling(coordinator, "search_web", offered=set())
+
+    assert "specialist intent" not in seen
+
+
+async def test_an_offered_intent_gets_no_hint_when_delegation_is_off(coordinator):
+    seen = await _seen_after_calling(coordinator, "search_web", offered={"search_web"}, allow_delegation=False)
+
+    assert "unknown tool 'search_web'" in seen
+    assert "specialist intent" not in seen

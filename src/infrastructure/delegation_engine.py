@@ -18,7 +18,7 @@ import json
 import os
 import secrets
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping, Optional, Set, Tuple, Union
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, FrozenSet, List, Mapping, Optional, Set, Tuple, Union
 
 from ..domain.agent import AgentErrorCode, AgentResponse, AgentStatus, DeliveryItem
 from ..domain.email_open_texts import (
@@ -440,8 +440,12 @@ class DelegationEngine:
         use_turn_clock: bool = False,
         allow_delegation: bool = True,
         turn_key: Optional[str] = None,
+        offered_intents: FrozenSet[str] = frozenset(),
     ) -> DelegationResult:
         """Run the delegation loop, wrapped in a ``delegation.loop`` tracing span.
+
+        ``offered_intents``: the intent names the caller's delegate tool offers; an intent name the model calls as a
+        top-level tool is told to go through ``delegate_to_specialist`` only when it is in this set (no set, no hint).
 
         Thin instrumentation wrapper — the validated loop body lives untouched in
         ``_execute_loop`` so the span context is active across every turn. Each
@@ -470,6 +474,7 @@ class DelegationEngine:
                     allow_delegation=allow_delegation,
                     turn_key=turn_key,
                     temp_files=temp_files,
+                    offered_intents=offered_intents,
                 )
             finally:
                 _remove_temp_files(temp_files)
@@ -491,6 +496,7 @@ class DelegationEngine:
         allow_delegation: bool = True,
         turn_key: Optional[str] = None,
         temp_files: Optional[List[str]] = None,
+        offered_intents: FrozenSet[str] = frozenset(),
     ) -> DelegationResult:
         """Run the delegation loop.
 
@@ -647,6 +653,7 @@ class DelegationEngine:
                             local_tools=local,
                             terminal_tool=terminal_tool,
                             allow_delegation=allow_delegation,
+                            offered_intents=offered_intents,
                         )
                         # Nobody reads a sibling's result: the answer is already written.
                         # A local tool (use_skill) must not leave a body in history that was never followed.
@@ -707,6 +714,7 @@ class DelegationEngine:
                 local_tools=local,
                 terminal_tool=terminal_tool,
                 allow_delegation=allow_delegation,
+                offered_intents=offered_intents,
             )
             if clock is None:
                 tool_results = await batch
@@ -949,6 +957,7 @@ class DelegationEngine:
         local_tools: Optional[Mapping[str, LocalToolHandler]] = None,
         terminal_tool: Optional[str] = None,
         allow_delegation: bool = True,
+        offered_intents: FrozenSet[str] = frozenset(),
     ) -> List[ToolResult]:
         """Dispatch all tool calls in one parallel batch via asyncio.gather.
 
@@ -968,7 +977,7 @@ class DelegationEngine:
                     *([terminal_tool] if terminal_tool else [])}
         tasks = [
             self._dispatch_local(tc, local_tools[tc.name]) if tc.name in local_tools
-            else self._unknown_tool(tc, declared) if tc.name not in declared
+            else self._unknown_tool(tc, declared, offered_intents) if tc.name not in declared
             else self.dispatch(
                 tc, context, intent_remap, intent_fanout, calling_agent_id,
                 max_retries, retry_backoff,
@@ -991,15 +1000,17 @@ class DelegationEngine:
                 results.append(result)
         return results
 
-    async def _unknown_tool(self, tool_call: ToolCall, declared: Set[str]) -> ToolResult:
+    @staticmethod
+    async def _unknown_tool(tool_call: ToolCall, declared: Set[str], offered_intents: FrozenSet[str]) -> ToolResult:
         """The model called a name this engine never declared (model drift): say so, name the real tools. A name that
-        is a specialist intent also gets the call that reaches it: the intent goes in `delegate_to_specialist`."""
+        is an intent the caller's own delegate tool offers also gets the call that reaches it; an intent that exists
+        but was not offered to this caller gets no hint (the hint must never widen the offer)."""
         names = sorted(declared)
         logger.warning(
             "⚠️ [DelegationEngine] unknown tool '%s' (declared: %s)", tool_call.name, names,
         )
         note = f"Tool error: unknown tool '{tool_call.name}'. Declared tools: {', '.join(names)}."
-        if DELEGATE_TOOL_NAME in declared and self._coordinator.is_known_intent(tool_call.name) is True:
+        if DELEGATE_TOOL_NAME in declared and tool_call.name in offered_intents:
             note += (
                 f" '{tool_call.name}' is a specialist intent, not a tool: call {DELEGATE_TOOL_NAME} "
                 f"with intent '{tool_call.name}' and your request in query."
