@@ -502,7 +502,7 @@ async def build_runtime(args: argparse.Namespace, out_dir: Path) -> Tuple[Runtim
     from src.config.settings import load_settings
     from src.infrastructure.agent_manifest import ALL_DESCRIPTORS
     from src.infrastructure.agent_registry import AgentRegistry
-    from src.services.dry_run_workspace import DryRunWorkspace
+    from scripts.validation.dry_run_workspace import DryRunWorkspace
 
     user_id = args.user or os.environ["DEV_USER_ID"]
     account_id = args.account or os.environ["DEV_ACCOUNT_ID"]

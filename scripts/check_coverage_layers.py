@@ -58,17 +58,17 @@ LAYERS: List[Tuple[str, Tuple[str, ...]]] = [
 # honest measurement (VM run; the CI runner's numbers re-adjust them to min(VM, CI) − NOISE_PP).
 NOISE_PP = 0.3
 FLOORS: Dict[str, float] = {
-    "src/domain": 98.0,
-    "src/ports": 92.6,
-    "src/infrastructure": 96.3,
-    "src/agents": 95.0,
-    "src/services": 91.9,
-    "src/handlers": 93.1,
-    "src/adapters": 88.0,
-    "src/web": 77.3,
-    "src/composition": 94.1,
-    "src (other)": 75.8,
-    "root entry points": 76.0,
+    "src/domain": 98.6,
+    "src/ports": 94.4,
+    "src/infrastructure": 97.7,
+    "src/agents": 96.8,
+    "src/services": 94.7,
+    "src/handlers": 94.0,
+    "src/adapters": 93.5,
+    "src/web": 92.6,
+    "src/composition": 97.5,
+    "src (other)": 94.0,
+    "root entry points": 81.2,
 }
 
 RISE_MARGIN = 0.5
