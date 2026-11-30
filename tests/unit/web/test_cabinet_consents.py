@@ -66,7 +66,7 @@ async def test_a_second_consent_keeps_the_first(world):
 async def test_a_version_that_is_not_the_current_one_is_409_and_stores_nothing(world):
     resp = await world.client.post("/api/consents/terms", headers=world.auth, json={"version": "2026-11-01"})
     assert resp.status_code == 409
-    assert (await resp.get_json())["current_version"] == "2026-12-01"
+    assert (await resp.get_json())["current_version"] == "2026-12-02"
     assert not world.db.collection(USERS).docs["usr-1"].get("consents")
 
 

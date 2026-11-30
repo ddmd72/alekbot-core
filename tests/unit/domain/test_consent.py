@@ -15,7 +15,7 @@ WHEN = datetime(2026, 12, 2, 9, 30, tzinfo=timezone.utc)
 
 def test_every_kind_has_a_current_version():
     assert set(CURRENT_VERSIONS) == set(ConsentKind)
-    assert set(CURRENT_VERSIONS.values()) == {"2026-12-01"}
+    assert set(CURRENT_VERSIONS.values()) == {"2026-12-01", "2026-12-02"}
 
 
 @pytest.mark.parametrize("kind", list(ConsentKind))

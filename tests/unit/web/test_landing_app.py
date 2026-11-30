@@ -126,7 +126,7 @@ async def test_the_legal_pages_are_public_and_never_cached(path, heading):
     assert resp.headers["Cache-Control"] == "no-cache"
     body = (await resp.get_data()).decode()
     assert f"<h1>{heading}</h1>" in body
-    assert "2026-12-01" in body
+    assert "2026-12-02" in body
 
 
 @pytest.mark.asyncio
