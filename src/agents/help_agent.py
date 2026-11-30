@@ -2,11 +2,11 @@
 Help Agent
 ==========
 
-Returns a static description of system capabilities and the user guide ("how to work with the bot").
-No LLM calls — pure static lookup.
+Returns a static text in two parts: the catalog of system capabilities and the user guide ("how to work with the
+bot") with its page addresses. No LLM calls — pure static lookup.
 
-Triggered by the get_help intent. The orchestrator (Quick/Smart) re-presents
-the result in the user's language via LANG_MIRROR/LANG_FIXED.
+Triggered by the user_guide intent. The orchestrator (Quick/Smart) answers from the text in the user's language,
+in its own words.
 
 To update the capabilities list, edit src/utils/capabilities.py.
 """
@@ -23,19 +23,24 @@ from ..utils.capabilities import CAPABILITIES_TEXT
 # What the second part of the answer is, for the model that reads it (Smart): it explains the part, how the answer is
 # used, and what the user can do themselves; the addresses sentence exists only when addresses are wired.
 _PREFACE_BASE = (
-    "The part below is a guide to working well with the assistant: how memory, chats as projects, skills, working "
-    "files, cases, outside workers and search fit together, and what to say to make each of them work. It is written "
-    "for users and is in English here, although the user has it in their own language. Treat it as source material, "
-    "not as text to forward: answer the user in their language, in your own words and briefly, covering only what "
-    "their question needs."
+    "Above is the catalog of what the assistant can do: each feature, how it is switched on in the Cabinet, and the "
+    "chat commands. Below is a guide to working well with those features: how memory, chats as projects, skills, "
+    "working files, cases, outside workers and search fit together, and what the user can say to set each of them up. "
+    "The catalog answers whether something exists and how to turn it on; the guide answers how to organise work with "
+    "it; a question may need either part or both. Both are written for the user and run far longer than a chat reply, "
+    "so they are material to answer from, not text to pass on: answer the question that was asked, in your own words, "
+    "at the length it needs. They are in English here whatever language the user writes in, and that says nothing "
+    "about the language of your answer: a phrase from the guide that you suggest the user send is given in the "
+    "language of your answer, while a `$` command stays exactly as written, because only that exact text runs."
 )
 _PREFACE_WITH_PAGE = (
-    " Each part of the guide has its own page address, listed after the guide, and the whole page is the first "
-    "address; point the user to the address of the part that covers their question."
+    " Each part of the guide has its own page address, listed after the guide, the first being the whole page; the "
+    "page opens without signing in. When your answer draws on a part of the guide, give that part's address; an "
+    "answer the guide does not cover needs no address."
 )
 _PREFACE_FILE = (
-    " The user can get the whole guide as a file by sending `$guide` themselves; you cannot send commands on their "
-    "behalf, so tell them to send it if they want it."
+    " The user can get the whole guide as a file by sending `$guide`; a command runs only when the user sends it "
+    "themselves, so when they want the guide in full, or more than your answer gives, tell them to send it."
 )
 
 
