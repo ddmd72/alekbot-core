@@ -462,7 +462,10 @@ async def test_of_concurrent_exchanges_of_one_refresh_token_exactly_one_succeeds
 
 async def test_a_code_exchange_consumes_the_code_and_stores_a_refresh_token_of_the_codes_owner(store):
     await store.repo.save_client(client("cli-a"))
-    await store.repo.save_auth_code(auth_code(client_id="cli-a", user_id="usr-1", account_id="acc-1"))
+    # The expiry is taken now, not from the import-time SOON: the cloud gate imports every kit at collection and runs
+    # this file after dozens of others, and the SDK refuses a code past its expiry by the wall clock.
+    fresh = datetime.now(timezone.utc) + timedelta(minutes=10)
+    await store.repo.save_auth_code(auth_code(client_id="cli-a", user_id="usr-1", account_id="acc-1", expires_at=fresh))
     status, body = await store.exchange_code("cli-a", "code-a")
     assert status == 200 and body["refresh_token"] and body["access_token"]
     assert store.docs(CODES) == {}
