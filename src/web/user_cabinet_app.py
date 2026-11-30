@@ -24,6 +24,8 @@ from ..services.cabinet_fact_service import CabinetFactService
 from ..services.fact_answer_service import FactAnswerService
 from ..services.external_task_service import ExternalTaskService
 from ..domain.provider_catalogue import ProviderCatalogue
+from ..domain.user_guide import guide_to_dict
+from ..locales.user_guide import guide_for
 from ..services.config_admin_service import ConfigAdminService
 from ..services.memory_inbox_service import MemoryInboxService
 from ..services.mcp_authorization_service import MCPAuthorizationService
@@ -351,6 +353,23 @@ def create_user_cabinet_blueprint(
         The page picks its language from `?lang=` (the Cabinet's link passes its own), else the phone's, else English."""
         static_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
         response = await send_file(os.path.join(static_dir, "workers_help.html"))
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+    @bp.route("/cabinet/help/guide")
+    async def serve_user_guide():
+        """The user guide page ("How to work with the bot"): static, public like the workers explainer; it reads no
+        session and calls no authenticated API. The page picks its language from `?lang=` and fetches the content."""
+        static_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+        response = await send_file(os.path.join(static_dir, "user_guide.html"))
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+    @bp.route("/cabinet/help/guide/content")
+    async def serve_user_guide_content():
+        """The guide of `?lang=` as JSON (English for an unknown code; the dict carries the language served). Public:
+        the text is the same for everyone and holds nothing of the user's."""
+        response = jsonify(guide_to_dict(guide_for(request.args.get("lang", ""))))
         response.headers["Cache-Control"] = "no-cache"
         return response
 

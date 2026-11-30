@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>How to work with the bot</title>
+    <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+    <style>
+      /* The Cabinet's tokens (cabinet.css), light and dark; the brand sheet's system font stack (CABINET_REDESIGN_RFC §3).
+         A static page, public like the Cabinet shell: it loads no external resource. */
+      :root {
+        --bg-app: #f2f2f7;
+        --bg-panel-solid: #ffffff;
+        --bg-inset: rgba(118, 118, 128, 0.09);
+        --text-main: #000000;
+        --text-muted: #86868b;
+        --text-secondary: #6e6e73;
+        --border-light: rgba(0, 0, 0, 0.08);
+        --accent: #0071e3;
+        --tint-accent: rgba(0, 113, 227, 0.1);
+        --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.06);
+        --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+        --r1: 10px; --r2: 12px; --r3: 16px;
+        --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+        --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg-app: #000000;
+          --bg-panel-solid: #1c1c1e;
+          --bg-inset: rgba(118, 118, 128, 0.18);
+          --text-main: #f5f5f7;
+          --text-secondary: #a1a1a6;
+          --border-light: rgba(255, 255, 255, 0.12);
+          --accent: #0a84ff;
+          --tint-accent: rgba(10, 132, 255, 0.2);
+          --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.6);
+        }
+      }
+      *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+      html { scroll-behavior: smooth; }
+      @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+      html, body {
+        background-color: var(--bg-app);
+        color: var(--text-main);
+        font-family: var(--font-sans);
+        -webkit-font-smoothing: antialiased;
+        line-height: 1.5;
+      }
+      .page {
+        max-width: 760px;
+        margin: 0 auto;
+        padding: calc(var(--s4) + env(safe-area-inset-top)) var(--s4) calc(var(--s6) + env(safe-area-inset-bottom));
+      }
+      .back-link { display: inline-block; padding: var(--s2) 0; font-size: 15px; font-weight: 500; color: var(--text-muted); text-decoration: none; }
+      .back-link:hover { color: var(--text-main); }
+      h1 { font-size: 34px; line-height: 1.12; font-weight: 700; letter-spacing: -0.02em; margin: var(--s2) 0 var(--s4); overflow-wrap: break-word; }
+      h2 { font-size: 22px; line-height: 1.25; font-weight: 700; letter-spacing: -0.01em; margin-bottom: var(--s3); }
+      p, li { font-size: 16px; color: var(--text-secondary); }
+      b { color: var(--text-main); font-weight: 600; }
+      code {
+        font-family: var(--font-mono);
+        font-size: 0.88em;
+        background: var(--bg-inset);
+        color: var(--text-main);
+        padding: 1px 6px;
+        border-radius: 6px;
+        overflow-wrap: anywhere;
+      }
+      .status { margin-top: var(--s4); font-size: 16px; color: var(--text-muted); }
+
+      /* The contents chips: pinned to the top while the page scrolls, one scrollable line on a phone. */
+      .toc {
+        position: sticky;
+        top: 0;
+        z-index: 5;
+        display: flex;
+        flex-wrap: nowrap;
+        gap: var(--s2);
+        overflow-x: auto;
+        margin: 0 calc(-1 * var(--s4)) var(--s4);
+        padding: var(--s2) var(--s4);
+        background: var(--bg-app);
+        border-bottom: 1px solid var(--border-light);
+        scrollbar-width: none;
+      }
+      .toc::-webkit-scrollbar { display: none; }
+      .toc a {
+        flex: none;
+        font-size: 14px; font-weight: 500; color: var(--accent); text-decoration: none; white-space: nowrap;
+        background: var(--tint-accent); padding: 6px var(--s3); border-radius: 999px;
+      }
+
+      .section {
+        background: var(--bg-panel-solid);
+        border: 1px solid var(--border-light);
+        border-radius: var(--r3);
+        box-shadow: var(--shadow-md);
+        padding: var(--s5);
+        margin-top: var(--s4);
+        scroll-margin-top: 64px;
+      }
+      .section > * + * { margin-top: var(--s3); }
+      .section > h2 + * { margin-top: 0; }
+      ul.bullets { padding-left: 22px; }
+      ul.bullets li + li { margin-top: 6px; }
+      ol.steps { list-style: none; counter-reset: step; display: flex; flex-direction: column; gap: var(--s3); }
+      ol.steps li { counter-increment: step; display: flex; gap: var(--s3); align-items: flex-start; }
+      ol.steps li::before {
+        content: counter(step);
+        flex: none;
+        width: 26px; height: 26px; border-radius: 50%;
+        display: flex; align-items: center; justify-content: center;
+        background: var(--accent); color: #ffffff; font-size: 14px; font-weight: 600;
+      }
+      ol.steps li > span { padding-top: 1px; min-width: 0; overflow-wrap: break-word; }
+
+      .table-wrap { overflow-x: auto; border: 1px solid var(--border-light); border-radius: var(--r2); }
+      table { border-collapse: collapse; width: 100%; min-width: 480px; }
+      th, td { text-align: left; vertical-align: top; padding: var(--s3) var(--s4); font-size: 15px; color: var(--text-secondary); }
+      th { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); background: var(--bg-inset); }
+      td + td, th + th { border-left: 1px solid var(--border-light); }
+      tr + tr td { border-top: 1px solid var(--border-light); }
+
+      .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
+      @media (min-width: 600px) { .cards.places { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+      @media (max-width: 420px) { .cards { grid-template-columns: minmax(0, 1fr); } }
+      .card { background: var(--bg-inset); border-radius: var(--r2); padding: var(--s4); display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+      .card-name { font-size: 16px; font-weight: 600; color: var(--text-main); overflow-wrap: break-word; }
+      .badge { align-self: flex-start; font-size: 12px; font-weight: 600; color: var(--accent); background: var(--tint-accent); padding: 2px 10px; border-radius: var(--r1); }
+      .card-holds { font-size: 15px; color: var(--text-secondary); }
+      .card-writer { font-size: 13px; color: var(--text-muted); margin-top: auto; }
+      .signals { display: flex; flex-direction: column; gap: var(--s3); }
+      .signal { background: var(--bg-inset); border-radius: var(--r2); padding: var(--s4); display: flex; flex-direction: column; gap: var(--s2); }
+      .signal-title { font-size: 16px; font-weight: 600; color: var(--text-main); }
+      .signal-body { display: flex; gap: var(--s3); align-items: flex-start; justify-content: space-between; }
+      .signal-body p { font-size: 15px; min-width: 0; overflow-wrap: break-word; }
+      .copy {
+        flex: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--accent); background: var(--tint-accent);
+        border: 0; border-radius: 999px; padding: 6px var(--s3); cursor: pointer;
+      }
+      .copy:hover { filter: brightness(0.95); }
+      .copy:focus-visible, .toc a:focus-visible, .back-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      .commands { display: flex; flex-direction: column; gap: var(--s3); }
+      .command { background: var(--bg-inset); border-radius: var(--r2); padding: var(--s3) var(--s4); display: flex; flex-direction: column; gap: var(--s2); }
+      .command-line { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+      .command-chip {
+        font-family: var(--font-mono); font-size: 14px; font-weight: 600; color: var(--text-main);
+        background: var(--bg-panel-solid); border: 1px solid var(--border-light); border-radius: var(--r1);
+        padding: 4px var(--s3); min-width: 0; overflow-wrap: anywhere;
+      }
+      .command p { font-size: 15px; }
+
+      .diagram-title { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
+      .diagram svg { display: block; width: 100%; height: auto; }
+      .d-box { fill: var(--bg-inset); stroke: var(--border-light); stroke-width: 1; }
+      .d-center { fill: var(--tint-accent); stroke: var(--accent); stroke-width: 2; }
+      .d-arrow { stroke: var(--accent); stroke-width: 2; fill: none; }
+      .d-head { fill: var(--accent); }
+      .d-title { font: 600 14px var(--font-sans); fill: var(--text-main); }
+      .d-line { font: 400 12.5px var(--font-sans); fill: var(--text-secondary); }
+      .d-edge { font: 500 12px var(--font-sans); fill: var(--accent); }
+
+      .toast {
+        position: fixed; left: 50%; bottom: calc(var(--s5) + env(safe-area-inset-bottom)); transform: translate(-50%, 16px);
+        background: var(--text-main); color: var(--bg-app); font-size: 14px; font-weight: 500;
+        padding: var(--s2) var(--s4); border-radius: 999px; opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s;
+      }
+      .toast.show { opacity: 1; transform: translate(-50%, 0); }
+      @media (max-width: 559px) { h1 { font-size: 30px; } .section { padding: var(--s4); } }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <a class="back-link" id="back" href="/cabinet" hidden></a>
+      <h1 id="title"></h1>
+      <nav class="toc" id="toc" hidden></nav>
+      <main id="content"></main>
+      <p class="status" id="status" role="status" hidden></p>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script>
+      const SVG_NS = "http://www.w3.org/2000/svg";
+      let chrome = { copy: "", copied: "" };
+      let toastTimer = null;
+
+      function pickLanguage() {
+        const asked = (new URLSearchParams(window.location.search).get("lang") || "").slice(0, 2).toLowerCase();
+        if (/^[a-z]{2}$/.test(asked)) return asked;
+        const phone = (navigator.language || "").slice(0, 2).toLowerCase();
+        if (/^[a-z]{2}$/.test(phone)) return phone;
+        return "en";
+      }
+      const LANG = pickLanguage();
+
+      function el(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined) node.textContent = text;
+        return node;
+      }
+
+      // Inline marks of the guide's texts: **bold** and `code`, nothing else; everything is a text node.
+      function fillRich(node, text) {
+        node.textContent = "";
+        for (const part of String(text).split(/(\*\*[^*]+\*\*|`[^`]+`)/)) {
+          if (!part) continue;
+          if (part.startsWith("**")) {
+            const b = document.createElement("b");
+            b.textContent = part.slice(2, -2);
+            node.appendChild(b);
+          } else if (part.startsWith("`")) {
+            const c = document.createElement("code");
+            c.textContent = part.slice(1, -1);
+            node.appendChild(c);
+          } else {
+            node.appendChild(document.createTextNode(part));
+          }
+        }
+      }
+      function rich(tag, className, text) {
+        const node = el(tag, className);
+        fillRich(node, text);
+        return node;
+      }
+
+      function showToast(text) {
+        const toast = document.getElementById("toast");
+        toast.textContent = text;
+        toast.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toast.classList.remove("show"), 1600);
+      }
+      function copyButton(text) {
+        const button = el("button", "copy", chrome.copy);
+        button.type = "button";
+        button.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(text);
+            showToast(chrome.copied);
+          } catch (err) {
+            /* no clipboard in this browser: the text stays selectable on the page */
+          }
+        });
+        return button;
+      }
+
+      function renderParagraph(block) {
+        return rich("p", "", block.text);
+      }
+      function renderBullets(block) {
+        const ul = el("ul", "bullets");
+        for (const item of block.items) ul.appendChild(rich("li", "", item));
+        return ul;
+      }
+      function renderSteps(block) {
+        const ol = el("ol", "steps");
+        for (const item of block.items) {
+          const li = el("li");
+          li.appendChild(rich("span", "", item));
+          ol.appendChild(li);
+        }
+        return ol;
+      }
+      function renderTable(block) {
+        const wrap = el("div", "table-wrap");
+        const table = el("table");
+        const head = el("tr");
+        for (const h of block.headers) head.appendChild(el("th", "", h));
+        const thead = el("thead");
+        thead.appendChild(head);
+        table.appendChild(thead);
+        const tbody = el("tbody");
+        for (const row of block.rows) {
+          const tr = el("tr");
+          for (const cell of row) tr.appendChild(rich("td", "", cell));
+          tbody.appendChild(tr);
+        }
+        table.appendChild(tbody);
+        wrap.appendChild(table);
+        return wrap;
+      }
+      function renderPlaceCards(block) {
+        const grid = el("div", "cards places");
+        const [, , lifetimeLabel, writerLabel] = block.headers;
+        for (const card of block.cards) {
+          const box = el("div", "card");
+          box.appendChild(el("div", "card-name", `${card.emoji} ${card.name}`));
+          const badge = el("span", "badge", card.lifetime);
+          badge.title = lifetimeLabel;
+          box.appendChild(badge);
+          box.appendChild(rich("p", "card-holds", card.holds));
+          box.appendChild(el("p", "card-writer", `${writerLabel}: ${card.writer}`));
+          grid.appendChild(box);
+        }
+        return grid;
+      }
+      function renderSignalCards(block) {
+        const list = el("div", "signals");
+        for (const card of block.cards) {
+          const box = el("div", "signal");
+          box.appendChild(el("div", "signal-title", `😤 ${card.signal}`));
+          const body = el("div", "signal-body");
+          body.appendChild(rich("p", "", `💬 ${card.suggestion}`));
+          if (card.phrase) body.appendChild(copyButton(card.phrase));
+          box.appendChild(body);
+          list.appendChild(box);
+        }
+        return list;
+      }
+      function renderCommandList(block) {
+        const list = el("div", "commands");
+        for (const item of block.commands) {
+          const row = el("div", "command");
+          const line = el("div", "command-line");
+          line.appendChild(el("span", "command-chip", item.command));
+          line.appendChild(copyButton(item.command));
+          row.appendChild(line);
+          row.appendChild(rich("p", "", item.description));
+          list.appendChild(row);
+        }
+        return list;
+      }
+
+      // ── The case drawing: boxes and arrows from the block's texts, built as SVG nodes ──
+      function svgEl(tag, attrs) {
+        const node = document.createElementNS(SVG_NS, tag);
+        for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, String(v));
+        return node;
+      }
+      function svgText(parent, x, y, className, text, anchor) {
+        const node = svgEl("text", { x, y, class: className });
+        if (anchor) node.setAttribute("text-anchor", anchor);
+        node.textContent = text;
+        parent.appendChild(node);
+      }
+      function wrapWords(text, perLine) {
+        const lines = [];
+        let current = "";
+        for (const word of String(text).split(/\s+/)) {
+          if (current && (current + " " + word).length > perLine) {
+            lines.push(current);
+            current = word;
+          } else {
+            current = current ? current + " " + word : word;
+          }
+        }
+        if (current) lines.push(current);
+        return lines;
+      }
+      // One box: the title, then the lines (each wrapped to the width). `layout` fixes where it goes once measured.
+      function measureBox(title, lines, width) {
+        const perLine = Math.floor((width - 24) / 6.6);
+        const wrapped = [];
+        for (const line of lines) wrapped.push(...wrapWords(line, perLine));
+        return { title: wrapWords(title, Math.floor((width - 24) / 7.6)), lines: wrapped, width };
+      }
+      function boxHeight(box) {
+        return 20 + box.title.length * 18 + box.lines.length * 17 + 6;
+      }
+      function drawBox(svg, box, x, y, height, center) {
+        svg.appendChild(svgEl("rect", { x, y, width: box.width, height, rx: 12, class: center ? "d-center" : "d-box" }));
+        let ty = y + 26;
+        for (const line of box.title) { svgText(svg, x + 12, ty, "d-title", line); ty += 18; }
+        ty -= 1;
+        for (const line of box.lines) { svgText(svg, x + 12, ty, "d-line", line); ty += 17; }
+      }
+      function arrow(svg, x1, y1, x2, y2) {
+        svg.appendChild(svgEl("line", { x1, y1, x2, y2, class: "d-arrow", "marker-end": "url(#d-head)" }));
+      }
+      function edgeLabel(svg, x, y, text, perLine, anchor, above) {
+        const lines = wrapWords(text, perLine);
+        let ty = above ? y - (lines.length - 1) * 14 : y;
+        for (const line of lines) { svgText(svg, x, ty, "d-edge", line, anchor); ty += 14; }
+      }
+      function diagramSvg(d, narrow) {
+        const centerLines = d.center_lines;
+        const width = narrow ? 340 : 840;
+        const svg = svgEl("svg", { viewBox: `0 0 ${width} 10`, role: "img", "aria-label": d.title });
+        const defs = svgEl("defs");
+        const marker = svgEl("marker", { id: "d-head", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 8, markerHeight: 8, orient: "auto-start-reverse" });
+        marker.appendChild(svgEl("path", { d: "M0 1 L10 5 L0 9 z", class: "d-head" }));
+        defs.appendChild(marker);
+        svg.appendChild(defs);
+        let total;
+        if (narrow) {
+          const w = 300, x = 20, gap = 52;
+          const boxes = [
+            [measureBox(d.skill_title, [d.skill_note], w), d.skill_edge, false],
+            [measureBox(d.chat_title, d.chat_lines, w), d.chat_edge, false],
+            [measureBox(d.reminder_title, d.reminder_lines, w), d.reminder_edge, false],
+            [measureBox(d.center_title, centerLines, w), "", true],
+          ];
+          let y = 8;
+          boxes.forEach(([box, edge, ], i) => {
+            const h = boxHeight(box);
+            drawBox(svg, box, x, y, h, boxes[i][2]);
+            y += h;
+            if (i < boxes.length - 1) {
+              arrow(svg, 170, y + 4, 170, y + gap - 4);
+              edgeLabel(svg, 184, y + gap / 2 + 4, edge, 24, "start", false);
+              y += gap;
+            }
+          });
+          total = y + 8;
+        } else {
+          const side = 200, mid = 260, gapX = 90;
+          const skill = measureBox(d.skill_title, [d.skill_note], mid);
+          const chat = measureBox(d.chat_title, d.chat_lines, side);
+          const centre = measureBox(d.center_title, centerLines, mid);
+          const reminder = measureBox(d.reminder_title, d.reminder_lines, side);
+          const rowH = Math.max(boxHeight(chat), boxHeight(centre), boxHeight(reminder));
+          const topH = boxHeight(skill), vGap = 64;
+          const xChat = 10, xCentre = xChat + side + gapX, xRem = xCentre + mid + gapX;
+          drawBox(svg, skill, xCentre, 8, topH, false);
+          const rowY = 8 + topH + vGap;
+          drawBox(svg, chat, xChat, rowY + (rowH - boxHeight(chat)) / 2, boxHeight(chat), false);
+          drawBox(svg, centre, xCentre, rowY + (rowH - boxHeight(centre)) / 2, boxHeight(centre), true);
+          drawBox(svg, reminder, xRem, rowY + (rowH - boxHeight(reminder)) / 2, boxHeight(reminder), false);
+          const centreTop = rowY + (rowH - boxHeight(centre)) / 2;
+          const midY = rowY + rowH / 2;
+          arrow(svg, xCentre + mid / 2, 8 + topH + 4, xCentre + mid / 2, centreTop - 4);
+          edgeLabel(svg, xCentre + mid / 2 + 12, 8 + topH + vGap / 2 + 4, d.skill_edge, 30, "start", false);
+          arrow(svg, xChat + side + 4, midY, xCentre - 4, midY);
+          edgeLabel(svg, xChat + side + gapX / 2, midY - 8, d.chat_edge, 16, "middle", true);
+          arrow(svg, xRem - 4, midY, xCentre + mid + 4, midY);
+          edgeLabel(svg, xCentre + mid + gapX / 2, midY - 8, d.reminder_edge, 16, "middle", true);
+          total = rowY + rowH + 8;
+        }
+        svg.setAttribute("viewBox", `0 0 ${width} ${total}`);
+        return svg;
+      }
+      function renderCaseDiagram(block) {
+        const wrap = el("div", "diagram");
+        wrap.appendChild(el("div", "diagram-title", block.title));
+        const holder = el("div");
+        wrap.appendChild(holder);
+        const query = window.matchMedia("(max-width: 559px)");
+        const draw = () => { holder.textContent = ""; holder.appendChild(diagramSvg(block, query.matches)); };
+        draw();
+        if (query.addEventListener) query.addEventListener("change", draw);
+        return wrap;
+      }
+
+      // Every block kind of the guide's model has its renderer; an unknown kind is skipped.
+      const RENDERERS = {
+        "paragraph": renderParagraph,
+        "bullets": renderBullets,
+        "steps": renderSteps,
+        "table": renderTable,
+        "place_cards": renderPlaceCards,
+        "signal_cards": renderSignalCards,
+        "command_list": renderCommandList,
+        "case_diagram": renderCaseDiagram,
+      };
+
+      function renderGuide(guide) {
+        chrome = guide.chrome;
+        document.documentElement.lang = guide.language;
+        document.title = guide.title;
+        document.getElementById("title").textContent = guide.title;
+        const back = document.getElementById("back");
+        back.textContent = `← ${chrome.back_to_cabinet}`;
+        back.hidden = false;
+        const toc = document.getElementById("toc");
+        toc.setAttribute("aria-label", chrome.contents);
+        toc.textContent = "";
+        const content = document.getElementById("content");
+        content.textContent = "";
+        for (const section of guide.sections) {
+          const link = el("a", "", `${section.emoji} ${section.title}`);
+          link.href = `#${section.id}`;
+          toc.appendChild(link);
+          const card = el("section", "section");
+          card.id = section.id;
+          card.appendChild(el("h2", "", `${section.emoji} ${section.title}`));
+          for (const block of section.blocks) {
+            const render = RENDERERS[block.kind];
+            if (render) card.appendChild(render(block));
+          }
+          content.appendChild(card);
+        }
+        toc.hidden = false;
+        const target = window.location.hash ? document.getElementById(decodeURIComponent(window.location.hash.slice(1))) : null;
+        if (target) target.scrollIntoView();
+      }
+
+      async function load() {
+        const status = document.getElementById("status");
+        try {
+          const res = await fetch(`/cabinet/help/guide/content?lang=${encodeURIComponent(LANG)}`);
+          if (!res.ok) throw new Error(String(res.status));
+          renderGuide(await res.json());
+        } catch (err) {
+          status.textContent = "The guide could not be loaded. Please try again later.";
+          status.hidden = false;
+        }
+      }
+      load();
+    </script>
+  </body>
+</html>
