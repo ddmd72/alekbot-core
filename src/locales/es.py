@@ -117,7 +117,7 @@ Envía un comando como mensaje aparte, que empiece por `$`. Lo ejecuto al instan
 • `$new` (o `$reset`) — en un canal de Slack vinculado a un agente, empieza un tema nuevo: el agente ya no ve los mensajes de arriba. Donde no cambia nada, te lo digo.
 
 *Ubicación*
-• `$geo` — en Slack, en tus mensajes directos conmigo: un enlace de un solo uso (válido 10 minutos) que comparte dónde estás. `$geo QUESTION` hace la pregunta junto con el lugar. En Telegram, envía tu ubicación con el botón de adjuntos.
+• `$geo` — en Slack, en tus mensajes directos conmigo: un enlace de un solo uso (válido 10 minutos) que comparte dónde estás. `$geo PREGUNTA` hace la pregunta junto con el lugar. En Telegram, envía tu ubicación con el botón de adjuntos.
 
 *Seguridad*
 • `$devices` — los dispositivos con sesión iniciada en tu Cabinet. `$devices off` cierra todas las sesiones a la vez: úsalo cuando se pierda o roben un teléfono o portátil.
