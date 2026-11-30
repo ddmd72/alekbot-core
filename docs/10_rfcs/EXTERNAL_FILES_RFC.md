@@ -1127,5 +1127,7 @@ design; all three still hold:
 - ~~Native opens leave temp files behind.~~ Fixed: `DelegationEngine.execute` removes every `file_data["path"]` its
   tool results carried when the run ends (success, terminal tool, exception); `_native_file` removes its file when the
   write fails.
-- `process_attachment` keeps a `path` for images and PDFs that no adapter reads (`file_conversion_service.py:320-321`).
+- `process_attachment` keeps a `path` for images and PDFs. The adapters read it on the current turn (`claude_adapter.py:~1160`,
+  `gemini_adapter.py:~402`, `openai_adapter.py:~684`, `grok_adapter.py:~644`) and history strips it
+  (`conversation_handler.py:~1468`), so the path is used, not dead.
 - Gemini re-uploads a `path` file part to its Files API on every call of a loop (`gemini_adapter.py:361-373`).

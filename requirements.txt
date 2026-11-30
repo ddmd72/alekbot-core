@@ -58,7 +58,6 @@ quart>=0.22.0,<0.23
 mcp==1.30.*  # MCP Python SDK for remote MCP server exposed to claude.ai Custom Connectors
 google-cloud-tasks>=2.13.0
 numpy>=1.24.0
-lark>=1.1.9
 PyYAML>=6.0  # firestore snapshot serializer (firestore_utils) + migration/export scripts
 
 # Observability
