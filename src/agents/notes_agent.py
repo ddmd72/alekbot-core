@@ -123,14 +123,15 @@ _TOOL_DECLARATIONS = [
                     "type": "string",
                     "enum": ["small_talk", "simple_analytics", "deep_reasoning"],
                     "description": (
-                        "Execution tier for Smart when this reminder fires. "
-                        "small_talk — ECO, no thinking; pure notification with no analysis "
-                        "(e.g. 'remind me to take medicine'). "
-                        "simple_analytics — default; BALANCED + light thinking (most reminders). "
-                        "deep_reasoning — PERFORMANCE + heavy thinking; only for instructions that "
-                        "require multi-step analysis, research or synthesis "
-                        "(e.g. 'run morning inbox briefing and summarise action items'). "
-                        "Omit to use default (simple_analytics)."
+                        "How much work the assistant puts into this reminder when it fires. You choose it now, "
+                        "by what the instruction asks for; the user's own settings decide how that work is carried "
+                        "out. "
+                        "small_talk — the instruction only tells the user something and needs no analysis. "
+                        "simple_analytics — the instruction needs a look at the user's data or a short answer "
+                        "built from it; the right choice for most reminders. "
+                        "deep_reasoning — the instruction needs several steps of analysis, research or synthesis "
+                        "before the answer. "
+                        "Omit it and the reminder runs as simple_analytics."
                     ),
                 },
             },
@@ -180,7 +181,12 @@ _TOOL_DECLARATIONS = [
                 "complexity": {
                     "type": "string",
                     "enum": ["small_talk", "simple_analytics", "deep_reasoning"],
-                    "description": "New execution tier. Omit to keep unchanged.",
+                    "description": (
+                        "New depth of work when the reminder fires, chosen by what the instruction asks for: "
+                        "small_talk when it only tells the user something, simple_analytics when it needs a look "
+                        "at the user's data or a short answer built from it, deep_reasoning when it needs "
+                        "several steps of analysis, research or synthesis. Omit to keep unchanged."
+                    ),
                 },
             },
             "required": ["note_id"],

@@ -717,6 +717,10 @@ class AgentCoordinator:
             return frozenset()
         return frozenset(descriptor.context_schemas.get(intent) or {})
 
+    def is_known_intent(self, intent: str) -> bool:
+        """Whether the registry has an agent for `intent` (False when no registry is configured)."""
+        return self._registry is not None and self._registry.get_agent_for_intent(intent) is not None
+
     async def is_intent_available(self, intent: str, user_id: str) -> bool:
         """Whether `intent` is available on the user's profile; True when no effective configuration is wired."""
         if self._effective_config is None:

@@ -991,18 +991,20 @@ class DelegationEngine:
                 results.append(result)
         return results
 
-    @staticmethod
-    async def _unknown_tool(tool_call: ToolCall, declared: Set[str]) -> ToolResult:
-        """The model called a name this engine never declared (model drift): say so, name the real tools."""
+    async def _unknown_tool(self, tool_call: ToolCall, declared: Set[str]) -> ToolResult:
+        """The model called a name this engine never declared (model drift): say so, name the real tools. A name that
+        is a specialist intent also gets the call that reaches it: the intent goes in `delegate_to_specialist`."""
         names = sorted(declared)
         logger.warning(
             "⚠️ [DelegationEngine] unknown tool '%s' (declared: %s)", tool_call.name, names,
         )
-        return ToolResult(
-            name=tool_call.name,
-            result_str=f"Tool error: unknown tool '{tool_call.name}'. Declared tools: {', '.join(names)}.",
-            failed=True,
-        )
+        note = f"Tool error: unknown tool '{tool_call.name}'. Declared tools: {', '.join(names)}."
+        if DELEGATE_TOOL_NAME in declared and self._coordinator.is_known_intent(tool_call.name) is True:
+            note += (
+                f" '{tool_call.name}' is a specialist intent, not a tool: call {DELEGATE_TOOL_NAME} "
+                f"with intent '{tool_call.name}' and your request in query."
+            )
+        return ToolResult(name=tool_call.name, result_str=note, failed=True)
 
     async def _dispatch_local(self, tool_call: ToolCall, handler: LocalToolHandler) -> ToolResult:
         # tool_arg_name: what Logfire needs to tell use_skill("flight-status") from a near-miss.
