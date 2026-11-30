@@ -20,6 +20,7 @@ from ..domain.skill import (
     SKILL_PREVIEW_DELIVERY,
     USE_SKILL_TOOL,
     DraftResult,
+    FileChangeLine,
     Skill,
     SkillFileChange,
     body_marker,
@@ -171,6 +172,20 @@ def build_draft_skill_tool_declaration() -> Dict[str, Any]:
     }
 
 
+def _staged_changes_note(summary: Sequence[FileChangeLine]) -> str:
+    """The file changes this draft stages, as a sentence for the model. The owner sees the same changes in the
+    preview, and the model is the one who tells the owner in words what the draft changes; without this list it
+    only knows what it asked for, not what the draft will do to files the skill already has. Empty when no file
+    changes."""
+    if not summary:
+        return ""
+    parts = [
+        f"{line.count} unchanged" if line.kind == "unchanged" else f"{line.kind} {line.path}"
+        for line in summary
+    ]
+    return " Changes to the skill's files in this draft: " + "; ".join(parts) + "."
+
+
 def make_draft_skill_handler(
     draft: Callable[[Skill, List[SkillFileChange]], Awaitable[DraftResult]],
 ) -> LocalToolHandler:
@@ -254,7 +269,7 @@ def make_draft_skill_handler(
                 "this draft. Call it again only if the owner asks for changes. The skill becomes "
                 "active when the owner pastes the save command; that step is the owner's. Now tell "
                 "the owner in one or two sentences what the skill does and that pasting the command "
-                "activates it."
+                "activates it." + _staged_changes_note(res.summary)
             ),
             delivery_items=[
                 DeliveryItem(

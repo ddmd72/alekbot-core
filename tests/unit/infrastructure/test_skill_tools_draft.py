@@ -5,7 +5,7 @@ import pytest
 from src.domain.agent import DeliveryItem
 from src.domain.exceptions import SkillCapExceeded, SkillNameReserved, SkillRejected
 from src.domain.llm import ToolCall
-from src.domain.skill import SKILL_PREVIEW_DELIVERY, DraftResult, Skill, render_skill_md, save_command
+from src.domain.skill import SKILL_PREVIEW_DELIVERY, DraftResult, FileChangeLine, Skill, render_skill_md, save_command
 from src.infrastructure.skill_tools import build_draft_skill_tool_declaration, make_draft_skill_handler
 
 
@@ -103,3 +103,27 @@ async def test_success_text_says_done_and_forbids_a_repeat_call():
     assert "Done." in r.result_str
     assert "do not call draft_skill again" in r.result_str
     assert "NOT saved yet" not in r.result_str
+
+
+async def test_success_result_lists_the_staged_file_changes_for_the_model_to_relay():
+    skill = Skill(name="notes-helper", description="Use when notes are asked about.", body="1. Open.")
+    summary = [
+        FileChangeLine(kind="new", path="notes.md", size=3),
+        FileChangeLine(kind="removed", path="old.md"),
+        FileChangeLine(kind="unchanged", count=2),
+    ]
+    handle = make_draft_skill_handler(AsyncMock(return_value=DraftResult(code="ab12", skill=skill, summary=summary)))
+
+    r = await handle(_call(name="notes-helper", description="Use when notes are asked about.", body="1. Open."))
+
+    assert r.result_str.endswith("new notes.md; removed old.md; 2 unchanged.")
+    assert "ab12" not in r.result_str
+
+
+async def test_success_result_without_file_changes_has_no_changes_sentence():
+    skill = Skill(name="notes-helper", description="Use when notes are asked about.", body="1. Open.")
+    handle = make_draft_skill_handler(AsyncMock(return_value=DraftResult(code="ab12", skill=skill)))
+
+    r = await handle(_call(name="notes-helper", description="Use when notes are asked about.", body="1. Open."))
+
+    assert "Changes to the skill's files" not in r.result_str
