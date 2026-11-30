@@ -136,8 +136,9 @@ with the cancel alert; a window opened with no known account is closed by any Gm
 (`FirestoreMailboxPurge` with `due_at`: mail documents, jobs, reader pages, then the indexing state, each step only while
 the window is still open and due) and one deletion alert. The Cabinet's `DELETE /api/gmail/data` runs the same purge. Memory facts and chat history are never
 purged; mail already consolidated stays in memory as facts.
-Before the window passes the user can download the index (Settings, Data & privacy, "Download my data"); after a
-reconnect of the same mailbox, "Restore index from archive" (`POST /api/user/import/batch`, user_cabinet README "Import")
+Before the window passes the user can download the index (Settings, Data & privacy, "Download my data", plain or
+password-protected); after a reconnect of the same mailbox, the restore dialog's "mail index" choice, pre-selected for an archive of the same user and account
+(`POST /api/user/import/batch`, user_cabinet README "Restore from an archive")
 puts the mail documents (cards and vectors) back where absent and, when no indexing state exists, the cursors, so the
 incremental run resumes from them and skips every stored mail instead of starting at today.
 

@@ -174,9 +174,16 @@
       /* ── Data export (GET /api/user/export, closed by the facts PIN) ───────────────────── */
       let _exportBusy = false;
 
-      function exportFileName(res) {
+      const EXPORT_PASSPHRASE_MIN = 12;     // PASSPHRASE_MIN_LENGTH of src/domain/user_data_export.py
+      let _exportPassphrase = null;         // in memory only, for the PIN retry of an encrypted download; then dropped
+
+      function exportFileName(res, fallback) {
         const m = /filename="?([^";]+)"?/.exec(res.headers.get("Content-Disposition") || "");
-        return m ? m[1] : "alek-export.zip";
+        return m ? m[1] : (fallback || "alek-export.zip");
+      }
+
+      function passphraseLength(value) {
+        return [...value].length;
       }
 
       async function exportIsLocked(res) {
@@ -212,6 +219,93 @@
         }
       }
 
+      // "Download my data": the dialog asks for a passphrase; the plain download stays as the second choice.
+      function askExportPassphrase() {
+        if (_exportBusy) return;
+        renderModal("export-enc", escapeHtml(t("data.enc_title")),
+          `<p class="c-hint">${escapeHtml(t("data.enc_desc"))}</p>
+          <input id="export-pass-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" class="c-input"
+            oninput="exportPassphraseChanged()" aria-label="${escapeHtml(t("data.enc_label"))}">
+          <div class="c-btns">
+            <button type="button" class="c-btn c-sec" onclick="generateExportPassphrase()">${escapeHtml(t("data.enc_generate"))}</button>
+            <button type="button" class="c-btn c-sec" onclick="copyExportPassphrase()">${escapeHtml(t("data.enc_copy"))}</button>
+          </div>
+          <p class="c-hint">${escapeHtml(t("data.enc_min").replace("{min}", String(EXPORT_PASSPHRASE_MIN)))}</p>
+          <p class="c-hint">${escapeHtml(t("data.enc_warning"))}</p>`,
+          `<div class="c-btns c-btns-col">
+            <button type="button" class="c-btn c-pri" id="export-enc-btn" disabled onclick="startEncryptedDownload()">${escapeHtml(t("data.enc_download_btn"))}</button>
+            <button type="button" class="c-btn c-sec" onclick="closeModal(); downloadMyData()">${escapeHtml(t("data.enc_plain_btn"))}</button>
+            <button type="button" class="c-lnk" onclick="closeModal()">${escapeHtml(t("platform.cancel"))}</button>
+          </div>`);
+      }
+
+      function exportPassphraseChanged() {
+        const input = document.getElementById("export-pass-input");
+        document.getElementById("export-enc-btn").disabled = passphraseLength(input.value) < EXPORT_PASSPHRASE_MIN;
+      }
+
+      function generateExportPassphrase() {
+        document.getElementById("export-pass-input").value = agePassphrase();
+        exportPassphraseChanged();
+      }
+
+      function copyExportPassphrase() {
+        const value = document.getElementById("export-pass-input").value;
+        if (!value || !navigator.clipboard) return;
+        navigator.clipboard.writeText(value).then(() => showToast(t("data.enc_copied"), "success"), () => {});
+      }
+
+      function startEncryptedDownload() {
+        const value = document.getElementById("export-pass-input").value;
+        if (passphraseLength(value) < EXPORT_PASSPHRASE_MIN) return;
+        _exportPassphrase = value;
+        closeModal();
+        downloadEncrypted(false);
+      }
+
+      // The same download through POST /api/user/export/encrypted; the file is the server's .zip.age. A locked
+      // session keeps the passphrase for the one retry after the PIN; every other end drops it.
+      async function downloadEncrypted(retried) {
+        const button = document.getElementById("data-export-btn");
+        if (_exportBusy || _exportPassphrase === null) return;
+        _exportBusy = true;
+        button.disabled = true;
+        button.textContent = t("data.export_preparing");
+        let keep = false;
+        try {
+          const res = await authFetch(`${API}/api/user/export/encrypted`, {
+            method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ passphrase: _exportPassphrase }) });
+          if (res.status === 403 && !retried && await exportIsLocked(res)) { keep = true; askExportPin(); return; }
+          if (!res.ok) {
+            let error = "";
+            try { error = (await res.json()).error; } catch { error = ""; }
+            showToast(t(error === "weak_passphrase" || error === "bad_passphrase" ? "data.enc_weak" : "data.export_failed"), "error");
+            return;
+          }
+          const url = URL.createObjectURL(await res.blob());
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = exportFileName(res, `alek-export-${new Date().toISOString().slice(0, 10)}.zip.age`);
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch {
+          showToast(t("data.export_failed"), "error");
+        } finally {
+          if (!keep) _exportPassphrase = null;
+          _exportBusy = false;
+          button.disabled = false;
+          button.textContent = t("data.export_btn");
+        }
+      }
+
+      function cancelExportPin() {
+        _exportPassphrase = null;
+        closeModal();
+      }
+
       // The Memory gate's unlock (POST /api/user/facts-pin/unlock) in a dialog; a right code opens Memory on this
       // session too and the download runs again.
       function askExportPin() {
@@ -220,7 +314,7 @@
           <input id="export-pin-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" class="c-input c-mem-pin"
             onkeydown="if (event.key === 'Enter') unlockForExport();" aria-label="${escapeHtml(t("pin.title"))}">
           <p id="export-pin-error" role="alert" class="c-mem-error"></p>`,
-          `<button type="button" class="c-btn c-sec" onclick="closeModal()">${escapeHtml(t("platform.cancel"))}</button>
+          `<button type="button" class="c-btn c-sec" onclick="cancelExportPin()">${escapeHtml(t("platform.cancel"))}</button>
           <button type="button" class="c-btn c-pri" onclick="unlockForExport()">${escapeHtml(t("pin.unlock"))}</button>`);
       }
 
@@ -228,13 +322,14 @@
         const input = document.getElementById("export-pin-input");
         const r = await pinRequest("POST", "/unlock", { pin: input.value });
         input.value = "";
-        if (r.status === 423) { closeModal(); onAccountLocked(); return; }
+        if (r.status === 423) { _exportPassphrase = null; closeModal(); onAccountLocked(); return; }
         if (!r.ok) {
           document.getElementById("export-pin-error").textContent = pinErrorText(r.data);
           return;
         }
         factsPin = { ...factsPin, has_pin: true, unlocked: true };
         closeModal();
+        if (_exportPassphrase !== null) { await downloadEncrypted(true); return; }
         await downloadMyData(true);
       }
 
@@ -243,7 +338,8 @@
          closed by the facts PIN. The server keeps nothing between batches; this run keeps the file, how many batches
          were answered and the summed counts, so a PIN asked mid-way resumes from the batch that was refused. ── */
       let _importBusy = false;
-      let _importRun = null;    // { file, sent, totals }
+      let _importRun = null;    // { file, opened (an encrypted archive's open result, memory only), parts (the user's choice), sent, totals }
+      let _importPending = null;   // the encrypted file waiting for its passphrase
 
       function pickImportArchive() {
         if (_importBusy) return;
@@ -256,7 +352,8 @@
 
       function emptyImportTotals() {
         const part = () => ({ imported: 0, present: 0, invalid: 0, skipped: null, skipped_counts: {} });
-        return { mail: part(), mail_state: part(), transcripts: part(), drives: [] };
+        return { facts: part(), confirmed_people: part(), profile_answers: part(), mail: part(), mail_state: part(),
+                 transcripts: part(), drives: [] };
       }
 
       function addImportSkips(into, reason, n) {
@@ -274,16 +371,40 @@
         if (part === "transcripts" && answer.drives && answer.drives.length) totals.drives = answer.drives;
       }
 
-      // The summed counts as one line: what came back, what was there already, and why a part did not.
-      function importSummary(totals) {
-        const present = totals.mail.present + totals.transcripts.present + totals.mail_state.present;
-        const lines = [t("data.import_done").replace("{mail}", String(totals.mail.imported))
-          .replace("{transcripts}", String(totals.transcripts.imported)).replace("{present}", String(present))];
-        if (totals.mail.skipped) lines.push(t("data.import_mail_skipped").replace("{reason}", importReason(totals.mail.skipped)));
-        const counts = totals.transcripts.skipped_counts;
-        const why = totals.transcripts.skipped || Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
-        if (why && totals.transcripts.imported === 0) {
-          lines.push(t("data.import_transcripts_skipped").replace("{reason}", importReason(why)));
+      // What became of one of memory's two documents (the confirmed people list, the profile answers).
+      function importDocState(into) {
+        if (into.imported) return t("data.restore_doc_restored");
+        if (into.present) return t("data.restore_doc_present");
+        if (into.invalid) return t("data.restore_doc_invalid");
+        return t("data.restore_doc_missing");
+      }
+
+      // The summed counts, one sentence per selected part: restored, already there, left out (with the reasons), not valid.
+      // The memory line also says what became of the confirmed people list and the profile answers.
+      function importSummary(totals, parts) {
+        const lines = [];
+        for (const part of ["facts", "mail", "transcripts"]) {
+          if (!parts.includes(part)) continue;
+          const into = totals[part];
+          const name = t(`data.restore_part_${part}`);
+          if (into.skipped && !into.imported) {
+            lines.push(t("data.restore_sum_not").replace("{part}", name).replace("{reason}", importReason(into.skipped)));
+            continue;
+          }
+          const present = into.present + (part === "mail" ? totals.mail_state.present : 0);
+          const reasons = Object.entries(into.skipped_counts).sort((x, y) => y[1] - x[1]);
+          const left = reasons.reduce((sum, [, n]) => sum + n, 0);
+          let line = t("data.restore_sum_line").replace("{part}", name).replace("{imported}", String(into.imported))
+            .replace("{present}", String(present)).replace("{skipped}", String(left)).replace("{invalid}", String(into.invalid));
+          if (left) {
+            line += " " + t("data.restore_sum_why").replace("{reasons}",
+              reasons.map(([reason, n]) => `${importReason(reason)} (${n})`).join(", "));
+          }
+          if (part === "facts") {
+            line += " " + t("data.restore_sum_memory_docs").replace("{people}", importDocState(totals.confirmed_people))
+              .replace("{answers}", importDocState(totals.profile_answers));
+          }
+          lines.push(line);
         }
         return lines.join(" ");
       }
@@ -306,18 +427,21 @@
       // disabled and the hint shows the progress meanwhile.
       async function restoreFromArchive(resume) {
         const input = document.getElementById("data-import-input");
-        const file = resume && _importRun ? _importRun.file : (input.files && input.files[0]);
+        const picked = resume && _importRun ? _importRun.file : (input.files && input.files[0]);
         input.value = "";
-        if (!file || _importBusy) return;
-        if (!resume || !_importRun) _importRun = { file, sent: 0, totals: emptyImportTotals() };
+        if (!picked || _importBusy) return;
+        if (!resume && await ageIsEncrypted(picked)) { askImportPassphrase(picked); return; }
+        if (!resume || !_importRun) _importRun = { file: picked, opened: null, parts: null, sent: 0, totals: emptyImportTotals() };
         const run = _importRun;
+        const file = run.opened ? new AgeBlobView(picked, run.opened, ageFetch) : picked;   // what the reader reads
+        if (!run.parts) { await offerImportChoice(run, file); return; }     // nothing is sent before the user chose
         const button = document.getElementById("data-import-btn");
         _importBusy = true;
         button.disabled = true;
         button.textContent = t("data.import_working");
         let index = 0;
         try {
-          for await (const request of importRequests(file, showImportProgress)) {
+          for await (const request of importRequests(file, showImportProgress, run.parts)) {
             if (index++ < run.sent) continue;
             const into = run.totals[request.part];
             addImportSkips(into, "too_large", request.oversized);
@@ -328,22 +452,35 @@
             if (res.status === 403 && await exportIsLocked(res)) { askImportPin(); return; }
             let answer = null;
             try { answer = await res.json(); } catch { answer = null; }
+            if (res.status === 503 && answer && answer.error === "embedding_unavailable") {
+              _importRun = null;          // nothing of this batch was written; the same restore run again continues
+              const stopped = t("data.restore_embedding_unavailable").replace("{summary}", importSummary(run.totals, run.parts));
+              showToast(stopped, "error");
+              document.getElementById("data-import-hint").textContent = stopped;
+              return;
+            }
             if (!res.ok || !answer || !answer[request.part]) {
               _importRun = null;
-              showToast(importRefusalText(answer && answer.error), "error");
-              document.getElementById("data-import-hint").textContent = t("data.import_hint");
+              const error = answer && answer.error;
+              const ownerParts = (error === "wrong_user" || error === "wrong_account")
+                && run.totals.facts.imported + run.totals.facts.present > 0;
+              showToast(ownerParts ? t("data.restore_other_owner_parts") : importRefusalText(error), ownerParts ? "success" : "error");
+              document.getElementById("data-import-hint").textContent =
+                ownerParts ? `${importSummary(run.totals, run.parts)} ${t("data.restore_other_owner_parts")}` : t("data.import_hint");
               return;
             }
             addImportAnswer(run.totals, request.part, answer);
             run.sent++;
           }
-          const summary = importSummary(run.totals);
+          const summary = importSummary(run.totals, run.parts);
           document.getElementById("data-import-hint").textContent = summary;
           showToast(summary, "success");
           _importRun = null;
-        } catch {
+        } catch (e) {
           _importRun = null;
-          showToast(t("data.import_bad_format"), "error");
+          showToast(e && e.name === "AgeRefusal"
+            ? t(e.code === "cannot_decrypt" ? "data.restore_cannot_decrypt" : "data.import_failed")
+            : t("data.import_bad_format"), "error");
           document.getElementById("data-import-hint").textContent = t("data.import_hint");
         } finally {
           _importBusy = false;
@@ -352,13 +489,124 @@
         }
       }
 
+      // The page's fetch for the decrypt routes (the archive view calls it with a path).
+      function ageFetch(path, init) {
+        return authFetch(`${API}${path}`, { credentials: "include", ...init });
+      }
+
+      // An encrypted archive: the passphrase goes to the server with the file's head; the answer holds the payload
+      // key, kept in `_importRun` for this run only. The server decrypts in slices; the browser never does.
+      function askImportPassphrase(file) {
+        _importPending = file;
+        renderModal("import-pass", escapeHtml(t("data.restore_open_title")),
+          `<p class="c-hint">${escapeHtml(t("data.restore_passphrase_desc"))}</p>
+          <input id="import-pass-input" type="password" autocomplete="off" class="c-input"
+            onkeydown="if (event.key === 'Enter') openEncryptedArchive();" aria-label="${escapeHtml(t("data.enc_label"))}">
+          <p id="import-pass-error" role="alert" class="c-mem-error"></p>`,
+          `<button type="button" class="c-btn c-sec" onclick="_importPending = null; closeModal()">${escapeHtml(t("platform.cancel"))}</button>
+          <button type="button" class="c-btn c-pri" onclick="openEncryptedArchive()">${escapeHtml(t("data.restore_open_btn"))}</button>`);
+      }
+
+      async function openEncryptedArchive() {
+        const input = document.getElementById("import-pass-input");
+        const error = document.getElementById("import-pass-error");
+        const file = _importPending;
+        if (!input || !input.value || !file) return;
+        let opened;
+        try {
+          opened = await ageOpen(file, input.value, ageFetch);
+        } catch (e) {
+          error.textContent = t(e && e.code === "cannot_decrypt" ? "data.restore_cannot_decrypt" : "data.import_failed");
+          return;
+        }
+        input.value = "";
+        _importPending = null;
+        closeModal();
+        _importRun = { file, opened, parts: null, sent: 0, totals: emptyImportTotals() };
+        await restoreFromArchive(true);
+      }
+
+      // The choice of what to restore: the archive's manifest says what it holds and whose it is; the dialog shows a
+      // row for each part with records. Mail and transcripts start checked, memory (the facts, with the confirmed people
+      // list and the profile answers) never does; an archive of another account offers memory only. The run goes on in
+      // `startImportChoice`.
+      function restoreChoiceRow(part, count, checked, disabled, extra) {
+        const cons = extra ? `<ul class="c-hint">${extra.map((k) => `<li>${escapeHtml(t(k))}</li>`).join("")}</ul>` : "";
+        return `<div class="c-field">
+          <label class="c-radio"><input type="checkbox" id="restore-pick-${part}" onchange="restoreChoiceChanged()"${checked ? " checked" : ""}${disabled ? " disabled" : ""}>
+            <b>${escapeHtml(t(`data.restore_choice_${part}`).replace("{count}", String(count)))}</b></label>
+          <p class="c-hint">${escapeHtml(t(`data.restore_choice_${part}_desc`))}</p>${cons}</div>`;
+      }
+
+      async function offerImportChoice(run, file) {
+        let overview;
+        try {
+          overview = await archiveOverview(file);
+        } catch (e) {
+          _importRun = null;
+          showToast(e && e.name === "AgeRefusal"
+            ? t(e.code === "cannot_decrypt" ? "data.restore_cannot_decrypt" : "data.import_failed")
+            : t("data.import_bad_format"), "error");
+          return;
+        }
+        const { manifest, counts } = overview;
+        const other = manifest.user_id !== currentUser.user.user_id || manifest.account_id !== currentUser.account.account_id;
+        const rows = [];
+        if (counts.mail) rows.push(restoreChoiceRow("mail", counts.mail, !other, other));
+        if (counts.transcripts) rows.push(restoreChoiceRow("transcripts", counts.transcripts, !other, other));
+        const note = other && (counts.mail || counts.transcripts)
+          ? `<p class="c-hint">${escapeHtml(t("data.restore_choice_other_account"))}</p>` : "";
+        if (counts.facts) {
+          rows.push(restoreChoiceRow("facts", counts.facts, false, false,
+            ["data.restore_choice_facts_cons_1", "data.restore_choice_facts_cons_2", "data.restore_choice_facts_cons_3",
+             "data.restore_choice_facts_cons_4"]));
+        }
+        if (!rows.length) {
+          _importRun = null;
+          showToast(t("data.restore_choice_none"), "error");
+          return;
+        }
+        const when = new Date(manifest.exported_at);
+        const date = isNaN(when) ? String(manifest.exported_at || "") : when.toLocaleDateString(_currentLang, { dateStyle: "medium" });
+        _importRun = run;
+        renderModal("import-choice", escapeHtml(t("data.restore_choice_title").replace("{date}", date)),
+          note + `<div class="c-radios">${rows.join("")}</div>`,
+          `<button type="button" class="c-btn c-sec" onclick="cancelImportPin()">${escapeHtml(t("platform.cancel"))}</button>
+          <button type="button" class="c-btn c-pri" id="restore-choice-go" disabled onclick="startImportChoice()">${escapeHtml(t("data.restore_choice_go"))}</button>`);
+        restoreChoiceChanged();
+      }
+
+      function pickedImportParts() {
+        return ["facts", "mail", "transcripts"].filter((p) => {
+          const box = document.getElementById(`restore-pick-${p}`);
+          return box && box.checked && !box.disabled;
+        });
+      }
+
+      function restoreChoiceChanged() {
+        document.getElementById("restore-choice-go").disabled = pickedImportParts().length === 0;
+      }
+
+      async function startImportChoice() {
+        const parts = pickedImportParts();
+        if (!parts.length || !_importRun) return;
+        _importRun.parts = parts;
+        closeModal();
+        await restoreFromArchive(true);
+      }
+
+      function cancelImportPin() {
+        _importRun = null;
+        closeModal();
+      }
+
       function askImportPin() {
         renderModal("import-pin", escapeHtml(t("pin.title")),
           `<p class="c-hint">${escapeHtml(t("data.import_pin_desc"))}</p>
           <input id="import-pin-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" class="c-input c-mem-pin"
             onkeydown="if (event.key === 'Enter') unlockForImport();" aria-label="${escapeHtml(t("pin.title"))}">
           <p id="import-pin-error" role="alert" class="c-mem-error"></p>`,
-          `<button type="button" class="c-btn c-sec" onclick="closeModal()">${escapeHtml(t("platform.cancel"))}</button>
+          `<button type="button" class="c-btn c-sec" onclick="cancelImportPin()">${escapeHtml(t("platform.cancel"))}</button>
           <button type="button" class="c-btn c-pri" onclick="unlockForImport()">${escapeHtml(t("pin.unlock"))}</button>`);
       }
 

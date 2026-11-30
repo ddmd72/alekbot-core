@@ -22,19 +22,24 @@ and is checked whole. Only what is slow to rebuild after a disconnect purged it 
   the transcript stage then finalizes the reconnected drive's recording from the store with no model call
   (`DriveTranscriptStage._start`).
 
+- **Memory** (`memory/confirmed_people.jsonl`, `memory/profile_answers.jsonl`, `memory/facts.jsonl`): any archive of this
+  export format, also another account's (a restore into a new account), checked by `check_format` and handed to
+  `MemoryRestoreService` (the two documents create-only and whole, the facts create-only by id with vectors computed
+  now; its docstring has the rules).
+
 Nothing else is ever written. A refused batch (`ImportRefused`) writes nothing.
 """
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from ..domain.drive_connection import DriveConnection
 from ..domain.drive_connection_state import ConnectionState
 from ..domain.email import GMAIL_INDEX_PROVIDER
 from ..domain.integration import Integration
 from ..domain.user_data_import import (
-    DriveReport, ImportBatch, ImportPart, ImportRefusal, ImportRefused, ImportReport, PartReport, SkipReason,
-    archived_mail_addresses, check_manifest, gmail_state_record, indexing_cursors, mail_document, parse_record,
-    stored_transcript, transcript_owner,
+    MEMORY_PARTS, DriveReport, ImportBatch, ImportPart, ImportRefusal, ImportRefused, ImportReport, PartReport,
+    SkipReason, archived_mail_addresses, check_format, check_manifest, gmail_state_record, indexing_cursors,
+    mail_document, parse_record, stored_transcript, transcript_owner,
 )
 from ..ports.drive_connection_repository import DriveConnectionRepository
 from ..ports.drive_index_repository import DriveIndexRepository
@@ -43,6 +48,9 @@ from ..ports.mail_index_restore_port import MailIndexRestorePort
 from ..ports.oauth_credentials_port import OAuthCredentialsPort
 from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
+
+if TYPE_CHECKING:
+    from .memory_restore_service import MemoryRestoreService
 
 _MATCHED = "matched"
 # When a transcript's drives all fail, the reason shown is the most telling one.
@@ -54,11 +62,13 @@ class UserDataImportService:
 
     def __init__(self, *, users: UserRepository, mail_restore: MailIndexRestorePort,
                  email_index: IndexedEmailRepository, credentials: OAuthCredentialsPort,
+                 memory: "MemoryRestoreService",
                  drive_connections: Optional[DriveConnectionRepository] = None,
                  drive_index: Optional[DriveIndexRepository] = None,
                  clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> None:
         self._users, self._mail_restore, self._email_index = users, mail_restore, email_index
         self._credentials, self._connections, self._drive_index = credentials, drive_connections, drive_index
+        self._memory = memory
         self._clock = clock
 
     async def import_batch(self, user_id: str, account_id: str, batch: ImportBatch) -> ImportReport:
@@ -67,9 +77,22 @@ class UserDataImportService:
         user = await self._users.get_user(user_id)
         if user is None or not user.is_active:
             raise ImportRefused(ImportRefusal.INACTIVE)
+        report = ImportReport()
+        if batch.part in MEMORY_PARTS:
+            manifest = check_format(batch.manifest)
+            records = [parse_record(line) for line in batch.lines]
+            part: PartReport = getattr(report, batch.part.value)
+            if batch.part is ImportPart.FACTS:
+                await self._memory.facts(user_id, account_id, manifest, records, part)
+            elif batch.part is ImportPart.CONFIRMED_PEOPLE:
+                await self._memory.confirmed_people(account_id, manifest, records, part)
+            else:
+                await self._memory.profile_answers(account_id, manifest, records, part)
+            logger.info(f"📥 Data import batch: user={user_id[:8]} part={batch.part.value} lines={len(records)} "
+                        f"answer={part.to_json()}")
+            return report
         manifest = check_manifest(batch.manifest, user_id, account_id)
         records = [parse_record(line) for line in batch.lines]
-        report = ImportReport()
         if batch.part is ImportPart.MAIL:
             state = _gmail_state(user_id, [parse_record(line) for line in batch.states])
             await self._mail(user_id, manifest, state, records, report.mail)

@@ -11,10 +11,14 @@ from src.domain.data_purge_window import PurgeCause
 from src.domain.drive_connection_state import ConnectionState
 from src.domain.email import GMAIL_INDEX_PROVIDER, IndexingState
 from src.domain.user import UserProfile
+from src.domain.new_fact_attributes import NewFactAttributes
 from src.domain.user_data_import import IMPORT_BATCH_MAX_LINES, ImportRefusal, ImportRefused, parse_batch
+from src.services.fact_write_service import FactWriteService
+from tests.support.fact_kit import make_fact
+from tests.support.fact_store import HashEmbedder, embed
 from tests.support.oauth_credentials_store import delete_kind
 from tests.support.user_data_import_world import (
-    ALEX, ALEX_ACC, CLARA_MAIL, LONG, LONG_KEY, ORPHAN_KEY, OTHER_DRIVE, SHORT, SHORT_KEY, T_EXPORT, T_IMPORT,
+    ALEX, ALEX_ACC, CLARA_MAIL, archived_fact_of, fact_line, LONG, LONG_KEY, ORPHAN_KEY, OTHER_DRIVE, SHORT, SHORT_KEY, T_EXPORT, T_IMPORT,
     VECTORS, ImportWorld, batches,
 )
 
@@ -233,7 +237,7 @@ async def test_every_batch_of_another_user_account_or_format_is_refused_whole(wo
     ({"lines": ["[1, 2]"]}, ImportRefusal.BAD_FORMAT),
     ({"lines": [{"id": "x"}]}, ImportRefusal.BAD_FORMAT),
     ({"lines": ['{"id": "x", "data": {}}'] * (IMPORT_BATCH_MAX_LINES + 1)}, ImportRefusal.TOO_LARGE),
-    ({"part": "facts"}, ImportRefusal.BAD_FORMAT),
+    ({"part": "drives"}, ImportRefusal.BAD_FORMAT),
     ({"manifest": None}, ImportRefusal.BAD_FORMAT),
     ({"states": 7}, ImportRefusal.BAD_FORMAT),
     ({"mapping": {"k": "conn-1"}}, ImportRefusal.BAD_FORMAT),
@@ -270,3 +274,138 @@ async def test_a_record_of_another_user_or_unreadable_is_counted_invalid(world):
 class _Locked:
     async def get_user(self, user_id):
         return UserProfile(user_id=user_id, account_id=ALEX_ACC, email="alex@example.com", is_active=False)
+
+
+# -- memory facts: restored create-only, with vectors computed now, into the caller's account -------------------------
+
+@pytest.fixture
+def facts_world(world):
+    """The world with an empty fact store (the seed's own fact removed)."""
+    world.db.collection(world.env.domain_facts_collection).docs.clear()
+    return world
+
+
+FACT_DAUGHTER, FACT_MOTHER = "fact-1", "fact-2"
+OTHER_USER, OTHER_ACC = "usr-2", "acc-2"
+VECTOR_FIELDS = ("vector", "tags_vector", "metadata_vector", "label_vector")
+
+
+def facts_body(manifest, *lines):
+    return {"manifest": manifest, "part": "facts", "lines": list(lines)}
+
+
+async def facts_manifest(facts_world, **over):
+    archive = await facts_world.archive()
+    return {**batches(archive)[0]["manifest"], **over}
+
+
+def daughter(**over):
+    return fact_line(FACT_DAUGHTER, "User has a daughter, Ana", tags=["family"],
+                     metadata={"relation": "daughter", "name": "Ana"}, **over)
+
+
+def mother(**over):
+    return fact_line(FACT_MOTHER, "mother is Maria", tags=["family"], metadata={"name": "Maria Doe", "likes": "tea"},
+                     label_words=["mother", "Maria"], **over)
+
+
+async def test_facts_are_restored_into_an_empty_store_with_vectors_equal_to_the_write_service(facts_world):
+    manifest = await facts_manifest(facts_world)
+    lines = (daughter(), mother())
+
+    report = await send(facts_world, facts_body(manifest, *lines))
+
+    assert (report.facts.imported, report.facts.present, report.facts.invalid) == (2, 0, 0)
+    for line in lines:
+        archived = archived_fact_of(line)
+        back = await facts_world.facts.get_fact_by_id(archived.id)
+        assert back.model_dump(exclude=set(VECTOR_FIELDS)) == archived.model_dump(exclude=set(VECTOR_FIELDS))
+        built = (await FactWriteService(HashEmbedder()).build_facts(ALEX_ACC, ALEX, [NewFactAttributes(
+            content=archived.text, tags=list(archived.tags), type=archived.type, metadata=dict(archived.metadata),
+            directive=False, temporal_class=None, state=archived.state, context_priority=archived.context_priority,
+            context=None, reported_date=None)]))[0]
+        assert (back.vector, back.tags_vector, back.metadata_vector) == (built.vector, built.tags_vector,
+                                                                          built.metadata_vector)
+    assert (await facts_world.facts.get_fact_by_id(FACT_MOTHER)).label_vector == embed("mother, Maria")
+    assert (await facts_world.facts.get_fact_by_id(FACT_DAUGHTER)).label_vector is None
+    assert facts_world.cache.refreshed == [ALEX_ACC]
+    assert len(facts_world.embedder.calls) == 1          # one call for the whole batch: 3 + 3 texts and the one label
+
+
+async def test_a_stored_fact_with_the_same_id_is_left_untouched_and_another_accounts_id_is_never_written(facts_world):
+    manifest = await facts_manifest(facts_world)
+    await facts_world.facts.add_fact(make_fact("User has a daughter", id=FACT_DAUGHTER, account=ALEX_ACC))
+    await facts_world.facts.add_fact(make_fact("mother likes tea", id=FACT_MOTHER, account=OTHER_ACC))
+    before = facts_world.fact_docs()
+
+    report = await send(facts_world, facts_body(manifest, daughter(), mother()))
+
+    assert (report.facts.imported, report.facts.present, report.facts.skipped_counts) == (0, 1, {"id_taken": 1})
+    assert facts_world.fact_docs() == before
+    assert facts_world.embedder.calls == [] and facts_world.cache.refreshed == []
+
+
+async def test_an_archive_of_another_account_lands_in_the_callers_account_while_its_mail_is_still_refused(facts_world):
+    manifest = await facts_manifest(facts_world, user_id=OTHER_USER, account_id=OTHER_ACC)
+    line = fact_line(FACT_DAUGHTER, "User has a daughter, Ana", account=OTHER_ACC, created_by_user_id=OTHER_USER)
+
+    report = await send(facts_world, facts_body(manifest, line))
+
+    assert report.facts.imported == 1
+    back = await facts_world.facts.get_fact_by_id(FACT_DAUGHTER)
+    assert (back.account_id, back.created_by_user_id) == (ALEX_ACC, ALEX)
+    with pytest.raises(ImportRefused) as refused:
+        await send(facts_world, {"manifest": manifest, "part": "mail", "lines": []})
+    assert refused.value.reason is ImportRefusal.WRONG_USER
+
+
+async def test_a_private_fact_of_another_member_an_invalid_record_and_a_repeated_id_are_not_created(facts_world):
+    manifest = await facts_manifest(facts_world)
+    private = fact_line("fact-3", "mother likes tea", visibility="user_private", created_by_user_id=OTHER_USER)
+    broken = json.dumps({"id": "fact-4", "data": {"id": "fact-4", "text": "no dates"}})
+
+    report = await send(facts_world, facts_body(manifest, private, broken, daughter(), daughter()))
+
+    assert (report.facts.imported, report.facts.invalid, report.facts.skipped_counts) == (1, 2, {"other_user": 1})
+    assert set(facts_world.fact_docs()) == {FACT_DAUGHTER}
+
+
+async def test_a_failed_embedding_refuses_the_batch_writes_nothing_and_a_resend_creates_all_then_nothing_more(facts_world):
+    manifest = await facts_manifest(facts_world)
+    body = facts_body(manifest, daughter(), mother())
+    facts_world.embedder.fail = True
+
+    with pytest.raises(ImportRefused) as refused:
+        await send(facts_world, body)
+    assert refused.value.reason is ImportRefusal.EMBEDDING_UNAVAILABLE
+    assert facts_world.fact_docs() == {} and facts_world.cache.refreshed == []
+
+    facts_world.embedder.fail = False
+    assert (await send(facts_world, body)).facts.imported == 2
+    calls = len(facts_world.embedder.calls)
+    third = await send(facts_world, body)
+
+    assert (third.facts.imported, third.facts.present) == (0, 2)
+    assert len(facts_world.embedder.calls) == calls          # nothing absent: no embedding call
+    assert facts_world.cache.refreshed == [ALEX_ACC]         # refreshed once, for the batch that created something
+
+
+async def test_a_wrong_number_of_vectors_refuses_the_batch(facts_world):
+    manifest = await facts_manifest(facts_world)
+
+    async def short(texts, task_type="RETRIEVAL_DOCUMENT"):
+        return [[1.0]] * (len(texts) - 1)
+    facts_world.embedder.get_embeddings_batch = short
+
+    with pytest.raises(ImportRefused) as refused:
+        await send(facts_world, facts_body(manifest, daughter()))
+    assert refused.value.reason is ImportRefusal.EMBEDDING_UNAVAILABLE and facts_world.fact_docs() == {}
+
+
+async def test_an_inactive_user_is_refused_before_a_fact_is_read(facts_world):
+    manifest = await facts_manifest(facts_world)
+
+    with pytest.raises(ImportRefused) as refused:
+        await send(facts_world, facts_body(manifest, daughter()), service=facts_world.build(users=_Locked()))
+
+    assert refused.value.reason is ImportRefusal.INACTIVE and facts_world.embedder.calls == [] and facts_world.fact_docs() == {}

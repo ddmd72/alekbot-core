@@ -72,6 +72,9 @@ class Lists(ConfirmedPeopleRepository):
     async def replace(self, account_id, people, source):
         raise NotImplementedError
 
+    async def create_absent(self, account_id, people, source) -> bool:
+        raise AssertionError("the data-export restore is not under test here")
+
 
 class Users:
     def __init__(self, zone: Optional[str] = "Europe/Lisbon") -> None:

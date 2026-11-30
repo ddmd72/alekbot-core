@@ -7,7 +7,9 @@ bucket, no drive) is listed in the manifest, never silently skipped.
 
 The import: the service over the graph's user store (the lock check), the mail index's own repository (the deletion
 window, the cursors) with its create-only restore store, the credential store (which Gmail is connected now) and the
-drive connections and drive index (transcripts); without a drive the transcripts part answers `no_connection`."""
+drive connections and drive index (transcripts; without a drive that part answers `no_connection`), and for the memory
+parts the `MemoryRestoreService` over the fact repository, the embedding service, the biographical cache refresher, the
+quota service, the confirmed people list and the profile answers."""
 from typing import Any
 
 from ..adapters.firestore_mail_index_restore import FirestoreMailIndexRestore
@@ -17,6 +19,7 @@ from ..ports.account_repository import AccountRepository
 from ..ports.user_file_listing_port import UserFileListingPort
 from ..ports.user_repository import UserRepository
 from ..services.user_data_export_service import UserDataExportService
+from ..services.memory_restore_service import MemoryRestoreService
 from ..services.user_data_import_service import UserDataImportService
 from .service_container import ServiceContainer
 
@@ -35,4 +38,8 @@ def build_user_data_import(db_client: Any, env_config: EnvironmentConfig, *, con
     return UserDataImportService(
         users=user_repo, mail_restore=FirestoreMailIndexRestore(db_client, env_config),
         email_index=container.indexed_email_repo, credentials=container.oauth_credentials,
-        drive_connections=container.drive_connection_repo, drive_index=container.drive_index_repo)
+        drive_connections=container.drive_connection_repo, drive_index=container.drive_index_repo,
+        memory=MemoryRestoreService(
+            facts=container.repository, embeddings=container.embedding_service,
+            bio_cache=container.biographical_context_service, quota=container.quota_service,
+            confirmed_people=container.confirmed_people, profile_answers=container.profile_answers))

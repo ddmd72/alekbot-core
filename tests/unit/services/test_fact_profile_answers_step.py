@@ -44,6 +44,9 @@ class Answers(ProfileAnswerRepository):
         self.answers = self.answers.with_answer(answer)
         return True
 
+    async def create_absent(self, account_id, answers) -> bool:
+        raise AssertionError("the data-export restore is not under test here")
+
 
 def build(store: Optional[Answers]) -> World:
     world = World(profile_answers=store)

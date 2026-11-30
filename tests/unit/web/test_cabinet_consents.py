@@ -9,6 +9,7 @@ from quart import Quart
 from src.adapters.firestore_account_repo import FirestoreAccountRepository
 from src.adapters.firestore_user_repo import FirestoreUserRepository
 from src.composition.connector_registry import ConnectorRegistry
+from src.domain.consent import CURRENT_VERSIONS, ConsentKind
 from src.domain.user import UserProfile
 from src.web.user_cabinet_app import create_user_cabinet_blueprint
 from tests.support.cabinet_session_kit import cabinet_session_for
@@ -58,15 +59,17 @@ async def test_accepting_stores_the_record_and_the_list_shows_it(world):
 
 
 async def test_a_second_consent_keeps_the_first(world):
-    await world.client.post("/api/consents/terms", headers=world.auth, json={"version": "2026-12-01"})
-    await world.client.post("/api/consents/drive", headers=world.auth, json={"version": "2026-12-01"})
+    for kind in (ConsentKind.TERMS, ConsentKind.DRIVE):     # each kind's current version: the test outlives a bump
+        resp = await world.client.post(f"/api/consents/{kind.value}", headers=world.auth,
+                                       json={"version": CURRENT_VERSIONS[kind]})
+        assert resp.status_code == 200, kind
     assert set(world.db.collection(USERS).docs["usr-1"]["consents"]) == {"terms", "drive"}
 
 
 async def test_a_version_that_is_not_the_current_one_is_409_and_stores_nothing(world):
     resp = await world.client.post("/api/consents/terms", headers=world.auth, json={"version": "2026-11-01"})
     assert resp.status_code == 409
-    assert (await resp.get_json())["current_version"] == "2026-12-01"
+    assert (await resp.get_json())["current_version"] == "2026-12-02"
     assert not world.db.collection(USERS).docs["usr-1"].get("consents")
 
 

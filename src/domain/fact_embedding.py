@@ -1,7 +1,7 @@
 """The texts embedded for a fact, shared by every writer so vectors stay comparable."""
 
 import json
-from typing import Any
+from typing import Any, Optional, Sequence
 
 from .entities import FACT_SYSTEM_TAGS
 
@@ -15,3 +15,8 @@ def fact_embedding_texts(
     tags_text = " ".join(kept) if kept else text
     metadata_text = json.dumps(metadata, ensure_ascii=False) if metadata else text
     return [text, tags_text, metadata_text]
+
+
+def label_text(label_words: Optional[Sequence[str]]) -> Optional[str]:
+    """The text embedded as a fact's `label_vector`: its profile's label words joined by ", "; None when there are none."""
+    return ", ".join(label_words) if label_words else None

@@ -175,9 +175,11 @@ Things that break silently. The deploy-substitution and `config.get()` traps are
 - **Cloud Run throttles CPU once a response is sent:** background work started in a route dies or stalls. Flush pending
   writes (e.g. `PromptContentStore`) before responding, or enqueue a Cloud Task.
 - **The bot never writes to memory itself.** The consolidator reads every user-role message as the owner's own words, so
-  bot-written text in a user message becomes facts and directives; only two owner-confirmed paths write: `$memory save`
-  (`decisions/memory_facts_owner_confirmed.md`) and the memory inbox's final pass, which reads outside assistants'
-  submissions the owner confirmed one by one in the Cabinet (`decisions/memory_inbox_external_submissions.md`).
+  bot-written text in a user message becomes facts and directives; only three owner-confirmed paths write: `$memory save`
+  (`decisions/memory_facts_owner_confirmed.md`), the memory inbox's final pass, which reads outside assistants'
+  submissions the owner confirmed one by one in the Cabinet (`decisions/memory_inbox_external_submissions.md`), and the
+  Cabinet's restore of facts from the owner's own data export, chosen explicitly, create-only by id
+  (`decisions/encrypted_export_and_fact_restore.md`).
 - **Two delivery paths for prompt text:** tokens (`PROTOCOL_*`, `OUTPUT_FORMAT_*`, …) live in Firestore and ship by token
   upload, not by deploy; texts in `src/domain/*_texts.py` and `src/locales/` ship by code deploy.
 - **Code-written text never claims the system's voice:** a tool result says `Tool note:`/`Tool error:`, never `[System: …]`/`SYSTEM:`; current-turn code text sent into the user channel goes through `wrap_system` with the turn's key (`SYSTEM_TURN_FINGERPRINT_RFC.md`).

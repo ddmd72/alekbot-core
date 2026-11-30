@@ -1,8 +1,8 @@
-"""fact_embedding_texts: the shared embedding recipe for a fact."""
+"""fact_embedding_texts and label_text: the shared embedding recipes for a fact."""
 
 import json
 
-from src.domain.fact_embedding import fact_embedding_texts
+from src.domain.fact_embedding import fact_embedding_texts, label_text
 
 
 def test_order_is_text_tags_metadata():
@@ -37,3 +37,9 @@ def test_only_system_tags_fall_back_to_text():
 
 def test_remaining_tag_order_is_preserved():
     assert fact_embedding_texts("t", ["z", "consolidated", "a", "m"], None)[1] == "z a m"
+
+
+def test_label_text_joins_the_label_words_and_is_none_without_them():
+    assert label_text(["mother", "Maria Doe"]) == "mother, Maria Doe"
+    assert label_text(("tea",)) == "tea"
+    assert label_text([]) is None and label_text(None) is None

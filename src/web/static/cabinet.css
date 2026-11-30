@@ -510,6 +510,13 @@
       }
 
       /* Buttons: primary, neutral, dark (search), danger, link; a row of buttons */
+      /* Dialog actions stacked, the primary first and full width (long labels, narrow screens) */
+      .c-btns-col {
+        flex-direction: column;
+        align-items: stretch;
+        flex-wrap: nowrap;
+        width: 100%;
+      }
       .c-btns {
         display: flex;
         flex-wrap: wrap;
@@ -1349,6 +1356,10 @@
         border: 1px solid var(--border-light);
         width: 100%;
         max-width: 500px;
+        max-height: calc(100vh - 40px);       /* a tall dialog scrolls its body; header and footer stay in view */
+        max-height: calc(100dvh - 40px);
+        display: flex;
+        flex-direction: column;
         transform: scale(0.9) translateY(20px);
         transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
         overflow: hidden;
@@ -1359,6 +1370,7 @@
 
       .modal-header {
         padding: 32px 32px 16px;
+        flex: none;
       }
       .modal-title {
         font-size: 24px;
@@ -1367,6 +1379,8 @@
 
       .modal-body {
         padding: 0 32px 32px;
+        min-height: 0;
+        overflow-y: auto;
       }
       .modal-body label {
         display: block;
@@ -1377,6 +1391,7 @@
       }
 
       .modal-footer {
+        flex: none;
         padding: 24px 32px;
         display: flex;
         justify-content: flex-end;

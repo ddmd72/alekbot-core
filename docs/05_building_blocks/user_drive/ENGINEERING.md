@@ -235,7 +235,7 @@ no drive id. Every move to `DISCONNECTED` or `NEEDS_RECONNECT` opens the deletio
   records, the connection document (its tag stays reserved), the mirror ledger and root (the bot's record of the files
   it wrote on the drive), everything on the drive itself.
   The transcripts can be downloaded first ("Download my data") and, once the same drive (kind and drive identity) is
-  ACTIVE again, restored from that archive (`POST /api/user/import/batch`, user_cabinet README "Import"; only where the store
+  ACTIVE again, restored from that archive (`POST /api/user/import/batch`, user_cabinet README "Restore from an archive"; only where the store
   has none): the transcript stage then finds the content key in the store and finalizes the recording with no model call.
 
 ### 1.3 The Google Drive provider (GOOGLE_DRIVE_RFC)

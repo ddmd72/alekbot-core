@@ -142,6 +142,9 @@ The paths that change facts are few and each is guarded:
   channel history, as a confirmed note, from where consolidation picks them up like anything else.
 - **The memory inbox**: an outside assistant's report becomes a fact only after the owner has confirmed each item in
   the Cabinet.
+- **Restoring from the owner's own data export.** In the Cabinet the owner may load an archive downloaded earlier and
+  choose to bring its memory facts back. A fact is added only when memory does not hold it now, the live memory always
+  wins, and nothing is restored unless the owner ticks it.
 - **The Cabinet** lets the owner delete a fact. It refuses to delete a version the owner has not seen: if the fact was
   rewritten after the page was loaded, the delete stops and the page reloads.
 - **The lifecycle**: a daily job hides expired facts, a review pass decides what they become, and the owner's answers

@@ -4,7 +4,8 @@ FirestoreConfirmedPeopleRepository — the owner-confirmed people list (docs/10_
 Collection: EnvironmentConfig.confirmed_people_collection   doc id = {account_id}
   doc: account_id, user {name, forms[]}, people [{name, forms[], relation, entry_id}] (owner's order), next_entry_id,
        source, confirmed_at
-  `entry_id` (people only) and `next_entry_id` are assigned by `replace` (domain `assign_entry_ids`), never by a caller.
+  `entry_id` (people only) and `next_entry_id` are assigned by `replace` (domain `assign_entry_ids`), never by a caller;
+  `create_absent` (the data-export restore) keeps the archived ones (`assign_entry_ids(people, people)`).
 """
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -54,3 +55,25 @@ class FirestoreConfirmedPeopleRepository(ConfirmedPeopleRepository):
                                   "confirmed_at": datetime.now(timezone.utc)})
 
         await _write(self._db.transaction())
+
+    async def create_absent(self, account_id: str, people: ConfirmedPeople, source: str) -> bool:
+        if source not in CONFIRMED_SOURCES:
+            raise ValueError(f"unknown source {source!r}; expected one of {CONFIRMED_SOURCES}")
+        ref = self._lists.document(account_id)
+
+        @firestore.async_transactional
+        async def _create(transaction: Any) -> bool:
+            snap = await ref.get(transaction=transaction)
+            if snap.exists:
+                data = snap.to_dict() or {}
+                if data.get("account_id") != account_id:
+                    raise ValueError("the stored confirmed people list does not belong to the account")
+                parse_confirmed_people(data)
+                return False
+            assigned, _ = assign_entry_ids(people, people)
+            transaction.set(ref, {"account_id": account_id, **confirmed_people_document(assigned), "source": source,
+                                  "confirmed_at": datetime.now(timezone.utc)})
+            return True
+
+        created: bool = await _create(self._db.transaction())
+        return created

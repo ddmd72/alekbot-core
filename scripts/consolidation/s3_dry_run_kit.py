@@ -225,6 +225,28 @@ class NoWriteFactRepository(FactRepository, BiographicalCacheRefresher):
             self._record("add_fact", fact_id=fact.id)
         return fact.id
 
+    async def stored_account_ids(self, fact_ids: Sequence[str]) -> Dict[str, str]:
+        """The live store's answer, with the overlay's documents on top."""
+        found = await self._real.stored_account_ids([i for i in fact_ids if i not in self._docs])
+        found.update({i: self._docs[i].account_id for i in fact_ids if i in self._docs})
+        return found
+
+    async def create_absent(self, facts: Sequence[FactEntity]) -> List[str]:
+        """Into the overlay, each fact whose id neither the overlay nor the live store holds; recorded in `writes`."""
+        for fact in facts:
+            missing = [name for name in _VECTORS if getattr(fact, name) is None]
+            if missing:
+                raise ValueError(f"fact {fact.id} has no {', '.join(missing)}")
+        async with self._lock:
+            live = await self._real.stored_account_ids([f.id for f in facts if f.id not in self._docs])
+            created: List[str] = []
+            for fact in facts:
+                if fact.id not in self._docs and fact.id not in live:
+                    self._put(fact)
+                    created.append(fact.id)
+            self._record("create_absent", fact_ids=created)
+        return created
+
     def seed_document(self, fact: FactEntity) -> None:
         """Put a document in the overlay as it is, without a record in `writes`: a bench case's input (a fact the live
         store lacks), not a write of the run. It has no live rank, so no vector search finds it."""

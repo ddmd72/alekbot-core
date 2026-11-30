@@ -21,26 +21,34 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Iterator, List, Optional
 
 from src.adapters.firestore_account_repo import FirestoreAccountRepository
+from src.adapters.firestore_confirmed_people_repo import FirestoreConfirmedPeopleRepository
 from src.adapters.firestore_drive_index_repo import FirestoreDriveIndexRepository
 from src.adapters.firestore_email_card_store import FirestoreEmailCardStore
 from src.adapters.firestore_indexed_email_repo import FirestoreIndexedEmailRepository
 from src.adapters.firestore_mail_index_restore import FirestoreMailIndexRestore
+from src.adapters.firestore_profile_answer_repo import FirestoreProfileAnswerRepository
 from src.adapters.firestore_user_data_export_source import FirestoreUserDataExportSource
+from src.adapters.firestore_repo import FirestoreFactRepository
 from src.adapters.firestore_user_repo import FirestoreUserRepository
 from src.config.environment import EnvironmentConfig
 from src.domain.billing import BillingAccount
 from src.domain.drive_connection_state import ConnectionState
 from src.domain.drive_transcript import Segment, StitchedTranscript, StoredTranscript
+from src.domain.entities import FactEntity
 from src.domain.email import GMAIL_INDEX_PROVIDER, IndexedEmail, IndexingState
 from src.domain.email_card_lifecycle import CardExpect
 from src.domain.provider_account import ProviderAccount
 from src.domain.user import UserProfile
-from src.domain.user_data_import import IMPORT_BATCH_MAX_LINES, ImportReport, parse_batch
+from src.domain.user_data_import import IMPORT_BATCH_MAX_LINES, IMPORT_FACTS_BATCH_LINES, ImportReport, parse_batch
+from src.ports.biographical_cache_port import BiographicalCacheRefresher
+from src.services.memory_restore_service import MemoryRestoreService
 from src.services.user_data_export_service import UserDataExportService
 from src.services.user_data_import_service import UserDataImportService
 from src.utils.zip_stream import zip_stream
 from tests.support.drive_connection_repo import FakeDriveConnectionRepository
 from tests.support.drive_connections import seed as seed_connection
+from tests.support.fact_kit import make_fact
+from tests.support.fact_store import HashEmbedder
 from tests.support.firestore_eval import EvalDb, stored_vector
 from tests.support.oauth_credentials_store import CredentialsStore, creds, delete_kind
 
@@ -71,6 +79,47 @@ LONG = _transcript(LONG_KEY, [f"segment {n} " + "word " * 120 for n in range(200
 ORPHAN = _transcript(ORPHAN_KEY, ["nobody names it"])
 
 
+class CountingEmbedder(HashEmbedder):
+    """The deterministic embedder, counting its batch calls; `fail` makes the next calls raise."""
+
+    def __init__(self) -> None:
+        self.calls: List[List[str]] = []
+        self.fail = False
+
+    async def get_embeddings_batch(self, texts: List[str], task_type: str = "RETRIEVAL_DOCUMENT") -> List[List[float]]:
+        self.calls.append(list(texts))
+        if self.fail:
+            raise RuntimeError("embedding provider is down")
+        return await super().get_embeddings_batch(texts, task_type)
+
+
+class CountingCache(BiographicalCacheRefresher):
+    """The cache refresher of the world: remembers the accounts it was asked to refresh."""
+
+    def __init__(self) -> None:
+        self.refreshed: List[str] = []
+
+    async def refresh_cache(self, owner_id: str, facts_limit: Optional[int] = None,
+                            principles_limit: Optional[int] = None) -> None:
+        self.refreshed.append(owner_id)
+
+
+_FACT_VECTORS = frozenset({"vector", "tags_vector", "metadata_vector", "label_vector"})
+
+
+def fact_line(fact_id: str, text: str, **over: Any) -> str:
+    """One `memory/facts.jsonl` line of Alex's archive: the fact as the export writes it, without its vectors."""
+    fact = make_fact(text, id=fact_id, account=over.pop("account", ALEX_ACC),
+                     **{"created_by_user_id": ALEX, "lineage_id": f"lin-{fact_id}", **over})
+    data = fact.model_dump(mode="json", exclude=_FACT_VECTORS)
+    return json.dumps({"id": fact_id, "data": data})
+
+
+def archived_fact_of(line: str) -> FactEntity:
+    """The fact a `fact_line` stands for (vectors None)."""
+    return FactEntity.model_validate(json.loads(line)["data"])
+
+
 class ImportWorld:
 
     def __init__(self) -> None:
@@ -86,12 +135,19 @@ class ImportWorld:
         self.exporter = UserDataExportService(
             source=FirestoreUserDataExportSource(self.db, self.env), users=self.users, accounts=self.accounts,
             drive_connections=self.connections, credentials=self.credentials.repo, clock=lambda: T_EXPORT)
+        self.embedder = CountingEmbedder()
+        self.cache = CountingCache()
+        self.facts = FirestoreFactRepository(self.db, self.env, embedding_service=self.embedder)
+        self.people = FirestoreConfirmedPeopleRepository(self.db, self.env)
+        self.answers = FirestoreProfileAnswerRepository(self.db, self.env)
         self.service = self.build()
 
     def build(self, **over: Any) -> UserDataImportService:
         parts: Dict[str, Any] = dict(
             users=self.users, mail_restore=FirestoreMailIndexRestore(self.db, self.env), email_index=self.mail,
             credentials=self.credentials.repo, drive_connections=self.connections, drive_index=self.drive_index,
+            memory=MemoryRestoreService(facts=self.facts, embeddings=self.embedder, bio_cache=self.cache, quota=None,
+                                        confirmed_people=self.people, profile_answers=self.answers),
             clock=lambda: T_IMPORT)
         parts.update(over)
         return UserDataImportService(**parts)
@@ -160,6 +216,10 @@ class ImportWorld:
                               tag="a2", state=state, primary=False)
 
     # -- reading what is stored ----------------------------------------------------------------------------------
+
+    def fact_docs(self) -> Dict[str, Dict[str, Any]]:
+        """The raw stored fact documents, document id -> fields (a copy)."""
+        return {k: dict(v) for k, v in self.db.collection(self.env.domain_facts_collection).docs.items()}
 
     def mail_docs(self) -> Dict[str, Dict[str, Any]]:
         out = {}
@@ -238,4 +298,29 @@ def batches(archive: bytes, max_lines: int = IMPORT_BATCH_MAX_LINES) -> List[Dic
         keys = [json.loads(line)["data"].get("content_key") for line in batch]
         out.append({"manifest": manifest, "part": "transcripts", "lines": batch,
                     "mapping": {k: mapping[k] for k in keys if isinstance(k, str) and k in mapping}})
+    return out
+
+
+def _without_vectors(line: str) -> str:
+    record = json.loads(line)
+    for name in _FACT_VECTORS:
+        record["data"].pop(name, None)
+    return json.dumps(record)
+
+
+def memory_batches(archive: bytes) -> List[Dict[str, Any]]:
+    """The bodies the Cabinet sends for this archive when memory is chosen (`importRequests` with "facts"), in order:
+    the confirmed people list and the profile answers (the file's one line each, when the archive has the file), then
+    the facts without their vectors in batches of IMPORT_FACTS_BATCH_LINES."""
+    files = zipfile.ZipFile(io.BytesIO(archive))
+    manifest = json.loads(files.read("manifest.json"))
+    out: List[Dict[str, Any]] = []
+    for part, name in (("confirmed_people", "memory/confirmed_people.jsonl"),
+                       ("profile_answers", "memory/profile_answers.jsonl")):
+        lines = _lines(files, name)
+        if lines:
+            out.append({"manifest": manifest, "part": part, "lines": lines[:1]})
+    facts = [_without_vectors(line) for line in _lines(files, "memory/facts.jsonl")]
+    out.extend({"manifest": manifest, "part": "facts", "lines": batch}
+               for batch in _grouped(facts, IMPORT_FACTS_BATCH_LINES))
     return out

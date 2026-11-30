@@ -48,6 +48,36 @@ class FactRepository(ABC):
         pass
 
     @abstractmethod
+    async def stored_account_ids(self, fact_ids: Sequence[str]) -> Dict[str, str]:
+        """Return, for each id of `fact_ids` that is stored, the account that holds it (the restore's id check).
+
+        Tenancy: none, by id; the caller compares the account. A legacy document's `owner_id` reads as its
+            account; a stored document with neither field is absent (observed).
+        Returns: id -> account id; an id not stored is absent. Duplicates in `fact_ids` read once.
+        Limit: none; the ids are read in chunks.
+        Projection: the account fields only; no document is validated as FactEntity.
+        """
+        pass
+
+    @abstractmethod
+    async def create_absent(self, facts: Sequence[FactEntity]) -> List[str]:
+        """Store each fact as document `fact.id` only when no document has that id; return the ids created, in input
+        order (the restore from a data export).
+
+        Tenancy: stored as given; the caller sets account_id and created_by_user_id (and checked the ids with
+            stored_account_ids).
+        Effect: create-only: an existing document is never changed, whatever account holds it, and its id is not
+            returned. The stored form is add_fact's (vectors stored as vectors, the priority rank field).
+        Input: every fact carries `vector`, `tags_vector` and `metadata_vector` (`label_vector` may be None); a fact
+            without one raises ValueError before any write. One id twice in `facts` is created once (the first).
+        Atomicity: one transaction per chunk of at most 100 facts (read the chunk's ids, then create the absent
+            ones). A document written meanwhile under one of the ids is read as present by the retried transaction.
+        Errors: a chunk whose transaction fails raises (the adapter logs it); the ids of earlier chunks stay
+            created, so the caller's re-run of the same facts is safe.
+        """
+        pass
+
+    @abstractmethod
     async def get_fact_by_id(self, fact_id: str) -> Optional[FactEntity]:
         """Return the fact stored under `fact_id` in any state.
 

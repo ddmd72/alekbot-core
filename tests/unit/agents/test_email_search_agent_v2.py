@@ -91,6 +91,9 @@ class People(ConfirmedPeopleRepository):
     async def replace(self, account_id: str, people: ConfirmedPeople, source: str) -> None:
         raise AssertionError("search never writes the list")
 
+    async def create_absent(self, account_id, people, source) -> bool:
+        raise AssertionError("the data-export restore is not under test here")
+
 
 class BrokenIndex(InMemoryEmailCardIndex):
     async def count_uncarded(self, user_id: str) -> int:
