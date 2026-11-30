@@ -32,7 +32,7 @@ is on the taint allowlist. The taint rule has more sources and markers than §5.
 model message (`execution_tainted`), so later turns that load it are tainted; a forwarded Telegram message taints; a
 listing that shows a task created tainted (`created_tainted`) taints; reminders written in a tainted execution are
 flagged and wrapped wherever they reach a model; and every workspace write in a tainted execution carries the
-`tainted_execution` mark. The built rule as a whole: `docs/05_building_blocks/untrusted_content_taint/README.md`.
+`tainted_execution` mark. The built rule as a whole: `docs/05_building_blocks/external_task_queue/ENGINEERING.md`.
 
 **Implementation notes (step 2).** The build differs from §5.6 and §5.8 as follows; the body is kept as specified.
 - `wake_generation` moves on in its own worker transaction right after the task write, not inside it: the task and
