@@ -27,6 +27,7 @@ from ..ports.memory_write_lease import MemoryWriteLeasePort
 from ..ports.task_queue import TaskQueue
 from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
+from ..domain.account_log_id import short_account_id
 
 if TYPE_CHECKING:
     from .owner_timezone_resolver import OwnerTimezoneResolver
@@ -132,18 +133,18 @@ class MemoryInboxFinalTask:
         try:
             await self._profile_step.run(account_id, until)
         except Exception:
-            logger.error(f"[FactProfile] step failed account={account_id[:8]}", exc_info=True)
+            logger.error(f"[FactProfile] step failed account={short_account_id(account_id)}", exc_info=True)
 
     async def _defer(self, user_id: str, account_id: str, now: datetime) -> None:
         await self._task_queue.enqueue_worker_task(
             FINAL_TASK, task_payload(user_id), delay_seconds=LEASE_BUSY_RETRY_DELAY_S,
             deadline_seconds=INBOX_DEADLINE_S, dedup_key=final_defer_key(account_id, now),
         )
-        logger.info(f"⏳ [MemoryInbox] memory-write lease busy: deferred the final pass of account {account_id[:8]}")
+        logger.info(f"⏳ [MemoryInbox] memory-write lease busy: deferred the final pass of account {short_account_id(account_id)}")
 
     async def _release(self, account_id: str, owner: str) -> None:
         try:
             await self._lease.release(account_id, owner)
         except Exception as exc:
-            logger.warning(f"[MemoryInbox] releasing the memory-write lease failed for account {account_id[:8]} "
+            logger.warning(f"[MemoryInbox] releasing the memory-write lease failed for account {short_account_id(account_id)} "
                            f"(it expires on its own): {exc}")

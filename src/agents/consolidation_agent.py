@@ -84,6 +84,7 @@ from ..infrastructure.agent_config import CONSOLIDATION
 from ..infrastructure.agent_manifest import Intent
 from ..infrastructure.fact_review_scope import FactReviewScope
 from ..infrastructure.memory_inbox_triage_scope import MemoryInboxTriageScope
+from ..domain.account_log_id import short_account_id
 
 
 @dataclass
@@ -1227,7 +1228,7 @@ class ConsolidationAgent(BaseAgent):
         try:
             if self._fact_management is None:
                 logger.error(
-                    f"❌ [ConsolidationAgent] consolidate refused for account {account_id[:8]}: "
+                    f"❌ [ConsolidationAgent] consolidate refused for account {short_account_id(account_id)}: "
                     f"no fact management port is wired"
                 )
                 return AgentResponse.failure(
@@ -1252,7 +1253,7 @@ class ConsolidationAgent(BaseAgent):
             )
 
             # Trigger cache refresh
-            logger.info(f"🔄 Triggering biographical cache refresh for account {account_id[:8]}...")
+            logger.info(f"🔄 Triggering biographical cache refresh for account {short_account_id(account_id)}...")
             await self._bio_cache.refresh_cache(
                 owner_id=account_id,
                 facts_limit=self.facts_limit,
@@ -1262,7 +1263,7 @@ class ConsolidationAgent(BaseAgent):
             # Invalidate PromptBuilder cache
             if self.prompt_builder:
                 self.prompt_builder.invalidate_biographical_cache(account_id)
-                logger.info(f"♻️  Invalidated PromptBuilder cache for account {account_id[:8]}")
+                logger.info(f"♻️  Invalidated PromptBuilder cache for account {short_account_id(account_id)}")
 
             total_duration = time.time() - start_time
             return AgentResponse.success(
@@ -2098,7 +2099,7 @@ class ConsolidationAgent(BaseAgent):
         if not_applied:
             await self._post_alert(
                 f"🚨 Directive cap backstop could not invalidate {not_applied} of {len(overflow)} directives over the "
-                f"cap of {self.DIRECTIVE_HARD_CAP} | account {account_id[:8]}"
+                f"cap of {self.DIRECTIVE_HARD_CAP} | account {short_account_id(account_id)}"
             )
         return ops
 

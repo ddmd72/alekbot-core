@@ -13,6 +13,7 @@ from .fact_lifecycle_review_line import QuestionStanding, has_review_line, revie
 from .fact_review_rules import POOL_CAP
 from .fact_write_context import as_utc
 from .settings import DEFAULT_FACT_REVIEW_INTERVAL_DAYS
+from .account_log_id import short_account_id
 
 BREAKER_REVIEW_AGE: Final[timedelta] = timedelta(hours=72)      # past the review interval; the breaker trips beyond interval + this
 BREAKER_BACKLOG: Final[int] = POOL_CAP
@@ -196,7 +197,7 @@ def _worth_a_line(row: FactLifecycleDay, waiting: int, standing: QuestionStandin
 def _account_line(row: FactLifecycleDay, waiting: int, standing: QuestionStanding) -> str:
     oldest = f" (oldest {row.oldest_stale_days}d)" if row.oldest_stale_days is not None else ""
     return (
-        f"{row.account_id[:8]}: due {row.due} (new {row.newly_due}, no decision {row.no_decision})"
+        f"{short_account_id(row.account_id)}: due {row.due} (new {row.newly_due}, no decision {row.no_decision})"
         f" | staled {row.staled} / would stale {row.would_stale} / deferred {row.deferred}"
         f" | conflicts {row.stale_conflicts}"
         f" | breaker {row.breaker or BREAKER_OK}"

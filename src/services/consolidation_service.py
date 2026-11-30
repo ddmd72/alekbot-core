@@ -38,6 +38,7 @@ from ..ports.task_queue import TaskQueue
 from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
 from ..utils.telemetry import request_user_scope
+from ..domain.account_log_id import short_account_id
 
 if TYPE_CHECKING:
     from .fact_profile_service import FactProfileService
@@ -282,7 +283,7 @@ class ConsolidationService:
             if step is not None:
                 await step.run(account_id, until)
         except Exception:
-            logger.error(f"[FactProfile] step failed account={account_id[:8]}", exc_info=True)
+            logger.error(f"[FactProfile] step failed account={short_account_id(account_id)}", exc_info=True)
 
     async def _process_one_batch(self, user_id: str, owner_timezone: str, until: datetime, touched: list[str]) -> _Step:
         await self._queue.reset_recoverable_batches(user_id, zombie_after_s=_MARGIN_S)
@@ -394,5 +395,5 @@ class ConsolidationService:
         except Exception as exc:
             logger.warning(
                 "[Librarian] releasing the memory-write lease failed for account %s (it expires on its own): %s",
-                account_id[:8], exc,
+                short_account_id(account_id), exc,
             )

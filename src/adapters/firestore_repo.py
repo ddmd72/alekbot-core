@@ -24,6 +24,7 @@ from ..utils.logger import logger
 
 # Forward google.api_core retry events (DEBUG) to our INFO logger so they appear in Cloud Run.
 import logging as _logging
+from ..domain.account_log_id import short_account_id
 
 class _GcpRetryForwarder(_logging.Handler):
     """Forward google.api_core retry events to app logger at INFO level."""
@@ -513,7 +514,7 @@ class FirestoreFactRepository(FactRepository):
             t1 = asyncio.get_event_loop().time()
             logger.info(
                 f"🔍 [find_nearest] START field={vector_field} limit={limit} "
-                f"sem_wait={1000*(t1-t0):.0f}ms account={search_account_id[:8]}"
+                f"sem_wait={1000*(t1-t0):.0f}ms account={short_account_id(search_account_id)}"
             )
             try:
                 docs = await vector_query.get()
@@ -595,7 +596,7 @@ class FirestoreFactRepository(FactRepository):
 
         docs = await query.get()
         logger.info(
-            f"🗂️ [get_active_facts_ordered] {len(docs)} docs for {account_id[:8]}"
+            f"🗂️ [get_active_facts_ordered] {len(docs)} docs for {short_account_id(account_id)}"
             f"{' identity' if identity_only else ''}{' directives' if directive_only else ''}"
         )
 

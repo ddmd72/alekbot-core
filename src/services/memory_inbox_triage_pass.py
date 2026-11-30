@@ -43,6 +43,7 @@ from ..domain.memory_write_lease import LEASE_MARGIN, agent_timeout_s
 from ..domain.request_context import RequestContext
 from ..ports.memory_inbox_repository import MemoryInboxRepository
 from ..utils.logger import logger
+from ..domain.account_log_id import short_account_id
 
 _SENDER = "memory_inbox_triage_pass"
 # A pass is not started with less of the lease left than this: it could not finish before the lease ends.
@@ -113,7 +114,7 @@ class MemoryInboxTriagePass:
         if passes == 0 and status == "completed":
             status = "empty"
         left = 0 if status == "empty" else len(await self._store.received(request.user_id, _LEFT_READ_CAP))
-        logger.info(f"[MemoryInbox] triage user={request.user_id[:8]} account={request.account_id[:8]} "
+        logger.info(f"[MemoryInbox] triage user={request.user_id[:8]} account={short_account_id(request.account_id)} "
                     f"submissions={submissions} candidates={candidates} discarded={discarded} left={left} "
                     f"passes={passes} status={status}")
         return TriageOutcome(status=status, submissions=submissions, candidates=candidates,

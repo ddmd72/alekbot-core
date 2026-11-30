@@ -14,6 +14,7 @@ from ..config.environment import EnvironmentConfig
 from ..domain.lease import lease_held
 from ..ports.memory_write_lease import MemoryWriteLeasePort
 from ..utils.logger import logger
+from ..domain.account_log_id import short_account_id
 
 
 class FirestoreMemoryWriteLease(MemoryWriteLeasePort):
@@ -43,7 +44,7 @@ class FirestoreMemoryWriteLease(MemoryWriteLeasePort):
 
         taken = await _take(self._db.transaction())
         if not taken:
-            logger.info(f"[MemoryWriteLease] busy for account {account_id[:8]}")
+            logger.info(f"[MemoryWriteLease] busy for account {short_account_id(account_id)}")
         return taken
 
     async def release(self, account_id: str, owner: str) -> None:
@@ -62,5 +63,5 @@ class FirestoreMemoryWriteLease(MemoryWriteLeasePort):
             return True
 
         if not await _release(self._db.transaction()):
-            logger.warning(f"[MemoryWriteLease] release found another owner for account {account_id[:8]}; "
+            logger.warning(f"[MemoryWriteLease] release found another owner for account {short_account_id(account_id)}; "
                            f"its own lease had expired and was taken over")

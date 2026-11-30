@@ -3,6 +3,7 @@ import logging
 from typing import Any, Dict
 from unittest.mock import AsyncMock
 
+from src.domain.account_log_id import short_account_id
 from src.ports.alert_sink import AlertSinkPort
 from src.ports.fact_management_port import FactManagementPort
 from tests.support.fact_kit import make_fact
@@ -52,7 +53,7 @@ async def test_a_refused_or_failed_result_is_not_reported_logs_an_error_and_post
     sink.post.assert_awaited_once()
     text = sink.post.await_args.args[0]
     assert text.startswith("🚨") and "1 of 2" in text and f"cap of {cap}" in text
-    assert _ACCOUNT_ID[:8] in text and "rule d15" not in text
+    assert short_account_id(_ACCOUNT_ID) in text and "rule d15" not in text
 
 
 async def test_every_invalidation_failing_reports_no_op_and_one_alert_for_all():

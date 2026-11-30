@@ -112,6 +112,7 @@ from ..ports.session_store import SessionStore
 from ..ports.task_queue import TaskQueue
 from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
+from ..domain.account_log_id import short_account_id
 
 if TYPE_CHECKING:
     from .fact_answer_service import FactAnswerService
@@ -285,7 +286,7 @@ class FactReviewService:
         reason = await self._not_owner(user_id, account_id)
         if reason is not None:
             logger.warning(
-                f"[FactReview] user {user_id[:8]} is not the owner of account {account_id[:8]} ({reason}); nothing done"
+                f"[FactReview] user {user_id[:8]} is not the owner of account {short_account_id(account_id)} ({reason}); nothing done"
             )
             return {"status": "not_owner"}
         if mode == "next":
@@ -337,7 +338,7 @@ class FactReviewService:
         try:
             return await self._profile_step.run(account_id, until, collect_points=True)
         except Exception:
-            logger.error(f"[FactProfile] step failed account={account_id[:8]}", exc_info=True)
+            logger.error(f"[FactProfile] step failed account={short_account_id(account_id)}", exc_info=True)
             return None
 
     async def _ask_profile(
@@ -366,10 +367,10 @@ class FactReviewService:
                 else:
                     logger.info(f"[FactReview] profile question {question.question_id} exists already; not created")
             logger.info(
-                f"[FactReview] profile questions account={account_id[:8]} points={len(run.open_points)} "
+                f"[FactReview] profile questions account={short_account_id(account_id)} points={len(run.open_points)} "
                 f"queued={queued} closed={closed}")
         except Exception:
-            logger.error(f"[FactReview] profile questions failed account={account_id[:8]}", exc_info=True)
+            logger.error(f"[FactReview] profile questions failed account={short_account_id(account_id)}", exc_info=True)
 
     async def _defer(self, user_id: str, account_id: str, now: datetime) -> None:
         await self._task_queue.enqueue_worker_task(
@@ -379,14 +380,14 @@ class FactReviewService:
             deadline_seconds=REVIEW_DEADLINE_S,
             dedup_key=defer_key(account_id, now),
         )
-        logger.info(f"⏳ [FactReview] memory-write lease busy: deferred the review of account {account_id[:8]}")
+        logger.info(f"⏳ [FactReview] memory-write lease busy: deferred the review of account {short_account_id(account_id)}")
 
     async def _release(self, account_id: str, owner: str) -> None:
         try:
             await self._lease.release(account_id, owner)
         except Exception as exc:
             logger.warning(
-                f"[FactReview] releasing the memory-write lease failed for account {account_id[:8]} "
+                f"[FactReview] releasing the memory-write lease failed for account {short_account_id(account_id)} "
                 f"(it expires on its own): {exc}"
             )
 
@@ -418,7 +419,7 @@ class FactReviewService:
                 elif response.status is not AgentStatus.SUCCESS:
                     failed = True
                     logger.warning(
-                        f"[FactReview] the review pass failed for account {account_id[:8]}: {response.error}"
+                        f"[FactReview] the review pass failed for account {short_account_id(account_id)}: {response.error}"
                     )
                 else:
                     tally.add(await self._after_pass(user_id, account_id, batch, response, now, zone, writes))
@@ -519,7 +520,7 @@ class FactReviewService:
     ) -> None:
         """A state mark; an account with no review state document (the janitor's enqueue creates it) is a WARNING."""
         if not await mark(account_id, now):
-            logger.warning(f"[FactReview] account {account_id[:8]} has no review state; not marked {what}")
+            logger.warning(f"[FactReview] account {short_account_id(account_id)} has no review state; not marked {what}")
 
     async def _refresh_once(self, account_id: str, writes: _FactWrites) -> None:
         """Step 13: once, when this service wrote a fact. A refresh that raises here is not tried again."""
@@ -534,7 +535,7 @@ class FactReviewService:
             await self._refresh_once(account_id, writes)
         except Exception as exc:
             logger.error(
-                f"[FactReview] biographical cache of account {account_id[:8]} not refreshed after the review's "
+                f"[FactReview] biographical cache of account {short_account_id(account_id)} not refreshed after the review's "
                 f"writes: {type(exc).__name__}: {exc}"
             )
 
@@ -547,7 +548,7 @@ class FactReviewService:
             await self._counters.add(account_id, counter_day(now), counts)
         except Exception as exc:
             logger.warning(
-                f"[FactReview] {', '.join(c.value for c in counts)} not counted for account {account_id[:8]}: "
+                f"[FactReview] {', '.join(c.value for c in counts)} not counted for account {short_account_id(account_id)}: "
                 f"{type(exc).__name__}"
             )
 
@@ -617,9 +618,9 @@ class FactReviewService:
             if await self._queue(account_id, fact.id, build, writes):
                 queued.append(fact.id)
         if queued and not await self._review_store.mark_removed(account_id, queued):
-            logger.warning(f"[FactReview] account {account_id[:8]} has no review state; offers not cleared")
+            logger.warning(f"[FactReview] account {short_account_id(account_id)} has no review state; offers not cleared")
         if queued:
-            logger.info(f"[FactReview] {len(queued)} facts of account {account_id[:8]} kept twice: queued for the owner")
+            logger.info(f"[FactReview] {len(queued)} facts of account {short_account_id(account_id)} kept twice: queued for the owner")
         return _StepResult(counts={CounterField.QUEUED: len(queued)} if queued else {})
 
     async def _silence_already_written(self, account_id: str, question: FactReviewQuestion) -> bool:
@@ -725,7 +726,7 @@ class FactReviewService:
             logger.warning(f"[FactReview] question {qid} was posted at {ref.message_id} but closed meanwhile; ref not kept")
             return _StepResult(counts={CounterField.QUESTIONS_SENT: 1})
         if await self._review_store.mark_asked(qid, now):
-            logger.info(f"📨 [FactReview] question {qid} sent to account {account_id[:8]} on {channel.platform}")
+            logger.info(f"📨 [FactReview] question {qid} sent to account {short_account_id(account_id)} on {channel.platform}")
         else:
             logger.info(f"[FactReview] question {qid} was posted and closed meanwhile; it stays closed")
         return _StepResult(counts={CounterField.QUESTIONS_SENT: 1})
@@ -738,7 +739,7 @@ class FactReviewService:
         binding = await self._channel_bindings.get(primary.channel_id) if primary is not None else None
         refusal = channel_refusal(primary, binding)
         if refusal is not None:
-            logger.info(f"[FactReview] no question sent to account {account_id[:8]}: {refusal}; the queue waits")
+            logger.info(f"[FactReview] no question sent to account {short_account_id(account_id)}: {refusal}; the queue waits")
             return None
         return primary
 
@@ -768,7 +769,7 @@ class FactReviewService:
                 return
             day = digest_day(now, zone)
             if not await self._review_store.claim_digest(user_id, day, now):
-                logger.info(f"[FactReview] the digest of account {account_id[:8]} was already claimed this week")
+                logger.info(f"[FactReview] the digest of account {short_account_id(account_id)} was already claimed this week")
                 return
             try:
                 listed = await self._send_digest(user_id, account_id, state, now, zone)
@@ -777,14 +778,14 @@ class FactReviewService:
                 raise
             if listed is None:
                 await self._release_digest(user_id, day)
-                logger.warning(f"[FactReview] the digest of account {account_id[:8]} was not delivered; tried again next run")
+                logger.warning(f"[FactReview] the digest of account {short_account_id(account_id)} was not delivered; tried again next run")
                 return
             if not await self._review_store.mark_digest(account_id, now):
-                logger.warning(f"[FactReview] account {account_id[:8]} has no review state; digest not marked")
-            logger.info(f"📬 [FactReview] digest of account {account_id[:8]}: {listed} entries")
+                logger.warning(f"[FactReview] account {short_account_id(account_id)} has no review state; digest not marked")
+            logger.info(f"📬 [FactReview] digest of account {short_account_id(account_id)}: {listed} entries")
         except Exception as exc:
             logger.error(
-                f"❌ [FactReview] the digest of account {account_id[:8]} failed: {type(exc).__name__}: {exc}", exc_info=True,
+                f"❌ [FactReview] the digest of account {short_account_id(account_id)} failed: {type(exc).__name__}: {exc}", exc_info=True,
             )
 
     async def _send_digest(
@@ -818,7 +819,7 @@ class FactReviewService:
         try:
             cards = await self._person_cards.list_cards(account_id)
         except Exception as exc:
-            logger.warning(f"[FactReview] people cards of account {account_id[:8]} not read: {type(exc).__name__}: {exc}")
+            logger.warning(f"[FactReview] people cards of account {short_account_id(account_id)} not read: {type(exc).__name__}: {exc}")
             return []
         ordered = sorted(cards, key=lambda card: (-card.fact_count, card.display))
         return [f"{card.display} — {card.fact_count}" for card in ordered]
@@ -833,7 +834,7 @@ class FactReviewService:
         """A fact was archived or invalidated in this run: the next digest has something to tell (`undigested_since`, the
         first instant kept)."""
         if not await self._review_store.mark_undigested(account_id, now):
-            logger.warning(f"[FactReview] account {account_id[:8]} has no review state; undigested_since not set")
+            logger.warning(f"[FactReview] account {short_account_id(account_id)} has no review state; undigested_since not set")
 
     # ------------------------------------------------------------------------------------------------ step 8: select
 
@@ -880,7 +881,7 @@ class FactReviewService:
             budget = agent_timeout_s(until, self._clock())  # F2: the lease left now, not at the run's start
             if budget < _MARGIN_S:
                 logger.warning(
-                    f"[FactReview] {budget:.0f} s of lease left for the review pass of account {account_id[:8]}; deferred"
+                    f"[FactReview] {budget:.0f} s of lease left for the review pass of account {short_account_id(account_id)}; deferred"
                 )
                 await self._defer(user_id, account_id, now)
                 return None
@@ -898,13 +899,13 @@ class FactReviewService:
                 timeout_ms=int(budget * 1000),
             )
             logger.info(
-                f"🔎 [FactReview] review pass of account {account_id[:8]}: {len(task.items)} facts, "
+                f"🔎 [FactReview] review pass of account {short_account_id(account_id)}: {len(task.items)} facts, "
                 f"{len(task.questions)} questions, mirror={task.mirror}"
             )
             try:
                 return await self._coordinator.route_message(message)
             except Exception as exc:
-                logger.error(f"❌ [FactReview] the review pass of account {account_id[:8]} raised: {exc}", exc_info=True)
+                logger.error(f"❌ [FactReview] the review pass of account {short_account_id(account_id)} raised: {exc}", exc_info=True)
                 return AgentResponse.failure(message.task_id, message.recipient, f"{type(exc).__name__}: {exc}")
 
     async def _task(
@@ -942,7 +943,7 @@ class FactReviewService:
     ) -> None:
         state = await self._review_store.get_state(account_id)
         if not await self._review_store.set_offers(account_id, offered(state.offers if state else {}, batch)):
-            logger.warning(f"[FactReview] account {account_id[:8]} has no review state; offers not counted")
+            logger.warning(f"[FactReview] account {short_account_id(account_id)} has no review state; offers not counted")
         for question in questions:
             if question.reply_not_shown and not await self._review_store.mark_offered(question.question_id, now):
                 logger.warning(f"[FactReview] question {question.question_id}: reply not marked shown (it changed)")
@@ -1011,10 +1012,10 @@ class FactReviewService:
             await self._note_set_aside(account_id, now)
         removed = plan.offers_removed(queued)
         if removed and not await self._review_store.mark_removed(account_id, removed):
-            logger.warning(f"[FactReview] account {account_id[:8]} has no review state; offers not cleared")
+            logger.warning(f"[FactReview] account {short_account_id(account_id)} has no review state; offers not cleared")
         await self._store_language(account_id, result.message_language, result.labels)
         logger.info(
-            f"[FactReview] after the pass of account {account_id[:8]}: {len(plan.decided)} decided, "
+            f"[FactReview] after the pass of account {short_account_id(account_id)}: {len(plan.decided)} decided, "
             f"{len(plan.closes)} closed, {counts.get(CounterField.QUEUED, 0)}/{len(plan.asks)} queued, "
             f"{counts.get(CounterField.TIMED_OUT, 0)}/{len(plan.fallbacks)} fallbacks, "
             f"{counts.get(CounterField.FOLDED, 0)} folded, {invoices} invoices"
@@ -1215,7 +1216,7 @@ class FactReviewService:
             await self._review_store.set_quote_translations(account_id, translations, now)
         except Exception as exc:
             logger.warning(
-                f"[FactReview] {len(translations)} quote translations of account {account_id[:8]} not stored: "
+                f"[FactReview] {len(translations)} quote translations of account {short_account_id(account_id)} not stored: "
                 f"{type(exc).__name__}"
             )
 
@@ -1226,7 +1227,7 @@ class FactReviewService:
             return
         language, texts, digest = change
         if not await self._review_store.set_language(account_id, language, texts, digest):
-            logger.warning(f"[FactReview] account {account_id[:8]} has no review state; language {language} not kept")
+            logger.warning(f"[FactReview] account {short_account_id(account_id)} has no review state; language {language} not kept")
 
     # ------------------------------------------------------------------------------------------------ step 15: alert
 
@@ -1244,4 +1245,4 @@ class FactReviewService:
             if due:
                 await self._alert_sink.post(revive_alert(account_id, due))
         except Exception as exc:
-            logger.warning(f"[FactReview] revive alert of account {account_id[:8]} not posted: {type(exc).__name__}: {exc}")
+            logger.warning(f"[FactReview] revive alert of account {short_account_id(account_id)} not posted: {type(exc).__name__}: {exc}")

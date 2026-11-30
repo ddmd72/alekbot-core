@@ -21,6 +21,7 @@ from ..ports.repository import FactRepository
 from ..domain.fact_lifecycle import is_directive
 from ..domain.settings import SearchConfig
 from ..utils.logger import logger
+from ..domain.account_log_id import short_account_id
 
 if TYPE_CHECKING:
     from .configuration_service import ConfigurationService
@@ -131,7 +132,7 @@ class BiographicalContextService(BiographicalCacheRefresher):
             principles_limit = resolved_principles_limit
         
         logger.info(
-            f"🔄 [BiographicalContext] Refreshing cache for account {account_id[:8]}... "
+            f"🔄 [BiographicalContext] Refreshing cache for account {short_account_id(account_id)}... "
             f"facts_limit={facts_limit}, principles_limit={principles_limit}"
         )
         
@@ -206,7 +207,7 @@ class BiographicalContextService(BiographicalCacheRefresher):
         directives_list = [_to_dict(fact) for fact in directive_facts]
 
         logger.info(
-            f"✅ [BiographicalContext] Cache refreshed for {account_id[:8]}: "
+            f"✅ [BiographicalContext] Cache refreshed for {short_account_id(account_id)}: "
             f"{len(biographical_facts)} facts, {len(principles_list)} principles, "
             f"{len(directives_list)} directives"
         )

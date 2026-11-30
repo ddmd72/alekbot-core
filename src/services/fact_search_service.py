@@ -31,6 +31,7 @@ from ..ports.fact_search_port import FactSearchPort
 from ..ports.person_card_repository import PersonCardRepository
 from ..ports.repository import FactRepository
 from ..utils.logger import logger
+from ..domain.account_log_id import short_account_id
 
 _QUERY_TASK = "RETRIEVAL_QUERY"
 MAX_PHRASES = len(PRIORITY_WEIGHTS)
@@ -112,7 +113,7 @@ class FactSearchService(FactSearchPort):
         if refreshed_at is None:
             return
         _, status = await self._snapshot(account_id, refreshed_at)
-        logger.info(f"[FactSearch] warm acc={account_id[:8]} snapshot={status} "
+        logger.info(f"[FactSearch] warm acc={short_account_id(account_id)} snapshot={status} "
                     f"ms={int((time.perf_counter() - started) * 1000)}")
 
     async def _run(
@@ -122,7 +123,7 @@ class FactSearchService(FactSearchPort):
         try:
             return await self._search(account_id, queries, exclude, started)
         except Exception as exc:
-            logger.error(f"[FactSearch] path={queries[0].path} acc={account_id[:8]} phrases={len(queries)} failed: "
+            logger.error(f"[FactSearch] path={queries[0].path} acc={short_account_id(account_id)} phrases={len(queries)} failed: "
                          f"{type(exc).__name__}: {exc}", exc_info=True)
             raise
 
@@ -155,7 +156,7 @@ class FactSearchService(FactSearchPort):
         lists = self._lists_text(outcomes[0], loaded, sets[0])
         modes = ",".join(self._mode_text(q, s, keys) for q, s, (keys, _) in zip(queries, sets, resolved))
         logger.info(
-            f"[FactSearch] path={queries[0].path} acc={account_id[:8]} phrases={len(queries)} modes={modes} "
+            f"[FactSearch] path={queries[0].path} acc={short_account_id(account_id)} phrases={len(queries)} modes={modes} "
             f"lists={lists} cands={candidates} gate_dropped={sum(o.gate_dropped for o in (*outcomes, *filter(None, sets)))} kept={len(kept)} "
             f"unsnapped={sum(p.unsnapped for p in phrases)} snapshot={status} "
             f"ms={int((time.perf_counter() - started) * 1000)}")

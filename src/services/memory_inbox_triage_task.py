@@ -30,6 +30,7 @@ from ..ports.memory_write_lease import MemoryWriteLeasePort
 from ..ports.task_queue import TaskQueue
 from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
+from ..domain.account_log_id import short_account_id
 
 if TYPE_CHECKING:
     from .owner_timezone_resolver import OwnerTimezoneResolver
@@ -80,7 +81,7 @@ class MemoryInboxTriageTask:
         state = await self._store.state(user_id)
         interval = triage_interval(profile.config)
         if not interval_elapsed(state.last_triage_at, now, zone, interval):
-            logger.info(f"[MemoryInbox] triage user={user_id[:8]} account={account_id[:8]} status=interval")
+            logger.info(f"[MemoryInbox] triage user={user_id[:8]} account={short_account_id(account_id)} status=interval")
             return {"status": "interval"}, 200
         owner = uuid.uuid4().hex
         until = lease_until(now, self._run_timeout_s)
@@ -94,7 +95,7 @@ class MemoryInboxTriageTask:
             await self._store.record_triage(user_id, outcome.status != "failed", now)
         finally:
             await self._release(account_id, owner)
-        logger.info(f"[MemoryInbox] triage user={user_id[:8]} account={account_id[:8]} submissions={outcome.submissions} "
+        logger.info(f"[MemoryInbox] triage user={user_id[:8]} account={short_account_id(account_id)} submissions={outcome.submissions} "
                     f"candidates={outcome.candidates} discarded={outcome.discarded} left={outcome.left} "
                     f"passes={outcome.passes} status={outcome.status}")
         if outcome.candidates > 0:
@@ -115,13 +116,13 @@ class MemoryInboxTriageTask:
             TRIAGE_TASK, task_payload(user_id), delay_seconds=LEASE_BUSY_RETRY_DELAY_S,
             deadline_seconds=INBOX_DEADLINE_S, dedup_key=triage_defer_key(account_id, now),
         )
-        logger.info(f"⏳ [MemoryInbox] memory-write lease busy: deferred the triage of account {account_id[:8]}")
+        logger.info(f"⏳ [MemoryInbox] memory-write lease busy: deferred the triage of account {short_account_id(account_id)}")
 
     async def _release(self, account_id: str, owner: str) -> None:
         try:
             await self._lease.release(account_id, owner)
         except Exception as exc:
-            logger.warning(f"[MemoryInbox] releasing the memory-write lease failed for account {account_id[:8]} "
+            logger.warning(f"[MemoryInbox] releasing the memory-write lease failed for account {short_account_id(account_id)} "
                            f"(it expires on its own): {exc}")
 
     async def _language(self, user_id: str) -> str:

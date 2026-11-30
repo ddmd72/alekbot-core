@@ -35,6 +35,7 @@ from ..ports.fact_review_store import FactReviewStore
 from ..ports.language_service_port import LanguageServicePort
 from ..ports.localization_port import LocalizationPort
 from ..utils.logger import logger
+from ..domain.account_log_id import short_account_id
 
 
 def _utcnow() -> datetime:
@@ -114,7 +115,7 @@ class FactQuestionTexts:
         if source == "fallback":
             logger.info(
                 "[FactQuestionTexts] no usable labels for %r on account %s; using the UI language %s",
-                code, account_id[:8], language.value,
+                code, short_account_id(account_id), language.value,
             )
             await self._count_fallback(account_id)
         return MappingProxyType({key: self._localization.get_ui_string(language, UIMessage(key)) for key in LABEL_KEYS})
@@ -185,7 +186,7 @@ class FactQuestionTexts:
             ui_language = await self._language.resolve_ui_language(user_id)
         except Exception as exc:
             logger.error(
-                "[FactQuestionTexts] %s of account %s not read: %s: %s", step, account_id[:8], type(exc).__name__, exc,
+                "[FactQuestionTexts] %s of account %s not read: %s: %s", step, short_account_id(account_id), type(exc).__name__, exc,
             )
             raise
         return message_language(preferred, agent_mirror, self._system_default, state, ui_language), state, ui_language
@@ -203,7 +204,7 @@ class FactQuestionTexts:
             )
         except Exception as exc:
             logger.warning(
-                "[FactQuestionTexts] quote translations of account %s not read: %s", account_id[:8], type(exc).__name__,
+                "[FactQuestionTexts] quote translations of account %s not read: %s", short_account_id(account_id), type(exc).__name__,
             )
             return {}
 
@@ -212,5 +213,5 @@ class FactQuestionTexts:
             await self._counters.add(account_id, counter_day(self._clock()), {CounterField.LABELS_FALLBACK: 1})
         except Exception as exc:
             logger.warning(
-                "[FactQuestionTexts] labels_fallback not counted for account %s: %s", account_id[:8], type(exc).__name__,
+                "[FactQuestionTexts] labels_fallback not counted for account %s: %s", short_account_id(account_id), type(exc).__name__,
             )
