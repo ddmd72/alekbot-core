@@ -129,6 +129,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
 
 ## Service
 - `$admin_cache_reset` — me fait relire tes réglages et reconstruire mes instructions. Utilise-la quand un changement de réglages n'a pas pris effet.
+- `$guide` — comment travailler avec moi : mémoire, chats comme projets, compétences, fichiers de travail, dossiers, workers externes et recherche, avec des phrases à m'envoyer ; il arrive en fichier, avec un lien vers sa page.
 - `$help` — cette liste.""",
     UIMessage.COMMANDS_HELP_TITLE.value: "Commandes",
     UIMessage.NEW_TOPIC_ACK.value: "Nouveau sujet. Historique effacé.",

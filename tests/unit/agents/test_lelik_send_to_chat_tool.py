@@ -45,7 +45,7 @@ def _lelik(registry=None, queue=None):
     agent = LelikAgent(
         config=MagicMock(agent_id="lelik_agent_u1"), telephony=AsyncMock(),
         from_number="+1", status_callback_url="https://x/voice/status",
-        prompt_builder=prompt_builder, persona=persona, notifications=AsyncMock(),
+        prompt_builder=prompt_builder, persona=persona,
         voice_profile=VOICE_PROVIDER_PROFILES["xai"],
     )
     agent.coordinator = AgentCoordinator(registry=registry or _registry(), task_queue=queue, alert_sink=AsyncMock())

@@ -153,6 +153,7 @@ Send a command yourself, as its own message starting with `$`: it runs at once, 
 
 ## Service
 - `$admin_cache_reset` — makes me re-read your settings and rebuild my instructions. Use it when a settings change has not taken effect.
+- `$guide` — how to work with me: memory, chats as projects, skills, working files, cases, outside workers and search, with phrases you can send me; it comes as a file with a link to its page.
 - `$help` — this list.""",
     UIMessage.COMMANDS_HELP_TITLE.value: "Commands",
     UIMessage.NEW_TOPIC_ACK.value: "New topic. History cleared.",

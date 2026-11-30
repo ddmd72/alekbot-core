@@ -27,6 +27,8 @@ from ..domain.turn_clock import (
 from ..domain.memory_telemetry import SCOPE_CHAT_TURN
 from ..domain.notification_kind import NotificationKind
 from ..domain.llm import Message, MessagePart
+from ..domain.user_guide import render_markdown
+from ..locales.user_guide import guide_for
 from ..domain.turn_identity import TURN_ID_CONTEXT_KEY
 from ..domain.exceptions import (
     MemoryDraftNotFound,
@@ -209,6 +211,7 @@ class ConversationHandler(ConversationHandlerPort):
         # geo marks (GEO_MARKS_RFC §4.5, §4.6): `$geo` and the platform-native share; None answers "unavailable"
         self._geo_marks = commands.geo_marks
         self._device_sessions = commands.device_sessions   # `$devices` (CABINET_DEVICE_SESSIONS_RFC §7.5, §7.6)
+        self._guide_page_base = commands.guide_page_url   # `$guide`'s link line; None leaves the file without one
         self._facts_pin = commands.facts_pin   # `$<digits>`, `$pin cancel` (CABINET_DEVICE_SESSIONS_RFC §7.9, §7.7)
         # turn_ids whose long-turn flow runs in this process (final review C1). With one
         # instance, a RUNNING record not in here belongs to an attempt that died. Plain
@@ -947,6 +950,9 @@ class ConversationHandler(ConversationHandlerPort):
                     "account_id": context.account_id,
                     "thread_id": context.thread_id,
                     "metadata": context.metadata,
+                    # The user's UI language: only HelpAgent reads it (the guide page's `?lang=`); no prompt, log or
+                    # stored record takes the whole context.
+                    "ui_language": context.language,
                     "current_message_parts": message_parts,
                     # A Telegram turn has no `channel` key: its chat is the response channel's id (P13-D1).
                     "origin_channel_id": channel_id or getattr(response_channel, "channel_id", None),
@@ -1712,6 +1718,21 @@ class ConversationHandler(ConversationHandlerPort):
                     logger.error("⚠️ [ConversationHandler] $help send_file failed: %s", e, exc_info=True)
                     await response_channel.send_message(help_text, thread_id=context.thread_id)
 
+            elif command == "guide":
+                # The guide is far longer than a chat message survives, so it goes as a file; the last line links its page.
+                guide = guide_for(context.language)
+                guide_text = render_markdown(guide, page_url=self._guide_page_url(context))
+                try:
+                    await response_channel.send_file(
+                        content=guide_text.encode("utf-8"),
+                        filename="guide.md",
+                        title=guide.title,
+                        thread_id=context.thread_id,
+                    )
+                except Exception as e:
+                    logger.error("⚠️ [ConversationHandler] $guide send_file failed: %s", e, exc_info=True)
+                    await response_channel.send_message(guide_text, thread_id=context.thread_id)
+
             else:
                 # A command that is mostly digits may be a mistyped PIN (`$1234.`, `$12 34`): never echoed.
                 shown = command if sum(c.isdigit() for c in command) * 2 <= len(command) else "…"
@@ -1719,6 +1740,12 @@ class ConversationHandler(ConversationHandlerPort):
                     self._ui_string(context, UIMessage.UNKNOWN_COMMAND, command=shown),
                     thread_id=context.thread_id
                 )
+
+    def _guide_page_url(self, context: MessageContext) -> Optional[str]:
+        """The guide's web page in the user's language, or None when no page is wired."""
+        if not self._guide_page_base:
+            return None
+        return f"{self._guide_page_base}?lang={context.language}"
 
     async def _new_topic_takes_effect(self, context: MessageContext) -> bool:
         """True only where a `$new`/`$reset` marker bounds history: a Slack channel bound to a non-companion agent."""

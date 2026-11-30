@@ -21,7 +21,7 @@ def _agent(provider="openai", native_web_search=False) -> LelikAgent:
     agent = LelikAgent(
         config=MagicMock(agent_id="lelik_agent_usr-1"), telephony=AsyncMock(),
         from_number="+1", status_callback_url="https://x/voice/status",
-        prompt_builder=AsyncMock(), persona=persona, notifications=AsyncMock(),
+        prompt_builder=AsyncMock(), persona=persona,
         voice_profile=VOICE_PROVIDER_PROFILES[provider], native_web_search=native_web_search,
     )
     coordinator = MagicMock()

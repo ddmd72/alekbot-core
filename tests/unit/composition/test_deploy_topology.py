@@ -42,3 +42,9 @@ def test_the_topology_is_immutable():
     topology = build_deploy_topology({}, _env(True))
     with pytest.raises(AttributeError):
         topology.queue_suffix = "prod"  # type: ignore[misc]
+
+
+def test_the_guide_page_is_under_the_cabinet_help_path():
+    topology = build_deploy_topology({"CLOUD_RUN_SERVICE_URL": "https://main.example.test"}, _env(False))
+
+    assert topology.cabinet_guide_url == "https://main.example.test/cabinet/help/guide"

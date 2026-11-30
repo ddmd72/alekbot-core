@@ -32,7 +32,7 @@ from tests.support.effective_config import resolving
 
 CLIENTS, CODES, REFRESH = "eval_mcp_clients", "eval_mcp_auth_codes", "eval_mcp_refresh_tokens"
 DIGEST_KEY = bytes.fromhex("0f1e2d3c4b5a69788796a5b4c3d2e1f000112233445566778899aabbccddeeff")
-NOW = datetime.now(timezone.utc).replace(microsecond=0)
+NOW = datetime.now(timezone.utc).replace(microsecond=0)   # NOW, SOON: re-stamped per test by `_instants`
 SOON = NOW + timedelta(minutes=10)
 REDIRECT = "https://claude.ai/api/mcp/auth_callback"
 RESOURCE = "https://dev.example/mcp"
@@ -79,6 +79,15 @@ class Store:
                  "headers": [(b"content-type", b"application/x-www-form-urlencoded")]}
         response = await self.handler.handle(Request(scope, receive))
         return response.status_code, json.loads(response.body)
+
+
+@pytest.fixture(autouse=True)
+def _instants(monkeypatch):
+    """NOW and SOON taken when each test starts. A code lives ten minutes against the real clock the SDK's token handler
+    reads, so instants taken at import had expired by the time a late test of a long run exchanged its code."""
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    for name, value in (("NOW", now), ("SOON", now + timedelta(minutes=10))):
+        monkeypatch.setitem(globals(), name, value)
 
 
 @pytest.fixture

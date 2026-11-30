@@ -303,6 +303,10 @@ PUBLIC: Dict[Tuple[str, str, str], str] = {
     # reviewer edit, External workers help page: one fixed static file, no session read, no API call, nothing of a user.
     ("create_user_cabinet_blueprint", "GET", "/cabinet/help/workers"):
         "static External workers explainer, one fixed file; it reads no session and calls no API",
+    ("create_user_cabinet_blueprint", "GET", "/cabinet/help/guide"):
+        "static user guide page, one fixed file; it reads no session and calls no authenticated API",
+    ("create_user_cabinet_blueprint", "GET", "/cabinet/help/guide/content"):
+        "the user guide text per language, the same for everyone; it holds nothing of a user",
     ("create_voice_web_call_blueprint", "GET", "/cabinet/call"): "static call page; the call API is gated",
     ("create_voice_web_call_blueprint", "GET", "/cabinet/call/manifest.webmanifest"):
         "Home Screen install: iOS fetches it without the session cookie",

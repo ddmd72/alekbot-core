@@ -28,7 +28,7 @@ class World:
         agent = LelikAgent(
             config=MagicMock(agent_id="lelik_agent_u1"), telephony=self.telephony, from_number="+15550102",
             status_callback_url="https://main.example.test/voice/status", prompt_builder=AsyncMock(),
-            persona=AsyncMock(), notifications=AsyncMock(), voice_profile=VOICE_PROVIDER_PROFILES["openai"])
+            persona=AsyncMock(), voice_profile=VOICE_PROVIDER_PROFILES["openai"])
         agent.session_config = AsyncMock(return_value={"instructions": "persona", "tools": []})
         users = AsyncMock()
         users.get_user_by_platform_id.return_value = MagicMock(user_id="u1", account_id="acc-1")

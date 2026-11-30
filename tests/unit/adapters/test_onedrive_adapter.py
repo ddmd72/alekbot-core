@@ -403,3 +403,18 @@ class TestReviewPaths:
             item = await adapter.get_item(HANDLE, "f1")
         assert item.path == "Встречи 2026/заметка.txt"
         assert log.warning.call_count == 1
+
+
+class TestChunkUploadFailureLog:
+    async def test_failed_chunk_logs_status_and_digest_not_the_body(self):
+        adapter, _ = _adapter()
+        data = b"0" * (6 * 1024 * 1024)
+        failing = _resp({}, status=500)
+        failing.text = AsyncMock(return_value="quota exceeded for item notes.md")
+        session = _session(post=_resp({"uploadUrl": "https://up.example/s"}), put=failing, get=_resp(_ROOT))
+        with patch("aiohttp.ClientSession", return_value=session), \
+                patch("src.adapters.microsoft.onedrive_adapter.logger") as log:
+            with pytest.raises(ValueError, match="500"):
+                await adapter.upload(HANDLE, "p1", "big.bin", data, "application/octet-stream")
+        line = log.error.call_args.args[0]
+        assert "500" in line and "message digest" in line and "notes.md" not in line
