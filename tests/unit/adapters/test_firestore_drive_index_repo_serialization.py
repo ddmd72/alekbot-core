@@ -32,7 +32,7 @@ T = datetime(2026, 10, 11, 12, 30, 15, 123456, tzinfo=timezone.utc)
 def full_record() -> DriveIndexRecord:
     """Every field away from its default, so a dropped or mistyped field fails the round trip."""
     return DriveIndexRecord(
-        user_id="u1", item_id="I1", parent_id="P1", name="Договор_ред3.docx", is_folder=True, size_bytes=10,
+        user_id="u1", item_id="I1", parent_id="P1", name="Договір_ред3.docx", is_folder=True, size_bytes=10,
         mime_type="application/pdf", web_url="https://example.invalid/i1", child_count=3,
         media=DriveMediaFacts(taken_at=datetime(2025, 8, 1, 10, tzinfo=timezone.utc), camera_make="Apple",
                               latitude=41.9, longitude=12.5),
