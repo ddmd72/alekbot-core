@@ -193,9 +193,13 @@ if git diff-index --cached -p HEAD -- 2>/dev/null | \
     error "Possible international tracking number found (UPU S10 format)"
 fi
 
-# Phone number pattern (+country_code digits)
+# Phone number pattern (+country_code digits) — added lines only (removing a number must pass), the diff's own
+# leading "+" stripped first (a line that starts with digits is not a number); reserved fictional ranges are allowed:
+# +1 [NPA] 555 01xx and UK Ofcom drama +44 7700 900xxx.
 if git diff-index --cached -p HEAD -- 2>/dev/null | \
-   grep -qE "^[+-].*\+[1-9][0-9]{7,14}\b"; then
+   grep -E "^\+" | grep -vE "^\+\+\+ (a|b)/|^\+\+\+ /dev/null" | \
+   sed -E 's/^\+//; s/\+1[0-9]{0,3}5550[01][0-9]{2}//g; s/\+44[7]700900[0-9]{3}//g' | \
+   grep -qE "\+[1-9][0-9]{7,14}\b"; then
     error "Possible real phone number found (+ with 7-15 digits)"
 fi
 
