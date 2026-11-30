@@ -85,3 +85,24 @@ async def test_finish_never_raises():
     svc, reg, _ = _svc()
     reg.finish.side_effect = RuntimeError("firestore down")
     await svc.finish("slack:E1", LongTurnStatus.DONE)
+
+
+async def test_fetch_since_times_out_on_a_hung_session_load(monkeypatch):
+    import asyncio
+
+    from src.services import long_turn_service
+
+    monkeypatch.setattr(long_turn_service, "FETCH_SINCE_TIMEOUT_S", 0.05)
+    svc, _, store = _svc()
+    never = asyncio.Event()
+
+    async def hang(session_id):
+        await never.wait()
+    store.load_session = hang
+    clock = svc.new_clock("u1:D1")
+    try:
+        await asyncio.wait_for(clock.fetch_since(0.0), 2)
+    except asyncio.TimeoutError:
+        pass
+    else:
+        raise AssertionError("fetch_since must raise on a hung load")

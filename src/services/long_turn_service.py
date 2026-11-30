@@ -3,6 +3,7 @@
 The channel side (status line, late answer) stays in ConversationHandler; this service
 writes the session and the registry. Every session write is an atomic pair.
 """
+import asyncio
 import time
 from typing import List, Optional
 
@@ -13,6 +14,10 @@ from ..ports.long_turn_registry import LongTurnRegistry
 from ..ports.session_store import SessionStore
 from ..utils.logger import logger
 from ..utils.retry import retry_store_write
+
+
+# Bound on the chat-since session read: a hung store must not stall a delegation step.
+FETCH_SINCE_TIMEOUT_S = 5.0
 
 
 class LongTurnService:
@@ -48,7 +53,13 @@ class LongTurnService:
 
     def new_clock(self, session_id: str) -> TurnClock:
         async def fetch_since(since: float) -> List[Message]:
-            session = await self._sessions.load_session(session_id)
+            try:
+                session = await asyncio.wait_for(
+                    self._sessions.load_session(session_id), FETCH_SINCE_TIMEOUT_S)
+            except asyncio.TimeoutError:
+                logger.warning("⚠️ [LongTurnService] chat-since load of %s timed out after %.1fs",
+                               session_id, FETCH_SINCE_TIMEOUT_S)
+                raise   # the caller treats it as a missed note
             history = session.history if session else []
             return [m for m in history if m.created_at > since]
 

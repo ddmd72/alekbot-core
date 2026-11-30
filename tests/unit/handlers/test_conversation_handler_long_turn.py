@@ -531,3 +531,90 @@ async def test_late_answer_link_is_fetched_once_and_passed_in(lt):
     lt.channel.message_link.assert_awaited_once()
     assert lt.channel.send_late_answer.call_args.kwargs["link"] == "https://example.invalid/msg"
     assert "https://example.invalid/msg" in lt.service.save_late_answer.call_args.kwargs["note_text"]
+
+
+# Tails: delivery after the answer, live-set leaks, user-local time ---------------------
+
+
+async def test_delivery_item_failing_after_the_answer_is_not_a_failed_turn(lt):
+    from src.domain.agent import DeliveryItem
+
+    async def _route(message):
+        await asyncio.sleep(0.2)
+        return AgentResponse(
+            task_id="t", agent_id="smart", status=AgentStatus.SUCCESS,
+            result=SmartResponse(text="the long answer"), confidence=1.0, metadata={},
+            delivery_items=[DeliveryItem(type="message", data={"text": "extra"})],
+        )
+    lt.coordinator.route_message.side_effect = _route
+    lt.channel.send_message.side_effect = RuntimeError("slack down")
+    await lt.handle()
+    texts = [c.args[0] for c in lt.channel.send_late_answer.call_args_list]
+    assert texts == ["the long answer"]                       # no failed line under the answer
+    lt.service.finish.assert_awaited_with(lt.turn_id, LongTurnStatus.DONE)
+
+
+async def test_rich_content_failing_after_the_answer_is_not_a_failed_turn(lt):
+    lt.handler._deliver_rich_content = AsyncMock(side_effect=RuntimeError("render down"))
+    from src.domain.messaging import RichContent
+    structured = RichContent(content_type="table", data={"rows": []}, fallback_text="fb")
+    lt.route(result=SmartResponse(text="the long answer", structured_data=structured), delay=0.2)
+    await lt.handle()
+    texts = [c.args[0] for c in lt.channel.send_late_answer.call_args_list]
+    assert texts == ["the long answer"]
+    lt.service.finish.assert_awaited_with(lt.turn_id, LongTurnStatus.DONE)
+
+
+async def test_live_set_is_emptied_when_the_prefix_lookup_raises(lt):
+    real = lt.handler._ui_string
+
+    def ui(context, message, **fmt):
+        if message is UIMessage.LATE_ANSWER_PREFIX:
+            raise RuntimeError("no prefix")
+        return real(context, message, **fmt)
+    lt.handler._ui_string = ui
+    lt.route(result=SmartResponse(text="late"), delay=0.2)
+    await lt.handle()
+    assert not lt.handler._live_turns
+
+
+async def test_live_set_is_emptied_when_a_marked_turn_is_cancelled_while_the_record_is_closing(lt):
+    gate = asyncio.Event()
+    started = asyncio.Event()
+
+    async def hang(*a, **k):
+        started.set()
+        await gate.wait()
+    lt.service.finish.side_effect = hang
+    lt.route(result=SmartResponse(text="late"), delay=0.2)
+    task = asyncio.create_task(lt.handle())
+    await asyncio.wait_for(started.wait(), 5)
+    assert lt.turn_id in lt.handler._live_turns
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert not lt.handler._live_turns
+
+
+@pytest.mark.parametrize("zone,instant", [
+    ("Europe/Lisbon", "2026-01-15T12:34:00+00:00"),
+    ("Europe/Lisbon", "2026-07-15T12:34:00+00:00"),
+    ("Europe/Kyiv", "2026-01-15T12:34:00+00:00"),
+    ("Not/AZone", "2026-01-15T12:34:00+00:00"),
+    ("", "2026-01-15T12:34:00+00:00"),
+])
+async def test_asked_at_is_the_users_local_time(lt, zone, instant):
+    from datetime import datetime, timezone as dtz
+    from zoneinfo import ZoneInfo
+    moment = datetime.fromisoformat(instant)
+    try:
+        expected = moment.astimezone(ZoneInfo(zone)).strftime("%H:%M")
+    except Exception:
+        expected = moment.astimezone(dtz.utc).strftime("%H:%M")
+    lt.handler.agent_factory.user_repo.get_user = AsyncMock(
+        return_value=SimpleNamespace(config=SimpleNamespace(timezone=zone)))
+    context = lt.make_context()
+    context.metadata["event_time"] = moment.timestamp()
+    await lt.handler._close_long_turn_in_session(context, lt.service, None, "answer")
+    note = lt.service.save_late_answer.call_args.kwargs["note_text"]
+    assert expected in note
