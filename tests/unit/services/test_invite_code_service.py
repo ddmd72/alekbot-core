@@ -287,3 +287,23 @@ async def test_a_completed_accept_moves_the_purge_time_to_the_retention_after_it
     await world.service.consume_team_invite(inv.code, "usr-new")
     doc = world.docs[key(inv.code)]
     assert doc["purge_after"] == doc["completed_at"] + timedelta(days=7)
+
+
+async def test_regenerating_an_expired_invite_while_another_is_active_for_the_address_is_refused(world):
+    await world.repo.create(invite(email="clara@example.com", expires_at=datetime.now(timezone.utc) - timedelta(days=1)))
+    active = await world.service.generate_team_invite(OWNER, OWNER_ACC, email="clara@example.com")
+    before = {k: dict(v) for k, v in world.docs.items()}
+    with pytest.raises(InviteExistsError):
+        await world.service.regenerate_team_invite(OWNER, OWNER_ACC, key())
+    assert world.docs == before and set(world.docs) == {key(), key(active.code)}
+
+
+async def test_a_refused_replace_creates_nothing_and_keeps_the_old_invite(world, monkeypatch):
+    await world.repo.create(invite(email="clara@example.com"))
+
+    async def refused(*args):
+        return False
+
+    monkeypatch.setattr(world.repo, "replace_unused", refused)
+    assert await world.service.regenerate_team_invite(OWNER, OWNER_ACC, key()) is None
+    assert list(world.docs) == [key()]

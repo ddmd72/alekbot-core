@@ -75,6 +75,17 @@ class InviteCodeRepository(ABC):
         pass
 
     @abstractmethod
+    async def replace_unused(self, invite_id: str, user_id: str, account_id: str, new_invite: InviteCode) -> bool:
+        """In one transaction: delete the invite whose handle is `invite_id` under delete_unused's rule (exists,
+        unused, created by `user_id` in `account_id`) and store `new_invite` under its code, which must not be stored
+        yet. True when both were written, setting `new_invite.invite_id`; False otherwise, with nothing written.
+
+        Atomicity: no failure leaves the old invite deleted without the new one stored; against claim as
+        delete_unused.
+        """
+        pass
+
+    @abstractmethod
     async def complete(self, invite_code: InviteCode) -> None:
         """Store invite_code's completed_at, and its purge_after when set, on the stored invite (the accept its claim
         was made for has finished); every other stored field is kept.

@@ -53,7 +53,7 @@ class InviteCodeService:
         self.whitelist_repo = whitelist_repo
         self.code_ttl_days = code_ttl_days
 
-    async def _create_code(
+    def _new_invite(
         self,
         user_id: str,
         account_id: str,
@@ -62,14 +62,12 @@ class InviteCodeService:
         role: str = "MEMBER",
         email: Optional[str] = None,
     ) -> InviteCode:
-        """Internal helper to create and save an invite code."""
+        """A new invite with a fresh code and expiry, not yet stored."""
         # 128 bits, 26 base32 characters (unpadded), grouped for display; shown once, stored only as a digest.
         plain = base64.b32encode(secrets.token_bytes(16)).decode("ascii").rstrip("=")
         code = group_invite_code(plain)
-
         expires_at = datetime.now(timezone.utc) + timedelta(days=self.code_ttl_days)
-
-        invite = InviteCode(
+        return InviteCode(
             code=code,
             hint=invite_hint(code),
             user_id=user_id,
@@ -82,6 +80,17 @@ class InviteCodeService:
             purge_after=purge_after_issue(expires_at),
         )
 
+    async def _create_code(
+        self,
+        user_id: str,
+        account_id: str,
+        invite_type: InviteType,
+        platform: Optional[str] = None,
+        role: str = "MEMBER",
+        email: Optional[str] = None,
+    ) -> InviteCode:
+        """Internal helper to create and save an invite code."""
+        invite = self._new_invite(user_id, account_id, invite_type, platform=platform, role=role, email=email)
         await self.repo.create(invite)
         logger.info(f"Generated {invite_type.value} code for user {user_id}")
         return invite
@@ -104,11 +113,7 @@ class InviteCodeService:
         account (InviteExistsError).
         """
         invitee = await self._checked_invitee(role, email)
-        now = datetime.now(timezone.utc)
-        for held in await self._team_invites(user_id, account_id):
-            if (held.status(now) is InviteStatus.ACTIVE
-                    and normalise_invitee_email(held.email) == invitee):
-                raise InviteExistsError("An active invite for this address exists")
+        await self._refuse_active_duplicate(user_id, account_id, invitee)
         return await self._create_code(user_id, account_id, InviteType.TEAM_INVITE, role=role, email=invitee)
 
     async def list_team_invites(self, user_id: str, account_id: str) -> List[InviteCode]:
@@ -125,16 +130,29 @@ class InviteCodeService:
 
     async def regenerate_team_invite(self, user_id: str, account_id: str, invite_id: str) -> Optional[InviteCode]:
         """Replace the creator's unused invite (active or expired) with a new code for the same address and role and
-        a fresh expiry. None when there is none to replace; the generate refusals (role, address, whitelist) are
-        raised before anything is removed, and nothing is created unless the old record was removed."""
+        a fresh expiry, in one repository transaction. None when there is none to replace; the generate refusals
+        (role, address, whitelist, another active invite for the address) are raised before anything is written."""
         old = await self.repo.get_by_id(invite_id)
         if (old is None or old.type != InviteType.TEAM_INVITE or old.user_id != user_id
                 or old.account_id != account_id or old.used_at is not None):
             return None
         invitee = await self._checked_invitee(old.role, old.email)
-        if not await self.repo.delete_unused(invite_id, user_id, account_id):
+        await self._refuse_active_duplicate(user_id, account_id, invitee, replacing=invite_id)
+        new = self._new_invite(user_id, account_id, InviteType.TEAM_INVITE, role=old.role, email=invitee)
+        if not await self.repo.replace_unused(invite_id, user_id, account_id, new):
             return None
-        return await self._create_code(user_id, account_id, InviteType.TEAM_INVITE, role=old.role, email=invitee)
+        logger.info(f"Regenerated a team invite for user {user_id}")
+        return new
+
+    async def _refuse_active_duplicate(self, user_id: str, account_id: str, invitee: str,
+                                       replacing: Optional[str] = None) -> None:
+        """InviteExistsError when the creator holds another active invite for `invitee` in the account. A read before
+        the write by decision: two simultaneous creates may both pass (decisions/team_invite_lifecycle.md)."""
+        now = datetime.now(timezone.utc)
+        for held in await self._team_invites(user_id, account_id):
+            if (held.invite_id != replacing and held.status(now) is InviteStatus.ACTIVE
+                    and normalise_invitee_email(held.email) == invitee):
+                raise InviteExistsError("An active invite for this address exists")
 
     async def _checked_invitee(self, role: str, email: Optional[str]) -> str:
         """The normalised invitee address, once role, address and whitelist pass."""

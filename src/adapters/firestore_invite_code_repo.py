@@ -134,6 +134,15 @@ class FirestoreInviteCodeRepository(InviteCodeRepository):
         doc = await self.collection.document(invite_id).get()
         return self._from_firestore(doc.to_dict(), invite_id) if doc.exists else None
 
+    @staticmethod
+    def _deletable(snap, user_id: str, account_id: str) -> bool:
+        """delete_unused's rule on the snapshot read in the transaction: present, unused, the caller's."""
+        if not snap.exists:
+            return False
+        doc = snap.to_dict()
+        return (doc.get("used_at") is None and doc.get("user_id") == user_id
+                and doc.get("account_id") == account_id)
+
     @log_execution_time
     async def delete_unused(self, invite_id: str, user_id: str, account_id: str) -> bool:
         """Delete the creator's unused invite in one transaction; claim's transaction reads the same document, so a
@@ -144,18 +153,38 @@ class FirestoreInviteCodeRepository(InviteCodeRepository):
 
         @firestore.async_transactional
         async def _delete(transaction) -> bool:
-            snap = await ref.get(transaction=transaction)
-            if not snap.exists:
-                return False
-            doc = snap.to_dict()
-            if (doc.get("used_at") is not None or doc.get("user_id") != user_id
-                    or doc.get("account_id") != account_id):
+            if not self._deletable(await ref.get(transaction=transaction), user_id, account_id):
                 return False
             transaction.delete(ref)
             return True
 
         deleted: bool = await _delete(self.db.transaction())
         return deleted
+
+    @log_execution_time
+    async def replace_unused(self, invite_id: str, user_id: str, account_id: str, new_invite: InviteCode) -> bool:
+        """Delete the old invite and store the new one in one transaction (both reads before either write)."""
+        if not isinstance(invite_id, str) or not _DOC_ID.fullmatch(invite_id):
+            return False
+        old_ref = self.collection.document(invite_id)
+        new_id = self._doc_id(new_invite.code)
+        new_ref = self.collection.document(new_id)
+        data = self._to_firestore(new_invite)
+
+        @firestore.async_transactional
+        async def _replace(transaction) -> bool:
+            old_snap = await old_ref.get(transaction=transaction)
+            new_snap = await new_ref.get(transaction=transaction)
+            if not self._deletable(old_snap, user_id, account_id) or new_snap.exists:
+                return False
+            transaction.delete(old_ref)
+            transaction.set(new_ref, data)
+            return True
+
+        replaced: bool = await _replace(self.db.transaction())
+        if replaced:
+            new_invite.invite_id = new_id
+        return replaced
 
     @log_execution_time
     async def update(self, invite_code: InviteCode) -> InviteCode:

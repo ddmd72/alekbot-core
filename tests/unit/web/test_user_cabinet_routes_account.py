@@ -281,6 +281,16 @@ class TestInviteLifecycleRoutes:
         assert (resp.status_code, await resp.get_json()) == (400, {"error": "email_not_whitelisted"})
         assert list(world.db.collection("invites").docs) == [old["id"]]
 
+    async def test_regenerate_while_another_invite_for_the_address_is_active_is_409(self, world):
+        await world.allow("clara@example.com")
+        old = await (await self._create(world)).get_json()
+        stored = world.db.collection("invites").docs[old["id"]]
+        stored["expires_at"] = stored["created_at"]                     # the first invite has expired
+        active = await (await self._create(world)).get_json()
+        resp = await world.client.post(f"/api/user/invite-codes/{old['id']}/regenerate", headers=world.token(ALEX))
+        assert (resp.status_code, await resp.get_json()) == (409, {"error": "invite_exists"})
+        assert set(world.db.collection("invites").docs) == {old["id"], active["id"]}
+
     @pytest.mark.parametrize("role", ["member", "viewer"])
     async def test_a_non_owner_is_403_on_revoke_and_regenerate_and_nothing_changes(self, world, role):
         await world.allow("clara@example.com")
