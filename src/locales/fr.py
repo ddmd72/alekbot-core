@@ -93,8 +93,45 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.RESPONSE_READY.value: "✅ Réponse prête.",
     UIMessage.RESPONSE_TRUNCATED_SUFFIX.value: "\n\n... (réponse tronquée)",
     UIMessage.EMPTY_MODEL_RESPONSE.value: "*(réponse vide du modèle)*",
-    UIMessage.UNKNOWN_COMMAND.value: "Commande inconnue : `{command}`",
+    UIMessage.UNKNOWN_COMMAND.value: "Commande inconnue : `{command}`\nToutes les commandes : `$help`",
+    UIMessage.COMMANDS_HELP.value: """*Commandes*
+Envoie une commande comme message à part, commençant par `$`. Je l'exécute tout de suite, sans réfléchir.
+
+*Mémoire*
+• `$memory save CODE` — enregistre les faits que j'ai proposés à partir d'un document, d'un fichier, d'un e-mail ou d'un résultat de recherche. Le code arrive avec ma liste ; rien n'est enregistré tant que tu ne l'envoies pas.
+• `$consolidate` — verse tout de suite la partie la plus ancienne de l'historique de ce chat dans la mémoire et te dit ce qui a été retenu (cela peut prendre quelques minutes). La mémoire se remplit de toute façon en arrière-plan ; utilise-la quand tu veux que ce que tu viens de me dire soit connu aussitôt dans tes autres chats et dans les appels.
+
+*Compétences*
+• `$skill list` — tes compétences enregistrées et celles intégrées.
+• `$skill save CODE` — confirme une compétence que j'ai rédigée ; le code arrive avec le brouillon.
+• `$skill delete NAME` — supprime une de tes compétences.
+
+*Drive*
+• `$drive-notes erase-all` — efface définitivement tout ce que tu m'as dit sur tes fichiers, avec son historique. Je réponds d'abord par une commande de confirmation ; renvoie-la pour effacer. Pour que j'oublie ce que tu as dit sur un seul fichier, demande-le-moi simplement : j'envoie la commande de confirmation pour ce fichier de la même façon.
+
+*Chats et notifications*
+• `$primary` — fait de ce chat celui où arrivent les rappels, les revues quotidiennes et les alertes. Utilise-la quand ils arrivent au mauvais endroit. Un chat lié à un agent ne peut pas être principal.
+• `$agent list` — les agents auxquels un chat peut être lié.
+• `$agent NAME` — lie ce chat à un agent : chaque message lui va directement, sans passer par moi. Pratique pour un chat dédié — un tuteur, un chercheur, un compagnon. Ce que tu écris dans un chat lié n'est pas conservé en mémoire.
+• `$agent` — indique si ce chat est lié ; `$agent off` supprime le lien.
+• `$new` (ou `$reset`) — dans un canal Slack lié à un agent, ouvre un nouveau sujet : l'agent ne voit plus les messages au-dessus. Là où cela ne change rien, je te le dis.
+
+*Position*
+• `$geo` — dans Slack, dans tes messages privés avec moi : un lien à usage unique (valable 10 minutes) qui partage où tu es. `$geo QUESTION` pose la question avec le lieu. Dans Telegram, envoie plutôt ta position avec le bouton des pièces jointes.
+
+*Sécurité*
+• `$devices` — les appareils connectés à ton Cabinet. `$devices off` les déconnecte tous d'un coup : utilise-la quand un téléphone ou un ordinateur est perdu ou volé.
+• `$` suivi de ton code de contrainte — verrouille ton compte immédiatement, si quelqu'un te force à ouvrir ta mémoire. Tout autre chiffre compte comme une tentative de PIN erronée, et cinq de suite verrouillent le compte. Ton vrai PIN des faits ne fait rien ici et reste dans l'historique du chat : ne l'envoie jamais.
+• `$pin cancel` — arrête une réinitialisation du PIN des faits que tu n'as pas lancée (le « Ce n'est pas vous ? » de la notification de réinitialisation).
+
+*Tâches*
+• `$task send CODE` — envoie au worker externe une tâche qui attend ta confirmation. Le code arrive avec la tâche ; rien ne part tant que tu ne l'envoies pas.
+
+*Service*
+• `$admin_cache_reset` — me fait relire tes réglages et reconstruire mes instructions. Utilise-la quand un changement de réglages n'a pas pris effet.
+• `$help` — cette liste.""",
     UIMessage.NEW_TOPIC_ACK.value: "Nouveau sujet. Historique effacé.",
+    UIMessage.NEW_TOPIC_NO_EFFECT.value: "Rien ne change dans ce chat : `$new` ouvre un nouveau sujet uniquement dans un canal Slack lié à un agent.",
     UIMessage.SOURCES_HEADING.value: "Sources :",
     UIMessage.CONSOLIDATION_STARTED.value: "🧠 Consolidation de la mémoire lancée…",
     UIMessage.VOICE_REQUEST_FAILED.value: "La demande n'a pas abouti.",

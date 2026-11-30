@@ -93,8 +93,45 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.RESPONSE_READY.value: "✅ Respuesta lista.",
     UIMessage.RESPONSE_TRUNCATED_SUFFIX.value: "\n\n... (respuesta truncada)",
     UIMessage.EMPTY_MODEL_RESPONSE.value: "*(respuesta vacía del modelo)*",
-    UIMessage.UNKNOWN_COMMAND.value: "Comando desconocido: `{command}`",
+    UIMessage.UNKNOWN_COMMAND.value: "Comando desconocido: `{command}`\nTodos los comandos: `$help`",
+    UIMessage.COMMANDS_HELP.value: """*Comandos*
+Envía un comando como mensaje aparte, que empiece por `$`. Lo ejecuto al instante, sin darle vueltas.
+
+*Memoria*
+• `$memory save CÓDIGO` — guarda los hechos que propuse a partir de un documento, archivo, correo o resultado de búsqueda. El código llega con mi lista; no se guarda nada hasta que lo envíes.
+• `$consolidate` — pasa ahora a la memoria la parte más antigua del historial de este chat y te dice qué se conservó (puede tardar unos minutos). La memoria se llena igualmente en segundo plano; úsalo cuando quieras que lo que acabas de contarme se conozca al instante en tus otros chats y en las llamadas.
+
+*Habilidades*
+• `$skill list` — tus habilidades guardadas y las integradas.
+• `$skill save CÓDIGO` — confirma una habilidad que redacté; el código llega con el borrador.
+• `$skill delete NAME` — elimina una de tus habilidades.
+
+*Drive*
+• `$drive-notes erase-all` — borra para siempre todo lo que me contaste sobre tus archivos, con su historial. Primero respondo con un comando de confirmación; envíalo de vuelta para borrar. Para que olvide lo que dijiste de un solo archivo, simplemente pídemelo: envío el comando de confirmación de ese archivo de la misma manera.
+
+*Chats y notificaciones*
+• `$primary` — hace de este chat el lugar donde llegan los recordatorios, las revisiones diarias y las alertas. Úsalo cuando lleguen al sitio equivocado. Un chat vinculado a un agente no puede ser el principal.
+• `$agent list` — los agentes a los que se puede vincular un chat.
+• `$agent NAME` — vincula este chat a un agente: cada mensaje va directo a él en vez de a mí. Úsalo para un chat dedicado: un tutor, un investigador, un acompañante. Lo que escribas en un chat vinculado no se guarda en la memoria.
+• `$agent` — muestra si este chat está vinculado; `$agent off` lo desvincula.
+• `$new` (o `$reset`) — en un canal de Slack vinculado a un agente, empieza un tema nuevo: el agente ya no ve los mensajes de arriba. Donde no cambia nada, te lo digo.
+
+*Ubicación*
+• `$geo` — en Slack, en tus mensajes directos conmigo: un enlace de un solo uso (válido 10 minutos) que comparte dónde estás. `$geo QUESTION` hace la pregunta junto con el lugar. En Telegram, envía tu ubicación con el botón de adjuntos.
+
+*Seguridad*
+• `$devices` — los dispositivos con sesión iniciada en tu Cabinet. `$devices off` cierra todas las sesiones a la vez: úsalo cuando se pierda o roben un teléfono o portátil.
+• `$` seguido de tu código de coacción — bloquea tu cuenta al instante, si alguien te obliga a abrir tu memoria. Cualquier otra cifra cuenta como un intento de PIN erróneo, y cinco seguidos bloquean la cuenta. Tu PIN real de los hechos no hace nada aquí y queda en el historial del chat, así que nunca lo envíes.
+• `$pin cancel` — detiene un restablecimiento del PIN de los hechos que no iniciaste (el «¿No fuiste tú?» del aviso de restablecimiento).
+
+*Tareas*
+• `$task send CÓDIGO` — envía al trabajador externo una tarea que espera tu confirmación. El código llega con la tarea; no sale nada hasta que lo envíes.
+
+*Servicio*
+• `$admin_cache_reset` — hace que relea tus ajustes y reconstruya mis instrucciones. Úsalo cuando un cambio de ajustes no haya surtido efecto.
+• `$help` — esta lista.""",
     UIMessage.NEW_TOPIC_ACK.value: "Nuevo tema. Historial borrado.",
+    UIMessage.NEW_TOPIC_NO_EFFECT.value: "No cambia nada en este chat: `$new` empieza un tema nuevo solo en un canal de Slack vinculado a un agente.",
     UIMessage.SOURCES_HEADING.value: "Fuentes:",
     UIMessage.CONSOLIDATION_STARTED.value: "🧠 Consolidación de memoria iniciada…",
     UIMessage.VOICE_REQUEST_FAILED.value: "La solicitud no se pudo completar.",

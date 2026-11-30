@@ -24,6 +24,8 @@ class UIMessage(Enum):
     EMPTY_MODEL_RESPONSE = "empty_model_response"
     UNKNOWN_COMMAND = "unknown_command"
     NEW_TOPIC_ACK = "new_topic_ack"
+    NEW_TOPIC_NO_EFFECT = "new_topic_no_effect"
+    COMMANDS_HELP = "commands_help"
     SOURCES_HEADING = "sources_heading"
     CONSOLIDATION_STARTED = "consolidation_started"
     # A request Lelik sent during a call failed after the call stopped waiting for it.

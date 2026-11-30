@@ -6,8 +6,11 @@ this in the user's language via LANG_MIRROR/LANG_FIXED.
 Update this file when adding new agents or cabinet features.
 Referenced from: CLAUDE.md, README.md
 """
+from ..domain.ui_messages import UIMessage
+from ..locales.en import UI_STRINGS as _EN_UI_STRINGS
 
-CAPABILITIES_TEXT = """
+
+_GUIDE = """
 *What I can do for you*
 
 ---
@@ -200,12 +203,7 @@ How saving works: I draft the skill and send it to you as a file (so you can rea
 you're approving), plus a short command below it. Paste that command back to me and it's saved —
 nothing is active until you do that.
 
-Commands (type these to me directly):
-- `$skill list` — see your saved skills
-- `$skill save <code>` — confirm a skill I just drafted (the code comes with the draft)
-- `$skill delete <name>` — remove one of your skills
-- `$drive-notes erase-all` — erase all your drive notes and their history for good (I send a code to confirm)
-- `$devices` — list the devices signed in to your Cabinet; `$devices off` signs all of them out (the lost-phone switch)
+All chat commands, with when to use each: `$help`.
 
 Built-in skills everyone has: one that walks you through creating your own skill, and one that
 maps the competencies of a profession into a Domain Manifest (e.g. to design an agent or a
@@ -286,3 +284,6 @@ Bot Reminders:
 3. They open the link, complete signup, and join your account
 4. Monitor invite status in the table below (Active / Used)
 """.strip()
+
+_COMMANDS_HELP_EN = _EN_UI_STRINGS[UIMessage.COMMANDS_HELP.value]
+CAPABILITIES_TEXT = _GUIDE + "\n---\n\n" + _COMMANDS_HELP_EN
