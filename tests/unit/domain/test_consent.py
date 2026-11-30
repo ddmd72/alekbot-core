@@ -95,8 +95,8 @@ PUBLISHED = {
     ConsentKind.TERMS: {
         "2026-12-01": {"privacy.html": "01e89bc4877089c6ac084fad1e8b42480d08c70ccdca82a404cbd944a3f517fe",
                        "terms.html": "9c1c33902ad14e2076abefc8869b5522a733a5114ae480b392b0537c00b01473"},
-        "2026-12-02": {"privacy.html": "3f0bff9fdccf6cac06927e6bda3c255027c5b01b30233b64eb606ce45089ec90",
-                       "terms.html": "10136cb1bea3e033f13ebf00143156dddd7b171d4b50c0bf0dcca3ad47d9b27a"},
+        "2026-12-02": {"privacy.html": "3fb9c99180ab3a421fa93d93b743e57aff4b57369e3a4ce972937f132b9f71f8",
+                       "terms.html": "11be198e3af14b78c84d74bb2e01bdeb37e4adede29078856a19893a0c2c6cba"},
     },
 }
 
