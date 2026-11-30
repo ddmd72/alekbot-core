@@ -21,8 +21,6 @@ def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
-    if shutil.which("git") is None or shutil.which("bash") is None:
-        pytest.skip("git and bash are needed to run the hook")
     _git(tmp_path, "init", "-q")
     _git(tmp_path, "config", "user.email", "dev@example.com")
     _git(tmp_path, "config", "user.name", "Dev")
