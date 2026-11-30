@@ -2320,7 +2320,7 @@
           "home.call_title": "Appeler Lelik",
           "home.call_sub": "Ouvre l’écran d’appel",
           "home.guide_title": "📖 Comment travailler avec moi",
-          "home.guide_sub": "mémoire, projets, dossiers, compétences",
+          "home.guide_sub": "mémoire, projets, cas, compétences",
           "home.modes": "Modes : interprète, tuteur",
           "home.unknown": "État indisponible",
           "home.mem_closed": "Fermée par un code PIN",
