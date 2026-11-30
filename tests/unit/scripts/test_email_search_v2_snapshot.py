@@ -195,6 +195,9 @@ class _NoPeople(ConfirmedPeopleRepository):
     async def replace(self, account_id: str, people: Any, source: str) -> None:
         raise AssertionError("never written")
 
+    async def create_absent(self, account_id, people, source) -> bool:
+        raise AssertionError("the data-export restore is not under test here")
+
 
 def _cards_file(tmp_path: Path) -> Path:
     rows = [{"email_id": c.mail.email_id, "document": {"id": c.mail.email_id}, "vector": [1.0, 0.0]}

@@ -22,39 +22,35 @@ and is checked whole. Only what is slow to rebuild after a disconnect purged it 
   the transcript stage then finalizes the reconnected drive's recording from the store with no model call
   (`DriveTranscriptStage._start`).
 
-- **Memory facts** (`memory/facts.jsonl`): any archive of this export format, also another account's (a restore into a new
-  account). Each fact is created only when its id is absent (`FactRepository.create_absent`), under the caller's account,
-  with vectors computed now (one embedding call per batch; a failed call refuses the whole batch, nothing written, so
-  the batch can be sent again). An id stored under another account is never written (`id_taken`).
+- **Memory** (`memory/confirmed_people.jsonl`, `memory/profile_answers.jsonl`, `memory/facts.jsonl`): any archive of this
+  export format, also another account's (a restore into a new account), checked by `check_format` and handed to
+  `MemoryRestoreService` (the two documents create-only and whole, the facts create-only by id with vectors computed
+  now; its docstring has the rules).
 
 Nothing else is ever written. A refused batch (`ImportRefused`) writes nothing.
 """
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from ..domain.drive_connection import DriveConnection
 from ..domain.drive_connection_state import ConnectionState
 from ..domain.email import GMAIL_INDEX_PROVIDER
-from ..domain.entities import FactEntity
-from ..domain.fact_embedding import fact_embedding_texts, label_text
 from ..domain.integration import Integration
 from ..domain.user_data_import import (
-    DriveReport, ImportBatch, ImportPart, ImportRefusal, ImportRefused, ImportReport, PartReport, SkipReason,
-    archived_fact, archived_mail_addresses, check_format, check_manifest, gmail_state_record, indexing_cursors, mail_document, parse_record,
-    stored_transcript, transcript_owner,
+    MEMORY_PARTS, DriveReport, ImportBatch, ImportPart, ImportRefusal, ImportRefused, ImportReport, PartReport,
+    SkipReason, archived_mail_addresses, check_format, check_manifest, gmail_state_record, indexing_cursors,
+    mail_document, parse_record, stored_transcript, transcript_owner,
 )
-from ..ports.biographical_cache_port import BiographicalCacheRefresher
 from ..ports.drive_connection_repository import DriveConnectionRepository
 from ..ports.drive_index_repository import DriveIndexRepository
 from ..ports.indexed_email_repository import IndexedEmailRepository
 from ..ports.mail_index_restore_port import MailIndexRestorePort
-from ..ports.embedding_service import EmbeddingService
 from ..ports.oauth_credentials_port import OAuthCredentialsPort
-from ..ports.quota_service import QuotaService
-from ..ports.repository import FactRepository
 from ..ports.user_repository import UserRepository
-from ..utils.billed_scope import billed_scope
 from ..utils.logger import logger
+
+if TYPE_CHECKING:
+    from .memory_restore_service import MemoryRestoreService
 
 _MATCHED = "matched"
 # When a transcript's drives all fail, the reason shown is the most telling one.
@@ -66,14 +62,13 @@ class UserDataImportService:
 
     def __init__(self, *, users: UserRepository, mail_restore: MailIndexRestorePort,
                  email_index: IndexedEmailRepository, credentials: OAuthCredentialsPort,
-                 facts: FactRepository, embeddings: EmbeddingService, bio_cache: BiographicalCacheRefresher,
-                 quota: Optional[QuotaService],
+                 memory: "MemoryRestoreService",
                  drive_connections: Optional[DriveConnectionRepository] = None,
                  drive_index: Optional[DriveIndexRepository] = None,
                  clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> None:
         self._users, self._mail_restore, self._email_index = users, mail_restore, email_index
         self._credentials, self._connections, self._drive_index = credentials, drive_connections, drive_index
-        self._facts, self._embeddings, self._bio_cache, self._quota = facts, embeddings, bio_cache, quota
+        self._memory = memory
         self._clock = clock
 
     async def import_batch(self, user_id: str, account_id: str, batch: ImportBatch) -> ImportReport:
@@ -83,12 +78,18 @@ class UserDataImportService:
         if user is None or not user.is_active:
             raise ImportRefused(ImportRefusal.INACTIVE)
         report = ImportReport()
-        if batch.part is ImportPart.FACTS:
+        if batch.part in MEMORY_PARTS:
             manifest = check_format(batch.manifest)
-            await self._facts_batch(user_id, account_id, manifest, [parse_record(line) for line in batch.lines],
-                                    report.facts)
-            logger.info(f"📥 Data import batch: user={user_id[:8]} part=facts lines={len(batch.lines)} "
-                        f"answer={report.facts.to_json()}")
+            records = [parse_record(line) for line in batch.lines]
+            part: PartReport = getattr(report, batch.part.value)
+            if batch.part is ImportPart.FACTS:
+                await self._memory.facts(user_id, account_id, manifest, records, part)
+            elif batch.part is ImportPart.CONFIRMED_PEOPLE:
+                await self._memory.confirmed_people(account_id, manifest, records, part)
+            else:
+                await self._memory.profile_answers(account_id, manifest, records, part)
+            logger.info(f"📥 Data import batch: user={user_id[:8]} part={batch.part.value} lines={len(records)} "
+                        f"answer={part.to_json()}")
             return report
         manifest = check_manifest(batch.manifest, user_id, account_id)
         records = [parse_record(line) for line in batch.lines]
@@ -102,68 +103,6 @@ class UserDataImportService:
         logger.info(f"📥 Data import batch: user={user_id[:8]} part={batch.part.value} lines={len(records)} "
                     f"answer={getattr(report, batch.part.value).to_json()}")
         return report
-
-    # -- memory facts -------------------------------------------------------------------------------------------
-
-    async def _facts_batch(self, user_id: str, account_id: str, manifest: Mapping[str, Any], records: _Records,
-                           part: PartReport) -> None:
-        store = self._facts
-        archive_user, archive_account = str(manifest.get("user_id")), str(manifest.get("account_id"))
-        candidates: Dict[str, FactEntity] = {}
-        for record_id, data in records:
-            fact = archived_fact(record_id, data, archive_user_id=archive_user, archive_account_id=archive_account,
-                                 user_id=user_id, account_id=account_id)
-            if fact is None or record_id in candidates:
-                part.invalid += 1
-            elif isinstance(fact, SkipReason):
-                part.skip(fact)
-            else:
-                candidates[record_id] = fact
-        if not candidates:
-            return
-        stored = await store.stored_account_ids(list(candidates))
-        absent: List[FactEntity] = []
-        for fact_id, fact in candidates.items():
-            if fact_id not in stored:
-                absent.append(fact)
-            elif stored[fact_id] == account_id:
-                part.present += 1
-            else:
-                part.skip(SkipReason.ID_TAKEN)
-        if not absent:
-            return
-        embedded = await self._embed_facts(account_id, absent)
-        created = set(await store.create_absent(embedded))
-        part.imported += len(created)
-        part.present += len(embedded) - len(created)
-        if created:
-            await self._bio_cache.refresh_cache(owner_id=account_id)
-
-    async def _embed_facts(self, account_id: str, facts: List[FactEntity]) -> List[FactEntity]:
-        """The facts with their vectors: one embedding call for every fact's three texts (as `FactWriteService`) and
-        label text (as `FactProfileService`). Any failure refuses the batch; no fact text reaches the log."""
-        texts: List[str] = []
-        for fact in facts:
-            texts.extend(fact_embedding_texts(fact.text, fact.tags, fact.metadata))
-        labels = [label_text(fact.label_words) for fact in facts]
-        texts.extend(t for t in labels if t is not None)
-        try:
-            async with billed_scope(self._quota, account_id, "fact restore"):
-                vectors = await self._embeddings.get_embeddings_batch(texts, "RETRIEVAL_DOCUMENT")
-        except Exception as exc:
-            logger.error(f"[DataImport] fact embedding failed: {type(exc).__name__}", exc_info=True)
-            raise ImportRefused(ImportRefusal.EMBEDDING_UNAVAILABLE) from exc
-        if len(vectors) != len(texts) or any(not v for v in vectors):
-            logger.error(f"[DataImport] fact embedding returned {len(vectors)} vectors for {len(texts)} texts")
-            raise ImportRefused(ImportRefusal.EMBEDDING_UNAVAILABLE)
-        label_vectors = iter(vectors[3 * len(facts):])
-        out: List[FactEntity] = []
-        for index, fact in enumerate(facts):
-            text_v, tags_v, metadata_v = vectors[3 * index:3 * index + 3]
-            out.append(fact.model_copy(update={
-                "vector": list(text_v), "tags_vector": list(tags_v), "metadata_vector": list(metadata_v),
-                "label_vector": list(next(label_vectors)) if labels[index] is not None else None}))
-        return out
 
     # -- mail ---------------------------------------------------------------------------------------------------
 

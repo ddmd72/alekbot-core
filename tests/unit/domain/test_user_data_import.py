@@ -8,7 +8,11 @@ import pytest
 from src.domain.entities import FactEntity, FactState, FactType, FactVisibility
 from src.domain.fact_lifecycle import LIFECYCLE_EVENTS_CAP
 from src.domain.user_data_export import EXPORT_FORMAT, EXPORT_VERSION, to_jsonable
+from src.domain.fact_review_rules import profile_question_id
+from src.domain.profile_answers import person_point_key, place_point_key
 from src.domain.user_data_import import (
+    CONFIRMED_PEOPLE_FILE, IMPORT_DOCUMENT_BATCH_LINES, MEMORY_PARTS, PROFILE_ANSWERS_FILE, archived_confirmed_people,
+    archived_profile_answers,
     FACTS_FILE, IMPORT_BATCH_MAX_LINES, IMPORT_FACTS_BATCH_LINES, READ_FILES, ImportPart, ImportRefusal, ImportRefused,
     ImportReport, SkipReason, archived_fact, archived_mail_addresses, check_format, check_manifest, indexing_cursors,
     mail_document, parse_batch, stored_transcript,
@@ -269,3 +273,116 @@ def test_the_facts_report_counts_like_the_mail_and_skips_by_reason():
     assert out["facts"] == {"imported": 3, "present": 1, "invalid": 2, "skipped": None,
                             "skipped_counts": {"id_taken": 1, "other_user": 2}}
     assert set(out) == {"mail", "mail_state", "transcripts", "facts", "drives"}
+
+
+# ------------------------------------------------------------------- the confirmed people list and the profile answers
+
+ANSWERED = datetime(2026, 11, 10, 9, 0, tzinfo=timezone.utc)
+ROME = place_point_key("Rome", "")
+DOE_MENTION = person_point_key("lin-fact-2", "Doe")
+
+
+def people_record(**over):
+    """`memory/confirmed_people.jsonl`'s one record's data as the export writes it (`to_jsonable` of the stored list)."""
+    data = {"account_id": "acc-1", "source": "owner_script", "confirmed_at": ANSWERED.isoformat(),
+            "user": {"name": "Alex Doe", "forms": ["Alex"]},
+            "people": [{"name": "Maria Doe", "forms": ["Mia"], "relation": "mother", "entry_id": 1},
+                       {"name": "Ana Doe", "forms": ["Ana"], "relation": "daughter", "entry_id": 2},
+                       {"name": "Hanna Doe", "forms": [], "relation": "sister", "entry_id": 4}],
+            "next_entry_id": 5}
+    data.update(over)
+    return {k: v for k, v in data.items() if v is not DROPPED}
+
+
+def answers_record(**over):
+    """`memory/profile_answers.jsonl`'s one record's data as the export writes it (datetimes as ISO strings)."""
+    data = {"account_id": "acc-1", "updated_at": ANSWERED.isoformat(),
+            "places": [{"key": ROME, "city": "Rome", "country": "", "resolution": "atlas", "geonameid": "2000",
+                        "question_id": profile_question_id("acc-1", ROME), "answered_at": ANSWERED.isoformat()}],
+            "people": [{"key": DOE_MENTION, "lineage_id": "lin-fact-2", "mention": "Doe", "resolution": "not_listed",
+                        "name": "", "question_id": profile_question_id("acc-1", DOE_MENTION),
+                        "answered_at": ANSWERED.isoformat()}],
+            "dates": []}
+    data.update(over)
+    return data
+
+
+def test_the_two_documents_are_read_and_each_batch_is_one_line():
+    assert {CONFIRMED_PEOPLE_FILE, PROFILE_ANSWERS_FILE} <= set(READ_FILES)
+    assert (CONFIRMED_PEOPLE_FILE, PROFILE_ANSWERS_FILE) == ("memory/confirmed_people.jsonl",
+                                                             "memory/profile_answers.jsonl")
+    line = '{"id": "acc-1", "data": {}}'
+    for part in (ImportPart.CONFIRMED_PEOPLE, ImportPart.PROFILE_ANSWERS):
+        assert part in MEMORY_PARTS
+        assert parse_batch({"manifest": MANIFEST, "part": part.value, "lines": [line]}).lines == (line,)
+        with pytest.raises(ImportRefused) as refused:
+            parse_batch({"manifest": MANIFEST, "part": part.value, "lines": [line, line]})
+        assert refused.value.reason is ImportRefusal.TOO_LARGE
+    assert IMPORT_DOCUMENT_BATCH_LINES == 1
+
+
+def test_an_archived_people_list_keeps_names_relations_entry_ids_and_its_source():
+    people, source = archived_confirmed_people("acc-1", people_record(), archive_account_id="acc-1")
+    assert source == "owner_script"
+    assert people.user.name == "Alex Doe" and people.user.forms == ("Alex",)
+    assert [(p.name, p.relation, p.entry_id) for p in people.people] == [
+        ("Maria Doe", "mother", 1), ("Ana Doe", "daughter", 2), ("Hanna Doe", "sister", 4)]
+    assert people.next_entry_id == 5
+
+
+@pytest.mark.parametrize("record_id, change", [
+    ("acc-2", {}),                                                       # the record id is not the archive's account
+    ("acc-1", {"account_id": "acc-2"}),                                  # the document names another account
+    ("acc-1", {"account_id": DROPPED}),                                  # names no account
+    ("acc-1", {"source": "model_guess"}),                                # not an owner's confirmation
+    ("acc-1", {"user": {"name": ""}}),                                   # the model refuses it: no user name
+    ("acc-1", {"people": [{"name": "Maria Doe", "relation": "Mother"}]}),   # a relation that is not lowercase
+    ("acc-1", {"people": [{"name": "Alex Doe", "relation": "mother"}]}),    # a name used twice
+    ("acc-1", {"next_entry_id": 2}),                                     # an id not below the counter
+])
+def test_a_people_record_that_is_not_the_archives_list_is_none(record_id, change):
+    assert archived_confirmed_people(record_id, people_record(**change), archive_account_id="acc-1") is None
+
+
+def test_archived_answers_into_the_same_account_keep_every_field_and_read_the_times_back():
+    answers = archived_profile_answers("acc-1", answers_record(), archive_account_id="acc-1", account_id="acc-1")
+    place = answers.places[ROME]
+    assert (place.city, place.resolution, place.geonameid, place.answered_at) == ("Rome", "atlas", "2000", ANSWERED)
+    assert place.question_id == profile_question_id("acc-1", ROME)
+    person = answers.people[DOE_MENTION]
+    assert (person.lineage_id, person.mention, person.resolution) == ("lin-fact-2", "Doe", "not_listed")
+    assert answers.dates == {}
+
+
+def test_archived_answers_into_another_account_name_the_callers_questions_and_keep_the_fact_lineages():
+    answers = archived_profile_answers("acc-1", answers_record(), archive_account_id="acc-1", account_id="acc-2")
+    assert answers.places[ROME].question_id == profile_question_id("acc-2", ROME)
+    assert answers.people[DOE_MENTION].question_id == profile_question_id("acc-2", DOE_MENTION)
+    assert answers.people[DOE_MENTION].lineage_id == "lin-fact-2"
+    assert answers.places[ROME].answered_at == ANSWERED
+    same = archived_profile_answers("acc-1", answers_record(), archive_account_id="acc-1", account_id="acc-1")
+    assert {k: (a.key, a.resolution, a.geonameid) for k, a in answers.places.items()} == {
+        k: (a.key, a.resolution, a.geonameid) for k, a in same.places.items()}
+
+
+@pytest.mark.parametrize("record_id, change", [
+    ("acc-2", {}),                                                       # the record id is not the archive's account
+    ("acc-1", {"account_id": "acc-2"}),                                  # the document names another account
+    ("acc-1", {"places": "Rome"}),                                       # not a list
+    ("acc-1", {"places": [{"key": ROME, "city": "Rome", "resolution": "atlas", "answered_at": "2026-11-10"}]}),
+    ("acc-1", {"places": [{"key": ROME, "city": "Rome", "resolution": "atlas", "geonameid": "2000",
+                           "answered_at": "yesterday"}]}),               # not an instant
+    ("acc-1", {"people": [{"key": "place:x", "resolution": "unknown", "answered_at": "2026-11-10T09:00:00+00:00"}]}),
+])
+def test_an_answers_record_that_is_not_the_archives_answers_is_none(record_id, change):
+    assert archived_profile_answers(record_id, answers_record(**change), archive_account_id="acc-1",
+                                    account_id="acc-1") is None
+
+
+def test_the_report_carries_the_two_documents_in_the_part_shape():
+    report = ImportReport()
+    report.confirmed_people.imported = 1
+    report.profile_answers.present = 1
+    out = report.to_json()
+    assert out["confirmed_people"] == {"imported": 1, "present": 0, "invalid": 0, "skipped": None}
+    assert out["profile_answers"] == {"imported": 0, "present": 1, "invalid": 0, "skipped": None}

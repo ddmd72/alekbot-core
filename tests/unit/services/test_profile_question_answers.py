@@ -48,6 +48,9 @@ class Answers(ProfileAnswerRepository):
         self.recorded.append(answer)
         return True
 
+    async def create_absent(self, account_id, answers) -> bool:
+        raise AssertionError("the data-export restore is not under test here")
+
 
 class FixedZones:
     async def resolve(self, account_id: str):

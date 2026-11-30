@@ -19,6 +19,7 @@ about:
   src/domain/user_data_import.py
   src/services/user_data_export_service.py
   src/services/user_data_import_service.py
+  src/services/memory_restore_service.py
   src/adapters/firestore_user_data_export_source.py
   src/adapters/firestore_mail_index_restore.py
   src/ports/user_data_export_source.py
@@ -106,7 +107,9 @@ to change them.
 11. **Agreement and data.** The first time in, the owner accepts the terms and privacy policy, and before every mail or
     drive connect a short sheet says what will be read and kept and asks for agreement; the drive sheet also asks, off
     by default, whether recordings may be transcribed. A connect without a current agreement does not start. A page
-    for the privacy policy and one for the terms are public. Settings has a row, "Data & privacy", that shows the
+    for the privacy policy and one for the terms are public. Any change to either page, down to a single character, is
+    a new version: on the next visit the agreement sheet opens again, until it is accepted; it holds nothing else back.
+    The privacy page also tells the owner they can download their data here. Settings has a row, "Data & privacy", that shows the
     dates of agreement, the contact for deleting the account, and two buttons (the next two steps).
 12. **Download my data.** One button gives the owner all their own data as a single archive of readable files: profile,
     settings, agreements, memory, conversations, reminders, tasks, skills, workspace files, the mail index and the
@@ -122,20 +125,25 @@ to change them.
     archive is read in the browser and sent in small pieces, and a protected file is opened on the server one slice at
     a time, so neither side holds it whole; a file that was cut short is refused before anything is read. Then the
     dialog asks what to restore. For an archive of the same user and account the mail index and the drive transcripts are ticked at the start;
-    memory facts never are.
+    memory never is.
     - **Mail index and transcripts** serve the case where a disconnect deleted them: once the same mailbox or drive is
       connected again, the long and costly part of indexing is not redone. They are accepted only for the same user
       and account, only for a mailbox or drive that is connected now and not in a deletion window, and never overwrite
       what already exists.
-    - **Memory facts** are added only where the fact is not in memory now; one that exists is never changed, and the
+    - **Memory** is the facts together with the list of confirmed people and the profile answers, one row of the
+      dialog. The list and the answers come first, each as a whole, and only into an account that has none yet; one
+      that exists is kept as it is. Without them a new account would ask the profile questions again and work out
+      again by model who a listed person is. Facts are added only where the fact is not in memory now; one that exists is never changed, and the
       live memory always wins. The archive may come from another account of the owner, so a new account can start with
       the old memory. A private fact of another member is left out, and so is a fact whose identity already belongs to
       another account. The search data of a restored fact is computed again, never taken from the archive; if that
       fails, the batch is refused whole and can be sent again. The dialog states four consequences before the owner
       ticks it: it cannot be undone, and anything unwanted must be removed by hand; duplicates appear when memory
       already holds the same information written again later; the search data is computed again, which takes time and
-      counts as use on the account; the list of confirmed people and the profile answers are not restored. Cards of
-      people and the summary of the owner's life are derived, and are rebuilt from the restored facts.
+      counts as use on the account; the list of confirmed people and the profile answers come back only if this account
+      has none yet. The summary at the end says, next to the facts, whether the list and the answers were restored or
+      were already there. Cards of people and the summary of the owner's life are derived, and are rebuilt from the
+      restored facts.
 
     Conversations and everything else in an archive are for the owner to keep, not to import.
 14. **Team.** Only an account owner creates an invitation, for a named email. The link opens a confirmation page, and only
@@ -168,7 +176,8 @@ to change them.
   connect, not just the page.
 - **An export never contains a secret, and a partial export never looks whole.**
 - **An import only restores what was thrown away, and never over live data.** Mail and transcripts only for the same user
-  and account; memory facts also from another account of the owner, and only when the owner ticked them.
+  and account; memory (facts, the people list, the profile answers) also from another account of the owner, and only
+  when the owner ticked it.
 - **A password is never kept.** It is used for one export or one restore and leaves no trace on the server.
 - **Indexes before deploy.** Browsing and counting facts need their composite indexes to exist before the code that
   uses them is deployed.

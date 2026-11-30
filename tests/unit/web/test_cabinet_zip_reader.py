@@ -10,12 +10,16 @@ import re
 import shutil
 import subprocess
 import zipfile
+from datetime import datetime, timezone
 
 import pytest
 
+from src.domain.confirmed_people import parse_confirmed_people
+from src.domain.profile_answers import PlaceAnswer, place_point_key
 from src.domain.user_data_import import IMPORT_BATCH_MAX_LINES, READ_FILES
 from src.utils.zip_stream import zip_stream
-from tests.support.user_data_import_world import ImportWorld, batches
+from tests.support.fact_kit import make_fact
+from tests.support.user_data_import_world import ALEX, ALEX_ACC, ImportWorld, batches, memory_batches
 from tests.unit.web.cabinet_source import STATIC
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
@@ -391,3 +395,68 @@ def test_the_overview_reads_the_manifest_and_the_record_counts_only(tmp_path):
     path.write_bytes(out.getvalue())
     found = run_node(path, "const o = await archiveOverview(blob); return { counts: o.counts, user: o.manifest.user_id };")
     assert found == {"counts": {"facts": 2, "mail": 1, "transcripts": 0}, "user": "usr-1"}
+
+
+# ── Memory: the confirmed people list and the profile answers before the facts ─────────────────────────────────────
+
+async def memory_archive():
+    """Alex's export with a confirmed people list, profile answers and a fact (the import world's stores)."""
+    world = ImportWorld()
+    await world.seed()
+    await world.people.replace(ALEX_ACC, parse_confirmed_people({
+        "user": {"name": "Alex Doe"}, "people": [{"name": "Maria Doe", "relation": "mother"},
+                                                 {"name": "Hanna Doe", "relation": "sister"}]}), "owner_script")
+    await world.answers.record(ALEX_ACC, PlaceAnswer(
+        key=place_point_key("Rome", ""), city="Rome", country="", resolution="atlas", geonameid="2000",
+        question_id="pq1", answered_at=datetime(2026, 11, 10, 9, 0, tzinfo=timezone.utc)))
+    await world.facts.add_fact(make_fact("mother is Maria", id="fact-2", account=ALEX_ACC, created_by_user_id=ALEX))
+    return await world.archive()
+
+
+def without_file(archive: bytes, name: str) -> bytes:
+    source, out = zipfile.ZipFile(io.BytesIO(archive)), io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as copy:
+        for info in source.infolist():
+            if info.filename != name:
+                copy.writestr(info.filename, source.read(info.filename))
+    return out.getvalue()
+
+
+def parsed(bodies):
+    return [{**body, "lines": [json.loads(line) for line in body["lines"]]} for body in bodies]
+
+
+async def test_memory_sends_the_people_list_and_the_profile_answers_before_the_facts(tmp_path):
+    archive = await memory_archive()
+    path = tmp_path / "memory.zip"
+    path.write_bytes(archive)
+
+    requests = run_node(path, REQUESTS.replace("importRequests(blob)", 'importRequests(blob, null, ["facts"])'))
+
+    assert [r["part"] for r in requests] == ["confirmed_people", "profile_answers", "facts"]
+    assert parsed([r["body"] for r in requests]) == parsed(memory_batches(archive))
+    assert [len(r["body"]["lines"]) for r in requests[:2]] == [1, 1]
+
+
+async def test_without_memory_chosen_neither_document_is_sent(tmp_path):
+    path = tmp_path / "memory.zip"
+    path.write_bytes(await memory_archive())
+
+    requests = run_node(path, REQUESTS.replace("importRequests(blob)", 'importRequests(blob, null, ["mail", "transcripts"])'))
+    default = run_node(path, REQUESTS)
+
+    for sent in (requests, default):
+        assert not {"confirmed_people", "profile_answers", "facts"} & {r["part"] for r in sent}
+
+
+@pytest.mark.parametrize("missing, sent", [
+    ("memory/confirmed_people.jsonl", ["profile_answers", "facts"]),
+    ("memory/profile_answers.jsonl", ["confirmed_people", "facts"]),
+])
+async def test_an_archive_without_one_of_the_documents_sends_no_batch_for_it(tmp_path, missing, sent):
+    path = tmp_path / "partial.zip"
+    path.write_bytes(without_file(await memory_archive(), missing))
+
+    requests = run_node(path, REQUESTS.replace("importRequests(blob)", 'importRequests(blob, null, ["facts"])'))
+
+    assert [r["part"] for r in requests] == sent

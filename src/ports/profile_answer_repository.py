@@ -20,3 +20,11 @@ class ProfileAnswerRepository(ABC):
     async def record(self, account_id: str, answer: OwnerAnswer) -> bool:
         """Add `answer` in one transaction (read, add, set the whole document with the time of the write). False, and
         nothing written, when its key already has an answer: the first answer for a key wins."""
+
+    @abstractmethod
+    async def create_absent(self, account_id: str, answers: ProfileAnswers) -> bool:
+        """Make `answers` the account's whole answers only when it has none (one transaction: read, then set the whole
+        document with the time of the write); True when it was written. "None" is what `get` reads as `EMPTY_ANSWERS`:
+        no document, or a stored one that holds no answer. False, and nothing written, when any answer is stored. A
+        stored document that does not parse or names another account raises ValueError, nothing written. Used by the
+        restore from a data export."""
