@@ -64,7 +64,7 @@ make format            # ruff format — a convenience, not enforced; the codeba
 make test-affected     # pytest --testmon: the unit tests testmon selects by executed Python lines
 make test-unit         # the whole unit/architecture suite, xdist, without `slow` and `timing` tests
 make check             # lint + typecheck + the unit suite without `slow` tests + the offline integration tests + the offline G2 test
-make ci                # make check + `slow` tests (RUN_SLOW_TESTS=1) + coverage gates per file and per layer; CI runs exactly this
+make ci                # make check + `slow` tests (RUN_SLOW_TESTS=1) + coverage gates per file and per layer; CI runs the same checks split into the three jobs below
 make ci-static         # CI job: lint + typecheck + the offline integration tests + the offline G2 test
 make ci-shard SHARD=K SHARDS=N [DURATIONS=f.json]  # CI job: shard K of N of the unit suite (slow tests, coverage data kept, no gate)
 make ci-coverage-gates # CI job: combine the shards' coverage data, then the global floor, per-file thresholds and per-layer floors
