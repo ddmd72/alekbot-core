@@ -5,7 +5,7 @@ connector access, never its write folder, its search scope or a writable / read-
 use for. The heading is chat's `MOUNT_LISTING_HEADING`.
 
 Public interface:
-    CONNECTOR_TOPS_HEAD, PRIMARY_STAND_IN_LABEL
+    CONNECTOR_TOPS_HEAD, CONNECTOR_STAND_IN_HEADING, PRIMARY_STAND_IN_LABEL
     ConnectorMountRow (frozen)
     connector_mount_row(mount, search, *, note, folder_paths, more) -> ConnectorMountRow
     render_connector_mount_listing(rows) -> str
@@ -24,6 +24,8 @@ from .drive_search_line import SearchLine
 CONNECTOR_TOPS_HEAD = "Folders shared with this connector on {drive}:"
 # The connector's table moved the primary pointer here because the owner's own primary drive is not shared with it:
 # the model must not read this drive as the owner's primary, only as where a path without a drive name goes.
+# The heading when a row is the stand-in: chat's heading would say the primary drive takes such paths, which here is false.
+CONNECTOR_STAND_IN_HEADING = "Drives (a path without a drive name is on the drive marked default here):"
 PRIMARY_STAND_IN_LABEL = ("default for paths without a drive name here; the user's primary drive is not shared "
                           "with this connector")
 
@@ -77,5 +79,7 @@ def _render(row: ConnectorMountRow) -> str:
 
 
 def render_connector_mount_listing(rows: Sequence[ConnectorMountRow]) -> str:
-    """The connector's `/` listing: chat's heading, then one line per visible mount."""
-    return "\n".join([MOUNT_LISTING_HEADING, *(_render(row) for row in rows)])
+    """The connector's `/` listing: chat's heading (the stand-in heading when a row is the stand-in), then one line per
+    visible mount."""
+    heading = CONNECTOR_STAND_IN_HEADING if any(row.primary_stand_in for row in rows) else MOUNT_LISTING_HEADING
+    return "\n".join([heading, *(_render(row) for row in rows)])

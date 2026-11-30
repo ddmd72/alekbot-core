@@ -7,7 +7,7 @@ from src.domain.drive_connection import DriveConnection
 from src.domain.drive_connection_state import ConnectionState
 from src.domain.drive_connector_access import ConnectorAccess
 from src.domain.drive_connector_listing import (
-    CONNECTOR_TOPS_HEAD, PRIMARY_STAND_IN_LABEL, connector_mount_row, render_connector_mount_listing,
+    CONNECTOR_STAND_IN_HEADING, CONNECTOR_TOPS_HEAD, PRIMARY_STAND_IN_LABEL, connector_mount_row, render_connector_mount_listing,
 )
 from src.domain.drive_mount import Mount
 from src.domain.drive_mounts import MOUNT_LISTING_HEADING
@@ -78,3 +78,16 @@ def test_a_stand_in_primary_is_the_default_for_unprefixed_paths_not_the_users_pr
     assert text.startswith(f"- Drive: {PRIMARY_STAND_IN_LABEL}; connected;")
     assert "; primary;" not in text and not text.startswith("- Drive: primary")
     assert "without a drive name" in text and "primary drive is not shared" in text
+
+
+def test_the_heading_follows_the_primary_case_and_never_contradicts_the_row():
+    whole = replace(DRIVE, connector_access=ConnectorAccess.whole_drive())
+    real = render_connector_mount_listing([connector_mount_row(Mount(connection=whole, primary=True), None, note="",
+                                                               folder_paths=(), more=0)]).split("\n")
+    assert real[0] == MOUNT_LISTING_HEADING and real[1].startswith("- Drive: primary;")
+    stand = render_connector_mount_listing([connector_mount_row(
+        Mount(connection=whole, primary=True, primary_stand_in=True), None, note="", folder_paths=(), more=0)]
+    ).split("\n")
+    assert stand[0] == CONNECTOR_STAND_IN_HEADING
+    assert "primary" not in stand[0] and "marked default" in stand[0]
+    assert stand[1].startswith(f"- Drive: {PRIMARY_STAND_IN_LABEL};") and stand[1].split(";")[0].count("default") == 1
