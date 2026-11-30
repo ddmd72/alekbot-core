@@ -119,8 +119,10 @@ to change them.
     transcripts, only for the same user and account, only for a mailbox or drive that is connected now and not in a
     deletion window, and never overwrites what already exists. Facts, conversations and everything else in an archive
     are for the owner to keep, not to import.
-14. **Team.** Only an account owner creates an invitation, for a named email. The link opens a confirmation page, and only
-    its button joins.
+14. **Team.** Only an account owner creates an invitation, for a named email typed into the row; a refusal (not an email
+    address, not on the access list, already invited) is shown under the field. The link opens a confirmation page, and
+    only its button joins. Each invitation in the list shows who it is for and whether it is active, accepted or expired;
+    an active one can be regenerated or revoked (after a confirmation), an expired one regenerated.
 15. **Administration.** Visible only to the system owner. It lets him see and change settings of the system, of accounts
     and of users. Nothing saves at once there: every change is previewed, then confirmed. Other people get "not found".
 

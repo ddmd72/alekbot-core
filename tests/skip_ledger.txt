@@ -281,7 +281,7 @@ tests/unit/web/test_cabinet_link_proof_flow.py :: skipif :: shutil.which('node')
 tests/unit/web/test_cabinet_memory_ui.py :: skipif :: shutil.which('node') is None :: x21  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_passkey_add_flow.py :: skipif :: _NODE :: x15  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_reminders.py :: skipif :: shutil.which('node') is None :: x11  # ci: node is on the ubuntu-latest runner image
-tests/unit/web/test_cabinet_settings.py :: skipif :: shutil.which('node') is None :: x20  # ci: node is on the ubuntu-latest runner image
+tests/unit/web/test_cabinet_settings.py :: skipif :: shutil.which('node') is None :: x26  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_shell.py :: skipif :: shutil.which('node') is None :: x5  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_xss_sinks.py :: skipif :: shutil.which('node') is None :: x1  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_zip_reader.py :: skipif :: shutil.which('node') is None :: x6  # ci: node is on the ubuntu-latest runner image
