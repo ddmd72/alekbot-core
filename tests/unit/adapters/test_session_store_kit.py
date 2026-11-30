@@ -588,9 +588,9 @@ async def test_a_batch_with_an_empty_reply_from_the_appending_call_keeps_its_bou
     assert texts(store) == SERVICE_TEXTS[6:8]
 
 
-async def test_remove_head_refreshes_updated_at_of_the_session_document():
+async def test_remove_head_refreshes_updated_at_of_the_session_document(kit_db):
     """Mutation kill: the cut refreshes the session document's `updated_at`."""
-    db = EvalDb()
+    db = new_db(kit_db)
     sid = "usr-1:C1"
     store = FirestoreSessionStore(db, SESS, max_history_length=10, batch_size=2)
     for text in ("first", "second", "third"):
