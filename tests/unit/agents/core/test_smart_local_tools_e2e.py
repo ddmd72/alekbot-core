@@ -28,6 +28,7 @@ from tests.support.fact_review_world import ReviewSessionStore
 from tests.support.firestore_eval import EvalDb
 from tests.support.gcs_fake import FakeGcs
 from tests.support.scripted_llm import RoutedLLM, ScriptedLLM, text, tool_results, tools
+from tests.support.scripted_llm import execution_context as _execution_context
 from tests.support.tool_e2e import FixedProjectPrompts, smart_message, smart_rig
 from tests.support.tool_fields import unused
 
@@ -341,3 +342,126 @@ async def test_an_ordinary_turn_returns_no_tool_activity():
     response = await smart_rig(llm, skill_service=_OneSkill()).execute(smart_message("go on"))
 
     assert "tool_activity" not in response.metadata
+
+
+# --- project mode: the per-result keep/drop choice, behind PROJECT_TOOL_RESULT_SELECTION ---------------------------
+
+CHOICE_FIELD = "tool_result_choices"
+PROJECT_CONTEXT = {"history_session_id": "project:u1:demo-project", "history_window": "full"}
+
+
+def _envelope(choices) -> str:
+    import json
+    return json.dumps({"full_response": "done", "response_summary": "done", "rich_content": None, "link_list": [],
+                       CHOICE_FIELD: choices})
+
+
+async def _first_request(monkeypatch, context, switch, provider_name=""):
+    if switch:
+        monkeypatch.setenv("PROJECT_TOOL_RESULT_SELECTION", "1")
+    else:
+        monkeypatch.delenv("PROJECT_TOOL_RESULT_SELECTION", raising=False)
+    llm = ScriptedLLM([text("done")])
+    ctx = _execution_context(llm, "smart").model_copy(update={"provider_name": provider_name})
+    await smart_rig(llm, execution_context=ctx, project_prompts=FixedProjectPrompts()).execute(smart_message("go on", **context))
+    return llm.requests[0]
+
+
+async def _first_request_hidden_schema(monkeypatch, context, hidden, switch=True):
+    """Like `_first_request`, the provider's capabilities say whether the schema reaches the model with tools."""
+    if switch:
+        monkeypatch.setenv("PROJECT_TOOL_RESULT_SELECTION", "1")
+    else:
+        monkeypatch.delenv("PROJECT_TOOL_RESULT_SELECTION", raising=False)
+    llm = ScriptedLLM([text("done")])
+    base = _execution_context(llm, "smart")
+    ctx = base.model_copy(update={"capabilities": base.capabilities.model_copy(
+        update={"schema_reaches_model_with_tools": not hidden})})
+    await smart_rig(llm, execution_context=ctx, project_prompts=FixedProjectPrompts()).execute(
+        smart_message("go on", **context))
+    return llm.requests[0]
+
+
+async def test_without_a_project_prompt_the_note_stands_alone_by_capability(monkeypatch):
+    request = await _first_request_hidden_schema(monkeypatch, {"history_window": "full"}, hidden=True)
+    notes = [p.text for p in request.messages[-1].parts if CHOICE_FIELD in (p.text or "")]
+    assert len(notes) == 1 and "This turn's context" not in notes[0]
+
+
+async def test_the_choice_field_is_in_the_schema_only_with_the_switch_on_and_project_mode(monkeypatch):
+    from src.agents.core.smart_response_agent import SmartResponseAgent
+    on_project = await _first_request(monkeypatch, PROJECT_CONTEXT, True)
+    assert CHOICE_FIELD in on_project.response_schema["properties"]
+    assert CHOICE_FIELD in on_project.response_schema["required"]
+    assert on_project.response_schema["properties"][CHOICE_FIELD]["description"]
+    assert not any(CHOICE_FIELD in (p.text or "") for p in on_project.messages[-1].parts)  # schema providers: no note
+    off_project = await _first_request(monkeypatch, PROJECT_CONTEXT, False)
+    assert off_project.response_schema == SmartResponseAgent._RESPONSE_SCHEMA
+    assert not any(CHOICE_FIELD in (p.text or "") for p in off_project.messages[-1].parts)
+    ordinary = await _first_request(monkeypatch, {}, True)
+    assert ordinary.response_schema == SmartResponseAgent._RESPONSE_SCHEMA
+    assert CHOICE_FIELD not in SmartResponseAgent._RESPONSE_SCHEMA["properties"]
+
+
+async def test_the_keyed_note_is_added_only_where_the_schema_does_not_reach_the_model(monkeypatch):
+    request = await _first_request_hidden_schema(monkeypatch, PROJECT_CONTEXT, hidden=True)
+    notes = [p.text for p in request.messages[-1].parts if CHOICE_FIELD in (p.text or "")]
+    assert len(notes) == 1   # one keyed turn note, not a second one
+    assert notes[0].count("<system") == 1 and "This turn's context (project demo-project)." in notes[0]
+    assert "Your reply's JSON object" in notes[0]
+    assert '{"tool": "<name>", "result": n, "keep": "full"|"short", "short_form": "..."}' in notes[0]
+    request = await _first_request_hidden_schema(monkeypatch, PROJECT_CONTEXT, hidden=True, switch=False)
+    assert not any(CHOICE_FIELD in (p.text or "") for p in request.messages[-1].parts)
+    shown = await _first_request_hidden_schema(monkeypatch, PROJECT_CONTEXT, hidden=False)
+    assert not any(CHOICE_FIELD in (p.text or "") for p in shown.messages[-1].parts)
+
+
+async def test_a_short_form_reaches_the_prompt_activity_and_the_full_result_stays(monkeypatch):
+    monkeypatch.setenv("PROJECT_TOOL_RESULT_SELECTION", "1")
+    llm = ScriptedLLM([tools(("use_skill", {"name": "demo-skill"})),
+                       text(_envelope([{"tool": "use_skill", "result": 1, "keep": "short", "short_form": "the demo skill, one step"}]))])
+
+    response = await smart_rig(llm, skill_service=_OneSkill(), project_prompts=FixedProjectPrompts()).execute(smart_message("go on", **PROJECT_CONTEXT))
+
+    assert "1. Do the demo." in response.metadata["tool_activity"]
+    prompt_activity = response.metadata["tool_activity_prompt"]
+    assert "Tool result (short form): the demo skill, one step" in prompt_activity
+    assert "1. Do the demo." not in prompt_activity
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+async def test_an_answer_without_a_choice_keeps_the_prompt_activity_in_full(monkeypatch):
+    monkeypatch.setenv("PROJECT_TOOL_RESULT_SELECTION", "1")
+    llm = ScriptedLLM([tools(("use_skill", {"name": "demo-skill"})), text("done")])
+
+    response = await smart_rig(llm, skill_service=_OneSkill(), project_prompts=FixedProjectPrompts()).execute(smart_message("go on", **PROJECT_CONTEXT))
+
+    assert response.metadata["tool_activity_prompt"] == response.metadata["tool_activity"]
+
+
+async def test_the_switch_off_adds_no_prompt_activity(monkeypatch):
+    monkeypatch.delenv("PROJECT_TOOL_RESULT_SELECTION", raising=False)
+    llm = ScriptedLLM([text("done")])
+
+    response = await smart_rig(llm, project_prompts=FixedProjectPrompts()).execute(smart_message("go on", **PROJECT_CONTEXT))
+
+    assert "tool_activity_prompt" not in response.metadata
+
+
+async def test_no_choice_note_when_the_schema_is_hidden_but_no_tools_are_offered(monkeypatch):
+    # With no tools the provider answers through its native schema path, so the note would only repeat the schema.
+    from src.agents.core.smart_response_agent import SmartResponseAgent
+    monkeypatch.setenv("PROJECT_TOOL_RESULT_SELECTION", "1")
+    monkeypatch.setattr(SmartResponseAgent, "_get_tool_declarations", lambda self, *args, **kwargs: [])
+    llm = ScriptedLLM([text("done")])
+    base = _execution_context(llm, "smart")
+    ctx = base.model_copy(update={"capabilities": base.capabilities.model_copy(
+        update={"schema_reaches_model_with_tools": False})})
+
+    await smart_rig(llm, execution_context=ctx, project_prompts=FixedProjectPrompts()).execute(
+        smart_message("go on", **PROJECT_CONTEXT))
+
+    request = llm.requests[0]
+    assert not request.tools
+    assert not any(CHOICE_FIELD in (p.text or "") for p in request.messages[-1].parts)
+    assert CHOICE_FIELD in request.response_schema["properties"]   # the schema still carries the field

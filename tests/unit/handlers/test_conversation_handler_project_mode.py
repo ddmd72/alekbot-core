@@ -212,6 +212,16 @@ class TestOwnerTurn:
         assert project.session.last_owner_turn_started_at == turn.started_at
         assert project.session.last_finished_owner_turn_started_at == turn.started_at
 
+    async def test_a_chosen_short_form_makes_the_prompt_text_and_the_full_result_stays_in_the_turn(self, world):
+        await world.bind()
+        world.response.metadata["tool_activity_prompt"] = (
+            "Tool call: workspace({})\n\nTool result (short form): the state file")
+        await world.handler.handle_message(turn_context("plan the week"), Channel())
+        [turn] = await world.turns()
+        assert turn.tool_activity == "Tool call: workspace({})\n\nTool result: # State"
+        assert turn.prompt_text == (
+            f"Tool call: workspace({{}})\n\nTool result (short form): the state file\n\n{ANSWER}")
+
     async def test_a_redelivered_turn_id_is_stored_once(self, world):
         await world.bind()
         for _ in range(2):

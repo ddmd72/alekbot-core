@@ -43,7 +43,8 @@ class ProjectSessionTarget:
         return ProjectTarget(owner_id=binding.created_by, slug=binding.project_slug or "")
 
     async def append_background(self, target: ProjectTarget, *, turn_id: str, text: str, answer: str,
-                                tool_activity: str = "", prompt_tokens: Optional[int] = None) -> None:
+                                tool_activity: str = "", prompt_tokens: Optional[int] = None,
+                                prompt_text: Optional[str] = None) -> None:
         await self._sessions.append_background_turn(
             target.owner_id, target.slug, turn_id=turn_id, text=text, tool_activity=tool_activity, answer=answer,
-            prompt_tokens=prompt_tokens)
+            prompt_tokens=prompt_tokens, prompt_text=prompt_text)

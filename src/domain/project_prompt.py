@@ -8,11 +8,12 @@ the message, the blueprint tail) travel in a keyed turn note at the end of the l
 Public interface:
     PROJECT_RULES_FILE, project_rules_path(slug), project_state_path(slug)
     render_project_block(slug, skill_text, rules_text, state_snapshot, nonce) -> str
-    project_turn_note_header(slug, *, has_skill, parts) -> str     # the text the provenance key wraps
+    project_turn_note_header(slug, *, has_skill, parts, tool_result_choices=False) -> str     # the text the provenance key wraps
 """
 import re
 from typing import Sequence
 
+from .project_tool_activity import TOOL_RESULT_CHOICES_NOTE
 from .untrusted_text import neutralize_system_tag, wrap_untrusted
 
 PROJECT_RULES_FILE = "rules.md"
@@ -79,9 +80,11 @@ def render_project_block(slug: str, skill_text: str, rules_text: str, state_snap
     return "\n".join(lines)
 
 
-def project_turn_note_header(slug: str, *, has_skill: bool, parts: Sequence[str]) -> str:
+def project_turn_note_header(slug: str, *, has_skill: bool, parts: Sequence[str],
+                             tool_result_choices: bool = False) -> str:
     """The code-written heading of the turn note, the one text the provenance key wraps. It names only the sections the
-    turn has (reminders, facts found for the message) and mentions the project skill only when the block holds one."""
+    turn has (reminders, facts found for the message) and mentions the project skill only when the block holds one. `tool_result_choices` (the Claude tools path with the
+    tool-result selection on) adds that field's note, so the turn has one keyed note, not two."""
     names = []
     if any(p.startswith(_REMINDERS_PART) for p in parts):
         names.append("your reminders")
@@ -92,4 +95,6 @@ def project_turn_note_header(slug: str, *, has_skill: bool, parts: Sequence[str]
         text += f" Below: {' and '.join(names)}."
     if has_skill:
         text += " The procedure in force for this project is project_skill in your instructions."
+    if tool_result_choices:
+        text += " " + TOOL_RESULT_CHOICES_NOTE
     return text

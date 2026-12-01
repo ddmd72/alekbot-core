@@ -258,6 +258,8 @@ class ProviderCapabilities(BaseModel):
     supports_json_mode: bool = False
     native_grounding: bool = False  # Google Search grounding injected at API level (Gemini only)
     supports_reasoning: bool = False  # Extended reasoning / thinking mode
+    # False when, with tools offered, the response is delivered through a terminal tool whose argument is one string, so the response schema never reaches the model
+    schema_reaches_model_with_tools: bool = True
 
 
 class LLMRequest(BaseModel):
