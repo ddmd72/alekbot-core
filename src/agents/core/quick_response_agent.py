@@ -29,6 +29,7 @@ from ...infrastructure.agent_manifest import QUICK_RESPONSE
 from ...infrastructure.delegation_engine import DelegationEngine
 from ...infrastructure.turn_key import TurnKeySource, draw_turn_key
 from ...infrastructure.turn_fingerprint import neutralize_history, scrub_reply
+from ...domain.project import HISTORY_SESSION_ID_KEY
 from ...domain.system_fingerprint import wrap_system
 from ...domain.agent import (
     AgentMessage,
@@ -176,7 +177,7 @@ class QuickResponseAgent(BaseAgent):
             AgentResponse with LLM response
         """
         text = message.payload.get("text", "")
-        session_id = message.context.get("session_id")
+        session_id = message.context.get(HISTORY_SESSION_ID_KEY) or message.context.get("session_id")
         user_id = message.context.get("user_id")
         account_id = message.context.get("account_id")
         routing_metadata = RoutingMetadata.from_dict(message.context.get("routing", {}))

@@ -170,3 +170,39 @@ async def test_quick_agent_stores_and_passes_user_id(mock_deps):
     assert kwargs["user_id"] == user_id
     assert kwargs["agent_type"] == "quick"
 
+
+
+def _quick_agent(llm, session_store, prompt_builder):
+    return QuickResponseAgent(
+        config=AgentConfig(agent_id="test", agent_type="quick_response", llm_model="gemini",
+                           metadata={"user_id": "u1"}),
+        execution_context=AgentExecutionContext(
+            agent_type="quick", provider=llm, model_name="gemini", tier=PerformanceTier.ECO,
+            capabilities=ProviderCapabilities(), resilience_port=InMemoryProviderResilience()),
+        session_store=session_store,
+        prompt_builder=prompt_builder,
+    )
+
+
+@pytest.mark.asyncio
+async def test_quick_reads_the_history_session_when_the_context_names_one(mock_deps):
+    llm, session_store, prompt_builder = mock_deps
+    msg = AgentMessage.create(
+        sender="user", recipient="test", intent=AgentIntent.QUERY, payload={"text": "hi"},
+        context={"user_id": "u1", "session_id": "u1:C1", "history_session_id": "project:u1:demo-project"})
+
+    await _quick_agent(llm, session_store, prompt_builder).execute(msg)
+
+    session_store.load_session.assert_awaited_once_with("project:u1:demo-project")
+
+
+@pytest.mark.asyncio
+async def test_quick_reads_its_own_session_on_an_ordinary_turn(mock_deps):
+    llm, session_store, prompt_builder = mock_deps
+    msg = AgentMessage.create(
+        sender="user", recipient="test", intent=AgentIntent.QUERY, payload={"text": "hi"},
+        context={"user_id": "u1", "session_id": "u1:C1"})
+
+    await _quick_agent(llm, session_store, prompt_builder).execute(msg)
+
+    session_store.load_session.assert_awaited_once_with("u1:C1")

@@ -304,3 +304,40 @@ def test_the_scripted_calls_use_every_declared_field():
     assert unused("smart_local", "propose_memory_facts", [PROPOSE]) == []
     assert unused("smart_local", "draft_skill", [DRAFT]) == []
     assert unused("smart_local", "workspace", WORKSPACE_CALLS) == []
+
+
+# --- project mode: this turn's tool activity comes back in the response metadata (PROJECT_CHANNELS_RFC §5.2) -----
+
+class _OneSkill:
+    async def list_skills(self, user_id):
+        return [Skill(name="demo-skill", description="Use for the demo.", body="1. Do the demo.", version=1)]
+
+
+async def test_a_project_turn_returns_its_tool_activity_in_the_metadata():
+    llm = ScriptedLLM([tools(("use_skill", {"name": "demo-skill"})), text("done")])
+    rig = smart_rig(llm, skill_service=_OneSkill())
+
+    response = await rig.execute(smart_message("go on", history_session_id="project:u1:demo-project",
+                                               history_window="full"))
+
+    activity = response.metadata["tool_activity"]
+    assert 'Tool call: use_skill({"name": "demo-skill"})' in activity
+    assert "Tool result: " in activity and "1. Do the demo." in activity
+    assert "go on" not in activity  # only the tool parts, never the user's text
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+async def test_a_project_turn_with_no_tool_returns_an_empty_activity():
+    llm = ScriptedLLM([text("done")])
+
+    response = await smart_rig(llm).execute(smart_message("go on", history_window="full"))
+
+    assert response.metadata["tool_activity"] == ""
+
+
+async def test_an_ordinary_turn_returns_no_tool_activity():
+    llm = ScriptedLLM([tools(("use_skill", {"name": "demo-skill"})), text("done")])
+
+    response = await smart_rig(llm, skill_service=_OneSkill()).execute(smart_message("go on"))
+
+    assert "tool_activity" not in response.metadata

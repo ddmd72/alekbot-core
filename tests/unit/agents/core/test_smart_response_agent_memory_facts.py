@@ -131,3 +131,26 @@ async def test_call_routes_to_service_with_user_and_origin_session_and_surfaces_
         sent = "\n".join([request.system_instruction or ""]
                          + [p.model_dump_json() for m in request.messages for p in m.parts])
         assert "9f3e" not in sent
+
+
+async def test_tool_not_offered_in_project_mode():
+    agent, llm = _agent(_service())
+    llm.generate_content = AsyncMock(return_value=_resp("answer"))
+    message = _message(interactive_delivery=True)
+    message.context["history_session_id"] = "project:u1:demo-project"
+    message.context["history_window"] = "full"
+
+    await agent.execute(message)
+
+    assert "propose_memory_facts" not in _tool_names(llm)
+
+
+async def test_tool_not_offered_when_only_the_window_is_full():
+    agent, llm = _agent(_service())
+    llm.generate_content = AsyncMock(return_value=_resp("answer"))
+    message = _message(interactive_delivery=True)
+    message.context["history_window"] = "full"
+
+    await agent.execute(message)
+
+    assert "propose_memory_facts" not in _tool_names(llm)

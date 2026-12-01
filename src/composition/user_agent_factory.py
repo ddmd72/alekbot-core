@@ -211,6 +211,7 @@ class UserAgentFactory(AgentFactoryPort):
         self.coordinator = coordinator
         self.user_repo = user_repo
         self.session_store = services.session_store
+        self.history_reader = services.history_reader or services.session_store
         self.embedding_service = services.embedding_service
         self.fact_search = fact_search
         self.repository = services.repository
@@ -455,7 +456,7 @@ class UserAgentFactory(AgentFactoryPort):
 
         quick_agent = create_quick_response_agent(
             execution_context=quick_context,
-            session_store=self.session_store,
+            session_store=self.history_reader,
             prompt_builder=prompt_builder,
             repository=self.repository,
             embedding_service=self.embedding_service,
@@ -469,7 +470,7 @@ class UserAgentFactory(AgentFactoryPort):
 
         smart_agent = create_smart_response_agent(
             execution_context=smart_context,
-            session_store=self.session_store,
+            session_store=self.history_reader,
             prompt_builder=prompt_builder,
             resolver=TaskExecutionResolver(self.context_builder),
             user_config=effective,
@@ -519,7 +520,7 @@ class UserAgentFactory(AgentFactoryPort):
             quick_agent_id=quick_agent.agent_id,
             smart_agent_id=smart_agent.agent_id,
             user_id=user_id,
-            session_store=self.session_store,
+            session_store=self.history_reader,
             repository=self.repository,
             embedding_service=self.embedding_service,
             fact_search=self.fact_search,

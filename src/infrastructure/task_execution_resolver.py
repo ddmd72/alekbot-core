@@ -48,9 +48,12 @@ class ExecutionOverride:
         execution_context: provider/model/tier resolved for this call.
         thinking_effort: "low" / "medium" / "high"; ``None`` means "no
             override on top of agent default".
+        pinned: the override is a project's execution setting (PROJECT_CHANNELS_RFC §5.1): its thinking effort beats
+            ``context["thinking_effort"]`` and the complexity resolver is not consulted.
     """
     execution_context: AgentExecutionContext
     thinking_effort: Optional[str] = None
+    pinned: bool = False
 
 
 class TaskExecutionResolver:
