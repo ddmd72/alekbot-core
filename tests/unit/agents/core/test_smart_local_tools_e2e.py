@@ -446,3 +446,22 @@ async def test_the_switch_off_adds_no_prompt_activity(monkeypatch):
     response = await smart_rig(llm, project_prompts=FixedProjectPrompts()).execute(smart_message("go on", **PROJECT_CONTEXT))
 
     assert "tool_activity_prompt" not in response.metadata
+
+
+async def test_no_choice_note_when_the_schema_is_hidden_but_no_tools_are_offered(monkeypatch):
+    # With no tools the provider answers through its native schema path, so the note would only repeat the schema.
+    from src.agents.core.smart_response_agent import SmartResponseAgent
+    monkeypatch.setenv("PROJECT_TOOL_RESULT_SELECTION", "1")
+    monkeypatch.setattr(SmartResponseAgent, "_get_tool_declarations", lambda self, *args, **kwargs: [])
+    llm = ScriptedLLM([text("done")])
+    base = _execution_context(llm, "smart")
+    ctx = base.model_copy(update={"capabilities": base.capabilities.model_copy(
+        update={"schema_reaches_model_with_tools": False})})
+
+    await smart_rig(llm, execution_context=ctx, project_prompts=FixedProjectPrompts()).execute(
+        smart_message("go on", **PROJECT_CONTEXT))
+
+    request = llm.requests[0]
+    assert not request.tools
+    assert not any(CHOICE_FIELD in (p.text or "") for p in request.messages[-1].parts)
+    assert CHOICE_FIELD in request.response_schema["properties"]   # the schema still carries the field
