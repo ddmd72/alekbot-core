@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 # Domain types — canonical definitions in domain/llm.py.
 # Re-exported here for backward compatibility with existing imports.
 from ..domain.llm import (
+    CacheLifetime,
     ToolCall,
     MessagePart,
     Message,
@@ -112,6 +113,10 @@ class AgentExecutionContext(BaseModel):
 
     # Provider name string for structured logging (e.g. "gemini", "claude").
     provider_name: str = ""
+
+    # The cache lifetime class this context was built with (the proxy in `provider` carries the same one). Kept on
+    # the context so whoever holds the context can read it without looking through the provider wrappers.
+    cache_lifetime: CacheLifetime = CacheLifetime.STANDARD
 
     # Optional fallback used by BaseAgent._call_llm on FAILOVER_TRIGGER_TYPES.
     # Populated by AgentContextBuilder from AgentProviderStrategy.STRATEGIES["fallback"].

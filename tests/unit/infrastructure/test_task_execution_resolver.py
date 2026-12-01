@@ -345,7 +345,8 @@ def test_next_provider_override_carries_cache_lifetime():
     from src.domain.llm import CacheLifetime
 
     builder = MagicMock()
-    builder.resolve_next_provider = MagicMock(return_value=_make_ctx(model_name="rotated"))
+    ctx = _make_ctx(model_name="rotated").model_copy(update={"cache_lifetime": CacheLifetime.LONG})
+    builder.resolve_next_provider = MagicMock(return_value=ctx)
     resolver = TaskExecutionResolver(builder)
 
     override = resolver.next_provider_override(
@@ -364,3 +365,24 @@ def test_execution_override_default_lifetime_is_standard():
     from src.domain.llm import CacheLifetime
 
     assert ExecutionOverride(execution_context=_make_ctx()).cache_lifetime == CacheLifetime.STANDARD
+
+
+def test_override_refuses_a_lifetime_that_disagrees_with_its_context():
+    from src.domain.llm import CacheLifetime
+
+    with pytest.raises(ValueError, match="disagrees"):
+        ExecutionOverride(execution_context=_make_ctx(), cache_lifetime=CacheLifetime.LONG)
+    long_ctx = _make_ctx().model_copy(update={"cache_lifetime": CacheLifetime.LONG})
+    with pytest.raises(ValueError, match="disagrees"):
+        ExecutionOverride(execution_context=long_ctx)
+
+
+def test_for_context_reads_the_lifetime_from_the_context():
+    from src.domain.llm import CacheLifetime
+
+    long_ctx = _make_ctx().model_copy(update={"cache_lifetime": CacheLifetime.LONG})
+    override = ExecutionOverride.for_context(long_ctx, thinking_effort="low")
+    assert override.cache_lifetime == CacheLifetime.LONG
+    assert override.execution_context is long_ctx
+    assert override.thinking_effort == "low"
+    assert ExecutionOverride.for_context(_make_ctx()).cache_lifetime == CacheLifetime.STANDARD

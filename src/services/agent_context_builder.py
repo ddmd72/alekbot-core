@@ -508,6 +508,7 @@ class AgentContextBuilder:
             tier=tier,
             capabilities=capabilities,
             provider_name=provider_name,
+            cache_lifetime=cache_lifetime,
             fallback_provider=fallback_llm,
             fallback_model_name=fallback_model_name,
             fallback_provider_name=resolved_fallback_name,

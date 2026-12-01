@@ -49,10 +49,32 @@ class ExecutionOverride:
         execution_context: provider/model/tier resolved for this call.
         thinking_effort: "low" / "medium" / "high"; ``None`` means "no
             override on top of agent default".
+        cache_lifetime: the lifetime a provider rotation asks for again. It must equal
+            ``execution_context.cache_lifetime`` (the lifetime the wire uses): a mismatch is refused at construction,
+            so the first attempt and a rotated one cannot disagree. Producers use ``for_context`` and set it once.
     """
     execution_context: AgentExecutionContext
     thinking_effort: Optional[str] = None
     cache_lifetime: CacheLifetime = CacheLifetime.STANDARD
+
+    def __post_init__(self) -> None:
+        if self.execution_context.cache_lifetime != self.cache_lifetime:
+            raise ValueError(
+                f"ExecutionOverride.cache_lifetime={self.cache_lifetime.value} disagrees with its "
+                f"execution_context.cache_lifetime={self.execution_context.cache_lifetime.value}"
+            )
+
+    @classmethod
+    def for_context(
+        cls, execution_context: AgentExecutionContext, thinking_effort: Optional[str] = None,
+    ) -> "ExecutionOverride":
+        """The override of a resolved context: the lifetime is read from the context, never set twice. A project
+        execution builds its context with ``AgentContextBuilder.build(..., cache_lifetime=CacheLifetime.LONG)``."""
+        return cls(
+            execution_context=execution_context,
+            thinking_effort=thinking_effort,
+            cache_lifetime=execution_context.cache_lifetime,
+        )
 
 
 class TaskExecutionResolver:

@@ -1298,12 +1298,12 @@ class TestSmartProviderRotation:
             task_id="t", agent_id=smart_agent.agent_id, result=SmartResponse(text="ok")
         )
         smart_agent._run = AsyncMock(side_effect=[self._locked("claude"), self._locked("openai"), success])
-        long_override = ExecutionOverride(
-            execution_context=self._override_on("claude").execution_context, cache_lifetime=CacheLifetime.LONG,
-        )
-        rotated = ExecutionOverride(
-            execution_context=self._override_on("openai").execution_context, cache_lifetime=CacheLifetime.LONG,
-        )
+        def _long(provider_name):
+            ctx = self._override_on(provider_name).execution_context
+            return ExecutionOverride.for_context(ctx.model_copy(update={"cache_lifetime": CacheLifetime.LONG}))
+
+        long_override = _long("claude")
+        rotated = _long("openai")
         smart_agent.resolver.next_provider_override = MagicMock(side_effect=[rotated, self._override_on("gemini")])
         message = create_query_message("hi")
         message.context["execution_override"] = long_override

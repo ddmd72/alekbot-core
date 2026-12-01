@@ -613,3 +613,10 @@ def test_resolve_next_provider_default_lifetime_is_standard(builder_with_cache):
         "smart", resolved(UserBotConfig()), PerformanceTier.PERFORMANCE, attempted={"openai"},
     )
     assert _proxy_lifetime(ctx) == CacheLifetime.STANDARD
+
+
+def test_built_context_carries_its_lifetime(builder_with_cache):
+    ctx = builder_with_cache.build("consolidation", resolved(UserBotConfig()), cache_lifetime=CacheLifetime.LONG)
+    assert ctx.cache_lifetime == CacheLifetime.LONG
+    assert ctx.provider._cache_config.lifetime == ctx.cache_lifetime
+    assert builder_with_cache.build("consolidation", resolved(UserBotConfig())).cache_lifetime == CacheLifetime.STANDARD
