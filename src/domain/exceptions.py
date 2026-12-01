@@ -444,3 +444,21 @@ class FileNotResolved(Exception):
 class EmailFileNotTransferable(Exception):
     """An `email:` ref was given to a path that needs the file's bytes (save to the drive, copy, send) before U4b builds
     it. The message is the honest line for the model (`email_open_texts.EMAIL_FILE_NOT_TRANSFERABLE_NOTE`)."""
+
+
+class ProjectContentTooLarge(ValueError):
+    """A project turn, frame, fold output or state snapshot passes what one store commit can hold
+    (PROJECT_CHANNELS_RFC §5.2). Refused before anything is written; the caller shrinks it (the turn path trims tool
+    results) and stores again. `what` names the content, `size` and `limit` are UTF-8 bytes."""
+
+    def __init__(self, what: str, size: int, limit: int) -> None:
+        super().__init__(f"{what} is {size} bytes, over the {limit}-byte limit of one commit")
+        self.what = what
+        self.size = size
+        self.limit = limit
+
+
+class ProjectSessionOvertaken(RuntimeError):
+    """A project session read was overtaken by a fold commit on every attempt (PROJECT_CHANNELS_RFC §5.2): the turns of
+    the generation it read were gone, or the state snapshot belonged to another generation. Never answered with a
+    partial session or an empty snapshot; the caller retries the turn."""

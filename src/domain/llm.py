@@ -217,9 +217,17 @@ class AutomaticFunctionCallingConfig(BaseModel):
     mode: str = "AUTO"  # AUTO, NONE, ANY
 
 
+class CacheLifetime(str, Enum):
+    """Provider-neutral prompt cache lifetime class (PROJECT_CHANNELS_RFC §5.4). Each adapter maps it to what its
+    provider offers; `long` is asked for by a project execution."""
+    STANDARD = "standard"
+    LONG = "long"
+
+
 class PromptCacheConfig(BaseModel):
     """Provider-agnostic cache configuration for prompt caching."""
     enabled: bool = False
+    lifetime: CacheLifetime = CacheLifetime.STANDARD   # no reader yet: the adapters map it in a later slice
     # Multi-turn loop caching: when True, the adapter places an additional
     # cache_control breakpoint on the last content block of the messages
     # array. On the next turn the prefix up to (and including) that block is

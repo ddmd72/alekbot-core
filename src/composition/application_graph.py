@@ -47,6 +47,7 @@ from src.composition.memory_search_setup import build_memory_search
 from src.composition.memory_setup import Memory, build_memory
 from src.composition.notification_setup import Notifications, build_notifications
 from src.composition.operations_setup import Operations, build_billing_agent, build_operations
+from src.composition.project_setup import Projects, build_projects
 from src.composition.session_routing_setup import SessionRouting, build_session_routing
 from src.composition.companion_extractor_runner import CompanionExtractorRunner
 from src.composition.fact_profile_setup import LazyAtlas
@@ -172,6 +173,7 @@ class ApplicationGraph:
     html_renderer: Optional[HtmlRendererPort]
     # the fact search (FACT_PROFILE_RFC §5); no caller yet
     fact_search: FactSearchPort
+    projects: Projects    # project channels: store, session, history reader (PROJECT_CHANNELS_RFC §5.2); no caller yet
     # The voice MCP token kind's key (LELIK_VOICE_MCP_RFC §5.2), validated before anything else is built; consumed by
     # main()'s voice and MCP wiring. None: no key, every voice token refused. Never in a repr.
     voice_mcp_signing_key: Optional[str] = field(default=None, repr=False)
@@ -221,6 +223,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         bill_usage=True,                   # the one quota service, which bills the indexing job's account too
         document_backends=documents)
     billing_agent = build_billing_agent(container.quota_service)
+    projects = build_projects(db_client, env_config, session_store=container.session_store)
     coordinator = _build_coordinator(container, ops, billing_agent)
     job_registry, image_registry, video_registry = _build_generation_registries(
         config, boot.deploy_topology, ops.task_queue)
@@ -310,7 +313,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         localization=languages.localization, cipher=boot.cipher, digest_key=boot.digest_key,
         agent_task_queue=ops.task_queue, billing_agent=billing_agent,
         html_renderer=notifications.html_renderer, fact_search=memory_search.fact_search,
-        place_atlas=memory_search.place_atlas, voice_mcp_signing_key=boot.voice_mcp_signing_key,
+        place_atlas=memory_search.place_atlas, voice_mcp_signing_key=boot.voice_mcp_signing_key, projects=projects,
     )
 
 

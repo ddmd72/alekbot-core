@@ -1,0 +1,113 @@
+"""ProjectSessionService (PROJECT_CHANNELS_RFC §4, §5.2, §5.3) over the real `FirestoreProjectStore` on the evaluating
+Firestore fake: what the service stores and what a reader of the project session gets back."""
+from datetime import timedelta
+
+import pytest
+
+import src.services.project_session_service as service_module
+from src.adapters.firestore_project_store import FirestoreProjectStore
+from src.domain.project import ProjectExecutionSetting, TurnKind
+from src.domain.user import PerformanceTier
+from src.services.project_session_service import ProjectSessionService
+from tests.support.clock_instants import UTC_MIDNIGHT, pin_datetime
+from tests.support.firestore_eval import EvalDb
+
+T0 = UTC_MIDNIGHT.utc + timedelta(hours=9)
+SETTING = ProjectExecutionSetting(provider="claude", tier=PerformanceTier.PERFORMANCE, thinking_effort="medium")
+SID = "project:u1:demo-project"
+
+
+class World:
+    def __init__(self, monkeypatch) -> None:
+        self.monkeypatch = monkeypatch
+        self.db = EvalDb()
+        self.store = FirestoreProjectStore(self.db, "eval_projects")
+        self.keys = iter(["amber-falcon-river", "second-draw-unused"])
+        self.service = ProjectSessionService(self.store, draw_key=lambda: next(self.keys))
+        self.at(T0)
+
+    def at(self, instant) -> None:
+        pin_datetime(self.monkeypatch, service_module, instant)
+
+
+@pytest.fixture
+def world(monkeypatch):
+    return World(monkeypatch)
+
+
+class TestProjectSessionService:
+    async def test_create_draws_the_key_once_and_returns_the_stored_project_after(self, world):
+        created = await world.service.create_project("u1", "demo-project", "demo-template", SETTING)
+        assert created.provenance_key == "amber-falcon-river" and created.created_at == T0
+        again = await world.service.create_project("u1", "demo-project", "other", SETTING)
+        assert again == created
+        assert await world.service.provenance_key("u1", "demo-project") == "amber-falcon-river"
+        assert await world.service.provenance_key("u1", "missing") is None
+
+    async def test_an_owner_turn_carries_its_start_mark_and_its_prompt_text(self, world):
+        await world.service.create_project("u1", "demo-project", "demo-template", SETTING)
+        started = await world.service.mark_owner_turn_start("u1", "demo-project")
+        project = await world.service.get_project("u1", "demo-project")
+        assert project.session.owner_turn_in_progress(T0 + timedelta(minutes=1), timedelta(minutes=30))
+
+        world.at(T0 + timedelta(minutes=2))
+        turn = await world.service.append_owner_turn(
+            "u1", "demo-project", turn_id="C0PROJ1:1730000001.1", started_at=started, text="plan the week",
+            tool_activity="Tool call: workspace({})\n\nTool result: # State", answer="Monday: topic alpha",
+            prompt_tokens=41000)
+        assert (turn.seq, turn.kind, turn.started_at, turn.created_at) == (1, TurnKind.OWNER, T0,
+                                                                          T0 + timedelta(minutes=2))
+        assert turn.prompt_text == "Tool call: workspace({})\n\nTool result: # State\n\nMonday: topic alpha"
+        project = await world.service.get_project("u1", "demo-project")
+        assert not project.session.owner_turn_in_progress(T0 + timedelta(minutes=3), timedelta(minutes=30))
+        assert project.session.last_owner_seq == 1
+
+    async def test_member_and_background_turns_are_not_owner_activity(self, world):
+        await world.service.create_project("u1", "demo-project", "demo-template", SETTING)
+        member = await world.service.append_member_turn(
+            "u1", "demo-project", turn_id="C0PROJ1:1730000002.1", author_user_id="u2", author_display_name="Member",
+            text="add a check", prompt_text="[Member] add a check")
+        background = await world.service.append_background_turn(
+            "u1", "demo-project", turn_id="reminder:42", text="reminder: weekly check", tool_activity="", answer="Topic beta starts now",
+            prompt_tokens=None)
+        assert (member.seq, background.seq) == (1, 2)
+        assert background.prompt_text == "Topic beta starts now"
+        session = (await world.service.get_project("u1", "demo-project")).session
+        assert session.last_owner_turn_started_at is None and session.last_owner_seq is None
+
+    async def test_history_of_a_project_id_is_the_current_generation_as_messages(self, world):
+        await world.service.create_project("u1", "demo-project", "demo-template", SETTING)
+        started = await world.service.mark_owner_turn_start("u1", "demo-project")
+        await world.service.append_owner_turn("u1", "demo-project", turn_id="C0PROJ1:1730000001.1", started_at=started,
+                                              text="plan the week",
+                                              tool_activity="", answer="Monday: topic alpha", prompt_tokens=100)
+        await world.service.append_member_turn("u1", "demo-project", turn_id="C0PROJ1:1730000002.1", author_user_id="u2",
+                                               author_display_name="Member", text="ok",
+                                               prompt_text="[Member] ok")
+        history = await world.service.load_history(SID)
+        assert [(m.role, m.parts[0].text) for m in history] == [
+            ("user", "plan the week"), ("model", "Monday: topic alpha"), ("user", "[Member] ok")]
+        assert (await world.service.load_session("u1", "demo-project")).turns[0].answer == "Monday: topic alpha"
+        assert await world.service.load_history("u1:C0PROJ1") is None
+        assert await world.service.load_history("project:u1:missing") is None
+
+    async def test_turns_of_a_missing_project_are_not_stored(self, world, caplog):
+        assert await world.service.append_member_turn(
+            "u1", "missing", turn_id="C0PROJ1:1730000003.1", author_user_id="u2", author_display_name="Member", text="hi",
+            prompt_text="[Member] hi") is None
+        assert world.db.collection("eval_projects/u1:missing/turns").docs == {}
+        assert "member turn for missing project" in caplog.text
+
+    async def test_a_redelivered_background_run_is_stored_once(self, world):
+        await world.service.create_project("u1", "demo-project", "demo-template", SETTING)
+        runs = [await world.service.append_background_turn(
+            "u1", "demo-project", turn_id="reminder:42:2026-11-02T09:00", text="reminder: weekly check", tool_activity="",
+            answer="Topic beta starts now", prompt_tokens=None) for _ in range(2)]
+        assert runs[0] == runs[1] and runs[0].seq == 1
+        assert [t.seq for t in (await world.service.load_session("u1", "demo-project")).turns] == [1]
+
+    async def test_the_first_state_snapshot_is_stored_with_the_project(self, world):
+        await world.service.create_project("u1", "demo-project", "demo-template", SETTING,
+                                           state_snapshot="# State\n\n## Focus\ntopic alpha")
+        session = await world.service.load_session("u1", "demo-project")
+        assert session.state_snapshot == "# State\n\n## Focus\ntopic alpha"

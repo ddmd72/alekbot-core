@@ -1,0 +1,114 @@
+"""The project session (docs/10_rfcs/PROJECT_CHANNELS_RFC.md §4, §5.2, §5.3): create a project, load the current
+generation, append owner, member and background turns, mark an owner turn's start, read the project's provenance key.
+
+The provenance key is drawn once, when the project is created (owner decision, §5.3); the drawing function is injected
+(composition passes the turn-key source of `src/infrastructure/turn_key.py`, which services may not import).
+"""
+from datetime import datetime, timezone
+from typing import Callable, List, Optional
+
+from ..domain.llm import Message
+from ..domain.project import (
+    Project,
+    ProjectExecutionSetting,
+    ProjectSession,
+    ProjectTurn,
+    ProjectTurnDraft,
+    TurnKind,
+    parse_project_session_id,
+    turns_to_history,
+)
+from ..domain.project_tool_activity import build_turn_prompt_text
+from ..ports.project_store_port import ProjectStorePort
+from ..utils.logger import logger
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class ProjectSessionService:
+    """The session operations the turn path, notify and the fold use, over `ProjectStorePort`."""
+
+    def __init__(self, store: ProjectStorePort, draw_key: Callable[[], str]) -> None:
+        self._store = store
+        self._draw_key = draw_key
+
+    async def create_project(self, user_id: str, slug: str, template: str, execution: ProjectExecutionSetting,
+                             state_snapshot: str = "") -> Project:
+        """The user's project `slug`, created with a freshly drawn provenance key and the first generation's state
+        snapshot when it does not exist yet; an existing project is returned as stored (its key is never drawn
+        again)."""
+        project = Project(user_id=user_id, slug=slug, template=template, created_at=_now(), execution=execution,
+                          provenance_key=self._draw_key())
+        if await self._store.create_project(project, state_snapshot):
+            logger.info("[ProjectSession] created %s (template %s)", project.record_id, template)
+            return project
+        existing = await self._store.get_project(user_id, slug)
+        if existing is None:    # created and deleted between the two calls: nothing to return but a failure
+            raise RuntimeError(f"project {project.record_id} neither created nor found")
+        return existing
+
+    async def get_project(self, user_id: str, slug: str) -> Optional[Project]:
+        return await self._store.get_project(user_id, slug)
+
+    async def load_session(self, user_id: str, slug: str) -> Optional[ProjectSession]:
+        """The project and the turns of its current generation, in order; None when there is no such project."""
+        return await self._store.load_session(user_id, slug)
+
+    async def load_history(self, session_id: str) -> Optional[List[Message]]:
+        """The current generation of a `project:` history id as conversation messages; None for any other id or a
+        project that does not exist."""
+        parsed = parse_project_session_id(session_id)
+        if parsed is None:
+            return None
+        session = await self._store.load_session(*parsed)
+        return None if session is None else turns_to_history(session.turns)
+
+    async def provenance_key(self, user_id: str, slug: str) -> Optional[str]:
+        """The project's provenance key, drawn once at create; None when there is no such project."""
+        project = await self._store.get_project(user_id, slug)
+        return None if project is None else project.provenance_key
+
+    async def mark_owner_turn_start(self, user_id: str, slug: str) -> datetime:
+        """Record that an owner turn starts now and return the mark; the turn carries it to `append_owner_turn`."""
+        started_at = _now()
+        if not await self._store.mark_owner_turn_started(user_id, slug, started_at):
+            logger.warning("[ProjectSession] owner turn start on missing project %s:%s", user_id, slug)
+        return started_at
+
+    async def append_owner_turn(self, user_id: str, slug: str, *, turn_id: str, started_at: datetime, text: str,
+                                tool_activity: str, answer: str, prompt_tokens: Optional[int],
+                                prompt_text: Optional[str] = None) -> Optional[ProjectTurn]:
+        """Store an owner turn once per `turn_id` (the chat turn's id). `prompt_text` defaults to the tool activity
+        followed by the answer. A turn one store commit cannot hold raises `ProjectContentTooLarge` (the turn path
+        trims tool results and stores again — later slice)."""
+        return await self._append(user_id, slug, turn_id, ProjectTurnDraft(
+            kind=TurnKind.OWNER, created_at=_now(), started_at=started_at, text=text, tool_activity=tool_activity,
+            answer=answer, prompt_tokens=prompt_tokens,
+            prompt_text=build_turn_prompt_text(tool_activity, answer) if prompt_text is None else prompt_text))
+
+    async def append_member_turn(self, user_id: str, slug: str, *, turn_id: str, author_user_id: str,
+                                 author_display_name: str, text: str, prompt_text: str) -> Optional[ProjectTurn]:
+        """Store another member's message (never answered) once per `turn_id` (the platform message's id).
+        `prompt_text` is the labelled text the history sends; the label is the caller's (model-facing wording)."""
+        return await self._append(user_id, slug, turn_id, ProjectTurnDraft(
+            kind=TurnKind.MEMBER, created_at=_now(), author_user_id=author_user_id,
+            author_display_name=author_display_name, text=text, prompt_text=prompt_text))
+
+    async def append_background_turn(self, user_id: str, slug: str, *, turn_id: str, text: str, tool_activity: str,
+                                     answer: str, prompt_tokens: Optional[int],
+                                     prompt_text: Optional[str] = None) -> Optional[ProjectTurn]:
+        """Store a background run into the project session (a reminder) once per `turn_id` (the run's fire key);
+        not owner activity."""
+        return await self._append(user_id, slug, turn_id, ProjectTurnDraft(
+            kind=TurnKind.BACKGROUND, created_at=_now(), text=text, tool_activity=tool_activity, answer=answer,
+            prompt_tokens=prompt_tokens,
+            prompt_text=build_turn_prompt_text(tool_activity, answer) if prompt_text is None else prompt_text))
+
+    async def _append(self, user_id: str, slug: str, turn_id: str, draft: ProjectTurnDraft) -> Optional[ProjectTurn]:
+        turn = await self._store.append_turn(user_id, slug, draft, turn_id)
+        if turn is None:
+            logger.error("[ProjectSession] %s turn for missing project %s:%s not stored", draft.kind.value, user_id,
+                         slug)
+        return turn

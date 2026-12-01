@@ -1,0 +1,511 @@
+"""Firestore ProjectStorePort (docs/10_rfcs/PROJECT_CHANNELS_RFC.md §5.2; Firestore only, no object store).
+
+Layout under the collection `{prefix}projects`:
+- the record `{user_id}:{slug}`: `Project` fields with the session state in the map `session`; no large text;
+- `turns/{seq:09d}`: the turn's metadata as fields (seq, kind, created_at, author, prompt_tokens, started_at, turn_id)
+  and its content (text, full tool activity, answer, prompt text — kept apart) as one JSON string;
+- `turn_ids/{sha256(turn_id)}`: create-only marker of a stored turn (`turn_id`, `seq`), so a retried append is not
+  stored twice; markers are never deleted with their turn;
+- `state/snapshot` (the generation's `state.md` snapshot), `folds/pending` (the pending fold's output),
+  `frames/last_owner` (the request frame of the last owner turn).
+
+A text is inline in `payload` when it fits in `chunk_bytes` (UTF-8), else split into `<doc>/chunks/{version}.{n}`
+(`data`), with `version` and `chunks` = n on the document. The version is fixed for one content (a turn is never
+rewritten; a snapshot is per generation, a frame per owner seq, a fold output per fold id), and the chunks of the
+replaced version are deleted in the replacing commit: a reader never mixes two versions; one that finds a chunk gone was
+overtaken and reads the document again.
+
+Every read-modify-write of the record runs in one transaction that reads the record first (`_read_record`): a turn
+(record update, marker, turn document, its chunks) is one commit, so concurrent appends conflict on the record and the
+loser re-runs on the new `next_seq`. One commit holds at most 10 MiB: a text over `MAX_CONTENT_BYTES` is refused with
+`ProjectContentTooLarge` before the transaction. The user listing is one equality (no composite index), sorted in code.
+"""
+import hashlib
+import json
+from datetime import datetime
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from google.cloud import firestore
+from google.api_core.exceptions import NotFound
+from google.cloud.firestore import FieldFilter
+
+from ..domain.exceptions import ProjectContentTooLarge, ProjectSessionOvertaken
+from ..domain.project import (
+    PendingFold,
+    Project,
+    ProjectExecutionSetting,
+    ProjectSession,
+    ProjectSessionState,
+    ProjectTurn,
+    ProjectTurnDraft,
+    RequestFrame,
+    SessionCut,
+    TurnKind,
+    project_record_id,
+)
+from ..ports.project_store_port import ProjectStorePort
+from ..utils.logger import logger
+
+CHUNK_BYTES = 800_000                 # a document holds at most 1 MiB; the rest of a document stays small
+MAX_CONTENT_BYTES = 9 * 1024 * 1024   # one commit holds at most 10 MiB; the record, marker and metadata fit in the rest
+_TURNS = "turns"
+_TURN_IDS = "turn_ids"
+_CHUNKS = "chunks"
+_TURN_CONTENT = ("text", "tool_activity", "answer", "prompt_text")
+_FRAME_META = ("owner_seq", "saved_at")
+_FOLD_META = ("fold_id", "generation", "active_from_seq", "kept_seqs", "stored_at")
+_TURN_VERSION = "t"                   # a turn's content is written once
+_READ_ATTEMPTS = 2                    # a read overtaken by a replace or delete is made again once
+
+
+def split_utf8(text: str, max_bytes: int) -> List[str]:
+    """`text` cut into pieces of at most `max_bytes` UTF-8 bytes, never inside a character; joined they are `text`.
+    A `max_bytes` below one character's length yields that character whole."""
+    data = text.encode("utf-8")
+    pieces: List[str] = []
+    start = 0
+    while start < len(data):
+        end = min(start + max_bytes, len(data))
+        while end > start and end < len(data) and (data[end] & 0xC0) == 0x80:   # inside a character: back off
+            end -= 1
+        if end == start:                                    # one character wider than max_bytes: take it whole
+            end += 1
+            while end < len(data) and (data[end] & 0xC0) == 0x80:
+                end += 1
+        pieces.append(data[start:end].decode("utf-8"))
+        start = end
+    return pieces
+
+
+def _digest(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _seq_id(seq: int) -> str:
+    return f"{seq:09d}"
+
+
+def _check_size(what: str, payload: str) -> None:
+    size = len(payload.encode("utf-8"))
+    if size > MAX_CONTENT_BYTES:
+        logger.warning("[ProjectStore] %s refused: %d bytes over %d", what, size, MAX_CONTENT_BYTES)
+        raise ProjectContentTooLarge(what, size, MAX_CONTENT_BYTES)
+
+
+def _record_doc(project: Project) -> Dict[str, Any]:
+    data = project.model_dump()
+    data["execution"]["tier"] = project.execution.tier.value
+    return data
+
+
+def _state(snap: Any) -> ProjectSessionState:
+    return ProjectSessionState(**(snap.to_dict() or {}).get("session", {}))
+
+
+def _turn_meta(turn: ProjectTurn) -> Dict[str, Any]:
+    meta = turn.model_dump(exclude=set(_TURN_CONTENT))
+    meta["kind"] = turn.kind.value
+    return meta
+
+
+class FirestoreProjectStore(ProjectStorePort):
+    """`ProjectStorePort` on Firestore (module docstring). `chunk_bytes` is the inline limit of one text."""
+
+    def __init__(self, db_client: Any, collection: str, chunk_bytes: int = CHUNK_BYTES) -> None:
+        self._db = db_client
+        self._collection = collection
+        self._chunk_bytes = chunk_bytes
+
+    # ------------------------------------------------------------------------------------------------ references
+
+    def _ref(self, user_id: str, slug: str) -> Any:
+        return self._db.collection(self._collection).document(project_record_id(user_id, slug))
+
+    def _turn_ref(self, record: Any, seq: int) -> Any:
+        return record.collection(_TURNS).document(_seq_id(seq))
+
+    @staticmethod
+    def _snapshot_ref(record: Any) -> Any:
+        return record.collection("state").document("snapshot")
+
+    @staticmethod
+    def _fold_ref(record: Any) -> Any:
+        return record.collection("folds").document("pending")
+
+    @staticmethod
+    def _frame_ref(record: Any) -> Any:
+        return record.collection("frames").document("last_owner")
+
+    async def _read_record(self, ref: Any, transaction: Any) -> Any:
+        """The record read inside a transaction: every read-modify-write of the record starts here."""
+        return await ref.get(transaction=transaction)
+
+    # ------------------------------------------------------------------------------------------------ chunked texts
+
+    @staticmethod
+    def _chunk_ref(ref: Any, version: str, n: int) -> Any:
+        return ref.collection(_CHUNKS).document(f"{version}.{n}")
+
+    def _put_text(self, transaction: Any, ref: Any, meta: Dict[str, Any], text: str, version: str,
+                  old: Optional[Dict[str, Any]], create: bool = False) -> None:
+        """Write the document and its chunks under `version`; delete the chunks of `old` (the document it replaces)."""
+        pieces = split_utf8(text, self._chunk_bytes) if len(text.encode("utf-8")) > self._chunk_bytes else []
+        doc = {**meta, "version": version, "chunks": len(pieces), "payload": None if pieces else text}
+        if create:
+            transaction.create(ref, doc)
+        else:
+            transaction.set(ref, doc)
+        new_ids = set()
+        for n, piece in enumerate(pieces):
+            chunk = self._chunk_ref(ref, version, n)
+            new_ids.add(chunk.id)
+            transaction.set(chunk, {"data": piece})
+        self._delete_chunks(transaction, ref, old, keep=new_ids)
+
+    def _delete_chunks(self, writer: Any, ref: Any, data: Optional[Dict[str, Any]], keep: frozenset = frozenset()) -> None:
+        if not data:
+            return
+        for n in range(int(data.get("chunks") or 0)):
+            chunk = self._chunk_ref(ref, str(data.get("version")), n)
+            if chunk.id not in keep:
+                writer.delete(chunk)
+
+    async def _text_of(self, ref: Any, data: Dict[str, Any]) -> Optional[str]:
+        """The document's text, or None when one of its chunks is gone (the text was replaced or deleted meanwhile)."""
+        count = int(data.get("chunks") or 0)
+        if count == 0:
+            return str(data.get("payload") or "")
+        refs = [self._chunk_ref(ref, str(data.get("version")), n) for n in range(count)]
+        pieces: Dict[str, str] = {}
+        async for snap in self._db.get_all(refs):
+            if snap.exists:
+                pieces[snap.id] = snap.to_dict()["data"]
+        if len(pieces) != count:
+            return None
+        return "".join(pieces[r.id] for r in refs)
+
+    async def _read_text(self, ref: Any) -> Optional[Tuple[Dict[str, Any], Optional[str]]]:
+        """`(document, text)` of a single text document, read again when a replace overtook the read; None when the
+        document does not exist; text None when its chunks kept vanishing."""
+        for _ in range(_READ_ATTEMPTS):
+            snap = await ref.get()
+            if not snap.exists:
+                return None
+            data = snap.to_dict()
+            text = await self._text_of(ref, data)
+            if text is not None:
+                return data, text
+        logger.warning("[ProjectStore] %s: overtaken on every read", ref.id)
+        return data, None
+
+    # ------------------------------------------------------------------------------------------------ the record
+
+    async def create_project(self, project: Project, state_snapshot: str = "") -> bool:
+        _check_size("state snapshot", state_snapshot)
+        ref = self._ref(project.user_id, project.slug)
+        generation = project.session.generation
+
+        @firestore.async_transactional
+        async def _create(transaction: Any) -> bool:
+            if (await self._read_record(ref, transaction)).exists:
+                return False
+            transaction.create(ref, _record_doc(project))
+            self._put_text(transaction, self._snapshot_ref(ref), {"generation": generation}, state_snapshot,
+                           str(generation), old=None)
+            return True
+
+        created: bool = await _create(self._db.transaction())
+        if not created:
+            logger.info("[ProjectStore] %s exists; create refused", project.record_id)
+        return created
+
+    async def get_project(self, user_id: str, slug: str) -> Optional[Project]:
+        snap = await self._ref(user_id, slug).get()
+        return Project(**snap.to_dict()) if snap.exists else None
+
+    async def list_projects(self, user_id: str) -> List[Project]:
+        query = self._db.collection(self._collection).where(filter=FieldFilter("user_id", "==", user_id))
+        projects = [Project(**snap.to_dict()) async for snap in query.stream()]
+        return sorted(projects, key=lambda p: (p.created_at, p.slug))
+
+    async def _update(self, user_id: str, slug: str, changes: Dict[str, Any]) -> bool:
+        try:
+            await self._ref(user_id, slug).update(changes)
+        except NotFound:
+            return False
+        return True
+
+    async def set_bound_channel(self, user_id: str, slug: str, channel_id: Optional[str]) -> bool:
+        return await self._update(user_id, slug, {"bound_channel": channel_id})
+
+    async def set_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting) -> bool:
+        return await self._update(user_id, slug, {"execution": {**setting.model_dump(), "tier": setting.tier.value}})
+
+    async def mark_owner_turn_started(self, user_id: str, slug: str, started_at: datetime) -> bool:
+        ref = self._ref(user_id, slug)
+
+        @firestore.async_transactional
+        async def _mark(transaction: Any) -> bool:
+            snap = await self._read_record(ref, transaction)
+            if not snap.exists:
+                return False
+            stored = _state(snap).last_owner_turn_started_at
+            if stored is None or started_at > stored:
+                transaction.update(ref, {"session.last_owner_turn_started_at": started_at})
+            return True
+
+        marked: bool = await _mark(self._db.transaction())
+        return marked
+
+    # ------------------------------------------------------------------------------------------------ turns
+
+    async def append_turn(self, user_id: str, slug: str, draft: ProjectTurnDraft,
+                          turn_id: str) -> Optional[ProjectTurn]:
+        if not turn_id or not turn_id.strip():
+            raise ValueError("a project turn needs the caller's turn id (an empty id would merge every later append)")
+        content = json.dumps({k: getattr(draft, k) for k in _TURN_CONTENT}, ensure_ascii=False)
+        _check_size("turn", content)
+        ref = self._ref(user_id, slug)
+        marker = ref.collection(_TURN_IDS).document(_digest(turn_id))
+
+        @firestore.async_transactional
+        async def _append(transaction: Any) -> Tuple[Optional[ProjectTurn], Optional[int]]:
+            snap = await self._read_record(ref, transaction)
+            seen = await marker.get(transaction=transaction)
+            if not snap.exists:
+                return None, None
+            if seen.exists:
+                return None, int(seen.to_dict()["seq"])
+            state = _state(snap)
+            turn = ProjectTurn(**draft.model_dump(), seq=state.next_seq, turn_id=turn_id)
+            changes: Dict[str, Any] = {"session.next_seq": turn.seq + 1}
+            finished = state.last_finished_owner_turn_started_at
+            if turn.kind is TurnKind.OWNER and turn.started_at is not None and (
+                    finished is None or turn.started_at > finished):
+                changes["session.last_finished_owner_turn_started_at"] = turn.started_at
+                changes["session.last_owner_seq"] = turn.seq
+            transaction.update(ref, changes)
+            transaction.create(marker, {"turn_id": turn_id, "seq": turn.seq})
+            self._put_text(transaction, self._turn_ref(ref, turn.seq), _turn_meta(turn), content, _TURN_VERSION,
+                           old=None, create=True)
+            return turn, None
+
+        turn, stored_seq = await _append(self._db.transaction())
+        if stored_seq is not None:
+            logger.info("[ProjectStore] %s: turn %s already stored as %d", ref.id, _digest(turn_id)[:8], stored_seq)
+            found = await self.load_turns(user_id, slug, [stored_seq])
+            return found[0] if found else ProjectTurn(**draft.model_dump(), seq=stored_seq, turn_id=turn_id)
+        if turn is None:
+            logger.error("[ProjectStore] append to missing project %s refused", project_record_id(user_id, slug))
+        return turn
+
+    async def load_turns(self, user_id: str, slug: str, seqs: Sequence[int]) -> List[ProjectTurn]:
+        if not seqs:
+            return []
+        ref = self._ref(user_id, slug)
+        refs = [self._turn_ref(ref, seq) for seq in sorted(set(seqs))]
+        turns: List[ProjectTurn] = []
+        async for snap in self._db.get_all(refs):
+            if not snap.exists:
+                continue
+            data = snap.to_dict()
+            text = await self._text_of(snap.reference, data)
+            if text is None:        # its chunks went with a delete that is under way: the turn is leaving
+                logger.info("[ProjectStore] %s: turn %s is being deleted; skipped", ref.id, snap.id)
+                continue
+            meta = {k: v for k, v in data.items() if k not in ("chunks", "payload", "version")}
+            turns.append(ProjectTurn(**meta, **json.loads(text)))
+        return sorted(turns, key=lambda t: t.seq)
+
+    async def load_session(self, user_id: str, slug: str) -> Optional[ProjectSession]:
+        ref = self._ref(user_id, slug)
+        whole = False
+        for attempt in range(1, _READ_ATTEMPTS + 1):
+            project = await self.get_project(user_id, slug)
+            if project is None:
+                return None
+            seqs = project.session.current_seqs()
+            turns = await self.load_turns(user_id, slug, seqs)
+            snapshot = await self._read_text(self._snapshot_ref(ref))
+            snapshot_ok = snapshot is not None and snapshot[1] is not None \
+                and snapshot[0].get("generation") == project.session.generation
+            whole = len(turns) == len(seqs) and snapshot_ok
+            if whole:
+                break
+            # A fold committed between the record read and these reads: its folded turns or its snapshot moved on.
+            logger.warning("[ProjectStore] %s: read %d overtaken (%d of %d turns, snapshot %s)", ref.id, attempt,
+                           len(turns), len(seqs), "current" if snapshot_ok else "stale")
+        if not whole:
+            logger.error("[ProjectStore] %s: every session read was overtaken by a fold", ref.id)
+            raise ProjectSessionOvertaken(f"project session {ref.id} kept changing while it was read")
+        text = snapshot[1] if snapshot is not None else ""
+        return ProjectSession(project=project, turns=turns, state_snapshot=text or "")
+
+    async def get_state_snapshot(self, user_id: str, slug: str) -> Optional[str]:
+        read = await self._read_text(self._snapshot_ref(self._ref(user_id, slug)))
+        if read is None:
+            return None if await self.get_project(user_id, slug) is None else ""
+        return read[1] or ""
+
+    async def delete_turns(self, user_id: str, slug: str, seqs: Sequence[int]) -> List[int]:
+        """Not transactional, and safe without it: a seq below the `next_seq` read and outside the current generation
+        read has left the session for good (`active_from_seq` only moves forward, a cut keeps only current turns, and an
+        append only allocates at or past `next_seq`), so no later commit can make it live again."""
+        project = await self.get_project(user_id, slug)
+        if project is None or not seqs:
+            return []
+        current = set(project.session.current_seqs())
+        allowed = sorted(s for s in set(seqs) if s < project.session.next_seq and s not in current)
+        refused = sorted(set(seqs) - set(allowed))
+        if refused:
+            logger.warning("[ProjectStore] %s: delete of live or unallocated turns %s refused", project.record_id,
+                           refused)
+        if not allowed:
+            return []
+        ref = self._ref(user_id, slug)
+        found = [snap async for snap in self._db.get_all([self._turn_ref(ref, s) for s in allowed]) if snap.exists]
+        deleted: List[int] = []
+        for snap in found:      # one batch per turn: a turn and its chunks go together, within the batch write limit
+            data = snap.to_dict()
+            batch = self._db.batch()
+            self._delete_chunks(batch, snap.reference, data)
+            batch.delete(snap.reference)
+            await batch.commit()
+            deleted.append(int(data["seq"]))
+        return sorted(deleted)
+
+    # ------------------------------------------------------------------------------------------------ fold
+
+    async def save_pending_fold(self, user_id: str, slug: str, fold: PendingFold) -> Optional[PendingFold]:
+        output = json.dumps(fold.output, ensure_ascii=False)
+        _check_size("fold output", output)
+        ref = self._ref(user_id, slug)
+        fold_ref = self._fold_ref(ref)
+
+        @firestore.async_transactional
+        async def _save(transaction: Any) -> str:
+            snap = await self._read_record(ref, transaction)
+            old = await fold_ref.get(transaction=transaction)
+            if not snap.exists:
+                return "missing"
+            if _state(snap).generation != fold.generation:
+                return "generation"
+            if snap.to_dict().get("pending_fold_id") is not None:
+                return "lost"
+            # An impossible range would win the generation and make every cut of it raise; refused before it is stored.
+            # A range valid now stays valid for the generation: next_seq and the current turns only grow until the cut.
+            _check_cut(_state(snap), fold.active_from_seq, fold.kept_seqs)
+            transaction.update(ref, {"pending_fold_id": fold.fold_id})
+            self._put_text(transaction, fold_ref, fold.model_dump(include=set(_FOLD_META)), output,
+                           _digest(fold.fold_id), old=old.to_dict() if old.exists else None)
+            return "stored"
+
+        outcome: str = await _save(self._db.transaction())
+        if outcome == "stored":
+            return fold
+        if outcome == "lost":
+            stored = await self.get_pending_fold(user_id, slug)
+            if stored is not None and stored.generation == fold.generation:
+                logger.info("[ProjectStore] %s: fold %s yields to the stored fold %s", ref.id, fold.fold_id,
+                            stored.fold_id)
+                return stored
+            outcome = "generation"      # the stored fold committed its cut meanwhile
+        logger.info("[ProjectStore] %s: pending fold %s refused (%s)", ref.id, fold.fold_id, outcome)
+        return None
+
+    async def get_pending_fold(self, user_id: str, slug: str) -> Optional[PendingFold]:
+        read = await self._read_text(self._fold_ref(self._ref(user_id, slug)))
+        if read is None or read[1] is None:     # none, or removed by a cut while it was read
+            return None
+        data, text = read
+        return PendingFold(**{k: data[k] for k in _FOLD_META}, output=json.loads(text))
+
+    async def commit_cut(self, user_id: str, slug: str, cut: SessionCut) -> bool:
+        _check_size("state snapshot", cut.state_snapshot)
+        ref = self._ref(user_id, slug)
+        fold_ref, snapshot_ref = self._fold_ref(ref), self._snapshot_ref(ref)
+
+        @firestore.async_transactional
+        async def _commit(transaction: Any) -> bool:
+            snap = await self._read_record(ref, transaction)
+            fold = await fold_ref.get(transaction=transaction)
+            snapshot = await snapshot_ref.get(transaction=transaction)
+            if not snap.exists:
+                return False
+            state = _state(snap)
+            pending = snap.to_dict().get("pending_fold_id")
+            if state.generation != cut.expected_generation or pending != cut.fold_id:
+                logger.info("[ProjectStore] %s: cut of fold %s at generation %d refused (generation %d, pending %s)",
+                            ref.id, cut.fold_id, cut.expected_generation, state.generation, pending)
+                return False
+            stored = fold.to_dict() if fold.exists else {}
+            planned = (stored.get("active_from_seq"), sorted(set(stored.get("kept_seqs") or [])))
+            if (cut.active_from_seq, sorted(set(cut.kept_seqs))) != planned:
+                logger.warning("[ProjectStore] %s: cut of fold %s refused: range %s, %s differs from the stored %s, %s",
+                               ref.id, cut.fold_id, cut.active_from_seq, sorted(set(cut.kept_seqs)), *planned)
+                return False
+            _check_cut(state, cut.active_from_seq, cut.kept_seqs)
+            generation = state.generation + 1
+            transaction.update(ref, {
+                "session.generation": generation,
+                "session.active_from_seq": cut.active_from_seq,
+                "session.kept_seqs": sorted(set(cut.kept_seqs)),
+                "pending_fold_id": None,
+            })
+            if fold.exists:
+                self._delete_chunks(transaction, fold_ref, fold.to_dict())
+                transaction.delete(fold_ref)
+            self._put_text(transaction, snapshot_ref, {"generation": generation}, cut.state_snapshot,
+                           str(generation), old=snapshot.to_dict() if snapshot.exists else None)
+            return True
+
+        committed: bool = await _commit(self._db.transaction())
+        return committed
+
+    async def save_request_frame(self, user_id: str, slug: str, frame: RequestFrame) -> bool:
+        content = json.dumps(frame.model_dump(exclude=set(_FRAME_META)), ensure_ascii=False)
+        _check_size("request frame", content)
+        ref = self._ref(user_id, slug)
+        frame_ref = self._frame_ref(ref)
+
+        @firestore.async_transactional
+        async def _save(transaction: Any) -> bool:
+            record = await self._read_record(ref, transaction)
+            stored = await frame_ref.get(transaction=transaction)
+            if not record.exists:
+                return False
+            old = stored.to_dict() if stored.exists else None
+            if old is not None and int(old["owner_seq"]) >= frame.owner_seq:
+                return False      # chunks are keyed by owner seq: one owner turn's frame is written once
+            self._put_text(transaction, frame_ref, frame.model_dump(include=set(_FRAME_META)), content,
+                           str(frame.owner_seq), old=old)
+            return True
+
+        saved: bool = await _save(self._db.transaction())
+        return saved
+
+    async def get_request_frame(self, user_id: str, slug: str) -> Optional[RequestFrame]:
+        """Chunks are keyed by the frame's owner seq, written once and deleted by the next frame's save: a read sees
+        one frame whole, or finds a chunk gone and reads the newer frame. No transaction: a read-write transaction
+        would hold the frame against the turn path's save, and the fake models no read-only one."""
+        frame_ref = self._frame_ref(self._ref(user_id, slug))
+        read = await self._read_text(frame_ref)
+        if read is None:
+            return None
+        data, text = read
+        if text is None:
+            logger.error("[ProjectStore] %s: frame replaced on every read", frame_ref.id)
+            raise RuntimeError("the request frame kept changing while it was read")
+        return RequestFrame(**{k: data[k] for k in _FRAME_META}, **json.loads(text))
+
+
+def _check_cut(state: ProjectSessionState, active_from_seq: int, kept_seqs: Sequence[int]) -> None:
+    """A cut moves the start forward within the allocated seqs and keeps only turns of the current generation that
+    fall before the new start; anything else is a fold defect, raised (nothing written). Checked when a fold's range
+    is stored and again when it is cut."""
+    if not state.active_from_seq <= active_from_seq <= state.next_seq:
+        raise ValueError(f"cut start {active_from_seq} outside {state.active_from_seq}..{state.next_seq}")
+    current = set(state.current_seqs())
+    stray = sorted(s for s in kept_seqs if s not in current or s >= active_from_seq)
+    if stray:
+        raise ValueError(f"cut keeps turns outside the folded range: {stray}")

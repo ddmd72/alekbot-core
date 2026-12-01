@@ -1,0 +1,688 @@
+"""ProjectStorePort kit (PROJECT_CHANNELS_RFC §5.2, §5.5): the docstring of `src/ports/project_store_port.py` checked
+against `FirestoreProjectStore` on `kit_db`, with the index refusal ON (the user listing is one equality). Assertions are
+on the raw stored documents and on what the store returns.
+
+Interleavings are forced with `Rendezvous` on the store's transactional record read (`_read_record`): every party has
+read the record before any commits, so the losers' commits conflict and re-run on the record the winner wrote.
+"""
+import asyncio
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+import src.adapters.firestore_project_store as store_module
+from src.adapters.firestore_project_store import FirestoreProjectStore, split_utf8
+from src.domain.exceptions import ProjectContentTooLarge, ProjectSessionOvertaken
+from src.domain.project import (
+    PendingFold,
+    Project,
+    ProjectExecutionSetting,
+    ProjectSessionState,
+    ProjectTurnDraft,
+    RequestFrame,
+    SessionCut,
+    TurnKind,
+)
+from src.domain.user import PerformanceTier
+from tests.support.redelivery_world import Rendezvous, require
+
+INDEXES_FILE = Path(__file__).resolve().parents[3] / "config" / "firestore.indexes.json"
+PROJECTS = "eval_projects"
+REC = "u1:demo-project"
+T0 = datetime(2026, 11, 2, 9, 0, tzinfo=timezone.utc)
+SETTING = ProjectExecutionSetting(provider="claude", tier=PerformanceTier.PERFORMANCE, thinking_effort="medium")
+# Multi-byte text (2-, 3- and 4-byte characters), so a chunk boundary falls inside a character unless the split backs off.
+WIDE = "Texto de exemplo — çãõ 🙂 "
+
+
+def _project(slug: str = "demo-project", user_id: str = "u1", created_at: datetime = T0, **over) -> Project:
+    fields = dict(template="demo-template", execution=SETTING, provenance_key="amber-falcon-river")
+    fields.update(over)
+    return Project(user_id=user_id, slug=slug, created_at=created_at, **fields)
+
+
+def _owner(text: str = "plan the week", started_at: datetime = T0, **over) -> ProjectTurnDraft:
+    fields = dict(kind=TurnKind.OWNER, created_at=started_at + timedelta(seconds=30), started_at=started_at, text=text,
+                  tool_activity="Tool call: workspace({})\n\nTool result: # State", answer="Monday: topic alpha",
+                  prompt_text="Tool call: workspace({})\n\nTool result: # State\n\nMonday: topic alpha", prompt_tokens=41000)
+    fields.update(over)
+    return ProjectTurnDraft(**fields)
+
+
+def _member(text: str = "add a check on Friday") -> ProjectTurnDraft:
+    return ProjectTurnDraft(kind=TurnKind.MEMBER, created_at=T0, text=text, prompt_text=f"[Member] {text}",
+                            author_user_id="u2", author_display_name="Member")
+
+
+def _background(text: str = "reminder: weekly check") -> ProjectTurnDraft:
+    return ProjectTurnDraft(kind=TurnKind.BACKGROUND, created_at=T0, text=text, answer="Topic beta starts now",
+                            prompt_text="Topic beta starts now", prompt_tokens=39000)
+
+
+def _frame(owner_seq: int, system_prompt: str = "You are Alek.") -> RequestFrame:
+    return RequestFrame(owner_seq=owner_seq, provider="claude", model="claude-opus-5-5", thinking_effort="medium",
+                        system_prompt=system_prompt, tools=[{"name": "workspace", "parameters": {"type": "object"}}],
+                        response_schema={"type": "object", "properties": {"full_response": {"type": "string"}}},
+                        saved_at=T0)
+
+
+class Kit:
+    def __init__(self, kit_db, chunk_bytes: int = 800_000) -> None:
+        self.db = kit_db(indexes=INDEXES_FILE, groups={PROJECTS: "development_projects"})
+        self.store = FirestoreProjectStore(self.db, PROJECTS, chunk_bytes=chunk_bytes)
+
+    @property
+    def records(self) -> dict:
+        return self.db.collection(PROJECTS).docs
+
+    def turns(self, rec: str = REC) -> dict:
+        return self.db.collection(f"{PROJECTS}/{rec}/turns").docs
+
+    def chunks(self, path: str) -> dict:
+        return self.db.collection(f"{PROJECTS}/{REC}/{path}/chunks").docs
+
+
+@pytest.fixture
+def kit(kit_db):
+    return Kit(kit_db)
+
+
+async def _seed(kit: Kit, **over) -> Project:
+    project = _project(**over)
+    require(await kit.store.create_project(project), "the project was created")
+    return project
+
+
+# ------------------------------------------------------------------------------------------------ the record
+
+async def test_record_round_trips_every_field_and_create_is_create_only(kit):
+    project = _project(bound_channel="C0PROJ1",
+                       session=ProjectSessionState(generation=2, active_from_seq=5, kept_seqs=[2], next_seq=8,
+                                                   last_owner_turn_started_at=T0 + timedelta(minutes=9),
+                                                   last_finished_owner_turn_started_at=T0, last_owner_seq=7),
+                       pending_fold_id="fold-a")
+    assert await kit.store.create_project(project, state_snapshot="# State") is True
+    assert await kit.store.get_project("u1", "demo-project") == project
+    assert kit.records[REC]["execution"]["tier"] == "performance"
+    assert kit.records[REC]["pending_fold_id"] == "fold-a"
+    assert await kit.store.get_state_snapshot("u1", "demo-project") == "# State"
+
+    assert await kit.store.create_project(_project(template="other", provenance_key="other-key"),
+                                          state_snapshot="# Other") is False
+    assert (await kit.store.get_project("u1", "demo-project")).provenance_key == "amber-falcon-river"
+    assert await kit.store.get_state_snapshot("u1", "demo-project") == "# State"
+    assert await kit.store.get_project("u1", "missing") is None
+
+
+async def test_list_projects_is_the_users_own_oldest_first(kit):
+    await _seed(kit, slug="garden-plan", created_at=T0 + timedelta(days=1))
+    await _seed(kit, slug="demo-project", created_at=T0)
+    await _seed(kit, slug="b-same-time", created_at=T0)
+    await _seed(kit, slug="demo-project", user_id="u2")
+    assert [p.slug for p in await kit.store.list_projects("u1")] == ["b-same-time", "demo-project", "garden-plan"]
+    assert [p.user_id for p in await kit.store.list_projects("u2")] == ["u2"]
+
+
+async def test_binding_and_execution_updates(kit):
+    await _seed(kit)
+    eco = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.ECO)
+    assert await kit.store.set_bound_channel("u1", "demo-project", "C0PROJ1") is True
+    assert await kit.store.set_execution("u1", "demo-project", eco) is True
+    stored = await kit.store.get_project("u1", "demo-project")
+    assert stored.bound_channel == "C0PROJ1" and stored.execution == eco
+    assert await kit.store.set_bound_channel("u1", "demo-project", None) is True
+    assert (await kit.store.get_project("u1", "demo-project")).bound_channel is None
+    assert await kit.store.set_bound_channel("u1", "missing", "C0") is False
+    assert await kit.store.set_execution("u1", "missing", eco) is False
+
+
+async def test_owner_start_mark_never_moves_back(kit):
+    await _seed(kit)
+    later = T0 + timedelta(minutes=5)
+    assert await kit.store.mark_owner_turn_started("u1", "demo-project", later) is True
+    assert await kit.store.mark_owner_turn_started("u1", "demo-project", T0) is True
+    assert kit.records[REC]["session"]["last_owner_turn_started_at"] == later
+    assert await kit.store.mark_owner_turn_started("u1", "missing", T0) is False
+
+
+# ------------------------------------------------------------------------------------------------ turns
+
+async def test_appends_allocate_consecutive_seqs_and_store_each_turn_whole(kit):
+    await _seed(kit)
+    owner = await kit.store.append_turn("u1", "demo-project", _owner(), "turn-1")
+    member = await kit.store.append_turn("u1", "demo-project", _member(), "turn-2")
+    background = await kit.store.append_turn("u1", "demo-project", _background(), "turn-3")
+    assert [owner.seq, member.seq, background.seq] == [1, 2, 3]
+    assert set(kit.turns()) == {"000000001", "000000002", "000000003"}
+    raw = kit.turns()["000000002"]
+    assert raw["kind"] == "member" and raw["author_display_name"] == "Member" and raw["chunks"] == 0
+    session = kit.records[REC]["session"]
+    assert session["next_seq"] == 4 and session["last_owner_seq"] == 1
+    assert session["last_finished_owner_turn_started_at"] == T0
+    assert await kit.store.load_turns("u1", "demo-project", [3, 1, 2, 9]) == [owner, member, background]
+
+
+async def test_an_owner_turn_that_started_earlier_does_not_move_the_finished_mark_back(kit):
+    await _seed(kit)
+    await kit.store.append_turn("u1", "demo-project", _owner(started_at=T0 + timedelta(minutes=2)), "turn-1")
+    await kit.store.append_turn("u1", "demo-project", _owner(started_at=T0), "turn-2")
+    session = kit.records[REC]["session"]
+    assert session["last_finished_owner_turn_started_at"] == T0 + timedelta(minutes=2)
+    assert session["last_owner_seq"] == 1
+
+
+async def test_append_to_a_missing_project_writes_nothing(kit):
+    assert await kit.store.append_turn("u1", "demo-project", _owner(), "turn-1") is None
+    assert kit.turns() == {} and kit.records == {}
+
+
+async def test_concurrent_owner_member_background_appends_get_three_seqs(kit):
+    """Owner, member and background appends are not ordered by any lock: each reads `next_seq` before any commits.
+    Every turn is stored once, under its own seq, and `next_seq` counts all three."""
+    await _seed(kit)
+    rv = Rendezvous(parties=3)
+    rv.wrap(kit.store, "_read_record")
+
+    async def append(draft: ProjectTurnDraft, turn_id: str):
+        try:
+            return await kit.store.append_turn("u1", "demo-project", draft, turn_id)
+        finally:
+            rv.done()
+
+    turns = await asyncio.gather(append(_owner(), "turn-1"), append(_member(), "turn-2"), append(_background(), "turn-3"))
+    require(rv.met and not rv.stalled, "all three appends read the record before any committed")
+    assert sorted(t.seq for t in turns) == [1, 2, 3]
+    assert kit.records[REC]["session"]["next_seq"] == 4
+    stored = await kit.store.load_turns("u1", "demo-project", [1, 2, 3])
+    assert sorted(t.kind.value for t in stored) == ["background", "member", "owner"]
+    assert {t.seq: t for t in stored} == {t.seq: t for t in turns}
+
+
+async def test_a_turn_past_the_chunk_size_is_split_and_reassembled(kit_db):
+    kit = Kit(kit_db, chunk_bytes=50)
+    await _seed(kit)
+    big = _owner(text=WIDE * 3, tool_activity=f"Tool result: {WIDE * 9}", answer=WIDE * 2,
+                 prompt_text=f"Tool result: {WIDE * 9}\n\n{WIDE * 2}")
+    turn = await kit.store.append_turn("u1", "demo-project", big, "turn-1")
+    raw = kit.turns()["000000001"]
+    assert raw["chunks"] > 1 and raw["payload"] is None
+    pieces = kit.chunks("turns/000000001")
+    assert len(pieces) == raw["chunks"]
+    assert all(len(p["data"].encode("utf-8")) <= 50 for p in pieces.values())
+    assert await kit.store.load_turns("u1", "demo-project", [1]) == [turn]
+    assert turn.tool_activity == big.tool_activity and turn.prompt_text == big.prompt_text
+
+
+async def test_a_turn_over_one_document_round_trips_at_the_default_size(kit):
+    """A turn whose content passes Firestore's 1 MiB document limit is stored and read back whole."""
+    await _seed(kit)
+    result = ("x" * 1000 + "\n") * 1500       # about 1.5 MB of tool result
+    turn = await kit.store.append_turn("u1", "demo-project", _owner(tool_activity=f"Tool result: {result}"), "turn-1")
+    assert kit.turns()["000000001"]["chunks"] == 2
+    assert (await kit.store.load_turns("u1", "demo-project", [1]))[0].tool_activity == turn.tool_activity
+
+
+def test_split_never_cuts_a_character():
+    for size in (1, 4, 5, 7, 50):
+        pieces = split_utf8(WIDE * 4, size)
+        assert "".join(pieces) == WIDE * 4
+        assert all(len(p.encode("utf-8")) <= max(size, 4) for p in pieces)
+    assert split_utf8("", 10) == []
+
+
+# ------------------------------------------------------------------------------------------------ session and cut
+
+async def _three_turns(kit: Kit) -> None:
+    await _seed(kit)
+    for n, draft in enumerate((_owner(), _member(), _background()), start=1):
+        await kit.store.append_turn("u1", "demo-project", draft, f"turn-{n}")
+
+
+async def test_load_session_is_the_kept_turns_then_the_active_range(kit):
+    await _three_turns(kit)
+    await kit.store.append_turn("u1", "demo-project", _owner("next", started_at=T0 + timedelta(hours=1)), "turn-4")
+    require(await kit.store.save_pending_fold("u1", "demo-project", _fold("u1:demo-project:0", [1], 3)) is not None,
+            "the fold is stored")
+    assert await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id="u1:demo-project:0", expected_generation=0, active_from_seq=3, kept_seqs=[1], state_snapshot="# State v1")) is True
+    session = await kit.store.load_session("u1", "demo-project")
+    assert [t.seq for t in session.turns] == [1, 3, 4]
+    assert session.project.session.generation == 1 and session.state_snapshot == "# State v1"
+    assert await kit.store.load_session("u1", "missing") is None
+
+
+async def test_cut_is_compare_and_set_on_generation(kit):
+    await _three_turns(kit)
+    await kit.store.save_pending_fold("u1", "demo-project", PendingFold(
+        fold_id="u1:demo-project:0", generation=0, active_from_seq=4, kept_seqs=[2], output={"keep": []},
+        stored_at=T0))
+    cut = SessionCut(fold_id="u1:demo-project:0", expected_generation=0, active_from_seq=4, kept_seqs=[2],
+                     state_snapshot="# State v1")
+    assert await kit.store.commit_cut("u1", "demo-project", cut) is True
+    after = dict(kit.records[REC]["session"])
+    assert (after["generation"], after["active_from_seq"], after["kept_seqs"]) == (1, 4, [2])
+    assert kit.records[REC]["pending_fold_id"] is None
+    assert await kit.store.get_pending_fold("u1", "demo-project") is None
+
+    assert await kit.store.commit_cut("u1", "demo-project", cut) is False      # a second delivery of the same fold
+    assert dict(kit.records[REC]["session"]) == after
+    assert await kit.store.commit_cut("u1", "missing", cut) is False
+
+
+async def test_an_append_racing_a_cut_lands_in_the_new_generation(kit):
+    """A turn appended while the fold commits its cut: both read the record before either commits; the turn keeps its
+    own seq, after the folded range, so it is in the new generation and in no fold."""
+    await _three_turns(kit)
+    require(await kit.store.save_pending_fold("u1", "demo-project", _fold("u1:demo-project:0", [], 4)) is not None,
+            "the fold is stored before the race")
+    rv = Rendezvous(parties=2)
+    rv.wrap(kit.store, "_read_record")
+
+    async def run(coro):
+        try:
+            return await coro
+        finally:
+            rv.done()
+
+    turn, cut = await asyncio.gather(
+        run(kit.store.append_turn("u1", "demo-project", _member("the venue changed"), "turn-4")),
+        run(kit.store.commit_cut("u1", "demo-project", SessionCut(fold_id="u1:demo-project:0",
+                                                                   expected_generation=0, active_from_seq=4))))
+    require(rv.met and not rv.stalled, "the append and the cut both read the record before either committed")
+    assert cut is True and turn.seq == 4
+    session = await kit.store.load_session("u1", "demo-project")
+    assert [t.seq for t in session.turns] == [4] and session.project.session.generation == 1
+
+
+async def test_pending_fold_is_stored_only_on_its_generation(kit):
+    await _three_turns(kit)
+    fold = PendingFold(fold_id="u1:demo-project:0", generation=0, active_from_seq=4, kept_seqs=[],
+                       output={"sections": {"Focus": "topic alpha"}, "log": ["2026-11-02 [plan] week set"]}, stored_at=T0)
+    assert await kit.store.save_pending_fold("u1", "demo-project", fold) == fold
+    assert await kit.store.get_pending_fold("u1", "demo-project") == fold
+    assert kit.records[REC]["pending_fold_id"] == fold.fold_id
+    stale = fold.model_copy(update={"fold_id": "fold-stale", "generation": 1, "output": {"keep": [1]}})
+    assert await kit.store.save_pending_fold("u1", "demo-project", stale) is None
+    assert await kit.store.get_pending_fold("u1", "demo-project") == fold
+    assert kit.records[REC]["pending_fold_id"] == fold.fold_id
+    assert await kit.store.save_pending_fold("u1", "missing", fold) is None
+
+
+async def test_delete_removes_folded_turns_with_their_chunks_and_refuses_current_ones(kit_db):
+    kit = Kit(kit_db, chunk_bytes=50)
+    await _seed(kit)
+    await kit.store.append_turn("u1", "demo-project", _owner(tool_activity=WIDE * 6), "turn-1")
+    await kit.store.append_turn("u1", "demo-project", _member(), "turn-2")
+    await kit.store.append_turn("u1", "demo-project", _background(), "turn-3")
+    require(kit.turns()["000000001"]["chunks"] > 1, "the first turn is chunked")
+    require(await kit.store.save_pending_fold("u1", "demo-project", _fold("u1:demo-project:0", [2], 3)) is not None,
+            "the fold is stored")
+    require(await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id="u1:demo-project:0", expected_generation=0, active_from_seq=3, kept_seqs=[2])), "the cut committed")
+
+    assert await kit.store.delete_turns("u1", "demo-project", [1, 2, 3, 99]) == [1]
+    assert set(kit.turns()) == {"000000002", "000000003"}
+    assert kit.chunks("turns/000000001") == {}
+
+
+# ------------------------------------------------------------------------------------------------ request frame
+
+async def test_request_frame_round_trips_chunked_and_an_older_turn_never_replaces_it(kit_db):
+    kit = Kit(kit_db, chunk_bytes=60)
+    await _seed(kit)
+    long_frame = _frame(5, system_prompt=WIDE * 8)
+    assert await kit.store.save_request_frame("u1", "demo-project", long_frame) is True
+    assert await kit.store.get_request_frame("u1", "demo-project") == long_frame
+    many = len(kit.chunks("frames/last_owner"))
+    require(many > 1, "the long frame is chunked")
+
+    assert await kit.store.save_request_frame("u1", "demo-project", _frame(4)) is False
+    assert await kit.store.get_request_frame("u1", "demo-project") == long_frame
+
+    short = _frame(6, system_prompt="short")
+    assert await kit.store.save_request_frame("u1", "demo-project", short) is True
+    assert await kit.store.get_request_frame("u1", "demo-project") == short
+    assert len(kit.chunks("frames/last_owner")) == kit.db.collection(f"{PROJECTS}/{REC}/frames").docs[
+        "last_owner"]["chunks"]                                       # the stale chunks are gone
+    assert await kit.store.save_request_frame("u1", "missing", short) is False
+    assert await kit.store.get_request_frame("u1", "missing") is None
+
+
+# ------------------------------------------------------------------------------------------------ G3 fix round:
+# one pending fold per generation, deletes behind next_seq, versioned chunks, re-read on an overtaken read, sizes,
+# idempotent appends
+
+async def _session_of_three(kit: Kit) -> None:
+    await _seed(kit)
+    for n, draft in enumerate((_owner(), _member(), _background()), start=1):
+        await kit.store.append_turn("u1", "demo-project", draft, f"turn-{n}")
+
+
+def _fold(fold_id: str, keep: list, active_from_seq: int, generation: int = 0,
+          kept_seqs: list | None = None) -> PendingFold:
+    return PendingFold(fold_id=fold_id, generation=generation, active_from_seq=active_from_seq,
+                       kept_seqs=keep if kept_seqs is None else kept_seqs, output={"keep": keep}, stored_at=T0)
+
+
+async def _fold_and_cut(kit: Kit, active_from_seq: int, kept: tuple = (), snapshot: str = "# State v1") -> None:
+    stored = await kit.store.save_pending_fold("u1", "demo-project", _fold("fold-a", list(kept), active_from_seq))
+    require(stored is not None and stored.fold_id == "fold-a", "the fold is stored")
+    require(await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id="fold-a", expected_generation=0, active_from_seq=active_from_seq, kept_seqs=list(kept),
+        state_snapshot=snapshot)), "the cut committed")
+
+
+async def test_the_first_fold_of_a_generation_wins_and_only_it_may_cut(kit):
+    await _session_of_three(kit)
+    first = await kit.store.save_pending_fold("u1", "demo-project", _fold("fold-idle", [1], 2))
+    second = await kit.store.save_pending_fold("u1", "demo-project", _fold("fold-ceiling", [2], 3))
+    assert first == second == _fold("fold-idle", [1], 2)               # the loser gets the winner's output to re-apply
+    assert await kit.store.get_pending_fold("u1", "demo-project") == _fold("fold-idle", [1], 2)
+    assert kit.records[REC]["pending_fold_id"] == "fold-idle"
+
+    loser = SessionCut(fold_id="fold-ceiling", expected_generation=0, active_from_seq=3, kept_seqs=[2])
+    assert await kit.store.commit_cut("u1", "demo-project", loser) is False
+    assert kit.records[REC]["session"]["generation"] == 0
+    winner = SessionCut(fold_id="fold-idle", expected_generation=0, active_from_seq=2, kept_seqs=[1])
+    assert await kit.store.commit_cut("u1", "demo-project", winner) is True
+    assert kit.records[REC]["pending_fold_id"] is None
+    assert await kit.store.get_pending_fold("u1", "demo-project") is None
+    assert await kit.store.save_pending_fold("u1", "demo-project", _fold("fold-late", [2], 3)) is None   # generation 0
+
+
+async def test_two_folds_of_one_generation_racing_store_one_output(kit):
+    """Idle and ceiling folds of one generation read the record before either stores: one output is stored and both
+    get it back, so they apply the same keep list and only its id can cut."""
+    await _session_of_three(kit)
+    rv = Rendezvous(parties=2)
+    rv.wrap(kit.store, "_read_record")
+
+    async def save(fold):
+        try:
+            return await kit.store.save_pending_fold("u1", "demo-project", fold)
+        finally:
+            rv.done()
+
+    a, b = await asyncio.gather(save(_fold("fold-idle", [1], 2)), save(_fold("fold-ceiling", [2], 3)))
+    require(rv.met and not rv.stalled, "both folds read the record before either stored")
+    assert a == b and a.fold_id in {"fold-idle", "fold-ceiling"}
+    assert kit.records[REC]["pending_fold_id"] == a.fold_id
+    assert await kit.store.get_pending_fold("u1", "demo-project") == a
+
+
+async def test_a_cut_without_a_pending_fold_is_refused(kit):
+    await _session_of_three(kit)
+    cut = SessionCut(fold_id="fold-a", expected_generation=0, active_from_seq=3)
+    assert await kit.store.commit_cut("u1", "demo-project", cut) is False
+    assert kit.records[REC]["session"]["active_from_seq"] == 1
+
+
+async def test_delete_refuses_a_seq_appended_after_its_read(kit, monkeypatch):
+    """The probe's race: delete reads the record (next_seq 3), an append lands seq 3, then the delete runs. Seq 3 was
+    not allocated when the delete read the record, so it is refused and the live turn stays."""
+    await _seed(kit)
+    for n in (1, 2):
+        await kit.store.append_turn("u1", "demo-project", _member(f"note {n}"), f"turn-{n}")
+    read_project = kit.store.get_project
+
+    async def racing(user_id, slug):
+        project = await read_project(user_id, slug)
+        await kit.store.append_turn("u1", "demo-project", _member("live"), "turn-3")
+        return project
+
+    monkeypatch.setattr(kit.store, "get_project", racing)
+    assert await kit.store.delete_turns("u1", "demo-project", [3]) == []
+    monkeypatch.setattr(kit.store, "get_project", read_project)
+    assert [t.text for t in (await kit.store.load_session("u1", "demo-project")).turns] == [
+        "note 1", "note 2", "live"]
+
+
+async def test_a_frame_replaced_while_it_is_read_is_read_again_whole(kit_db, monkeypatch):
+    """The probe's race: a newer frame is saved between the frame document read and its chunk reads. The old chunks
+    are gone with the save, so the reader reads the document again and returns the newer frame whole."""
+    kit = Kit(kit_db, chunk_bytes=20)
+    await _seed(kit)
+    require(await kit.store.save_request_frame("u1", "demo-project", _frame(5, "A" * 100)), "frame 5 stored")
+    text_of = kit.store._text_of
+    raced = []
+
+    async def racing(ref, data):
+        if not raced:
+            raced.append(True)
+            await kit.store.save_request_frame("u1", "demo-project", _frame(6, "B" * 40))
+        return await text_of(ref, data)
+
+    monkeypatch.setattr(kit.store, "_text_of", racing)
+    frame = await kit.store.get_request_frame("u1", "demo-project")
+    require(raced, "the save ran between the reads")
+    assert frame == _frame(6, "B" * 40)
+
+
+async def test_a_frame_of_the_same_owner_turn_is_written_once(kit):
+    await _seed(kit)
+    assert await kit.store.save_request_frame("u1", "demo-project", _frame(5, "first")) is True
+    assert await kit.store.save_request_frame("u1", "demo-project", _frame(5, "second")) is False
+    assert (await kit.store.get_request_frame("u1", "demo-project")).system_prompt == "first"
+
+
+async def test_load_session_overtaken_by_a_fold_reads_again_whole(kit, monkeypatch):
+    """A fold commits and deletes its folded turns between the session's record read and its turn reads: the read is
+    made again and returns the new generation whole, with its snapshot."""
+    await _session_of_three(kit)
+    load_turns = kit.store.load_turns
+    raced = []
+
+    async def racing(user_id, slug, seqs):
+        if not raced:
+            raced.append(True)
+            await _fold_and_cut(kit, active_from_seq=3, kept=(2,), snapshot="# State v1")
+            require(await kit.store.delete_turns("u1", "demo-project", [1]) == [1], "the folded turn is deleted")
+        return await load_turns(user_id, slug, seqs)
+
+    monkeypatch.setattr(kit.store, "load_turns", racing)
+    session = await kit.store.load_session("u1", "demo-project")
+    require(raced, "the fold ran between the reads")
+    assert [t.seq for t in session.turns] == [2, 3]
+    assert session.project.session.generation == 1 and session.state_snapshot == "# State v1"
+
+
+async def test_a_turn_whose_chunks_go_while_it_is_read_is_skipped(kit_db, monkeypatch):
+    kit = Kit(kit_db, chunk_bytes=50)
+    await _seed(kit)
+    await kit.store.append_turn("u1", "demo-project", _owner(tool_activity=WIDE * 6), "turn-1")
+    await kit.store.append_turn("u1", "demo-project", _member(), "turn-2")
+    await _fold_and_cut(kit, active_from_seq=2)
+    text_of = kit.store._text_of
+    raced = []
+
+    async def racing(ref, data):
+        if not raced:
+            raced.append(True)
+            await kit.store.delete_turns("u1", "demo-project", [1])
+        return await text_of(ref, data)
+
+    monkeypatch.setattr(kit.store, "_text_of", racing)
+    assert await kit.store.load_turns("u1", "demo-project", [1]) == []
+    require(raced, "the delete ran between the turn read and its chunk reads")
+
+
+@pytest.mark.parametrize("write", ["turn", "frame", "fold", "cut", "create"])
+async def test_content_over_one_commit_is_refused_before_anything_is_written(kit, monkeypatch, write):
+    await _session_of_three(kit)
+    before = {"record": dict(kit.records[REC]), "turns": set(kit.turns())}
+    monkeypatch.setattr(store_module, "MAX_CONTENT_BYTES", 64)
+    big = "x" * 65
+    calls = {
+        "turn": lambda: kit.store.append_turn("u1", "demo-project", _owner(answer=big), "turn-big"),
+        "frame": lambda: kit.store.save_request_frame("u1", "demo-project", _frame(9, big)),
+        "fold": lambda: kit.store.save_pending_fold("u1", "demo-project", PendingFold(
+            fold_id="fold-a", generation=0, active_from_seq=2, kept_seqs=[], output={"log": [big]}, stored_at=T0)),
+        "cut": lambda: kit.store.commit_cut("u1", "demo-project", SessionCut(
+            fold_id="fold-a", expected_generation=0, active_from_seq=2, state_snapshot=big)),
+        "create": lambda: kit.store.create_project(_project(slug="garden-plan"), state_snapshot=big),
+    }
+    with pytest.raises(ProjectContentTooLarge):
+        await calls[write]()
+    assert dict(kit.records[REC]) == before["record"] and set(kit.turns()) == before["turns"]
+    assert "u1:garden-plan" not in kit.records
+    assert await kit.store.get_request_frame("u1", "demo-project") is None
+
+
+async def test_large_texts_live_apart_from_the_record(kit_db):
+    kit = Kit(kit_db, chunk_bytes=40)
+    assert await kit.store.create_project(_project(), state_snapshot=WIDE * 4) is True
+    assert await kit.store.get_state_snapshot("u1", "demo-project") == WIDE * 4
+    stored = await kit.store.save_pending_fold("u1", "demo-project", PendingFold(
+        fold_id="fold-a", generation=0, active_from_seq=1, kept_seqs=[], output={"log": [WIDE * 3]}, stored_at=T0))
+    assert await kit.store.get_pending_fold("u1", "demo-project") == stored
+    assert not {"state_snapshot", "pending_fold"} & set(kit.records[REC])
+    assert "state_snapshot" not in kit.records[REC]["session"]
+    assert len(kit.chunks("state/snapshot")) > 1 and len(kit.chunks("folds/pending")) > 1
+
+    assert await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id="fold-a", expected_generation=0, active_from_seq=1, state_snapshot="# State v1")) is True
+    assert await kit.store.get_state_snapshot("u1", "demo-project") == "# State v1"
+    assert kit.chunks("state/snapshot") == {} and kit.chunks("folds/pending") == {}
+    assert (await kit.store.load_session("u1", "demo-project")).state_snapshot == "# State v1"
+    assert await kit.store.get_state_snapshot("u1", "missing") is None
+
+
+async def test_a_retried_append_returns_the_stored_turn(kit):
+    await _seed(kit)
+    first = await kit.store.append_turn("u1", "demo-project", _member("the venue changed"), "C0PROJ1:1730000001.1")
+    again = await kit.store.append_turn("u1", "demo-project", _member("the venue changed"), "C0PROJ1:1730000001.1")
+    assert first == again and first.seq == 1 and first.turn_id == "C0PROJ1:1730000001.1"
+    assert set(kit.turns()) == {"000000001"} and kit.records[REC]["session"]["next_seq"] == 2
+
+
+async def test_concurrent_retries_of_one_turn_store_it_once(kit):
+    await _seed(kit)
+    rv = Rendezvous(parties=2)
+    rv.wrap(kit.store, "_read_record")
+
+    async def append():
+        try:
+            return await kit.store.append_turn("u1", "demo-project", _background(), "reminder:42:2026-11-02T09:00")
+        finally:
+            rv.done()
+
+    a, b = await asyncio.gather(append(), append())
+    require(rv.met and not rv.stalled, "both deliveries read the record before either stored")
+    assert a.seq == b.seq == 1 and set(kit.turns()) == {"000000001"}
+    assert kit.records[REC]["session"]["next_seq"] == 2
+
+
+async def test_a_retry_after_its_turn_was_folded_away_stores_nothing(kit):
+    await _seed(kit)
+    await kit.store.append_turn("u1", "demo-project", _member("first"), "turn-1")
+    await kit.store.append_turn("u1", "demo-project", _member("second"), "turn-2")
+    await _fold_and_cut(kit, active_from_seq=2)
+    require(await kit.store.delete_turns("u1", "demo-project", [1]) == [1], "turn 1 deleted")
+    late = await kit.store.append_turn("u1", "demo-project", _member("first"), "turn-1")
+    assert late.seq == 1 and set(kit.turns()) == {"000000002"} and kit.records[REC]["session"]["next_seq"] == 3
+
+
+# ------------------------------------------------------------------------------------------------ G3 fix round 2:
+# the folded range is pinned on the pending fold, empty turn ids, a session read overtaken twice
+
+def _pinned(fold_id: str, active_from_seq: int, kept_seqs: list, generation: int = 0) -> PendingFold:
+    return PendingFold(fold_id=fold_id, generation=generation, active_from_seq=active_from_seq, kept_seqs=kept_seqs,
+                       output={"keep": kept_seqs}, stored_at=T0)
+
+
+async def test_a_fold_reapplying_the_stored_output_cannot_cut_past_the_stored_range(kit):
+    """The probe's scenario: fold A read turns 1-2 and stored its output (start 3). Turns 3-4 arrive. Fold B finds A's
+    output, re-applies it, and tries to cut at its own later range (start 5) under A's id: refused, so turns 3-4,
+    which A never archived, stay in the session. The cut with A's own range commits."""
+    await _seed(kit)
+    for n in (1, 2):
+        await kit.store.append_turn("u1", "demo-project", _member(f"note {n}"), f"turn-{n}")
+    require(await kit.store.save_pending_fold("u1", "demo-project", _pinned("fold-a", 3, [])) is not None,
+            "fold A is stored")
+    for n in (3, 4):
+        await kit.store.append_turn("u1", "demo-project", _member(f"note {n}"), f"turn-{n}")
+    back = await kit.store.save_pending_fold("u1", "demo-project", _pinned("fold-b", 5, []))
+    require(back is not None and back.fold_id == "fold-a", "fold B gets fold A's output back")
+    assert (back.active_from_seq, back.kept_seqs) == (3, [])
+
+    before = dict(kit.records[REC])
+    assert await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id=back.fold_id, expected_generation=0, active_from_seq=5)) is False
+    assert await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id=back.fold_id, expected_generation=0, active_from_seq=3, kept_seqs=[1])) is False
+    assert dict(kit.records[REC]) == before
+    assert await kit.store.delete_turns("u1", "demo-project", [1, 2, 3, 4]) == []
+
+    assert await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id=back.fold_id, expected_generation=0, active_from_seq=3)) is True
+    assert [t.seq for t in (await kit.store.load_session("u1", "demo-project")).turns] == [3, 4]
+    assert await kit.store.delete_turns("u1", "demo-project", [1, 2, 3, 4]) == [1, 2]
+
+
+@pytest.mark.parametrize("turn_id", ["", "   "])
+async def test_an_empty_turn_id_is_refused(kit, turn_id):
+    await _seed(kit)
+    with pytest.raises(ValueError):
+        await kit.store.append_turn("u1", "demo-project", _member(), turn_id)
+    assert kit.turns() == {} and kit.records[REC]["session"]["next_seq"] == 1
+
+
+async def test_a_session_read_overtaken_twice_raises(kit, monkeypatch):
+    """Two folds commit, one during each read attempt: the store raises rather than return a partial session or an
+    empty snapshot."""
+    await _seed(kit)
+    for n in (1, 2, 3):
+        await kit.store.append_turn("u1", "demo-project", _member(f"note {n}"), f"turn-{n}")
+    load_turns = kit.store.load_turns
+    folds = iter([(0, 2), (1, 3)])
+
+    async def racing(user_id, slug, seqs):
+        generation, start = next(folds, (None, None))
+        if generation is not None:
+            fold = _pinned(f"fold-{generation}", start, [], generation=generation)
+            require(await kit.store.save_pending_fold("u1", "demo-project", fold) == fold, "the fold is stored")
+            require(await kit.store.commit_cut("u1", "demo-project", SessionCut(
+                fold_id=fold.fold_id, expected_generation=generation, active_from_seq=start,
+                state_snapshot=f"# State v{generation + 1}")), "the cut committed")
+        return await load_turns(user_id, slug, seqs)
+
+    monkeypatch.setattr(kit.store, "load_turns", racing)
+    with pytest.raises(ProjectSessionOvertaken):
+        await kit.store.load_session("u1", "demo-project")
+    require(next(folds, None) is None, "a fold committed during each of the two reads")
+
+
+# ------------------------------------------------------------------------------------------------ G3 fix round 3:
+# a fold's range is checked when it is stored
+
+@pytest.mark.parametrize("active_from_seq, kept_seqs", [
+    (5, []),          # a start just past next_seq (4: only seqs 1-3 exist)
+    (9, []),          # a start far past next_seq
+    (2, [2]),         # keeps a turn at the new start
+    (3, [7]),         # keeps a turn that does not exist
+])
+async def test_a_fold_with_an_impossible_range_is_refused_and_stores_nothing(kit, active_from_seq, kept_seqs):
+    """An impossible range would win the generation and make every cut of it raise, with nothing able to clear it."""
+    await _session_of_three(kit)
+    before = dict(kit.records[REC])
+    with pytest.raises(ValueError):
+        await kit.store.save_pending_fold("u1", "demo-project", _pinned("fold-bad", active_from_seq, kept_seqs))
+    assert dict(kit.records[REC]) == before and kit.records[REC]["pending_fold_id"] is None
+    assert await kit.store.get_pending_fold("u1", "demo-project") is None
+
+    good = _pinned("fold-good", 3, [1])
+    assert await kit.store.save_pending_fold("u1", "demo-project", good) == good
+    assert await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id="fold-good", expected_generation=0, active_from_seq=3, kept_seqs=[1])) is True
+    assert [t.seq for t in (await kit.store.load_session("u1", "demo-project")).turns] == [1, 3]
+
+
+async def test_a_range_valid_when_stored_still_commits_after_more_turns(kit):
+    await _session_of_three(kit)
+    fold = _pinned("fold-a", 4, [2])
+    assert await kit.store.save_pending_fold("u1", "demo-project", fold) == fold
+    await kit.store.append_turn("u1", "demo-project", _member("after the fold read"), "turn-4")
+    assert await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id="fold-a", expected_generation=0, active_from_seq=4, kept_seqs=[2])) is True
+    assert [t.seq for t in (await kit.store.load_session("u1", "demo-project")).turns] == [2, 4]
