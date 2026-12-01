@@ -809,11 +809,13 @@ class BaseAgent(ABC):
         return {
             "name": "delegate_to_specialist",
             "description": (
-                "Send a task to a specialist agent in the network. "
-                "The specialist executes autonomously and returns results.\n\n"
-                f"Available intents:\n{intents_description}\n\n"
-                "See agents_registry in your system prompt for per-intent "
-                "query formulation rules and required context fields."
+                "Commission work from a specialist. Each name in the list below is a commission: "
+                "you give one by calling this tool with the name in `intent`. "
+                "A name in the list is never a tool of its own and cannot be called directly. "
+                "The specialist that takes the commission does the work on its own and returns its result to you.\n\n"
+                f"Commissions (values for `intent`):\n{intents_description}\n\n"
+                "See agents_registry in your system prompt for how to word `query` for each commission "
+                "and which `context` fields it needs."
                 + (f" {turned_off_intents_note()}" if turned_off else "")
             ),
             "parameters": {
@@ -821,7 +823,10 @@ class BaseAgent(ABC):
                 "properties": {
                     "intent": {
                         "type": "string",
-                        "description": "Target agent intent (from available intents list)",
+                        "description": (
+                            "The commission's name, copied exactly from the list in this tool's description "
+                            "(a commission, not a tool name)."
+                        ),
                     },
                     "query": {
                         "type": "string",
