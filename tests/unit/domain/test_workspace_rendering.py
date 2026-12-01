@@ -53,7 +53,7 @@ class TestCaps:
         live = [_e(path=f"projects/f{i}.md", generation=i, size=1) for i in range(MAX_FILES_PER_USER)]
         with pytest.raises(WorkspaceRefused) as e:
             check_caps(live, 1)
-        assert str(e.value) == "workspace full (100 files); delete or merge first"
+        assert str(e.value) == f"workspace full ({MAX_FILES_PER_USER} files); delete or merge first"
         assert e.value.reason == "caps"
 
     def test_bytes_count_the_new_size(self):
@@ -61,7 +61,7 @@ class TestCaps:
         check_caps(live, 5)
         with pytest.raises(WorkspaceRefused) as e:
             check_caps(live, 6)
-        assert str(e.value) == "workspace full (100 MB); delete or merge first"
+        assert str(e.value) == f"workspace full ({MAX_BYTES_PER_USER // (1024 * 1024)} MB); delete or merge first"
 
     def test_file_and_text_sizes(self):
         check_file_size("binary_files/a.pdf", b"x" * MAX_FILE_BYTES)

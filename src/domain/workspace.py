@@ -35,8 +35,8 @@ INBOX_PREFIX = "scratch/inbox/"
 TEXT_EXTENSIONS: Tuple[str, ...] = SKILL_FILE_EXTENSIONS
 
 # Caps (D4, §6). Soft: two concurrent creates can land one file over.
-MAX_FILES_PER_USER = 100
-MAX_BYTES_PER_USER = 100 * 1024 * 1024
+MAX_FILES_PER_USER = 10_000
+MAX_BYTES_PER_USER = 2 * 1024**3
 MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_TEXT_FILE_BYTES = 3 * 1024 * 1024
 # open_file inlines a whole text file into the orchestrator's context, so it refuses above this and points to `view`
