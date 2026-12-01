@@ -30,6 +30,7 @@ from ..domain.exceptions import (
     TRANSIENT_RETRY_TYPES,
 )
 from ..domain.retry_policy import DEFAULT_RETRY_POLICY, NO_RETRY_POLICY, RetryPolicy
+from ..domain.project import parse_project_session_id
 from ..domain.run_deadline import CURRENT_RUN_DEADLINE
 from ..domain.turn_clock import CURRENT_TURN_CLOCK
 from ..domain.llm import LLMResponse as _LLMResponse
@@ -309,6 +310,10 @@ class BaseAgent(ABC):
             return self._inject_timestamps(result)
 
         except Exception as e:
+            if parse_project_session_id(session_id) is not None:
+                # A project history that cannot be read fails the turn: no answer on an empty history (PROJECT_CHANNELS_RFC §5.2).
+                logger.error(f"❌ Failed to load project history {session_id}: {e}")
+                raise
             logger.warning(f"⚠️ Failed to load conversation context: {e}")
             # Fallback: return only current message
             result = [Message(role="user", parts=current_message_parts)] if current_message_parts else []

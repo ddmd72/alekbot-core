@@ -42,9 +42,28 @@ async def test_project_ids_read_the_project_session_and_others_the_session_store
     assert (await reader.load_session("project:u1:missing")).history == []
 
 
-async def test_a_failed_project_read_is_an_empty_history(caplog):
+import pytest  # noqa: E402
+from tests.support.prod_graph import USER_ID  # noqa: E402
+from tests.unit.composition.test_user_agent_factory_values import user_graph  # noqa: E402,F401
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("agent_id", ["router_agent", "quick_response_agent", "smart_response_agent"])
+async def test_the_chat_agents_read_history_through_the_project_reader(user_graph, agent_id):  # noqa: F811
+    agent = user_graph.app.coordinator.get_agent(f"{agent_id}_{USER_ID}")
+
+    assert agent.session_store is user_graph.app.projects.history_reader
+
+
+async def test_an_unreadable_project_history_raises_and_logs(caplog):
     _, sessions = await _reader()
     reader = ProjectHistoryReader(sessions, _BrokenProjects(FirestoreProjectStore(EvalDb(), "p"), lambda: "k"))
-    state = await reader.load_session("project:u1:demo-project")
-    assert state.history == [] and state.owner_id == "u1"
+    with pytest.raises(RuntimeError, match="backend down"):
+        await reader.load_session("project:u1:demo-project")
     assert "reading project:u1:demo-project failed" in caplog.text
+
+
+async def test_an_ordinary_id_ignores_a_broken_project_session():
+    _, sessions = await _reader()
+    reader = ProjectHistoryReader(sessions, _BrokenProjects(FirestoreProjectStore(EvalDb(), "p"), lambda: "k"))
+    assert [m.parts[0].text for m in (await reader.load_session("u1:C0MAIN")).history] == ["hello"]

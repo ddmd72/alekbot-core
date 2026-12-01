@@ -121,7 +121,11 @@ class ServiceContainer:
     service instances for injection into UserAgentFactory via agent_services().
     `bill_usage` (the main service): build the one quota service right after the configuration service, whose SYSTEM
     level its budget alert reads (`operations_setup.build_quota_service`); False (scripts, tests): `quota_service` None.
+    `history_reader`: where the chat agents read history; None means the session store. The application graph sets
+    the project history reader (PROJECT_CHANNELS_RFC §5.2), which serves `project:` ids and delegates every other id.
     """
+
+    history_reader: Any = None
 
     def __init__(
         self,
@@ -552,6 +556,7 @@ class ServiceContainer:
             workspace_service=self.workspace_service,
             drive_note_service=self.drive_note_service,
             drive_notes_enabled=self.drive_notes_enabled,
+            history_reader=self.history_reader,
         )
 
     def create_fact_management_adapter(
