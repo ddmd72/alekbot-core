@@ -3,6 +3,7 @@
 import pytest
 
 from src.services.prompt_cache_strategy import PromptCacheStrategy
+from src.domain.llm import CacheLifetime
 from src.ports.llm_port import ProviderCapabilities, PromptCacheConfig
 
 
@@ -102,3 +103,22 @@ def test_websearch_does_not_enable_cache_last_message(strategy, caching_capabili
     assert result is not None
     assert result.enabled is True
     assert result.cache_last_message is False
+
+
+def test_default_lifetime_is_standard(strategy, caching_capabilities):
+    assert strategy.resolve("smart", caching_capabilities).lifetime == CacheLifetime.STANDARD
+
+
+def test_long_lifetime_is_carried_into_the_config(strategy, caching_capabilities):
+    result = strategy.resolve("smart", caching_capabilities, CacheLifetime.LONG)
+    assert result.enabled is True
+    assert result.cache_last_message is True
+    assert result.lifetime == CacheLifetime.LONG
+
+
+def test_long_lifetime_does_not_enable_caching_for_a_non_caching_provider(strategy, non_caching_capabilities):
+    assert strategy.resolve("smart", non_caching_capabilities, CacheLifetime.LONG) is None
+
+
+def test_long_lifetime_does_not_enable_caching_for_an_uncacheable_agent(strategy, caching_capabilities):
+    assert strategy.resolve("router", caching_capabilities, CacheLifetime.LONG) is None

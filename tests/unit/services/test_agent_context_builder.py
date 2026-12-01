@@ -3,6 +3,7 @@ from unittest.mock import MagicMock
 
 from src.services.agent_context_builder import AgentContextBuilder, AgentExecutionContext
 from src.services.provider_registry import ProviderRegistry
+from src.domain.llm import CacheLifetime
 from src.services.prompt_cache_strategy import PromptCacheStrategy
 from src.services.caching_llm_proxy import CachingLLMProxy
 from src.domain.user import UserBotConfig, PerformanceTier
@@ -566,3 +567,56 @@ def test_a_resolved_provider_outside_the_allowed_set_is_skipped_for_the_default(
     builder_ = AgentContextBuilder(reg, resilience_port=InMemoryProviderResilience())
     settings = resolve(build_built_in_config(registry=reg), UserBotConfig(agent_providers={"postprocessing": "claude"}), None)
     assert builder_.build("postprocessing", settings).provider_name == "gemini"
+
+
+# ============================================================================
+# Cache lifetime (PROJECT_CHANNELS_RFC 5.4) - carried to the caching proxy, through rotation
+# ============================================================================
+
+
+def _proxy_lifetime(ctx):
+    assert isinstance(ctx.provider, CachingLLMProxy)
+    return ctx.provider._cache_config.lifetime
+
+
+def test_build_default_lifetime_is_standard(builder_with_cache):
+    ctx = builder_with_cache.build("consolidation", resolved(UserBotConfig()))
+    assert _proxy_lifetime(ctx) == CacheLifetime.STANDARD
+
+
+def test_build_carries_long_lifetime_to_the_proxy(builder_with_cache):
+    ctx = builder_with_cache.build("consolidation", resolved(UserBotConfig()), cache_lifetime=CacheLifetime.LONG)
+    assert _proxy_lifetime(ctx) == CacheLifetime.LONG
+
+
+def test_resolve_for_task_carries_long_lifetime(builder_with_cache):
+    from src.domain.complexity_settings import ComplexitySettings
+
+    ctx = builder_with_cache.resolve_for_task(
+        "consolidation", resolved(UserBotConfig()), ComplexitySettings(tier=PerformanceTier.BALANCED),
+        cache_lifetime=CacheLifetime.LONG,
+    )
+    assert _proxy_lifetime(ctx) == CacheLifetime.LONG
+
+
+def test_resolve_next_provider_keeps_long_lifetime_on_rotation(builder_with_cache):
+    # smart allowed order: claude, openai, ...; openai attempted -> claude (the caching-capable fake)
+    ctx = builder_with_cache.resolve_next_provider(
+        "smart", resolved(UserBotConfig()), PerformanceTier.PERFORMANCE,
+        attempted={"openai"}, cache_lifetime=CacheLifetime.LONG,
+    )
+    assert _proxy_lifetime(ctx) == CacheLifetime.LONG
+
+
+def test_resolve_next_provider_default_lifetime_is_standard(builder_with_cache):
+    ctx = builder_with_cache.resolve_next_provider(
+        "smart", resolved(UserBotConfig()), PerformanceTier.PERFORMANCE, attempted={"openai"},
+    )
+    assert _proxy_lifetime(ctx) == CacheLifetime.STANDARD
+
+
+def test_built_context_carries_its_lifetime(builder_with_cache):
+    ctx = builder_with_cache.build("consolidation", resolved(UserBotConfig()), cache_lifetime=CacheLifetime.LONG)
+    assert ctx.cache_lifetime == CacheLifetime.LONG
+    assert ctx.provider._cache_config.lifetime == ctx.cache_lifetime
+    assert builder_with_cache.build("consolidation", resolved(UserBotConfig())).cache_lifetime == CacheLifetime.STANDARD

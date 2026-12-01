@@ -59,3 +59,16 @@ async def test_claude_schema_without_tools_contract():
         model_name="claude-sonnet-5-5", system_instruction="test", messages=_MESSAGES,
         response_schema=_SCHEMA))
     SCHEMA_WITHOUT_TOOLS_USES_NATIVE_FORMAT.validate("claude", stub.captured_kwargs)
+
+
+@pytest.mark.asyncio
+async def test_claude_long_cache_lifetime_contract():
+    from src.domain.llm import CacheLifetime, PromptCacheConfig
+    from tests.contracts.adapter_contracts import LONG_CACHE_LIFETIME_SHARES_ONE_TTL
+
+    adapter = ClaudeAdapter(api_key="test-key")
+    stub = ClaudeCapturingStub().install(adapter)
+    await adapter.generate_content(LLMRequest(
+        model_name="claude-sonnet-5-5", system_instruction="Static rules.", messages=_MESSAGES,
+        cache_config=PromptCacheConfig(enabled=True, cache_last_message=True, lifetime=CacheLifetime.LONG)))
+    LONG_CACHE_LIFETIME_SHARES_ONE_TTL.validate("claude", stub.captured_kwargs)

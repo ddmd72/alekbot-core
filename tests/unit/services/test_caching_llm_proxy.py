@@ -100,3 +100,15 @@ async def test_delegates_get_model_for_tier(proxy, mock_inner):
     model = proxy.get_model_for_tier(PerformanceTier.BALANCED)
     assert model == "claude-opus-4"
     mock_inner.get_model_for_tier.assert_called_once_with(PerformanceTier.BALANCED)
+
+
+async def test_proxy_forwards_the_configs_lifetime_to_the_request(mock_inner, sample_request):
+    from src.domain.llm import CacheLifetime, PromptCacheConfig
+
+    long_proxy = CachingLLMProxy(
+        mock_inner, PromptCacheConfig(enabled=True, lifetime=CacheLifetime.LONG)
+    )
+    await long_proxy.generate_content(request=sample_request)
+
+    sent = mock_inner.generate_content.call_args.kwargs["request"]
+    assert sent.cache_config.lifetime == CacheLifetime.LONG
