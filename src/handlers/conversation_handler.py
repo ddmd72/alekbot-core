@@ -93,6 +93,11 @@ from ..services.document_delivery_service import DocumentDeliveryService
 from ..services.channel_binding_service import ChannelBindingService
 from ..domain.channel_binding import ChannelBinding
 from ..domain.session_mode import SessionMode
+from ..domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, project_session_id
+from ..domain.project_turn_keys import (
+    LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_SLUG_CONTEXT_KEY, TOOL_ACTIVITY_METADATA_KEY,
+)
+from ..utils.telemetry import get_trace_ids
 
 _LABEL_MAX = 80
 
@@ -133,6 +138,7 @@ class _LongTurn:
     marked: bool = False
     cancelled: bool = False
     started_at: float = field(default_factory=time.time)   # wall time the turn began
+    history_session_id: Optional[str] = None   # a project channel's session: the pair that closes the turn goes there
 
 
 def strtobool(val: str) -> bool:
@@ -211,6 +217,7 @@ class ConversationHandler(ConversationHandlerPort):
         self._short_link_service = short_link_service
         self._skill_service = commands.skills
         self._long_turns = long_turn_service
+        self._projects = commands.projects   # project channels (PROJECT_CHANNELS_RFC §5.1)
         self._memory_facts = commands.memory_facts
         self._external_tasks = commands.external_tasks   # `$task send` (EXTERNAL_TASK_QUEUE_RFC §5.3)
         self._task_send_buttons = commands.task_send_buttons   # the Slack Send button on a held task's command message
@@ -632,6 +639,20 @@ class ConversationHandler(ConversationHandlerPort):
         self, channel_id: Optional[str], binding: Optional[ChannelBinding], platform: str,
     ) -> SessionMode:
         """Resolve processing mode based on channel binding."""
+        if binding and binding.is_project:   # before `if binding:`, which would take it for a bound agent
+            slug = binding.project_slug or ""
+            return SessionMode(
+                history_source="session_store",
+                route_intent=None,
+                write_session=True,
+                write_consolidation=False,
+                update_notification_channel=False,
+                use_threads=False,
+                project_slug=slug,
+                project_owner_id=binding.created_by,
+                history_session_id=project_session_id(binding.created_by, slug),
+                history_window=HISTORY_WINDOW_FULL,
+            )
         if binding and binding.companion_config:
             return SessionMode(
                 history_source="session_store",
@@ -677,9 +698,13 @@ class ConversationHandler(ConversationHandlerPort):
         channel_id = context.metadata.get("channel")
         binding = None
         if self._channel_binding and channel_id:
-            binding = await self._channel_binding.get(channel_id)
+            binding = await self._binding_for_turn(channel_id)
         platform = getattr(response_channel, "platform", "slack")
         mode = self._resolve_session_mode(channel_id, binding, platform)
+
+        if mode.is_project and context.user_id != mode.project_owner_id:
+            await self._store_member_turn(context, mode)   # another member's message: context, never answered
+            return
 
         # Long-running turns (RFC §5.3–5.7): only the orchestrator flow of a platform event
         # with an identity. Bound channels and companion bindings keep today's behaviour.
@@ -699,7 +724,8 @@ class ConversationHandler(ConversationHandlerPort):
                 origin = context.metadata.get("origin_message_id")
                 line = self._ui_string(context, UIMessage.LONG_TURN_LOST)
                 link = await self._origin_link(response_channel, origin)
-                await self._close_long_turn_in_session(context, long_turns, link, line)
+                await self._close_long_turn_in_session(context, long_turns, link, line,
+                                                       session_id=mode.history_session_id)
                 await response_channel.send_late_answer(
                     line, self._ui_string(context, UIMessage.LATE_ANSWER_PREFIX), origin,
                     link=link,
@@ -972,6 +998,13 @@ class ConversationHandler(ConversationHandlerPort):
                     # platform's turn id when there is one; never written back to metadata (it gates long turns).
                     TURN_ID_CONTEXT_KEY: context.metadata.get("turn_id") or f"chat:{uuid.uuid4().hex}",
                 }
+                owner_turn_started_at: Optional[datetime] = None
+                if mode.is_project:
+                    # The project's history is read and written under its own id; `session_id` stays the channel's.
+                    agent_context[HISTORY_SESSION_ID_KEY] = mode.history_session_id
+                    agent_context[HISTORY_WINDOW_KEY] = mode.history_window
+                    agent_context[PROJECT_SLUG_CONTEXT_KEY] = mode.project_slug
+                    owner_turn_started_at = await self._mark_project_owner_turn(mode)
                 if history_messages:
                     agent_context["history"] = [m.model_dump() for m in history_messages]
                 if mode.history_recent_full_turns is not None:
@@ -1012,11 +1045,12 @@ class ConversationHandler(ConversationHandlerPort):
                         ),
                     )
 
-                    with start_span("conversation.agent_response"):
+                    with start_span("conversation.agent_response",
+                                    {"project.slug": mode.project_slug} if mode.is_project else None):
                         response, long_turn = await self._run_agent_turn(
                             message, context, message_parts, agent_context, long_turns,
                             response_channel, status_message_id, stop_status_updates,
-                            turn_started_at=start_time,
+                            turn_started_at=start_time, history_session_id=mode.history_session_id,
                         )
 
             if long_turn is not None:
@@ -1115,7 +1149,11 @@ class ConversationHandler(ConversationHandlerPort):
             # Save to History — skipped for most bound channels (platform API is the
             # session store); a companion-type binding (companion_config set) flips
             # write_session=True and writes under mode.write_session_id instead.
-            if mode.write_session:
+            if mode.is_project:
+                await self._save_project_owner_turn(
+                    mode, context, response, clean_message_parts, response_text, owner_turn_started_at,
+                    agent_context[TURN_ID_CONTEXT_KEY])
+            elif mode.write_session:
                 try:
                     await self._save_history_with_retry(
                         session_store=session_store,
@@ -1150,6 +1188,92 @@ class ConversationHandler(ConversationHandlerPort):
                     os.remove(path)
                 except Exception:
                     logger.debug("Failed to remove temp file %s", path)
+
+    async def _binding_for_turn(self, channel_id: str) -> Optional[ChannelBinding]:
+        """The channel's binding for a turn: the cached read, and for a project binding one more read from the store
+        (PROJECT_CHANNELS_RFC §5.1), so an unbind or a rebind made by another instance during a deploy overlap is
+        seen before a turn is stored under a project that no longer owns the channel."""
+        binding = await self._channel_binding.get(channel_id)   # type: ignore[union-attr]
+        if binding is not None and binding.is_project:
+            return await self._channel_binding.get_fresh(channel_id)   # type: ignore[union-attr]
+        return binding
+
+    async def _project_history_id(self, context: MessageContext) -> Optional[tuple]:
+        """`(history session id, slug)` when the owner's current channel is a project's workroom, else None (a lookup
+        that fails counts as no project)."""
+        channel_id = context.metadata.get("channel")
+        if self._projects is None or self._channel_binding is None or not channel_id:
+            return None
+        try:
+            binding = await self._binding_for_turn(channel_id)
+        except Exception:
+            logger.error("Channel binding lookup failed for a project history write", exc_info=True)
+            return None
+        if binding is None or not binding.is_project or binding.created_by != context.user_id:
+            return None
+        slug = binding.project_slug or ""
+        return project_session_id(binding.created_by, slug), slug
+
+    async def _mark_project_owner_turn(self, mode: SessionMode) -> Optional[datetime]:
+        """Record that an owner turn starts (the idle fold's activity mark); a failed mark is logged, the turn goes on."""
+        if self._projects is None or mode.project_owner_id is None or mode.project_slug is None:
+            return None
+        try:
+            return await self._projects.mark_owner_turn_start(mode.project_owner_id, mode.project_slug)
+        except Exception:
+            logger.error("[ProjectTurn] owner turn start not recorded for %s", mode.project_slug, exc_info=True)
+            return None
+
+    @staticmethod
+    def _log_project_turn(kind: str, slug: Optional[str]) -> None:
+        logger.info("[ProjectTurn] kind=%s slug=%s trace_id=%s", kind, slug, get_trace_ids().get("trace_id"))
+
+    async def _store_member_turn(self, context: MessageContext, mode: SessionMode) -> None:
+        """Another member's message in a project channel: stored as a member turn of the OWNER's project session,
+        labelled with the author's display name, never answered (no Router, no Smart). Dropped when the project's
+        owner is inactive or gone: the stored owner is read fresh, never the agent factory's cached profile."""
+        owner_id, slug = mode.project_owner_id, mode.project_slug
+        text = (context.text or "").strip()
+        if self._projects is None or owner_id is None or slug is None or not text:
+            return
+        try:
+            users = self.agent_factory.user_repo
+            owner = await users.get_user(owner_id)
+            if owner is None or not owner.is_active:
+                logger.info("[ProjectTurn] member message dropped: the owner of %s is inactive", slug)
+                return
+            author = await users.get_user(context.user_id)
+            name = _plain_label(getattr(author, "display_name", "") or "") or "Member"
+            turn_id = (context.metadata.get("turn_id") or context.metadata.get("origin_message_id")
+                       or f"member:{uuid.uuid4().hex}")
+            await self._projects.append_member_turn(
+                owner_id, slug, turn_id=str(turn_id), author_user_id=context.user_id, author_display_name=name,
+                text=text, prompt_text=f"{name}: {text}")
+            self._log_project_turn("member", slug)
+        except Exception:
+            logger.error("[ProjectTurn] member turn not stored for %s", slug, exc_info=True)
+
+    async def _save_project_owner_turn(self, mode: SessionMode, context: MessageContext, response, user_parts: list,
+                                       answer: str, started_at: Optional[datetime], turn_id: str) -> None:
+        """Store the owner's turn in the project session: the user's text, this turn's tool activity and the full
+        answer, once per turn id. The answer is already delivered, so a failed write is logged, never an error reply."""
+        if self._projects is None or mode.project_owner_id is None or mode.project_slug is None:
+            return
+        meta = response.metadata or {}
+        text = "\n\n".join(p.text for p in user_parts if p.text)
+        tokens = meta.get(LAST_PROMPT_TOKENS_METADATA_KEY)
+        try:
+            await retry_store_write(
+                lambda: self._projects.append_owner_turn(   # type: ignore[union-attr]
+                    mode.project_owner_id, mode.project_slug, turn_id=turn_id,
+                    started_at=started_at or datetime.now(timezone.utc), text=text,
+                    tool_activity=meta.get(TOOL_ACTIVITY_METADATA_KEY) or "", answer=answer,
+                    prompt_tokens=tokens if isinstance(tokens, int) else None),
+                label="Project turn save", max_attempts=3)
+            self._log_project_turn("owner", mode.project_slug)
+        except Exception as e:
+            logger.error("❌ [ConversationHandler] project turn save failed for %s: %s", mode.project_slug, e,
+                         exc_info=True)
 
     async def _post_review_reply_answer(
         self, context: MessageContext, response_channel: ResponseChannel, mode: SessionMode,
@@ -1192,7 +1316,8 @@ class ConversationHandler(ConversationHandlerPort):
 
     async def _run_agent_turn(self, message, context, message_parts, agent_context, long_turns,
                               response_channel, status_message_id, stop_status_updates,
-                              turn_started_at: Optional[float] = None):
+                              turn_started_at: Optional[float] = None,
+                              history_session_id: Optional[str] = None):
         """Run the agent; with long turns enabled, as a child task beside the 90 s watcher.
 
         Returns (response, long_turn): long_turn is set only when the turn passed the mark,
@@ -1203,7 +1328,7 @@ class ConversationHandler(ConversationHandlerPort):
         if long_turns is None:
             return await self._route_with_fallback(message, context, message_parts, origin_platform), None
 
-        clock = long_turns.new_clock(context.session_id)
+        clock = long_turns.new_clock(history_session_id or context.session_id)
         token = CURRENT_TURN_CLOCK.set(clock)
         try:
             agent_task = asyncio.create_task(
@@ -1211,7 +1336,8 @@ class ConversationHandler(ConversationHandlerPort):
             )
         finally:
             CURRENT_TURN_CLOCK.reset(token)   # the task already holds its own copy
-        lt = _LongTurn(turn_id=context.metadata["turn_id"], clock=clock, agent_task=agent_task)
+        lt = _LongTurn(turn_id=context.metadata["turn_id"], clock=clock, agent_task=agent_task,
+                       history_session_id=history_session_id)
         if turn_started_at is not None:
             lt.started_at = turn_started_at
         # Live from here; a marked turn leaves the set when _finish_long_turn closes it.
@@ -1294,7 +1420,8 @@ class ConversationHandler(ConversationHandlerPort):
                 logger.warning("⚠️ [LongTurn] notice update failed: %s", e)
             try:
                 await long_turns.mark(
-                    turn_id=lt.turn_id, user_id=context.user_id, session_id=context.session_id,
+                    turn_id=lt.turn_id, user_id=context.user_id,
+                    session_id=lt.history_session_id or context.session_id,
                     title=context.text or "",
                     user_parts=self._clean_user_parts(message_parts),
                     event_time=context.metadata.get("event_time") or time.time(),
@@ -1334,7 +1461,8 @@ class ConversationHandler(ConversationHandlerPort):
             link = await self._origin_link(response_channel, origin)
             if lt.cancelled:
                 line = self._ui_string(context, UIMessage.LONG_TURN_CANCELLED)
-                await self._close_long_turn_in_session(context, long_turns, link, line)
+                await self._close_long_turn_in_session(context, long_turns, link, line,
+                                                       session_id=lt.history_session_id)
                 await response_channel.send_late_answer(line, prefix, origin, link=link)
                 status = LongTurnStatus.CANCELLED
                 return
@@ -1342,7 +1470,8 @@ class ConversationHandler(ConversationHandlerPort):
                 logger.warning("⚠️ [LongTurn] %s ended %s: %s", lt.turn_id,
                                response.status.value, response.error)
                 line = self._ui_string(context, UIMessage.LONG_TURN_FAILED)
-                await self._close_long_turn_in_session(context, long_turns, link, line)
+                await self._close_long_turn_in_session(context, long_turns, link, line,
+                                                       session_id=lt.history_session_id)
                 await response_channel.send_late_answer(line, prefix, origin, link=link)
                 return
 
@@ -1362,7 +1491,7 @@ class ConversationHandler(ConversationHandlerPort):
                 response, shown, history_text, structured, context)
             await self._close_long_turn_in_session(
                 context, long_turns, link, history_text,
-                full_text=full_text,
+                full_text=full_text, session_id=lt.history_session_id,
             )
             try:
                 await response_channel.send_late_answer(
@@ -1423,7 +1552,8 @@ class ConversationHandler(ConversationHandlerPort):
         return "UTC"
 
     async def _close_long_turn_in_session(self, context, long_turns, link: Optional[str],
-                                          model_text: str, *, full_text: Optional[str] = None) -> None:
+                                          model_text: str, *, full_text: Optional[str] = None,
+                                          session_id: Optional[str] = None) -> None:
         """Append the late-answer pair that closes a long turn's question in the session.
 
         Used for every outcome — answer, failure, cancel, lost — so history never ends on an
@@ -1434,7 +1564,8 @@ class ConversationHandler(ConversationHandlerPort):
             await self._user_timezone(context.user_id))
         try:
             await long_turns.save_late_answer(
-                session_id=context.session_id, owner_id=context.user_id,
+                session_id=session_id or context.session_id, owner_id=context.user_id,
+                **({"turn_id": context.metadata.get("turn_id")} if session_id else {}),
                 note_text=render_late_answer_note(context.text or "", asked_at, link),
                 history_text=model_text,
                 full_text=full_text if full_text is not None else model_text,
@@ -1793,7 +1924,8 @@ class ConversationHandler(ConversationHandlerPort):
         except Exception:
             logger.error("Channel binding lookup failed for $new", exc_info=True)
             return False
-        return bool(binding) and not getattr(binding, "companion_config", None)
+        return bool(binding) and not getattr(binding, "is_project", False) \
+            and not getattr(binding, "companion_config", None)
 
     async def handle_geo_mark(
         self,
@@ -2371,6 +2503,12 @@ class ConversationHandler(ConversationHandlerPort):
         try:
             note = skill_saved_note(name, version)
             model_text = f"Saved skill {name} v{version}."
+            project_id = await self._project_history_id(context)
+            if project_id is not None:
+                await self._projects.append_background_turn(   # type: ignore[union-attr]
+                    context.user_id, project_id[1], turn_id=f"skill-saved:{uuid.uuid4().hex}", text=note,
+                    tool_activity="", answer=model_text, prompt_tokens=None)
+                return
             session_store = self.agent_factory.get_session_store()
             await session_store.append_messages_batch(
                 session_id=context.session_id,

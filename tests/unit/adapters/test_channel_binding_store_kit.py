@@ -117,3 +117,16 @@ async def test_a_binding_belongs_to_its_channel_not_to_the_user_who_made_it(stor
     # the store has no notion of the asking user: whoever reads C1 gets u1's binding, and anyone may overwrite it
     await store.adapter.save(binding("C1", created_by="u2"))
     assert (await store.adapter.get("C1")).created_by == "u2"
+
+
+async def test_a_project_binding_round_trips_its_kind_and_slug_and_an_old_document_reads_as_an_agent_binding(store):
+    project = ChannelBinding(channel_id="C1", agent_type="project", intent="project", created_by="u1",
+                             kind="project", project_slug="demo-project")
+    await store.adapter.save(project)
+    assert await store.adapter.get("C1") == project
+    assert (store.docs["C1"]["kind"], store.docs["C1"]["project_slug"]) == ("project", "demo-project")
+
+    store.docs["C2"] = {"channel_id": "C2", "agent_type": "tutor", "intent": "tutor_chat", "created_by": "u1",
+                        "companion_config": None}
+    old = await store.adapter.get("C2")
+    assert old is not None and (old.kind, old.project_slug, old.is_project) == ("agent", None, False)

@@ -387,7 +387,7 @@ class SeamWorld:
     """The module docstring's world. `worker_overrides` are `WorkerHandler` keywords added to or replacing the defaults
     (`email_review=`, `video_registry=`, ...)."""
 
-    def __init__(self, monkeypatch: Any, **worker_overrides: Any) -> None:
+    def __init__(self, monkeypatch: Any, *, project_target: Any = None, **worker_overrides: Any) -> None:
         self.db = EvalDb()
         self.env = EnvironmentConfig()
         self.queue, self.client = make_failing_queue()
@@ -405,7 +405,7 @@ class SeamWorld:
         self.notifier = UserNotificationService(self.state, self.channels, self.coordinator, NOTIFICATION_SLA,
                                                 platform_media={"slack": self.media["slack"],
                                                                 "telegram": self.media["telegram"]},
-                                                session_store=self.sessions)
+                                                session_store=self.sessions, project_target=project_target)
         self.gcs = FakeGcs(buckets={BUCKET: "plain"})
         self.gcs.install(monkeypatch)
         self.media_store = GcsMediaAdapter(BUCKET)

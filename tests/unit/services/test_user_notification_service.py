@@ -1026,3 +1026,101 @@ class TestAccountLockChannelResolution:
         assert await service.resolve_channel("user-alex", "C-origin", "slack") is None
         assert await service.notify_raw("user-alex", "acct-alex", "Reminder") is False
         assert channels.sent == []
+
+
+class TestProjectChannelTarget:
+    """A channel that is a project's workroom keeps its async pairs in the project session (PROJECT_CHANNELS_RFC §5.2):
+    the real project store on the evaluating Firestore fake, the real binding port contract in memory."""
+
+    @pytest.fixture
+    def rig(self, state_repo, channel_factory, coordinator):
+        from types import SimpleNamespace
+
+        from src.adapters.firestore_project_store import FirestoreProjectStore
+        from src.domain.channel_binding import BINDING_KIND_PROJECT, ChannelBinding
+        from src.domain.project import ProjectExecutionSetting
+        from src.domain.user import PerformanceTier
+        from src.services.project_session_service import ProjectSessionService
+        from src.services.project_session_target import ProjectSessionTarget
+        from tests.support.firestore_eval import EvalDb
+
+        docs: dict = {}
+
+        class Bindings:
+            async def get(self, channel_id):
+                if docs.get("fail"):
+                    raise RuntimeError("down")
+                return docs.get(channel_id)
+
+        sessions = ProjectSessionService(FirestoreProjectStore(EvalDb(), "eval_projects"), draw_key=lambda: "k-1")
+        session_store = MagicMock()
+        session_store.append_messages_batch = AsyncMock()
+        service = UserNotificationService(
+            state_repo=state_repo, channel_factory=channel_factory, coordinator=coordinator,
+            notification_sla=NOTIFICATION_SLA, session_store=session_store,
+            project_target=ProjectSessionTarget(Bindings(), sessions))
+        docs[_CHANNEL_ID] = ChannelBinding(
+            channel_id=_CHANNEL_ID, agent_type="project", intent="project", created_by=_USER_ID,
+            kind=BINDING_KIND_PROJECT, project_slug="demo-project")
+        return SimpleNamespace(service=service, sessions=sessions, docs=docs, store=session_store,
+                               setting=ProjectExecutionSetting(provider="claude", tier=PerformanceTier.BALANCED))
+
+    async def _turns(self, rig):
+        session = await rig.sessions.load_session(_USER_ID, "demo-project")
+        return session.turns if session else []
+
+    async def test_a_notify_into_a_project_channel_reads_and_writes_the_project_session(self, rig, coordinator):
+        from src.domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, TurnKind
+
+        await rig.sessions.create_project(_USER_ID, "demo-project", "demo-template", rig.setting)
+        coordinator.route_message.return_value = _make_success_response(SmartResponse(text="Reminder: topic alpha"))
+
+        result = await rig.service.notify(_USER_ID, _ACCOUNT_ID, "the venue changed", kind=NotificationKind.INTERACTIVE,
+                                          fire_key="fire-1")
+
+        assert result.delivered is True
+        context = coordinator.route_message.call_args.args[0].context
+        assert context[HISTORY_SESSION_ID_KEY] == f"project:{_USER_ID}:demo-project"
+        assert context[HISTORY_WINDOW_KEY] == HISTORY_WINDOW_FULL
+        assert context["session_id"] == f"{_USER_ID}:{_CHANNEL_ID}"
+        [turn] = await self._turns(rig)
+        assert (turn.kind, turn.text, turn.answer, turn.turn_id) == (
+            TurnKind.BACKGROUND, "the venue changed", "Reminder: topic alpha", "fire-1")
+        rig.store.append_messages_batch.assert_not_awaited()
+
+    async def test_a_notify_without_save_history_stores_nothing(self, rig, coordinator):
+        await rig.sessions.create_project(_USER_ID, "demo-project", "demo-template", rig.setting)
+        coordinator.route_message.return_value = _make_success_response(SmartResponse(text="Hello"))
+        await rig.service.notify(_USER_ID, _ACCOUNT_ID, "a", kind=NotificationKind.INTERACTIVE, save_history=False)
+        assert await self._turns(rig) == []
+
+    async def test_a_project_write_failure_is_logged_and_the_delivery_stands(self, rig, coordinator):
+        coordinator.route_message.return_value = _make_success_response(SmartResponse(text="Hello"))
+        result = await rig.service.notify(_USER_ID, _ACCOUNT_ID, "a", kind=NotificationKind.INTERACTIVE)
+        assert result.delivered is True    # no such project: the store refuses, the answer is already sent
+
+    async def test_another_users_project_channel_or_a_failed_lookup_goes_the_ordinary_way(self, rig, coordinator):
+        coordinator.route_message.return_value = _make_success_response(SmartResponse(text="Hello"))
+        rig.docs["fail"] = True
+        await rig.service.notify(_USER_ID, _ACCOUNT_ID, "a", kind=NotificationKind.INTERACTIVE)
+        rig.store.append_messages_batch.assert_awaited_once()
+        rig.docs.pop("fail")
+        rig.docs[_CHANNEL_ID] = rig.docs[_CHANNEL_ID].__class__(
+            channel_id=_CHANNEL_ID, agent_type="project", intent="project", created_by="someone-else",
+            kind="project", project_slug="demo-project")
+        rig.store.append_messages_batch.reset_mock()
+        await rig.service.notify(_USER_ID, _ACCOUNT_ID, "a", kind=NotificationKind.INTERACTIVE)
+        rig.store.append_messages_batch.assert_awaited_once()
+
+    async def test_a_document_link_note_goes_to_the_project_session(self, rig, response_channel):
+        from src.domain.project import TurnKind
+
+        await rig.sessions.create_project(_USER_ID, "demo-project", "demo-template", rig.setting)
+        response_channel.send_document_link = AsyncMock()
+
+        await rig.service.notify_document_link(_USER_ID, _ACCOUNT_ID, "https://example.com/d", "Plan", key="docs/plan.docx")
+
+        [turn] = await self._turns(rig)
+        assert turn.kind is TurnKind.BACKGROUND and turn.text == "[System: async document ready — Plan]"
+        assert "docs/plan.docx" in turn.answer
+        rig.store.append_messages_batch.assert_not_awaited()

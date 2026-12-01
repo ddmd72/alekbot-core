@@ -38,6 +38,15 @@ class ChannelBindingService:
             self._cache[channel_id] = (binding, time.time())
         return binding
 
+    async def get_fresh(self, channel_id: str) -> Optional[ChannelBinding]:
+        """The binding read from the port, never from the cache (the turn path of a project channel, PROJECT_CHANNELS_RFC
+        §5.1); the cache is refreshed with the value read unless a bind or unbind ran meanwhile."""
+        version = self._versions.get(channel_id, 0)
+        binding = await self._port.get(channel_id)
+        if self._versions.get(channel_id, 0) == version:
+            self._cache[channel_id] = (binding, time.time())
+        return binding
+
     def _set(self, channel_id: str, binding: Optional[ChannelBinding]) -> None:
         self._versions[channel_id] = self._versions.get(channel_id, 0) + 1
         self._cache[channel_id] = (binding, time.time())

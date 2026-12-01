@@ -16,6 +16,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Optional, Dict, Any, List, Tuple
 
 from ..base_agent import BaseAgent
+from ...domain.project_turn_keys import PROJECT_SLUG_CONTEXT_KEY
 from ...infrastructure.agent_config import SMART
 from ...infrastructure.agent_manifest import SMART_RESPONSE, VOICE_CALL_CHAIN, Intent
 from ...infrastructure.delegation_engine import DelegationEngine, DelegationResult
@@ -548,8 +549,10 @@ class SmartResponseAgent(BaseAgent):
                     )
 
             # Interactive turns only: the owner confirms with `$memory save`, so a run with no
-            # owner in the chat (reminder, daily review, voice errand, /worker) gets no tool.
-            if self.memory_fact_service and prompt_user_id and message.context.get("interactive_delivery"):
+            # owner in the chat (reminder, daily review, voice errand, /worker) gets no tool. A project channel has
+            # no life facts either (PROJECT_CHANNELS_RFC §5.3).
+            if (self.memory_fact_service and prompt_user_id and message.context.get("interactive_delivery")
+                    and not message.context.get(PROJECT_SLUG_CONTEXT_KEY)):
                 tools.append(build_propose_memory_facts_tool_declaration())
                 local_tools = dict(local_tools or {})
                 local_tools[PROPOSE_MEMORY_FACTS_TOOL] = make_propose_memory_facts_handler(

@@ -13,6 +13,7 @@ from ..infrastructure.agent_coordinator import AgentCoordinator
 from ..services.external_task_service import ExternalTaskService
 from ..services.language_preference_service import LanguagePreferenceService
 from ..services.long_turn_service import LongTurnService
+from ..services.project_session_service import ProjectSessionService
 from ..services.provider_registry import ProviderRegistry
 from ..utils.logger import logger
 from .boot_setup import BootChecks
@@ -41,11 +42,13 @@ def build_agents(config: dict, db_client: Any, env_config: EnvironmentConfig, *,
                  coordinator: AgentCoordinator, boot: BootChecks, identity: Identity, ops: Operations,
                  job_registry: ProviderRegistry, image_registry: ProviderRegistry, video_registry: ProviderRegistry,
                  companions: Companions, notification_service: Any, languages: Languages,
-                 memory_search: MemorySearch, external_tasks: Optional[ExternalTaskService] = None) -> Agents:
+                 memory_search: MemorySearch, external_tasks: Optional[ExternalTaskService] = None,
+                 projects: Optional[ProjectSessionService] = None) -> Agents:
     """One long-turn registry for the factory (Smart's running-jobs note, `cancel_long_turn`) and the service the chat
     adapters read; one Anthropic client for every deep-research runner agent (the agent does not build the SDK)."""
     long_turn_registry = FirestoreLongTurnRegistry(db_client, env_config.long_turns_collection)
-    long_turn_service = LongTurnService(registry=long_turn_registry, session_store=container.session_store)
+    long_turn_service = LongTurnService(registry=long_turn_registry, session_store=container.session_store,
+                                        projects=projects)
     anthropic_client: Optional[AsyncAnthropic] = None
     if config.get("ANTHROPIC_API_KEY"):
         anthropic_client = AsyncAnthropic(api_key=config["ANTHROPIC_API_KEY"])

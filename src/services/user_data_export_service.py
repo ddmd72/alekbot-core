@@ -32,6 +32,7 @@ from ..domain.user_data_export import (
 from ..ports.account_repository import AccountRepository
 from ..ports.drive_connection_repository import DriveConnectionRepository
 from ..ports.oauth_credentials_port import OAuthCredentialsPort
+from ..ports.project_store_port import ProjectStorePort
 from ..ports.user_data_export_source import UserDataExportSource
 from ..ports.user_file_listing_port import UserFileListingPort
 from ..ports.user_repository import UserRepository
@@ -41,6 +42,8 @@ from ..utils.logger import logger
 CONNECTIONS_FILE = "drive/connections.jsonl"
 WORKSPACE_FILE = "workspace/files.jsonl"
 UPLOADS_FILE = "uploads/files.jsonl"
+PROJECTS_FILE = "projects/projects.jsonl"          # one record per project: the record, its state snapshot
+PROJECT_TURNS_FILE = "projects/turns.jsonl"        # the stored turns of every project's current generation
 # A binary workspace file is exported as base64 up to this size; a larger one is listed without its content.
 BINARY_FILE_CAP_BYTES = 5 * 1024 * 1024
 # What is deliberately not exported (the manifest says so): derived, operational or ephemeral, or a secret.
@@ -50,6 +53,7 @@ NOT_EXPORTED = (
     "derived or operational stores: consolidation and extraction queues, event and task dedup, fact lifecycle counters, "
     "fact review questions, the biographical cache, drive chunks, hints, sync state, transcript jobs, mirror ledgers, "
     "model usage, audio transcript cache, long turn registry, companion call records",
+    "a project's pending fold output and request frame (derived; the state snapshot and the stored turns are exported)",
     "the bytes of uploaded files (their metadata is in uploads/files.jsonl)",
     "the account's iam_policy (it names the other members of a family account, not this user's data)",
     "email exclusion rules (the user's own mail filters, an operational setting rebuilt in the Cabinet) and the last-channel "
@@ -72,11 +76,12 @@ class UserDataExportService:
     def __init__(self, *, source: UserDataExportSource, users: UserRepository, accounts: AccountRepository,
                  drive_connections: Optional[DriveConnectionRepository] = None,
                  credentials: Optional[OAuthCredentialsPort] = None, workspace: Optional[WorkspaceStorePort] = None,
-                 uploads: Optional[UserFileListingPort] = None,
+                 uploads: Optional[UserFileListingPort] = None, projects: Optional[ProjectStorePort] = None,
                  clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> None:
         self._source, self._users, self._accounts = source, users, accounts
         self._connections, self._credentials = drive_connections, credentials
         self._workspace, self._uploads, self._clock = workspace, uploads, clock
+        self._projects = projects
 
     async def export(self, user_id: str, account_id: str) -> AsyncIterator[ExportChunk]:
         """The archive's files in order, `manifest.json` last. A failed read raises: the archive is then never closed
@@ -106,6 +111,8 @@ class UserDataExportService:
         counts[CONNECTIONS_FILE] = len(connections)
         yield ExportChunk(CONNECTIONS_FILE, b"".join(_line(c["connection_id"], c) for c in connections))
         async for chunk in self._workspace_files(user_id, counts, unavailable):
+            yield chunk
+        async for chunk in self._project_records(user_id, counts, unavailable):
             yield chunk
         async for chunk in self._uploaded_files(user_id, counts, unavailable):
             yield chunk
@@ -169,6 +176,26 @@ class UserDataExportService:
                 record.update(self._content(data))
             counts[WORKSPACE_FILE] += 1
             yield ExportChunk(WORKSPACE_FILE, _line(entry.path, record))
+
+    async def _project_records(self, user_id: str, counts: Dict[str, int],
+                               unavailable: List[str]) -> AsyncIterator[ExportChunk]:
+        """The user's projects (without a project store the area is left out; the provenance key stripped as a secret field) and the stored turns of each project's
+        current generation; the turns of earlier generations are the archive files of the workspace."""
+        if self._projects is None:    # a graph without the project store has no projects area at all
+            return
+        counts[PROJECTS_FILE] = counts[PROJECT_TURNS_FILE] = 0
+        yield ExportChunk(PROJECTS_FILE, b"")
+        yield ExportChunk(PROJECT_TURNS_FILE, b"")
+        for project in sorted(await self._projects.list_projects(user_id), key=lambda p: p.slug):
+            session = await self._projects.load_session(project.user_id, project.slug)
+            record = project.model_dump(mode="json")
+            record["state_snapshot"] = session.state_snapshot if session else ""
+            counts[PROJECTS_FILE] += 1
+            yield ExportChunk(PROJECTS_FILE, _line(project.slug, record))
+            for turn in (session.turns if session else []):
+                counts[PROJECT_TURNS_FILE] += 1
+                yield ExportChunk(PROJECT_TURNS_FILE, _line(f"{project.slug}:{turn.seq}",
+                                                            {"slug": project.slug, **turn.model_dump(mode="json")}))
 
     @staticmethod
     def _content(data: bytes) -> Dict[str, Any]:

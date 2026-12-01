@@ -191,3 +191,48 @@ async def test_consents_hold_the_accepted_records_and_settings_the_feature_switc
     assert "consents" not in json.loads(files["settings.json"])
     names = [f["name"] for f in json.loads(files["manifest.json"])["files"]]
     assert {"settings.json", "consents.json"} <= set(names)
+
+
+async def test_the_projects_area_holds_the_records_without_the_provenance_key_and_the_stored_turns(world):
+    from src.adapters.firestore_project_store import FirestoreProjectStore
+    from src.domain.project import ProjectExecutionSetting
+    from src.domain.user import PerformanceTier
+    from src.services.project_session_service import ProjectSessionService
+    from tests.support.firestore_eval import EvalDb
+
+    store = FirestoreProjectStore(EvalDb(), "eval_projects")
+    sessions = ProjectSessionService(store, draw_key=lambda: "amber-falcon-river")
+    await sessions.create_project(ALEX, "demo-project", "demo-template",
+                                  ProjectExecutionSetting(provider="claude", tier=PerformanceTier.BALANCED),
+                                  state_snapshot="# State\nTopic alpha")
+    await sessions.create_project("usr-2", "other-project", "demo-template",
+                                  ProjectExecutionSetting(provider="claude", tier=PerformanceTier.BALANCED))
+    started = await sessions.mark_owner_turn_start(ALEX, "demo-project")
+    await sessions.append_owner_turn(ALEX, "demo-project", turn_id="t1", started_at=started, text="plan the week",
+                                     tool_activity="Tool call: workspace({})", answer="Monday: topic alpha",
+                                     prompt_tokens=100)
+    await sessions.append_member_turn(ALEX, "demo-project", turn_id="t2", author_user_id="usr-2",
+                                      author_display_name="Member", text="the venue changed",
+                                      prompt_text="Member: the venue changed")
+    service = world.build(projects=store)
+
+    files = {}
+    async for chunk in service.export(ALEX, ALEX_ACC):
+        files.setdefault(chunk.name, bytearray()).extend(chunk.data)
+    files = {name: bytes(data) for name, data in files.items()}
+
+    [project] = world.records(files, "projects/projects.jsonl")
+    assert project["id"] == "demo-project" and project["data"]["state_snapshot"] == "# State\nTopic alpha"
+    assert project["data"]["template"] == "demo-template"
+    assert "provenance_key" not in project["data"] and b"amber-falcon-river" not in b"".join(files.values())
+    turns = world.records(files, "projects/turns.jsonl")
+    assert [(t["id"], t["data"]["kind"], t["data"]["text"]) for t in turns] == [
+        ("demo-project:1", "owner", "plan the week"), ("demo-project:2", "member", "the venue changed")]
+    assert turns[0]["data"]["tool_activity"] == "Tool call: workspace({})" and turns[0]["data"]["slug"] == "demo-project"
+    counts = {f["name"]: f.get("records") for f in json.loads(files["manifest.json"])["files"]}
+    assert (counts["projects/projects.jsonl"], counts["projects/turns.jsonl"]) == (1, 2)
+
+
+async def test_a_graph_without_the_project_store_has_no_projects_area(world):
+    files = await world.files()
+    assert "projects/projects.jsonl" not in files and "projects/turns.jsonl" not in files

@@ -1,0 +1,314 @@
+"""ConversationHandler in a project channel (PROJECT_CHANNELS_RFC §5.1, §5.2): the project binding resolves to project
+mode (before the bound-agent branches), the owner's turn is stored in the project session, another member's message is
+stored and not answered, and the writers that append to "the current conversation" follow the mode.
+
+The real `ChannelBindingService` over an in-memory port, the real `ProjectSessionService` over the real
+`FirestoreProjectStore` on the evaluating Firestore fake; the coordinator and the response channel are the boundary."""
+from types import SimpleNamespace
+from typing import Any, Dict, List, Optional
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from src.adapters.file_localization_adapter import FileLocalizationAdapter
+from src.adapters.firestore_project_store import FirestoreProjectStore
+from src.domain.agent import AgentResponse
+from src.domain.channel_binding import BINDING_KIND_PROJECT, ChannelBinding
+from src.domain.companion_config import CompanionConfig
+from src.domain.messaging import MessageContext, SmartResponse
+from src.domain.project import (
+    HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, ProjectExecutionSetting, TurnKind,
+)
+from src.domain.project_turn_keys import (
+    LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_SLUG_CONTEXT_KEY, TOOL_ACTIVITY_METADATA_KEY,
+)
+from src.domain.settings import ConsolidationSettings
+from src.domain.ui_messages import UIMessage
+from src.domain.user import PerformanceTier
+from src.handlers.command_services import CommandServices
+from src.handlers.conversation_handler import ConversationHandler
+from src.locales import en
+from src.ports.channel_binding_port import ChannelBindingPort
+from src.services.channel_binding_service import ChannelBindingService
+from src.services.localization_service import LocalizationService
+from src.services.project_session_service import ProjectSessionService
+from tests.support.firestore_eval import EvalDb
+
+OWNER, MEMBER, SLUG, CHANNEL = "u1", "u2", "demo-project", "C0PROJ1"
+SETTING = ProjectExecutionSetting(provider="claude", tier=PerformanceTier.PERFORMANCE)
+ANSWER = "Monday: topic alpha"
+
+
+class Bindings(ChannelBindingPort):
+    def __init__(self) -> None:
+        self.docs: Dict[str, ChannelBinding] = {}
+
+    async def get(self, channel_id: str) -> Optional[ChannelBinding]:
+        return self.docs.get(channel_id)
+
+    async def save(self, binding: ChannelBinding) -> None:
+        self.docs[binding.channel_id] = binding
+
+    async def delete(self, channel_id: str) -> None:
+        self.docs.pop(channel_id, None)
+
+
+def project_binding(created_by: str = OWNER, **kw: Any) -> ChannelBinding:
+    return ChannelBinding(channel_id=CHANNEL, agent_type="project", intent="project", created_by=created_by,
+                          kind=BINDING_KIND_PROJECT, project_slug=SLUG, **kw)
+
+
+class Channel:
+    platform = "slack"
+    channel_id = CHANNEL
+
+    def __init__(self) -> None:
+        self.sent: List[str] = []
+        self.statuses = 0
+
+    async def send_status_with_phrase(self, *a, **kw):
+        self.statuses += 1
+        return "ts-1", "thinking"
+
+    async def send_status(self, *a, **kw):
+        self.statuses += 1
+
+    async def update_status_with_phrase_and_dots(self, *a, **kw):
+        return None
+
+    async def send_message(self, text, thread_id=None, **kw):
+        self.sent.append(text)
+
+    async def send_flat_response(self, text, message_id=None, **kw):
+        self.sent.append(text)
+
+    async def send_chunked_message(self, text, *a, **kw):
+        self.sent.append(text)
+
+    async def update_message(self, *a, **kw):
+        return None
+
+    async def get_status_phrase(self, *a, **kw):
+        return "thinking"
+
+
+class World:
+    def __init__(self, owner_active: bool = True) -> None:
+        self.ports = Bindings()
+        self.bindings = ChannelBindingService(self.ports)
+        self.store = FirestoreProjectStore(EvalDb(), "eval_projects")
+        self.projects = ProjectSessionService(self.store, draw_key=lambda: "amber-falcon-river")
+        self.contexts: List[Dict[str, Any]] = []
+        self.response = AgentResponse.success(
+            task_id="t1", agent_id="smart", result=SmartResponse(text=ANSWER),
+            metadata={TOOL_ACTIVITY_METADATA_KEY: "Tool call: workspace({})\n\nTool result: # State",
+                      LAST_PROMPT_TOKENS_METADATA_KEY: 41000})
+        coordinator = MagicMock()
+
+        async def route(message):
+            self.contexts.append(message.context)
+            return self.response
+
+        coordinator.route_message = AsyncMock(side_effect=route)
+        self.coordinator = coordinator
+        users: Dict[str, Any] = {
+            OWNER: SimpleNamespace(is_active=owner_active, display_name="Owner", config=None),
+            MEMBER: SimpleNamespace(is_active=True, display_name="Member", config=None),
+        }
+        self.factory = MagicMock()
+        self.factory.ensure_agents_for_user = AsyncMock()
+        self.factory.get_session_store = MagicMock(return_value=MagicMock())
+        self.factory.user_repo.get_user = AsyncMock(side_effect=lambda uid: users.get(uid))
+        self.skills = MagicMock()
+        self.skills.save_draft = AsyncMock(return_value=("notes", 2))
+        self.geo = MagicMock()
+        self.handler = ConversationHandler(
+            coordinator=coordinator, agent_factory=self.factory, channel_binding_service=self.bindings,
+            global_config=ConsolidationSettings(threshold=50, batch_size=30),
+            localization=LocalizationService(FileLocalizationAdapter()),
+            commands=CommandServices(projects=self.projects, skills=self.skills, geo_marks=self.geo))
+
+    async def bind(self, binding: Optional[ChannelBinding] = None) -> None:
+        await self.projects.create_project(OWNER, SLUG, "demo-template", SETTING)
+        await self.bindings.bind(binding or project_binding())
+
+    async def turns(self):
+        session = await self.projects.load_session(OWNER, SLUG)
+        assert session is not None
+        return session.turns
+
+
+def turn_context(text: str, user_id: str = OWNER, **meta: Any) -> MessageContext:
+    return MessageContext(text=text, session_id=f"{user_id}:{CHANNEL}", user_id=user_id, account_id="acc-1",
+                          language="en", metadata={"channel": CHANNEL, "event_type": "message",
+                                                   "platform": "slack", **meta})
+
+
+@pytest.fixture
+def world():
+    return World()
+
+
+class TestSessionModeResolution:
+    def test_a_project_binding_resolves_to_project_mode_and_is_not_a_bound_agent(self):
+        mode = World().handler._resolve_session_mode(CHANNEL, project_binding(), "slack")
+        assert (mode.project_slug, mode.project_owner_id) == (SLUG, OWNER)
+        assert (mode.history_session_id, mode.history_window) == (f"project:{OWNER}:{SLUG}", HISTORY_WINDOW_FULL)
+        assert mode.route_intent is None and mode.is_bound is False and mode.is_project is True
+        assert (mode.write_session, mode.write_consolidation, mode.update_notification_channel, mode.use_threads) == (
+            True, False, False, False)
+        assert mode.write_session_id is None
+
+    def test_the_project_branch_goes_before_the_companion_and_bound_branches(self):
+        companion = CompanionConfig(window_threshold=100, batch_size=50)
+        mode = World().handler._resolve_session_mode(CHANNEL, project_binding(companion_config=companion), "slack")
+        assert mode.is_project and mode.history_source == "session_store" and mode.write_session_id is None
+
+    def test_an_agent_binding_is_not_project_mode(self):
+        binding = ChannelBinding(channel_id=CHANNEL, agent_type="tutor", intent="tutor_chat", created_by=OWNER)
+        assert World().handler._resolve_session_mode(CHANNEL, binding, "slack").is_project is False
+
+
+class TestOwnerTurn:
+    async def test_the_turn_goes_the_default_way_with_the_project_history_on_its_context(self, world):
+        await world.bind()
+        await world.handler.handle_message(turn_context("plan the week"), Channel())
+        [context] = world.contexts
+        assert context[HISTORY_SESSION_ID_KEY] == f"project:{OWNER}:{SLUG}"
+        assert context[HISTORY_WINDOW_KEY] == HISTORY_WINDOW_FULL
+        assert context[PROJECT_SLUG_CONTEXT_KEY] == SLUG
+        assert context["session_id"] == f"{OWNER}:{CHANNEL}"
+        assert "history" not in context
+
+    async def test_the_owner_turn_is_stored_with_activity_answer_and_prompt_size(self, world):
+        await world.bind()
+        channel = Channel()
+        await world.handler.handle_message(turn_context("plan the week"), channel)
+        [turn] = await world.turns()
+        assert channel.sent == [ANSWER]
+        assert (turn.kind, turn.text, turn.answer, turn.prompt_tokens) == (
+            TurnKind.OWNER, "plan the week", ANSWER, 41000)
+        assert turn.tool_activity == "Tool call: workspace({})\n\nTool result: # State"
+        assert turn.prompt_text == f"{turn.tool_activity}\n\n{ANSWER}"
+        project = await world.projects.get_project(OWNER, SLUG)
+        assert project is not None
+        assert project.session.last_owner_turn_started_at == turn.started_at
+        assert project.session.last_finished_owner_turn_started_at == turn.started_at
+
+    async def test_a_redelivered_turn_id_is_stored_once(self, world):
+        await world.bind()
+        for _ in range(2):
+            await world.handler.handle_message(turn_context("plan the week", turn_id="ev-1"), Channel())
+        assert len(await world.turns()) == 1
+
+    async def test_a_failed_project_write_is_logged_and_the_answer_stands(self, world, monkeypatch):
+        await world.bind()
+        monkeypatch.setattr(world.projects, "append_owner_turn", AsyncMock(side_effect=RuntimeError("boom")))
+        channel = Channel()
+        await world.handler.handle_message(turn_context("plan the week"), channel)
+        assert channel.sent == [ANSWER]
+
+    async def test_a_failed_start_mark_does_not_stop_the_turn(self, world, monkeypatch):
+        await world.bind()
+        monkeypatch.setattr(world.projects, "mark_owner_turn_start", AsyncMock(side_effect=RuntimeError("boom")))
+        await world.handler.handle_message(turn_context("plan the week"), Channel())
+        [turn] = await world.turns()
+        assert turn.answer == ANSWER
+
+    async def test_a_turn_without_the_project_service_runs_and_stores_nothing(self, world):
+        await world.bind()
+        world.handler._projects = None
+        channel = Channel()
+        await world.handler.handle_message(turn_context("plan the week"), channel)
+        assert channel.sent == [ANSWER] and await world.turns() == []
+
+    async def test_a_binding_change_by_another_instance_is_seen_on_the_turn_path(self, world):
+        await world.bind()
+        await world.handler.handle_message(turn_context("one"), Channel())    # the cache now holds the project binding
+        world.ports.docs.pop(CHANNEL)                                         # another instance unbinds
+        world.contexts.clear()
+        await world.handler.handle_message(turn_context("two"), Channel())
+        assert HISTORY_SESSION_ID_KEY not in world.contexts[0]
+
+
+class TestMemberTurn:
+    async def test_a_members_message_is_stored_under_the_owner_labelled_and_not_answered(self, world):
+        await world.bind()
+        channel = Channel()
+        await world.handler.handle_message(turn_context("the venue changed", MEMBER, turn_id="ev-9"), channel)
+        [turn] = await world.turns()
+        assert (turn.kind, turn.author_user_id, turn.author_display_name) == (TurnKind.MEMBER, MEMBER, "Member")
+        assert turn.text == "the venue changed" and turn.prompt_text == "Member: the venue changed"
+        world.coordinator.route_message.assert_not_awaited()
+        assert channel.sent == [] and channel.statuses == 0
+        project = await world.projects.get_project(OWNER, SLUG)
+        assert project is not None and project.session.last_owner_turn_started_at is None
+        assert await world.projects.load_session(MEMBER, SLUG) is None
+
+    async def test_an_inactive_owner_drops_the_member_turn(self):
+        world = World(owner_active=False)
+        await world.bind()
+        await world.handler.handle_message(turn_context("the venue changed", MEMBER), Channel())
+        assert await world.turns() == []
+
+    async def test_an_unknown_owner_drops_the_member_turn(self, world):
+        await world.projects.create_project(OWNER, SLUG, "demo-template", SETTING)
+        await world.bindings.bind(project_binding(created_by="u-gone"))
+        await world.handler.handle_message(turn_context("the venue changed", MEMBER), Channel())
+        assert await world.turns() == []
+
+    async def test_an_empty_message_is_not_stored(self, world):
+        await world.bind()
+        await world.handler.handle_message(turn_context("  ", MEMBER), Channel())
+        assert await world.turns() == []
+
+    async def test_a_store_failure_is_logged_not_raised(self, world, monkeypatch):
+        await world.bind()
+        monkeypatch.setattr(world.projects, "append_member_turn", AsyncMock(side_effect=RuntimeError("boom")))
+        await world.handler.handle_message(turn_context("the venue changed", MEMBER), Channel())
+        world.coordinator.route_message.assert_not_awaited()
+
+    async def test_a_member_turn_without_an_id_gets_one(self, world):
+        await world.bind()
+        await world.handler.handle_message(turn_context("the venue changed", MEMBER), Channel())
+        assert len(await world.turns()) == 1
+
+
+class TestCommandsAndWriters:
+    async def test_geo_is_refused_in_a_project_channel(self, world):
+        await world.bind()
+        channel = Channel()
+        context = turn_context("$geo")
+        context.metadata.update(channel_type="channel", slack_user_id="U1")
+        await world.handler.handle_command("geo", context, channel)
+        assert channel.sent == [en.UI_STRINGS[UIMessage.GEO_BOUND_CHANNEL.value]]
+        world.geo.issue_link.assert_not_called()
+
+    async def test_new_has_no_effect_in_a_project_channel(self, world):
+        await world.bind()
+        assert await world.handler._new_topic_takes_effect(turn_context("$new")) is False
+        channel = Channel()
+        await world.handler.handle_command("new", turn_context("$new"), channel)
+        assert channel.sent == [en.UI_STRINGS[UIMessage.NEW_TOPIC_NO_EFFECT.value]]
+
+    async def test_the_skill_save_note_goes_to_the_project_session(self, world):
+        await world.bind()
+        await world.handler.handle_command("skill save ab12", turn_context("$skill save ab12"), Channel())
+        [turn] = await world.turns()
+        assert turn.kind is TurnKind.BACKGROUND and turn.answer == "Saved skill notes v2."
+        world.factory.get_session_store.assert_not_called()
+
+    async def test_the_skill_save_note_stays_in_the_channel_session_elsewhere(self, world):
+        store = MagicMock()
+        store.append_messages_batch = AsyncMock()
+        world.factory.get_session_store = MagicMock(return_value=store)
+        await world.handler.handle_command("skill save ab12", turn_context("$skill save ab12"), Channel())
+        assert store.append_messages_batch.await_args.kwargs["session_id"] == f"{OWNER}:{CHANNEL}"
+
+    async def test_a_failed_binding_read_means_no_project_for_the_skill_note(self, world, monkeypatch):
+        monkeypatch.setattr(world.bindings, "get", AsyncMock(side_effect=RuntimeError("down")))
+        store = MagicMock()
+        store.append_messages_batch = AsyncMock()
+        world.factory.get_session_store = MagicMock(return_value=store)
+        await world.handler.handle_command("skill save ab12", turn_context("$skill save ab12"), Channel())
+        store.append_messages_batch.assert_awaited_once()
