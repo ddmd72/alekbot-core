@@ -532,6 +532,27 @@ class TestBuildDelegateToolDeclaration:
         result = BaseAgent._build_delegate_tool_declaration([])
         assert "(no specialist agents registered)" in result["description"]
 
+    def test_description_says_listed_names_are_commissions_not_tools(self):
+        intents = [{"name": "open_file", "description": "Open a file"}]
+        result = BaseAgent._build_delegate_tool_declaration(intents)
+        description = result["description"]
+        assert "commissions, not tools" in description
+        assert "you never call a name directly" in description
+        assert "in words" in description
+        assert "- open_file: Open a file" in description
+        props = result["parameters"]["properties"]
+        assert "a commission name, not a tool" in props["intent"]["description"]
+        assert "in words" in props["query"]["description"]
+        assert "Never a JSON object of arguments." in props["query"]["description"]
+
+    def test_commission_wording_keeps_turned_off_note_and_empty_line(self):
+        from src.domain.intent_access_texts import turned_off_intents_note
+        intents = [{"name": "open_file", "description": "Open a file"}]
+        turned = BaseAgent._build_delegate_tool_declaration(intents, turned_off=True)["description"]
+        assert turned.endswith(turned_off_intents_note())
+        empty = BaseAgent._build_delegate_tool_declaration([])["description"]
+        assert "(no specialist agents registered)" in empty
+
     def test_intents_listed_in_description(self):
         intents = [{"name": "search_memory", "description": "Search memory"}]
         result = BaseAgent._build_delegate_tool_declaration(intents)

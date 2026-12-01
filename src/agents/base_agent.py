@@ -809,11 +809,15 @@ class BaseAgent(ABC):
         return {
             "name": "delegate_to_specialist",
             "description": (
-                "Send a task to a specialist agent in the network. "
-                "The specialist executes autonomously and returns results.\n\n"
-                f"Available intents:\n{intents_description}\n\n"
-                "See agents_registry in your system prompt for per-intent "
-                "query formulation rules and required context fields."
+                "Commission work from a specialist: another model that works on its own and returns its result to you. "
+                "You write the commission in `query`, in words; "
+                "`intent` only picks which specialist takes it; "
+                "`context` carries the refs and any field the commission's line names for its input. "
+                "The names in the list below are commissions, not tools: you never call a name directly, "
+                "you call this tool with it in `intent`.\n\n"
+                f"Commissions (values for `intent`):\n{intents_description}\n\n"
+                "Where your system prompt has an agents_registry, it says how to word `query` for each commission "
+                "and which `context` fields it needs."
                 + (f" {turned_off_intents_note()}" if turned_off else "")
             ),
             "parameters": {
@@ -821,13 +825,17 @@ class BaseAgent(ABC):
                 "properties": {
                     "intent": {
                         "type": "string",
-                        "description": "Target agent intent (from available intents list)",
+                        "description": (
+                            "Which specialist takes the commission: a name copied exactly from the list in this "
+                            "tool's description (a commission name, not a tool)."
+                        ),
                     },
                     "query": {
                         "type": "string",
                         "description": (
-                            "Task for the specialist. "
-                            "Formulate per agents_registry rules for the chosen intent."
+                            "The commission itself, in words, worded as agents_registry says for the chosen intent; "
+                            "where it says nothing, a self-contained brief of what you need and why. "
+                            "Never a JSON object of arguments."
                         ),
                     },
                     "context": context_param,

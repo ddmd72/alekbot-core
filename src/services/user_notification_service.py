@@ -822,22 +822,25 @@ class UserNotificationService:
                     # native file attachment instead (FileManagementAgent._fetch_video).
                     history_note = (
                         f"[Video delivered to user: {label}.\n"
-                        f'If the user asks to resend/forward this video, call the '
-                        f'open_file intent with context={{"file_ref": "{key}"}} — it '
-                        f'will be delivered to them as a file attachment, not text.]'
+                        f"If the user asks to resend or forward this video and open_file is among your commissions, commission it with delegate_to_specialist: "
+                        f'intent "open_file", in query that the user wants this video again, and context '
+                        f'{{"file_ref": "{key}"}}. The video is sent to them again as a file attachment, not as text.]'
                     )
                 elif key:
                     # Internal key → agent re-reads server-side via open_file (no
                     # external fetch, not bound to the user link's TTL).
                     history_note = (
                         f"[Document delivered to user: {label}.\n"
-                        f'If the user asks about it, read the full content using the '
-                        f'open_file intent with context={{"file_ref": "{key}"}}.]'
+                        f"If the user asks about it and open_file is among your commissions, its full content can be read again: commission it with "
+                        f'delegate_to_specialist: intent "open_file", in query what the user wants from the '
+                        f'document, and context {{"file_ref": "{key}"}}.]'
                     )
                 else:
                     history_note = (
                         f"[Document delivered to user: {label} — {url}\n"
-                        f"If the user asks about it, you can read the full content using the fetch_url intent.]"
+                        f"If the user asks about it and fetch_url is among your commissions, its full content can be read: commission it with "
+                        f'delegate_to_specialist: intent "fetch_url", in query what to find on the page, and '
+                        f'context {{"url": "{url}"}}.]'
                     )
                 doc_session_id = session_id_for(user_id, channel_info.channel_id)
                 await self._session_store.append_messages_batch(

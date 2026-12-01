@@ -16,7 +16,7 @@ def turned_off_intents_note() -> str:
     those intents, so the model is told the two lists differ and what to do about the difference."""
     return (
         "agents_registry also describes intents missing from this list: they are turned off for this user; "
-        "do not call them, and if the user asks for one, say it is turned off."
+        "do not commission them (never put them in `intent`), and if the user asks for one, say it is turned off."
     )
 
 

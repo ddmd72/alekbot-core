@@ -568,6 +568,28 @@ class TestNotifyDocumentLink:
         note = session_store.append_messages_batch.call_args.kwargs["messages"][-1].parts[0].text
         assert "https://doc.url" in note
 
+    @pytest.mark.parametrize(
+        "key,url,intent,field,value",
+        [
+            ("video_generation/u1/ts.mp4", "https://doc.url", "open_file", "file_ref", "video_generation/u1/ts.mp4"),
+            ("docs/u/uuid-x.pdf", "https://doc.url", "open_file", "file_ref", "docs/u/uuid-x.pdf"),
+            (None, "https://doc.url/page", "fetch_url", "url", "https://doc.url/page"),
+        ],
+    )
+    async def test_history_notes_name_the_tool_and_the_intent_as_a_commission(
+        self, state_repo, channel_factory, response_channel, key, url, intent, field, value
+    ):
+        response_channel.send_document_link = AsyncMock()
+        svc, session_store = self._svc(state_repo, channel_factory, with_session_store=True)
+        await svc.notify_document_link(_USER_ID, _ACCOUNT_ID, url, "My Doc", key=key)
+        note = session_store.append_messages_batch.call_args.kwargs["messages"][-1].parts[0].text
+        assert "delegate_to_specialist" in note
+        assert f'intent "{intent}"' in note
+        assert f'"{field}": "{value}"' in note
+        assert "in query" in note
+        assert "intent with context=" not in note
+        assert f"the {intent} intent" not in note
+
     async def test_send_document_link_exception_swallowed(
         self, state_repo, channel_factory, response_channel
     ):

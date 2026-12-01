@@ -161,12 +161,12 @@ WEB_SEARCH = AgentDescriptor(
         Intent.FETCH_URL: (
             "Fetch the content of a specific URL and return it in full detail. "
             "Use when the user provides a URL and asks to read, summarise, or analyse its content. "
-            "payload: {\"url\": \"<URL to fetch>\", \"query\": \"<natural language description of what to find or extract on the page — required>\"}"
+            "The URL goes in context.url; query says what to find or extract on the page."
         ),
     },
     context_schemas={
         Intent.FETCH_URL: {
-            "url": "Full HTTP(S) URL to fetch and analyse (e.g. 'https://example.com/article')",
+            "url": "Full HTTP(S) URL to fetch and analyse",
         },
     },
 )
@@ -577,7 +577,7 @@ FILE_MANAGEMENT = AgentDescriptor(
         Intent.OPEN_FILE: (
             "Open a file the user uploaded earlier and return its raw content. "
             "Returns text for documents, binary for images and PDFs, to you only: it does not send anything to the "
-            "user. "
+            "user, except a delivered video, which it sends to the user's chat again as a file. "
             "The file reference is visible in the conversation as [File: name (size)]. "
             'Requires: context={"file_ref": "<filename from file label>"} '
             "Also opens skill files listed under 'Files' in a loaded skill: pass the ref as "

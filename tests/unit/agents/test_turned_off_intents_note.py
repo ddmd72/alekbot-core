@@ -12,17 +12,21 @@ from tests.support.tool_e2e import smart_message, smart_rig
 from tests.unit.agents.core.test_quick_offers_available_intents import _message as quick_message, _quick
 from tests.unit.agents.test_lelik_offers_available_intents import _lelik
 
-NOTE = (
-    "agents_registry also describes intents missing from this list: they are turned off for this user; "
-    "do not call them, and if the user asks for one, say it is turned off."
-)
+# The note's wording is pinned once, in test_the_texts_are_the_agreed_wording; every placement test compares against
+# the function, so a wording change never breaks a placement test.
+NOTE = turned_off_intents_note()
 NONE_LINE = "(none: every specialist is turned off for this user)"
+HEADING = "Commissions (values for `intent`):"
+REGISTRY_POINTER_END = "and which `context` fields it needs."
 VOICE_REFUSAL = "Tool error: this request is turned off for this caller; asking again gets the same answer."
 SAMPLE = [{"name": "search_memory", "description": "memory"}]
 
 
 def test_the_texts_are_the_agreed_wording():
-    assert turned_off_intents_note() == NOTE
+    assert turned_off_intents_note() == (
+        "agents_registry also describes intents missing from this list: they are turned off for this user; "
+        "do not commission them (never put them in `intent`), and if the user asks for one, say it is turned off."
+    )
     assert no_intents_line() == NONE_LINE
     assert voice_intent_unavailable_text() == VOICE_REFUSAL
 
@@ -30,7 +34,7 @@ def test_the_texts_are_the_agreed_wording():
 def test_the_builder_without_turned_off_is_unchanged():
     tool = BaseAgent._build_delegate_tool_declaration(SAMPLE)
 
-    assert tool["description"].endswith("per-intent query formulation rules and required context fields.")
+    assert tool["description"].endswith(REGISTRY_POINTER_END)
     assert NOTE not in tool["description"]
     assert "(no specialist agents registered)" in BaseAgent._build_delegate_tool_declaration([])["description"]
 
@@ -38,14 +42,14 @@ def test_the_builder_without_turned_off_is_unchanged():
 def test_the_builder_with_turned_off_appends_the_sentence_after_the_registry_pointer():
     description = BaseAgent._build_delegate_tool_declaration(SAMPLE, turned_off=True)["description"]
 
-    assert description.endswith(f"required context fields. {NOTE}")
+    assert description.endswith(f"{REGISTRY_POINTER_END} {NOTE}")
     assert "- search_memory: memory" in description
 
 
 def test_the_builder_with_every_intent_turned_off_says_none():
     description = BaseAgent._build_delegate_tool_declaration([], turned_off=True)["description"]
 
-    assert f"Available intents:\n{NONE_LINE}\n\n" in description
+    assert f"{HEADING}\n{NONE_LINE}\n\n" in description
     assert description.endswith(NOTE) and "(no specialist agents registered)" not in description
 
 
@@ -83,7 +87,7 @@ async def test_smart_with_every_intent_turned_off_still_declares_the_tool_with_t
 
     tool = await _smart_tool(coordinator_denying({"usr-1": names}))
 
-    assert f"Available intents:\n{NONE_LINE}\n\n" in tool["description"] and tool["description"].endswith(NOTE)
+    assert f"{HEADING}\n{NONE_LINE}\n\n" in tool["description"] and tool["description"].endswith(NOTE)
 
 
 # --- Quick --------------------------------------------------------------------------------------------------------
@@ -106,7 +110,7 @@ async def test_quick_with_every_intent_turned_off_still_declares_the_tool_with_t
 
     tool = await _quick_tool(coordinator_denying({"usr-1": names}))
 
-    assert f"Available intents:\n{NONE_LINE}\n\n" in tool["description"] and tool["description"].endswith(NOTE)
+    assert f"{HEADING}\n{NONE_LINE}\n\n" in tool["description"] and tool["description"].endswith(NOTE)
 
 
 # --- Lelik --------------------------------------------------------------------------------------------------------
