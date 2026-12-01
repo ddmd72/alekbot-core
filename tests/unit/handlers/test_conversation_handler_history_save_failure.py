@@ -37,6 +37,7 @@ def _handler(store: FirestoreSessionStore) -> ConversationHandler:
     binding.get = AsyncMock(return_value=ChannelBinding(
         channel_id="C1", agent_type="tutor", intent="tutor_chat", created_by="user-1",
         companion_config=CompanionConfig(window_threshold=50, batch_size=30)))
+    binding.get_fresh = binding.get
     return ConversationHandler(coordinator=coordinator, agent_factory=agent_factory, channel_binding_service=binding,
                                channel_history_source=MagicMock())
 

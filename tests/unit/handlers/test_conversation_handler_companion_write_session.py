@@ -58,6 +58,7 @@ def _make_handler():
             companion_config=CompanionConfig(window_threshold=50, batch_size=30),
         )
     )
+    channel_binding.get_fresh = channel_binding.get
 
     handler = ConversationHandler(
         coordinator=coordinator,

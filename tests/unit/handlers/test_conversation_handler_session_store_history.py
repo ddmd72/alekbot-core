@@ -45,6 +45,7 @@ def _make_handler(stored_history):
             companion_config=CompanionConfig(window_threshold=50, batch_size=30),
         )
     )
+    channel_binding.get_fresh = channel_binding.get
 
     channel_history = MagicMock()
     channel_history.fetch = AsyncMock(side_effect=AssertionError(
