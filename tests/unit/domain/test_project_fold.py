@@ -3,11 +3,12 @@ and the post-fold checks. Every check has a row in the table below where it FIRE
 nothing is the defect this file exists to catch."""
 import json
 from datetime import date
-from typing import Any, Callable, Dict, List, Set
+from typing import Any, Callable, Dict, List, Optional, Set
 
 import pytest
 
 from src.domain.project_fold import (
+    FoldApplication,
     FoldCheck,
     FoldViolation,
     ItemEdit,
@@ -17,7 +18,18 @@ from src.domain.project_fold import (
     check_state,
     parse_fold_output,
 )
+from src.domain.project_registry import RegistryInput, check_registry
 from src.domain.project_template import ProjectTemplate, parse_project_template
+from tests.unit.domain.project_type_fixtures import (
+    AREA_TEMPLATE,
+    CASE_TEMPLATE,
+    GOAL_TEMPLATE,
+    WORK_TEMPLATE,
+    character,
+    event,
+    mistake,
+    review,
+)
 
 TEMPLATE: ProjectTemplate = parse_project_template({
     "name": "demo",
@@ -411,6 +423,250 @@ CHECK_CASES = [
 ]
 
 
+# --- C1: composed types, modules and registries (§5.7) ---------------------------------------------------------------
+# Each type's state and registries below pass every check with its `_typed_fold`; a row changes one thing.
+
+C1_DAY = date(2026, 11, 2)
+C1_LOG = "- 2026-11-02 [progress] Milestone one moved"
+
+
+def _state_of(template: ProjectTemplate, bodies: Dict[str, str]) -> str:
+    return "# Project state\n\n" + "".join(f"## {h}\n{bodies.get(h, '')}\n\n" for h in template.headings())
+
+
+GOAL_BODIES = {"Focus": "Focus one.", "Milestones": "MS1 · Milestone one · 2026-11-20 · open",
+               "Progress": "Progress one.", "Decisions in force": "D1 · decision one\nD2 · decision two",
+               "Next step": "Step one.", "Handoff": "Nothing in flight.",
+               "Due": "MS1 · Milestone one · 2026-11-20 · in 18 days"}
+GOAL_STATE = _state_of(GOAL_TEMPLATE, GOAL_BODIES)
+AREA_STATE = _state_of(AREA_TEMPLATE, {
+    "Focus": "Focus one.", "Topics": "T1 · Topic alpha · topics/topic-alpha.md",
+    "Recurring checks": "RC1 · Check one · 1w · 2026-10-20", "Next step": "Step one.", "Handoff": "Nothing."})
+CASE_STATE = _state_of(CASE_TEMPLATE, {
+    "Focus": "Focus one.", "Current status": "Status one.", "Deadlines": "DL1 · 2026-11-10 · Deadline one · - · - · open",
+    "Next step": "Step one.", "Handoff": "Nothing."})
+WORK_STATE = _state_of(WORK_TEMPLATE, {"Focus": "Focus one.", "Canon": "C1 · Fact one · Unit one",
+                                       "Next step": "Step one.", "Handoff": "Nothing."})
+CHRONOLOGY = event(1, "2026-10-01", "Event one") + "\n"
+
+
+def _goal_registries(**texts: str) -> Dict[str, RegistryInput]:
+    """The Goal's registries, unchanged since the previous fold unless `texts` (keyed by the file stem) replaces one."""
+    base = {"characters": "# Characters\n" + character(1, "Name one", "Alias one") + "\n" + character(2, "Name two"),
+            "review": review(1, "Item one", box="2", due="2026-11-05", reviewed="2026-11-01", result="pass"),
+            "mistakes": mistake(1, "Mistake one", times="2")}
+    return {f"{stem}.md": RegistryInput(texts.get(stem, text), seen=text) for stem, text in base.items()}
+
+
+_TYPED = {
+    "goal": (GOAL_TEMPLATE, GOAL_STATE, {"Focus": "Focus one.", "Progress": "Progress two.", "Next step": "Step two.",
+                                        "Handoff": "Nothing in flight."}, "active", C1_LOG),
+    "area": (AREA_TEMPLATE, AREA_STATE, {"Focus": "Focus one.", "Next step": "Step two.", "Handoff": "Nothing."},
+             "active", "- 2026-11-02 [note] Topic alpha extended"),
+    "case": (CASE_TEMPLATE, CASE_STATE, {"Focus": "Focus one.", "Current status": "Status two.",
+                                        "Next step": "Step two.", "Handoff": "Nothing."}, "open",
+             "- 2026-11-02 [event] EV1 recorded"),
+    "work": (WORK_TEMPLATE, WORK_STATE, {"Focus": "Focus one.", "Next step": "Step two.", "Handoff": "Nothing."},
+             "active", "- 2026-11-02 [canon] C1 confirmed"),
+}
+
+
+def _typed_fold(kind: str, **changes: Any) -> Dict[str, Any]:
+    """A fold that passes every check on that type's state; `changes` replace its fields (`status=None` drops it)."""
+    _, _, sections, status, log = _TYPED[kind]
+    fold: Dict[str, Any] = {"sections": dict(sections), "items": [], "log": [log], "keep": [3], "off_topic": [2],
+                            "status": status}
+    fold.update(changes)
+    return {k: v for k, v in fold.items() if v is not None}
+
+
+def _typed_apply(kind: str, fold: Dict[str, Any], *, state: Optional[str] = None,
+                 registries: Optional[Dict[str, RegistryInput]] = None, session: Any = SESSION,
+                 notes: Any = ("topics/topic-alpha.md",)) -> FoldApplication:
+    template, base_state, _, _, _ = _TYPED[kind]
+    if registries is None:
+        registries = {"goal": _goal_registries(), "case": {"chronology.md": RegistryInput(CHRONOLOGY, seen=CHRONOLOGY)},
+                      "area": {"sources.md": RegistryInput("", seen="")}, "work": {}}[kind]
+    return apply_fold(state if state is not None else base_state, parse_fold_output(json.dumps(fold)), template,
+                      session, C1_DAY, registries=registries, note_paths=notes, project_name="Demo project")
+
+
+def _typed_case(kind: str, **changes: Any) -> Case:
+    """Violations and warnings of one typed fold; keyword `state`, `registries`, `session`, `notes` go to the apply,
+    the rest replace fold fields."""
+    apply_keys = {k: changes.pop(k) for k in ("state", "registries", "session", "notes") if k in changes}
+
+    def run() -> List[FoldViolation]:
+        result = _typed_apply(kind, _typed_fold(kind, **changes), **apply_keys)
+        return list(result.violations) + list(result.warnings)
+    return run
+
+
+def _registry_case(text: str, ledger_id: str, template: ProjectTemplate, seen: Optional[str]) -> Case:
+    ledger = template.ledger_for_id(ledger_id)
+    assert ledger is not None
+    return lambda: check_registry(text, ledger, seen=seen)
+
+
+_LONG_PROGRESS = GOAL_STATE.replace("Progress one.", "Progress line, long enough to count. " * 10)
+_CH = "# Characters\n" + character(1, "Name one", "Alias one") + "\n" + character(2, "Name two")
+
+CHECK_CASES += [
+    ("section_is_code_view", _typed_case("goal", sections={**_TYPED["goal"][2], "Due": "Nothing due."}),
+     {FoldCheck.SECTION_IS_CODE_VIEW}, "sections['Due'] is written by code"),
+    ("regenerated_section_shrank_is_a_warning", _typed_case(
+        "goal", state=_LONG_PROGRESS, session=tuple(range(1, 21)), sections={**_TYPED["goal"][2], "Progress": "Ok."}),
+     {FoldCheck.REGENERATED_SECTION_SHRANK}, "'Progress' went from 310 to 3 characters after a 20-turn session"),
+    ("item_fields_invalid_added", _typed_case("goal", items=[{"op": "add", "id": "MS2",
+                                                              "text": "· Milestone two · someday · open"}]),
+     {FoldCheck.ITEM_FIELDS_INVALID}, "item MS2: '· Milestone two · someday · open' does not parse as <id> · "
+     "milestone · target:date! · status"),
+    ("item_fields_invalid_old_is_a_warning", _typed_case(
+        "goal", state=GOAL_STATE.replace("2026-11-20 · open", "soon · open")),
+     {FoldCheck.ITEM_FIELDS_INVALID}, "item MS1 does not parse"),
+    ("status_missing", _typed_case("goal", status=None),
+     {FoldCheck.STATUS_MISSING}, "status is missing; propose one of ['active', 'paused', 'reached', 'dropped']"),
+    ("status_unknown", _typed_case("goal", status="finished"),
+     {FoldCheck.STATUS_UNKNOWN}, "status 'finished' is not allowed here: one of"),
+    ("status_unknown_on_an_untyped_template", _result_case(_fold_today(status="active")),
+     {FoldCheck.STATUS_UNKNOWN}, "none (this template has no status)"),
+    ("decision_retire_no_reason", _typed_case("goal", items=[{"op": "retire", "id": "D1"}]),
+     {FoldCheck.DECISION_RETIRE_NO_REASON}, "retiring decision D1 needs a reason"),
+    ("decision_superseder_unknown", _typed_case(
+        "goal", items=[{"op": "retire", "id": "D1", "reason": "superseded by D9"}]),
+     {FoldCheck.DECISION_SUPERSEDER_UNKNOWN}, "decision D1 is superseded by D9, which is not a decision in force"),
+    ("append_outside_notes_no_notes", _typed_case("goal", appends={"topics/topic-alpha.md": ["Point one."]}),
+     {FoldCheck.APPEND_OUTSIDE_NOTES}, "the fold appends to no file in this template"),
+    ("append_outside_notes_other_folder", _typed_case("area", appends={"chapters/one.md": ["Point one."]}),
+     {FoldCheck.APPEND_OUTSIDE_NOTES}, "appends['chapters/one.md']: the fold appends to 'topics/<topic>.md'"),
+    ("topic_note_missing", _typed_case("area", notes=()),
+     {FoldCheck.TOPIC_NOTE_MISSING}, "topic T1: topics/topic-alpha.md is not an existing note"),
+    ("topic_note_missing_no_link", _typed_case("area", items=[{"op": "add", "id": "T2", "text": "· Topic beta · -"}]),
+     {FoldCheck.TOPIC_NOTE_MISSING}, "topic T2: no note link is not an existing note"),
+    ("contradiction_flagged_is_a_warning", _typed_case(
+        "work", log=["- 2026-11-02 [contradiction] C2 drafted against C1"]),
+     {FoldCheck.CONTRADICTION_FLAGGED}, "flagged by the fold: C2 drafted against C1"),
+    ("contradiction_not_logged", _typed_case("case", records=[{"op": "add", "id": "EV2", "fields": {
+        "event_date": "2026-10-03", "entry_date": "2026-11-02", "event": "Event two, contradicts EV1",
+        "provenance": "document"}}]),
+     {FoldCheck.CONTRADICTION_NOT_LOGGED}, "chronology.md: EV2 contradicts EV1; add a [contradiction] log line"),
+    ("record_unknown_prefix", _typed_case("goal", records=[{"op": "add", "id": "ZZ1", "fields": {"name": "x"}}]),
+     {FoldCheck.RECORD_UNKNOWN_PREFIX}, "record ZZ1: no registry has its prefix; prefixes: ['CH', 'Q', 'M']"),
+    ("record_add_exists", _typed_case("goal", records=[{"op": "add", "id": "CH1", "fields": {"name": "Name"}}]),
+     {FoldCheck.RECORD_ADD_EXISTS}, "record CH1 already exists in characters.md"),
+    ("record_unknown_id", _typed_case("goal", records=[{"op": "deactivate", "id": "CH9"}]),
+     {FoldCheck.RECORD_UNKNOWN_ID}, "record CH9 (deactivate) is not in characters.md"),
+    ("record_edited_twice", _typed_case("goal", records=[
+        {"op": "update", "id": "CH2", "fields": {"role": "guide"}}, {"op": "deactivate", "id": "CH2"}]),
+     {FoldCheck.RECORD_EDITED_TWICE}, "record CH2 is edited more than once"),
+    ("record_field_unknown", _typed_case("goal", records=[{"op": "update", "id": "CH2", "fields": {"mood": "x"}}]),
+     {FoldCheck.RECORD_FIELD_UNKNOWN}, "record CH2: characters.md has no field 'mood'"),
+    ("record_field_invalid_missing_name", _typed_case("goal", records=[
+        {"op": "add", "id": "CH3", "fields": {"role": "guide"}}]),
+     {FoldCheck.RECORD_FIELD_INVALID}, "record CH3: 'name' = '' is not valid for 'name'"),
+    ("record_field_invalid_date", _typed_case(
+        "goal", registries=_goal_registries(
+            review=review(1, "Item one", box="2", due="2026-11-05", reviewed="2026-11-03", result="pass")),
+        records=[{"op": "update", "id": "Q1", "fields": {"last_reviewed": "yesterday"}}]),
+     {FoldCheck.RECORD_FIELD_INVALID, FoldCheck.REGISTRY_DATE_IN_FUTURE},
+     "'last_reviewed' = 'yesterday' is not valid for 'last_reviewed:date'"),
+    ("record_field_invalid_unparsed_deactivate", _typed_case(
+        "goal", registries=_goal_registries(characters=_CH + "\nCH3 · Name three"),
+        records=[{"op": "deactivate", "id": "CH3"}]),
+     {FoldCheck.RECORD_FIELD_INVALID, FoldCheck.REGISTRY_LINE_MALFORMED}, "record CH3 does not parse"),
+    ("record_code_field", _typed_case("goal", records=[{"op": "update", "id": "Q1", "fields": {"box": "5"}}]),
+     {FoldCheck.RECORD_CODE_FIELD}, "record Q1: 'box' is written by code"),
+    ("record_status_invalid_merged_by_update", _typed_case("goal", records=[
+        {"op": "update", "id": "CH2", "fields": {"status": "merged→CH1"}}]),
+     {FoldCheck.RECORD_STATUS_INVALID}, "'merged' is set by a merge edit"),
+    ("record_status_invalid_no_inactive", _typed_case("goal", records=[{"op": "deactivate", "id": "M1"}]),
+     {FoldCheck.RECORD_STATUS_INVALID}, "record M1: mistakes.md has no 'inactive' status"),
+    ("record_append_only", _typed_case("case", records=[{"op": "update", "id": "EV1", "fields": {"event": "x"}}]),
+     {FoldCheck.RECORD_APPEND_ONLY}, "record EV1: chronology.md is append-only"),
+    ("record_merge_invalid_into_newer", _typed_case("goal", records=[{"op": "merge", "id": "CH1", "into": "CH2"}]),
+     {FoldCheck.RECORD_MERGE_INVALID}, "merge CH1 into CH2: CH2 is newer than CH1"),
+    ("record_merge_invalid_into_itself", _typed_case("goal", records=[{"op": "merge", "id": "CH2", "into": "CH2"}]),
+     {FoldCheck.RECORD_MERGE_INVALID}, "CH2 is not another readable record"),
+    ("record_merge_invalid_into_merged", _typed_case(
+        "goal", registries=_goal_registries(characters=_CH.replace("Alias one · lead · - · active",
+                                                                   "Alias one · lead · - · merged→CH2")
+                                            + "\n" + character(3, "Name three")),
+        records=[{"op": "merge", "id": "CH3", "into": "CH1"}]),
+     {FoldCheck.RECORD_MERGE_INVALID}, "CH1 is itself merged"),
+    ("record_merge_invalid_no_merged_status", _typed_case(
+        "goal", registries=_goal_registries(mistakes=mistake(1, "Mistake one") + "\n" + mistake(2, "Mistake two")),
+        records=[{"op": "merge", "id": "M2", "into": "M1"}]),
+     {FoldCheck.RECORD_MERGE_INVALID}, "mistakes.md has no 'merged' status"),
+    ("registry_id_duplicate", _typed_case("goal", registries=_goal_registries(
+        characters=_CH + "\n" + character(2, "Name two"))),
+     {FoldCheck.REGISTRY_ID_DUPLICATE}, "characters.md: CH2 leads 2 lines"),
+    ("registry_line_malformed", _typed_case("goal", registries=_goal_registries(
+        characters=_CH.replace("Name two · - · lead", "Name two · lead"))),
+     {FoldCheck.REGISTRY_LINE_MALFORMED}, "line 'CH2 · Name two · lead · - · active · 2026-11-01 · - · owner' does "
+     "not parse as <id> · name · aliases · role"),
+    ("registry_id_vanished", _registry_case(character(2, "Name two"), "CH1", GOAL_TEMPLATE, seen=_CH),
+     {FoldCheck.REGISTRY_ID_VANISHED}, "characters.md: CH1 was there at the previous fold and is gone"),
+    ("registry_row_changed", _registry_case(event(1, "2026-10-01", "Event one, edited"), "EV1", CASE_TEMPLATE,
+                                            seen=CHRONOLOGY),
+     {FoldCheck.REGISTRY_ROW_CHANGED}, "chronology.md: row EV1 changed since the previous fold"),
+    ("registry_record_restored_is_a_warning", _typed_case("goal", registries=_goal_registries(
+        characters=character(2, "Name two"))),
+     {FoldCheck.REGISTRY_RECORD_RESTORED}, "CH1 had been removed since the previous fold; restored"),
+    ("registry_merged_target_unknown", _typed_case("goal", registries=_goal_registries(
+        characters=_CH.replace("Name two · - · lead · - · active", "Name two · - · lead · - · merged→CH9"))),
+     {FoldCheck.REGISTRY_MERGED_TARGET_UNKNOWN}, "CH2 is merged into CH9, which is not another record"),
+    ("registry_duplicate_name", _typed_case("goal", records=[
+        {"op": "add", "id": "CH3", "fields": {"name": "alias ONE"}}]),
+     {FoldCheck.REGISTRY_DUPLICATE_NAME}, "new record CH3 shares a name or alias with CH1"),
+    ("registry_code_field_reset_is_a_warning", _typed_case("goal", registries=_goal_registries(
+        review=review(1, "Item one", box="7", due="2026-11-05", reviewed="2026-11-01", result="pass"))),
+     {FoldCheck.REGISTRY_CODE_FIELD_RESET}, "review.md: Q1 had an invalid ['box']; reset"),
+    ("chronology_ref_unknown", _typed_case("case", records=[{"op": "add", "id": "EV2", "fields": {
+        "event_date": "2026-10-03", "entry_date": "2026-11-02", "event": "Event two, corrects EV7",
+        "provenance": "owner"}}]),
+     {FoldCheck.CHRONOLOGY_REF_UNKNOWN}, "chronology.md: EV2 names EV7, which is not a row of this file"),
+]
+
+# --- C1 review round: the checks fail closed ---------------------------------------------------------------------------
+
+_CYCLE = character(1, "Name one", status="merged→CH2") + "\n" + character(2, "Name two", status="merged→CH1")
+
+CHECK_CASES += [
+    ("item_id_duplicate_in_any_spelling", _typed_case("goal", state=GOAL_STATE.replace(
+        "MS1 · Milestone one · 2026-11-20 · open",
+        "MS1 · Milestone one · 2026-11-20 · open\nMS01 · Milestone copy · 2026-11-21 · open")),
+     {FoldCheck.ITEM_ID_DUPLICATE}, "item MS1 leads 2 lines of state.md (['MS1', 'MS01'])"),
+    ("item_id_not_canonical", _typed_case("goal", items=[{"op": "add", "id": "D03", "text": "· decision three"}]),
+     {FoldCheck.ITEM_ID_NOT_CANONICAL}, "item D03: write it D3 (no leading zero)"),
+    ("record_review_by_fold", _typed_case("goal", records=[
+        {"op": "update", "id": "Q1", "fields": {"last_result": "fail"}}]),
+     {FoldCheck.RECORD_REVIEW_BY_FOLD}, "record Q1: 'last_result' is recorded by the agent in the session"),
+    ("registry_merge_chain", _registry_case(_CYCLE, "CH1", GOAL_TEMPLATE, seen=_CYCLE),
+     {FoldCheck.REGISTRY_MERGE_CHAIN}, "CH1 is merged into CH2, which is itself merged"),
+    ("registry_date_in_future", _typed_case("goal", registries=_goal_registries(
+        review=review(1, "Item one", box="2", due="2026-11-05", reviewed="2026-11-03", result="pass"))),
+     {FoldCheck.REGISTRY_DATE_IN_FUTURE}, "review.md: Q1 was reviewed on 2026-11-03, after the fold day 2026-11-02"),
+]
+
+
+# --- C1 review round 3: a defect of the old state never blocks the fold ----------------------------------------------
+
+_PADDED_CH3 = character(3, "Name three").replace("CH3", "CH03")
+
+CHECK_CASES += [
+    ("registry_line_not_record_in_a_written_file", _registry_case(_CH + "\nloose note", "CH1", GOAL_TEMPLATE, seen=_CH),
+     {FoldCheck.REGISTRY_LINE_NOT_RECORD}, "characters.md: line 'loose note' is led by no CH id"),
+    ("registry_line_quarantined_is_a_warning", _typed_case("goal", registries=_goal_registries(
+        characters=_CH + "\nloose note")),
+     {FoldCheck.REGISTRY_LINE_QUARANTINED}, "characters.md: line 'loose note' is led by no CH id; moved to the log"),
+    ("registry_id_canonicalised_is_a_warning", _typed_case("goal", registries=_goal_registries(
+        characters=_CH + "\n" + _PADDED_CH3)),
+     {FoldCheck.REGISTRY_ID_CANONICALISED}, "characters.md: CH03 was written with a leading zero; renamed CH3"),
+    ("log_quarantined_by_model", _typed_case("goal", log=[C1_LOG, "- 2026-11-02 [quarantined] characters.md: x"]),
+     {FoldCheck.LOG_RETIRED_BY_MODEL}, "[quarantined] lines are written by code"),
+]
+
+
 @pytest.mark.parametrize("case, expected, fragment", [c[1:] for c in CHECK_CASES], ids=[c[0] for c in CHECK_CASES])
 def test_each_check_fires(case: Case, expected: Set[FoldCheck], fragment: str):
     violations = case()
@@ -536,3 +792,268 @@ def test_an_id_not_retired_earlier_may_be_added():
     fold = parse_fold_output(json.dumps(_fold_today(items=[{"op": "add", "id": "T03", "text": "· Topic gamma"}])))
     result = apply_fold(STATE, fold, TEMPLATE, SESSION, FOLD_DAY, retired_ids={"T05"})
     assert result.ok, result.violations
+
+
+# --- C1: the fold on composed types ----------------------------------------------------------------------------------
+
+def test_the_fold_json_takes_status_records_and_appends():
+    fold = parse_fold_output(json.dumps(_typed_fold(
+        "area", status=" dormant ", records=[{"op": "deactivate", "id": "SR1"}],
+        appends={"topics/topic-alpha.md": ["Point one.", "Point two."]},
+        items=[{"op": "retire", "id": "T1", "reason": "covered elsewhere"}])))
+    assert fold.status == "dormant"
+    assert [(r.op.value, r.record_id) for r in fold.records] == [("deactivate", "SR1")]
+    assert fold.appends == {"topics/topic-alpha.md": ("Point one.", "Point two.")}
+    assert fold.items == (ItemEdit(ItemOp.RETIRE, "T1", reason="covered elsewhere"),)
+
+
+@pytest.mark.parametrize("changes, message", [
+    ({"status": 3}, "fold output: status must be one non-empty line"),
+    ({"status": "  "}, "fold output: status must be one non-empty line"),
+    ({"records": {}}, "'records' must be a list"),
+    ({"appends": ["topics/a.md"]}, "'appends' must be an object of note path -> lines"),
+    ({"appends": {"topics/a.md": []}}, "appends['topics/a.md'] must be a non-empty list of lines"),
+    ({"appends": {"topics/a.md": ["a\rb"]}}, "appends['topics/a.md'][0] holds a line break other than"),
+    ({"appends": {"topics/a.md": ["a\nb"]}}, "appends['topics/a.md'][0] must be one non-empty line"),
+    ({"items": [{"op": "retire", "id": "D1", "reason": ""}]}, "items[0].reason must be one non-empty line"),
+    ({"items": [{"op": "add", "id": "D3", "text": "· decision three", "reason": "x"}]},
+     "items[0]: only a retire edit carries a reason"),
+])
+def test_a_bad_typed_field_is_a_shape_error_naming_it(changes, message):
+    with pytest.raises(ValueError) as caught:
+        parse_fold_output(json.dumps(_typed_fold("goal", **changes)))
+    assert message in str(caught.value)
+
+
+@pytest.mark.parametrize("kind", ["goal", "area", "case", "work"])
+def test_each_types_clean_fold_passes_without_a_warning(kind):
+    result = _typed_apply(kind, _typed_fold(kind))
+    assert result.ok, result.violations
+    assert result.warnings == ()
+    assert result.status == _TYPED[kind][3]
+    assert result.registry_texts == {} and result.appends == {}
+
+
+def test_the_goals_code_views_are_written_by_code():
+    result = _typed_apply("goal", _typed_fold("goal", items=[
+        {"op": "add", "id": "MS2", "text": "· Milestone two · 2026-11-04 · open"}]))
+    assert result.ok, result.violations
+    assert ("## Passport\nname: Demo project\ntype: goal\nstatus: active\nlast fold: 2026-11-02\n"
+            "open items: 4 (Milestones 2, Decisions in force 2)\ndue: 1, nearest 2026-11-04 (in 2 days)\n\n"
+            "## Brief\n") in result.state_text
+    assert "## Due\nMS2 · Milestone two · 2026-11-04 · in 2 days\n\n## Milestones\n" in result.state_text
+    assert "## Recurring mistakes\nM1 · Mistake one · seen 2 · Rule one\n\n## Handoff\n" in result.state_text
+
+
+def test_a_review_due_within_the_learning_window_shows_in_due():
+    reviews = review(1, "Item one", box="2", due="2026-11-04")
+    registries = {**_goal_registries(), "review.md": RegistryInput(reviews, seen=reviews)}
+    result = _typed_apply("goal", _typed_fold("goal"), registries=registries)
+    assert result.ok, result.violations
+    assert "## Due\nQ1 · Item one · 2026-11-04 · in 2 days\n" in result.state_text
+
+
+def test_the_cases_due_and_gaps_come_from_deadlines_and_the_chronology():
+    chronology = CHRONOLOGY + event(2, "2026-06-01", "Event two") + "\n"
+    result = _typed_apply("case", _typed_fold("case"),
+                          registries={"chronology.md": RegistryInput(chronology, seen=chronology)})
+    assert result.ok, result.violations
+    assert "## Due\nDL1 · Deadline one · 2026-11-10 · in 8 days\n" in result.state_text
+    assert "## Gaps\n2026-06-01 to 2026-10-01: no events for 122 days\n" in result.state_text
+
+
+def test_the_areas_due_lists_a_recurring_check_past_its_cadence_and_a_work_has_no_due():
+    area = _typed_apply("area", _typed_fold("area"))
+    assert "## Due\nRC1 · Check one · 2026-10-27 · 6 days overdue\n" in area.state_text
+    work = _typed_apply("work", _typed_fold("work"))
+    assert "## Due" not in work.state_text and "## Passport\nname: Demo project\ntype: work\n" in work.state_text
+
+
+def test_a_superseded_decision_retires_with_its_reason_in_the_log():
+    result = _typed_apply("goal", _typed_fold("goal", items=[
+        {"op": "retire", "id": "D1", "reason": "superseded by D2"}]))
+    assert result.ok, result.violations
+    assert result.log_lines[-1] == "- 2026-11-02 [retired] D1 · decision one (reason: superseded by D2)"
+
+
+def test_a_retired_item_listed_in_the_old_due_view_raises_no_warning():
+    result = _typed_apply("goal", _typed_fold("goal", items=[
+        {"op": "retire", "id": "MS1", "reason": "dropped by the owner"}]))
+    assert result.ok, result.violations
+    assert result.warnings == ()
+    assert "## Due\nNothing due.\n" in result.state_text
+
+
+def test_an_append_creates_the_note_a_new_topic_links():
+    fold = _typed_fold("area", items=[{"op": "add", "id": "T2", "text": "· Topic beta · topics/topic-beta.md"}],
+                       appends={"topics/topic-beta.md": ["Point one."]})
+    result = _typed_apply("area", fold)
+    assert result.ok, result.violations
+    assert result.appends == {"topics/topic-beta.md": ("Point one.",)}
+
+
+def test_a_logged_contradiction_passes_and_stays_flagged():
+    fold = _typed_fold("case", log=["- 2026-11-02 [contradiction] EV2 contradicts EV1; both kept"], records=[
+        {"op": "add", "id": "EV2", "fields": {"event_date": "2026-10-03", "entry_date": "2026-11-02",
+                                              "event": "Event two, contradicts EV1", "provenance": "member"}}])
+    result = _typed_apply("case", fold)
+    assert result.ok, result.violations
+    assert [w.check for w in result.warnings] == [FoldCheck.CONTRADICTION_FLAGGED]
+    assert result.registry_texts["chronology.md"].endswith(
+        "EV2 · 2026-10-03 · 2026-11-02 · Event two, contradicts EV1 · - · member · -\n")
+
+
+def test_a_registry_edit_comes_back_as_the_new_text():
+    result = _typed_apply("goal", _typed_fold("goal", records=[
+        {"op": "add", "id": "CH3", "fields": {"name": "Name three", "provenance": "member"}}]))
+    assert result.ok, result.violations
+    assert list(result.registry_texts) == ["characters.md"]
+    assert result.registry_texts["characters.md"].endswith(
+        "\nCH3 · Name three · - · - · - · active · - · - · member")
+
+
+def test_a_template_registry_without_input_is_a_caller_error():
+    with pytest.raises(ValueError, match="registry characters.md: no input given"):
+        _typed_apply("goal", _typed_fold("goal"), registries={})
+
+
+# --- C1 review round: probes of checks that passed what they should refuse ---------------------------------------------
+
+def _checks(result: FoldApplication) -> Set[FoldCheck]:
+    return {v.check for v in result.violations}
+
+
+@pytest.mark.parametrize("kind, item", [
+    ("case", {"op": "add", "id": "DL2", "text": "- · Deadline two · - · - · open"}),
+    ("area", {"op": "add", "id": "RC2", "text": "Check two · - · -"}),
+    ("goal", {"op": "add", "id": "MS2", "text": "Milestone two · - · open"}),
+])
+def test_an_item_without_the_date_or_cadence_its_due_view_reads_is_refused(kind, item):
+    result = _typed_apply(kind, _typed_fold(kind, items=[item]))
+    assert _checks(result) == {FoldCheck.ITEM_FIELDS_INVALID}
+    assert item["id"] not in result.state_text.split("## Due")[1].split("##")[0]
+
+
+def test_an_old_milestone_without_a_target_is_a_warning():
+    result = _typed_apply("goal", _typed_fold("goal"), state=GOAL_STATE.replace("2026-11-20 · open", "- · open"))
+    assert result.ok, result.violations
+    assert [w.check for w in result.warnings] == [FoldCheck.ITEM_FIELDS_INVALID]
+
+
+@pytest.mark.parametrize("reason", ["Superseded by D99", "SUPERSEDED  BY D99", "superseded by D99"])
+def test_superseded_by_is_read_in_any_case(reason):
+    result = _typed_apply("goal", _typed_fold("goal", items=[{"op": "retire", "id": "D1", "reason": reason}]))
+    assert _checks(result) == {FoldCheck.DECISION_SUPERSEDER_UNKNOWN}
+
+
+def test_the_superseder_must_be_a_decision_in_force_not_an_id_elsewhere():
+    in_brief = GOAL_STATE.replace("## Brief\n", "## Brief\nD9 owner note\n")
+    result = _typed_apply("goal", _typed_fold("goal", items=[
+        {"op": "retire", "id": "D1", "reason": "superseded by D9"}]), state=in_brief)
+    assert _checks(result) == {FoldCheck.DECISION_SUPERSEDER_UNKNOWN}
+    assert "D9 owner note" in result.state_text
+    retired_too = _typed_apply("goal", _typed_fold("goal", items=[
+        {"op": "retire", "id": "D1", "reason": "superseded by D2"}, {"op": "retire", "id": "D2", "reason": "dropped"}]))
+    assert _checks(retired_too) == {FoldCheck.DECISION_SUPERSEDER_UNKNOWN}
+
+
+def test_a_padded_id_is_the_same_id_as_its_number():
+    typed = apply_fold(GOAL_STATE, parse_fold_output(json.dumps(_typed_fold("goal", items=[
+        {"op": "add", "id": "D01", "text": "· decision one again"}]))), GOAL_TEMPLATE, SESSION, C1_DAY,
+        registries=_goal_registries(), retired_ids=("D1",))
+    assert _checks(typed) == {FoldCheck.ITEM_ADD_EXISTS, FoldCheck.ITEM_ID_REUSED, FoldCheck.ITEM_ID_NOT_CANONICAL}
+    b1 = _apply(_fold_today(items=[{"op": "add", "id": "T1", "text": "· Topic alpha again"}]))
+    assert _checks(b1) == {FoldCheck.ITEM_ADD_EXISTS}  # B1 keeps its own spelling (T01), but the number is one id
+    twice = _apply(_fold_today(items=[{"op": "update", "id": "T01", "text": "· Topic alpha · done · 6 · 0"},
+                                      {"op": "retire", "id": "T1"}]))
+    assert _checks(twice) == {FoldCheck.ITEM_EDITED_TWICE}
+
+
+def test_an_old_item_outside_its_section_moves_home_with_a_warning_and_cannot_be_added_again():
+    renamed = GOAL_STATE.replace("## Milestones\nMS1", "## Milestones\n\n## Milestones (Q4)\nMS1")
+    result = _typed_apply("goal", _typed_fold("goal"), state=renamed)
+    assert not result.violations, result.violations
+    assert [(w.check, w.detail) for w in result.warnings] == [(
+        FoldCheck.ITEM_IN_WRONG_SECTION, "line 'MS1 · Milestone one · 2026-11-20 · open' of the old state stood under "
+        "'Milestones (Q4)'; moved to 'Milestones'")]
+    assert "## Milestones\nMS1 · Milestone one · 2026-11-20 · open\n" in result.state_text
+    again = _typed_apply("goal", _typed_fold("goal", items=[
+        {"op": "add", "id": "MS1", "text": "· Milestone copy · 2026-11-03 · open"}]), state=renamed)
+    assert _checks(again) == {FoldCheck.ITEM_ADD_EXISTS}
+    assert [w.check for w in again.warnings] == [FoldCheck.ITEM_IN_WRONG_SECTION]
+
+
+def test_an_id_led_line_before_the_first_heading_is_free_text_to_the_state_check():
+    assert check_state("D7 stray decision\n" + STATE, TEMPLATE) == []
+
+
+@pytest.mark.parametrize("link", ["xtopics/topic-alpha.md", "topics/topic-alpha.md.bak", "topics/topic-alpha.mdx"])
+def test_a_topic_link_counts_only_when_it_is_exactly_a_note_path(link):
+    result = _typed_apply("area", _typed_fold("area"), state=AREA_STATE.replace("topics/topic-alpha.md", link))
+    assert [(v.check, v.detail.split(" is ")[0]) for v in result.violations] == [
+        (FoldCheck.TOPIC_NOTE_MISSING, "topic T1: no note link")]
+
+
+def test_zero_width_and_blank_padding_does_not_hide_a_shrink():
+    padded = "Ok." + "​" * 400 + " " * 400 + "⁠" * 50
+    result = _typed_apply("goal", _typed_fold("goal", sections={**_TYPED["goal"][2], "Progress": padded}),
+                          state=_LONG_PROGRESS, session=tuple(range(1, 21)))
+    assert [w.check for w in result.warnings] == [FoldCheck.REGENERATED_SECTION_SHRANK]
+    assert "went from 310 to 3 characters" in result.warnings[0].detail
+
+
+def test_a_template_without_a_decision_section_still_folds():
+    template = parse_project_template({
+        "name": "bare",
+        "state": {"max_chars": 2000, "sections": [
+            {"heading": "Topic plan", "class": "itemised", "id_prefix": "T", "max_items": 3},
+            {"heading": "Focus", "class": "regenerated"}]},
+        "log": {"tags": ["solved", "retired"], "line_format": "- {date} [{tag}] {text}"},
+        "ledgers": [],
+    })
+    state = "# Project state\n\n## Topic plan\nT01 · Topic alpha\n\n## Focus\nOld focus text.\n"
+    fold = {"sections": {"Focus": "Focus text one."}, "items": [{"op": "add", "id": "T02", "text": "· Topic beta"}],
+            "log": ["- 2026-12-01 [solved] T01 done"], "keep": [1, 2], "off_topic": [3, 4]}
+    result = apply_fold(state, parse_fold_output(json.dumps(fold)), template, SESSION, FOLD_DAY)
+    assert not result.violations, result.violations
+    assert "T02 · Topic beta" in result.state_text
+
+
+
+def test_a_registry_line_code_cannot_read_moves_to_the_log_and_the_fold_passes():
+    result = _typed_apply("goal", _typed_fold("goal"), registries=_goal_registries(characters=_CH + "\nloose note"))
+    assert not result.violations, result.violations
+    assert result.log_lines[-1] == "- 2026-11-02 [quarantined] characters.md: loose note"
+    assert result.registry_texts["characters.md"] == _CH
+
+
+def test_a_padded_record_id_becomes_canonical_and_the_fold_can_edit_it():
+    result = _typed_apply("goal", _typed_fold("goal", records=[
+        {"op": "update", "id": "CH3", "fields": {"role": "guide"}}]),
+        registries=_goal_registries(characters=_CH + "\n" + _PADDED_CH3))
+    assert not result.violations, result.violations
+    assert result.registry_texts["characters.md"].split("\n")[-1] == character(3, "Name three").replace(
+        "lead", "guide")
+
+
+def test_owner_text_and_the_text_before_the_first_heading_are_not_read_for_ids():
+    brief = WORK_STATE.replace("## Brief\n", "## Brief\nC1 stays free text in the owner's brief.\n")
+    work = _typed_apply("work", _typed_fold("work"), state=brief)
+    assert (work.violations, work.warnings) == ((), ())
+    preamble = GOAL_STATE.replace("# Project state\n", "# Project state\nD7 draft owner note\n")
+    goal = _typed_apply("goal", _typed_fold("goal", items=[{"op": "add", "id": "D7", "text": "· decision seven"}]),
+                        state=preamble)
+    assert (goal.violations, goal.warnings) == ((), ())
+    assert "D7 draft owner note" in goal.state_text
+
+
+@pytest.mark.parametrize("item", [{"op": "update", "id": "MS1", "text": "· Milestone one · 2026-11-21 · open"},
+                                  {"op": "retire", "id": "MS1"}])
+def test_an_old_item_under_an_unknown_heading_moves_home_where_the_fold_can_edit_it(item):
+    renamed = GOAL_STATE.replace("## Milestones\nMS1", "## Milestones\n\n## Milestones (Q4)\nMS1")
+    result = _typed_apply("goal", _typed_fold("goal", items=[item]), state=renamed)
+    assert not result.violations, result.violations
+    assert [w.detail for w in result.warnings] == [
+        "line 'MS1 · Milestone one · 2026-11-20 · open' of the old state stood under 'Milestones (Q4)'; moved to "
+        "'Milestones'"]
+    assert "## Milestones (Q4)" in result.state_text
