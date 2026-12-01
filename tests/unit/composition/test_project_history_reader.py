@@ -61,3 +61,17 @@ async def test_the_chat_agents_read_history_through_the_project_reader(user_grap
     agent = user_graph.app.coordinator.get_agent(f"{agent_id}_{USER_ID}")
 
     assert agent.session_store is user_graph.app.projects.history_reader
+
+
+async def test_an_unreadable_project_history_raises_and_logs(caplog):
+    _, sessions = await _reader()
+    reader = ProjectHistoryReader(sessions, _BrokenProjects(FirestoreProjectStore(EvalDb(), "p"), lambda: "k"))
+    with pytest.raises(RuntimeError, match="backend down"):
+        await reader.load_session("project:u1:demo-project")
+    assert "reading project:u1:demo-project failed" in caplog.text
+
+
+async def test_an_ordinary_id_ignores_a_broken_project_session():
+    _, sessions = await _reader()
+    reader = ProjectHistoryReader(sessions, _BrokenProjects(FirestoreProjectStore(EvalDb(), "p"), lambda: "k"))
+    assert [m.parts[0].text for m in (await reader.load_session("u1:C0MAIN")).history] == ["hello"]

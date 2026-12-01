@@ -116,3 +116,22 @@ async def test_an_ordinary_turn_reads_its_own_session():
     await rig.execute(smart_message("go on"))
 
     assert store.read == ["u1:C1"]
+
+
+class _BrokenSessions:
+    def __init__(self) -> None:
+        self.reads = 0
+
+    async def load_session(self, session_id: str):
+        self.reads += 1
+        raise RuntimeError("history unreadable")
+
+
+async def test_a_project_turn_fails_when_its_history_cannot_be_read():
+    llm = ScriptedLLM([text("an answer on no history")])
+    store = _BrokenSessions()
+    response = await smart_rig(llm, session_store=store).execute(smart_message(
+        "go on", **{HISTORY_SESSION_ID_KEY: "project:u1:demo-project", HISTORY_WINDOW_KEY: HISTORY_WINDOW_FULL}))
+
+    assert response.status.value != "success" and "history unreadable" in (response.error or "")
+    assert store.reads == 1 and llm.requests == [] and llm.pending() == 1  # no model call, so no answer to store
