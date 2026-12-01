@@ -270,23 +270,6 @@ async def test_cut_is_compare_and_set_on_generation(kit):
     assert await kit.store.commit_cut("u1", "missing", cut) is False
 
 
-@pytest.mark.parametrize("cut", [
-    SessionCut(fold_id="u1:demo-project:0", expected_generation=0, active_from_seq=5),                  # past next_seq
-    SessionCut(fold_id="u1:demo-project:0", expected_generation=0, active_from_seq=2, kept_seqs=[2]),   # keeps a turn after the new start
-    SessionCut(fold_id="u1:demo-project:0", expected_generation=0, active_from_seq=3, kept_seqs=[7]),   # keeps a turn that does not exist
-])
-async def test_an_impossible_cut_raises_and_writes_nothing(kit, cut):
-    """The cut's own fold is stored, so only the cut's shape can refuse it: a fold defect raises, nothing is written."""
-    await _three_turns(kit)
-    require(await kit.store.save_pending_fold("u1", "demo-project", _fold(cut.fold_id, [], cut.active_from_seq, kept_seqs=cut.kept_seqs)) is not None,
-            "the cut's fold is stored")
-    before = dict(kit.records[REC])
-    with pytest.raises(ValueError):
-        await kit.store.commit_cut("u1", "demo-project", cut)
-    assert dict(kit.records[REC]) == before
-    assert await kit.store.get_pending_fold("u1", "demo-project") == _fold(cut.fold_id, [], cut.active_from_seq, kept_seqs=cut.kept_seqs)
-
-
 async def test_an_append_racing_a_cut_lands_in_the_new_generation(kit):
     """A turn appended while the fold commits its cut: both read the record before either commits; the turn keeps its
     own seq, after the folded range, so it is in the new generation and in no fold."""
@@ -674,7 +657,8 @@ async def test_a_session_read_overtaken_twice_raises(kit, monkeypatch):
 # a fold's range is checked when it is stored
 
 @pytest.mark.parametrize("active_from_seq, kept_seqs", [
-    (9, []),          # a start past next_seq (only seqs 1-3 exist)
+    (5, []),          # a start just past next_seq (4: only seqs 1-3 exist)
+    (9, []),          # a start far past next_seq
     (2, [2]),         # keeps a turn at the new start
     (3, [7]),         # keeps a turn that does not exist
 ])
