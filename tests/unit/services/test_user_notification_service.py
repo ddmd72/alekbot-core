@@ -1094,6 +1094,14 @@ class TestProjectChannelTarget:
         await rig.service.notify(_USER_ID, _ACCOUNT_ID, "a", kind=NotificationKind.INTERACTIVE, save_history=False)
         assert await self._turns(rig) == []
 
+    async def test_a_failing_project_append_is_logged_and_the_delivery_stands(self, rig, coordinator, monkeypatch, caplog):
+        await rig.sessions.create_project(_USER_ID, "demo-project", "demo-template", rig.setting)
+        monkeypatch.setattr(rig.service._project_target, "append_background", AsyncMock(side_effect=RuntimeError("boom")))
+        coordinator.route_message.return_value = _make_success_response(SmartResponse(text="Hello"))
+        result = await rig.service.notify(_USER_ID, _ACCOUNT_ID, "a", kind=NotificationKind.INTERACTIVE)
+        assert result.delivered is True and "Failed to save project history" in caplog.text
+        assert await self._turns(rig) == []
+
     async def test_a_project_write_failure_is_logged_and_the_delivery_stands(self, rig, coordinator):
         coordinator.route_message.return_value = _make_success_response(SmartResponse(text="Hello"))
         result = await rig.service.notify(_USER_ID, _ACCOUNT_ID, "a", kind=NotificationKind.INTERACTIVE)

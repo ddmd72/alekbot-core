@@ -873,8 +873,7 @@ class UserNotificationService:
                         text=f"[System: async document ready — {label}]", answer=history_note)
                     return
                 doc_session_id = session_id_for(user_id, channel_info.channel_id)
-                if self._session_store is None:
-                    return
+                # Past the project branch above `self._session_store` is set (the enclosing `if`).
                 await self._session_store.append_messages_batch(
                     session_id=doc_session_id,
                     owner_id=user_id,
