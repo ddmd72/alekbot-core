@@ -5,8 +5,11 @@ thinking effort as stored) as a plain dict, None when the project has none; Smar
 The metadata keys are read by the handler from the agent response's metadata: the rendered tool activity of this turn
 (`render_tool_activity`, set by Smart) and the prompt size of the turn's last LLM call (not produced yet: None-safe);
 `FALLBACK_ANSWER_METADATA_KEY` is set by the handler itself on a reply that is the fallback's.
+`REQUEST_FRAME_METADATA_KEY` carries the `RequestFrame` of a project turn (set by Smart, §5.5): the handler saves it
+after an owner turn only, stamped with the stored turn's seq.
 """
 PROJECT_EXECUTION_KEY = "project_execution"
 TOOL_ACTIVITY_METADATA_KEY = "tool_activity"
+REQUEST_FRAME_METADATA_KEY = "request_frame"
 LAST_PROMPT_TOKENS_METADATA_KEY = "last_prompt_tokens"
 FALLBACK_ANSWER_METADATA_KEY = "fallback_answer"   # on a response that is the fallback's, not the routed turn's
