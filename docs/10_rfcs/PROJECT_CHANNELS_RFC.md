@@ -2,7 +2,7 @@
 
 **Status:** PROPOSED (2026-12-01).
 **History:** a point-in-time design record. Product decisions are the owner's and binding (§2); this RFC turns them
-into a design. Open questions: none at the idea level (§11). Slices, file anchors and tests: the private delivery plan.
+into a design. Open questions: one, switching a project's type (§11). Slices, file anchors and tests: the private delivery plan.
 
 ## 1. Problem
 
@@ -53,9 +53,15 @@ is not cut while the work goes on.
   agent recalls where work stopped only when the user's opening is open-ended or contradicts earlier decisions.
 - **A failure is not a flow.** A fold that fails is handled by the system (retry, the previous files stay, the session
   is never lost), not surfaced as a designed outcome.
-- **A template is a package:** the skill (how to work in this kind of room), the file skeleton, and the fold
-  instructions (what matters and must survive a fold). Templates are few and are not built ahead of use: the first is
-  **preparation for an olympiad**. A user can add a few lines of their own for one project.
+- **A template is a project type plus attachable modules, not a topic** (2026-12-01). A type says what the project
+  mainly holds — **Goal**, **Work**, **Area** or **Case** (§5.7) — and is a preset over one shared core of sections, kept
+in a package: the skill (how to work in this kind
+  of room), the file skeleton, and the fold instructions (what matters and must survive a fold). A **module** is data,
+  not code, universal, and attachable to any type at creation or later by command: its files, rule lines for the agent,
+  rule lines for the fold, and the code checks run after the fold. A project's template is one type with the modules
+  attached to it. Types and modules are few and are not built ahead of use: the first are **Goal and Area, with the
+  Catalogue and Learning modules**; Work and Case come next on the same parts; a further module only when a real project
+  needs one. A user can add a few lines of their own for one project.
 - **Slack only.** A project is bound by a command in a non-primary channel; the binding is the start point.
 - **Other people in the channel.** Messages of other members are kept in the project session as context, labelled
   with their author. The bot answers only the project's owner. The fold reads them as other people's words, never as
@@ -165,8 +171,8 @@ delivery, but the claim fails open on a store error and is released on a 5xx or 
 
 ## 4. The model
 
-- **Project** — one record per user and slug (`{prefix}projects`, id `"{user_id}:{slug}"`): slug, template name,
-  created time, the bound channel (or none), the project's execution setting (provider, tier, thinking effort), and
+- **Project** — one record per user and slug (`{prefix}projects`, id `"{user_id}:{slug}"`): slug, type, the attached
+  modules with their parameters, created time, the bound channel (or none), the project's execution setting (provider, tier, thinking effort), and
   the state of its session (§5.2). Its files live in the workspace under `projects/<slug>/`. The workspace folder is
   the registry the agent sees; the record is what code needs.
 - **Project session** — belongs to the project, not to a channel, so binding the project to another channel continues
@@ -175,7 +181,8 @@ delivery, but the claim fails open on a store error and is released on a 5xx or 
   generation under `projects/<slug>/archive/` (§5.2).
 - **Project binding** — a `ChannelBinding` whose kind is `project`, naming the slug. One channel holds at most one
   binding (the document id is the channel); a project is bound to at most one channel.
-- **Template** — a package in the repo, loaded at startup like the system skills (§7).
+- **Type** and **module** — packages in the repo, loaded at startup like the system skills (§5.7). A project's
+  **template** is composed by code from its type and its attached modules.
 
 ## 5. Design
 
@@ -428,9 +435,15 @@ the handoff is what was in flight at the pause; member turns are other people's 
 off-topic turns belong to neither.
 
 **The fold JSON:**
-- `sections` — new text for the regenerated sections of `state.md` (Focus, Due, Next step, Handoff);
-- `items` — edits to the itemised sections (plan, recurring mistakes, decisions in force): `add`, `update` or
-  `retire`, each by a stable id;
+- `sections` — new text for the regenerated sections of `state.md` that the model writes (§5.7; never the views
+  code writes: Passport, Due, Case's Gaps, Recurring mistakes);
+- `status` — the project's status as the fold proposes it, one of its type's values (§5.7); code writes it into the
+  Passport;
+- `items` — edits to the itemised sections: `add`, `update` or `retire`, each by a stable id; a retire carries a reason;
+- `records` — edits to the registries (§5.7): `add`, `update` or `deactivate`, each by id; a record is never deleted,
+  an append-only registry takes `add` only, and the fold never writes a field code owns (Learning's box, due and
+  lapses — the effect of a review result is code's);
+- `appends` — lines appended to the type's append-only notes (the Area type's topic notes, §5.7), per note;
 - `log` — dated, tagged lines for `log.md`;
 - `keep` — the turn numbers to keep verbatim (selected, never rewritten);
 - `off_topic` — the turn numbers left out of the project files.
@@ -444,7 +457,8 @@ The commit clears `pending_fold`.
 itemised sections merged by id, retired items removed and recorded as `[retired]` log lines. Before any write the
 result is checked: every required heading present in the template's order, size under the template's cap, the id set
 of the itemised sections not smaller except by ids retired in this fold, every log line in the template's line format,
-every `keep` and `off_topic` number a turn of this session. A failed check is fed back once to the model; a second
+every `keep` and `off_topic` number a turn of this session, and the core's, the type's and every attached module's
+checks (§5.7). A failed check is fed back once to the model; a second
 failure fails the task (5xx, Cloud Tasks retries), nothing is written, and the session stays as it is.
 
 **Write.** `WorkspaceService` gains two service-level (non-model) writes beside `write_background`:
@@ -453,17 +467,19 @@ failure fails the task (5xx, Cloud Tasks retries), nothing is written, and the s
 with `WorkspaceWriteMeta.fire` = the fold id (the adapter's write id is per put and cannot serve as the fold's key).
 1. Write `state.md` under the generation the fold read.
 2. Append the log lines under a session heading to `log.md` under the generation read.
-3. Write the archive file of the folded turns (§5.2) with `write_background`; the generation in its path makes a
+3. Write each registry the fold edited (`replace_background`) and append to each note it extended
+   (`append_background`), each under the generation read.
+4. Write the archive file of the folded turns (§5.2) with `write_background`; the generation in its path makes a
    retry `REUSED`.
-4. Commit the cut on the project record by compare-and-set on `generation`: `generation + 1`, `active_from_seq` = the
+5. Commit the cut on the project record by compare-and-set on `generation`: `generation + 1`, `active_from_seq` = the
    first turn after the folded range, `kept_seqs`, the new state snapshot. Then delete the folded
    turns' own objects.
 
-On a generation conflict in step 1 or 2 the fold reads the file's versions since the generation it read
+On a generation conflict in steps 1 to 3 the fold reads the file's versions since the generation it read
 (`history`): a version stamped with its own fold id means the write already landed (a retry) and the step is skipped;
 a foreign write means someone edited the file meanwhile — the fold applies the same output to the new version (item
-edits are by id, so they re-apply), checks again and writes. The cut in step 4 happens only after the files and the
-archive are written. A turn that arrived while the fold ran is after the folded range and stays in the new generation.
+and record edits are by id, so they re-apply; appends append), checks again and writes. The cut in step 5 happens only
+after the files and the archive are written. A turn that arrived while the fold ran is after the folded range and stays in the new generation.
 A fold that never succeeds loses nothing: the session keeps growing and keeps working.
 
 **Last resort.** If folds keep failing and a session nears the model's window, the turn path cuts mechanically: it
@@ -476,11 +492,13 @@ fresh and skips an inactive user (`tests/unit/test_locked_user_entry_points.py`)
 
 ### 5.6 Binding: `$project`
 
-- `$project <slug> [template]` in a Slack channel: binds the channel to the user's project `<slug>`; if no such
-  project exists, creates it from the template (the template may be omitted while only one exists). Creating copies
-  the template's skeleton into `projects/<slug>/` (refused, with the reason, when the workspace caps refuse) and sets
-  the execution setting (provider, tier, thinking effort) from the user's current main-agent setting.
-- `$project` alone shows the bound project; `$project list` lists the user's projects and the templates;
+- `$project <slug> <type> [module[:param=value,...] ...]` in a Slack channel: binds the channel to the user's project `<slug>`; if no
+  such project exists, creates it as that type with those modules (§5.7; the type and modules are ignored for an
+  existing project). Creating copies the type's and the modules' skeletons into `projects/<slug>/` (refused, with the
+  reason, when the workspace caps refuse or the composed template is invalid) and sets the execution setting
+  (provider, tier, thinking effort) from the user's current main-agent setting.
+- `$project add <module> [params]` attaches a module to the bound project (§5.7).
+- `$project` alone shows the bound project; `$project list` lists the user's projects, the types and the modules;
   `$project model <tier> [thinking]` changes the project's setting, effective from the next session generation, so a
   session never changes model midway.
 - `$project off` folds the session and unbinds; the project and its files stay.
@@ -498,29 +516,199 @@ fresh and skips an inactive user (`tests/unit/test_locked_user_entry_points.py`)
   the main consolidation like an unbound channel.
 - The slug follows the workspace path rules (`parse_workspace_path`): lower-case letters, digits and hyphens.
 
-### 5.7 Templates
+### 5.7 Templates: project types and modules
 
-A template is a folder `src/skills/projects/<name>/`, loaded at startup next to the system skills and never shown in
-the skills catalog:
+**Why types, not topics.** A template named after a topic (an olympiad, a novel) fits one project and is rebuilt for
+the next. What a project needs from its files follows from the shape of the work, not from its subject, and
+established classifications already separate those shapes. PARA (Projects / Areas / Resources / Archives) and GTD
+(projects, areas of focus, reference) separate work aimed at an outcome that ends from a zone kept up with no end, and
+both from reference material. Case management (OMG CMMN) describes knowledge-intensive work driven by outside events,
+whose path is not known ahead and which can reopen. Writers keep a story bible so that a long body of work stays
+consistent with itself. The four types follow those lines. What PARA calls resources is held by an Area (one with no
+standard to keep) or a Catalogue; archives are not a type, since a project never closes by itself (§2). Research is not
+a type either: a Goal with a Catalogue of sources covers it until a real project shows otherwise. What cuts across
+types — a register of people or events, material to be learned and reviewed — is a module, defined once and attached
+wherever it is needed: work toward a result that also needs material committed to memory is a Goal with Learning, plus the
+owner's few lines.
 
-- `SKILL.md` — how to work in this kind of room (it explains first, then rules, per the prompt rule in `CLAUDE.md`),
-  including: answer off-topic requests in place; recall where work stopped only when the opening is open-ended or
-  contradicts earlier decisions; members' messages are context, answer the owner; write ledger rows while working;
-  never rewrite `state.md` (the fold owns it); look in the transcript archive before asking the owner to repeat
-  something.
-- `FOLD.md` — what this kind of work must keep through a fold.
-- `template.yaml` — the `state.md` sections in order, each with its class (regenerated / itemised by id / owner-only),
-  item caps, the size cap of `state.md`, the log tag vocabulary and line format, the ledger files.
-- `skeleton/` — the starting files.
+**Grounding.** The structure below follows published practice:
+- PARA (https://fortelabs.com/blog/para) and the GTD weekly review checklist (https://gettingthingsdone.com): the
+  types; Waiting for and Recurring checks; a next step that is never empty while the work is live.
+- Architecture decision records (https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions): one short
+  entry per decision, replaced by a newer one that names it, never edited away.
+- The PRINCE2 project log (https://prince2.wiki/management-products/project-log): an append-only log beside the state.
+- A litigation chronology skill
+  (https://raw.githubusercontent.com/anthropics/claude-for-legal/main/litigation-legal/skills/chronology/SKILL.md): the
+  event date apart from the entry date, a source and a provenance per event, a correction as a new entry, a
+  contradiction kept and flagged rather than resolved.
+- Series bibles of long fiction: each canon fact with where it was established; open threads with their intended
+  resolution.
+- Agent memory files (Cline's memory bank, https://docs.cline.bot/features/memory-bank; Claude Code's memory files): a
+  short current-context file read at every start, durable knowledge kept in separate files.
+- ACE, agentic context engineering (https://arxiv.org/abs/2510.04618): whole rewrites of a context by a model shrink
+  it and lose accuracy ("context collapse", "brevity bias"); incremental edits by item keep it. Recursive
+  summarisation of long dialogue (https://arxiv.org/abs/2308.15022): a summary rewritten at each step carries a long
+  conversation forward — the role this RFC gives only to the short regenerated sections.
+- Anki leeches (https://docs.ankiweb.net/leeches.html): an item that keeps lapsing is taken out for rework instead of
+  being shown again.
 
-**Olympiad preparation** (the first template), following the private file-structure research:
-- `state.md` — Passport (`key: value` lines: name, goal, status, deadline, last fold), Focus, Topic plan (items
-  `T07 · topic · status · solved · weak`), Recurring mistakes (`M03 · what · seen · last · fix rule`), Decisions in
-  force, Open questions, Due (the next seven days from `review.md`), Next step, Handoff (last section).
-- `log.md` — append-only dated tagged lines, one heading per session (written by the fold), read by tail and search.
-- `problems.md`, `review.md` — ledgers, one record per line with a leading id (`P017 …`, `Q031 …`), fixed review
-  intervals; written by the agent while working.
-- `rules.md` — the user's own lines for this project; the fold never edits it.
+**Storage classes.** Every piece of a project's files is one of four classes; the class says who writes it and how.
+- *Regenerated* — a `state.md` section rewritten whole at each fold. It holds only short current-status text (Passport,
+  Focus, Due, Next step, Handoff, Goal's Progress, Case's Current status and Gaps, Learning's Recurring mistakes).
+  Durable knowledge never lives in a regenerated section: per ACE, a model's whole rewrite shrinks what it rewrites. A
+  regenerated section whose content is derived — from dates, counts or other files — is a code view, written by code,
+  never by the model: Passport, Due, Case's Gaps, Recurring mistakes. A view with nothing to show holds one line saying
+  so.
+- *Itemised* — a `state.md` section of lines, each led by a stable id, merged by id (`add`, `update`, `retire`); a
+  retired item leaves a `[retired]` log line written by code.
+- *Owner-only* — a `state.md` section the fold never writes. When the session clearly set what it should say, the fold
+  may write a `[proposal]` log line with suggested text; in a chat-only flow these sections would otherwise stay empty.
+- *Registry* — a keyed file outside `state.md`, one record per line led by its id, updated in place by id (a Catalogue,
+  Learning's review and mistake files, Case's chronology). It is read on demand with the workspace tool and never
+  loaded whole into a prompt: the fold instruction carries only the lines whose ids appear in the session (in its text
+  or its tool activity on that file) and the views code computes from it (Due, Recurring mistakes). Code reads the whole file for its
+  checks. A registry can be declared append-only (the chronology): its rows are never edited.
+
+Besides these, `log.md` and the Area topic notes are append-only files: the fold appends to them and never rewrites
+them. `rules.md` holds the user's own lines; the fold never edits it.
+
+**Rules for every type** (checked by code where marked):
+- Anything derived from dates is computed by code, never carried as model text: the Passport (the status the fold
+  proposed, last fold, counts of open items and of what is due, the nearest date and its distance), the Due view, Case's
+  date gaps, Learning's due dates.
+- Due is one code view per type: Goal — milestones near or past their target date; Case — deadlines; Area — recurring
+  checks due or overdue; with Learning attached, the review items due as well. Work has no Due view of its own and gets
+  the section only with Learning.
+- Status values are fixed per type in its `template.yaml`: Goal active / paused / reached / dropped; Work active /
+  paused / done; Area active / dormant; Case open / waiting / resolved — a resolved Case reopens by a fold setting it
+  open. The fold proposes the status in `status`; code shows it in the Passport.
+- A regenerated section that shrinks sharply after a long session is flagged as a warning, not a violation (code).
+- Next step is never empty (the core already refuses an empty regenerated section).
+- A decision is one line; longer reasoning goes to a topic file or the log. Retiring a `D` item requires a reason, and
+  when a newer decision replaces it the reason names it (`superseded by D12`), which must exist (code).
+- Members' words are context, never the owner's decisions, canon, or owner-sourced events; where a record carries a
+  provenance (Case chronology, Catalogue), a member's message is recorded as `member`.
+
+**One core, four presets.** Code holds one shared core of `state.md` sections; a type is a preset over it: a pack of
+sections placed inside the core, its log tags, its `SKILL.md` and `FOLD.md`. The core, in order:
+
+| Section | Class | Holds |
+|---|---|---|
+| Passport | regenerated, by code | name, type, status, last fold, counts, the nearest date |
+| Brief (titled Standard in an Area) | owner-only | the purpose; the done criteria, or for an Area the standard to maintain; what is out of scope; constraints |
+| Focus | regenerated | what the work is on now |
+| Due | regenerated, by code (absent in a Work without Learning) | what is near or past its date, per type |
+| *the type's pack* | | |
+| Decisions in force | itemised, `D` | one line per decision |
+| Open questions | itemised, `OQ` | one line per question |
+| Next step | regenerated, never empty | the next concrete action |
+| *the modules' sections, in attach order* | | |
+| Handoff | regenerated, always last | what was in flight at the pause |
+
+**The four types.**
+
+| Type | What it mainly holds | The skill's focus | The fold's focus | Status values |
+|---|---|---|---|---|
+| Goal | progress toward a result | the next step toward the result; the plan kept honest against progress | moves milestones and progress, records decisions, sets the next step; writes Lessons when the status becomes reached or dropped | active / paused / reached / dropped |
+| Work | a created or produced body of work (a novel, a design) | new material consistent with the canon; the work's own text written into its files | keeps new material consistent with the canon, moves unit statuses, opens and closes threads; flags a contradiction with the canon (a warning and a log line), never edits the canon silently; never rewrites the work's own files | active / paused / done |
+| Area | an ongoing zone with no end — a standard kept, or a topic of interest with no standard | understanding built up; checks kept on cadence | distils new material into topic notes and the topic hub; never records "progress" | active / dormant |
+| Case | an open matter driven by outside events | the current status and the next deadline | adds events to the chronology, recomputes status and deadlines, keeps the missing documents; keeps contradictions, never resolves them | open / waiting / resolved; reopens to open |
+
+| Type | The pack (class; id prefix: fields) | Other files | Catalogue instances it expects | Log tags beside the core's |
+|---|---|---|---|---|
+| Goal | Milestones (itemised; `MS`: milestone · target date · status) · Progress (regenerated) · Risks (itemised; `RK`; at most 7) · Waiting for (itemised; `WF`: who · what · since · next check) · Lessons (itemised; `LS`; written by the fold when the status becomes reached or dropped — there is no close command, and the project itself never closes) | — | — | `progress`, `milestone`, `risk`, `waiting`, `lesson` |
+| Work | Voice and rules (owner-only) · Canon (itemised; `C`: fact · where it was established) · Outline (itemised; `PT`: unit · draft / revision / done) · Open threads (itemised; `TH`: thread · introduced where · intended resolution · status) | the work's own text, files the agent writes; the fold never rewrites them | characters (`CH`), places (`PL`), terms (`GL`) | `draft`, `revision`, `canon`, `thread`, `contradiction` |
+| Area | Topics (itemised; `T`: one line · link to `topics/<topic>.md` — a hub) · Recurring checks (itemised; `RC`: what · cadence · last done) · Ideas (itemised; `ID`; capped: over the cap the fold retires the oldest itself, code only enforces the cap) · Spawned goals (itemised; `SG`: pointer to a Goal project) | `topics/<topic>.md`: the agent writes it while working; the fold appends distilled points (creating it for a new topic), never rewrites it | glossary (`GL`), sources (`SR`) | `note`, `check`, `idea`, `spawn` |
+| Case | Current status (regenerated) · Deadlines (itemised; `DL`: date · what · source of the deadline · consequence · status) · Issues (itemised; `IS`) · Waiting for (itemised; `WF`) · Missing documents (itemised; `MD`: documents expected but not yet in hand, kept by the model) · Gaps (regenerated, by code: date ranges of the chronology with no events) | `chronology.md`, an append-only registry apart from `log.md`: `EV` id · event date · entry date · event · source · provenance (owner / document / member / inferred) · significance | parties (`PA`), documents (`DC`) | `event`, `deadline`, `issue`, `waiting`, `status`, `contradiction` |
+
+The core's log tags are `decision`, `question`, `proposal`, `retired`. A catalogue instance a type expects is
+suggested at creation, not attached by force, under the prefix shown.
+
+Type checks after the fold, beside the core's: Area — every Topics item links a note file that exists; Work — no
+fold output touches the work's own files, and a canon contradiction is a warning and a log line; Case — no
+chronology row changed or vanished since the previous fold; a correction is a new row naming the row it corrects, and
+two rows that contradict each other both stay, the newer marked `contradicts EV7` with a log line. Case reminders are
+set by code, not by the model's text: after the commit, one reminder per open deadline, with `project_slug` (§5.8),
+keyed by the deadline's id so a retried fold does not duplicate it — the one fold effect outside the workspace; its
+exact shape is settled when Case is built.
+
+**The two modules.**
+
+| Module | Parameters at attach | Files (registry; record fields) | Adds to `state.md` | The agent, while working | The fold | Checks after the fold |
+|---|---|---|---|---|---|---|
+| Catalogue | the entity kind, its own fields, an optional id prefix; several catalogues per project, each under its own prefix | `<kind>.md`: id · canonical name · aliases · the kind's fields · one-line description · status (active / inactive / merged→id) · first seen · last updated · provenance | — | searches name and aliases before creating; creates a record only for a named entity expected to recur; updates by id | adds records the session shows and the agent missed, under the same rules; merges duplicates: keeps the older id, adds the other's name to its aliases, marks the other `merged→` the kept id; never deletes | ids unique; every line parses in the declared fields; no id the previous fold saw has vanished; `merged→` names an existing id; a new record whose name or alias equals an existing record's name or alias is refused as a likely duplicate |
+| Learning | — | `review.md` (`Q`): id · item or ref · key idea · topic · box · due · last reviewed · last result (pass / partial / fail) · lapses; `mistakes.md` (`M`): id · date · ref · topic · cause (concept / method / careless / misread / time) · what · why · correct approach · prevention rule · times seen · status (open / fixed) | its review items due within the module's window, in the core Due view (in a Work, Learning brings the Due section at its core place, after Focus) · Recurring mistakes (regenerated, by code: open mistakes seen twice or more, and review items past the module's lapse count, marked for rework) | records each review's date and result only; records mistakes and raises their times seen | repairs records only where a check flagged them | as for Catalogue, on both files; box, due and lapses are code's: at each fold code applies each review recorded since the previous fold — Leitner boxes with fixed intervals, a pass moves the item up a box, a fail back to the first, a lapse counted — and sets the due date |
+
+A catalogue's prefix is at least two letters: the expected instances have fixed ones (above); any other is derived
+from its kind (its first two letters, upper-case) unless given. A prefix that collides with a core, pack or other
+registry prefix is refused; the fixed ones clash with none (core `D`, `OQ`; packs `MS`, `RK`, `WF`, `LS`, `C`, `PT`,
+`TH`, `T`, `RC`, `ID`, `SG`, `DL`, `IS`, `MD`; registries `EV`, `Q`, `M`).
+
+**Composition.** The project record names the type and the attached modules with their parameters (§4). Code composes
+the project's template: the core with the type's pack, then each module's sections before Handoff; the core's and the
+type's log tags with the modules'; the modules' and the type's registries. The result has the shape the template spec
+reads (`parse_project_template`, `src/domain/project_template.py`), which already refuses an id prefix used twice
+across sections and ledgers, so a colliding composition is refused at creation or attach with the reason. The project
+block (§5.3) holds the type's `SKILL.md` followed by each module's agent rule lines; the fold instruction (§5.5) holds
+the type's `FOLD.md`, each module's fold rule lines, and the registry lines and computed views described above. Where
+this RFC says the template's skill, fold instructions, section list or cap, it means these composed ones. Every rule
+line follows the prompt rule in `CLAUDE.md`: it says what the file is for and who reads it downstream before it says
+what to do.
+
+**Packages.** Both kinds are loaded at startup next to the system skills and never shown in the skills catalog.
+- A type: `src/skills/projects/types/<type>/` —
+  - `SKILL.md` — how to work in this kind of room (it explains first, then rules), including: answer off-topic
+    requests in place; recall where work stopped only when the opening is open-ended or contradicts earlier decisions;
+    members' messages are context, answer the owner; write registry rows while working; never rewrite `state.md` (the
+    fold owns it); look in the transcript archive before asking the owner to repeat something. The Area skill says
+    that an Area may also be a topic of interest with no standard to keep.
+  - `FOLD.md` — what this kind of work must keep through a fold.
+  - `template.yaml` — the type's pack (sections, classes, prefixes, caps), its status values, its Due view, its log
+    tags, its registries.
+  - `skeleton/` — the starting files.
+  - `VOICE.md` — how to work on this kind of project in a call; added in the next phase (§9).
+- A module: `src/skills/projects/modules/<module>/` — `module.yaml` (its parameters, its registries and their record
+  fields, the `state.md` sections it adds, its log tags, which checks apply), `AGENT.md` (rule lines for the agent:
+  how to fill the module's files while working), `FOLD.md` (rule lines for the fold: what to repair), `skeleton/`. A
+  module brings no code: its checks are chosen from the generic set the fold core runs. A module that needed a new kind
+  of check would be a code change and is designed as one.
+
+**What the fold core must grow (C1).** The pure fold core on main (`src/domain/project_template.py`,
+`src/domain/project_fold.py`) covers the three `state.md` classes, prefix uniqueness, item caps and the refusal of an
+empty regenerated section. Phase C's first slice extends it, without changing what it already checks:
+- the fold JSON keys `status`, `records` and `appends` (today `_FOLD_KEYS` and `parse_fold_output` refuse any key
+  they do not know);
+- `LedgerFile(path, id_prefix)` becomes the registry entry: the field list, the record format, the status vocabulary
+  (active / inactive / merged→id), whether rows may be edited (the chronology's may not), and the fields code owns;
+- the status values per type in `template.yaml`, and `status` checked against them;
+- a regenerated section marked as a code view, so the model's `sections` may not carry it; the views themselves
+  (Passport, Due per type, Case's Gaps, Recurring mistakes);
+- a retire edit carries a reason (today it carries no text); the core decision rules: a `D` retire requires one, and
+  `superseded by D<n>` must name an existing decision;
+- the shrink warning (the core already returns warnings beside violations);
+- the module checks — Catalogue: ids unique, every line parses, no id vanished, `merged→` names an existing id, a new
+  name or alias equal to an existing one refused; Learning: the same on both files, and the Leitner step (each review
+  recorded since the previous fold moves its item's box, sets its due date, counts a lapse; past the lapse count the
+  item surfaces for rework);
+- the type checks — Area: every Topics item links an existing note; Work: no fold output touches the work's own files,
+  a canon contradiction is a warning and a log line; Case: the chronology append-only, corrections and contradictions
+  marked;
+- the shared core and the type packs, composed by code, with catalogue prefixes of two letters or more;
+- outside the pure core, in the fold runner: the Case reminders from open deadlines after the commit, keyed by the
+  deadline's id.
+
+**Attaching.** `$project <slug> <type> [module[:param=value,...] ...]` names the modules at creation, a parameter
+written like `catalogue:kind=characters`; `$project add <module> [params]` attaches one later, for example a catalogue
+of people with a role and a contact, or a catalogue of events. The exact parsing is settled in slice C2 of the delivery
+plan. Attaching to an existing project validates the new composition,
+copies the module's skeleton (refused when a file of that name exists), inserts the module's empty sections into
+`state.md` before Handoff by a background write — the only writer of `state.md` besides the fold, and a structural one
+— and adds the module's rule lines to the project block, which refreshes at the next turn like a change to `rules.md`
+(§5.3). The next fold uses the new composition. Detaching is not offered; switching a project's type is an open
+question (§11).
+
+**Delivery order.** Goal and Area with both modules first (phase C); Work and Case next, on the same parts — packs of
+data, the chronology registry and the Case reminders. Further modules only when a real project needs one.
 
 Structure is ASCII English (headings, ids, tags, keys, dates); content is in the language of the work.
 
@@ -532,7 +720,7 @@ Structure is ASCII English (headings, ids, tags, keys, dates); content is in the
   which is the safe side (it is delivered, just elsewhere).
 - A reminder with `project_slug` fires into the project's bound channel and runs Smart on the project session with the
   project's setting; the run is stored as a background turn. If the project has no channel at fire time, it fires in
-  the primary channel as today. `workspace_file` binds reminders to `state.md` or `review.md`, never to `log.md`.
+  the primary channel as today. `workspace_file` binds reminders to `state.md` or a registry (§5.7), never to `log.md`.
 - Every other writer keeps resolving the primary or last-active channel and so never reaches a project session
   (memory-review questions, call summaries, reminder notices, daily reviews). Writers that use the platform session id
   of the current channel (skill-save notes, long-turn notices) are switched to the mode's session in the delivery
@@ -550,12 +738,12 @@ Structure is ASCII English (headings, ids, tags, keys, dates); content is in the
 
 | Piece | Layer |
 |---|---|
-| `Project`, `ProjectTurn`, the fold output model, the state merge and the post-fold checks (pure), the cache lifetime class | `src/domain/` |
+| `Project`, `ProjectTurn`, the fold output model, the template composition from a type and modules, the state merge and the post-fold checks (pure), the cache lifetime class | `src/domain/` |
 | `ProjectStorePort` | `src/ports/` |
 | Firestore adapter (record, turn index), GCS adapter (live turn objects) | `src/adapters/` |
 | `ProjectSessionService` (bind, load, append turn), `ProjectFoldTask` (the worker runner), the two background workspace writes | `src/services/` |
 | `ProjectFoldAgent` | `src/agents/` |
-| template loader, the history reader that serves `project:` ids, wiring | `src/composition/` |
+| the type and module loader, the history reader that serves `project:` ids, wiring | `src/composition/` |
 | `$project`, the project mode | `src/handlers/conversation_handler.py` |
 
 ## 6. Phases
@@ -566,7 +754,9 @@ Structure is ASCII English (headings, ids, tags, keys, dates); content is in the
   and the per-project provenance key, the tool-result selection behind its switch, the cache lifetime class.
 - **B — the fold.** Idle, ceiling and `$new` triggers, `ProjectFoldAgent`, the output through the answer, apply and
   checks, the two background writes, the archive files and the raised workspace caps, the commit, the last resort.
-- **C — template and binding.** The olympiad template, `$project`, closing the ordinary session at bind, reminders.
+- **C — types, modules and binding.** The fold core's growth (C1, §5.7); the first types, Goal and Area, with the
+  Catalogue and Learning modules and their composition; `$project` and `$project add`, closing the ordinary session at
+  bind, reminders. Work and Case follow in later slices of C on the same parts, with the Case deadline reminders.
 - **D — text tutor removal** (§8).
 - **E — voice entry point** (§9): agreed, built after A–C.
 
@@ -617,14 +807,15 @@ channel holds data worth migrating; the collections are deleted after the code.
 The voice companion becomes one more way into a project, with no channel of its own.
 
 - **Opening a project by voice.** Lelik gets a local tool to open a project by name (a list when the name is
-  unclear). Code, not a model, builds the answer: the template's voice skill (`VOICE.md` in the template package —
-  how to work on this kind of project in a call) and a brief from `state.md` (passport, focus, due items, recurring
-  mistakes, next step). It answers in well under a second, unlike a delegation to Smart. Setup stays voice-first: no
+  unclear). Code, not a model, builds the answer: the type's voice skill (`VOICE.md` in the type package —
+  how to work on this kind of project in a call) and a brief from `state.md`: the passport and focus, then by type —
+  Goal: next step and Due; Work: open threads; Area: recent topics; Case: current status and the next deadline — plus
+  Due and Recurring mistakes when Learning is attached. It answers in well under a second, unlike a delegation to Smart. Setup stays voice-first: no
   picker on the call page.
 - **After the call.** The call summary (`LelikSummarizerAgent` through `CompanionExtractorRunner`) runs for a call
   that opened a project and appends an event to the project's `log.md`: a voice session took place, what was done, and
   the voice model's own conclusions, through `append_background`. The call never edits `state.md`: the next fold reads
-  the event from the log, so the state keeps one writer.
+  the event from the log, so the state keeps one content writer (attaching a module writes only structure, §5.7).
 - **What it changes.** The language and manner of a lesson come from the project's voice skill instead of a persona
   fixed to one language; in time the separate voice tutor mode can become the plain voice companion with a project
   open.
@@ -632,8 +823,26 @@ The voice companion becomes one more way into a project, with no channel of its 
 ## 10. Deltas from the concept
 
 - The handoff note is the last section of `state.md`, not its own file (from the file-structure research).
-- The fold edits only `state.md` and `log.md`; the ledgers are written by the agent while working. The research had
-  the fold fix missed ledger rows — left for later, to keep one writer per file and fewer ways for a fold to fail.
+- The concept, and the first revision of this RFC, had one template per topic (olympiad preparation first); the owner
+  replaced it with four project types and attachable modules (§2, §5.7), so the first delivery builds Goal and Area
+  with the Catalogue and Learning modules.
+- The agent writes the registries while working. The research had the fold fix missed ledger rows; the first
+  revision left that out to keep one writer per file. A module now brings it back where it asks for it (Catalogue:
+  missed records and duplicates; Learning: what a check flagged), by id, never deleting, checked by code; the Area
+  type's topic notes are appended to by the fold, never rewritten.
+- Types are presets over one shared core of `state.md` sections (Passport, Brief, Focus, Due, Decisions in force,
+  Open questions, Next step, Handoff), not four separate layouts (§5.7).
+- Regenerated sections hold short current-status text only; durable knowledge is itemised or in registries, and a
+  sharp shrink of a regenerated section is a warning (ACE's context collapse, §5.7).
+- Everything derived from dates or counts — the Passport, Due, Case's Gaps, Recurring mistakes, Learning's boxes — is written by
+  code; the model reports only results and status.
+- A fourth storage class, the registry: keyed files read on demand, never loaded whole into a prompt; the fold sees
+  only the lines the session touched.
+- A retired decision carries a reason, and a superseding one names its successor (ADR practice).
+- The fold proposes text for owner-only sections as `[proposal]` log lines instead of leaving them empty or writing
+  them.
+- A Case keeps its own append-only chronology apart from `log.md`, with event and entry dates, source and provenance;
+  corrections are new rows, contradictions are kept and flagged.
 - The concept's set-aside-and-confirm path for life facts is dropped (owner ruling); `propose_memory_facts` is off in
   project mode.
 - The concept let the model follow task complexity; the owner fixed one model (a provider and tier) and thinking effort per project.
@@ -652,18 +861,23 @@ The voice companion becomes one more way into a project, with no channel of its 
 
 ## 11. Open questions
 
-None at the idea level: every question raised while writing this RFC was decided by the owner (§2). Engineering
-choices left to the build (the raised cap values, the turn-note wording, the fold instruction text) are settled in the
+- **Switching a project's type** (a Goal that turns out to be an Area, a Case that becomes a Goal): not designed;
+  the owner decides whether it is offered and what happens to the old pack's sections.
+
+Every other question raised while writing this RFC was decided by the owner (§2). Engineering choices left to the
+build (the raised cap values, the turn-note wording, the fold instruction text) are settled in the
 delivery plan.
 
 ## 12. Rollout and observation
 
 The Firestore indexes for the new collections are created before the code that queries them deploys; the
 `OUTPUT_FORMAT_PROJECT_FOLD` token is uploaded before phase B deploys; the bucket for live turn objects is
-created with phase A. After launch the things to watch are how often the ceiling fold fires (the measure for
+created with phase A. The first project types are Goal and Area with the Catalogue and Learning modules; Work and
+Case follow (§6). After launch the things to watch are how often the ceiling fold fires (the measure for
 switching on the tool-result selection, §5.2) and the share of cache reads in project sessions (`prompt_content`
 carries cache read and write tokens per
-call).
+call). For the project files: the shrink warnings on regenerated sections, the canon and chronology contradiction
+flags, and `[proposal]` lines the owner never takes up.
 
 Docs to update at implementation: `docs/05_building_blocks/conversation_sessions/README.md`,
 `docs/05_building_blocks/agent_skills_workspace/README.md`, `docs/05_building_blocks/smart_orchestrator/ENGINEERING.md`,
