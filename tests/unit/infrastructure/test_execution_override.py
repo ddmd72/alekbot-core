@@ -147,7 +147,8 @@ class TestExecutionOverrideContract:
 
     def test_field_set(self):
         names = {f.name for f in dataclasses.fields(ExecutionOverride)}
-        assert names == {"execution_context", "thinking_effort"}       # S6: intent_remap deleted
+        # S6: intent_remap deleted; PROJECT_CHANNELS_RFC §5.4: cache_lifetime added
+        assert names == {"execution_context", "thinking_effort", "cache_lifetime"}
 
     def test_field_types(self):
         # Verify the dataclass declares the documented types.
@@ -156,3 +157,14 @@ class TestExecutionOverrideContract:
         assert fields_by_name["execution_context"].default is dataclasses.MISSING
         # thinking_effort defaults to None
         assert fields_by_name["thinking_effort"].default is None
+
+
+def test_for_context_carries_pinned_and_defaults_to_unpinned():
+    ctx = _make_ctx()
+
+    pinned = ExecutionOverride.for_context(ctx, "high", pinned=True)
+    plain = ExecutionOverride.for_context(ctx, "high")
+
+    assert pinned.pinned is True and pinned.thinking_effort == "high"
+    assert pinned.cache_lifetime == ctx.cache_lifetime
+    assert plain.pinned is False

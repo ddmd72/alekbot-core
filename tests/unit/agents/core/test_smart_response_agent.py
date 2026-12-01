@@ -1290,6 +1290,32 @@ class TestSmartProviderRotation:
         assert call.kwargs["agent_type"] == "smart"
 
     @pytest.mark.asyncio
+    async def test_rotation_keeps_the_overrides_cache_lifetime(self, smart_agent):
+        from src.domain.llm import CacheLifetime
+
+        self._prime_provider(smart_agent, "gemini")
+        success = AgentResponse.success(
+            task_id="t", agent_id=smart_agent.agent_id, result=SmartResponse(text="ok")
+        )
+        smart_agent._run = AsyncMock(side_effect=[self._locked("claude"), self._locked("openai"), success])
+        def _long(provider_name):
+            ctx = self._override_on(provider_name).execution_context
+            return ExecutionOverride.for_context(ctx.model_copy(update={"cache_lifetime": CacheLifetime.LONG}))
+
+        long_override = _long("claude")
+        rotated = _long("openai")
+        smart_agent.resolver.next_provider_override = MagicMock(side_effect=[rotated, self._override_on("gemini")])
+        message = create_query_message("hi")
+        message.context["execution_override"] = long_override
+
+        await smart_agent.execute(message)
+
+        calls = smart_agent.resolver.next_provider_override.call_args_list
+        assert calls[0].kwargs["cache_lifetime"] == CacheLifetime.LONG
+        # the rotated override carried LONG, so a second rotation still asks for it
+        assert calls[1].kwargs["cache_lifetime"] == CacheLifetime.LONG
+
+    @pytest.mark.asyncio
     async def test_exhausted_rotation_returns_failure(self, smart_agent):
         self._prime_provider(smart_agent, "gemini")
         smart_agent._run = AsyncMock(side_effect=self._locked("gemini"))

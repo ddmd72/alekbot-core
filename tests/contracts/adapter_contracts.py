@@ -765,6 +765,41 @@ SCHEMA_WITHOUT_TOOLS_USES_NATIVE_FORMAT = ContractRule(
 )
 
 
+# ---- Prompt cache lifetime (PROJECT_CHANNELS_RFC §5.4)
+
+def _claude_cache_markers(kw: dict) -> list:
+    """Every cache_control marker of a Claude request: system blocks and message content blocks."""
+    markers = []
+    system = kw.get("system")
+    blocks = list(system) if isinstance(system, list) else []
+    for msg in kw.get("messages") or []:
+        content = msg.get("content")
+        if isinstance(content, list):
+            blocks.extend(content)
+    for block in blocks:
+        if isinstance(block, dict) and "cache_control" in block:
+            markers.append(block["cache_control"])
+    return markers
+
+
+def _check_claude_long_cache_lifetime(kw: dict) -> None:
+    markers = _claude_cache_markers(kw)
+    _true(bool(markers), "Claude: a long-lifetime request with caching on must carry at least one breakpoint")
+    _true(all(m == {"type": "ephemeral", "ttl": "1h"} for m in markers),
+          f"Claude: every breakpoint of a long-lifetime request must be ephemeral with ttl 1h (no mixing), got {markers}")
+
+
+LONG_CACHE_LIFETIME_SHARES_ONE_TTL = ContractRule(
+    name="LONG_CACHE_LIFETIME_SHARES_ONE_TTL",
+    description=(
+        "A request with cache lifetime `long` sends ttl '1h' on EVERY cache breakpoint (Anthropic requires "
+        "longer-lived breakpoints before shorter ones, so a request never mixes the two). Claude only; the other "
+        "providers ignore the class in this slice."
+    ),
+    validators={"claude": _check_claude_long_cache_lifetime},
+)
+
+
 # ---- Drive document reader (USER_DRIVE_INDEXING_RFC §24.2) -------------------------------------------------------
 
 def _claude_document_blocks(kw: dict) -> list:

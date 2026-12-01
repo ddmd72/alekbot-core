@@ -30,6 +30,7 @@ from ...domain.external_task_entry import TaskEntry, task_entry
 from ...domain.messaging import SmartResponse
 from ...domain.notify_result import EMPTY_ANSWER_ERROR, TURN_CAP_ERROR, is_empty_turn
 from ...domain.exceptions import TranscriptLockedError
+from ...domain.llm import CacheLifetime
 from ...domain.turn_clock import CURRENT_TURN_CLOCK, RUNNING_JOBS_HEADER
 from ...domain.untrusted_text import EXTERNAL_REMINDER, wrap_untrusted
 from ...domain.native_format import NATIVE_FORMATS_KEY, to_plain
@@ -97,6 +98,8 @@ class _EffectiveExecution:
     """
     ctx: AgentExecutionContext
     thinking_effort: Optional[str]
+    # The override's cache lifetime (a project execution: LONG); a provider rotation rebuilds the context with it.
+    cache_lifetime: CacheLifetime = CacheLifetime.STANDARD
 
 
 class SmartResponseAgent(BaseAgent):
@@ -346,6 +349,7 @@ class SmartResponseAgent(BaseAgent):
                     tier=eff.ctx.tier,
                     attempted=attempted,
                     thinking_effort=eff.thinking_effort,
+                    cache_lifetime=eff.cache_lifetime,
                 )
                 if override is None:
                     logger.warning(
@@ -376,6 +380,7 @@ class SmartResponseAgent(BaseAgent):
                 eff = _EffectiveExecution(
                     ctx=override.execution_context,
                     thinking_effort=override.thinking_effort,
+                    cache_lifetime=override.cache_lifetime,
                 )
 
     def _resolve_effective(self, message: AgentMessage) -> _EffectiveExecution:
@@ -425,6 +430,7 @@ class SmartResponseAgent(BaseAgent):
         return _EffectiveExecution(
             ctx=override.execution_context,
             thinking_effort=thinking,
+            cache_lifetime=override.cache_lifetime,
         )
 
     async def _run(

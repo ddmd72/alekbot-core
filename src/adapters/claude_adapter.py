@@ -17,7 +17,7 @@ from ..ports.llm_port import (
     LLMRequest,
     PROMPT_CACHE_BOUNDARY,
 )
-from ..domain.llm import FinishReason, USER_TURN_SYSTEM_ANCHOR, build_persona_anchor
+from ..domain.llm import CacheLifetime, FinishReason, USER_TURN_SYSTEM_ANCHOR, build_persona_anchor
 from ..domain.system_fingerprint import wrap_system
 from ..domain.user import PerformanceTier
 from ..domain.drive_image_mime import MAX_VISION_IMAGE_BYTES, VISION_MIME_TYPES
@@ -333,18 +333,24 @@ class ClaudeAdapter(LLMPort):
         # blocks: static prefix (cached) and dynamic suffix (sent fresh every request).
         # If no boundary present, cache the entire instruction (legacy / consolidation path).
         # Guard: never apply cache_control to empty text — Anthropic returns 400.
+        # One cache_control marker for every breakpoint of this request. A `long` lifetime (project executions,
+        # PROJECT_CHANNELS_RFC 5.4) puts `ttl: "1h"` on ALL of them: Anthropic requires longer-lived breakpoints
+        # before shorter ones, so a request never mixes the two. Any other request sends today's marker unchanged.
+        cache_marker: Dict[str, Any] = {"type": "ephemeral"}
+        if cache_config and cache_config.enabled and cache_config.lifetime == CacheLifetime.LONG:
+            cache_marker = {"type": "ephemeral", "ttl": "1h"}
         if cache_config and cache_config.enabled and system_instruction:
             if PROMPT_CACHE_BOUNDARY in system_instruction:
                 static_part, dynamic_part = system_instruction.split(PROMPT_CACHE_BOUNDARY, 1)
                 static_text = static_part.strip()
                 dynamic_text = dynamic_part.strip()
                 system_parts = [
-                    {"type": "text", "text": static_text, "cache_control": {"type": "ephemeral"}},
+                    {"type": "text", "text": static_text, "cache_control": dict(cache_marker)},
                 ]
                 if dynamic_text:
                     system_parts.append({"type": "text", "text": dynamic_text})
             else:
-                system_parts = [{"type": "text", "text": system_instruction, "cache_control": {"type": "ephemeral"}}]
+                system_parts = [{"type": "text", "text": system_instruction, "cache_control": dict(cache_marker)}]
         else:
             # Empty or None system_instruction → no system parts.
             # Claude API rejects empty text content blocks (400 invalid_request_error).
@@ -357,7 +363,7 @@ class ClaudeAdapter(LLMPort):
             cache_config and cache_config.enabled and cache_config.cache_last_message
         )
         claude_messages = await self._convert_messages(
-            messages, cache_last_message=cache_last_message
+            messages, cache_last_message=cache_last_message, cache_marker=cache_marker,
         )
 
         # Convert tools to Anthropic format
@@ -957,6 +963,7 @@ class ClaudeAdapter(LLMPort):
         self,
         messages: List[Message],
         cache_last_message: bool = False,
+        cache_marker: Optional[Dict[str, Any]] = None,
     ) -> List[Dict[str, Any]]:
         claude_messages = []
         for idx, msg in enumerate(messages):
@@ -1115,7 +1122,7 @@ class ClaudeAdapter(LLMPort):
                 last_block = content[-1]
                 if not isinstance(last_block, dict):
                     return
-                last_block["cache_control"] = {"type": "ephemeral"}
+                last_block["cache_control"] = dict(cache_marker or {"type": "ephemeral"})
                 logger.debug(
                     "💾 [ClaudeAdapter] cache_control on %s user message "
                     "(idx=%s, block_type=%s)",

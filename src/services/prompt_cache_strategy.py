@@ -9,6 +9,7 @@ See: docs/10_rfcs/HEXAGONAL_PROMPT_CACHING_RFC.md
 from typing import Optional
 
 from ..ports.prompt_cache_strategy_port import PromptCacheStrategyPort
+from ..domain.llm import CacheLifetime
 from ..ports.llm_port import ProviderCapabilities, PromptCacheConfig
 from ..utils.logger import logger
 
@@ -45,7 +46,10 @@ class PromptCacheStrategy(PromptCacheStrategyPort):
     MULTI_TURN_AGENTS: frozenset = frozenset({"consolidation", "smart", "drive"})
 
     def resolve(
-        self, agent_type: str, capabilities: ProviderCapabilities
+        self,
+        agent_type: str,
+        capabilities: ProviderCapabilities,
+        lifetime: CacheLifetime = CacheLifetime.STANDARD,
     ) -> Optional[PromptCacheConfig]:
         if not capabilities.context_caching:
             return None
@@ -60,4 +64,4 @@ class PromptCacheStrategy(PromptCacheStrategyPort):
             "(cache_last_message=%s)",
             agent_type, cache_last,
         )
-        return PromptCacheConfig(enabled=True, cache_last_message=cache_last)
+        return PromptCacheConfig(enabled=True, cache_last_message=cache_last, lifetime=lifetime)
