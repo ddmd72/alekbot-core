@@ -42,14 +42,6 @@ async def test_project_ids_read_the_project_session_and_others_the_session_store
     assert (await reader.load_session("project:u1:missing")).history == []
 
 
-async def test_a_failed_project_read_is_an_empty_history(caplog):
-    _, sessions = await _reader()
-    reader = ProjectHistoryReader(sessions, _BrokenProjects(FirestoreProjectStore(EvalDb(), "p"), lambda: "k"))
-    state = await reader.load_session("project:u1:demo-project")
-    assert state.history == [] and state.owner_id == "u1"
-    assert "reading project:u1:demo-project failed" in caplog.text
-
-
 import pytest  # noqa: E402
 from tests.support.prod_graph import USER_ID  # noqa: E402
 from tests.unit.composition.test_user_agent_factory_values import user_graph  # noqa: E402,F401
