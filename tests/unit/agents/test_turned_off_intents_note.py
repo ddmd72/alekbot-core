@@ -12,10 +12,9 @@ from tests.support.tool_e2e import smart_message, smart_rig
 from tests.unit.agents.core.test_quick_offers_available_intents import _message as quick_message, _quick
 from tests.unit.agents.test_lelik_offers_available_intents import _lelik
 
-NOTE = (
-    "agents_registry also describes intents missing from this list: they are turned off for this user; "
-    "do not call them, and if the user asks for one, say it is turned off."
-)
+# The note's wording is pinned once, in test_the_texts_are_the_agreed_wording; every placement test compares against
+# the function, so a wording change never breaks a placement test.
+NOTE = turned_off_intents_note()
 NONE_LINE = "(none: every specialist is turned off for this user)"
 HEADING = "Commissions (values for `intent`):"
 REGISTRY_POINTER_END = "and which `context` fields it needs."
@@ -24,7 +23,10 @@ SAMPLE = [{"name": "search_memory", "description": "memory"}]
 
 
 def test_the_texts_are_the_agreed_wording():
-    assert turned_off_intents_note() == NOTE
+    assert turned_off_intents_note() == (
+        "agents_registry also describes intents missing from this list: they are turned off for this user; "
+        "do not commission them (never put them in `intent`), and if the user asks for one, say it is turned off."
+    )
     assert no_intents_line() == NONE_LINE
     assert voice_intent_unavailable_text() == VOICE_REFUSAL
 

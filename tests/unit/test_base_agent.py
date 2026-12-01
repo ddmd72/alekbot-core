@@ -543,7 +543,7 @@ class TestBuildDelegateToolDeclaration:
         props = result["parameters"]["properties"]
         assert "a commission name, not a tool" in props["intent"]["description"]
         assert "in words" in props["query"]["description"]
-        assert "Never JSON" in props["query"]["description"]
+        assert "Never a JSON object of arguments." in props["query"]["description"]
 
     def test_commission_wording_keeps_turned_off_note_and_empty_line(self):
         from src.domain.intent_access_texts import turned_off_intents_note
