@@ -208,6 +208,9 @@ words. A member turn is not owner activity for the idle timer. The adapter alrea
 channels (`_process_message_event`, the channel type taken from the event), so un-mentioned messages reach the handler
 when the Slack app is subscribed to channel message events and the bot is a member of the channel; the app's event
 subscriptions live in the Slack app settings, not in the repo, and are checked before phase C.
+A member turn carries the member's user id and display name; the project session it is stored in is keyed on the binding's creator, the project's owner,
+never on the sender. It is dropped when the owner is inactive or locked: the inactive-user rule is checked on the
+owner, as for any entry point.
 
 **Binding lookups on the turn path read fresh.** `ChannelBindingService` caches lookups per process for five minutes.
 The main service runs as one instance (`src/adapters/slack/CLAUDE.md`), so its own bind and unbind update that cache;
@@ -247,9 +250,11 @@ in a new generic context key, `history_session_id`, which the handler sets in pr
 | `VideoGenerationPollingTask` (`video_generation_polling_task.py`), `DeepResearchFailedTask` (`deep_research_failed_task.py`) | parse the origin channel with `split(":", 1)[1]` | `session_id` is still `"{user}:{channel}"`, so the parsed channel is the project channel — correct |
 | `VideoGenerationAgent`, `DeepResearchAgent` | put `session_id` into their task payloads | unchanged; the tasks above parse the channel from it |
 | `UserNotificationService.notify` (async deliveries, reminders) | appends the pair to `session_id or session_id_for(user, channel)` | appends to the project session when the target channel is project-bound (it resolves the channel's binding), else as today |
+| `UserNotificationService.notify_document_link` (an async document delivered to the chat) | appends its note to `session_id_for(user, channel)` | appends to the project session when the target channel is project-bound, like `notify`, else as today |
 | `OverflowRoutingService._resolve_binding`, `CompanionWindowResolver` | parse the channel to find a companion binding | only ordinary ids reach them (a project session has no window, so no overflow); the resolver goes in phase D |
-| `LongTurnService.mark` / `save_late_answer`, `GeoMarkService`, the skill-save note | append to the current conversation | append to `history_session_id or session_id` (§5.8) |
+| `LongTurnService.mark` / `save_late_answer`, the skill-save note | append to the current conversation | append to `history_session_id or session_id` (§5.8) |
 | `LongTurnService.new_clock` (called with `context.session_id` in `ConversationHandler`) | loads the session to build the note of messages that arrived while a long turn ran | reads `history_session_id or session_id`, or the note is always empty in a project channel |
+| `GeoMarkService` (`$geo`) | appends a geo mark to the current conversation, for consolidation to read | not reached: `$geo` is refused in a bound channel today and stays refused in a project channel, whose session never reaches consolidation (pending the owner's confirmation) |
 | `DriveNoteService` provenance, `ExternalTaskAgent`, drive note tools | stamp `session_id` as provenance or origin | unchanged — the channel's session id is the right stamp |
 | `FactReviewService`, `FactAnswerService` | primary or last-active channel only | never a project channel |
 | `$memory save` origin session | `propose_memory_facts` is not offered in project mode | not reached |
@@ -296,9 +301,10 @@ files a year to an active project, so `MAX_FILES_PER_USER` rises (archive files 
 years of work, not weeks); a session with large tool results can render past `MAX_TEXT_FILE_BYTES`, so the archive
 writer splits a generation into numbered parts at that size rather than raising the per-file cap that keeps a text
 file viewable; `MAX_BYTES_PER_USER` rises with the file count. The grep scan budget (`GREP_MAX_SCAN_BYTES` per call)
-stays: the archive is split into month folders, so a grep scoped to one month, or a few, stays inside it, and the
-skill tells the agent to search the recent months first and widen only when nothing is found. Raising the budget
-instead would let one call read an unbounded archive on the main service. The new values are set in the delivery plan from
+stays: the archive is split into month folders and, inside a month that passes the scan budget, into numbered part
+folders, so one grep scoped to a part folder always fits; the skill tells the agent to search the recent folders first
+and widen only when nothing is found. Raising the budget instead would let one call read an unbounded archive on the
+main service. The new values are set in the delivery plan from
 the private estimate of session sizes.
 
 ### 5.3 The prompt in project mode
@@ -373,16 +379,20 @@ model).
 ### 5.5 The fold
 
 **Triggers.**
-1. *Idle.* At the end of every owner turn the handler enqueues a `project_fold` worker task delayed by
-   `PROJECT_FOLD_IDLE_S` (default 55 minutes, an `os.getenv` knob), dedup key `"{project}:{generation}:{seq}"`. On
-   arrival the task re-reads the project record and returns `superseded` (200) when a later owner turn started or an
-   owner turn is in progress, exactly as `MemoryInboxFinalTask` returns `not_due`. Activity is the start of an owner
-   turn; member turns and background turns are not activity.
+Every trigger enqueues the same `project_fold` task type; the payload names the trigger (`idle`, `ceiling`, `new`,
+`unbind`), and the dedup key includes it: `"{project}:{generation}:{trigger}:{seq}"`. Only the idle trigger checks
+whether it was superseded.
+1. *Idle.* At the end of every owner turn the handler enqueues the task delayed by `PROJECT_FOLD_IDLE_S` (default
+   55 minutes, an `os.getenv` knob). On arrival the task re-reads the project record and returns `superseded` (200)
+   when a later owner turn started or an owner turn is in progress, exactly as `MemoryInboxFinalTask` returns
+   `not_due`. Activity is the start of an owner turn; member turns and background turns are not activity.
 2. *Ceiling.* At turn end, if the prompt size of the turn's last LLM call exceeds `PROJECT_FOLD_CEILING_TOKENS`
-   (default 150,000 — below the price steps some providers apply to long prompts), the same task is enqueued with no
-   delay.
-3. *Command.* `$new` in a project channel folds now: `_new_topic_takes_effect` returns false for a project binding,
-   and the command enqueues the fold instead of writing a new-topic marker. `$project off` folds before unbinding.
+   (default 150,000 — below the price steps some providers apply to long prompts), the task is enqueued with no delay
+   and trigger `ceiling`. It never checks supersession: under dense work a newer turn always exists, and the fold must
+   run anyway. Its own dedup key keeps it from merging with that turn's idle task.
+3. *Command.* `$new` in a project channel folds now (trigger `new`): `_new_topic_takes_effect` returns false for a
+   project binding, and the command enqueues the fold instead of writing a new-topic marker. `$project off` folds
+   before unbinding (trigger `unbind`).
 
 **Correctness does not rest on the task queue.** A fold can be delivered twice (the worker claim fails open and is
 released on a 5xx or 429). Every fold carries a fold id (`"{project}:{generation}"`); every write it makes is stamped
@@ -525,8 +535,8 @@ Structure is ASCII English (headings, ids, tags, keys, dates); content is in the
   the primary channel as today. `workspace_file` binds reminders to `state.md` or `review.md`, never to `log.md`.
 - Every other writer keeps resolving the primary or last-active channel and so never reaches a project session
   (memory-review questions, call summaries, reminder notices, daily reviews). Writers that use the platform session id
-  of the current channel (geo marks, skill-save notes, long-turn notices) are switched to the mode's session in the
-  delivery plan.
+  of the current channel (skill-save notes, long-turn notices) are switched to the mode's session in the delivery
+  plan. `$geo` stays refused in a project channel (pending the owner's confirmation).
 
 ### 5.9 Memory and visibility
 
