@@ -1,0 +1,254 @@
+"""The vocabulary of project channels (docs/10_rfcs/PROJECT_CHANNELS_RFC.md §4, §5.2, §5.3, §5.5).
+
+Waived on purpose (one concept, several small types): `Project` is the record a project's code needs (one per user and
+slug), `ProjectExecutionSetting` its fixed provider, tier and thinking effort, `ProjectSessionState` the state of its
+session (generation, the turns of the current generation, seq allocation, the owner-turn marks), `PendingFold` the
+stored output of a fold that has not committed yet, `TurnKind` / `ProjectTurnDraft` / `ProjectTurn` one turn of the
+session, `ProjectSession` a project with the turns of its current generation and its state snapshot, `SessionCut` what
+a fold commits, and `RequestFrame` the request of the last owner turn the fold resends. The large texts (the state
+snapshot, a pending fold's output, the frame) are stored apart from the record, so the record stays small.
+
+The project history has its own id, `project:{user_id}:{slug}` (`project_session_id`), carried in the turn context
+under `HISTORY_SESSION_ID_KEY`; `message.context["session_id"]` keeps naming the channel's own session (§5.2).
+"""
+import re
+from datetime import datetime, timedelta
+from enum import Enum
+from typing import Any, Dict, List, Optional, Tuple
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from .llm import Message, MessagePart
+from .user import PerformanceTier
+
+PROJECT_SESSION_PREFIX = "project:"
+HISTORY_SESSION_ID_KEY = "history_session_id"   # context key: where the turn's history is read and written
+HISTORY_WINDOW_KEY = "history_window"           # context key: how much of the history is sent
+HISTORY_WINDOW_FULL = "full"                    # no cut by count, no history tier
+
+MAX_SLUG_LENGTH = 64
+# The workspace path segment rule (`parse_workspace_path`), narrowed to lower-case letters, digits and hyphens (§5.6):
+# a slug never holds ":", so the record id and the session id split unambiguously.
+_SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+
+
+def is_valid_slug(slug: object) -> bool:
+    """True for a lower-case slug of letters, digits and hyphens, starting with a letter or digit, at most 64 long."""
+    return isinstance(slug, str) and len(slug) <= MAX_SLUG_LENGTH and _SLUG.fullmatch(slug) is not None
+
+
+def project_record_id(user_id: str, slug: str) -> str:
+    """The project record's document id, `"{user_id}:{slug}"` (§4)."""
+    return f"{user_id}:{slug}"
+
+
+def project_session_id(user_id: str, slug: str) -> str:
+    """The project history's id, `"project:{user_id}:{slug}"` (§5.2)."""
+    return f"{PROJECT_SESSION_PREFIX}{user_id}:{slug}"
+
+
+def parse_project_session_id(session_id: object) -> Optional[Tuple[str, str]]:
+    """`(user_id, slug)` of a project history id, or None for any other id (a channel session id included). The slug
+    is the part after the last ":"; an empty user id or an invalid slug is not a project id."""
+    if not isinstance(session_id, str) or not session_id.startswith(PROJECT_SESSION_PREFIX):
+        return None
+    user_id, sep, slug = session_id[len(PROJECT_SESSION_PREFIX):].rpartition(":")
+    if not sep or not user_id or not is_valid_slug(slug):
+        return None
+    return user_id, slug
+
+
+class TurnKind(str, Enum):
+    """Who a turn belongs to: the project's owner (answered by Smart), another member of the channel (stored, never
+    answered), or a background run into the project session (a reminder)."""
+    OWNER = "owner"
+    MEMBER = "member"
+    BACKGROUND = "background"
+
+
+class ProjectExecutionSetting(BaseModel):
+    """The project's model setting, fixed for a session (§5.4): a tier, never a model id — the model is resolved from
+    a pin or the tier like any execution."""
+    provider: str
+    tier: PerformanceTier
+    thinking_effort: Optional[str] = None
+
+
+class ProjectSessionState(BaseModel):
+    """The state of the project session (§5.2).
+
+    The current generation is the kept turns of earlier generations (`kept_seqs`, all below `active_from_seq`) and
+    every turn from `active_from_seq` to `next_seq - 1`. Seqs start at 1 and are allocated by the store, never reused.
+
+    Owner activity (§5.5, the idle fold): `last_owner_turn_started_at` is set when an owner turn starts;
+    `last_finished_owner_turn_started_at` is the start mark of the latest-started owner turn that was stored, and
+    `last_owner_seq` its seq. Both marks only move forward. The state snapshot (`state.md` as it was at the start of the
+    generation, §5.3) is stored apart and read with the session (`ProjectSession.state_snapshot`)."""
+    model_config = ConfigDict(extra="forbid")
+    generation: int = 0
+    active_from_seq: int = 1
+    kept_seqs: List[int] = Field(default_factory=list)
+    next_seq: int = 1
+    last_owner_turn_started_at: Optional[datetime] = None
+    last_finished_owner_turn_started_at: Optional[datetime] = None
+    last_owner_seq: Optional[int] = None
+
+    def current_seqs(self) -> List[int]:
+        """The seqs of the current generation in order: the kept turns, then `active_from_seq` .. `next_seq - 1`."""
+        kept = sorted({s for s in self.kept_seqs if s < self.active_from_seq})
+        return kept + list(range(self.active_from_seq, self.next_seq))
+
+    def owner_turn_in_progress(self, now: datetime, stale_after: timedelta) -> bool:
+        """True when an owner turn started after the start of every stored owner turn, less than `stale_after` ago.
+        A turn that died without being stored stops counting after `stale_after`. Two owner turns that overlap and
+        finish in the reverse order of their starts read as finished once the later-started one is stored."""
+        started = self.last_owner_turn_started_at
+        if started is None or now - started >= stale_after:
+            return False
+        finished = self.last_finished_owner_turn_started_at
+        return finished is None or started > finished
+
+
+class PendingFold(BaseModel):
+    """A fold's checked output, stored before its first write (§5.5); a retry re-applies it instead of a new call.
+
+    `fold_id` is unique per fold run (a nonce the fold draws), never derived from the generation alone: two folds of
+    one generation (idle, ceiling, `$new`, unbind each have their own dedup key) must be told apart. The first fold
+    stored for a generation wins; every other fold of that generation re-applies the winner's output, and only the
+    winner's id may commit the cut. `generation` is the generation the fold read.
+
+    The folded range is part of the output: `active_from_seq` (the first turn the next generation keeps live) and
+    `kept_seqs` are the cut the winner computed from the turns it read and archives. The cut commits only with exactly
+    this range, so a fold that re-applies the output, or a redelivery that has read more turns since, never cuts turns
+    the winner did not archive.
+
+    A fold that re-applies a stored output acts as the stored fold: it stamps its workspace writes (`state.md`,
+    `log.md`, the archive) with the STORED `fold_id`, never its own. Stamped with its own id, it would read the
+    winner's landed `log.md` write as a foreign edit and append the lines a second time."""
+    model_config = ConfigDict(extra="forbid")
+    fold_id: str
+    generation: int
+    active_from_seq: int
+    kept_seqs: List[int]
+    output: Dict[str, Any]
+    stored_at: datetime
+
+
+class Project(BaseModel):
+    """One project of one user (§4): the record code needs. Its files live in the workspace under `projects/<slug>/`."""
+    model_config = ConfigDict(extra="forbid")
+    user_id: str
+    slug: str
+    template: str
+    created_at: datetime
+    bound_channel: Optional[str] = None    # the channel id the project is bound to, or None
+    execution: ProjectExecutionSetting
+    session: ProjectSessionState = Field(default_factory=ProjectSessionState)
+    provenance_key: str                    # drawn once at create, kept for the life of the project (§5.3)
+    pending_fold_id: Optional[str] = None  # the fold whose output is stored for the current generation, if any
+
+    @field_validator("slug")
+    @classmethod
+    def _slug(cls, value: str) -> str:
+        if not is_valid_slug(value):
+            raise ValueError(f"invalid project slug: {value!r}")
+        return value
+
+    @field_validator("user_id")
+    @classmethod
+    def _user(cls, value: str) -> str:
+        if not value:
+            raise ValueError("a project needs a user id")
+        return value
+
+    @property
+    def record_id(self) -> str:
+        return project_record_id(self.user_id, self.slug)
+
+    @property
+    def session_id(self) -> str:
+        return project_session_id(self.user_id, self.slug)
+
+
+class ProjectTurnDraft(BaseModel):
+    """A turn before the store gives it a seq (§5.2).
+
+    `text` is the owner's or member's message (or a background run's prompt); `tool_activity` the turn's tool calls
+    and results in full; `answer` the answer's full text; `prompt_text` what goes back into the prompt as the turn's
+    model message (for a member turn, its one user message), kept apart from the full tool activity so trimming a
+    result changes the prompt text only. `prompt_tokens` is the prompt size of the turn's last LLM call. A member turn
+    carries its author; an owner turn carries the start mark it set (`started_at`)."""
+    model_config = ConfigDict(extra="forbid")
+    kind: TurnKind
+    created_at: datetime
+    text: str = ""
+    tool_activity: str = ""
+    answer: str = ""
+    prompt_text: str = ""
+    prompt_tokens: Optional[int] = None
+    author_user_id: Optional[str] = None
+    author_display_name: Optional[str] = None
+    started_at: Optional[datetime] = None
+
+    @model_validator(mode="after")
+    def _by_kind(self) -> "ProjectTurnDraft":
+        if self.kind is TurnKind.MEMBER and not (self.author_user_id and self.author_display_name):
+            raise ValueError("a member turn carries its author's user id and display name")
+        if self.kind is TurnKind.OWNER and self.started_at is None:
+            raise ValueError("an owner turn carries the start mark it set")
+        return self
+
+
+class ProjectTurn(ProjectTurnDraft):
+    """A stored turn: the draft plus the seq the store allocated and the caller's turn id it was stored under (a
+    retried append with the same id returns this turn instead of storing a second one)."""
+    seq: int
+    turn_id: str = ""
+
+
+class ProjectSession(BaseModel):
+    """A project with the turns of its current generation, in order, and the generation's state snapshot (§5.2,
+    §5.3)."""
+    project: Project
+    turns: List[ProjectTurn] = Field(default_factory=list)
+    state_snapshot: str = ""
+
+
+class SessionCut(BaseModel):
+    """What a fold commits by compare-and-set on `generation`, on the stored pending fold's id and on its range (§5.5
+    step 4): the next generation starts at `active_from_seq` and keeps `kept_seqs` verbatim, with a new `state.md`
+    snapshot. The range must equal the stored pending fold's."""
+    model_config = ConfigDict(extra="forbid")
+    fold_id: str
+    expected_generation: int
+    active_from_seq: int
+    kept_seqs: List[int] = Field(default_factory=list)
+    state_snapshot: str = ""
+
+
+class RequestFrame(BaseModel):
+    """The request of the last owner turn (§5.5): what the fold resends so its prefix matches the session's cache.
+    `owner_seq` is the seq of the owner turn it belongs to."""
+    owner_seq: int
+    provider: str
+    model: str
+    thinking_effort: Optional[str] = None
+    system_prompt: str
+    tools: List[Dict[str, Any]] = Field(default_factory=list)
+    response_schema: Optional[Dict[str, Any]] = None
+    saved_at: datetime
+
+
+def turns_to_history(turns: List[ProjectTurn]) -> List[Message]:
+    """The session's turns as conversation messages, in the given order: an owner or background turn is one user
+    message (its text) and one model message (its prompt text); a member turn is one user message (its prompt text).
+    Nothing else is added: no anchor, no note, no key (§5.3)."""
+    messages: List[Message] = []
+    for turn in turns:
+        at = turn.created_at.timestamp()
+        if turn.kind is TurnKind.MEMBER:
+            messages.append(Message(role="user", parts=[MessagePart(text=turn.prompt_text)], created_at=at))
+            continue
+        messages.append(Message(role="user", parts=[MessagePart(text=turn.text)], created_at=at))
+        messages.append(Message(role="model", parts=[MessagePart(text=turn.prompt_text)], created_at=at))
+    return messages
