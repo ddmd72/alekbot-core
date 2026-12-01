@@ -1,0 +1,672 @@
+# RFC: Project channels — a chat channel as the workroom of a long piece of work
+
+**Status:** PROPOSED (2026-12-01).
+**History:** a point-in-time design record. Product decisions are the owner's and binding (§2); this RFC turns them
+into a design. Open questions: none at the idea level (§11). Slices, file anchors and tests: the private delivery plan.
+
+## 1. Problem
+
+A chat channel is a short working memory. Smart sees the last 30 messages of a session
+(`SmartAgentConfig.context_window`, `src/infrastructure/agent_config.py`); only the last few answers keep their full
+text, older ones are reduced to a retelling of up to 60 words (`BaseAgent._apply_history_tier`,
+`src/agents/base_agent.py`; the `response_summary` field of `SmartResponseAgent._RESPONSE_SCHEMA`); what a turn did
+with its tools is not stored at all; and what leaves the window goes to consolidation, which keeps one-sentence facts
+about the user's life (`OverflowRoutingService.route_overflow`, `src/services/overflow_routing_service.py`). That is
+right for everyday talk and wrong for work that lasts weeks — a course of study, a preparation for a competition, a
+research topic. Plans, decisions, explanations and the material worked through are neither kept in the conversation
+nor turned into facts.
+
+The first answer to this was a separate companion agent (the text tutor, `COMPANION_AGENTS_RFC.md`) with its own
+prompt, extractor and record store. Since then Smart gained skills (`AGENT_SKILLS_RFC.md`) and a versioned workspace
+of files it keeps between conversations (`AGENT_WORKSPACE_RFC.md`). With those, a second agent with a second memory
+is no longer needed. What is missing is the link between a channel and a piece of long work, and a conversation that
+is not cut while the work goes on.
+
+## 2. Owner decisions (binding)
+
+- **A project is its files.** A folder `projects/<slug>/` in the user's workspace holds what must outlive any session.
+  A channel is bound to a project; the project lives without a channel and never closes by itself. A project can be
+  bound to a new channel; a channel never changes its project.
+- **The same Smart answers**, with its full prompt, persona, tools, skills and specialists. Nothing about the agent
+  changes; what changes is how its conversation is kept.
+- **One model per project.** The model and its thinking effort are a setting of the project, fixed for a session: no
+  switching by task complexity inside a project session. Answers must be predictable.
+- **The conversation is never cut while the user works.** No trimming by message count: a long session is intensive
+  work and all of it is needed, tool calls and their results included.
+- **A separate step keeps the history.** After about an hour of silence (or on the user's command) the session is
+  folded into the project's files, and the next session starts short and in context. A context-window ceiling is
+  handled by the same fold with a size trigger, never by a provider's own compaction.
+- **Nothing folded away is lost.** Turns that leave the session at a fold move whole, tool results included, into the
+  project's transcript archive — the way a coding agent keeps its session transcripts. The archive lives in the
+  workspace, in the project's folder, and the agent searches it and opens a place in it with the workspace tool it
+  already has. It lives as long as the project and is covered by the user's data export and by data deletion. The
+  workspace caps were set arbitrarily and are raised as the archive needs.
+- **Tool results can be trimmed later, by the model, behind a switch.** At the end of a turn the model may choose
+  which of that turn's tool results stay word for word in the session and write one line for each one it drops; the
+  full result is never lost. The switch is turned on only after measurement and tuned by its results.
+- **The provenance key is drawn once per project.** It gives little today; one key per project, kept in the system
+  prompt, is enough.
+- **One idle timer for every provider.** The prompt cache life is chosen per provider to serve the timer, never the
+  other way round.
+- **The fold is done by the same model that ran the session**, over the same prefix.
+- **A fold is silent.** No message at fold time. The next session continues in context without a ritual recap; the
+  agent recalls where work stopped only when the user's opening is open-ended or contradicts earlier decisions.
+- **A failure is not a flow.** A fold that fails is handled by the system (retry, the previous files stay, the session
+  is never lost), not surfaced as a designed outcome.
+- **A template is a package:** the skill (how to work in this kind of room), the file skeleton, and the fold
+  instructions (what matters and must survive a fold). Templates are few and are not built ahead of use: the first is
+  **preparation for an olympiad**. A user can add a few lines of their own for one project.
+- **Slack only.** A project is bound by a command in a non-primary channel; the binding is the start point.
+- **Other people in the channel.** Messages of other members are kept in the project session as context, labelled
+  with their author. The bot answers only the project's owner. The fold reads them as other people's words, never as
+  the owner's decisions.
+- **Smart in any channel sees the projects' files** and answers about them when asked. Channels are not cross-visible.
+- **No life facts from a project channel.** Its conversation does not go to consolidation. An off-topic request is
+  answered in place; the fold leaves it out of the project files. A reminder created in a project channel about the
+  project fires in that channel; any other reminder fires in the primary channel.
+- **Untested assumptions about model behaviour are acceptable** where code checks after a write or a fold enforce what
+  must hold. **Workspace caps can be raised**; they inform the structure, they do not constrain it.
+- **The text tutor is removed** once project channels work. The voice tutor mode is a different thing and stays.
+- **The voice companion is one more entry point into a project** (§9, next phase).
+
+## 3. Current state (verified in code)
+
+**Sessions and history.**
+- `FirestoreSessionStore` (`src/adapters/firestore_session_store.py`) keeps one document per session: a `history`
+  list of messages, `last_activity`, `expires_at`. Appends run in a transaction (`append_messages_batch`); the window
+  and its overflow hand-off run inside it; past `OVERFLOW_CEILING_WINDOWS` windows the oldest batches are cut without a
+  hand-off, which is also the only guard against the 1 MiB document limit. Sessions idle for 90 days are deleted
+  lazily on read (`ttl_hours`).
+- Router and Smart both read the history from the session store by `message.context["session_id"]`
+  (`RouterAgent`, `src/agents/core/router_agent.py`; `SmartResponseAgent._load_conversation_context`).
+- At turn end the handler persists one user/model pair (`ConversationHandler._save_history_with_retry`,
+  `src/handlers/conversation_handler.py`): the user's parts, and the model message as `text` (the retelling) plus
+  `full_text` (the answer, with `*_context` blocks appended by `_prepare_history_texts`). The delegation engine's
+  history (`DelegationResult.messages`, `src/infrastructure/delegation_engine.py`) — the whole request history plus
+  this turn's tool calls and results — is returned and discarded.
+- Stored history is provider-neutral: no tool-use ids, no `raw_content`. One delegation transcript is bound to one
+  provider (`TranscriptLockedError`, `src/domain/exceptions.py`); provider rotation works between turns because past
+  turns carry no tool parts.
+
+**Session modes and binding.**
+- `ConversationHandler._resolve_session_mode` maps a `ChannelBinding` (`src/domain/channel_binding.py`: channel,
+  agent type, intent, creator, optional `companion_config`) to a `SessionMode` (`src/domain/session_mode.py`). A
+  binding with `companion_config` reads and writes the session under `"{platform}:{channel}"` and routes the turn
+  directly to the bound intent; a binding without it reads platform history and writes nothing; no binding is the
+  default flow (Router → Smart, session `"{user}:{channel}"`, `session_id_for` in `src/domain/messaging.py`).
+- `route_intent` set ⇒ `SessionMode.is_bound` ⇒ the turn bypasses Router and Smart, long-running turns are off, and
+  review replies are not intercepted.
+- `$agent <type>` / `$agent off` (`ConversationHandler._handle_agent_command`) create and delete bindings. Nothing
+  happens to the channel's existing session at bind time. `$primary` refuses a bound channel
+  (`_handle_primary_command`); `$agent` does not check the primary channel. `$new` takes effect only in a Slack
+  channel bound without `companion_config` (`_new_topic_takes_effect`). Binding is wired for Slack only
+  (`tests/unit/composition/wiring_none_ledger.txt`). `ChannelBindingService` caches lookups per process for five
+  minutes; another instance sees a new binding only when its cache entry expires.
+
+**Prompt layout and cache.**
+- `PromptAssemblyService._inject_runtime_context` (`src/services/prompt_v3/prompt_assembly_service.py`) builds the
+  system prompt as a static part, then `PROMPT_CACHE_BOUNDARY` (`src/domain/llm.py`), then per-turn parts:
+  `active_reminders`, `query_specific_context` (Router-enriched facts tagged `semantic_lens`,
+  `PromptBuilder.merge_enriched_context_with_biographical`), the blueprint's `tail_block`, and the turn key
+  (`render_session_key`, `src/domain/system_fingerprint.py`; drawn per turn by `draw_turn_key`,
+  `src/infrastructure/turn_key.py`). The static part holds the template, knowledge base, the cached biographical
+  facts, the user's location, the skills catalog and standing directives.
+- Caching is transparent to agents (`HEXAGONAL_PROMPT_CACHING_RFC.md`): `AgentContextBuilder._build`
+  (`src/services/agent_context_builder.py`) asks `PromptCacheStrategy.resolve(agent_type, capabilities)`
+  (`src/services/prompt_cache_strategy.py`; Smart is cacheable and multi-turn) and wraps the provider in
+  `CachingLLMProxy` (`src/services/caching_llm_proxy.py`), which fills an empty `LLMRequest.cache_config`. Agents never
+  reference `PromptCacheConfig`; an explicit request config bypasses the proxy and makes `GeminiAdapter` raise.
+- Claude (`ClaudeAdapter`, `src/adapters/claude_adapter.py`) sends the static part as a cached system block and the
+  per-turn part as an uncached block after it, then the messages with up to two rolling breakpoints
+  (`cache_last_message`). Every breakpoint is `{"type": "ephemeral"}` — the 5-minute life; `PromptCacheConfig` has no
+  lifetime field. Because the per-turn block sits before the messages, the history cannot be read from cache across
+  turns; inside a turn every tool round after the first reads it.
+- OpenAI (`OpenAIAdapter`) sends the whole prompt as `instructions`; it lifts the exact `USER_TURN_SYSTEM_ANCHOR`
+  string out of the user message into one `developer` item inserted first, before all history, together with the
+  persona block; on GPT-5.6+ it sends `prompt_cache_key` and runs on the provider's default 30-minute cache, on older
+  models `prompt_cache_retention="24h"`. Grok does the same with automatic caching. Gemini relies on implicit caching.
+- With `response_schema` and client tools, Claude answers through a synthesized `deliver_response(response: string)`
+  tool appended last, and Grok turns the schema into `deliver_response`'s parameters (`src/adapters/CLAUDE.md` § Agent
+  Output Format Standards); OpenAI and Gemini enforce the schema natively.
+- In an ordinary channel a longer cache life would not help: the sliding window and the history tier change the start
+  of the history every turn. In a project channel the history only grows, so the start is stable.
+
+**Workspace and skills.**
+- The workspace (`src/domain/workspace.py`, `src/services/workspace_service.py`, `GcsWorkspaceAdapter`) is a versioned
+  GCS bucket: every write is a new object generation under `if_generation_match`, old versions stay restorable
+  (`restore`, `history`), each write is stamped with `WorkspaceWriteMeta` (origin, optional `fire`, `restored_from`)
+  and a write id the adapter generates. Smart is the only agent with the `workspace` tool
+  (`src/infrastructure/workspace_tools.py`), on every path. Caps: `MAX_FILES_PER_USER`, `MAX_TEXT_FILE_BYTES`; a
+  whole-file view stops at `VIEW_FULL_MAX_CHARS`, a longer file is shown as an outline of the first
+  `OUTLINE_MAX_HEADINGS` headings. The only non-model writer is `WorkspaceService.write_background` (create-only).
+- Skills: system skills are loaded from `src/skills/smart/` at startup (`load_system_skill_bundle`); Smart's prompt
+  carries a catalog (`render_catalog`, `src/domain/skill.py`) and a body is loaded on demand by the `use_skill` tool.
+  Nothing places a skill body in the prompt by code today. Smart's tool list depends on the turn: `use_skill` only when
+  the user has skills, `draft_skill` and `propose_memory_facts` only on interactive turns (`interactive_delivery`),
+  `cancel_long_turn` only while other jobs run.
+
+**Reminders and other writers.**
+- `AgentNote` (`src/domain/agent_note.py`) has no channel. A reminder fires through `UserNotificationService.notify`
+  into the channel `resolve_channel` picks (primary, else last active) and runs Smart with that channel's history
+  (`src/services/execute_reminder_task.py`). `workspace_file` links a reminder to a file, rendered as one line of the
+  alert.
+- Writers into a session besides chat turns: reminder runs, memory-review questions and answers
+  (`src/services/fact_review_service.py`), voice call summaries (`notify_call_summary`), long-turn notices and late
+  answers (`src/services/long_turn_service.py`), `$memory save` drafts (into the draft's origin session), geo marks,
+  skill-save notes. Bound modes never become the last-active channel (`update_notification_channel=False`), so
+  channel-resolved writers never pick a bound channel.
+
+**Background work.** `TaskQueue.enqueue_worker_task` (`src/ports/task_queue.py`) takes a delay and a dedup key; a
+named task merges only duplicates created close together, so "rhythm comes from stored state"
+(`docs/07_deployment/SCHEDULERS.md`, `decisions/worker_task_dedup.md`). `MemoryInboxFinalTask`
+(`src/services/memory_inbox_final_task.py`) is the existing pattern for a delayed task that re-reads state on arrival
+and quits as `not_due` when a later event moved it. `WorkerHandler` (`src/handlers/worker_handler.py`) claims each
+delivery, but the claim fails open on a store error and is released on a 5xx or 429: a task can run twice.
+
+## 4. The model
+
+- **Project** — one record per user and slug (`{prefix}projects`, id `"{user_id}:{slug}"`): slug, template name,
+  created time, the bound channel (or none), the project's execution setting (provider, tier, thinking effort), and
+  the state of its session (§5.2). Its files live in the workspace under `projects/<slug>/`. The workspace folder is
+  the registry the agent sees; the record is what code needs.
+- **Project session** — belongs to the project, not to a channel, so binding the project to another channel continues
+  it. Its turns are stored one per object (§5.2). A fold ends one session generation and starts the next.
+- **Transcript archive** — everything that left the session at a fold, whole, one workspace file per folded
+  generation under `projects/<slug>/archive/` (§5.2).
+- **Project binding** — a `ChannelBinding` whose kind is `project`, naming the slug. One channel holds at most one
+  binding (the document id is the channel); a project is bound to at most one channel.
+- **Template** — a package in the repo, loaded at startup like the system skills (§7).
+
+## 5. Design
+
+### 5.1 The project mode of a channel
+
+`_resolve_session_mode` gains a third branch: a project binding resolves to a `SessionMode` that
+
+- keeps `route_intent = None` — the turn goes the default way, Router (enrichment) then Smart, long-running turns
+  included. Review-reply interception runs and finds nothing: memory-review questions are only asked in the primary
+  or last-active channel;
+- carries the project (`project_slug`) and two generic history settings the handler puts on the turn's context
+  (§5.2): `history_session_id` (where the history is read and written) and `history_window = "full"` (no cut, no
+  tier). `message.context["session_id"]` keeps its meaning — the channel's own session id;
+- carries the project's execution setting as a pinned execution override (§5.4): the project's provider, tier and
+  thinking effort apply to every turn, whatever complexity Router reports;
+- `write_session=True` under the project session, no overflow window, no consolidation hand-off;
+- `update_notification_channel=False`, `use_threads=False` (the channel is one flat conversation).
+
+`is_bound` stays false for this mode (it is defined by `route_intent`). The places that test it, or test a binding
+directly, are revisited one by one in the delivery plan: file-path stripping, `$new` (§5.5), review replies.
+
+**Other members.** Every Slack entry checks the sender against the access whitelist before the handler sees the
+message (`iam_service.authorize` in `SlackHttpAdapter`, `src/adapters/slack/http_adapter.py`); a sender who is not on
+it stays dropped — access control comes first — but silently in a project channel: today a rejected sender in a
+channel gets the not-registered text posted into it (`decision.message`, `src/services/iam_service.py`), which in a
+workroom would answer every message of an outside member in public. A message from another whitelisted user in a project channel
+is stored as a member turn — the text, labelled by code with the author's display name — and is not answered: no
+Router, no Smart run. It is context for the owner's next turn and for the fold, which reads it as another person's
+words. A member turn is not owner activity for the idle timer. The adapter already processes plain `message` events of
+channels (`_process_message_event`, the channel type taken from the event), so un-mentioned messages reach the handler
+when the Slack app is subscribed to channel message events and the bot is a member of the channel; the app's event
+subscriptions live in the Slack app settings, not in the repo, and are checked before phase C.
+A member turn carries the member's user id and display name; the project session it is stored in is keyed on the binding's creator, the project's owner,
+never on the sender. It is dropped when the owner is inactive or locked: the inactive-user rule is checked on the
+owner, as for any entry point.
+
+**Binding lookups on the turn path read fresh.** `ChannelBindingService` caches lookups per process for five minutes.
+The main service runs as one instance (`src/adapters/slack/CLAUDE.md`), so its own bind and unbind update that cache;
+the fresh read on the turn path (one document read per turn) guards the short overlap of two instances during a deploy
+and any future change of that limit. The cache stays for other readers.
+
+### 5.2 Storage
+
+The 1 MiB Firestore document limit rules out the single `history` list for a session that keeps tool results, and a
+single turn with several large tool results can exceed it too. A new port, `ProjectStorePort` (`src/ports/`), owns the
+project and its session, with two adapters behind it:
+
+- **Firestore** — the project record `{prefix}projects/{user}:{slug}`: the execution setting (provider, tier,
+  thinking effort — a tier, not a model id: `AgentContextBuilder._build` resolves the model from a pin or the tier), the
+  pending fold output (§5.5), the bound channel, and
+  the session state — `generation`, `active_from_seq` (the first turn of the current generation), `kept_seqs` (turns of
+  earlier generations kept verbatim), `next_seq`, `last_owner_turn_started_at`, the request frame of the last owner
+  turn (§5.5), the state snapshot (§5.3) and the project's provenance key (§5.3); and a small turn index
+  `.../turns/{seq}` (kind: owner, member or background; created time; the prompt size of the turn's last LLM call;
+  the object's name). `next_seq` is allocated in a Firestore transaction on the project record: owner, member and
+  background turns append to one project session concurrently, and the Slack adapter's per-process session lock is
+  keyed by the channel's own session id per sender (`_session_locks`), while background runs take no lock — so the
+  store, not the adapter lock, orders the turns.
+- **GCS** (a private bucket, not the workspace: these are the live session's machine records, not files for the agent)
+  — one object per turn: the user's or member's text, the turn's tool activity in full, the answer's full text, and
+  the turn's **prompt text** — what goes back into the prompt when the session is sent again. The full tool results and
+  the prompt text are kept apart in every turn, so trimming a result (below) changes the prompt text only.
+
+**Two ids, two meanings.** `message.context["session_id"]` keeps naming the channel's own session
+(`session_id_for(user, channel)`): about a dozen consumers treat it as "the session of the channel this turn came
+from", and some parse the channel out of it. The project's history has its own id, `"project:{user}:{slug}"`, carried
+in a new generic context key, `history_session_id`, which the handler sets in project mode. Per consumer:
+
+| Consumer | What it does with the session id | In a project channel |
+|---|---|---|
+| `RouterAgent` (5-message window), `SmartResponseAgent._load_conversation_context`, `QuickResponseAgent` and `AgentFallbackService` (fallback answer) | read the conversation | read `history_session_id` when set, else `session_id`; Router keeps its own short window |
+| `VideoGenerationPollingTask` (`video_generation_polling_task.py`), `DeepResearchFailedTask` (`deep_research_failed_task.py`) | parse the origin channel with `split(":", 1)[1]` | `session_id` is still `"{user}:{channel}"`, so the parsed channel is the project channel — correct |
+| `VideoGenerationAgent`, `DeepResearchAgent` | put `session_id` into their task payloads | unchanged; the tasks above parse the channel from it |
+| `UserNotificationService.notify` (async deliveries, reminders) | appends the pair to `session_id or session_id_for(user, channel)` | appends to the project session when the target channel is project-bound (it resolves the channel's binding), else as today |
+| `UserNotificationService.notify_document_link` (an async document delivered to the chat) | appends its note to `session_id_for(user, channel)` | appends to the project session when the target channel is project-bound, like `notify`, else as today |
+| `OverflowRoutingService._resolve_binding`, `CompanionWindowResolver` | parse the channel to find a companion binding | only ordinary ids reach them (a project session has no window, so no overflow); the resolver goes in phase D |
+| `LongTurnService.mark` / `save_late_answer`, the skill-save note | append to the current conversation | append to `history_session_id or session_id` (§5.8) |
+| `LongTurnService.new_clock` (called with `context.session_id` in `ConversationHandler`) | loads the session to build the note of messages that arrived while a long turn ran | reads `history_session_id or session_id`, or the note is always empty in a project channel |
+| `GeoMarkService` (`$geo`) | appends a geo mark to the current conversation, for consolidation to read | not reached: `$geo` is refused in a bound channel today and stays refused in a project channel, whose session never reaches consolidation (pending the owner's confirmation) |
+| `DriveNoteService` provenance, `ExternalTaskAgent`, drive note tools | stamp `session_id` as provenance or origin | unchanged — the channel's session id is the right stamp |
+| `FactReviewService`, `FactAnswerService` | primary or last-active channel only | never a project channel |
+| `$memory save` origin session | `propose_memory_facts` is not offered in project mode | not reached |
+
+The project history is read through `ProjectStorePort` for a `project:` id (all turns of the current generation, in
+order: the kept turns, then every turn from `active_from_seq`) and from the session store for any other id, behind one
+reader wired in composition. Neither agent learns about projects; they learn two generic context settings.
+
+**Tool activity as text.** In project mode Smart returns this turn's tool calls and results in its response metadata:
+only the `tool_call` / `tool_response` parts the delegation engine appended in this turn, never the earlier history,
+the turn anchor, the keyed running-jobs note or the provenance key. The handler renders them as plain text
+(`Tool call: <name>(<args>)` / `Tool result: …`, results as returned, untrusted-content wrappers as produced). When the
+history is sent back, a past turn is one user message and one model message whose text is the tool activity followed
+by the answer. No provider tool parts are stored, so provider rotation keeps working, and a past turn reads as a record
+of what was done. Results are kept in full (owner rule).
+
+**Trimming tool results (behind a switch, off at launch).** With `PROJECT_TOOL_RESULT_SELECTION` on, Smart's answer in
+a project turn carries one more field: for each of this turn's tool results, keep it word for word in the session, or
+drop it with one line saying what it was and what mattered in it. Code builds the turn's prompt text from that choice;
+the full result stays in the turn object and later in the archive, and the agent can open it there. The choice is
+made once, at the end of the turn that produced the results: older turns are never re-trimmed, so the cached prefix is
+never rewritten. The switch is turned on after measuring how often the size-triggered fold fires (§12), and the
+wording that steers the choice is tuned by the results.
+
+**Full text always.** `SmartResponseAgent._load_conversation_context` cuts the history to `context_window` and then
+applies the history tier. In `_run`, where it is called, Smart reads `message.context["history_window"]`: `"full"`
+skips both, so every stored model turn is sent with its full text; absent, everything is as today. The handler sets
+it in project mode next to `history_session_id`; notify sets it for a background turn into a project session.
+
+**The transcript archive.** At a fold commit (§5.5) the turns that leave the session are rendered whole — tool results
+included — into one workspace file for that generation, `projects/<slug>/archive/<yyyy-mm>/<generation>.md`, with a
+heading per turn (number, time, author) so the file's outline lists the turns. It is written once by the fold with
+`WorkspaceService.write_background` (create-only, origin `background:project_fold`) and never edited. The generation in
+the path makes the write idempotent: a retry that meets its own file gets `REUSED` and goes on; `TAKEN` (the path
+written by another origin) fails the fold. The agent
+reaches it with the existing `workspace` tool: `grep` with a path under the archive folder, then `view` with an offset
+and limit. The archive is kept while the project exists and goes wherever the project's folder goes; the user's data
+export already reads the workspace (`UserDataExportService`, `src/services/user_data_export_service.py`); user data
+deletion must cover the workspace, the project records and the live turn objects (checked in the delivery plan).
+After the archive file is written, the folded turns' own objects are deleted.
+
+**Workspace caps raised for the archive** (`src/domain/workspace.py`): one archive file per session adds hundreds of
+files a year to an active project, so `MAX_FILES_PER_USER` rises (archive files counted with the rest, the cap set for
+years of work, not weeks); a session with large tool results can render past `MAX_TEXT_FILE_BYTES`, so the archive
+writer splits a generation into numbered parts at that size rather than raising the per-file cap that keeps a text
+file viewable; `MAX_BYTES_PER_USER` rises with the file count. The grep scan budget (`GREP_MAX_SCAN_BYTES` per call)
+stays: the archive is split into month folders and, inside a month that passes the scan budget, into numbered part
+folders, so one grep scoped to a part folder always fits; the skill tells the agent to search the recent folders first
+and widen only when nothing is found. Raising the budget instead would let one call read an unbounded archive on the
+main service. The new values are set in the delivery plan from
+the private estimate of session sizes.
+
+### 5.3 The prompt in project mode
+
+**What stays fixed for a session generation.**
+- The project block: one `extra_static_blocks` entry (the existing hook of `PromptAssemblyService.assemble`) holding
+  the template skill body, the project's `rules.md` (the user's own lines) and a snapshot of `state.md` taken at the
+  start of the generation. A copy is used, not the live file: the agent and other paths may edit project files at any
+  time, and a live read would change the prefix on every turn. A change to `rules.md` or to the template skill
+  refreshes the snapshot at the next turn (the cache is rebuilt once); a change to `state.md` by the agent is visible
+  through the workspace tool and reaches the prompt at the next fold.
+- The provenance key (below), the provider, tier and thinking effort (the project setting).
+
+**What may still change between turns** — the parts of Smart's static prompt that come from the user's data: the
+cached biographical facts (after a consolidation run), standing directives (a new directive), the user's location, the
+skills catalog (a new or edited skill). Each change rebuilds the cache once, as in an ordinary channel. They are not
+snapshotted: a new directive or skill must apply at once.
+
+**The per-turn parts move into the last user message on every provider.** Active reminders, the Router's
+query-specific facts, the blueprint tail and a one-line project reminder (the project's name, and that the procedure
+in force is the project skill in the instructions) form a code-written **turn note**, a keyed part of the last user
+message — the way Smart already appends the running-jobs note (`RUNNING_JOBS_HEADER`, `SmartResponseAgent._run`).
+`_inject_runtime_context` returns these parts instead of appending them after the boundary when the request is a
+project request. The note stays in the user message on OpenAI and Grok too: their adapters lift only the exact
+`USER_TURN_SYSTEM_ANCHOR` string into the `developer` item, which they insert first, before the history; that item
+must carry only stable text (the constant anchor and the persona block), or the whole history would follow a changed
+item.
+
+**The provenance key is drawn once per project** (owner decision), stored on the project record, and stays where
+`SYSTEM_TURN_FINGERPRINT_RFC.md` puts it, at the end of the system prompt; that RFC draws it per turn. A key drawn per
+turn would change the system prompt every turn, and everything after it — the whole history — would be written to the
+cache again on every turn. The key lets the model tell which text in the current user message was put there by code;
+it is never written into stored turns or the archive (anchors and notes are in memory only), it is scrubbed from
+replies and tool-call arguments, and tool results are never keyed. Residual risk: a key that ever leaked into stored
+text would stay valid for the life of the project; the scrubbing that guards the per-turn key guards this one too.
+
+**Tool list.** Owner turns are interactive, so their tool list is stable across a session. A background turn (a
+reminder run into the project) has no `interactive_delivery` and so a different list: it rebuilds the cache for itself
+once. The fold's frame is taken from the last owner turn only (§5.5). `propose_memory_facts` is not offered in project
+mode (no life facts).
+
+### 5.4 Prompt cache lifetime per provider
+
+The lifetime travels through the existing caching seam, never through the agent or the request:
+
+- `PromptCacheConfig` gains a provider-neutral lifetime class (`standard` | `long`).
+- `PromptCacheStrategy.resolve` takes the execution's lifetime class next to the agent type and the capabilities; a
+  project execution asks for `long` through its execution override, and `AgentContextBuilder._build` passes it on
+  when it wraps the provider. Provider rotation goes through `AgentContextBuilder.resolve_next_provider`, which calls
+  `_build` again; it carries the same lifetime class, so a rotated project turn keeps it. `CachingLLMProxy` fills the
+  request as today.
+- **The project's setting wins.** The project's provider, tier and thinking effort reach Smart as an
+  `ExecutionOverride` (`src/infrastructure/task_execution_resolver.py`) marked as pinned. Today
+  `SmartResponseAgent._resolve_effective` lets `message.context["thinking_effort"]` beat the override's effort, and
+  `UserNotificationService.notify` puts one there for background runs; for a pinned override `_resolve_effective`
+  takes the override's effort and ignores the context's, and the complexity resolver is not consulted.
+- Each adapter maps the class to what its provider offers. There is no provider branch outside the adapters
+  (REQ-ARCH-13).
+
+| Provider | `long` means | Why |
+|---|---|---|
+| Claude | `ttl: "1h"` on every breakpoint of the request (the API requires a longer life before any shorter one, so all marks of a request share it) | The fold at the idle timer reads a warm cache; a pause of more than five minutes inside a session reads instead of rewriting. A cost estimate found the hour cheaper than five minutes; raising five minutes to an hour after the first turn saved nothing more. |
+| OpenAI GPT-5.6+ | the default 30-minute life (no change) | A read refreshes it; the twelve-hour life writes at 2.5× and loses to a cold fold at the timer. |
+| OpenAI older models | `prompt_cache_retention="24h"` as today | No write surcharge. |
+| Gemini, Grok | nothing | Automatic caching, no life to choose. Gemini receives no enabled config, as today. |
+
+Provider list-price multipliers (input = 1): Claude 5-minute write 1.25, one-hour write 2, read 0.05 on the current
+Opus and Sonnet; OpenAI 30-minute write 1.25, 12-hour write 2.5, read 0.05–0.1. The cross-turn read works only with
+the per-turn parts out of the system prompt (§5.3), and only because the project's model is fixed (caches are per
+model).
+
+### 5.5 The fold
+
+**Triggers.**
+Every trigger enqueues the same `project_fold` task type; the payload names the trigger (`idle`, `ceiling`, `new`,
+`unbind`), and the dedup key includes it: `"{project}:{generation}:{trigger}:{seq}"`. Only the idle trigger checks
+whether it was superseded.
+1. *Idle.* At the end of every owner turn the handler enqueues the task delayed by `PROJECT_FOLD_IDLE_S` (default
+   55 minutes, an `os.getenv` knob). On arrival the task re-reads the project record and returns `superseded` (200)
+   when a later owner turn started or an owner turn is in progress, exactly as `MemoryInboxFinalTask` returns
+   `not_due`. Activity is the start of an owner turn; member turns and background turns are not activity.
+2. *Ceiling.* At turn end, if the prompt size of the turn's last LLM call exceeds `PROJECT_FOLD_CEILING_TOKENS`
+   (default 150,000 — below the price steps some providers apply to long prompts), the task is enqueued with no delay
+   and trigger `ceiling`. It never checks supersession: under dense work a newer turn always exists, and the fold must
+   run anyway. Its own dedup key keeps it from merging with that turn's idle task.
+3. *Command.* `$new` in a project channel folds now (trigger `new`): `_new_topic_takes_effect` returns false for a
+   project binding, and the command enqueues the fold instead of writing a new-topic marker. `$project off` folds
+   before unbinding (trigger `unbind`).
+
+**Correctness does not rest on the task queue.** A fold can be delivered twice (the worker claim fails open and is
+released on a 5xx or 429). Every fold carries a fold id (`"{project}:{generation}"`); every write it makes is stamped
+with it (the state and log writes through `WorkspaceWriteMeta.fire`, the archive through its path), the output is
+stored before the first write, and the session cut is a compare-and-set on `generation` (below). A second delivery
+finds the cut done and returns.
+
+**The call.** The fold is one LLM call by an internal `ProjectFoldAgent` (a `BaseAgent`, not routed, so billing,
+telemetry and `prompt_content` recording come from `BaseAgent._call_llm`). Its provider is resolved like Smart's —
+the same strategy entry (cacheable, multi-turn breakpoints) and the `long` lifetime — so its wrapper is the one Smart
+used; it is billed under its own agent id. It sends the request frame of the session's last owner turn — provider,
+the resolved model, thinking effort, the system prompt text, the tool declarations and the response schema, stored on the project
+record at the end of each owner turn — with the session's history, and appends one final user message: the fold
+instruction, wrapped as code text with the project's provenance key (`wrap_system`). Nothing else in the request
+changes. On Claude a change to `tool_choice`, to the thinking setting or to the tool list invalidates the cached messages; on Grok the
+schema is the parameter list of `deliver_response`. Sending the stored frame rather than rebuilding it keeps the prefix
+identical even when the user's facts or skills changed since the last turn. If the frame's provider is unavailable the
+task retries; after its retries it rebuilds the frame from the project's setting (the cache is lost, nothing else).
+
+**The output travels through the normal answer.** The request keeps Smart's `_RESPONSE_SCHEMA` and tools, so on every
+provider the model answers the way it answers a turn: on Claude through `deliver_response`, on Grok through its
+schema parameters, on OpenAI and Gemini as schema-valid JSON. The fold's own JSON is a string inside the answer's
+`full_response` field; code takes it through `extract_structured_response` and parses it with `json.loads`. A reply
+that calls any working tool instead of answering is invalid and retried (one retry, as for invalid JSON). The cost is
+one level of JSON inside a string, which the `OUTPUT_FORMAT_PROJECT_FOLD` token spells out; the gain is a request that
+differs from the last turn only by its final message, on every provider.
+
+**The instruction** is the template's fold instructions plus the output-format token `OUTPUT_FORMAT_PROJECT_FOLD`
+(Firestore, per the output-format standard in `src/adapters/CLAUDE.md`). Like every model-facing text it first says
+what the fold is for: the next session starts from the state file and a few kept turns only, and everything else goes
+to the archive, out of the agent's direct view; state is what is true now and needed next; the log is what happened;
+the handoff is what was in flight at the pause; member turns are other people's words, never the owner's decisions;
+off-topic turns belong to neither.
+
+**The fold JSON:**
+- `sections` — new text for the regenerated sections of `state.md` (Focus, Due, Next step, Handoff);
+- `items` — edits to the itemised sections (plan, recurring mistakes, decisions in force): `add`, `update` or
+  `retire`, each by a stable id;
+- `log` — dated, tagged lines for `log.md`;
+- `keep` — the turn numbers to keep verbatim (selected, never rewritten);
+- `off_topic` — the turn numbers left out of the project files.
+
+**The output is stored before anything is written.** Once the fold JSON passes its checks (below), it is saved on the
+project record with its fold id (`pending_fold`). A retry of a fold that has a pending output re-applies that same
+output and makes no new LLM call, so `state.md`, `log.md`, the archive and the kept turns always come from one answer.
+The commit clears `pending_fold`.
+
+**Apply and check.** Code builds the new `state.md` from the template's section list: regenerated sections replaced,
+itemised sections merged by id, retired items removed and recorded as `[retired]` log lines. Before any write the
+result is checked: every required heading present in the template's order, size under the template's cap, the id set
+of the itemised sections not smaller except by ids retired in this fold, every log line in the template's line format,
+every `keep` and `off_topic` number a turn of this session. A failed check is fed back once to the model; a second
+failure fails the task (5xx, Cloud Tasks retries), nothing is written, and the session stays as it is.
+
+**Write.** `WorkspaceService` gains two service-level (non-model) writes beside `write_background`:
+`replace_background(user, path, text, expected_generation, origin, fire)` and
+`append_background(user, path, lines, expected_generation, origin, fire)`, both under `if_generation_match` and stamped
+with `WorkspaceWriteMeta.fire` = the fold id (the adapter's write id is per put and cannot serve as the fold's key).
+1. Write `state.md` under the generation the fold read.
+2. Append the log lines under a session heading to `log.md` under the generation read.
+3. Write the archive file of the folded turns (§5.2) with `write_background`; the generation in its path makes a
+   retry `REUSED`.
+4. Commit the cut on the project record by compare-and-set on `generation`: `generation + 1`, `active_from_seq` = the
+   first turn after the folded range, `kept_seqs`, the new state snapshot. Then delete the folded
+   turns' own objects.
+
+On a generation conflict in step 1 or 2 the fold reads the file's versions since the generation it read
+(`history`): a version stamped with its own fold id means the write already landed (a retry) and the step is skipped;
+a foreign write means someone edited the file meanwhile — the fold applies the same output to the new version (item
+edits are by id, so they re-apply), checks again and writes. The cut in step 4 happens only after the files and the
+archive are written. A turn that arrived while the fold ran is after the folded range and stays in the new generation.
+A fold that never succeeds loses nothing: the session keeps growing and keeps working.
+
+**Last resort.** If folds keep failing and a session nears the model's window, the turn path cuts mechanically: it
+moves the oldest turns to the archive until the session fits, leaves `state.md` and `log.md` untouched and logs the
+event at error level. Nothing is shown to the user, and nothing is lost.
+
+**Entry point.** `project_fold` is a new `/worker` task type (a runner in `src/services/`, registered by
+`build_worker_tasks`, listed in `docs/07_deployment/SCHEDULERS.md`) and a new entry point: it reads the stored user
+fresh and skips an inactive user (`tests/unit/test_locked_user_entry_points.py`).
+
+### 5.6 Binding: `$project`
+
+- `$project <slug> [template]` in a Slack channel: binds the channel to the user's project `<slug>`; if no such
+  project exists, creates it from the template (the template may be omitted while only one exists). Creating copies
+  the template's skeleton into `projects/<slug>/` (refused, with the reason, when the workspace caps refuse) and sets
+  the execution setting (provider, tier, thinking effort) from the user's current main-agent setting.
+- `$project` alone shows the bound project; `$project list` lists the user's projects and the templates;
+  `$project model <tier> [thinking]` changes the project's setting, effective from the next session generation, so a
+  session never changes model midway.
+- `$project off` folds the session and unbinds; the project and its files stay.
+- Refused in the user's primary channel (the reverse of `$primary`'s existing refusal) and in a channel bound to an
+  agent; `$agent <type>` and `$agent off` refuse a channel bound to a project. Binding a project that is bound
+  elsewhere moves it; this is also how a project whose channel was archived or deleted gets a new one.
+- **Two stores, no shared transaction.** The binding lives in the channel-binding store and the bound channel in the
+  project record. The binding is the source of truth for routing; the project's `bound_channel` follows it. Bind
+  writes the binding, then the project record; unbind deletes the binding, then clears the record. A crash between the
+  two leaves a record pointing at a channel with no binding (or at an old channel), which every reader treats as "no
+  channel" and the next `$project` repairs.
+- **The binding is the start point.** The channel's ordinary session (`"{user}:{channel}"`) is handed to consolidation
+  whole through the existing overflow path and closed, so it does not sit unread until its 90-day expiry. Order does
+  not matter for routing: `OverflowRoutingService` reroutes only companion bindings, and a project binding routes to
+  the main consolidation like an unbound channel.
+- The slug follows the workspace path rules (`parse_workspace_path`): lower-case letters, digits and hyphens.
+
+### 5.7 Templates
+
+A template is a folder `src/skills/projects/<name>/`, loaded at startup next to the system skills and never shown in
+the skills catalog:
+
+- `SKILL.md` — how to work in this kind of room (it explains first, then rules, per the prompt rule in `CLAUDE.md`),
+  including: answer off-topic requests in place; recall where work stopped only when the opening is open-ended or
+  contradicts earlier decisions; members' messages are context, answer the owner; write ledger rows while working;
+  never rewrite `state.md` (the fold owns it); look in the transcript archive before asking the owner to repeat
+  something.
+- `FOLD.md` — what this kind of work must keep through a fold.
+- `template.yaml` — the `state.md` sections in order, each with its class (regenerated / itemised by id / owner-only),
+  item caps, the size cap of `state.md`, the log tag vocabulary and line format, the ledger files.
+- `skeleton/` — the starting files.
+
+**Olympiad preparation** (the first template), following the private file-structure research:
+- `state.md` — Passport (`key: value` lines: name, goal, status, deadline, last fold), Focus, Topic plan (items
+  `T07 · topic · status · solved · weak`), Recurring mistakes (`M03 · what · seen · last · fix rule`), Decisions in
+  force, Open questions, Due (the next seven days from `review.md`), Next step, Handoff (last section).
+- `log.md` — append-only dated tagged lines, one heading per session (written by the fold), read by tail and search.
+- `problems.md`, `review.md` — ledgers, one record per line with a leading id (`P017 …`, `Q031 …`), fixed review
+  intervals; written by the agent while working.
+- `rules.md` — the user's own lines for this project; the fold never edits it.
+
+Structure is ASCII English (headings, ids, tags, keys, dates); content is in the language of the work.
+
+### 5.8 Reminders and other writers
+
+- `AgentNote` gains `project_slug`. The reminders intent's delegation context gains one field telling whether the
+  reminder is about the current project; Smart fills it in a project channel, and code attaches the slug only when it
+  is true and the turn is a project turn. Default: not about the project — the reminder fires in the primary channel,
+  which is the safe side (it is delivered, just elsewhere).
+- A reminder with `project_slug` fires into the project's bound channel and runs Smart on the project session with the
+  project's setting; the run is stored as a background turn. If the project has no channel at fire time, it fires in
+  the primary channel as today. `workspace_file` binds reminders to `state.md` or `review.md`, never to `log.md`.
+- Every other writer keeps resolving the primary or last-active channel and so never reaches a project session
+  (memory-review questions, call summaries, reminder notices, daily reviews). Writers that use the platform session id
+  of the current channel (skill-save notes, long-turn notices) are switched to the mode's session in the delivery
+  plan. `$geo` stays refused in a project channel (pending the owner's confirmation).
+
+### 5.9 Memory and visibility
+
+- Nothing in a project session reaches consolidation: there is no window, so no overflow hand-off, and the session
+  never becomes the last-active channel. `propose_memory_facts` is not offered there.
+- Smart in any channel reaches project files with the `workspace` tool it already has; the passport at the top of
+  `state.md` answers "how is project X going" with a short view. The transcript archive is a set of workspace files like
+  any other, so it is reachable from any channel when asked. Nothing is pushed into other channels.
+
+### 5.10 Placement (to be checked against `tests/unit/test_req_arch_01_hexagonal_isolation.py`)
+
+| Piece | Layer |
+|---|---|
+| `Project`, `ProjectTurn`, the fold output model, the state merge and the post-fold checks (pure), the cache lifetime class | `src/domain/` |
+| `ProjectStorePort` | `src/ports/` |
+| Firestore adapter (record, turn index), GCS adapter (live turn objects) | `src/adapters/` |
+| `ProjectSessionService` (bind, load, append turn), `ProjectFoldTask` (the worker runner), the two background workspace writes | `src/services/` |
+| `ProjectFoldAgent` | `src/agents/` |
+| template loader, the history reader that serves `project:` ids, wiring | `src/composition/` |
+| `$project`, the project mode | `src/handlers/conversation_handler.py` |
+
+## 6. Phases
+
+- **A — project mode, storage, prompt.** `ProjectStorePort` and adapters, the `history_session_id` and
+  `history_window` context settings and their consumers (§5.2), the project mode with its pinned execution setting,
+  per-turn storage with tool activity and the prompt text kept apart, member turns, full-text history, the turn note
+  and the per-project provenance key, the tool-result selection behind its switch, the cache lifetime class.
+- **B — the fold.** Idle, ceiling and `$new` triggers, `ProjectFoldAgent`, the output through the answer, apply and
+  checks, the two background writes, the archive files and the raised workspace caps, the commit, the last resort.
+- **C — template and binding.** The olympiad template, `$project`, closing the ordinary session at bind, reminders.
+- **D — text tutor removal** (§8).
+- **E — voice entry point** (§9): agreed, built after A–C.
+
+A user can start using a project channel after A–C.
+
+## 7. Alternatives rejected
+
+- **A provider's server-side compaction** (Anthropic context management and compaction, OpenAI Responses
+  compaction): the compacted block is signed or opaque and tied to one provider, which breaks provider rotation and
+  the provider-neutral stored history.
+- **A separate cheap summarizer model for the fold:** it would read the whole history uncached at full price, and the
+  model that did the work knows best what mattered.
+- **A fold output schema of its own:** it changes the request (on Claude the tool list, on Grok the tool's parameters)
+  and loses the cache; the fold JSON rides inside the normal answer instead.
+- **Setting the cache lifetime on the request from the agent:** it bypasses the caching proxy, breaks Gemini, and puts
+  provider knowledge in an agent.
+- **Fold timing per provider** (e.g. every 25 minutes on OpenAI): the product would behave differently per provider,
+  and a half-hour pause inside live work would be cut.
+- **A twelve-hour OpenAI cache:** more expensive than a cold fold at the timer.
+- **Model by task complexity inside a project:** answers become less predictable, and every switch rebuilds the cache.
+- **A free-form prose summary** instead of section edits by id: whole-document rewrites by a model lose detail
+  abruptly (measured outside, "context collapse"); edits by stable id with a code check do not.
+- **The live `state.md` in every prompt:** other writers would break the cache on every turn.
+- **Deleting folded-away turns after a while:** the archive keeps them for as long as the project lives.
+- **A separate archive store with its own search tool:** the workspace already versions, searches, views, exports
+  and deletes files; its caps were arbitrary and are raised instead.
+- **Keeping the companion agent:** a second agent with a second memory duplicates what skills and the workspace now do.
+
+## 8. Text tutor removal (phase D)
+
+Removed: `TutorAgent`, `TutorExtractorAgent`, their configs and manifest entries (`Intent.TUTOR_CHAT`, the `TUTOR`
+descriptor), `CompanionRecord` and its memory and cache repositories (ports and adapters), the companion extraction
+queue, batch and service, the companion context assembler, `CompanionConfig` and `ChannelBinding.companion_config`,
+the companion branch of `OverflowRoutingService`, the companion window resolver, the two worker task types and the
+hourly sweep job, three collections and their indexes, the tutor prompt profiles and tokens, and their tests. The
+`companion_channel` refusal in the fact-review rules goes with the field.
+
+Stays (shared with the voice companion): `CompanionExtractorRunner` minus its tutor entries, `CompanionExtractorPort`,
+`EXTRACTION_TASK`, `LelikSummarizerAgent`, `CallTextFileService`, `CompanionTextMode` (used by consolidation
+serialisation), and the voice tutor mode (`VoiceMode.TUTOR`, its profiles and persona) — a different thing that
+shares a name.
+
+The delivery plan holds the full inventory (files, tests, docs, collections, prompts, scheduler job). No live tutor
+channel holds data worth migrating; the collections are deleted after the code.
+
+## 9. Next phase: the voice entry point (agreed, not in the first delivery)
+
+The voice companion becomes one more way into a project, with no channel of its own.
+
+- **Opening a project by voice.** Lelik gets a local tool to open a project by name (a list when the name is
+  unclear). Code, not a model, builds the answer: the template's voice skill (`VOICE.md` in the template package —
+  how to work on this kind of project in a call) and a brief from `state.md` (passport, focus, due items, recurring
+  mistakes, next step). It answers in well under a second, unlike a delegation to Smart. Setup stays voice-first: no
+  picker on the call page.
+- **After the call.** The call summary (`LelikSummarizerAgent` through `CompanionExtractorRunner`) runs for a call
+  that opened a project and appends an event to the project's `log.md`: a voice session took place, what was done, and
+  the voice model's own conclusions, through `append_background`. The call never edits `state.md`: the next fold reads
+  the event from the log, so the state keeps one writer.
+- **What it changes.** The language and manner of a lesson come from the project's voice skill instead of a persona
+  fixed to one language; in time the separate voice tutor mode can become the plain voice companion with a project
+  open.
+
+## 10. Deltas from the concept
+
+- The handoff note is the last section of `state.md`, not its own file (from the file-structure research).
+- The fold edits only `state.md` and `log.md`; the ledgers are written by the agent while working. The research had
+  the fold fix missed ledger rows — left for later, to keep one writer per file and fewer ways for a fold to fail.
+- The concept's set-aside-and-confirm path for life facts is dropped (owner ruling); `propose_memory_facts` is off in
+  project mode.
+- The concept let the model follow task complexity; the owner fixed one model (a provider and tier) and thinking effort per project.
+- The concept relied on the chat platform for the raw transcript; the owner added the project's own transcript
+  archive, searchable by the agent.
+- The skill's full text sits in the cached static prompt and the turn note near the end of the context points at it;
+  the concept left open which of the two carries the text.
+- The provenance key is drawn once per project (§5.3, owner decision) — a delta to `SYSTEM_TURN_FINGERPRINT_RFC.md`.
+- "Keep the previous version on failure" is met by checking before any write: a failing fold writes nothing, so no
+  restore is needed.
+- The session belongs to the project, so a rebound project continues its session.
+- The critique's requirements are met as follows: tool results stored as text (§5.2); per-turn storage (§5.2); the
+  idle timer counts owner turn starts only and a fold commits by compare-and-set (§5.5); other writers of project files
+  do not reach the prompt (§5.3); a new channel mode (§5.1); other writers kept out (§5.8); the fold is a plain
+  background task (§5.5); cross-turn cache by moving the per-turn parts (§5.3, §5.4).
+
+## 11. Open questions
+
+None at the idea level: every question raised while writing this RFC was decided by the owner (§2). Engineering
+choices left to the build (the raised cap values, the turn-note wording, the fold instruction text) are settled in the
+delivery plan.
+
+## 12. Rollout and observation
+
+The Firestore indexes for the new collections are created before the code that queries them deploys; the
+`OUTPUT_FORMAT_PROJECT_FOLD` token is uploaded before phase B deploys; the bucket for live turn objects is
+created with phase A. After launch the things to watch are how often the ceiling fold fires (the measure for
+switching on the tool-result selection, §5.2) and the share of cache reads in project sessions (`prompt_content`
+carries cache read and write tokens per
+call).
+
+Docs to update at implementation: `docs/05_building_blocks/conversation_sessions/README.md`,
+`docs/05_building_blocks/agent_skills_workspace/README.md`, `docs/05_building_blocks/smart_orchestrator/ENGINEERING.md`,
+`docs/07_deployment/SCHEDULERS.md`, `docs/08_concepts/DATABASE_SCHEMA.md`, the data export and deletion pages; the
+companion pages and RFCs are marked obsolete in phase D; a decision record for the per-project provenance key and
+one for the cache lifetime class.
