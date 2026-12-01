@@ -156,6 +156,7 @@ tests/unit/composition/test_fact_review_wiring.py :: marker :: slow  # ci-slow: 
 tests/unit/composition/test_mutation_p3_app_graph_connect_activations.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/composition/test_mutation_p3_app_graph_drive_activation.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/composition/test_platform_handler_parity.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
+tests/unit/composition/test_project_history_reader.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/composition/test_rich_content_shared_instance.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/composition/test_sandbox_setup.py :: skipif :: os.geteuid() != 0 :: x1  # never: needs root to make a foreign-owned directory; CI and ci-gate run non-root
 tests/unit/composition/test_service_container_values.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
