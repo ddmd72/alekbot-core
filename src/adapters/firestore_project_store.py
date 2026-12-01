@@ -392,6 +392,9 @@ class FirestoreProjectStore(ProjectStorePort):
                 return "generation"
             if snap.to_dict().get("pending_fold_id") is not None:
                 return "lost"
+            # An impossible range would win the generation and make every cut of it raise; refused before it is stored.
+            # A range valid now stays valid for the generation: next_seq and the current turns only grow until the cut.
+            _check_cut(_state(snap), fold.active_from_seq, fold.kept_seqs)
             transaction.update(ref, {"pending_fold_id": fold.fold_id})
             self._put_text(transaction, fold_ref, fold.model_dump(include=set(_FOLD_META)), output,
                            _digest(fold.fold_id), old=old.to_dict() if old.exists else None)
@@ -441,7 +444,7 @@ class FirestoreProjectStore(ProjectStorePort):
                 logger.warning("[ProjectStore] %s: cut of fold %s refused: range %s, %s differs from the stored %s, %s",
                                ref.id, cut.fold_id, cut.active_from_seq, sorted(set(cut.kept_seqs)), *planned)
                 return False
-            _check_cut(state, cut)
+            _check_cut(state, cut.active_from_seq, cut.kept_seqs)
             generation = state.generation + 1
             transaction.update(ref, {
                 "session.generation": generation,
@@ -496,12 +499,13 @@ class FirestoreProjectStore(ProjectStorePort):
         return RequestFrame(**{k: data[k] for k in _FRAME_META}, **json.loads(text))
 
 
-def _check_cut(state: ProjectSessionState, cut: SessionCut) -> None:
+def _check_cut(state: ProjectSessionState, active_from_seq: int, kept_seqs: Sequence[int]) -> None:
     """A cut moves the start forward within the allocated seqs and keeps only turns of the current generation that
-    fall before the new start; anything else is a fold defect, raised (nothing written)."""
-    if not state.active_from_seq <= cut.active_from_seq <= state.next_seq:
-        raise ValueError(f"cut start {cut.active_from_seq} outside {state.active_from_seq}..{state.next_seq}")
+    fall before the new start; anything else is a fold defect, raised (nothing written). Checked when a fold's range
+    is stored and again when it is cut."""
+    if not state.active_from_seq <= active_from_seq <= state.next_seq:
+        raise ValueError(f"cut start {active_from_seq} outside {state.active_from_seq}..{state.next_seq}")
     current = set(state.current_seqs())
-    stray = sorted(s for s in cut.kept_seqs if s not in current or s >= cut.active_from_seq)
+    stray = sorted(s for s in kept_seqs if s not in current or s >= active_from_seq)
     if stray:
         raise ValueError(f"cut keeps turns outside the folded range: {stray}")

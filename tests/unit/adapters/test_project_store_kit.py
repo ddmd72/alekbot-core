@@ -668,3 +668,37 @@ async def test_a_session_read_overtaken_twice_raises(kit, monkeypatch):
     with pytest.raises(ProjectSessionOvertaken):
         await kit.store.load_session("u1", "demo-project")
     require(next(folds, None) is None, "a fold committed during each of the two reads")
+
+
+# ------------------------------------------------------------------------------------------------ G3 fix round 3:
+# a fold's range is checked when it is stored
+
+@pytest.mark.parametrize("active_from_seq, kept_seqs", [
+    (9, []),          # a start past next_seq (only seqs 1-3 exist)
+    (2, [2]),         # keeps a turn at the new start
+    (3, [7]),         # keeps a turn that does not exist
+])
+async def test_a_fold_with_an_impossible_range_is_refused_and_stores_nothing(kit, active_from_seq, kept_seqs):
+    """An impossible range would win the generation and make every cut of it raise, with nothing able to clear it."""
+    await _session_of_three(kit)
+    before = dict(kit.records[REC])
+    with pytest.raises(ValueError):
+        await kit.store.save_pending_fold("u1", "demo-project", _pinned("fold-bad", active_from_seq, kept_seqs))
+    assert dict(kit.records[REC]) == before and kit.records[REC]["pending_fold_id"] is None
+    assert await kit.store.get_pending_fold("u1", "demo-project") is None
+
+    good = _pinned("fold-good", 3, [1])
+    assert await kit.store.save_pending_fold("u1", "demo-project", good) == good
+    assert await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id="fold-good", expected_generation=0, active_from_seq=3, kept_seqs=[1])) is True
+    assert [t.seq for t in (await kit.store.load_session("u1", "demo-project")).turns] == [1, 3]
+
+
+async def test_a_range_valid_when_stored_still_commits_after_more_turns(kit):
+    await _session_of_three(kit)
+    fold = _pinned("fold-a", 4, [2])
+    assert await kit.store.save_pending_fold("u1", "demo-project", fold) == fold
+    await kit.store.append_turn("u1", "demo-project", _member("after the fold read"), "turn-4")
+    assert await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id="fold-a", expected_generation=0, active_from_seq=4, kept_seqs=[2])) is True
+    assert [t.seq for t in (await kit.store.load_session("u1", "demo-project")).turns] == [2, 4]

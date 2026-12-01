@@ -106,6 +106,9 @@ class ProjectStorePort(ABC):
         pending fold:
         `fold` itself when it was stored, the earlier fold of the same generation otherwise (the caller re-applies that
         one). None (nothing written) when the record's generation is not `fold.generation` or there is no such project.
+        A fold whose range is impossible for the generation (the same check `commit_cut` makes) raises ValueError and
+        stores nothing; a range valid when stored stays valid for its generation, since `next_seq` and the current
+        turns only grow until the cut.
         Raises `ProjectContentTooLarge` for an output one commit cannot hold."""
 
     @abstractmethod
