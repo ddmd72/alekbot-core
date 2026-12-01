@@ -4,8 +4,9 @@
 `smart_rig(llm, ...)` takes every keyword of Smart's constructor. Each one left at None keeps a stub that touches
 nothing: `StubPromptBuilder` (returns a fixed prompt and records its calls), `EmptySessions` (no history), a resolver
 that never overrides (`MagicMock(spec=TaskExecutionResolver)`, never asserted on: the one internal mock the package
-allows), `UserBotConfig()`, no repository (no biographical read) and a registry-less `AgentCoordinator()` (no delegate
-intents). A given object is passed through unchanged.
+allows), `UserBotConfig()`, no repository (no biographical read), a registry-less `AgentCoordinator()` (no delegate
+intents) and no project prompt service (a `project:` history id then fails the turn; `FixedProjectPrompts` serves one).
+A given object is passed through unchanged.
 
 `smart_message(text, ...)` is the message a chat turn delivers: `interactive_delivery` is set only when `interactive`
 (ConversationHandler sets it; every background path leaves it out), which gates `draft_skill` and
@@ -20,11 +21,13 @@ from unittest.mock import MagicMock
 from src.agents.core.smart_response_agent import SmartResponseAgent
 from src.domain.agent import AgentConfig, AgentIntent, AgentMessage
 from src.domain.llm import Message, MessagePart
-from src.domain.user import UserBotConfig
+from src.domain.project import ProjectExecutionSetting
+from src.domain.user import PerformanceTier, UserBotConfig
 from src.infrastructure.agent_coordinator import AgentCoordinator
 from src.infrastructure.task_execution_resolver import TaskExecutionResolver
 from src.ports.llm_port import AgentExecutionContext, LLMPort
 from src.ports.prompt_builder_port import PromptBuilderPort
+from src.services.project_prompt_service import ProjectPromptContext
 from tests.support.scripted_llm import execution_context as _execution_context
 from tests.support.model_settings import resolved
 
@@ -70,6 +73,24 @@ class EmptySessions:
         return _EmptySession()
 
 
+class FixedProjectPrompts:
+    """A project prompt service (`ProjectPromptService.load`) serving the projects it was given; any other project reads
+    None, as a missing project does. For tests of a project turn's other behaviour: the block and key are fixed."""
+
+    def __init__(self, *projects: tuple) -> None:
+        self._projects: Dict[tuple, ProjectPromptContext] = {}
+        for user_id, slug in projects or (("u1", "demo-project"),):
+            self._projects[(user_id, slug)] = ProjectPromptContext(
+                slug=slug, provenance_key="tide-amber-quill",
+                execution=ProjectExecutionSetting(provider="claude", tier=PerformanceTier.BALANCED),
+                block=f"project {{ {slug} }}", has_skill=False)
+        self.loads: List[tuple] = []
+
+    async def load(self, user_id: str, slug: str) -> Optional[ProjectPromptContext]:
+        self.loads.append((user_id, slug))
+        return self._projects.get((user_id, slug))
+
+
 def _resolver() -> Any:
     resolver = MagicMock(spec=TaskExecutionResolver)
     resolver.resolve.return_value = None
@@ -99,6 +120,7 @@ def smart_rig(
     workspace_service: Optional[Any] = None,
     turn_key_source: Optional[Any] = None,
     external_tasks_enabled: Optional[Any] = None,
+    project_prompts: Optional[Any] = None,
 ) -> SmartResponseAgent:
     """A real Smart over `llm`; see the module docstring for what each None means."""
     ctx = execution_context if execution_context is not None else _execution_context(llm, "smart")
@@ -126,6 +148,7 @@ def smart_rig(
         # what the agent factory resolves at build: here the flag the test put on the profile it passes
         external_tasks_enabled=(external_tasks_enabled if external_tasks_enabled is not None
                                 else bool(getattr(user_config, "external_tasks_enabled", False))),
+        project_prompts=project_prompts,
     )
 
 

@@ -14,6 +14,7 @@ from src.ports.llm_port import (
 )
 from src.services.agent_context_builder import AgentExecutionContext
 from tests.support.model_settings import resolved
+from tests.support.tool_e2e import FixedProjectPrompts
 
 FACT = {"text": "User's passport expires on 2031-03-04.", "source": "passport.pdf"}
 
@@ -28,7 +29,7 @@ def _resp(text="", tool_calls=None):
                        usage_metadata=UsageMetadata(prompt_tokens=1, completion_tokens=1, total_tokens=2))
 
 
-def _agent(memory_fact_service, skills=()):
+def _agent(memory_fact_service, skills=(), project_prompts=None):
     llm = MagicMock(spec=LLMPort)
     store = MagicMock()
     store.load_session = AsyncMock(return_value=_Session([]))
@@ -49,7 +50,7 @@ def _agent(memory_fact_service, skills=()):
                            llm_model="m", timeout_ms=60000, metadata={"user_id": "u1"}),
         execution_context=ctx, session_store=store, prompt_builder=builder, resolver=resolver,
         user_config=resolved(UserBotConfig()), coordinator=coordinator, skill_service=skill_service,
-        memory_fact_service=memory_fact_service,
+        memory_fact_service=memory_fact_service, project_prompts=project_prompts,
     )
     return agent, llm
 
@@ -134,7 +135,7 @@ async def test_call_routes_to_service_with_user_and_origin_session_and_surfaces_
 
 
 async def test_tool_not_offered_in_project_mode():
-    agent, llm = _agent(_service())
+    agent, llm = _agent(_service(), project_prompts=FixedProjectPrompts())
     llm.generate_content = AsyncMock(return_value=_resp("answer"))
     message = _message(interactive_delivery=True)
     message.context["history_session_id"] = "project:u1:demo-project"

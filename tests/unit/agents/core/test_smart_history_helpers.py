@@ -40,7 +40,7 @@ from typing import List
 
 from src.domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY
 from tests.support.scripted_llm import text
-from tests.support.tool_e2e import smart_message
+from tests.support.tool_e2e import FixedProjectPrompts, smart_message
 
 
 @dataclass
@@ -101,7 +101,7 @@ async def test_without_a_window_the_history_is_cut_and_tiered_as_before(agent, m
 
 async def test_a_turn_reads_the_history_session_when_the_context_names_one():
     store = _RecordingSessions({"project:u1:demo-project": _turns(2), "u1:C1": []})
-    rig = smart_rig(ScriptedLLM([text("done")]), session_store=store)
+    rig = smart_rig(ScriptedLLM([text("done")]), session_store=store, project_prompts=FixedProjectPrompts())
 
     await rig.execute(smart_message("go on", **{HISTORY_SESSION_ID_KEY: "project:u1:demo-project",
                                                 HISTORY_WINDOW_KEY: HISTORY_WINDOW_FULL}))
@@ -130,7 +130,7 @@ class _BrokenSessions:
 async def test_a_project_turn_fails_when_its_history_cannot_be_read():
     llm = ScriptedLLM([text("an answer on no history")])
     store = _BrokenSessions()
-    response = await smart_rig(llm, session_store=store).execute(smart_message(
+    response = await smart_rig(llm, session_store=store, project_prompts=FixedProjectPrompts()).execute(smart_message(
         "go on", **{HISTORY_SESSION_ID_KEY: "project:u1:demo-project", HISTORY_WINDOW_KEY: HISTORY_WINDOW_FULL}))
 
     assert response.status.value != "success" and "history unreadable" in (response.error or "")

@@ -94,6 +94,10 @@ class ProjectSessionState(BaseModel):
     last_owner_turn_started_at: Optional[datetime] = None
     last_finished_owner_turn_started_at: Optional[datetime] = None
     last_owner_seq: Optional[int] = None
+    # The provenance key of this generation (§5.3): drawn when the project is created and again at every cut, so a key
+    # that leaked into a prompt record or a log is valid for one generation only. "" on a record written before the
+    # field existed: `Project.provenance_key` (generation 0's key) stands in until the first cut.
+    generation_key: str = Field(default="", repr=False)
 
     def current_seqs(self) -> List[int]:
         """The seqs of the current generation in order: the kept turns, then `active_from_seq` .. `next_seq - 1`."""
@@ -146,7 +150,7 @@ class Project(BaseModel):
     bound_channel: Optional[str] = None    # the channel id the project is bound to, or None
     execution: ProjectExecutionSetting
     session: ProjectSessionState = Field(default_factory=ProjectSessionState)
-    provenance_key: str                    # drawn once at create, kept for the life of the project (§5.3)
+    provenance_key: str = Field(repr=False)  # generation 0's key, drawn at create; Smart reads `current_key` (§5.3)
     pending_fold_id: Optional[str] = None  # the fold whose output is stored for the current generation, if any
 
     @field_validator("slug")
@@ -166,6 +170,11 @@ class Project(BaseModel):
     @property
     def record_id(self) -> str:
         return project_record_id(self.user_id, self.slug)
+
+    @property
+    def current_key(self) -> str:
+        """The provenance key of the current generation: rotated at every cut, so it bounds a leak to one generation."""
+        return self.session.generation_key or self.provenance_key
 
     @property
     def session_id(self) -> str:

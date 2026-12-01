@@ -101,3 +101,40 @@ class TestOpenAIAdapterDeveloperMessage:
                "extracted_anchor" not in claude_source
         assert "USER_TURN_SYSTEM_ANCHOR" not in gemini_source or \
                "extracted_anchor" not in gemini_source
+
+
+# --- project turn note (PROJECT_CHANNELS_RFC §5.3) ---------------------------------------------------------------
+
+
+async def _sent_input(parts):
+    from tests.unit.adapters.test_openai_adapter import _make_response
+
+    adapter = OpenAIAdapter(api_key="test-key")
+    captured = {}
+
+    async def create(**kwargs):
+        captured.update(kwargs)
+        return _make_response(text="OK")
+
+    adapter.client.responses.create = create
+    await adapter.generate_content(request=LLMRequest(
+        model_name="gpt-5-mini",
+        system_instruction="identity {\n a\n}\nvoice {\n b\n}\nhumor_engine {\n c\n}",
+        messages=[Message(role="user", parts=parts)],
+    ))
+    return captured["input"]
+
+
+async def test_the_developer_item_stays_stable_with_a_project_turn_note():
+    """The turn note is a separate keyed part of the last user message: only the exact anchor is lifted into the
+    developer item, so the item (first in the input, before the history) does not change with the note."""
+    anchored = MessagePart(text=f"{USER_TURN_SYSTEM_ANCHOR}\n\nhello")
+    note_one = MessagePart(text='<system_note key="lamp-orbit-fern">Per-turn context of project demo-project.</system_note>\nactive_reminders { one }')
+    note_two = MessagePart(text='<system_note key="lamp-orbit-fern">Per-turn context of project demo-project.</system_note>\nquery_specific_context: two')
+    without = await _sent_input([anchored])
+    first = await _sent_input([anchored, note_one])
+    second = await _sent_input([anchored, note_two])
+    assert first[0] == second[0] == without[0]
+    assert first[0]["role"] == "developer" and first[0]["content"].startswith(USER_TURN_SYSTEM_ANCHOR)
+    assert "active_reminders { one }" not in first[0]["content"]
+    assert "active_reminders { one }" in str(first[1:]) and "query_specific_context: two" in str(second[1:])

@@ -1,8 +1,22 @@
 """Smart's turn key (SYSTEM_TURN_FINGERPRINT_RFC §4.3, §4.8, card (d)): drawn per attempt, carried to the prompt, the
 request and the engine; history hygiene; keyed running-jobs header; reply scrub; never on the commission context."""
 import logging
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
+from src.adapters.firestore_project_store import FirestoreProjectStore
+from src.adapters.in_memory_provider_resilience import InMemoryProviderResilience
+from src.domain.llm import CacheLifetime
+from src.domain.project import HISTORY_SESSION_ID_KEY, ProjectExecutionSetting, project_session_id
+from src.domain.project_prompt import project_turn_note_header
+from src.domain.project_turn_keys import PROJECT_EXECUTION_KEY
+from src.domain.user import PerformanceTier
+from src.ports.llm_port import AgentExecutionContext, ProviderCapabilities
+from src.services.project_prompt_service import ProjectPromptService
+from src.services.project_session_service import ProjectSessionService
+from tests.support.firestore_eval import EvalDb
+from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 from src.domain.agent import AgentResponse, AgentStatus
 from src.domain.exceptions import LLMError, TranscriptLockedError
 from src.domain.llm import Message, MessagePart
@@ -13,7 +27,7 @@ from src.infrastructure.task_execution_resolver import ExecutionOverride
 from tests.support.scripted_llm import ScriptedLLM, execution_context, text, tools
 from tests.support.tool_e2e import smart_message, smart_rig
 from tests.unit.agents.core.turn_key_world import (
-    KEY, KEY2, HistorySessions, KeyedPromptBuilder, KeySource, holds_key, last_user_parts, system_text, terminal_args,
+    KEY, KEY2, HistorySessions, KeyedPromptBuilder, KeySource, ProjectPromptBuilder, holds_key, last_user_parts, system_text, terminal_args,
 )
 
 
@@ -122,3 +136,178 @@ async def test_the_key_never_rides_the_commission_context():
     agent = _agent(llm, KeySource(KEY), coordinator=Coordinator())
     await agent.execute(smart_message("hi"))
     assert seen and not holds_key(seen[0]["context"]) and not holds_key(seen[0]["query"])
+
+
+# --- project mode (PROJECT_CHANNELS_RFC §5.3, §5.4) -------------------------------------------------------------
+
+PROJECT_SLUG = "demo-project"
+_PROJECT_SETTING = ProjectExecutionSetting(provider="claude", tier=PerformanceTier.PERFORMANCE, thinking_effort="high")
+
+
+class _ProjectWorld:
+    """A real project record and workspace behind a real ProjectPromptService; the project key is KEY."""
+
+    def __init__(self) -> None:
+        self.store = FirestoreProjectStore(EvalDb(), "eval_projects")
+        self.workspace = InMemoryWorkspaceStore()
+        self.service = ProjectPromptService(self.store, self.workspace)
+        self.sessions = ProjectSessionService(self.store, draw_key=lambda: KEY)
+
+    async def create(self) -> None:
+        await self.sessions.create_project("u1", PROJECT_SLUG, "demo-template", _PROJECT_SETTING,
+                                           state_snapshot="Topic alpha: open")
+
+    async def turn(self, parts, history=None, **context):
+        """One owner turn: a Smart over a fresh scripted model, the per-turn parts the assembly would hand back."""
+        llm = ScriptedLLM([_answer()])
+        source = KeySource("never-drawn-key")
+        builder = ProjectPromptBuilder(parts)
+        agent = smart_rig(llm, prompt_builder=builder, session_store=HistorySessions(history or []))
+        agent._turn_key_source = source
+        agent._project_prompts = self.service
+        response = await agent.execute(smart_message(
+            "next", **{HISTORY_SESSION_ID_KEY: project_session_id("u1", PROJECT_SLUG)}, **context))
+        return response, llm.requests[0], builder, source
+
+
+@pytest.fixture
+async def project():
+    world = _ProjectWorld()
+    await world.create()
+    return world
+
+
+async def test_a_project_turn_uses_the_projects_key_and_never_draws_one(project):
+    response, request, builder, source = await project.turn(["active_reminders { r }"])
+    assert response.status == AgentStatus.SUCCESS
+    assert source.calls == 0
+    assert request.turn_key == KEY and builder.calls[0]["session_key"] == KEY
+    assert system_text(request).endswith(render_session_key(KEY))
+
+
+async def test_the_project_block_is_one_extra_static_block_and_the_per_turn_parts_ride_the_last_user_message(project):
+    parts = ["active_reminders { r }", "query_specific_context: '''the venue changed'''"]
+    _, request, builder, _ = await project.turn(parts)
+    blocks = builder.calls[0]["extra_static_blocks"]
+    assert len(blocks) == 1 and blocks[0].startswith("project {") and "Topic alpha: open" in blocks[0]
+    assert all(p not in system_text(request) for p in parts)
+    note = last_user_parts(request)[-1]
+    header = wrap_system(project_turn_note_header(PROJECT_SLUG, has_skill=False, parts=parts), KEY)
+    assert note == header + "\n" + "\n".join(parts)
+
+
+async def test_the_system_prompt_and_the_history_are_the_same_on_two_turns_with_different_parts(project):
+    history = [Message(role="user", parts=[MessagePart(text="Topic alpha")]),
+               Message(role="model", parts=[MessagePart(text="noted")]),
+               Message(role="user", parts=[MessagePart(text="next")])]
+    _, first, _, _ = await project.turn(["active_reminders { one }"], history=history)
+    _, second, _, _ = await project.turn(["query_specific_context: '''two'''"], history=history)
+    assert system_text(first) == system_text(second)
+    assert first.messages[:-1] == second.messages[:-1]
+    assert last_user_parts(first)[-1] != last_user_parts(second)[-1]
+
+
+async def test_the_project_block_changes_when_rules_md_changes(project):
+    _, before, _, _ = await project.turn([])
+    project.workspace.seed("u1", f"projects/{PROJECT_SLUG}/rules.md", "Answer in short lines.")
+    _, after, _, _ = await project.turn([])
+    assert "Answer in short lines." not in system_text(before) and "Answer in short lines." in system_text(after)
+
+
+async def test_the_project_key_is_scrubbed_from_the_reply(project):
+    llm = ScriptedLLM([_answer(terminal_args())])
+    agent = smart_rig(llm, prompt_builder=ProjectPromptBuilder([]))
+    agent._project_prompts = project.service
+    response = await agent.execute(smart_message(
+        "hi", **{HISTORY_SESSION_ID_KEY: project_session_id("u1", PROJECT_SLUG)}))
+    assert response.status == AgentStatus.SUCCESS and not holds_key(response.result)
+
+
+async def test_a_project_turn_without_its_project_fails():
+    llm = ScriptedLLM([_answer()])
+    agent = smart_rig(llm, prompt_builder=ProjectPromptBuilder([]))
+    agent._project_prompts = ProjectPromptService(
+        FirestoreProjectStore(EvalDb(), "eval_projects"), InMemoryWorkspaceStore())
+    response = await agent.execute(smart_message(
+        "hi", **{HISTORY_SESSION_ID_KEY: project_session_id("u1", PROJECT_SLUG)}))
+    assert response.status != AgentStatus.SUCCESS and llm.requests == []
+
+
+async def test_an_ordinary_turn_draws_its_key_and_asks_for_no_turn_parts():
+    llm = ScriptedLLM([_answer()])
+    source = KeySource(KEY)
+    builder = ProjectPromptBuilder(["active_reminders { r }"])
+    agent = smart_rig(llm, prompt_builder=builder)
+    agent._turn_key_source = source
+    await agent.execute(smart_message("hi"))
+    assert source.calls == 1 and "turn_parts_out" not in builder.calls[0]
+    assert "active_reminders { r }" in system_text(llm.requests[0])
+    assert not any("This turn's context" in p for p in last_user_parts(llm.requests[0]))
+
+
+async def test_the_project_setting_becomes_a_pinned_long_override():
+    llm = ScriptedLLM([_answer()])
+    seen = {}
+    long_ctx = AgentExecutionContext(
+        agent_type="smart", provider=llm, model_name="model-x", tier=PerformanceTier.PERFORMANCE,
+        capabilities=ProviderCapabilities(), resilience_port=InMemoryProviderResilience(),
+        cache_lifetime=CacheLifetime.LONG)
+
+    def resolve_for_task(agent_type, config, settings, cache_lifetime=CacheLifetime.STANDARD):
+        seen.update(agent_type=agent_type, settings=settings, cache_lifetime=cache_lifetime)
+        return long_ctx
+
+    resolver = MagicMock()
+    resolver.resolve.return_value = None
+    resolver.context_builder.resolve_for_task.side_effect = resolve_for_task
+    agent = smart_rig(llm, prompt_builder=KeyedPromptBuilder(), resolver=resolver)
+    message = smart_message("hi", **{PROJECT_EXECUTION_KEY: _PROJECT_SETTING.model_dump(mode="json")},
+                            thinking_effort="low")
+    eff = agent._resolve_effective(message)
+    assert seen["agent_type"] == "smart" and seen["cache_lifetime"] == CacheLifetime.LONG
+    assert seen["settings"].tier == PerformanceTier.PERFORMANCE and seen["settings"].provider_override == "claude"
+    assert eff.ctx is long_ctx and eff.cache_lifetime == CacheLifetime.LONG
+    assert eff.thinking_effort == "high"          # the project's effort beats the turn context's
+    resolver.resolve.assert_not_called()          # the complexity resolver is not consulted
+
+
+async def test_a_project_turn_with_no_project_prompt_service_fails_loud():
+    llm = ScriptedLLM([_answer()])
+    agent = smart_rig(llm, prompt_builder=ProjectPromptBuilder([]))
+    response = await agent.execute(smart_message(
+        "hi", **{HISTORY_SESSION_ID_KEY: project_session_id("u1", PROJECT_SLUG)}))
+    assert response.status != AgentStatus.SUCCESS and llm.requests == []
+
+
+async def test_no_stored_setting_means_no_pinned_override():
+    llm = ScriptedLLM([_answer()])
+    resolver = MagicMock()
+    resolver.resolve.return_value = None
+    agent = smart_rig(llm, prompt_builder=KeyedPromptBuilder(), resolver=resolver)
+    for stored in (None, {}):
+        eff = agent._resolve_effective(smart_message("hi", **{PROJECT_EXECUTION_KEY: stored}))
+        assert eff.ctx is agent.execution_context and eff.cache_lifetime == CacheLifetime.STANDARD
+    resolver.context_builder.resolve_for_task.assert_not_called()
+
+
+async def test_an_unreadable_project_setting_fails_the_turn_instead_of_switching_model(caplog):
+    llm = ScriptedLLM([_answer()])
+    agent = smart_rig(llm, prompt_builder=KeyedPromptBuilder())
+    with caplog.at_level(logging.ERROR):
+        response = await agent.execute(smart_message(
+            "hi", **{PROJECT_EXECUTION_KEY: {"provider": "claude", "tier": "not-a-tier"}}))
+    assert response.status != AgentStatus.SUCCESS and llm.requests == []
+    assert any("project execution setting unreadable" in r.getMessage() for r in caplog.records)
+
+
+async def test_no_turn_note_when_there_are_no_per_turn_parts_and_no_skill(project):
+    _, request, _, _ = await project.turn([])
+    assert not any("This turn's context" in p for p in last_user_parts(request))
+
+
+async def test_a_skill_alone_still_gets_the_turn_note(project):
+    project.service = ProjectPromptService(project.store, project.workspace,
+                                           skill_source=lambda template: ("v1", "Keep the log."))
+    _, request, _, _ = await project.turn([])
+    header = wrap_system(project_turn_note_header(PROJECT_SLUG, has_skill=True, parts=[]), KEY)
+    assert last_user_parts(request)[-1] == header

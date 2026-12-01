@@ -70,3 +70,23 @@ def system_text(request: LLMRequest) -> str:
 
 def last_user_parts(request: LLMRequest) -> List[str]:
     return [p.text or "" for p in request.messages[-1].parts]
+
+
+class ProjectPromptBuilder(StubPromptBuilder):
+    """The assembly's semantics for a project request: the extra blocks before the boundary, the per-turn `parts`
+    appended to `turn_parts_out` when the caller gives one (else after the boundary), the key last."""
+
+    def __init__(self, parts: List[str]) -> None:
+        super().__init__()
+        self.parts = parts
+
+    async def build_for_agent(self, **kwargs: Any) -> str:  # type: ignore[override]
+        self.calls.append(kwargs)
+        out = "SYSTEM\n" + "\n\n".join(kwargs.get("extra_static_blocks") or []) + "\n" + PROMPT_CACHE_BOUNDARY + "\n"
+        if kwargs.get("turn_parts_out") is not None:
+            kwargs["turn_parts_out"].extend(self.parts)
+        else:
+            out += "\n".join(self.parts) + "\n"
+        if kwargs.get("session_key"):
+            out += render_session_key(kwargs["session_key"])
+        return out

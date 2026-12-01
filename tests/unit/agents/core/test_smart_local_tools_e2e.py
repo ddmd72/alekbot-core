@@ -28,7 +28,7 @@ from tests.support.fact_review_world import ReviewSessionStore
 from tests.support.firestore_eval import EvalDb
 from tests.support.gcs_fake import FakeGcs
 from tests.support.scripted_llm import RoutedLLM, ScriptedLLM, text, tool_results, tools
-from tests.support.tool_e2e import smart_message, smart_rig
+from tests.support.tool_e2e import FixedProjectPrompts, smart_message, smart_rig
 from tests.support.tool_fields import unused
 
 WORKSPACE_BUCKET = "ws-bucket"
@@ -315,7 +315,7 @@ class _OneSkill:
 
 async def test_a_project_turn_returns_its_tool_activity_in_the_metadata():
     llm = ScriptedLLM([tools(("use_skill", {"name": "demo-skill"})), text("done")])
-    rig = smart_rig(llm, skill_service=_OneSkill())
+    rig = smart_rig(llm, skill_service=_OneSkill(), project_prompts=FixedProjectPrompts())
 
     response = await rig.execute(smart_message("go on", history_session_id="project:u1:demo-project",
                                                history_window="full"))

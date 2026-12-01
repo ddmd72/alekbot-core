@@ -1,0 +1,87 @@
+"""What Smart needs from a project to build its prompt (docs/10_rfcs/PROJECT_CHANNELS_RFC.md §5.3): the project's
+provenance key, its execution setting and the project block.
+
+The block holds the template skill, the owner's `rules.md` and the state snapshot of the current generation. It is
+rebuilt only when one of them changes: a turn costs one project record read and one workspace metadata read (the
+generation of `rules.md`), and the file texts are read again only on a change. A change to `state.md` by the agent never
+reaches the block (the snapshot is a copy, refreshed at the next fold).
+
+The template skill text is an optional input: `skill_source(template)` returns `(version, body)` or None. Until a template
+ships (slice C) it is not given and the block holds the rules and the snapshot.
+"""
+import asyncio
+import secrets
+from dataclasses import dataclass, field
+from typing import Callable, Dict, Optional, Tuple
+
+from ..domain.project import ProjectExecutionSetting
+from ..domain.project_prompt import project_rules_path, render_project_block
+from ..ports.project_store_port import ProjectStorePort
+from ..ports.workspace_store_port import WorkspaceStorePort
+from ..utils.logger import logger
+
+SkillSource = Callable[[str], Optional[Tuple[str, str]]]
+
+
+def no_template_skill(template: str) -> Optional[Tuple[str, str]]:
+    """The skill source until a template ships: no skill text."""
+    return None
+
+
+def _nonce() -> str:
+    return secrets.token_hex(8)
+
+
+@dataclass(frozen=True)
+class ProjectPromptContext:
+    """One project's turn inputs: the current generation's provenance key (never in a repr or a log) and the setting
+    from the record, the block for `extra_static_blocks`, and whether the block holds the template skill."""
+    slug: str
+    provenance_key: str = field(repr=False)
+    execution: ProjectExecutionSetting
+    block: str
+    has_skill: bool
+
+
+class ProjectPromptService:
+    """Reads a project's prompt inputs; keeps one built block per project, keyed by what it was built from."""
+
+    def __init__(self, store: ProjectStorePort, workspace: WorkspaceStorePort,
+                 skill_source: SkillSource = no_template_skill, nonce_source: Callable[[], str] = _nonce) -> None:
+        self._store = store
+        self._workspace = workspace
+        self._skill_source = skill_source
+        self._nonce_source = nonce_source
+        self._lock = asyncio.Lock()
+        self._built: Dict[Tuple[str, str], Tuple[tuple, str, bool]] = {}
+
+    async def load(self, user_id: str, slug: str) -> Optional[ProjectPromptContext]:
+        """The project's prompt inputs; None when there is no such project."""
+        project = await self._store.get_project(user_id, slug)
+        if project is None:
+            return None
+        rules_path = project_rules_path(slug)
+        entries = await self._workspace.list(user_id, rules_path)
+        rules_generation = max((e.generation for e in entries if e.live), default=0)
+        skill = self._skill_source(project.template)
+        stamp = (project.session.generation, rules_generation, skill[0] if skill else "")
+        async with self._lock:
+            held = self._built.get((user_id, slug))
+            if held is not None and held[0] == stamp:
+                return ProjectPromptContext(slug, project.current_key, project.execution, held[1], held[2])
+            rules = await self._read_rules(user_id, rules_path) if rules_generation else ""
+            snapshot = await self._store.get_state_snapshot(user_id, slug) or ""
+            skill_text = skill[1] if skill else ""
+            block = render_project_block(slug, skill_text, rules, snapshot, self._nonce_source())
+            has_skill = bool(skill_text.strip())
+            self._built[(user_id, slug)] = (stamp, block, has_skill)
+            logger.info("[ProjectPrompt] block rebuilt project=%s generation=%s rules_generation=%s",
+                        project.record_id, stamp[0], rules_generation)
+        return ProjectPromptContext(slug, project.current_key, project.execution, block, has_skill)
+
+    async def _read_rules(self, user_id: str, path: str) -> str:
+        try:
+            blob = await self._workspace.read(user_id, path)
+        except FileNotFoundError:   # deleted between the listing and the read: no rules this turn
+            return ""
+        return blob.data.decode("utf-8", errors="replace")

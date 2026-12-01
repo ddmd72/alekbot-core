@@ -126,6 +126,9 @@ class ServiceContainer:
     """
 
     history_reader: Any = None
+    # The project prompt service Smart reads a project turn's block, key and setting from (PROJECT_CHANNELS_RFC §5.3);
+    # the application graph sets it, None elsewhere (no project channels).
+    project_prompts: Any = None
 
     def __init__(
         self,
@@ -557,6 +560,7 @@ class ServiceContainer:
             drive_note_service=self.drive_note_service,
             drive_notes_enabled=self.drive_notes_enabled,
             history_reader=self.history_reader,
+            project_prompts=self.project_prompts,
         )
 
     def create_fact_management_adapter(

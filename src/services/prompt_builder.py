@@ -128,6 +128,7 @@ class PromptBuilder(PromptBuilderPort):
         include_datetime: bool = False,
         skills_catalog: Optional[str] = None,
         session_key: Optional[str] = None,
+        turn_parts_out: Optional[List[str]] = None,
     ) -> str:
         """
         Build complete system prompt for agent using PromptAssemblyService.
@@ -145,6 +146,8 @@ class PromptBuilder(PromptBuilderPort):
                 Set False for agents that don't need personal context (e.g. router).
             session_key: The orchestrator's key for this attempt, passed to the assembly
                 (SYSTEM_TURN_FINGERPRINT_RFC §4.2). None for every other agent.
+            turn_parts_out: a project request's empty list; the assembly fills it with the per-turn parts and leaves
+                them out of the prompt (PROJECT_CHANNELS_RFC §5.3).
 
         Returns:
             Fully formatted system prompt string
@@ -225,6 +228,7 @@ class PromptBuilder(PromptBuilderPort):
             include_datetime=include_datetime,
             skills_catalog=skills_catalog,
             session_key=session_key,
+            turn_parts_out=turn_parts_out,
         )
 
     def _build_lens_instructions(self, lens: Dict) -> str:

@@ -88,6 +88,7 @@ class PromptAssemblyService:
         include_datetime: bool = False,
         skills_catalog: Optional[str] = None,
         session_key: Optional[str] = None,
+        turn_parts_out: Optional[List[str]] = None,
     ) -> str:
         """Full prompt assembly with class-collection model + caching.
 
@@ -111,6 +112,10 @@ class PromptAssemblyService:
                 Rendered as the last block of the dynamic part (after the cache boundary) via
                 render_session_key; an invalid key raises ValueError. None for every other agent
                 (no block, output unchanged).
+            turn_parts_out: a project request (PROJECT_CHANNELS_RFC §5.3) passes an empty list. The per-turn parts
+                (active reminders, current date, query-specific context, blueprint tail) are appended to it in
+                order instead of the prompt, which then ends with the boundary and the session key, so it is the
+                same on every turn of a project. None (every other request): output unchanged.
 
         Returns:
             Assembled prompt string
@@ -168,6 +173,7 @@ class PromptAssemblyService:
             skills_catalog=skills_catalog,
             session_key=session_key,
             tail_block=tail_block,
+            turn_parts_out=turn_parts_out,
         )
 
         logger.info(f"✅ Assembled prompt: {len(final_prompt)} chars")
@@ -444,6 +450,7 @@ class PromptAssemblyService:
         skills_catalog: Optional[str] = None,
         session_key: Optional[str] = None,
         tail_block: str = "",
+        turn_parts_out: Optional[List[str]] = None,
     ) -> str:
         """Inject RUNTIME data with SecurityPort validation.
 
@@ -456,6 +463,8 @@ class PromptAssemblyService:
                 Validated here via SecurityPort and appended after the cache boundary.
             tail_block: Pre-rendered Blueprint.tail_categories block(s); placed after the other
                 dynamic parts and before the session key (the key stays last).
+            turn_parts_out: when a list (a project request), the per-turn dynamic parts are appended to it and left out
+                of the prompt; the session key stays in the prompt, last.
             kb_preamble: When True, knowledge_base {} is placed BEFORE the blueprint template
                 (preamble). When False (default), it is appended after (postamble).
 
@@ -582,6 +591,9 @@ class PromptAssemblyService:
 
         # Append cache boundary + dynamic content
         dynamic_parts = []
+        # A project request keeps the per-turn parts out of the prompt (PROJECT_CHANNELS_RFC §5.3): the caller puts
+        # them in the last user message, so the prompt and the history before it do not change between turns.
+        per_turn = dynamic_parts if turn_parts_out is None else turn_parts_out
 
         # pending_notes — orchestrator-produced, TRUSTED zone, no SecurityPort validation
         if agent_notes:
@@ -625,14 +637,14 @@ class PromptAssemblyService:
                 line = f"    - {text}{timing_str}{detail} [id: {note_id}]"
                 note_lines.append(line)
             header = "    // Reminders you set for yourself. Not visible to the user.\n    // STALE BY DESIGN: this is a snapshot taken when the request started and it is NOT\n    // refreshed between delegation turns. If a specialist reports that it created,\n    // updated or deleted a reminder, its result supersedes this block — trust the\n    // result and do not re-delegate the same change because the list still looks old.\n    // Full execution context is stored internally. To update or delete — delegate with the id shown in brackets.\n    // 'repeats' is an RFC 5545 RRULE anchored on the fire time; delegate the new rule verbatim to change it.\n    // IDs are Unix timestamps (ms) — use to gauge reminder age relative to current_date_time."
-            dynamic_parts.append("active_reminders {\n" + header + "\n" + "\n".join(note_lines) + "\n}")
+            per_turn.append("active_reminders {\n" + header + "\n" + "\n".join(note_lines) + "\n}")
 
         if include_datetime:
-            dynamic_parts.append(f"current_date_time {{\n    {current_datetime}\n}}")
+            per_turn.append(f"current_date_time {{\n    {current_datetime}\n}}")
         if query_specific_str:
-            dynamic_parts.append(f"query_specific_context: '''\n{query_specific_str}\n'''")
+            per_turn.append(f"query_specific_context: '''\n{query_specific_str}\n'''")
         if tail_block:
-            dynamic_parts.append(tail_block)
+            per_turn.append(tail_block)
         if session_key:
             dynamic_parts.append(render_session_key(session_key))
         prompt = prompt + "\n\n" + PROMPT_CACHE_BOUNDARY + "\n" + "\n\n".join(dynamic_parts)

@@ -22,8 +22,9 @@ loser re-runs on the new `next_seq`. One commit holds at most 10 MiB: a text ove
 """
 import hashlib
 import json
+import secrets
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from google.cloud import firestore
 from google.api_core.exceptions import NotFound
@@ -43,6 +44,7 @@ from ..domain.project import (
     TurnKind,
     project_record_id,
 )
+from ..domain.system_fingerprint import WORDS
 from ..ports.project_store_port import ProjectStorePort
 from ..utils.logger import logger
 
@@ -92,6 +94,11 @@ def _check_size(what: str, payload: str) -> None:
         raise ProjectContentTooLarge(what, size, MAX_CONTENT_BYTES)
 
 
+def _draw_key() -> str:
+    """The default key source: three words of `WORDS` drawn with `secrets` (composition injects the shared source)."""
+    return "-".join(secrets.choice(WORDS) for _ in range(3))
+
+
 def _record_doc(project: Project) -> Dict[str, Any]:
     data = project.model_dump()
     data["execution"]["tier"] = project.execution.tier.value
@@ -111,9 +118,11 @@ def _turn_meta(turn: ProjectTurn) -> Dict[str, Any]:
 class FirestoreProjectStore(ProjectStorePort):
     """`ProjectStorePort` on Firestore (module docstring). `chunk_bytes` is the inline limit of one text."""
 
-    def __init__(self, db_client: Any, collection: str, chunk_bytes: int = CHUNK_BYTES) -> None:
+    def __init__(self, db_client: Any, collection: str, chunk_bytes: int = CHUNK_BYTES,
+                 draw_key: Callable[[], str] = _draw_key) -> None:
         self._db = db_client
         self._collection = collection
+        self._draw_key = draw_key
         self._chunk_bytes = chunk_bytes
 
     # ------------------------------------------------------------------------------------------------ references
@@ -448,6 +457,7 @@ class FirestoreProjectStore(ProjectStorePort):
             generation = state.generation + 1
             transaction.update(ref, {
                 "session.generation": generation,
+                "session.generation_key": self._draw_key(),    # a new generation, a new provenance key (§5.3)
                 "session.active_from_seq": cut.active_from_seq,
                 "session.kept_seqs": sorted(set(cut.kept_seqs)),
                 "pending_fold_id": None,
