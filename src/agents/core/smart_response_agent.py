@@ -55,7 +55,16 @@ from ...ports.session_store import SessionStore
 from ...ports.prompt_builder_port import PromptBuilderPort
 from ...ports.llm_port import AgentExecutionContext
 from ...infrastructure.task_execution_resolver import ExecutionOverride
-from ...domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY
+from ...domain.complexity_settings import ComplexitySettings
+from ...domain.project import (
+    HISTORY_SESSION_ID_KEY,
+    HISTORY_WINDOW_FULL,
+    HISTORY_WINDOW_KEY,
+    ProjectExecutionSetting,
+    parse_project_session_id,
+)
+from ...domain.project_prompt import project_turn_note_header
+from ...domain.project_turn_keys import PROJECT_EXECUTION_KEY
 from ...domain.project_tool_activity import render_tool_activity
 from ...infrastructure.turn_key import TurnKeySource, draw_turn_key
 from ...infrastructure.turn_fingerprint import keyed_header, neutralize_history, scrub_reply
@@ -74,6 +83,7 @@ from ...infrastructure.memory_fact_tools import (
 
 if TYPE_CHECKING:
     from ...services.history_summary_service import HistorySummaryService
+    from ...services.project_prompt_service import ProjectPromptService
     from ...services.memory_fact_service import MemoryFactService
     from ...services.skill_service import SkillService
     from ...services.workspace_service import WorkspaceService
@@ -252,6 +262,7 @@ class SmartResponseAgent(BaseAgent):
         workspace_service: Optional["WorkspaceService"] = None,
         turn_key_source: Optional[TurnKeySource] = None,
         external_tasks_enabled: bool = False,
+        project_prompts: Optional["ProjectPromptService"] = None,
     ):
         super().__init__(config)
         self.execution_context = execution_context
@@ -278,6 +289,8 @@ class SmartResponseAgent(BaseAgent):
         self.long_turn_registry = long_turn_registry
         self.memory_fact_service = memory_fact_service
         self.workspace_service = workspace_service
+        # The project block, key and setting of a project channel's turn (PROJECT_CHANNELS_RFC §5.3); None: no projects.
+        self._project_prompts = project_prompts
         # Draws the key of each attempt (SYSTEM_TURN_FINGERPRINT_RFC §4.8); `_run` draws it, as a local.
         self._turn_key_source: TurnKeySource = turn_key_source or draw_turn_key
 
@@ -327,7 +340,12 @@ class SmartResponseAgent(BaseAgent):
         list yields the same failure as before → Quick fallback. This is an L2
         retry, not a degradation — see decisions/cross_provider_execution_retry.md.
         """
-        eff = self._resolve_effective(message)
+        try:
+            eff = self._resolve_effective(message)
+        except ValueError as e:   # an unreadable project execution setting: the turn fails, it does not change model
+            self._on_agent_error(e)
+            return AgentResponse.failure(
+                task_id=message.task_id, agent_id=self.agent_id, error=f"Smart response failed: {e}")
         attempted: set[str] = set()
         while True:
             try:
@@ -403,6 +421,10 @@ class SmartResponseAgent(BaseAgent):
         override: Optional[ExecutionOverride] = (
             explicit if isinstance(explicit, ExecutionOverride) else None
         )
+        if override is None:
+            setting = self._project_setting(message.context.get(PROJECT_EXECUTION_KEY))
+            if setting is not None:
+                override = self._project_override(setting)
         pinned = override is not None and override.pinned
         if override is None:
             override = self.resolver.resolve(message.context, self.user_config)
@@ -433,6 +455,43 @@ class SmartResponseAgent(BaseAgent):
             cache_lifetime=override.cache_lifetime,
         )
 
+    @staticmethod
+    def _project_setting(stored: Any) -> Optional[ProjectExecutionSetting]:
+        """The project's execution setting from the plain dict the chat handler stores in the turn's context; None (no
+        pin) when there is none. A dict that does not read back fails the turn: the owner pinned a tier for this
+        project, and running on another model would be a silent degraded flow."""
+        if not stored:
+            return None
+        try:
+            return ProjectExecutionSetting.model_validate(stored)
+        except ValueError as e:
+            logger.error("[SmartResponseAgent] project execution setting unreadable: %s", e)
+            raise
+
+    def _project_override(self, setting: ProjectExecutionSetting) -> ExecutionOverride:
+        """The project's execution setting as a pinned override with the long cache lifetime (PROJECT_CHANNELS_RFC
+        §5.4): its provider, tier and thinking effort apply to every turn, whatever complexity Router reports."""
+        ctx = self.resolver.context_builder.resolve_for_task(
+            "smart", self.user_config,
+            ComplexitySettings(tier=setting.tier, provider_override=setting.provider),
+            cache_lifetime=CacheLifetime.LONG,
+        )
+        return ExecutionOverride.for_context(ctx, setting.thinking_effort, pinned=True)
+
+    async def _project_context(self, history_session_id: Optional[str]):
+        """The project of a `project:` history id (None for any other turn). A project turn with no project prompt
+        service wired, or for a project that does not exist, fails: running it without its rules, snapshot and key would
+        answer from the wrong prompt."""
+        parsed = parse_project_session_id(history_session_id)
+        if parsed is None:
+            return None
+        if self._project_prompts is None:
+            raise RuntimeError("project turn without a project prompt service")
+        project = await self._project_prompts.load(*parsed)
+        if project is None:
+            raise RuntimeError(f"project turn for a missing project {parsed[1]}")
+        return project
+
     async def _run(
         self, message: AgentMessage, eff: _EffectiveExecution
     ) -> AgentResponse:
@@ -456,7 +515,10 @@ class SmartResponseAgent(BaseAgent):
         self._on_agent_start(text)
 
         try:
-            turn_key = self._turn_key_source()  # local only: never self.*, never message.context or engine context
+            project = await self._project_context(history_session_id)
+            # A project's key is drawn once and stored on its record (PROJECT_CHANNELS_RFC §5.3): a key per turn would
+            # change the system prompt every turn. Local only: never self.*, never message.context or engine context.
+            turn_key = project.provenance_key if project else self._turn_key_source()
             enriched_context = message.context.get("enriched_context")
             agent_notes = message.context.get("agent_notes") or []
             prompt_user_id = self.user_id or user_id
@@ -507,6 +569,11 @@ class SmartResponseAgent(BaseAgent):
                     )
                     + "\n}"
                 ]
+            prompt_extra: Dict[str, Any] = {}
+            if project:
+                extra_static_blocks = [*(extra_static_blocks or []), project.block]
+                turn_parts: List[str] = []
+                prompt_extra["turn_parts_out"] = turn_parts
 
             system_prompt = await self.prompt_builder.build_for_agent(
                 agent_type="smart",
@@ -520,6 +587,7 @@ class SmartResponseAgent(BaseAgent):
                 extra_static_blocks=extra_static_blocks,
                 skills_catalog=render_catalog(skills),
                 session_key=turn_key,
+                **prompt_extra,
             )
 
             clock = CURRENT_TURN_CLOCK.get()
@@ -593,6 +661,14 @@ class SmartResponseAgent(BaseAgent):
                         notes=tuple(n for n in agent_notes if isinstance(n, dict)),
                     ),
                 )
+
+            if project and (turn_parts or project.has_skill):
+                # The per-turn parts end the last user message, keyed: the system prompt and the history before
+                # stay the same between turns (PROJECT_CHANNELS_RFC §5.3). In memory only, never stored.
+                header = project_turn_note_header(project.slug, has_skill=project.has_skill, parts=turn_parts)
+                turn_note = MessagePart(text=keyed_header(header, turn_parts, turn_key))
+                last = clean_history[-1]
+                clean_history[-1] = last.model_copy(update={"parts": [*last.parts, turn_note]})
 
             running = await self._load_running_jobs(prompt_user_id, message)
             if running:
@@ -987,6 +1063,7 @@ def create_smart_response_agent(
     memory_fact_service: Optional["MemoryFactService"] = None,
     workspace_service: Optional["WorkspaceService"] = None,
     external_tasks_enabled: bool = False,
+    project_prompts: Optional["ProjectPromptService"] = None,
 ) -> SmartResponseAgent:
     """Factory function to create SmartResponseAgent."""
     agent_id = f"smart_response_agent_{user_id}" if user_id else "smart_response_agent"
@@ -1023,5 +1100,6 @@ def create_smart_response_agent(
         memory_fact_service=memory_fact_service,
         workspace_service=workspace_service,
         external_tasks_enabled=external_tasks_enabled,
+        project_prompts=project_prompts,
     )
 

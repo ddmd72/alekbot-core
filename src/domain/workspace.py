@@ -85,7 +85,26 @@ def _invalid(raw: str, rule: str) -> WorkspaceRefused:
     return WorkspaceRefused(f"invalid workspace path '{raw}': {rule}", reason="path")
 
 
-def parse_workspace_path(raw: object, *, allow_folder: bool = False) -> str:
+_OWNER_ONLY = re.compile(r"^projects/[a-z0-9][a-z0-9-]*/rules\.md$")
+
+
+def is_owner_only_path(path: str) -> bool:
+    """True for a project's `rules.md` (PROJECT_CHANNELS_RFC §5.3): the owner's own lines, written only by the owner. No model
+    command and no background write changes it, moves it or removes it."""
+    return _OWNER_ONLY.fullmatch(path) is not None
+
+
+def parse_workspace_path(raw: object, *, allow_folder: bool = False, writable: bool = False) -> str:
+    """The path without its `workspace:` prefix (§6). With `writable` (a path a command or a background write
+    changes) an owner-only file is refused; this is the one place that rule lives."""
+    path = _parse_workspace_path(raw, allow_folder=allow_folder)
+    if writable and is_owner_only_path(path):
+        raise WorkspaceRefused(
+            f"{path} is the owner's file: only the owner changes it; you can read it with view", reason="owner_only")
+    return path
+
+
+def _parse_workspace_path(raw: object, *, allow_folder: bool = False) -> str:
     """The path without its `workspace:` prefix (§6).
 
     With `allow_folder` (view, history) also "" for the whole workspace, or a folder prefix ending in "/"; a bare

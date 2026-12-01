@@ -1,7 +1,8 @@
 """The project session (docs/10_rfcs/PROJECT_CHANNELS_RFC.md §4, §5.2, §5.3): create a project, load the current
 generation, append owner, member and background turns, mark an owner turn's start, read the project's provenance key.
 
-The provenance key is drawn once, when the project is created (owner decision, §5.3); the drawing function is injected
+The provenance key is drawn when the project is created and again at every cut (§5.3, one key per generation); the
+drawing function is injected
 (composition passes the turn-key source of `src/infrastructure/turn_key.py`, which services may not import).
 """
 from datetime import datetime, timezone
@@ -12,6 +13,7 @@ from ..domain.project import (
     Project,
     ProjectExecutionSetting,
     ProjectSession,
+    ProjectSessionState,
     ProjectTurn,
     ProjectTurnDraft,
     TurnKind,
@@ -40,11 +42,12 @@ class ProjectSessionService:
 
     async def create_project(self, user_id: str, slug: str, template: str, execution: ProjectExecutionSetting,
                              state_snapshot: str = "") -> Project:
-        """The user's project `slug`, created with a freshly drawn provenance key and the first generation's state
-        snapshot when it does not exist yet; an existing project is returned as stored (its key is never drawn
-        again)."""
+        """The user's project `slug`, created with a freshly drawn provenance key (generation 0's) and the first
+        generation's state snapshot when it does not exist yet; an existing project is returned as stored (its key is
+        never drawn again; the store draws the next generation's key at each cut)."""
+        key = self._draw_key()
         project = Project(user_id=user_id, slug=slug, template=template, created_at=_now(), execution=execution,
-                          provenance_key=self._draw_key())
+                          provenance_key=key, session=ProjectSessionState(generation_key=key))
         if await self._store.create_project(project, state_snapshot):
             logger.info("[ProjectSession] created %s (template %s)", project.record_id, template)
             return project
@@ -70,9 +73,9 @@ class ProjectSessionService:
         return None if session is None else turns_to_history(session.turns)
 
     async def provenance_key(self, user_id: str, slug: str) -> Optional[str]:
-        """The project's provenance key, drawn once at create; None when there is no such project."""
+        """The provenance key of the project's current generation; None when there is no such project."""
         project = await self._store.get_project(user_id, slug)
-        return None if project is None else project.provenance_key
+        return None if project is None else project.current_key
 
     async def mark_owner_turn_start(self, user_id: str, slug: str) -> datetime:
         """Record that an owner turn starts now and return the mark; the turn carries it to `append_owner_turn`."""

@@ -39,12 +39,15 @@ class PromptBuilderPort(ABC):
         include_datetime: bool = False,
         skills_catalog: Optional[str] = None,
         session_key: Optional[str] = None,
+        turn_parts_out: Optional[List[str]] = None,
     ) -> str:
         """
         Build complete system prompt string for the given agent type.
 
         `session_key`: the orchestrator's key for this attempt (SYSTEM_TURN_FINGERPRINT_RFC §4.2); None = no
         `session_key` block.
+        `turn_parts_out`: a project request's empty list (PROJECT_CHANNELS_RFC §5.3); the per-turn parts (reminders,
+        date, query-specific context, blueprint tail) are appended to it instead of the prompt. None: unchanged.
 
         Returns:
             Fully formatted system prompt string.

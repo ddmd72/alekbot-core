@@ -354,3 +354,48 @@ async def test_active_reminders_block_absent_without_notes():
     )
 
     assert "active_reminders" not in result
+
+
+# --- project request: the per-turn parts leave the prompt (PROJECT_CHANNELS_RFC §5.3) -------------------------
+
+_NOTES = [{"note_id": "1786748921043", "text": "Get ready for the visit"}]
+
+
+async def _project_inject(service, parts, **kw):
+    return await service._inject_runtime_context(
+        prompt=TEMPLATE, biographical_facts=[], conversation_history=[], user_id="test_user",
+        agent_notes=_NOTES, query_specific_context="**Query-Specific Context:**\n- the venue changed",
+        include_datetime=True, tail_block="tail { rule }", session_key="lamp-orbit-fern",
+        turn_parts_out=parts, **kw)
+
+
+@pytest.mark.asyncio
+async def test_a_project_request_moves_the_per_turn_parts_out_of_the_prompt():
+    parts = []
+    result = await _project_inject(_make_service(), parts)
+    assert [p.split("\n", 1)[0] for p in parts] == [
+        "active_reminders {", "current_date_time {", "query_specific_context: '''", "tail { rule }"]
+    for gone in ("active_reminders", "current_date_time", "query_specific_context", "tail { rule }"):
+        assert gone not in result
+    tail = result.split(PROMPT_CACHE_BOUNDARY, 1)[1]
+    assert tail.strip().startswith("session_key") and "lamp-orbit-fern" in tail
+
+
+@pytest.mark.asyncio
+async def test_a_project_prompt_is_the_same_on_every_turn():
+    service = _make_service()
+    first = await _project_inject(service, [])
+    second = await service._inject_runtime_context(
+        prompt=TEMPLATE, biographical_facts=[], conversation_history=[], user_id="test_user",
+        agent_notes=[{"note_id": "1", "text": "another reminder"}], include_datetime=True,
+        query_specific_context="**Query-Specific Context:**\n- another fact", tail_block="tail { rule }",
+        session_key="lamp-orbit-fern", turn_parts_out=[])
+    assert first == second
+
+
+@pytest.mark.asyncio
+async def test_an_ordinary_request_keeps_the_per_turn_parts_after_the_boundary():
+    result = await _project_inject(_make_service(), None)
+    tail = result.split(PROMPT_CACHE_BOUNDARY, 1)[1]
+    assert tail.index("active_reminders") < tail.index("current_date_time") < tail.index("query_specific_context") \
+        < tail.index("tail { rule }") < tail.index("session_key")

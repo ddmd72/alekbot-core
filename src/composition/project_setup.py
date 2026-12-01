@@ -25,7 +25,7 @@ class Projects:
 def build_projects(db_client: Any, env_config: EnvironmentConfig, *, session_store: SessionStore,
                    users: Optional[UserRepository] = None,
                    whitelist: Optional[WhitelistRepository] = None) -> Projects:
-    store = FirestoreProjectStore(db_client, env_config.projects_collection)
+    store = FirestoreProjectStore(db_client, env_config.projects_collection, draw_key=draw_turn_key)
     # A member's message is stored only while the owner is active and whitelisted (read fresh, §5.1).
     access = ProjectOwnerAccess(users, whitelist) if users is not None and whitelist is not None else None
     sessions = ProjectSessionService(store, draw_key=draw_turn_key,

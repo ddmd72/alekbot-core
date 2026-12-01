@@ -27,6 +27,7 @@ SECRET_FIELDS: FrozenSet[str] = frozenset({
     "api_key", "key_digest", "pin_digest", "duress_digest", "refresh_hash", "webhook_secret", "signing_key",
     "credential_id", "ciphertext", "encrypted_key", "wrapped_key",
     "provenance_key",     # a project's key for model-written text (PROJECT_CHANNELS_RFC §5.3): never leaves the system
+    "generation_key",     # the key of a project's current generation (rotated at each cut): the same
 })
 
 

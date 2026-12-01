@@ -48,6 +48,7 @@ from src.composition.memory_setup import Memory, build_memory
 from src.composition.notification_setup import Notifications, build_notifications
 from src.composition.operations_setup import Operations, build_billing_agent, build_operations
 from src.composition.project_setup import Projects, build_projects
+from src.services.project_prompt_service import ProjectPromptService
 from src.services.project_session_service import ProjectSessionService
 from src.services.project_session_target import ProjectSessionTarget
 from src.composition.session_routing_setup import SessionRouting, build_session_routing
@@ -228,6 +229,8 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     projects = build_projects(db_client, env_config, session_store=container.session_store, users=identity.user_repo,
                               whitelist=identity.whitelist_repo)
     container.history_reader = projects.history_reader
+    if container.workspace_store is not None:   # a project's rules live in the workspace
+        container.project_prompts = ProjectPromptService(projects.store, container.workspace_store)
     coordinator = _build_coordinator(container, ops, billing_agent)
     job_registry, image_registry, video_registry = _build_generation_registries(
         config, boot.deploy_topology, ops.task_queue)

@@ -47,6 +47,9 @@ class TestTurnKeyCarriage:
             (UserPromptBuilder.build_for_agent, "session_key"),
             (PromptAssemblyService.assemble, "session_key"),
             (DelegationEngine.execute, "turn_key"),
+            (PromptBuilderPort.build_for_agent, "turn_parts_out"),
+            (UserPromptBuilder.build_for_agent, "turn_parts_out"),
+            (PromptAssemblyService.assemble, "turn_parts_out"),
         ]:
             assert inspect.signature(fn).parameters[name].default is None, fn
 

@@ -236,3 +236,29 @@ async def test_the_projects_area_holds_the_records_without_the_provenance_key_an
 async def test_a_graph_without_the_project_store_has_no_projects_area(world):
     files = await world.files()
     assert "projects/projects.jsonl" not in files and "projects/turns.jsonl" not in files
+
+
+async def test_the_projects_area_holds_no_generation_key_after_a_cut(world):
+    from src.adapters.firestore_project_store import FirestoreProjectStore
+    from src.domain.project import PendingFold, ProjectExecutionSetting, SessionCut
+    from src.domain.user import PerformanceTier
+    from src.services.project_session_service import ProjectSessionService
+    from tests.support.firestore_eval import EvalDb
+
+    store = FirestoreProjectStore(EvalDb(), "eval_projects", draw_key=lambda: "second-draw-key")
+    sessions = ProjectSessionService(store, draw_key=lambda: "amber-falcon-river")
+    project = await sessions.create_project(
+        ALEX, "demo-project", "demo-template", ProjectExecutionSetting(provider="claude", tier=PerformanceTier.BALANCED))
+    await store.save_pending_fold(ALEX, "demo-project", PendingFold(
+        fold_id="f1", generation=0, active_from_seq=1, kept_seqs=[], output={}, stored_at=project.created_at))
+    assert await store.commit_cut(ALEX, "demo-project", SessionCut(
+        fold_id="f1", expected_generation=0, active_from_seq=1, state_snapshot="# State"))
+    assert (await store.get_project(ALEX, "demo-project")).session.generation_key == "second-draw-key"
+    service = world.build(projects=store)
+
+    files = {}
+    async for chunk in service.export(ALEX, ALEX_ACC):
+        files.setdefault(chunk.name, bytearray()).extend(chunk.data)
+    blob = b"".join(bytes(d) for d in files.values())
+
+    assert b"second-draw-key" not in blob and b"generation_key" not in blob and b"amber-falcon-river" not in blob

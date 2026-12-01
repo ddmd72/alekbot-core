@@ -212,6 +212,7 @@ class UserAgentFactory(AgentFactoryPort):
         self.user_repo = user_repo
         self.session_store = services.session_store
         self.history_reader = services.history_reader or services.session_store
+        self.project_prompts = services.project_prompts
         self.embedding_service = services.embedding_service
         self.fact_search = fact_search
         self.repository = services.repository
@@ -487,6 +488,7 @@ class UserAgentFactory(AgentFactoryPort):
             memory_fact_service=self.memory_fact_service,
             workspace_service=self.workspace_service,
             long_turn_registry=self.long_turn_registry, external_tasks_enabled=effective.external_tasks_enabled,
+            project_prompts=self.project_prompts,
         )
 
         notes_agent = None

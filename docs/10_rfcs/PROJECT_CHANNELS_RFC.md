@@ -44,8 +44,9 @@ is not cut while the work goes on.
 - **Tool results can be trimmed later, by the model, behind a switch.** At the end of a turn the model may choose
   which of that turn's tool results stay word for word in the session and write one line for each one it drops; the
   full result is never lost. The switch is turned on only after measurement and tuned by its results.
-- **The provenance key is drawn once per project.** It gives little today; one key per project, kept in the system
-  prompt, is enough.
+- **The provenance key is drawn once per generation** (changed 2026-12-01 from once per project). The snapshot already
+  changes the prompt at every fold, so a new key at the cut costs no cache, and a key that leaked into a request log
+  is valid for one generation only.
 - **One idle timer for every provider.** The prompt cache life is chosen per provider to serve the timer, never the
   other way round.
 - **The fold is done by the same model that ran the session**, over the same prefix.
@@ -340,13 +341,14 @@ project request. The note stays in the user message on OpenAI and Grok too: thei
 must carry only stable text (the constant anchor and the persona block), or the whole history would follow a changed
 item.
 
-**The provenance key is drawn once per project** (owner decision), stored on the project record, and stays where
+**The provenance key is drawn once per generation** (owner decision, 2026-12-01): at create and again in the cut's
+transaction (`ProjectSessionState.generation_key`; `Project.provenance_key` is generation 0's), and stays where
 `SYSTEM_TURN_FINGERPRINT_RFC.md` puts it, at the end of the system prompt; that RFC draws it per turn. A key drawn per
 turn would change the system prompt every turn, and everything after it — the whole history — would be written to the
 cache again on every turn. The key lets the model tell which text in the current user message was put there by code;
 it is never written into stored turns or the archive (anchors and notes are in memory only), it is scrubbed from
 replies and tool-call arguments, and tool results are never keyed. Residual risk: a key that ever leaked into stored
-text would stay valid for the life of the project; the scrubbing that guards the per-turn key guards this one too.
+text (a request log, a telemetry row) stays valid until the next cut, one generation at most; the scrubbing that guards the per-turn key guards this one too.
 
 **Tool list.** Owner turns are interactive, so their tool list is stable across a session. A background turn (a
 reminder run into the project) has no `interactive_delivery` and so a different list: it rebuilds the cache for itself
@@ -850,7 +852,7 @@ The voice companion becomes one more way into a project, with no channel of its 
   archive, searchable by the agent.
 - The skill's full text sits in the cached static prompt and the turn note near the end of the context points at it;
   the concept left open which of the two carries the text.
-- The provenance key is drawn once per project (§5.3, owner decision) — a delta to `SYSTEM_TURN_FINGERPRINT_RFC.md`.
+- The provenance key is drawn once per generation (§5.3, owner decision) — a delta to `SYSTEM_TURN_FINGERPRINT_RFC.md`.
 - "Keep the previous version on failure" is met by checking before any write: a failing fold writes nothing, so no
   restore is needed.
 - The session belongs to the project, so a rebound project continues its session.

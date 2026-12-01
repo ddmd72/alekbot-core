@@ -119,8 +119,9 @@ class ProjectStorePort(ABC):
     async def commit_cut(self, user_id: str, slug: str, cut: SessionCut) -> bool:
         """When the record's generation is `cut.expected_generation`, the stored pending fold is `cut.fold_id` and the
         cut's `active_from_seq` and `kept_seqs` equal the range that fold stored:
-        generation + 1, `active_from_seq`, `kept_seqs` and the state snapshot from the cut, and the pending fold
-        removed; True. False (nothing written) on another generation, another or no pending fold, another range, or no
+        generation + 1, `active_from_seq`, `kept_seqs` and the state snapshot from the cut, a freshly drawn
+        provenance key for the new generation (`ProjectSessionState.generation_key`, same transaction), and the
+        pending fold removed; True. False (nothing written) on another generation, another or no pending fold, another range, or no
         such project.
         A cut whose start is outside `active_from_seq`..`next_seq`, or that keeps a turn outside the current generation
         or at or past its start, raises ValueError; a snapshot one commit cannot hold raises `ProjectContentTooLarge`."""
