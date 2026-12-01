@@ -39,6 +39,7 @@ def _make_registry() -> AgentRegistry:
 def _make_handler():
     channel_binding = MagicMock()
     channel_binding.bind = AsyncMock()
+    channel_binding.get_fresh = AsyncMock(return_value=None)
 
     coordinator = MagicMock()
     coordinator._registry = _make_registry()
