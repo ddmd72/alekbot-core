@@ -147,8 +147,8 @@ class TestExecutionOverrideContract:
 
     def test_field_set(self):
         names = {f.name for f in dataclasses.fields(ExecutionOverride)}
-        # S6: intent_remap deleted; PROJECT_CHANNELS_RFC §5.4: cache_lifetime added
-        assert names == {"execution_context", "thinking_effort", "cache_lifetime"}
+        # S6: intent_remap deleted; PROJECT_CHANNELS_RFC §5.4: cache_lifetime added; §5.1: pinned added
+        assert names == {"execution_context", "thinking_effort", "cache_lifetime", "pinned"}
 
     def test_field_types(self):
         # Verify the dataclass declares the documented types.
