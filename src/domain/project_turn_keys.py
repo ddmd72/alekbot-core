@@ -7,3 +7,4 @@ tool activity of this turn, and the prompt size of the turn's last LLM call.
 PROJECT_SLUG_CONTEXT_KEY = "project_slug"
 TOOL_ACTIVITY_METADATA_KEY = "project_tool_activity"
 LAST_PROMPT_TOKENS_METADATA_KEY = "last_prompt_tokens"
+FALLBACK_ANSWER_METADATA_KEY = "fallback_answer"   # set by the handler on a response that is the fallback's, not the routed turn's

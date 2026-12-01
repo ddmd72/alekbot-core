@@ -222,6 +222,14 @@ class TestOwnerTurn:
         await world.handler.handle_message(turn_context("plan the week"), channel)
         assert channel.sent == [ANSWER] and await world.turns() == []
 
+    async def test_a_channel_bound_by_another_instance_is_a_project_channel_on_its_next_turn(self, world):
+        await world.projects.create_project(OWNER, SLUG, "demo-template", SETTING)
+        await world.handler.handle_message(turn_context("one"), Channel())    # the cache now holds "not bound"
+        world.ports.docs[CHANNEL] = project_binding()                         # another instance binds
+        await world.handler.handle_message(turn_context("two"), Channel())
+        [turn] = await world.turns()
+        assert turn.text == "two"
+
     async def test_a_binding_change_by_another_instance_is_seen_on_the_turn_path(self, world):
         await world.bind()
         await world.handler.handle_message(turn_context("one"), Channel())    # the cache now holds the project binding
@@ -229,6 +237,65 @@ class TestOwnerTurn:
         world.contexts.clear()
         await world.handler.handle_message(turn_context("two"), Channel())
         assert HISTORY_SESSION_ID_KEY not in world.contexts[0]
+
+
+class TestFallbackAnswer:
+    """When the routed turn failed and the fallback answered, the reply is delivered but never stored as the
+    assistant's answer; the owner's message is stored with no assistant part."""
+
+    APOLOGY = "Sorry, something went wrong; try again."
+
+    def _with_fallback(self, world: World, answer: str = APOLOGY) -> None:
+        fallback = MagicMock()
+
+        async def quick(failed, context, parts, origin_platform=None):
+            if failed.status.value == "success":
+                return failed
+            return AgentResponse.success(task_id="t1", agent_id="quick", result=SmartResponse(text=answer))
+
+        fallback.try_quick_fallback = AsyncMock(side_effect=quick)
+        world.handler._fallback_service = fallback
+
+    async def test_the_apology_is_delivered_and_only_the_owners_message_is_stored(self, world):
+        await world.bind()
+        self._with_fallback(world)
+        world.response = AgentResponse.failure(task_id="t1", agent_id="smart", error="provider down")
+        channel = Channel()
+
+        await world.handler.handle_message(turn_context("plan the week"), channel)
+
+        assert channel.sent == [self.APOLOGY]
+        [turn] = await world.turns()
+        assert (turn.kind, turn.author_user_id, turn.text, turn.prompt_text) == (
+            TurnKind.MEMBER, OWNER, "plan the week", "Owner: plan the week")
+        assert turn.answer == ""
+        history = await world.projects.load_history(f"project:{OWNER}:{SLUG}")
+        assert [m.role for m in history] == ["user"] and self.APOLOGY not in history[0].parts[0].text
+        project = await world.projects.get_project(OWNER, SLUG)
+        assert project is not None and project.session.last_finished_owner_turn_started_at is None
+
+    async def test_a_successful_routed_turn_is_stored_as_usual_with_a_fallback_service_present(self, world):
+        await world.bind()
+        self._with_fallback(world)
+        await world.handler.handle_message(turn_context("plan the week"), Channel())
+        [turn] = await world.turns()
+        assert (turn.kind, turn.answer) == (TurnKind.OWNER, ANSWER)
+
+    async def test_an_empty_owner_message_with_a_fallback_answer_stores_nothing(self, world):
+        await world.bind()
+        self._with_fallback(world)
+        world.response = AgentResponse.failure(task_id="t1", agent_id="smart", error="provider down")
+        await world.handler.handle_message(turn_context("  "), Channel())
+        assert await world.turns() == []
+
+    async def test_a_store_failure_for_the_unanswered_message_is_logged_not_raised(self, world, monkeypatch):
+        await world.bind()
+        self._with_fallback(world)
+        world.response = AgentResponse.failure(task_id="t1", agent_id="smart", error="provider down")
+        monkeypatch.setattr(world.projects, "append_member_turn", AsyncMock(side_effect=RuntimeError("boom")))
+        channel = Channel()
+        await world.handler.handle_message(turn_context("plan the week"), channel)
+        assert channel.sent == [self.APOLOGY]
 
 
 class TestMemberTurn:

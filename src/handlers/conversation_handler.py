@@ -95,7 +95,8 @@ from ..domain.channel_binding import ChannelBinding
 from ..domain.session_mode import SessionMode
 from ..domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, project_session_id
 from ..domain.project_turn_keys import (
-    LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_SLUG_CONTEXT_KEY, TOOL_ACTIVITY_METADATA_KEY,
+    FALLBACK_ANSWER_METADATA_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_SLUG_CONTEXT_KEY,
+    TOOL_ACTIVITY_METADATA_KEY,
 )
 from ..utils.telemetry import get_trace_ids
 
@@ -1190,13 +1191,10 @@ class ConversationHandler(ConversationHandlerPort):
                     logger.debug("Failed to remove temp file %s", path)
 
     async def _binding_for_turn(self, channel_id: str) -> Optional[ChannelBinding]:
-        """The channel's binding for a turn: the cached read, and for a project binding one more read from the store
-        (PROJECT_CHANNELS_RFC §5.1), so an unbind or a rebind made by another instance during a deploy overlap is
-        seen before a turn is stored under a project that no longer owns the channel."""
-        binding = await self._channel_binding.get(channel_id)   # type: ignore[union-attr]
-        if binding is not None and binding.is_project:
-            return await self._channel_binding.get_fresh(channel_id)   # type: ignore[union-attr]
-        return binding
+        """The channel's binding for a turn, read from the store, never from the five-minute cache (PROJECT_CHANNELS_RFC
+        §5.1): a channel bound or unbound by another instance (a deploy overlap) must not run as an ordinary channel
+        and lose its project turns into the channel session."""
+        return await self._channel_binding.get_fresh(channel_id)   # type: ignore[union-attr]
 
     async def _project_history_id(self, context: MessageContext) -> Optional[tuple]:
         """`(history session id, slug)` when the owner's current channel is a project's workroom, else None (a lookup
@@ -1261,6 +1259,9 @@ class ConversationHandler(ConversationHandlerPort):
             return
         meta = response.metadata or {}
         text = "\n\n".join(p.text for p in user_parts if p.text)
+        if meta.get(FALLBACK_ANSWER_METADATA_KEY):
+            await self._save_unanswered_owner_message(mode, context, text, turn_id)
+            return
         tokens = meta.get(LAST_PROMPT_TOKENS_METADATA_KEY)
         try:
             await retry_store_write(
@@ -1274,6 +1275,23 @@ class ConversationHandler(ConversationHandlerPort):
         except Exception as e:
             logger.error("❌ [ConversationHandler] project turn save failed for %s: %s", mode.project_slug, e,
                          exc_info=True)
+
+    async def _save_unanswered_owner_message(self, mode: SessionMode, context: MessageContext, text: str,
+                                             turn_id: str) -> None:
+        """The owner's message of a turn whose reply was the fallback's: stored with no assistant part, so nothing the
+        owner wrote is lost and the fallback's words never become the assistant's answer. It is a user-only turn (the
+        project store has no user-only owner turn), labelled with the owner's name; it is not owner activity."""
+        if not text.strip() or self._projects is None or mode.project_owner_id is None or mode.project_slug is None:
+            return
+        try:
+            owner = await self.agent_factory.user_repo.get_user(mode.project_owner_id)
+            name = _plain_label(getattr(owner, "display_name", "") or "") or "Owner"
+            await self._projects.append_member_turn(
+                mode.project_owner_id, mode.project_slug, turn_id=turn_id, author_user_id=mode.project_owner_id,
+                author_display_name=name, text=text, prompt_text=f"{name}: {text}")
+            self._log_project_turn("owner_unanswered", mode.project_slug)
+        except Exception:
+            logger.error("[ProjectTurn] unanswered owner message not stored for %s", mode.project_slug, exc_info=True)
 
     async def _post_review_reply_answer(
         self, context: MessageContext, response_channel: ResponseChannel, mode: SessionMode,
@@ -1309,9 +1327,14 @@ class ConversationHandler(ConversationHandlerPort):
         response = await self.coordinator.route_message(message)
         clock = CURRENT_TURN_CLOCK.get()
         if self._fallback_service is not None and not (clock is not None and clock.marked):
+            routed = response
             response = await self._fallback_service.try_quick_fallback(
                 response, context, message_parts, origin_platform=origin_platform,
             )
+            if routed.status != AgentStatus.SUCCESS:
+                # The reply is the fallback's apology or Quick's answer, not the routed turn's: a project turn does
+                # not store it as the assistant's answer.
+                response.metadata = {**(response.metadata or {}), FALLBACK_ANSWER_METADATA_KEY: True}
         return response
 
     async def _run_agent_turn(self, message, context, message_parts, agent_context, long_turns,
