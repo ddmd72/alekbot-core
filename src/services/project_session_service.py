@@ -5,7 +5,7 @@ The provenance key is drawn once, when the project is created (owner decision, Â
 (composition passes the turn-key source of `src/infrastructure/turn_key.py`, which services may not import).
 """
 from datetime import datetime, timezone
-from typing import Callable, List, Optional
+from typing import Awaitable, Callable, List, Optional
 
 from ..domain.llm import Message
 from ..domain.project import (
@@ -30,9 +30,13 @@ def _now() -> datetime:
 class ProjectSessionService:
     """The session operations the turn path, notify and the fold use, over `ProjectStorePort`."""
 
-    def __init__(self, store: ProjectStorePort, draw_key: Callable[[], str]) -> None:
+    def __init__(self, store: ProjectStorePort, draw_key: Callable[[], str],
+                 owner_allowed: Optional[Callable[[str], Awaitable[bool]]] = None) -> None:
+        """`owner_allowed`: whether a project's owner is still active and whitelisted (`ProjectOwnerAccess.allowed`);
+        a member's message is stored only then. None: no check."""
         self._store = store
         self._draw_key = draw_key
+        self._owner_allowed = owner_allowed
 
     async def create_project(self, user_id: str, slug: str, template: str, execution: ProjectExecutionSetting,
                              state_snapshot: str = "") -> Project:
@@ -99,7 +103,12 @@ class ProjectSessionService:
     async def append_member_turn(self, user_id: str, slug: str, *, turn_id: str, author_user_id: str,
                                  author_display_name: str, text: str, prompt_text: str) -> Optional[ProjectTurn]:
         """Store another member's message (never answered) once per `turn_id` (the platform message's id).
-        `prompt_text` is the labelled text the history sends; the label is the caller's (model-facing wording)."""
+        `prompt_text` is the labelled text the history sends; the label is the caller's (model-facing wording). Not stored
+        (None) when the owner is no longer active and whitelisted."""
+        if self._owner_allowed is not None and not await self._owner_allowed(user_id):
+            logger.warning("[ProjectSession] member turn for %s:%s dropped: the owner is not active and whitelisted",
+                           user_id[:8], slug)
+            return None
         return await self._append(user_id, slug, turn_id, ProjectTurnDraft(
             kind=TurnKind.MEMBER, created_at=_now(), author_user_id=author_user_id,
             author_display_name=author_display_name, text=text, prompt_text=prompt_text))

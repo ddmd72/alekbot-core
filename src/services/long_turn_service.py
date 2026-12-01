@@ -9,7 +9,7 @@ import uuid
 from typing import TYPE_CHECKING, List, Optional
 
 from ..domain.llm import Message, MessagePart
-from ..domain.project import parse_project_session_id
+from ..domain.project import TurnKind, parse_project_session_id, turns_to_history
 from ..domain.long_turn import LongTurnRecord, LongTurnStatus, RetryVerdict
 from ..domain.turn_clock import HEARTBEAT_S, NOTICE_AFTER_S, STALE_AFTER_S, TurnClock
 from ..ports.long_turn_registry import LongTurnRegistry
@@ -64,8 +64,7 @@ class LongTurnService:
         async def fetch_since(since: float) -> List[Message]:
             try:
                 if self._is_project(session_id):
-                    history = await asyncio.wait_for(
-                        self._projects.load_history(session_id), FETCH_SINCE_TIMEOUT_S) or []  # type: ignore[union-attr]
+                    history = await asyncio.wait_for(self._without_members(session_id), FETCH_SINCE_TIMEOUT_S)
                     return [m for m in history if m.created_at > since]
                 session = await asyncio.wait_for(
                     self._sessions.load_session(session_id), FETCH_SINCE_TIMEOUT_S)
@@ -77,6 +76,17 @@ class LongTurnService:
             return [m for m in history if m.created_at > since]
 
         return TurnClock.start(fetch_since=fetch_since)
+
+    async def _without_members(self, session_id: str) -> List[Message]:
+        """A project session's history without the member turns: the note of what arrived while a long turn ran is a
+        system-voice text, and another member's words must never enter it (they reach the next turn as history)."""
+        parsed = parse_project_session_id(session_id)
+        if parsed is None or self._projects is None:
+            raise ValueError(f"not a project session id: {session_id}")
+        session = await self._projects.load_session(*parsed)
+        if session is None:
+            return []
+        return turns_to_history([t for t in session.turns if t.kind is not TurnKind.MEMBER])
 
     def _is_project(self, session_id: str) -> bool:
         return self._projects is not None and parse_project_session_id(session_id) is not None

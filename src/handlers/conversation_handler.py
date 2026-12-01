@@ -694,6 +694,13 @@ class ConversationHandler(ConversationHandlerPort):
             logger.info(f"📥 Received text ({len(context.text)} chars)")
         start_time = time.time()
 
+        if context.metadata.get("event_type") == "app_mention" and await self._is_project_channel(
+                context.metadata.get("mention_channel")):
+            # A project channel depends on plain message events: the same text arrives as a message too, so the
+            # mention is dropped here instead of becoming a second turn (PROJECT_CHANNELS_RFC §5.1).
+            logger.info("[ProjectTurn] app_mention in a project channel dropped (delivered as a message)")
+            return
+
         # --- Resolve session mode from channel binding ---
         channel_id = context.metadata.get("channel")
         binding = None
@@ -1194,6 +1201,17 @@ class ConversationHandler(ConversationHandlerPort):
         §5.1): a channel bound or unbound by another instance (a deploy overlap) must not run as an ordinary channel
         and lose its project turns into the channel session."""
         return await self._channel_binding.get_fresh(channel_id)   # type: ignore[union-attr]
+
+    async def _is_project_channel(self, channel_id: Optional[str]) -> bool:
+        """True when the channel is a project's workroom (fresh read); a missing id or a failed read is False."""
+        if self._channel_binding is None or not channel_id:
+            return False
+        try:
+            binding = await self._binding_for_turn(channel_id)
+        except Exception:
+            logger.error("Channel binding lookup failed", exc_info=True)
+            return False
+        return binding is not None and bool(getattr(binding, "is_project", False))
 
     async def _project_history_id(self, context: MessageContext) -> Optional[tuple]:
         """`(history session id, slug)` when the owner's current channel is a project's workroom, else None (a lookup
@@ -1952,7 +1970,7 @@ class ConversationHandler(ConversationHandlerPort):
         if not channel_id:
             return False
         try:
-            binding = await self._channel_binding.get(channel_id)
+            binding = await self._binding_for_turn(channel_id)
         except Exception:
             logger.error("Channel binding lookup failed for $new", exc_info=True)
             return False
@@ -1997,7 +2015,7 @@ class ConversationHandler(ConversationHandlerPort):
                 self._ui_string(context, UIMessage.GEO_UNAVAILABLE), thread_id=context.thread_id)
             return None
         channel_id = context.metadata.get("channel")
-        if self._channel_binding and channel_id and await self._channel_binding.get(channel_id):
+        if self._channel_binding and channel_id and await self._binding_for_turn(channel_id):
             await response_channel.send_message(
                 self._ui_string(context, UIMessage.GEO_BOUND_CHANNEL), thread_id=context.thread_id)
             return None
@@ -2151,9 +2169,15 @@ class ConversationHandler(ConversationHandlerPort):
 
         registry = self.coordinator._registry
 
+        if arg != "list" and arg and await self._is_project_channel(channel_id):
+            # A project channel's binding is changed only by the project command, by anyone, the owner included.
+            await response_channel.send_message(
+                self._ui_string(context, UIMessage.PROJECT_CHANNEL_BINDING_LOCKED), thread_id=context.thread_id)
+            return
+
         if not arg:
             # $agent — show current binding status
-            binding = await self._channel_binding.get(channel_id)
+            binding = await self._binding_for_turn(channel_id)
             if binding:
                 await response_channel.send_message(
                     f"This channel is bound to `{binding.agent_type}` (intent: `{binding.intent}`).\n"
@@ -2627,7 +2651,7 @@ class ConversationHandler(ConversationHandlerPort):
 
         # Bound channels cannot be primary
         if self._channel_binding:
-            binding = await self._channel_binding.get(channel_id)
+            binding = await self._binding_for_turn(channel_id)
             if binding:
                 await response_channel.send_message(
                     "Bound channels cannot be primary. "

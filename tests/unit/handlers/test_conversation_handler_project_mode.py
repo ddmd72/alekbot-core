@@ -92,13 +92,17 @@ class Channel:
     async def get_status_phrase(self, *a, **kw):
         return "thinking"
 
+    async def send_document_link(self, url, label, thread_id=None):
+        self.sent.append(label)
+
 
 class World:
-    def __init__(self, owner_active: bool = True) -> None:
+    def __init__(self, owner_active: bool = True, owner_allowed=None) -> None:
         self.ports = Bindings()
         self.bindings = ChannelBindingService(self.ports)
         self.store = FirestoreProjectStore(EvalDb(), "eval_projects")
-        self.projects = ProjectSessionService(self.store, draw_key=lambda: "amber-falcon-river")
+        self.projects = ProjectSessionService(self.store, draw_key=lambda: "amber-falcon-river",
+                                              owner_allowed=owner_allowed)
         self.contexts: List[Dict[str, Any]] = []
         self.response = AgentResponse.success(
             task_id="t1", agent_id="smart", result=SmartResponse(text=ANSWER),
@@ -123,6 +127,7 @@ class World:
         self.skills = MagicMock()
         self.skills.save_draft = AsyncMock(return_value=("notes", 2))
         self.geo = MagicMock()
+        self.geo.issue_link = AsyncMock(return_value="https://app.example/geo/x")
         self.handler = ConversationHandler(
             coordinator=coordinator, agent_factory=self.factory, channel_binding_service=self.bindings,
             global_config=ConsolidationSettings(threshold=50, batch_size=30),
@@ -424,3 +429,89 @@ class TestCommandsAndWriters:
         world.factory.get_session_store = MagicMock(return_value=store)
         await world.handler.handle_command("skill save ab12", turn_context("$skill save ab12"), Channel())
         store.append_messages_batch.assert_awaited_once()
+
+
+def mention_context(text: str, channel: str = CHANNEL) -> MessageContext:
+    """As the Slack adapter builds an app_mention: no `channel` key, the channel under `mention_channel`."""
+    return MessageContext(text=text, session_id=f"{OWNER}:{channel}", user_id=OWNER, account_id="acc-1", language="en",
+                          metadata={"event_type": "app_mention", "mention_channel": channel, "platform": "slack"})
+
+
+class TestMentions:
+    async def test_a_mention_in_a_project_channel_is_dropped_the_message_event_carries_the_turn(self, world):
+        await world.bind()
+        channel = Channel()
+        await world.handler.handle_message(mention_context("<@U0BOT> plan the week"), channel)
+        world.coordinator.route_message.assert_not_awaited()
+        assert channel.sent == [] and channel.statuses == 0 and await world.turns() == []
+
+    async def test_a_mention_elsewhere_runs_as_before(self, world):
+        await world.bind()
+        channel = Channel()
+        await world.handler.handle_message(mention_context("hello", channel="C0OTHER"), channel)
+        world.coordinator.route_message.assert_awaited_once()
+        assert HISTORY_SESSION_ID_KEY not in world.contexts[0]
+
+    async def test_a_failed_binding_read_does_not_drop_the_mention(self, world, monkeypatch):
+        await world.bind()
+        monkeypatch.setattr(world.bindings, "get_fresh", AsyncMock(side_effect=RuntimeError("down")))
+        await world.handler.handle_message(mention_context("hello"), Channel())
+        world.coordinator.route_message.assert_awaited_once()
+
+
+class TestBindingCommandsInAProjectChannel:
+    LOCKED = en.UI_STRINGS[UIMessage.PROJECT_CHANNEL_BINDING_LOCKED.value]
+
+    @pytest.mark.parametrize("command", ["agent off", "agent tutor"])
+    @pytest.mark.parametrize("sender", [OWNER, MEMBER])
+    async def test_a_binding_change_is_refused_for_everyone_and_the_binding_stays(self, world, command, sender):
+        await world.bind()
+        channel = Channel()
+        await world.handler.handle_command(command, turn_context(f"${command}", sender), channel)
+        assert channel.sent == [self.LOCKED]
+        assert (await world.ports.get(CHANNEL)).is_project is True
+
+    async def test_the_status_and_list_forms_are_not_refused(self, world):
+        await world.bind()
+        channel = Channel()
+        await world.handler.handle_command("agent", turn_context("$agent"), channel)
+        assert channel.sent and channel.sent[0] != self.LOCKED
+
+    async def test_a_binding_change_in_an_ordinary_channel_is_not_refused(self, world):
+        channel = Channel()
+        await world.handler.handle_command("agent off", turn_context("$agent off"), channel)
+        assert channel.sent == ["Channel unbound. Normal routing restored."]
+
+    async def test_geo_primary_and_the_status_read_the_binding_fresh(self, world):
+        notifications = MagicMock()
+        notifications.save_primary = AsyncMock()
+        world.handler._notification_service = notifications
+        await world.projects.create_project(OWNER, SLUG, "demo-template", SETTING)
+        channel = Channel()
+        context = turn_context("$geo")
+        context.metadata.update(channel_type="im", slack_user_id="U1")
+        await world.handler.handle_command("geo", context, channel)        # the cache now holds "not bound"
+        assert world.geo.issue_link.await_count == 1
+        world.ports.docs[CHANNEL] = project_binding()                      # another instance binds the project
+        channel = Channel()
+        await world.handler.handle_command("geo", context, channel)
+        await world.handler.handle_command("primary", turn_context("$primary"), channel)
+        assert channel.sent[0] == en.UI_STRINGS[UIMessage.GEO_BOUND_CHANNEL.value]
+        assert channel.sent[1].startswith("Bound channels cannot be primary")
+        notifications.save_primary.assert_not_awaited()
+        assert world.geo.issue_link.await_count == 1
+
+
+class TestMemberAccess:
+    async def test_a_member_turn_is_stored_only_while_the_owner_is_still_allowed(self):
+        allowed = {"value": True}
+
+        async def owner_allowed(owner_id):
+            return allowed["value"]
+
+        world = World(owner_allowed=owner_allowed)
+        await world.bind()
+        await world.handler.handle_message(turn_context("first", MEMBER, turn_id="m1"), Channel())
+        allowed["value"] = False                                            # the owner's email leaves the whitelist
+        await world.handler.handle_message(turn_context("second", MEMBER, turn_id="m2"), Channel())
+        assert [t.text for t in await world.turns()] == ["first"]

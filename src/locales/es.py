@@ -299,6 +299,7 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.GEO_UNAVAILABLE.value: "Compartir la ubicación no está disponible ahora mismo.",
     UIMessage.GEO_BOUND_CHANNEL.value: "Las ubicaciones solo se guardan en un canal normal; este está vinculado a un agente.",
     UIMessage.AGENT_BIND_REFUSED.value: "Este agente no está disponible en tu perfil. El canal se queda como estaba.",
+    UIMessage.PROJECT_CHANNEL_BINDING_LOCKED.value: "Este canal es el espacio de trabajo de un proyecto; su vínculo solo cambia con el comando del proyecto.",
     UIMessage.AGENT_BOUND_TURN_REFUSED.value: "El agente de este canal ya no está disponible en tu perfil. Envía `$agent off` para devolver el canal al asistente principal.",
     UIMessage.GEO_DM_ONLY.value: "Las ubicaciones solo se pueden compartir en tus mensajes directos conmigo. Envía $geo allí.",
     UIMessage.GEO_USE_TELEGRAM_PIN.value: "En Telegram, comparte tu ubicación desde el menú 📎: Ubicación, y luego envía tu ubicación actual.",

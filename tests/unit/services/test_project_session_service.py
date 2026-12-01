@@ -135,3 +135,19 @@ class TestUnansweredOwnerTurn:
         with pytest.raises(ValueError):
             await world.service.append_unanswered_owner_turn(
                 "u1", "demo-project", turn_id="t1", started_at=T0, text="hi", reason="because")
+
+
+class TestMemberTurnOwnerGate:
+    async def test_a_member_turn_is_not_stored_when_the_owner_is_not_allowed(self, world):
+        calls = []
+
+        async def owner_allowed(owner_id):
+            calls.append(owner_id)
+            return False
+
+        service = ProjectSessionService(world.store, draw_key=lambda: "k", owner_allowed=owner_allowed)
+        await service.create_project("u1", "demo-project", "demo-template", SETTING)
+        stored = await service.append_member_turn("u1", "demo-project", turn_id="m1", author_user_id="u2",
+                                                  author_display_name="Member", text="hi", prompt_text="Member: hi")
+        assert stored is None and calls == ["u1"]
+        assert (await service.load_session("u1", "demo-project")).turns == []

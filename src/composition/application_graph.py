@@ -225,7 +225,8 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         bill_usage=True,                   # the one quota service, which bills the indexing job's account too
         document_backends=documents)
     billing_agent = build_billing_agent(container.quota_service)
-    projects = build_projects(db_client, env_config, session_store=container.session_store)
+    projects = build_projects(db_client, env_config, session_store=container.session_store, users=identity.user_repo,
+                              whitelist=identity.whitelist_repo)
     container.history_reader = projects.history_reader
     coordinator = _build_coordinator(container, ops, billing_agent)
     job_registry, image_registry, video_registry = _build_generation_registries(
