@@ -35,6 +35,11 @@ def test_claude_capabilities():
     assert caps.max_context_window == 1000000
 
 
+def test_claude_schema_does_not_reach_the_model_with_tools():
+    # with tools offered the answer goes through `deliver_response(response: string)`
+    assert ClaudeAdapter(api_key="test-key").get_capabilities().schema_reaches_model_with_tools is False
+
+
 def test_claude_model_for_tier():
     adapter = ClaudeAdapter(api_key="test-key")
 

@@ -367,6 +367,33 @@ async def _first_request(monkeypatch, context, switch, provider_name=""):
     return llm.requests[0]
 
 
+async def _first_request_hidden_schema(monkeypatch, context, hidden):
+    """Like `_first_request`, the provider's capabilities say whether the schema reaches the model with tools."""
+    monkeypatch.setenv("PROJECT_TOOL_RESULT_SELECTION", "1")
+    llm = ScriptedLLM([text("done")])
+    base = _execution_context(llm, "smart")
+    ctx = base.model_copy(update={"capabilities": base.capabilities.model_copy(
+        update={"schema_reaches_model_with_tools": not hidden})})
+    await smart_rig(llm, execution_context=ctx, project_prompts=FixedProjectPrompts()).execute(
+        smart_message("go on", **context))
+    return llm.requests[0]
+
+
+async def test_the_note_is_added_by_capability_in_the_one_turn_note(monkeypatch):
+    request = await _first_request_hidden_schema(monkeypatch, PROJECT_CONTEXT, hidden=True)
+    notes = [p.text for p in request.messages[-1].parts if CHOICE_FIELD in (p.text or "")]
+    assert len(notes) == 1 and "This turn's context (project demo-project)." in notes[0]
+    assert "Your reply's JSON object" in notes[0]
+    shown = await _first_request_hidden_schema(monkeypatch, PROJECT_CONTEXT, hidden=False)
+    assert not any(CHOICE_FIELD in (p.text or "") for p in shown.messages[-1].parts)
+
+
+async def test_without_a_project_prompt_the_note_stands_alone_by_capability(monkeypatch):
+    request = await _first_request_hidden_schema(monkeypatch, {"history_window": "full"}, hidden=True)
+    notes = [p.text for p in request.messages[-1].parts if CHOICE_FIELD in (p.text or "")]
+    assert len(notes) == 1 and "This turn's context" not in notes[0]
+
+
 async def test_the_choice_field_is_in_the_schema_only_with_the_switch_on_and_project_mode(monkeypatch):
     from src.agents.core.smart_response_agent import SmartResponseAgent
     on_project = await _first_request(monkeypatch, PROJECT_CONTEXT, True)

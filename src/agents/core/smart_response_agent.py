@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import secrets
 import time
 from dataclasses import dataclass, replace
@@ -71,6 +70,7 @@ from ...domain.project_tool_activity import (
     tool_result_choices_schema,
 )
 from ...domain.system_fingerprint import wrap_system
+from ...infrastructure.project_flags import tool_result_selection_enabled
 from ...infrastructure.turn_key import TurnKeySource, draw_turn_key
 from ...infrastructure.turn_fingerprint import keyed_header, neutralize_history, scrub_reply
 from ...utils.logger import logger
@@ -115,12 +115,6 @@ class _EffectiveExecution:
     thinking_effort: Optional[str]
     # The override's cache lifetime (a project execution: LONG); a provider rotation rebuilds the context with it.
     cache_lifetime: CacheLifetime = CacheLifetime.STANDARD
-
-
-def tool_result_selection_enabled() -> bool:
-    """`PROJECT_TOOL_RESULT_SELECTION` (off unless set to 1/true/yes/on): an optional knob, read here at the call site
-    (CLAUDE.md `config.get()` vs `os.getenv()`), never registered in `load_settings()`."""
-    return os.getenv("PROJECT_TOOL_RESULT_SELECTION", "").strip().lower() in ("1", "true", "yes", "on")
 
 
 class SmartResponseAgent(BaseAgent):
@@ -674,10 +668,11 @@ class SmartResponseAgent(BaseAgent):
                 )
 
             select_tool_results = project_mode and tool_result_selection_enabled()
-            # Only the Claude tools path: `deliver_response` is one string, so the schema never reaches the model there.
-            # Decided from this attempt's provider, so a rotation re-decides. In memory only.
-            claude_tools_path = eff.ctx.provider_name == "claude" and bool(tools)
-            choice_note = select_tool_results and claude_tools_path
+            # Only where the schema does not reach the model (a provider that delivers the answer through a one-string
+            # terminal tool when tools are offered). Decided from this attempt's provider capabilities, so a rotation
+            # re-decides. In memory only.
+            schema_hidden_with_tools = bool(tools) and not eff.ctx.capabilities.schema_reaches_model_with_tools
+            choice_note = select_tool_results and schema_hidden_with_tools
             choice_note_in_turn_note = bool(project)
             if project and (turn_parts or project.has_skill or choice_note):
                 # The per-turn parts end the last user message, keyed: the system prompt and the history before
