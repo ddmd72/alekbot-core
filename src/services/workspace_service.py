@@ -728,7 +728,13 @@ class WorkspaceService:
         fold). The write is stamped `fire=fold_id`: a live file already stamped with it is the same fold applied
         earlier and is returned untouched. Written under the generation just read, or under `expected_generation` when
         the caller read the file earlier (0 = the file must be absent); a mismatch raises WorkspaceConflict, nothing is
-        overwritten silently. Refusals (caps, size, path) raise WorkspaceRefused."""
+        overwritten silently. Refusals (caps, size, path) raise WorkspaceRefused.
+
+        Retry contract: the `fire` stamp only shows that the LIVE version is this fold's own write. If another write
+        landed after it, a retry of the same fold re-applies (overwrites the newer write). A caller that may retry tracks the paths it
+        already applied (the fold records them in its pending-fold record) and does not call again for one. One fold
+        writes one path at most once: a second write to the same path under the same fold id is taken as already
+        applied and dropped, so a fold composes all its edits to one path into a single write."""
         return await self._write_guarded(user_id, path, text, origin, fold_id, expected_generation, append=False)
 
     async def append_background(
@@ -737,7 +743,13 @@ class WorkspaceService:
     ) -> WorkspaceEntry:
         """Append `text` to `path` (created when absent); same stamp, idempotency and generation guard as
         `replace_background`. The appended text is added to the stored text as is: the caller supplies its own line
-        breaks."""
+        breaks.
+
+        Retry contract: the `fire` stamp only shows that the LIVE version is this fold's own write. If another write
+        landed after it, a retry of the same fold re-applies (duplicates the appended text). A caller that may retry tracks the paths it
+        already applied (the fold records them in its pending-fold record) and does not call again for one. One fold
+        writes one path at most once: a second write to the same path under the same fold id is taken as already
+        applied and dropped, so a fold composes all its edits to one path into a single write."""
         return await self._write_guarded(user_id, path, text, origin, fold_id, expected_generation, append=True)
 
     async def _write_guarded(
