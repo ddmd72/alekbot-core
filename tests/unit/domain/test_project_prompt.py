@@ -83,3 +83,16 @@ def test_a_triple_quote_in_the_rules_cannot_end_the_value_or_plant_a_session_key
 def test_the_skill_text_is_escaped_the_same_way():
     block = render_project_block(SLUG, "Keep ''' the log.", "", "", NONCE)
     assert block.count("'''") == 2 and "Keep \\'\\'\\' the log." in block
+
+
+def test_the_tool_result_choice_note_is_in_the_header_only_when_asked():
+    from src.domain.project_tool_activity import TOOL_RESULT_CHOICES_NOTE
+    plain = project_turn_note_header(SLUG, has_skill=False, parts=[])
+    with_note = project_turn_note_header(SLUG, has_skill=False, parts=[], tool_result_choices=True)
+    assert "tool_result_choices" not in plain
+    assert with_note == f"{plain} {TOOL_RESULT_CHOICES_NOTE}"
+    assert "Below:" not in with_note   # the note is not one of the parts the header lists
+    with_all = project_turn_note_header(SLUG, has_skill=True, parts=["query_specific_context: b"],
+                                        tool_result_choices=True)
+    assert with_all.startswith(project_turn_note_header(SLUG, has_skill=True, parts=["query_specific_context: b"]))
+    assert with_all.endswith(TOOL_RESULT_CHOICES_NOTE)
