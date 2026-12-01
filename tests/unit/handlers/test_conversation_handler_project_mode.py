@@ -452,11 +452,14 @@ class TestMentions:
         world.coordinator.route_message.assert_awaited_once()
         assert HISTORY_SESSION_ID_KEY not in world.contexts[0]
 
-    async def test_a_failed_binding_read_does_not_drop_the_mention(self, world, monkeypatch):
+    async def test_a_failed_binding_read_drops_the_mention_and_logs(self, world, monkeypatch, caplog):
         await world.bind()
         monkeypatch.setattr(world.bindings, "get_fresh", AsyncMock(side_effect=RuntimeError("down")))
-        await world.handler.handle_message(mention_context("hello"), Channel())
-        world.coordinator.route_message.assert_awaited_once()
+        channel = Channel()
+        await world.handler.handle_message(mention_context("hello"), channel)
+        world.coordinator.route_message.assert_not_awaited()
+        assert channel.sent == [] and await world.turns() == []
+        assert "treated as a project channel" in caplog.text
 
 
 class TestBindingCommandsInAProjectChannel:
@@ -470,6 +473,16 @@ class TestBindingCommandsInAProjectChannel:
         await world.handler.handle_command(command, turn_context(f"${command}", sender), channel)
         assert channel.sent == [self.LOCKED]
         assert (await world.ports.get(CHANNEL)).is_project is True
+
+    @pytest.mark.parametrize("command", ["agent off", "agent tutor"])
+    async def test_a_failed_binding_read_refuses_the_change_and_never_unbinds(self, world, monkeypatch, command, caplog):
+        await world.bind()
+        monkeypatch.setattr(world.bindings, "get_fresh", AsyncMock(side_effect=RuntimeError("down")))
+        channel = Channel()
+        await world.handler.handle_command(command, turn_context(f"${command}", OWNER), channel)
+        assert channel.sent == [self.LOCKED]
+        assert (await world.ports.get(CHANNEL)).is_project is True
+        assert "treated as a project channel" in caplog.text
 
     async def test_the_status_and_list_forms_are_not_refused(self, world):
         await world.bind()

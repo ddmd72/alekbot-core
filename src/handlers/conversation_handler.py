@@ -1203,14 +1203,16 @@ class ConversationHandler(ConversationHandlerPort):
         return await self._channel_binding.get_fresh(channel_id)   # type: ignore[union-attr]
 
     async def _is_project_channel(self, channel_id: Optional[str]) -> bool:
-        """True when the channel is a project's workroom (fresh read); a missing id or a failed read is False."""
+        """True when the channel is a project's workroom (fresh read); a missing id is False. A failed read fails
+        CLOSED (True, logged): a store blip must neither let a mention through a project channel nor let `$agent`
+        change its binding."""
         if self._channel_binding is None or not channel_id:
             return False
         try:
             binding = await self._binding_for_turn(channel_id)
         except Exception:
-            logger.error("Channel binding lookup failed", exc_info=True)
-            return False
+            logger.error("Channel binding lookup failed; treated as a project channel", exc_info=True)
+            return True
         return binding is not None and bool(getattr(binding, "is_project", False))
 
     async def _project_history_id(self, context: MessageContext) -> Optional[tuple]:
