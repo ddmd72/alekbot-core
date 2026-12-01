@@ -1,0 +1,33 @@
+# The Area type (PROJECT_CHANNELS_RFC 5.7): an ongoing zone with no end, a standard kept or a topic of interest. Its
+# pack sits inside the shared core (Passport, Standard, Focus, Due, the pack, Decisions in force, Open questions, Next
+# step, the modules, Handoff); code composes it (src/domain/project_composition.py) and refuses a composition that
+# does not parse.
+type: area
+max_chars: 12000                 # the state.md size cap
+brief_heading: Standard          # the core's Brief, titled for an Area: the standard to maintain
+has_due: true                    # the Due view: recurring checks due or overdue (code)
+notes_folder: topics             # topics/<topic>.md: append-only notes, linked from the Topics items
+status_values: [active, dormant]
+log_tags: [note, check, idea, spawn]
+sections:
+  - heading: Topics
+    class: itemised
+    id_prefix: T
+    max_items: 40
+    fields: [topic, note]
+  - heading: Recurring checks
+    class: itemised
+    id_prefix: RC
+    max_items: 20
+    fields: [what, "cadence:cadence", "last_done:date"]
+  - heading: Ideas                 # capped: over the cap the fold retires the oldest itself; code enforces the cap
+    class: itemised
+    id_prefix: ID
+    max_items: 3
+  - heading: Spawned goals         # each item points to a Goal project
+    class: itemised
+    id_prefix: SG
+    max_items: 20
+catalogues:                      # the catalogue instances an Area suggests at creation, with their fixed prefixes
+  glossary: GL
+  sources: SR

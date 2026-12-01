@@ -176,7 +176,7 @@ class ApplicationGraph:
     html_renderer: Optional[HtmlRendererPort]
     # the fact search (FACT_PROFILE_RFC §5); no caller yet
     fact_search: FactSearchPort
-    projects: Projects    # project channels: store, session, history reader (PROJECT_CHANNELS_RFC §5.2); no caller yet
+    projects: Projects    # project channels: store, session, history reader, type/module packages (§5.2, §5.7)
     # The voice MCP token kind's key (LELIK_VOICE_MCP_RFC §5.2), validated before anything else is built; consumed by
     # main()'s voice and MCP wiring. None: no key, every voice token refused. Never in a repr.
     voice_mcp_signing_key: Optional[str] = field(default=None, repr=False)
