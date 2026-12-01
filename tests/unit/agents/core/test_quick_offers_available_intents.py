@@ -66,7 +66,7 @@ async def test_with_every_intent_denied_the_delegate_tool_is_declared_with_no_in
 
     tool = delegate_tool(llm.requests[0].tools)
     assert delegate_intents(tool) == []
-    assert f"Available intents:\n{no_intents_line()}\n\n" in tool["description"]
+    assert f"Commissions (values for `intent`):\n{no_intents_line()}\n\n" in tool["description"]
 
 
 async def test_a_registry_with_no_intent_keeps_the_empty_delegate_tool_as_before():
