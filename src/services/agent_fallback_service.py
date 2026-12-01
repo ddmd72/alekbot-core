@@ -21,10 +21,11 @@ has already been reported, promising a follow-up that never arrives. Before the
 mark, a TIMEOUT is simply a FAILED-shaped response and gets the same apology note
 as any other failure.
 """
-from typing import Any, List, Optional, Protocol
+from typing import Any, List, Mapping, Optional, Protocol
 
 from ..domain.agent import AgentMessage, AgentIntent, AgentStatus, AgentResponse
 from ..domain.messaging import MessageContext
+from ..domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_KEY
 from ..ports.llm_port import MessagePart
 from ..utils.logger import logger
 
@@ -73,6 +74,7 @@ class AgentFallbackService:
         context: MessageContext,
         message_parts: List[MessagePart],
         origin_platform: Optional[str] = None,
+        turn_context: Optional[Mapping[str, Any]] = None,
     ) -> AgentResponse:
         """
         Attempt QuickAgent fallback for a failed primary response.
@@ -85,6 +87,9 @@ class AgentFallbackService:
         TIMEOUT is just a failure like any other, with no follow-up to promise).
         If QuickAgent also fails: returns a synthetic SUCCESS with an apology so the
         caller always receives a displayable response.
+
+        turn_context: the failed turn's message context. A project turn's history keys (`history_session_id`,
+        `history_window`) are forwarded so Quick reads the project's history, not the channel's own session.
 
         origin_platform: accepted for call-site signature stability (callers source
         it from response_channel.platform — see ConversationHandler) but currently
@@ -126,6 +131,10 @@ class AgentFallbackService:
                 "fallback_note": self._FAILURE_NOTE,
             },
         )
+
+        for key in (HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_KEY):
+            if turn_context and turn_context.get(key):
+                fallback_message.context[key] = turn_context[key]
 
         try:
             response = await self._coordinator.route_message(fallback_message)

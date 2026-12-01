@@ -719,3 +719,62 @@ class WorkspaceService:
                 continue      # a concurrent writer took the path: look again
             return BackgroundWrite.WRITTEN
         return BackgroundWrite.TAKEN
+
+    async def replace_background(
+        self, user_id: str, path: str, text: str, *, origin: str, fold_id: str,
+        expected_generation: Optional[int] = None,
+    ) -> WorkspaceEntry:
+        """Set `path` to `text` (created when absent), for code that rewrites a file without a model turn (the project
+        fold). The write is stamped `fire=fold_id`: a live file already stamped with it is the same fold applied
+        earlier and is returned untouched. Written under the generation just read, or under `expected_generation` when
+        the caller read the file earlier (0 = the file must be absent); a mismatch raises WorkspaceConflict, nothing is
+        overwritten silently. Refusals (caps, size, path) raise WorkspaceRefused.
+
+        Retry contract: the `fire` stamp only shows that the LIVE version is this fold's own write. If another write
+        landed after it, a retry of the same fold re-applies (overwrites the newer write). A caller that may retry tracks the paths it
+        already applied (the fold records them in its pending-fold record) and does not call again for one. One fold
+        writes one path at most once: a second write to the same path under the same fold id is taken as already
+        applied and dropped, so a fold composes all its edits to one path into a single write."""
+        return await self._write_guarded(user_id, path, text, origin, fold_id, expected_generation, append=False)
+
+    async def append_background(
+        self, user_id: str, path: str, text: str, *, origin: str, fold_id: str,
+        expected_generation: Optional[int] = None,
+    ) -> WorkspaceEntry:
+        """Append `text` to `path` (created when absent); same stamp, idempotency and generation guard as
+        `replace_background`. The appended text is added to the stored text as is: the caller supplies its own line
+        breaks.
+
+        Retry contract: the `fire` stamp only shows that the LIVE version is this fold's own write. If another write
+        landed after it, a retry of the same fold re-applies (duplicates the appended text). A caller that may retry tracks the paths it
+        already applied (the fold records them in its pending-fold record) and does not call again for one. One fold
+        writes one path at most once: a second write to the same path under the same fold id is taken as already
+        applied and dropped, so a fold composes all its edits to one path into a single write."""
+        return await self._write_guarded(user_id, path, text, origin, fold_id, expected_generation, append=True)
+
+    async def _write_guarded(
+        self, user_id: str, path: str, text: str, origin: str, fold_id: str, expected: Optional[int], *, append: bool,
+    ) -> WorkspaceEntry:
+        path = parse_workspace_path(path)
+        live = await self._store.list(user_id, "")
+        existing = next((e for e in live if e.path == path), None)
+        if existing is not None and existing.fire == fold_id:
+            return existing                       # this fold's write already landed
+        old = b""
+        generation = 0
+        if existing is not None:
+            generation = existing.generation
+            if append:
+                blob = await self._store.read(user_id, path)
+                old, generation = blob.data, blob.entry.generation
+        if expected is not None and expected != generation:
+            raise WorkspaceConflict(path)
+        data = old + text.encode("utf-8")
+        check_file_size(path, data)
+        if existing is None:
+            check_caps(live, len(data))
+        else:
+            check_replace_caps(live, existing.size, len(data))
+        return await self._store.put(
+            user_id, path, data, WorkspaceWriteMeta(origin=origin, fire=fold_id), generation,
+        )

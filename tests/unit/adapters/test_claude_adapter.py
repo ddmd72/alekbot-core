@@ -2155,3 +2155,80 @@ async def test_finish_reason_mapped_from_stop_reason(stop_reason, expected):
     )
 
     assert response.finish_reason == (FinishReason(expected) if expected else None)
+
+
+# ---------------------------------------------------------------------------
+# Cache lifetime (PROJECT_CHANNELS_RFC §5.4): `long` -> ttl "1h" on every breakpoint
+# ---------------------------------------------------------------------------
+
+async def _captured_kwargs(request):
+    adapter = ClaudeAdapter(api_key="test-key")
+    captured = {}
+    cm = _make_claude_cm(_make_sdk_response())
+
+    def capturing_stream(**kwargs):
+        captured.update(kwargs)
+        return cm
+
+    adapter.client.messages.stream = capturing_stream
+    await adapter.generate_content(request=request)
+    return captured
+
+
+_TWO_USER_TURNS = [
+    Message(role="user", parts=[MessagePart(text="Topic alpha")]),
+    Message(role="model", parts=[MessagePart(text="Reply")]),
+    Message(role="user", parts=[MessagePart(text="Topic beta")]),
+]
+
+
+async def test_long_lifetime_puts_one_hour_ttl_on_every_breakpoint():
+    from src.domain.llm import CacheLifetime
+    from tests.contracts.adapter_contracts import LONG_CACHE_LIFETIME_SHARES_ONE_TTL
+
+    kw = await _captured_kwargs(LLMRequest(
+        model_name="claude-sonnet-4-6",
+        system_instruction=f"static{PROMPT_CACHE_BOUNDARY}dynamic",
+        messages=_TWO_USER_TURNS,
+        cache_config=PromptCacheConfig(enabled=True, cache_last_message=True, lifetime=CacheLifetime.LONG),
+    ))
+    marker = {"type": "ephemeral", "ttl": "1h"}
+    assert kw["system"][0]["cache_control"] == marker
+    assert "cache_control" not in kw["system"][1]
+    user_blocks = [m["content"][-1] for m in kw["messages"] if m["role"] == "user"]
+    assert [b["cache_control"] for b in user_blocks] == [marker, marker]
+    LONG_CACHE_LIFETIME_SHARES_ONE_TTL.validate("claude", kw)
+
+
+async def test_long_lifetime_without_boundary_marks_whole_system_with_ttl():
+    from src.domain.llm import CacheLifetime
+
+    kw = await _captured_kwargs(LLMRequest(
+        model_name="claude-sonnet-4-6", system_instruction="Static rules.", messages=_MESSAGES,
+        cache_config=PromptCacheConfig(enabled=True, lifetime=CacheLifetime.LONG),
+    ))
+    assert kw["system"][0]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
+
+
+async def test_standard_lifetime_request_is_unchanged():
+    """The default lifetime sends exactly today's marker, with no ttl key anywhere."""
+    kw = await _captured_kwargs(LLMRequest(
+        model_name="claude-sonnet-4-6",
+        system_instruction=f"static{PROMPT_CACHE_BOUNDARY}dynamic",
+        messages=_TWO_USER_TURNS,
+        cache_config=PromptCacheConfig(enabled=True, cache_last_message=True),
+    ))
+    assert kw["system"][0]["cache_control"] == {"type": "ephemeral"}
+    user_blocks = [m["content"][-1] for m in kw["messages"] if m["role"] == "user"]
+    assert [b["cache_control"] for b in user_blocks] == [{"type": "ephemeral"}, {"type": "ephemeral"}]
+    assert "1h" not in repr(kw)
+
+
+async def test_long_lifetime_with_caching_disabled_sends_no_breakpoint():
+    from src.domain.llm import CacheLifetime
+
+    kw = await _captured_kwargs(LLMRequest(
+        model_name="claude-sonnet-4-6", system_instruction="Static rules.", messages=_MESSAGES,
+        cache_config=PromptCacheConfig(enabled=False, lifetime=CacheLifetime.LONG),
+    ))
+    assert "cache_control" not in repr(kw)

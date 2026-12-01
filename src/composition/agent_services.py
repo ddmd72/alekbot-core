@@ -9,7 +9,7 @@ container can hold `None`.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 from ..adapters.fact_management_adapter import FactManagementAdapter
 from ..ports.agent_note_port import AgentNotePort
@@ -73,3 +73,4 @@ class AgentServices:
     drive_note_service: Optional[DriveNoteService]
     drive_notes_enabled: bool
     external_tasks: Optional[ExternalTaskService] = None   # Smart's task tools (EXTERNAL_TASK_QUEUE_RFC §5.3); set by the graph
+    history_reader: Optional[Any] = None   # where the chat agents read history (PROJECT_CHANNELS_RFC §5.2); None: the session store

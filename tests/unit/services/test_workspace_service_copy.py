@@ -2,7 +2,8 @@
 FileConversionService.resolve_bytes, workspace to workspace through the port."""
 from unittest.mock import AsyncMock
 
-from src.domain.workspace import MAX_FILES_PER_USER, MAX_FILE_BYTES, WorkspaceCall
+import src.domain.workspace as ws
+from src.domain.workspace import MAX_FILE_BYTES, WorkspaceCall
 from src.services.workspace_service import WorkspaceService
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 
@@ -136,9 +137,10 @@ class TestCopyDestination:
         assert not r.failed and store.live_text(USER, "binary_files/lease.pdf") == "new"
         assert store.calls == [("list", ""), ("put", "binary_files/lease.pdf")]  # list: the byte cap on an overwrite
 
-    async def test_cap(self):
+    async def test_cap(self, monkeypatch):
+        monkeypatch.setattr(ws, "MAX_FILES_PER_USER", 100)  # the real cap is pinned in the domain test; seeding it is slow
         svc, store = _svc(_conversion())
-        for i in range(MAX_FILES_PER_USER):
+        for i in range(ws.MAX_FILES_PER_USER):
             store.seed(USER, f"projects/f{i}.md", "x")
         r = await svc.run(_call(), "copy", {"source": "lease.pdf", "path": "binary_files/lease.pdf"})
-        assert r.text == "Tool note: workspace full (100 files); delete or merge first."
+        assert r.text == f"Tool note: workspace full ({ws.MAX_FILES_PER_USER} files); delete or merge first."

@@ -114,3 +114,29 @@ async def test_timeout_note_does_not_promise_a_follow_up():
     assert isinstance(note, str) and note.strip(), "the timeout fallback must carry a note"
     assert "could follow" not in note.lower()
     assert "may follow" not in note.lower()
+
+
+@pytest.mark.asyncio
+async def test_the_project_history_keys_reach_the_quick_fallback():
+    coordinator = _coordinator_returns_quick_ok()
+    svc = AgentFallbackService(coordinator)
+
+    await svc.try_quick_fallback(
+        _failed(), _ctx(), [],
+        turn_context={"history_session_id": "project:u1:demo-project", "history_window": "full", "other": 1})
+
+    sent = coordinator.route_message.await_args.args[0].context
+    assert sent["history_session_id"] == "project:u1:demo-project" and sent["history_window"] == "full"
+    assert "other" not in sent
+
+
+@pytest.mark.asyncio
+async def test_an_ordinary_turn_sends_quick_no_history_keys():
+    coordinator = _coordinator_returns_quick_ok()
+    svc = AgentFallbackService(coordinator)
+
+    await svc.try_quick_fallback(_failed(), _ctx(), [], turn_context={"session_id": "s"})
+    await svc.try_quick_fallback(_failed(), _ctx(), [])
+
+    for call in coordinator.route_message.await_args_list:
+        assert "history_session_id" not in call.args[0].context and "history_window" not in call.args[0].context

@@ -16,7 +16,6 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Optional, Dict, Any, List, Tuple
 
 from ..base_agent import BaseAgent
-from ...domain.project_turn_keys import PROJECT_SLUG_CONTEXT_KEY
 from ...infrastructure.agent_config import SMART
 from ...infrastructure.agent_manifest import SMART_RESPONSE, VOICE_CALL_CHAIN, Intent
 from ...infrastructure.delegation_engine import DelegationEngine, DelegationResult
@@ -31,6 +30,7 @@ from ...domain.external_task_entry import TaskEntry, task_entry
 from ...domain.messaging import SmartResponse
 from ...domain.notify_result import EMPTY_ANSWER_ERROR, TURN_CAP_ERROR, is_empty_turn
 from ...domain.exceptions import TranscriptLockedError
+from ...domain.llm import CacheLifetime
 from ...domain.turn_clock import CURRENT_TURN_CLOCK, RUNNING_JOBS_HEADER
 from ...domain.untrusted_text import EXTERNAL_REMINDER, wrap_untrusted
 from ...domain.native_format import NATIVE_FORMATS_KEY, to_plain
@@ -55,6 +55,8 @@ from ...ports.session_store import SessionStore
 from ...ports.prompt_builder_port import PromptBuilderPort
 from ...ports.llm_port import AgentExecutionContext
 from ...infrastructure.task_execution_resolver import ExecutionOverride
+from ...domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY
+from ...domain.project_tool_activity import render_tool_activity
 from ...infrastructure.turn_key import TurnKeySource, draw_turn_key
 from ...infrastructure.turn_fingerprint import keyed_header, neutralize_history, scrub_reply
 from ...utils.logger import logger
@@ -96,6 +98,8 @@ class _EffectiveExecution:
     """
     ctx: AgentExecutionContext
     thinking_effort: Optional[str]
+    # The override's cache lifetime (a project execution: LONG); a provider rotation rebuilds the context with it.
+    cache_lifetime: CacheLifetime = CacheLifetime.STANDARD
 
 
 class SmartResponseAgent(BaseAgent):
@@ -345,6 +349,7 @@ class SmartResponseAgent(BaseAgent):
                     tier=eff.ctx.tier,
                     attempted=attempted,
                     thinking_effort=eff.thinking_effort,
+                    cache_lifetime=eff.cache_lifetime,
                 )
                 if override is None:
                     logger.warning(
@@ -375,6 +380,7 @@ class SmartResponseAgent(BaseAgent):
                 eff = _EffectiveExecution(
                     ctx=override.execution_context,
                     thinking_effort=override.thinking_effort,
+                    cache_lifetime=override.cache_lifetime,
                 )
 
     def _resolve_effective(self, message: AgentMessage) -> _EffectiveExecution:
@@ -397,6 +403,7 @@ class SmartResponseAgent(BaseAgent):
         override: Optional[ExecutionOverride] = (
             explicit if isinstance(explicit, ExecutionOverride) else None
         )
+        pinned = override is not None and override.pinned
         if override is None:
             override = self.resolver.resolve(message.context, self.user_config)
 
@@ -408,9 +415,14 @@ class SmartResponseAgent(BaseAgent):
                 thinking_effort=ctx_thinking,
             )
 
-        thinking = message.context.get("thinking_effort") or (
-            override.thinking_effort if override.thinking_effort is not None else ctx_thinking
-        )
+        if pinned:
+            # A project's execution setting wins over the turn's context (PROJECT_CHANNELS_RFC §5.1).
+            thinking = (override.thinking_effort if override.thinking_effort is not None
+                        else self._default_thinking_effort)
+        else:
+            thinking = message.context.get("thinking_effort") or (
+                override.thinking_effort if override.thinking_effort is not None else ctx_thinking
+            )
         logger.info(
             f"⚡ [SmartResponseAgent] Complexity override applied: "
             f"model={override.execution_context.model_name}"
@@ -418,6 +430,7 @@ class SmartResponseAgent(BaseAgent):
         return _EffectiveExecution(
             ctx=override.execution_context,
             thinking_effort=thinking,
+            cache_lifetime=override.cache_lifetime,
         )
 
     async def _run(
@@ -432,6 +445,9 @@ class SmartResponseAgent(BaseAgent):
         """
         text = message.payload.get("text", "")
         session_id = message.context.get("session_id")
+        history_session_id = message.context.get(HISTORY_SESSION_ID_KEY)
+        history_window = message.context.get(HISTORY_WINDOW_KEY)
+        project_mode = bool(history_session_id) or history_window == HISTORY_WINDOW_FULL
         user_id = message.context.get("user_id")
         account_id = message.context.get("account_id")
         routing_metadata = RoutingMetadata.from_dict(message.context.get("routing", {}))
@@ -513,9 +529,10 @@ class SmartResponseAgent(BaseAgent):
             current_message_parts = message.context.get("current_message_parts", [])
             conversation_history = await self._load_conversation_context(
                 session_store=self.session_store,
-                session_id=session_id,
+                session_id=history_session_id or session_id,
                 current_message_parts=current_message_parts,
-                context_window=self.CONTEXT_WINDOW
+                context_window=self.CONTEXT_WINDOW,
+                history_window=history_window,
             )
             conversation_history, neutralised = neutralize_history(conversation_history)
             if neutralised:
@@ -549,10 +566,10 @@ class SmartResponseAgent(BaseAgent):
                     )
 
             # Interactive turns only: the owner confirms with `$memory save`, so a run with no
-            # owner in the chat (reminder, daily review, voice errand, /worker) gets no tool. A project channel has
-            # no life facts either (PROJECT_CHANNELS_RFC §5.3).
+            # owner in the chat (reminder, daily review, voice errand, /worker) gets no tool.
+            # Not offered in project mode: a project holds no life facts (PROJECT_CHANNELS_RFC §5.3).
             if (self.memory_fact_service and prompt_user_id and message.context.get("interactive_delivery")
-                    and not message.context.get(PROJECT_SLUG_CONTEXT_KEY)):
+                    and not project_mode):
                 tools.append(build_propose_memory_facts_tool_declaration())
                 local_tools = dict(local_tools or {})
                 local_tools[PROPOSE_MEMORY_FACTS_TOOL] = make_propose_memory_facts_handler(
@@ -690,6 +707,9 @@ class SmartResponseAgent(BaseAgent):
                 "tokens": total_tokens,
                 "response_length": len(smart_response.text),
             }
+            if project_mode:
+                # This turn's tool calls and results as text, for the project session's stored turn (§5.2).
+                metadata["tool_activity"] = render_tool_activity(delegation_result.messages[len(clean_history):])
             if history_summary:
                 metadata["response_summary"] = history_summary
             if summary_task:
@@ -800,15 +820,20 @@ class SmartResponseAgent(BaseAgent):
         session_store: SessionStore,
         session_id: str,
         current_message_parts: List[MessagePart],
-        context_window: int
+        context_window: int,
+        history_window: Optional[str] = None,
     ) -> List[Message]:
-        """Load and prepare conversation context."""
+        """Load and prepare conversation context. A full history window (project mode) sends the whole history:
+        no cut by count, no history tier."""
         # Load session and extract history
         session = await session_store.load_session(session_id)
-        raw_history = session.history[-context_window:] if session and session.history else []
-
-        # Apply tiered loading: recent turns use full_text, older turns use summary
-        history = self._apply_history_tier(raw_history, self.history_recent_full_turns)
+        full = history_window == HISTORY_WINDOW_FULL
+        if full:
+            history = list(session.history) if session and session.history else []
+        else:
+            raw_history = session.history[-context_window:] if session and session.history else []
+            # Apply tiered loading: recent turns use full_text, older turns use summary
+            history = self._apply_history_tier(raw_history, self.history_recent_full_turns)
 
         # Add current message (adapter will handle file upload in _convert_messages)
         current_msg = Message(role="user", parts=current_message_parts)

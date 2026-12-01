@@ -14,7 +14,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from typing import Callable, Coroutine, List, Optional, Any, TYPE_CHECKING
+from typing import Callable, Coroutine, Dict, List, Optional, Any, TYPE_CHECKING
 
 from ..domain.messaging import MessageContext, ResponseChannel, SmartResponse, RichContent
 from ..domain.ui_messages import StatusType, UIMessage
@@ -95,8 +95,7 @@ from ..domain.channel_binding import ChannelBinding
 from ..domain.session_mode import SessionMode
 from ..domain.project import UNANSWERED_FALLBACK, HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, project_session_id
 from ..domain.project_turn_keys import (
-    FALLBACK_ANSWER_METADATA_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_SLUG_CONTEXT_KEY,
-    TOOL_ACTIVITY_METADATA_KEY,
+    FALLBACK_ANSWER_METADATA_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, TOOL_ACTIVITY_METADATA_KEY,
 )
 from ..utils.telemetry import get_trace_ids
 
@@ -1004,7 +1003,7 @@ class ConversationHandler(ConversationHandlerPort):
                     # The project's history is read and written under its own id; `session_id` stays the channel's.
                     agent_context[HISTORY_SESSION_ID_KEY] = mode.history_session_id
                     agent_context[HISTORY_WINDOW_KEY] = mode.history_window
-                    agent_context[PROJECT_SLUG_CONTEXT_KEY] = mode.project_slug
+                    agent_context[PROJECT_EXECUTION_KEY] = await self._project_execution(mode)
                     owner_turn_started_at = await self._mark_project_owner_turn(mode)
                 if history_messages:
                     agent_context["history"] = [m.model_dump() for m in history_messages]
@@ -1212,6 +1211,18 @@ class ConversationHandler(ConversationHandlerPort):
         slug = binding.project_slug or ""
         return project_session_id(binding.created_by, slug), slug
 
+    async def _project_execution(self, mode: SessionMode) -> Optional[Dict[str, Any]]:
+        """The project's execution setting as stored, as a plain dict; None when there is none (no project, or a failed
+        read: the turn then runs on the ordinary resolution)."""
+        if self._projects is None or mode.project_owner_id is None or mode.project_slug is None:
+            return None
+        try:
+            project = await self._projects.get_project(mode.project_owner_id, mode.project_slug)
+        except Exception:
+            logger.error("[ProjectTurn] project record not read for %s", mode.project_slug, exc_info=True)
+            return None
+        return None if project is None else project.execution.model_dump(mode="json")
+
     async def _mark_project_owner_turn(self, mode: SessionMode) -> Optional[datetime]:
         """Record that an owner turn starts (the idle fold's activity mark); a failed mark is logged, the turn goes on."""
         if self._projects is None or mode.project_owner_id is None or mode.project_slug is None:
@@ -1327,7 +1338,7 @@ class ConversationHandler(ConversationHandlerPort):
         if self._fallback_service is not None and not (clock is not None and clock.marked):
             routed = response
             response = await self._fallback_service.try_quick_fallback(
-                response, context, message_parts, origin_platform=origin_platform,
+                response, context, message_parts, origin_platform=origin_platform, turn_context=message.context,
             )
             if routed.status != AgentStatus.SUCCESS:
                 # The reply is the fallback's apology or Quick's answer, not the routed turn's: a project turn does

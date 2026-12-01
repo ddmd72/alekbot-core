@@ -327,3 +327,31 @@ class TestNoLockNoMutation:
         assert smart.execution_context is before_exec_ctx
         # And the override IS reflected in the returned eff:
         assert eff.ctx is explicit.execution_context
+
+
+class TestPinnedOverride:
+    """A project's execution setting is a pinned override (PROJECT_CHANNELS_RFC §5.1): its effort beats the context."""
+
+    def test_a_pinned_effort_beats_the_context_effort_and_the_resolver_is_skipped(self, smart):
+        pinned_ctx = _make_ctx(model_name="project-model")
+        pinned = ExecutionOverride(execution_context=pinned_ctx, thinking_effort="high", pinned=True)
+        message = _make_message(execution_override=pinned, task_complexity="simple", thinking_effort="low")
+
+        eff = smart._resolve_effective(message)
+
+        assert eff.ctx is pinned_ctx and eff.thinking_effort == "high"
+        smart.resolver.resolve.assert_not_called()
+
+    def test_a_pinned_override_without_effort_falls_to_the_agent_default(self, smart):
+        pinned = ExecutionOverride(execution_context=_make_ctx(), thinking_effort=None, pinned=True)
+
+        eff = smart._resolve_effective(_make_message(execution_override=pinned, thinking_effort="low"))
+
+        assert eff.thinking_effort == "medium"  # the fixture's agent default, not the context's "low"
+
+    def test_an_unpinned_override_still_yields_to_the_context_effort(self, smart):
+        plain = ExecutionOverride(execution_context=_make_ctx(), thinking_effort="high")
+
+        eff = smart._resolve_effective(_make_message(execution_override=plain, thinking_effort="low"))
+
+        assert eff.thinking_effort == "low"

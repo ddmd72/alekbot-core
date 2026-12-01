@@ -2,7 +2,8 @@
 import logging
 
 from src.domain.exceptions import WorkspaceConflict
-from src.domain.workspace import MAX_FILES_PER_USER, WorkspaceCall, WorkspaceDeleteMeta, WorkspaceReferences
+import src.domain.workspace as ws
+from src.domain.workspace import WorkspaceCall, WorkspaceDeleteMeta, WorkspaceReferences
 from src.services.workspace_service import WorkspaceService
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 
@@ -81,9 +82,10 @@ class TestRename:
         [src] = store.versions_of(USER, P)
         assert (src.live, src.renamed_to, src.deleted_by) == (False, Q, "voice:send_to_chat")
 
-    async def test_rename_is_not_cap_checked(self):
+    async def test_rename_is_not_cap_checked(self, monkeypatch):
+        monkeypatch.setattr(ws, "MAX_FILES_PER_USER", 100)  # the real cap is pinned in the domain test; seeding it is slow
         svc, store = _svc()
-        for i in range(MAX_FILES_PER_USER - 1):
+        for i in range(ws.MAX_FILES_PER_USER - 1):
             store.seed(USER, f"projects/f{i}.md", "x")
         store.seed(USER, P, "x")
         r = await svc.run(_call(), "rename", {"path": P, "new_path": Q})
@@ -147,23 +149,25 @@ class TestRestore:
         assert store.live_text(USER, P) == "v1"
         assert store.calls == [("read", P), ("list", ""), ("put", P)]
 
-    async def test_over_a_live_file_needs_no_cap(self):
+    async def test_over_a_live_file_needs_no_cap(self, monkeypatch):
+        monkeypatch.setattr(ws, "MAX_FILES_PER_USER", 100)  # the real cap is pinned in the domain test; seeding it is slow
         svc, store = _svc()
         old = store.seed(USER, P, "v1")
-        for i in range(MAX_FILES_PER_USER - 1):
+        for i in range(ws.MAX_FILES_PER_USER - 1):
             store.seed(USER, f"projects/f{i}.md", "x")
         store.seed(USER, P, "v2")
         r = await svc.run(_call(), "restore", {"path": P, "generation": old.generation})
         assert not r.failed and store.live_text(USER, P) == "v1"
 
-    async def test_deleted_file_into_a_full_workspace(self):
+    async def test_deleted_file_into_a_full_workspace(self, monkeypatch):
+        monkeypatch.setattr(ws, "MAX_FILES_PER_USER", 100)  # the real cap is pinned in the domain test; seeding it is slow
         svc, store = _svc()
         old = store.seed(USER, P, "v1")
         await store.delete(USER, P, old.generation, WorkspaceDeleteMeta(deleted_by="chat"))
-        for i in range(MAX_FILES_PER_USER):
+        for i in range(ws.MAX_FILES_PER_USER):
             store.seed(USER, f"projects/f{i}.md", "x")
         r = await svc.run(_call(), "restore", {"path": P, "generation": str(old.generation)})
-        assert r.text == "Tool note: workspace full (100 files); delete or merge first."
+        assert r.text == f"Tool note: workspace full ({ws.MAX_FILES_PER_USER} files); delete or merge first."
 
     async def test_current_generation(self):
         svc, store = _svc()

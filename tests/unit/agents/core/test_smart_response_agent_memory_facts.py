@@ -54,12 +54,11 @@ def _agent(memory_fact_service, skills=()):
     return agent, llm
 
 
-def _message(interactive_delivery=True, **extra):
+def _message(interactive_delivery=True):
     context = {"session_id": "u1:C1", "user_id": "u1", "account_id": "a1",
                "current_message_parts": [MessagePart(text="remember the data from this scan")]}
     if interactive_delivery:
         context["interactive_delivery"] = True
-    context.update(extra)
     return AgentMessage.create(sender="router", recipient="smart_response_agent_u1", intent=AgentIntent.QUERY,
                                payload={"text": "remember the data from this scan"}, context=context)
 
@@ -134,10 +133,24 @@ async def test_call_routes_to_service_with_user_and_origin_session_and_surfaces_
         assert "9f3e" not in sent
 
 
-async def test_tool_absent_in_a_project_channel_turn():
+async def test_tool_not_offered_in_project_mode():
     agent, llm = _agent(_service())
     llm.generate_content = AsyncMock(return_value=_resp("answer"))
+    message = _message(interactive_delivery=True)
+    message.context["history_session_id"] = "project:u1:demo-project"
+    message.context["history_window"] = "full"
 
-    await agent.execute(_message(interactive_delivery=True, project_slug="demo-project"))
+    await agent.execute(message)
+
+    assert "propose_memory_facts" not in _tool_names(llm)
+
+
+async def test_tool_not_offered_when_only_the_window_is_full():
+    agent, llm = _agent(_service())
+    llm.generate_content = AsyncMock(return_value=_resp("answer"))
+    message = _message(interactive_delivery=True)
+    message.context["history_window"] = "full"
+
+    await agent.execute(message)
 
     assert "propose_memory_facts" not in _tool_names(llm)

@@ -21,7 +21,7 @@ from src.domain.project import (
     HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, ProjectExecutionSetting, TurnKind,
 )
 from src.domain.project_turn_keys import (
-    LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_SLUG_CONTEXT_KEY, TOOL_ACTIVITY_METADATA_KEY,
+    LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, TOOL_ACTIVITY_METADATA_KEY,
 )
 from src.domain.settings import ConsolidationSettings
 from src.domain.ui_messages import UIMessage
@@ -177,9 +177,20 @@ class TestOwnerTurn:
         [context] = world.contexts
         assert context[HISTORY_SESSION_ID_KEY] == f"project:{OWNER}:{SLUG}"
         assert context[HISTORY_WINDOW_KEY] == HISTORY_WINDOW_FULL
-        assert context[PROJECT_SLUG_CONTEXT_KEY] == SLUG
+        assert context[PROJECT_EXECUTION_KEY] == {"provider": "claude", "tier": "performance", "thinking_effort": None}
         assert context["session_id"] == f"{OWNER}:{CHANNEL}"
         assert "history" not in context
+
+    async def test_a_project_without_a_record_puts_no_execution_on_the_context(self, world):
+        await world.bindings.bind(project_binding())    # bound, but no project record
+        await world.handler.handle_message(turn_context("plan the week"), Channel())
+        assert world.contexts[0][PROJECT_EXECUTION_KEY] is None
+
+    async def test_an_unreadable_project_record_puts_no_execution_on_the_context(self, world, monkeypatch):
+        await world.bind()
+        monkeypatch.setattr(world.projects, "get_project", AsyncMock(side_effect=RuntimeError("down")))
+        await world.handler.handle_message(turn_context("plan the week"), Channel())
+        assert world.contexts[0][PROJECT_EXECUTION_KEY] is None
 
     async def test_the_owner_turn_is_stored_with_activity_answer_and_prompt_size(self, world):
         await world.bind()
@@ -245,11 +256,14 @@ class TestFallbackAnswer:
     assistant's answer; the owner's message is stored with no assistant part."""
 
     APOLOGY = "Sorry, something went wrong; try again."
+    turn_contexts: List[Any]
 
     def _with_fallback(self, world: World, answer: str = APOLOGY) -> None:
+        self.turn_contexts = []
         fallback = MagicMock()
 
-        async def quick(failed, context, parts, origin_platform=None):
+        async def quick(failed, context, parts, origin_platform=None, turn_context=None):
+            self.turn_contexts.append(turn_context)
             if failed.status.value == "success":
                 return failed
             return AgentResponse.success(task_id="t1", agent_id="quick", result=SmartResponse(text=answer))
@@ -275,6 +289,35 @@ class TestFallbackAnswer:
         assert project is not None
         assert project.session.last_finished_owner_turn_started_at == turn.started_at
         assert not project.session.owner_turn_in_progress(turn.created_at, timedelta(minutes=30))
+
+    async def test_the_routed_turns_context_reaches_the_fallback(self, world):
+        await world.bind()
+        self._with_fallback(world)
+        await world.handler.handle_message(turn_context("plan the week"), Channel())
+        assert self.turn_contexts == [world.contexts[0]]
+
+    async def test_a_failed_smart_and_a_raising_quick_end_in_the_apology_and_an_unanswered_owner_turn(self, world):
+        from src.services.agent_fallback_service import AgentFallbackService
+
+        await world.bind()
+        calls = []
+
+        async def route(message):
+            calls.append(message.recipient)
+            if len(calls) == 1:
+                world.contexts.append(message.context)
+                return AgentResponse.failure(task_id="t1", agent_id="smart", error="provider down")
+            raise RuntimeError("quick down")
+
+        world.coordinator.route_message = AsyncMock(side_effect=route)
+        world.handler._fallback_service = AgentFallbackService(coordinator=world.coordinator)
+        channel = Channel()
+
+        await world.handler.handle_message(turn_context("plan the week"), channel)
+
+        assert len(calls) == 2 and channel.sent == [AgentFallbackService._APOLOGY_TEXT]
+        [turn] = await world.turns()
+        assert (turn.kind, turn.unanswered, turn.text) == (TurnKind.OWNER, "fallback", "plan the week")
 
     async def test_a_successful_routed_turn_is_stored_as_usual_with_a_fallback_service_present(self, world):
         await world.bind()

@@ -226,6 +226,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         document_backends=documents)
     billing_agent = build_billing_agent(container.quota_service)
     projects = build_projects(db_client, env_config, session_store=container.session_store)
+    container.history_reader = projects.history_reader
     coordinator = _build_coordinator(container, ops, billing_agent)
     job_registry, image_registry, video_registry = _build_generation_registries(
         config, boot.deploy_topology, ops.task_queue)
