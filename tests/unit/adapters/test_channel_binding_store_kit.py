@@ -59,7 +59,8 @@ async def test_save_then_get_round_trips_every_field_and_stores_enums_as_values(
         "channel_id": "C1", "agent_type": "tutor", "intent": "tutor_chat", "created_by": "u1",
         "companion_config": {"window_threshold": 30, "batch_size": 20, "text_mode": "full", "include_biographical": True,
                              "session_domains": ["biography", "sport"], "include_standing_directives": True,
-                             "include_own_records": False, "history_recent_full_turns": 3}}
+                             "include_own_records": False, "history_recent_full_turns": 3},
+        "kind": "agent", "project_slug": None}
 
 
 async def test_old_domain_values_stored_before_the_registry_read_as_the_keys_that_replace_them(store):
