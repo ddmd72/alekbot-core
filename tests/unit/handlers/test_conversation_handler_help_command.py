@@ -50,6 +50,7 @@ async def test_unknown_command_echoes_and_points_to_help():
 def _binding(companion_config):
     store = MagicMock()
     store.get = AsyncMock(return_value=SimpleNamespace(companion_config=companion_config))
+    store.get_fresh = store.get
     return store
 
 

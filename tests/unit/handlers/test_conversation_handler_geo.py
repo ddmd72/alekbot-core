@@ -61,6 +61,9 @@ class Bindings:
     async def get(self, channel_id):
         return SimpleNamespace(agent_type="drive") if channel_id in self.bound else None
 
+    async def get_fresh(self, channel_id):
+        return await self.get(channel_id)
+
 
 class World:
     def __init__(self, with_service: bool = True, bound: Optional[set] = None) -> None:
