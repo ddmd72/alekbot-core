@@ -324,8 +324,8 @@ path (the whole workspace).
 
 | Limit | Value | Why |
 |-------|-------|-----|
-| Live files per user | 100 | D4. A command that would add a file beyond it is refused: "workspace full (100 files); delete or merge first". Soft: two concurrent creates can land at 101. |
-| Live bytes per user | 100 MB | D4. Checked the same way, counting the new size. |
+| Live files per user | 10,000 (raised from 100 by PROJECT_CHANNELS_RFC §5.6) | D4. A command that would add a file beyond it is refused: "workspace full (10000 files); delete or merge first". Soft: two concurrent creates can land one over. |
+| Live bytes per user | 2 GiB (raised from 100 MB by PROJECT_CHANNELS_RFC §5.6) | D4. Checked the same way, counting the new size. |
 | File | 10 MB | D4. Under Gemini's 20 MB inline cap for `open_file` vision. |
 | Text file | 3 MB | Independent of the skill-file cap (256 KB, `domain/skill.py:31`). Applies in every folder: a UTF-8 text-extension upload over 3 MB cannot be copied. A workspace text file over 256 KB cannot be saved into a skill (`draft_skill from_file`). |
 | `open_file` of a text file | 512 KB | `open_file` puts the whole file into the orchestrator's context (~100–130k tokens of Cyrillic at the cap), so above 512 KB it returns a `[System: …]` note telling the orchestrator to read in parts with `view` (`offset`, `limit`). Storage and reading limits differ on purpose. The way into a large file is `grep` (find the lines) and then `view` with `offset` (§7.4). |

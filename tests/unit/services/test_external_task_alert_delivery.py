@@ -20,7 +20,8 @@ from src.domain.external_task_jobs import DELIVER_DEADLINE_S, EXTERNAL_TASK_DELI
 from src.domain.messaging import SmartResponse
 from src.domain.notification_kind import NotificationKind
 from src.domain.notify_result import EMPTY_ANSWER_ERROR, TURN_CAP_ERROR
-from src.domain.workspace import MAX_FILES_PER_USER, WorkspaceWriteMeta
+import src.domain.workspace as ws
+from src.domain.workspace import WorkspaceWriteMeta
 from src.infrastructure.notification_sla import NOTIFICATION_SLA, dispatch_deadline_s
 from src.services.background_empty_answer_reporter import BackgroundEmptyAnswerReporter
 from src.services.external_task_delivery_task import ExternalTaskDeliveryTask
@@ -216,8 +217,9 @@ async def test_without_a_workspace_or_with_a_full_one_no_file_is_named(world, ma
 
 
 @pytest.mark.parametrize("make", ["done", "failed"])
-async def test_a_refused_file_is_no_loss_the_alert_says_where_the_text_waits(world, make):
-    for n in range(MAX_FILES_PER_USER):
+async def test_a_refused_file_is_no_loss_the_alert_says_where_the_text_waits(world, make, monkeypatch):
+    monkeypatch.setattr(ws, "MAX_FILES_PER_USER", 100)  # a full workspace at the real cap (10,000) is slow to seed
+    for n in range(ws.MAX_FILES_PER_USER):
         await world.store.put("usr-1", f"scratch/f{n}.md", b"x", WorkspaceWriteMeta(origin="chat"), 0)
     task_id = await getattr(world, make)()
     assert await world.deliver() == ({"status": "delivered"}, 200)

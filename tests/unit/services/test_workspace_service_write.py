@@ -1,9 +1,9 @@
 """WorkspaceService — create and str_replace (AGENT_WORKSPACE_RFC §6, §7.3, §7.5, §16 had_history)."""
 import logging
 
+import src.domain.workspace as ws
 from src.domain.workspace import (
     MAX_BYTES_PER_USER,
-    MAX_FILES_PER_USER,
     MAX_TEXT_FILE_BYTES,
     WorkspaceCall,
     WorkspaceDeleteMeta,
@@ -92,19 +92,20 @@ class TestCreate:
         assert r.text == (f"Tool note: {P}: text file over 3 MB — rename it to an archive name "
                           "(e.g. projects/a-archive-1.md) and start a new file.")
 
-    async def test_file_cap(self):
+    async def test_file_cap(self, monkeypatch):
+        monkeypatch.setattr(ws, "MAX_FILES_PER_USER", 100)  # the real cap is pinned in the domain test; seeding it is slow
         svc, store = _svc()
-        for i in range(MAX_FILES_PER_USER):
+        for i in range(ws.MAX_FILES_PER_USER):
             store.seed(USER, f"projects/f{i}.md", "x")
         r = await svc.run(_call(), "create", {"path": P, "content": "x"})
-        assert r.text == "Tool note: workspace full (100 files); delete or merge first."
+        assert r.text == f"Tool note: workspace full ({ws.MAX_FILES_PER_USER} files); delete or merge first."
 
     async def test_byte_cap_counts_the_new_size(self):
         svc, store = _svc()
         store.seed(USER, "binary_files/big.pdf", b"x", size=MAX_BYTES_PER_USER - 3)
         assert not (await svc.run(_call(), "create", {"path": "projects/ok.md", "content": "abc"})).failed
         r = await svc.run(_call(), "create", {"path": P, "content": "d"})
-        assert r.text == "Tool note: workspace full (100 MB); delete or merge first."
+        assert r.text == f"Tool note: workspace full ({MAX_BYTES_PER_USER // (1024 * 1024)} MB); delete or merge first."
 
     async def test_empty_content_is_an_empty_file(self):
         svc, store = _svc()
