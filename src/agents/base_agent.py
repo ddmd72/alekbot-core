@@ -1266,6 +1266,7 @@ class BaseAgent(ABC):
                     completion_tokens=m.completion_tokens,
                     cache_read_tokens=getattr(m, "cache_read_tokens", 0),
                     cache_creation_tokens=getattr(m, "cache_creation_tokens", 0),
+                    cache_creation_1h_tokens=getattr(m, "cache_creation_1h_tokens", 0),
                 )
             except (TypeError, AttributeError):
                 logger.debug("Non-conforming usage_metadata (e.g. test mock) — skipping billing accumulation")
