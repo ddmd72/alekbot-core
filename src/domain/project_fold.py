@@ -44,22 +44,91 @@ Only code writes `[retired]` lines; a model log line dated outside the session (
 is a violation. Known limit: an id retired in an EARLIER fold can be added again unless the caller passes the ids
 retired so far (`retired_ids`, read from the log history; the fold runner owns that read).
 
+Types and modules (§5.7, slice C1). A composed template (`project_composition`) adds, and the fold applies:
+- `status`: the status the fold proposes, one of the template's `status_values` (required when it has any); code
+  shows it in the Passport;
+- code views: a regenerated section with a `view` is written by code after the merge (`project_views`: Passport, Due
+  per type, Case's Gaps, Recurring mistakes); the model's `sections` may not carry it;
+- `records`: edits of the registries by id (`project_registry`), with their repairs and checks; the new texts come back
+  in `FoldApplication.registry_texts`;
+- `appends`: lines appended to the type's notes (`<notes_folder>/<topic>.md`, the Area's topic notes), which code
+  never rewrites; they come back in `FoldApplication.appends`;
+- a retire edit may carry a `reason`, written into its `[retired]` log line; retiring a decision (`D`) requires one,
+  and a `superseded by D<n>` in it must name a decision of the new state;
+- the item lines of a section with declared `fields` parse in them: an added or updated one is a violation, an old
+  one the fold left alone a warning;
+- the type checks: Area — every Topics item links a note that exists or is appended to now; Case — a new chronology
+  row that `contradicts` another needs a `[contradiction]` log line naming it; any `[contradiction]` log line is
+  also a warning (a Work's canon contradiction is flagged, never resolved). A Work's own files are out of the fold's
+  reach by construction: it writes `state.md`, `log.md`, the registries and the notes folder only;
+- the shrink warning: after a session of `SHRINK_MIN_TURNS` turns or more, a regenerated section the model rewrote
+  from `SHRINK_MIN_CHARS` characters or more down to under `SHRINK_KEEP_PERCENT` percent of its length (whole
+  rewrites lose detail; durable knowledge belongs in items or registries).
+Templates without these (the B1 shape) behave exactly as before.
+
 The module holds several small types of one concept (the fold) on purpose, waiving the one-public-class rule.
 """
 import json
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import date
 from enum import Enum
-from typing import Any, Collection, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Collection, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
-from .project_template import RETIRED_TAG, SECTION_HEADING_PREFIX, ProjectTemplate, SectionClass, StateSection
+from .project_checks import FoldCheck as FoldCheck
+from .project_checks import FoldViolation as FoldViolation
+from .project_registry import (
+    RecordEdit,
+    RegistryInput,
+    apply_registries,
+    chronology_references,
+    parse_record_edits,
+    read_registry,
+)
+from .project_template import (
+    QUARANTINED_TAG,
+    RETIRED_TAG,
+    SECTION_HEADING_PREFIX,
+    CodeView,
+    ProjectTemplate,
+    ProjectType,
+    RegistryRole,
+    SectionClass,
+    StateSection,
+    canonical_id,
+    is_canonical_id,
+    read_fields,
+)
+from .project_views import (
+    DEFAULT_LEECH_LAPSES,
+    DEFAULT_REVIEW_WINDOW_DAYS,
+    PassportFacts,
+    Record,
+    chronology_gaps,
+    due_entries,
+    render_due,
+    render_gaps,
+    render_passport,
+    render_recurring_mistakes,
+)
 
 _ITEM_ID = re.compile(r"[A-Z]{1,3}\d+")
 _FOLD_KEYS = ("sections", "items", "log", "keep", "off_topic")
+_OPTIONAL_FOLD_KEYS = ("status", "records", "appends")
 _HEADING_LIKE = re.compile(r"\s*#+\s*(.*?)[\s#]*")
 # Every line boundary str.splitlines knows except "\n": a model text with one would split differently in a reader.
-_OTHER_LINE_BREAKS = re.compile("[\r\v\f\x1c\x1d\x1e\x85  ]")
+_OTHER_LINE_BREAKS = re.compile("[\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]")
+_SUPERSEDED_BY = re.compile(r"\b(?i:superseded\s+by)\s+(D\d+)\b")
+DECISION_PREFIX = "D"
+_DECISION_ID = re.compile(r"D\d+")
+CONTRADICTION_TAG = "contradiction"
+SHRINK_MIN_TURNS = 20
+SHRINK_MIN_CHARS = 300
+SHRINK_KEEP_PERCENT = 40
+# The section each type's Due view reads (project_template checks a typed template has it).
+_DUE_SOURCE: Mapping[ProjectType, str] = {ProjectType.GOAL: "MS", ProjectType.CASE: "DL", ProjectType.AREA: "RC"}
+_TOPICS_PREFIX = "T"
 
 
 class ItemOp(str, Enum):
@@ -72,73 +141,44 @@ class ItemOp(str, Enum):
 
 @dataclass(frozen=True)
 class ItemEdit:
-    """One item edit by stable id; `text` is the item line after the id (None for `retire`)."""
+    """One item edit by stable id; `text` is the item line after the id (None for `retire`); `reason` is a retire's
+    reason (None for add and update)."""
 
     op: ItemOp
     item_id: str
     text: Optional[str] = None
+    reason: Optional[str] = None
 
 
 @dataclass(frozen=True)
 class FoldOutput:
-    """The fold JSON: regenerated section texts by heading, item edits, log lines, kept and off-topic turn numbers."""
+    """The fold JSON: regenerated section texts by heading, item edits, log lines, kept and off-topic turn numbers;
+    and for a typed template the proposed status, the registry edits and the lines appended to notes by path."""
 
     sections: Mapping[str, str]
     items: Tuple[ItemEdit, ...]
     log: Tuple[str, ...]
     keep: Tuple[int, ...]
     off_topic: Tuple[int, ...]
-
-
-class FoldCheck(str, Enum):
-    """The name of a violated rule or a repaired defect; the value is what feedback and logs carry."""
-
-    HEADING_MISSING = "heading_missing"
-    HEADING_OUT_OF_ORDER = "heading_out_of_order"
-    HEADING_MALFORMED = "heading_malformed"
-    HEADING_REPEATED = "heading_repeated"
-    STATE_OVER_CAP = "state_over_cap"
-    ITEM_CAP_EXCEEDED = "item_cap_exceeded"
-    ITEM_IN_WRONG_SECTION = "item_in_wrong_section"
-    ID_VANISHED = "id_vanished"
-    ID_IN_REGENERATED_SECTION = "id_in_regenerated_section"
-    RETIRED_ID_STILL_PRESENT = "retired_id_still_present"
-    ITEM_ID_REUSED = "item_id_reused"
-    LOG_LINE_FORMAT = "log_line_format"
-    LOG_TAG_UNKNOWN = "log_tag_unknown"
-    LOG_DATE_INVALID = "log_date_invalid"
-    LOG_DATE_OUT_OF_RANGE = "log_date_out_of_range"
-    LOG_RETIRED_BY_MODEL = "log_retired_by_model"
-    TURN_NOT_IN_SESSION = "turn_not_in_session"
-    TURN_LISTED_TWICE = "turn_listed_twice"
-    REGENERATED_SECTION_MISSING = "regenerated_section_missing"
-    REGENERATED_SECTION_EMPTY = "regenerated_section_empty"
-    SECTION_NOT_REGENERATED = "section_not_regenerated"
-    ITEM_UNKNOWN_PREFIX = "item_unknown_prefix"
-    ITEM_ADD_EXISTS = "item_add_exists"
-    ITEM_UNKNOWN_ID = "item_unknown_id"
-    ITEM_EDITED_TWICE = "item_edited_twice"
-
-
-@dataclass(frozen=True)
-class FoldViolation:
-    """One violated rule (or, in `FoldApplication.warnings`, one repaired defect) with a one-line detail fit to be fed
-    back to the model."""
-
-    check: FoldCheck
-    detail: str
+    status: Optional[str] = None
+    records: Tuple[RecordEdit, ...] = ()
+    appends: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class FoldApplication:
     """The result of applying a fold: the new `state.md`, the log lines to append (the fold's, then the retired
     lines code wrote), every violation, and the defects of the old state the merge repaired (`warnings`, which never
-    block); write nothing unless `violations` is empty."""
+    block); the new text of each registry that changed, the lines to append per note, and the proposed status. Write
+    nothing unless `violations` is empty."""
 
     state_text: str
     log_lines: Tuple[str, ...]
     violations: Tuple[FoldViolation, ...] = field(default=())
     warnings: Tuple[FoldViolation, ...] = field(default=())
+    registry_texts: Mapping[str, str] = field(default_factory=dict)
+    appends: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
+    status: Optional[str] = None
 
     @property
     def ok(self) -> bool:
@@ -157,26 +197,44 @@ def parse_fold_output(raw: str) -> FoldOutput:
         if key not in data:
             raise ValueError(f"fold output: '{key}' is required")
     for key in data:
-        if key not in _FOLD_KEYS:
+        if key not in _FOLD_KEYS and key not in _OPTIONAL_FOLD_KEYS:
             raise ValueError(f"fold output: unknown field '{key}'")
     return FoldOutput(sections=_parse_sections(data["sections"]), items=_parse_items(data["items"]),
                       log=_parse_log(data["log"]), keep=_parse_turns(data["keep"], "keep"),
-                      off_topic=_parse_turns(data["off_topic"], "off_topic"))
+                      off_topic=_parse_turns(data["off_topic"], "off_topic"),
+                      status=_parse_status(data["status"]) if "status" in data else None,
+                      records=parse_record_edits(data["records"]) if "records" in data else (),
+                      appends=_parse_appends(data["appends"]) if "appends" in data else {})
 
 
 def apply_fold(previous_state: str, fold: FoldOutput, template: ProjectTemplate, session_seqs: Collection[int],
-               fold_date: date, *, session_start: Optional[date] = None,
-               retired_ids: Collection[str] = ()) -> FoldApplication:
+               fold_date: date, *, session_start: Optional[date] = None, retired_ids: Collection[str] = (),
+               registries: Optional[Mapping[str, RegistryInput]] = None, note_paths: Collection[str] = (),
+               project_name: Optional[str] = None) -> FoldApplication:
     """Merge the fold into `previous_state` and run every check (merge violations first, then the post-fold checks).
     A model log line must be dated from `session_start` (default: `fold_date`) to `fold_date`; `retired_ids` are the
-    ids retired by earlier folds, which an `add` may not reuse."""
-    state_text, retired_lines, merge_violations, warnings = _merge(previous_state, fold, template, fold_date)
+    ids retired by earlier folds, which an `add` may not reuse. `registries` holds every registry of the template by
+    path (ValueError when one is missing), `note_paths` the note files that exist now (`topics/<topic>.md`), and
+    `project_name` the name the Passport shows (default: the template's name)."""
+    registry = apply_registries(template, registries or {}, fold.records, fold_date)
+
+    def views(state_text: str) -> Dict[str, str]:
+        return _view_texts(state_text, template, fold.status, fold_date, registry.records,
+                           project_name or template.name)
+
+    state_text, retired_lines, merge_violations, warnings = _merge(
+        previous_state, fold, template, fold_date, session_turns=len(session_seqs), views=views)
     model_log = _check_model_log(fold, template, session_start or fold_date, fold_date)
-    log_lines = tuple(fold.log) + tuple(retired_lines)
-    checks = check_fold(previous_state, state_text, log_lines, fold, template, session_seqs, retired_ids=retired_ids)
+    log_lines = tuple(fold.log) + tuple(retired_lines) + registry.log_lines
+    checks = check_fold(previous_state, state_text, log_lines, fold, template, session_seqs, retired_ids=retired_ids,
+                        note_paths=note_paths)
+    contradictions, flagged = _check_contradictions(fold, template, registries or {}, registry.records)
+    warnings.extend(_old_items_unreadable(state_text, fold, template))
     return FoldApplication(state_text=state_text, log_lines=log_lines,
-                           violations=tuple(merge_violations) + tuple(model_log) + tuple(checks),
-                           warnings=tuple(warnings))
+                           violations=(tuple(merge_violations) + tuple(model_log) + tuple(checks)
+                                       + registry.violations + tuple(contradictions)),
+                           warnings=tuple(warnings) + registry.warnings + tuple(flagged),
+                           registry_texts=registry.texts, appends=dict(fold.appends), status=fold.status)
 
 
 def check_state(state_text: str, template: ProjectTemplate) -> List[FoldViolation]:
@@ -207,25 +265,46 @@ def check_state(state_text: str, template: ProjectTemplate) -> List[FoldViolatio
             violations.append(FoldViolation(
                 FoldCheck.ITEM_CAP_EXCEEDED,
                 f"section '{section.heading}' holds {count} items, over its cap of {section.max_items}"))
-        for block in blocks:
-            if block.heading != section.heading:
+    violations.extend(_check_id_homes(blocks, template))
+    return violations
+
+
+def _check_id_homes(blocks: Sequence["_Block"], template: ProjectTemplate) -> List[FoldViolation]:
+    """Every line led by an item id in an itemised section or a section the template does not name stands in its own
+    section, and no id (in any spelling) leads two lines. Regenerated and owner-only sections and the text before the
+    first heading are not read for ids: owner-only text is the owner's free text."""
+    violations: List[FoldViolation] = []
+    spellings: Dict[str, List[str]] = {}
+    for block in blocks:
+        if not _holds_items(block.heading, template):
+            continue
+        for line in block.lines:
+            home = next(((s, i) for s in template.itemised_sections() if (i := _item_id(line, s)) is not None), None)
+            if home is None:
                 continue
-            for line in block.lines:
-                home = _foreign_home(line, section, template)
-                if home is not None:
-                    violations.append(FoldViolation(
-                        FoldCheck.ITEM_IN_WRONG_SECTION,
-                        f"line {line.strip()!r} is under '{section.heading}' but its id belongs to '{home.heading}'"))
+            section, item_id = home
+            spellings.setdefault(canonical_id(item_id), []).append(item_id)
+            if block.heading != section.heading:
+                violations.append(FoldViolation(
+                    FoldCheck.ITEM_IN_WRONG_SECTION,
+                    f"line {line.strip()!r} is under '{block.heading}' but its id belongs to '{section.heading}'"))
+    for ids in spellings.values():
+        if len(ids) > 1:
+            violations.append(FoldViolation(
+                FoldCheck.ITEM_ID_DUPLICATE,
+                f"item {ids[0]} leads {len(ids)} lines of state.md ({ids}); an id is unique across the state"))
     return violations
 
 
 def check_fold(previous_state: str, new_state: str, log_lines: Sequence[str], fold: FoldOutput,
                template: ProjectTemplate, session_seqs: Collection[int], *,
-               retired_ids: Collection[str] = ()) -> List[FoldViolation]:
+               retired_ids: Collection[str] = (), note_paths: Collection[str] = ()) -> List[FoldViolation]:
     """The post-fold checks: `check_state` on the new state; no item id of the old state gone unless a `[retired]`
     line of `log_lines` names it, and no retired id still present; no `add` of an id in `retired_ids`; every log line
     in the template's format with a known tag and a real date; every `keep` and `off_topic` number a turn of the session
-    being folded, listed once in one of the two."""
+    being folded, listed once in one of the two. Then the typed rules (module docstring): the status, the decision
+    rules, the fields of added and updated items, the appends' paths and the Area's topic links (`note_paths`: the
+    note files that exist)."""
     violations = check_state(new_state, template)
     log_format = template.log_line_format
     retired_now: Set[str] = set()
@@ -236,7 +315,7 @@ def check_fold(previous_state: str, new_state: str, log_lines: Sequence[str], fo
                 FoldCheck.LOG_LINE_FORMAT, f"log line {line!r} is not in the format {log_format.template!r}"))
             continue
         day, tag, text = parsed
-        if tag not in template.log_tags:
+        if tag not in template.log_tags and tag != QUARANTINED_TAG:
             violations.append(FoldViolation(
                 FoldCheck.LOG_TAG_UNKNOWN, f"log line {line!r}: tag {tag!r} is not one of {list(template.log_tags)}"))
         if _date(day) is None:
@@ -252,9 +331,9 @@ def check_fold(previous_state: str, new_state: str, log_lines: Sequence[str], fo
         violations.append(FoldViolation(
             FoldCheck.RETIRED_ID_STILL_PRESENT,
             f"item {item_id} has a [{RETIRED_TAG}] log line but is still in state.md; retire it with an item edit"))
-    earlier = set(retired_ids)
+    earlier = {canonical_id(i) for i in retired_ids}
     for edit in fold.items:
-        if edit.op is ItemOp.ADD and edit.item_id in earlier:
+        if edit.op is ItemOp.ADD and canonical_id(edit.item_id) in earlier:
             violations.append(FoldViolation(
                 FoldCheck.ITEM_ID_REUSED, f"item {edit.item_id} was retired earlier; a new item takes a new id"))
     seqs = set(session_seqs)
@@ -268,7 +347,199 @@ def check_fold(previous_state: str, new_state: str, log_lines: Sequence[str], fo
                 violations.append(FoldViolation(
                     FoldCheck.TURN_LISTED_TWICE, f"{name}: turn {seq} is already listed in keep or off_topic"))
             listed.add(seq)
+    violations.extend(_check_status(fold, template))
+    violations.extend(_check_decisions(fold, _decisions_in_force(new_state, template)))
+    violations.extend(_check_canonical_ids(fold, template))
+    violations.extend(_check_item_fields(fold, template))
+    violations.extend(_check_appends(fold, template))
+    violations.extend(_check_topics(new_state, fold, template, note_paths))
     return violations
+
+
+# --- the typed checks (C1) -------------------------------------------------------------------------------------------
+
+def _check_status(fold: FoldOutput, template: ProjectTemplate) -> List[FoldViolation]:
+    values = list(template.status_values)
+    if fold.status is None:
+        return [FoldViolation(FoldCheck.STATUS_MISSING, f"status is missing; propose one of {values}")] if values else []
+    if fold.status not in values:
+        allowed = f"one of {values}" if values else "none (this template has no status)"
+        return [FoldViolation(FoldCheck.STATUS_UNKNOWN, f"status {fold.status!r} is not allowed here: {allowed}")]
+    return []
+
+
+def _decisions_in_force(new_state: str, template: ProjectTemplate) -> Set[str]:
+    """The canonical ids of the decision items of the new state (the core's `D` section only)."""
+    section = template.section_with_prefix(DECISION_PREFIX)
+    if section is None:
+        return set()
+    return {canonical_id(item_id) for item_id, _ in _item_lines(new_state, template, section)}
+
+
+def _check_canonical_ids(fold: FoldOutput, template: ProjectTemplate) -> List[FoldViolation]:
+    """A typed template's items take canonical ids (`D1`, never `D01`): two spellings of one number would pass as two
+    ids. B1 templates keep their own spelling (`T01`); there, ids still compare by number."""
+    if template.project_type is None:
+        return []
+    return [FoldViolation(FoldCheck.ITEM_ID_NOT_CANONICAL, f"item {edit.item_id}: write it "
+                          f"{canonical_id(edit.item_id)} (no leading zero)")
+            for edit in fold.items if not is_canonical_id(edit.item_id)]
+
+
+def _check_decisions(fold: FoldOutput, in_force: Set[str]) -> List[FoldViolation]:
+    """A retired decision says why; a decision named as its successor is in force in the new state (ADR practice)."""
+    violations: List[FoldViolation] = []
+    for edit in fold.items:
+        if edit.op is not ItemOp.RETIRE or not _DECISION_ID.fullmatch(edit.item_id):
+            continue
+        if not edit.reason:
+            violations.append(FoldViolation(
+                FoldCheck.DECISION_RETIRE_NO_REASON, f"retiring decision {edit.item_id} needs a reason "
+                f"('superseded by D<n>' when a newer decision replaces it)"))
+            continue
+        for successor in _SUPERSEDED_BY.findall(edit.reason):
+            if canonical_id(successor) not in in_force:
+                violations.append(FoldViolation(
+                    FoldCheck.DECISION_SUPERSEDER_UNKNOWN,
+                    f"decision {edit.item_id} is superseded by {successor}, which is not a decision in force"))
+    return violations
+
+
+def _check_item_fields(fold: FoldOutput, template: ProjectTemplate) -> List[FoldViolation]:
+    violations: List[FoldViolation] = []
+    for edit in fold.items:
+        section = template.section_for_item_id(edit.item_id)
+        if edit.text is None or section is None or not section.fields:
+            continue
+        if read_fields(edit.text, section.fields) is None:
+            violations.append(FoldViolation(
+                FoldCheck.ITEM_FIELDS_INVALID, f"item {edit.item_id}: {edit.text!r} does not parse as "
+                f"{_item_shape(section)}"))
+    return violations
+
+
+def _item_shape(section: StateSection) -> str:
+    return "<id>" + "".join(" · " + spec.spec_text() for spec in section.fields)
+
+
+def _note_path_ok(path: str, template: ProjectTemplate) -> bool:
+    folder = template.notes_folder
+    return folder is not None and re.fullmatch(rf"{re.escape(folder)}/[a-z0-9][a-z0-9_-]*\.md", path) is not None
+
+
+def _check_appends(fold: FoldOutput, template: ProjectTemplate) -> List[FoldViolation]:
+    """The fold appends to the type's notes only: nothing else (a Work's own files above all) is in its reach."""
+    where = f"'{template.notes_folder}/<topic>.md'" if template.notes_folder else "no file in this template"
+    return [FoldViolation(FoldCheck.APPEND_OUTSIDE_NOTES, f"appends[{path!r}]: the fold appends to {where}")
+            for path in fold.appends if not _note_path_ok(path, template)]
+
+
+def _check_topics(new_state: str, fold: FoldOutput, template: ProjectTemplate,
+                  note_paths: Collection[str]) -> List[FoldViolation]:
+    """Area: every Topics item links a note that exists, or that this fold creates by appending to it."""
+    section = template.section_with_prefix(_TOPICS_PREFIX)
+    if template.project_type is not ProjectType.AREA or section is None or template.notes_folder is None:
+        return []
+    existing = set(note_paths) | {p for p in fold.appends if _note_path_ok(p, template)}
+    violations: List[FoldViolation] = []
+    for item_id, rest in _item_lines(new_state, template, section):
+        links = [token for token in re.split(r"[\s·]+", rest) if _note_path_ok(token, template)]
+        if not links or links[0] not in existing:
+            target = links[0] if links else "no note link"
+            violations.append(FoldViolation(
+                FoldCheck.TOPIC_NOTE_MISSING, f"topic {item_id}: {target} is not an existing note; link "
+                f"'{template.notes_folder}/<topic>.md' and append to it to create it"))
+    return violations
+
+
+def _check_contradictions(fold: FoldOutput, template: ProjectTemplate, inputs: Mapping[str, RegistryInput],
+                          records: Mapping[str, Tuple[Record, ...]]) -> Tuple[List[FoldViolation],
+                                                                                List[FoldViolation]]:
+    """A `[contradiction]` log line is flagged as a warning (kept, never resolved); a new chronology row that
+    `contradicts` another needs such a line naming it."""
+    flagged: List[FoldViolation] = []
+    logged: List[str] = []
+    for line in fold.log:
+        parsed = template.log_line_format.match(line)
+        if parsed is not None and parsed[1] == CONTRADICTION_TAG:
+            flagged.append(FoldViolation(FoldCheck.CONTRADICTION_FLAGGED, f"flagged by the fold: {parsed[2]}"))
+            logged.append(parsed[2])
+    violations: List[FoldViolation] = []
+    for ledger in template.ledgers_with_role(RegistryRole.CHRONOLOGY):
+        given = inputs.get(ledger.path)
+        seen = read_registry(given.seen, ledger) if given is not None and given.seen is not None else []
+        seen_ids = {r.record_id for r in seen}
+        for record_id, fields in records.get(ledger.path, ()):
+            text = " ".join(fields.values())
+            contradicts = [t for word, t in chronology_references(text, ledger) if word == "contradicts"]
+            named = any(re.search(rf"\b{record_id}\b", line) for line in logged)
+            if record_id not in seen_ids and contradicts and not named:
+                violations.append(FoldViolation(
+                    FoldCheck.CONTRADICTION_NOT_LOGGED, f"{ledger.path}: {record_id} contradicts {contradicts[0]}; "
+                    f"add a [{CONTRADICTION_TAG}] log line naming {record_id}"))
+    return violations, flagged
+
+
+def _old_items_unreadable(state_text: str, fold: FoldOutput, template: ProjectTemplate) -> List[FoldViolation]:
+    """An item the fold left alone whose fields do not parse: reported, never blocking (an update repairs it)."""
+    edited = {e.item_id for e in fold.items}
+    warnings: List[FoldViolation] = []
+    for section in template.itemised_sections():
+        if not section.fields:
+            continue
+        for item_id, rest in _item_lines(state_text, template, section):
+            if item_id not in edited and read_fields(rest, section.fields) is None:
+                warnings.append(FoldViolation(
+                    FoldCheck.ITEM_FIELDS_INVALID, f"item {item_id} does not parse as {_item_shape(section)}; "
+                    "code views skip it until it is updated"))
+    return warnings
+
+
+# --- the code views --------------------------------------------------------------------------------------------------
+
+def _item_lines(state_text: str, template: ProjectTemplate, section: StateSection) -> List[Tuple[str, str]]:
+    """The (id, rest) of every item line under the section's heading, in order."""
+    blocks, _ = _split(state_text, template)
+    return [item for b in blocks if b.heading == section.heading for line in b.lines
+            if (item := _item(line, section)) is not None]
+
+
+def _items_of(state_text: str, template: ProjectTemplate, section: Optional[StateSection]) -> List[Record]:
+    """The readable items of the section (none without one), as (id, fields)."""
+    if section is None:
+        return []
+    return [(item_id, fields) for item_id, rest in _item_lines(state_text, template, section)
+            if (fields := read_fields(rest, section.fields)) is not None]
+
+
+def _role_records(template: ProjectTemplate, records: Mapping[str, Tuple[Record, ...]],
+                  role: RegistryRole) -> List[Record]:
+    return [r for ledger in template.ledgers_with_role(role) for r in records.get(ledger.path, ())]
+
+
+def _view_texts(state_text: str, template: ProjectTemplate, status: Optional[str], fold_date: date,
+                records: Mapping[str, Tuple[Record, ...]], name: str) -> Dict[str, str]:
+    """The text of every code view of the template, computed from the merged state and the new registries."""
+    views = {s.heading: s.view for s in template.sections if s.view is not None}
+    reviews = _role_records(template, records, RegistryRole.REVIEW)
+    prefix = _DUE_SOURCE.get(template.project_type) if template.project_type else None
+    source = template.section_with_prefix(prefix) if prefix else None
+    due = due_entries(template.project_type, _items_of(state_text, template, source), reviews, fold_date,
+                      review_window_days=template.settings.get("review_window_days", DEFAULT_REVIEW_WINDOW_DAYS))
+    blocks, _ = _split(state_text, template)
+    counts = [(s.heading, len(set(_section_ids(blocks, s)))) for s in template.itemised_sections()]
+    renderers: Dict[CodeView, Callable[[], str]] = {
+        CodeView.PASSPORT: lambda: render_passport(PassportFacts(
+            name=name, project_type=template.project_type, status=status, fold_date=fold_date, item_counts=counts,
+            due=due)),
+        CodeView.DUE: lambda: render_due(due, fold_date),
+        CodeView.GAPS: lambda: render_gaps(chronology_gaps(_role_records(template, records,
+                                                                         RegistryRole.CHRONOLOGY))),
+        CodeView.RECURRING_MISTAKES: lambda: render_recurring_mistakes(
+            _role_records(template, records, RegistryRole.MISTAKES), reviews,
+            leech_lapses=template.settings.get("leech_lapses", DEFAULT_LEECH_LAPSES)),
+    }
+    return {heading: renderers[view]() for heading, view in views.items()}
 
 
 # --- parsing the fold JSON -------------------------------------------------------------------------------------------
@@ -302,7 +573,7 @@ def _parse_items(raw: Any) -> Tuple[ItemEdit, ...]:
         if not isinstance(entry, dict):
             raise ValueError(f"{where} must be an object")
         for key in entry:
-            if key not in ("op", "id", "text"):
+            if key not in ("op", "id", "text", "reason"):
                 raise ValueError(f"{where}: unknown field '{key}'")
         try:
             op = ItemOp(entry.get("op"))
@@ -312,15 +583,41 @@ def _parse_items(raw: Any) -> Tuple[ItemEdit, ...]:
         if not isinstance(item_id, str) or not _ITEM_ID.fullmatch(item_id):
             raise ValueError(f"{where}.id must be an item id: 1-3 upper-case letters and digits")
         text = entry.get("text")
+        reason: Optional[str] = None
         if op is ItemOp.RETIRE:
             if "text" in entry:
                 raise ValueError(f"{where}: a retire edit carries no text")
-        elif not isinstance(text, str) or not text.strip() or "\n" in text:
-            raise ValueError(f"{where}.text must be one non-empty line")
+            if "reason" in entry:
+                reason = _one_line(entry["reason"], f"{where}.reason")
+        elif "reason" in entry:
+            raise ValueError(f"{where}: only a retire edit carries a reason")
         else:
-            _no_other_breaks(text, f"{where}.text")
-        edits.append(ItemEdit(op=op, item_id=item_id, text=None if op is ItemOp.RETIRE else text))
+            text = _one_line(text, f"{where}.text")
+        edits.append(ItemEdit(op=op, item_id=item_id, text=None if op is ItemOp.RETIRE else text, reason=reason))
     return tuple(edits)
+
+
+def _one_line(value: Any, where: str) -> str:
+    if not isinstance(value, str) or not value.strip() or "\n" in value:
+        raise ValueError(f"{where} must be one non-empty line")
+    _no_other_breaks(value, where)
+    return value
+
+
+def _parse_status(raw: Any) -> str:
+    return _one_line(raw, "fold output: status").strip()
+
+
+def _parse_appends(raw: Any) -> Dict[str, Tuple[str, ...]]:
+    if not isinstance(raw, dict):
+        raise ValueError("fold output: 'appends' must be an object of note path -> lines")
+    appends: Dict[str, Tuple[str, ...]] = {}
+    for path, lines in raw.items():
+        where = f"fold output: appends[{path!r}]"
+        if not isinstance(lines, list) or not lines:
+            raise ValueError(f"{where} must be a non-empty list of lines")
+        appends[path] = tuple(_one_line(line, f"{where}[{index}]") for index, line in enumerate(lines))
+    return appends
 
 
 def _parse_log(raw: Any) -> Tuple[str, ...]:
@@ -346,7 +643,8 @@ def _date(text: str) -> Optional[date]:
 
 def _check_model_log(fold: FoldOutput, template: ProjectTemplate, earliest: date,
                      latest: date) -> List[FoldViolation]:
-    """The model's own log lines: never `[retired]` (code writes those from retire edits), dated within the session."""
+    """The model's own log lines: never `[retired]` or `[quarantined]` (code writes those), dated within the
+    session."""
     violations: List[FoldViolation] = []
     for line in fold.log:
         parsed = template.log_line_format.match(line)
@@ -357,6 +655,10 @@ def _check_model_log(fold: FoldOutput, template: ProjectTemplate, earliest: date
             violations.append(FoldViolation(
                 FoldCheck.LOG_RETIRED_BY_MODEL,
                 f"log line {line!r}: [{RETIRED_TAG}] lines are written by code; retire the item with an item edit"))
+        elif tag == QUARANTINED_TAG:
+            violations.append(FoldViolation(
+                FoldCheck.LOG_RETIRED_BY_MODEL,
+                f"log line {line!r}: [{QUARANTINED_TAG}] lines are written by code, for registry lines it moved out"))
         when = _date(day)
         if when is not None and not earliest <= when <= latest:
             violations.append(FoldViolation(
@@ -449,17 +751,26 @@ def _regenerated(template: ProjectTemplate) -> Set[str]:
     return {s.heading for s in template.sections if s.section_class is SectionClass.REGENERATED}
 
 
+def _holds_items(heading: Optional[str], template: ProjectTemplate) -> bool:
+    """Whether a block is read for item ids: an itemised section or one the template does not name; never a
+    regenerated or owner-only section, nor the text before the first heading (free text)."""
+    if heading is None:
+        return False
+    section = next((s for s in template.sections if s.heading == heading), None)
+    return section is None or section.section_class is SectionClass.ITEMISED
+
+
 def _all_ids(state_text: str, template: ProjectTemplate) -> Set[str]:
-    """The id set of a state: ids leading a line anywhere outside the regenerated sections (see the docstring)."""
+    """The id set of a state: ids leading a line of a block that holds items (`_holds_items`)."""
     blocks, _ = _split(state_text, template)
-    skip = _regenerated(template)
-    return _loose_ids([line for b in blocks if b.heading not in skip for line in b.lines], template)
+    return _loose_ids([line for b in blocks if _holds_items(b.heading, template) for line in b.lines], template)
 
 
 # --- the merge -------------------------------------------------------------------------------------------------------
 
-def _merge(previous_state: str, fold: FoldOutput, template: ProjectTemplate,
-           fold_date: date) -> Tuple[str, List[str], List[FoldViolation], List[FoldViolation]]:
+def _merge(previous_state: str, fold: FoldOutput, template: ProjectTemplate, fold_date: date, *,
+           session_turns: int = 0, views: Optional[Callable[[str], Mapping[str, str]]] = None,
+           ) -> Tuple[str, List[str], List[FoldViolation], List[FoldViolation]]:
     violations: List[FoldViolation] = []
     warnings: List[FoldViolation] = []
     blocks, malformed = _split(previous_state, template)
@@ -467,7 +778,9 @@ def _merge(previous_state: str, fold: FoldOutput, template: ProjectTemplate,
         warnings.append(FoldViolation(
             FoldCheck.HEADING_MALFORMED, f"line {line!r} of the old state was read as '## {heading}' and rewritten"))
     regenerated = _regenerated(template)
-    old_regenerated_ids = _loose_ids([line for b in blocks if b.heading in regenerated for line in b.lines], template)
+    code_views = {s.heading for s in template.sections if s.view is not None}
+    old_regenerated_ids = _loose_ids([line for b in blocks if b.heading in regenerated - code_views
+                                      for line in b.lines], template)
 
     known = set(template.headings())
     bodies: Dict[str, List[str]] = {}
@@ -489,16 +802,22 @@ def _merge(previous_state: str, fold: FoldOutput, template: ProjectTemplate,
     for section in template.sections:
         bodies.setdefault(section.heading, [""])
 
-    warnings.extend(_rehome_items(bodies, template))
+    warnings.extend(_rehome_items(bodies, template, [b for group in carried.values() for b in group]))
 
-    regenerated_texts = [s.heading for s in template.sections if s.section_class is SectionClass.REGENERATED]
+    regenerated_texts = [s.heading for s in template.sections
+                         if s.section_class is SectionClass.REGENERATED and s.heading not in code_views]
     for heading in fold.sections:
-        if heading not in regenerated:
+        if heading in code_views:
+            violations.append(FoldViolation(
+                FoldCheck.SECTION_IS_CODE_VIEW,
+                f"sections[{heading!r}] is written by code from dates, counts and registries; leave it out"))
+        elif heading not in regenerated:
             violations.append(FoldViolation(
                 FoldCheck.SECTION_NOT_REGENERATED,
                 f"sections[{heading!r}] is not a regenerated section of this template; regenerated: "
                 f"{regenerated_texts}"))
 
+    everywhere = {canonical_id(i) for i in _all_ids(previous_state, template)}
     edits_by_section, edit_violations = _route_edits(fold.items, template)
     violations.extend(edit_violations)
 
@@ -506,7 +825,9 @@ def _merge(previous_state: str, fold: FoldOutput, template: ProjectTemplate,
     out: List[_Block] = [blocks[0], *carried[None]]
     for section in template.sections:
         body = bodies[section.heading]
-        if section.section_class is SectionClass.REGENERATED:
+        if section.view is not None:
+            pass  # written below, from the merged state
+        elif section.section_class is SectionClass.REGENERATED:
             text = fold.sections.get(section.heading)
             if text is None:
                 violations.append(FoldViolation(
@@ -517,13 +838,20 @@ def _merge(previous_state: str, fold: FoldOutput, template: ProjectTemplate,
                     FoldCheck.REGENERATED_SECTION_EMPTY,
                     f"sections[{section.heading!r}] is empty; say in words that there is nothing"))
             else:
+                warnings.extend(_shrank(section.heading, body, text, session_turns))
                 body = text.strip("\n").split("\n") + [""]
         elif section.section_class is SectionClass.ITEMISED:
             body = _apply_edits(body, section, edits_by_section.get(section.heading, []), template, fold_date,
-                                retired_lines, violations)
+                                retired_lines, violations, everywhere)
         out.append(_Block(heading=section.heading, lines=body))
         out.extend(carried.get(section.heading, []))
     state_text = _render(out)
+    if views is not None and code_views:
+        texts = views(state_text)
+        for block in out:
+            if block.heading is not None and block.heading in texts:
+                block.lines = texts[block.heading].split("\n") + [""]
+        state_text = _render(out)
 
     for item_id in sorted(old_regenerated_ids - _all_ids(state_text, template)):
         warnings.append(FoldViolation(
@@ -532,23 +860,54 @@ def _merge(previous_state: str, fold: FoldOutput, template: ProjectTemplate,
     return state_text, retired_lines, violations, warnings
 
 
-def _rehome_items(bodies: Dict[str, List[str]], template: ProjectTemplate) -> List[FoldViolation]:
-    """Move item lines that sit under another itemised section's heading to their own section."""
+def _shrank(heading: str, old_body: Sequence[str], new_text: str, session_turns: int) -> List[FoldViolation]:
+    """A model-written regenerated section cut sharply after a long session: a warning (ACE's context collapse)."""
+    old_chars = _visible("\n".join(old_body))
+    new_chars = _visible(new_text)
+    if (session_turns >= SHRINK_MIN_TURNS and old_chars >= SHRINK_MIN_CHARS
+            and new_chars * 100 < old_chars * SHRINK_KEEP_PERCENT):
+        return [FoldViolation(
+            FoldCheck.REGENERATED_SECTION_SHRANK,
+            f"'{heading}' went from {old_chars} to {new_chars} characters after a {session_turns}-turn session; "
+            "durable knowledge belongs in items or registries")]
+    return []
+
+
+def _visible(text: str) -> int:
+    """Characters a reader sees: no whitespace and no format characters (zero-width spaces and joiners, Cf)."""
+    return sum(1 for char in text if not char.isspace() and unicodedata.category(char) != "Cf")
+
+
+def _rehome_items(bodies: Dict[str, List[str]], template: ProjectTemplate,
+                  unknown: Sequence[_Block]) -> List[FoldViolation]:
+    """Move item lines that sit under another itemised section's heading, or under a heading the template does not
+    name, to their own section, where the fold can update or retire them."""
     warnings: List[FoldViolation] = []
     for section in template.itemised_sections():
-        kept: List[str] = []
-        for line in bodies[section.heading]:
-            home = _foreign_home(line, section, template)
-            if home is None:
-                kept.append(line)
-                continue
-            target = bodies[home.heading]
-            target.insert(_insert_at(target, home), line)
-            warnings.append(FoldViolation(
-                FoldCheck.ITEM_IN_WRONG_SECTION,
-                f"line {line.strip()!r} of the old state stood under '{section.heading}'; moved to '{home.heading}'"))
-        bodies[section.heading] = kept
+        bodies[section.heading] = _move_out(bodies[section.heading], section.heading, bodies, template, warnings,
+                                            lambda line: _foreign_home(line, section, template))
+    for block in unknown:
+        block.lines = _move_out(block.lines, block.heading, bodies, template, warnings,
+                                lambda line: next((s for s in template.itemised_sections()
+                                                   if _item_id(line, s) is not None), None))
     return warnings
+
+
+def _move_out(lines: Sequence[str], heading: Optional[str], bodies: Dict[str, List[str]], template: ProjectTemplate,
+              warnings: List[FoldViolation],
+              home_of: Callable[[str], Optional[StateSection]]) -> List[str]:
+    kept: List[str] = []
+    for line in lines:
+        home = home_of(line)
+        if home is None:
+            kept.append(line)
+            continue
+        target = bodies[home.heading]
+        target.insert(_insert_at(target, home), line)
+        warnings.append(FoldViolation(
+            FoldCheck.ITEM_IN_WRONG_SECTION,
+            f"line {line.strip()!r} of the old state stood under '{heading}'; moved to '{home.heading}'"))
+    return kept
 
 
 def _route_edits(edits: Sequence[ItemEdit],
@@ -565,24 +924,27 @@ def _route_edits(edits: Sequence[ItemEdit],
                 FoldCheck.ITEM_UNKNOWN_PREFIX, f"item {edit.item_id}: no itemised section has its prefix; "
                 f"prefixes: {prefixes}"))
             continue
-        if edit.item_id in seen:
+        if canonical_id(edit.item_id) in seen:
             violations.append(FoldViolation(
                 FoldCheck.ITEM_EDITED_TWICE, f"item {edit.item_id} is edited more than once in this fold"))
             continue
-        seen.add(edit.item_id)
+        seen.add(canonical_id(edit.item_id))
         routed.setdefault(section.heading, []).append(edit)
     return routed, violations
 
 
 def _apply_edits(body: List[str], section: StateSection, edits: Sequence[ItemEdit], template: ProjectTemplate,
-                 fold_date: date, retired_lines: List[str], violations: List[FoldViolation]) -> List[str]:
+                 fold_date: date, retired_lines: List[str], violations: List[FoldViolation],
+                 everywhere: Set[str]) -> List[str]:
+    """`everywhere`: the canonical ids leading a line anywhere in the old state (outside regenerated sections), so an
+    add never takes an id that stands elsewhere, in any spelling."""
     lines = list(body)
     for edit in edits:
         matches = {i: item for i, line in enumerate(lines)
                    if (item := _item(line, section)) is not None and item[0] == edit.item_id}
         positions = list(matches)
         if edit.op is ItemOp.ADD:
-            if positions:
+            if positions or canonical_id(edit.item_id) in everywhere:
                 violations.append(FoldViolation(
                     FoldCheck.ITEM_ADD_EXISTS, f"item {edit.item_id} already exists; use update"))
                 continue
@@ -595,9 +957,10 @@ def _apply_edits(body: List[str], section: StateSection, edits: Sequence[ItemEdi
         if edit.op is ItemOp.UPDATE:
             lines[positions[0]] = f"{edit.item_id} {edit.text}"
             continue
+        why = f" (reason: {edit.reason})" if edit.reason else ""
         for item_id, rest in matches.values():  # one log line per removed line: no text is lost
             retired_lines.append(template.log_line_format.render(
-                fold_date, RETIRED_TAG, f"{item_id} {rest}".rstrip()))
+                fold_date, RETIRED_TAG, f"{item_id} {rest}".rstrip() + why))
         lines = [line for i, line in enumerate(lines) if i not in positions]
     return lines
 

@@ -1,0 +1,246 @@
+"""A project's template composed from the shared core, one type pack and its modules (PROJECT_CHANNELS_RFC §5.7):
+the core's order, where a pack and the modules go, the prefixes a catalogue takes, and every refusal with its reason."""
+import copy
+from typing import Any, Dict
+
+import pytest
+
+from src.domain.project_composition import (
+    CORE_LOG_TAGS,
+    ModuleAttachment,
+    ModuleParameter,
+    TypePack,
+    compose_template,
+    ledger_mapping,
+    parse_module_spec,
+    parse_type_pack,
+    section_mapping,
+)
+from src.domain.project_template import (
+    CodeView,
+    FieldKind,
+    FieldSpec,
+    ProjectType,
+    RegistryRole,
+    SectionClass,
+    TemplateError,
+    parse_project_template,
+)
+from tests.unit.domain.project_type_fixtures import (
+    AREA,
+    AREA_TEMPLATE,
+    CASE,
+    CASE_TEMPLATE,
+    CATALOGUE,
+    GOAL,
+    GOAL_TEMPLATE,
+    LEARNING,
+    WORK,
+    WORK_TEMPLATE,
+    compose,
+)
+
+_CORE_TAIL = ("Decisions in force", "Open questions", "Next step")
+
+
+@pytest.mark.parametrize("template, pack, after_due", [
+    (GOAL_TEMPLATE, ("Milestones", "Progress", "Risks", "Waiting for", "Lessons"), ("Recurring mistakes",)),
+    (AREA_TEMPLATE, ("Topics", "Recurring checks", "Ideas", "Spawned goals"), ()),
+    (CASE_TEMPLATE, ("Current status", "Deadlines", "Issues", "Waiting for", "Missing documents", "Gaps"), ()),
+])
+def test_the_core_wraps_the_pack_and_the_modules_sections_go_before_handoff(template, pack, after_due):
+    brief = "Standard" if template.project_type is ProjectType.AREA else "Brief"
+    assert template.headings() == ("Passport", brief, "Focus", "Due", *pack, *_CORE_TAIL, *after_due, "Handoff")
+    passport, _, focus, due = template.sections[:4]
+    assert (passport.view, due.view) == (CodeView.PASSPORT, CodeView.DUE)
+    assert template.sections[1].section_class is SectionClass.OWNER_ONLY and focus.view is None
+    decisions = template.section_with_prefix("D")
+    questions = template.section_with_prefix("OQ")
+    assert decisions is not None and questions is not None
+    assert template.sections[-1].heading == "Handoff" and template.sections[-1].section_class is SectionClass.REGENERATED
+
+
+def test_a_work_has_no_due_unless_learning_brings_it():
+    assert "Due" not in WORK_TEMPLATE.headings()
+    with_learning = compose(WORK, ("learning", {}))
+    assert with_learning.headings()[:4] == ("Passport", "Brief", "Focus", "Due")
+
+
+def test_the_composed_template_carries_type_status_tags_settings_and_registries():
+    template = GOAL_TEMPLATE
+    assert template.name == "demo-project" and template.project_type is ProjectType.GOAL
+    assert template.status_values == ("active", "paused", "reached", "dropped")
+    assert template.log_tags == (*CORE_LOG_TAGS, "progress", "milestone", "risk", "waiting", "lesson")
+    assert template.settings == {"review_window_days": 2, "leech_lapses": 4}
+    assert [(r.path, r.id_prefix, r.role) for r in template.ledgers] == [
+        ("characters.md", "CH", RegistryRole.CATALOGUE), ("review.md", "Q", RegistryRole.REVIEW),
+        ("mistakes.md", "M", RegistryRole.MISTAKES)]
+    characters = template.ledgers[0]
+    assert [f.name for f in characters.fields] == ["name", "aliases", "role", "description", "status", "first_seen",
+                                                   "last_updated", "provenance"]
+    assert CASE_TEMPLATE.ledgers[0].append_only and AREA_TEMPLATE.notes_folder == "topics"
+
+
+@pytest.mark.parametrize("pack, params, path, prefix", [
+    (WORK, {"kind": "characters"}, "characters.md", "CH"),   # the pack's fixed prefix
+    (AREA, {"kind": "sources"}, "sources.md", "SR"),
+    (CASE, {"kind": "parties"}, "parties.md", "PA"),
+    (GOAL, {"kind": "events"}, "events.md", "EV"),            # derived: its first two letters
+    (GOAL, {"kind": "people", "prefix": "PPL"}, "people.md", "PPL"),  # given
+])
+def test_a_catalogue_takes_the_given_fixed_or_derived_prefix(pack, params, path, prefix):
+    template = compose(pack, ("catalogue", params))
+    ledger = template.ledgers_with_role(RegistryRole.CATALOGUE)[0]
+    assert (ledger.path, ledger.id_prefix) == (path, prefix)
+
+
+def test_several_catalogues_attach_under_their_own_prefixes_and_own_fields():
+    template = compose(GOAL, ("catalogue", {"kind": "people", "fields": ("role", "contact")}),
+                       ("catalogue", {"kind": "events", "fields": ("event_date:date",)}))
+    people, events = template.ledgers_with_role(RegistryRole.CATALOGUE)
+    assert [f.name for f in people.fields][2:4] == ["role", "contact"]
+    assert events.field("event_date") == FieldSpec("event_date", FieldKind.DATE)
+
+
+@pytest.mark.parametrize("pack, params, message", [
+    (CASE, {"kind": "events"}, "ledgers[1].id_prefix: 'EV' is already the prefix of ledgers[0]"),  # the chronology
+    (GOAL, {"kind": "risks", "prefix": "RK"}, "ledgers[0].id_prefix: 'RK' is already the prefix of state.sections"),
+    (GOAL, {"kind": "decisions", "prefix": "OQ"}, "ledgers[0].id_prefix: 'OQ' is already the prefix of state.sections"),
+])
+def test_a_colliding_prefix_is_refused_with_the_reason(pack, params, message):
+    with pytest.raises(TemplateError) as caught:
+        compose(pack, ("catalogue", params))
+    assert str(caught.value).startswith(message), str(caught.value)
+
+
+@pytest.mark.parametrize("modules, message", [
+    ([("catalogue", {})], "modules[0] (catalogue): parameter 'kind' is required"),
+    ([("catalogue", {"kind": "people", "colour": "red"})], "modules[0] (catalogue): unknown parameter 'colour'"),
+    ([("catalogue", {"kind": ("people",)})], "modules[0] (catalogue): parameter 'kind' must be one value"),
+    ([("catalogue", {"kind": "people", "fields": "role"})], "modules[0] (catalogue): parameter 'fields' must be a list"),
+    ([("catalogue", {"kind": "people", "fields": ("role", "")})], "modules[0] (catalogue): parameter 'fields' must hold one-line ASCII"),
+    ([("catalogue", {"kind": "peoplé"})], "modules[0] (catalogue): parameter 'kind' must hold one-line ASCII"),
+    ([("catalogue", {"kind": "people", "prefix": "P"})], "ledgers[0].id_prefix: a catalogue's prefix is at least"),
+    ([("catalogue", {"kind": "people"}), ("catalogue", {"kind": "people", "prefix": "PE2"})],
+     "ledgers[1].id_prefix:"),
+    ([("catalogue", {"kind": "people"}), ("catalogue", {"kind": "people", "prefix": "PX"})],
+     "ledgers[1].path: 'people.md' is listed twice"),
+    ([("learning", {}), ("learning", {})], "state.sections[13].heading: 'Recurring mistakes' is already a section"),
+])
+def test_a_bad_attachment_is_refused_with_the_reason(modules, message):
+    with pytest.raises(TemplateError) as caught:
+        compose(GOAL, *modules)
+    assert str(caught.value).startswith(message), str(caught.value)
+
+
+def test_a_placeholder_without_a_value_and_conflicting_settings_are_refused():
+    module = parse_module_spec({"name": "notes", "ledgers": [{"path": "{topic}.md", "id_prefix": "NT"}]})
+    with pytest.raises(TemplateError, match=r"^modules\[0\] \(notes\)\.ledgers\[0\]\.path: \{topic\} has no value"):
+        compose_template("demo", parse_type_pack(GOAL), [ModuleAttachment(module)])
+    learning = parse_module_spec(LEARNING)
+    other = parse_module_spec({"name": "drill", "settings": {"leech_lapses": 8}})
+    with pytest.raises(TemplateError, match="^settings.leech_lapses: modules set it to 4 and 8"):
+        compose_template("demo", parse_type_pack(GOAL), [ModuleAttachment(learning), ModuleAttachment(other)])
+
+
+@pytest.mark.parametrize("ledger, message", [
+    ({"path": "notes.md", "id_prefix": "{prefix}"}, "modules[0] (notes).ledgers[0].id_prefix: {prefix} has no value"),
+    ({"path": "notes.md", "id_prefix": 5}, "ledgers[0].id_prefix: must be non-empty text"),
+])
+def test_a_prefix_without_a_kind_or_a_value_that_is_not_text_is_refused(ledger, message):
+    module = parse_module_spec({"name": "notes", "ledgers": [ledger]})
+    with pytest.raises(TemplateError) as caught:
+        compose_template("demo", parse_type_pack(GOAL), [ModuleAttachment(module)])
+    assert str(caught.value).startswith(message), str(caught.value)
+
+
+def test_a_module_brings_its_own_tags_once_and_keeps_non_text_entries():
+    module = parse_module_spec({"name": "drill", "log_tags": ["drill", "progress"], "ledgers": [
+        {"path": "drills.md", "id_prefix": "DR", "fields": ["what", "{extra}"]}],
+        "parameters": [{"name": "extra", "list": True}]})
+    template = compose_template("demo", parse_type_pack(GOAL), [ModuleAttachment(module)])
+    assert template.log_tags.count("progress") == 1 and template.log_tags[-1] == "drill"
+    assert [f.name for f in template.ledgers[0].fields] == ["what"]  # an absent list parameter splices nothing
+
+
+def test_sections_and_ledgers_map_back_to_what_the_parser_reads():
+    ledgers = [ledger_mapping(ledger) for ledger in GOAL_TEMPLATE.ledgers]
+    for section in GOAL_TEMPLATE.sections:
+        assert parse_project_template({
+            "name": "x", "state": {"max_chars": 10, "sections": [section_mapping(section)]},
+            "log": {"tags": ["retired"], "line_format": "- {date} [{tag}] {text}"},
+            "ledgers": ledgers}).sections == (section,)
+    for ledger in CASE_TEMPLATE.ledgers + GOAL_TEMPLATE.ledgers:
+        assert ledger_mapping(ledger)["path"] == ledger.path
+    assert ledger_mapping(parse_project_template({
+        "name": "x", "state": {"max_chars": 10, "sections": [{"heading": "A", "class": "owner_only"}]},
+        "log": {"tags": ["a"], "line_format": "- {date} [{tag}] {text}"},
+        "ledgers": [{"path": "records.md", "id_prefix": "P"}]}).ledgers[0]) == {"path": "records.md", "id_prefix": "P"}
+
+
+def test_packs_and_modules_parse_into_their_fields():
+    goal = parse_type_pack(GOAL)
+    assert isinstance(goal, TypePack) and goal.project_type is ProjectType.GOAL and goal.has_due
+    assert goal.brief_heading == "Brief" and goal.catalogues == {} and goal.notes_folder is None
+    work = parse_type_pack(WORK)
+    assert not work.has_due and work.catalogues == {"characters": "CH", "places": "PL", "terms": "GL"}
+    assert parse_type_pack(AREA).brief_heading == "Standard"
+    catalogue = parse_module_spec(CATALOGUE)
+    assert catalogue.parameters == (ModuleParameter("kind", required=True), ModuleParameter("fields", is_list=True),
+                                    ModuleParameter("prefix"))
+    assert parse_module_spec(LEARNING).brings_due
+
+
+def _pack(**changes: Any) -> Dict[str, Any]:
+    raw = copy.deepcopy(GOAL)
+    raw.update(changes)
+    return raw
+
+
+@pytest.mark.parametrize("raw, message", [
+    ("goal", "pack: must be a mapping"),
+    ({k: v for k, v in GOAL.items() if k != "type"}, "pack.type: required"),
+    (_pack(colour="red"), "pack.colour: unknown field"),
+    (_pack(type="novel"), "pack.type: must be one of"),
+    (_pack(max_chars=0), "pack.max_chars: must be a positive integer"),
+    (_pack(max_chars=True), "pack.max_chars: must be a positive integer"),
+    (_pack(status_values="active"), "pack.status_values: must be a list"),
+    (_pack(status_values=[1]), "pack.status_values: must be a list of text values"),
+    (_pack(sections=[{"heading": "X", "class": "rewritten"}]), "pack.sections[0].class: must be one of"),
+    (_pack(ledgers=[{"path": "x.txt", "id_prefix": "XX"}]), "pack.ledgers[0].path:"),
+    (_pack(catalogues=["people"]), "pack.catalogues: must be a mapping"),
+    (_pack(catalogues={"People": "PE"}), "pack.catalogues: 'People' is not a kind"),
+    (_pack(catalogues={"people": "P"}), "pack.catalogues.people: a catalogue's prefix is two or three"),
+    (_pack(brief_heading=""), "pack.brief_heading: must be one line of ASCII"),
+    (_pack(notes_folder="Topics"), "pack.notes_folder: must be lower-case"),
+    (_pack(has_due="yes"), "pack.has_due: must be true or false"),
+])
+def test_a_malformed_pack_is_refused_by_field(raw, message):
+    with pytest.raises(TemplateError) as caught:
+        parse_type_pack(raw)
+    assert str(caught.value).startswith(message), str(caught.value)
+
+
+@pytest.mark.parametrize("raw, message", [
+    ([], "module: must be a mapping"),
+    ({"name": "Notes"}, "module.name: must be lower-case"),
+    ({"name": "notes", "kind": "x"}, "module.kind: unknown field"),
+    ({"name": "notes", "parameters": [{"name": "Kind"}]}, "module.parameters[0].name: must be lower-case"),
+    ({"name": "notes", "parameters": [{"name": "kind"}, {"name": "kind"}]}, "module.parameters[1].name: 'kind' is"),
+    ({"name": "notes", "parameters": [{"name": "kind", "list": "no"}]}, "module.parameters[0].list: must be true"),
+    ({"name": "notes", "parameters": [{"name": "kind", "default": "x"}]}, "module.parameters[0].default: unknown"),
+    ({"name": "notes", "ledgers": ["x.md"]}, "module.ledgers[0]: must be a mapping"),
+    ({"name": "notes", "settings": {"leech_lapses": "4"}}, "module.settings.leech_lapses: must be an integer"),
+    ({"name": "notes", "sections": [{"heading": "X"}]}, "module.sections[0].class: required"),
+    ({"name": "notes", "brings_due": 1}, "module.brings_due: must be true or false"),
+])
+def test_a_malformed_module_is_refused_by_field(raw, message):
+    with pytest.raises(TemplateError) as caught:
+        parse_module_spec(raw)
+    assert str(caught.value).startswith(message), str(caught.value)
+
+
+def test_a_module_setting_is_checked_against_the_template_at_composition():
+    module = parse_module_spec({"name": "drill", "settings": {"leech_lapses": 0}})
+    with pytest.raises(TemplateError, match="^settings.leech_lapses: must be an integer of at least 1"):
+        compose_template("demo", parse_type_pack(GOAL), [ModuleAttachment(module)])
