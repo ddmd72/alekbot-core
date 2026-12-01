@@ -367,9 +367,12 @@ async def _first_request(monkeypatch, context, switch, provider_name=""):
     return llm.requests[0]
 
 
-async def _first_request_hidden_schema(monkeypatch, context, hidden):
+async def _first_request_hidden_schema(monkeypatch, context, hidden, switch=True):
     """Like `_first_request`, the provider's capabilities say whether the schema reaches the model with tools."""
-    monkeypatch.setenv("PROJECT_TOOL_RESULT_SELECTION", "1")
+    if switch:
+        monkeypatch.setenv("PROJECT_TOOL_RESULT_SELECTION", "1")
+    else:
+        monkeypatch.delenv("PROJECT_TOOL_RESULT_SELECTION", raising=False)
     llm = ScriptedLLM([text("done")])
     base = _execution_context(llm, "smart")
     ctx = base.model_copy(update={"capabilities": base.capabilities.model_copy(
@@ -377,15 +380,6 @@ async def _first_request_hidden_schema(monkeypatch, context, hidden):
     await smart_rig(llm, execution_context=ctx, project_prompts=FixedProjectPrompts()).execute(
         smart_message("go on", **context))
     return llm.requests[0]
-
-
-async def test_the_note_is_added_by_capability_in_the_one_turn_note(monkeypatch):
-    request = await _first_request_hidden_schema(monkeypatch, PROJECT_CONTEXT, hidden=True)
-    notes = [p.text for p in request.messages[-1].parts if CHOICE_FIELD in (p.text or "")]
-    assert len(notes) == 1 and "This turn's context (project demo-project)." in notes[0]
-    assert "Your reply's JSON object" in notes[0]
-    shown = await _first_request_hidden_schema(monkeypatch, PROJECT_CONTEXT, hidden=False)
-    assert not any(CHOICE_FIELD in (p.text or "") for p in shown.messages[-1].parts)
 
 
 async def test_without_a_project_prompt_the_note_stands_alone_by_capability(monkeypatch):
@@ -409,21 +403,17 @@ async def test_the_choice_field_is_in_the_schema_only_with_the_switch_on_and_pro
     assert CHOICE_FIELD not in SmartResponseAgent._RESPONSE_SCHEMA["properties"]
 
 
-async def test_the_keyed_note_is_added_only_on_the_claude_tools_path(monkeypatch):
-    request = await _first_request(monkeypatch, PROJECT_CONTEXT, True, provider_name="claude")
+async def test_the_keyed_note_is_added_only_where_the_schema_does_not_reach_the_model(monkeypatch):
+    request = await _first_request_hidden_schema(monkeypatch, PROJECT_CONTEXT, hidden=True)
     notes = [p.text for p in request.messages[-1].parts if CHOICE_FIELD in (p.text or "")]
     assert len(notes) == 1   # one keyed turn note, not a second one
     assert notes[0].count("<system") == 1 and "This turn's context (project demo-project)." in notes[0]
     assert "Your reply's JSON object" in notes[0]
     assert '{"tool": "<name>", "result": n, "keep": "full"|"short", "short_form": "..."}' in notes[0]
-    request = await _first_request(monkeypatch, PROJECT_CONTEXT, False, provider_name="claude")
+    request = await _first_request_hidden_schema(monkeypatch, PROJECT_CONTEXT, hidden=True, switch=False)
     assert not any(CHOICE_FIELD in (p.text or "") for p in request.messages[-1].parts)
-
-
-async def test_without_a_project_prompt_the_claude_note_stands_alone(monkeypatch):
-    request = await _first_request(monkeypatch, {"history_window": "full"}, True, provider_name="claude")
-    notes = [p.text for p in request.messages[-1].parts if CHOICE_FIELD in (p.text or "")]
-    assert len(notes) == 1 and "This turn's context" not in notes[0]
+    shown = await _first_request_hidden_schema(monkeypatch, PROJECT_CONTEXT, hidden=False)
+    assert not any(CHOICE_FIELD in (p.text or "") for p in shown.messages[-1].parts)
 
 
 async def test_a_short_form_reaches_the_prompt_activity_and_the_full_result_stays(monkeypatch):
