@@ -17,7 +17,7 @@ session's turns rendered exactly as Smart reads them (`turns_to_history`, the hi
 same timestamps, look-alike neutralising and tool-history hygiene Smart applies). Only one user message is added: the
 `OUTPUT_FORMAT_PROJECT_FOLD` token with the blocks code builds (`render_fold_message`), keyed with the FRAME's
 generation key — a cut may have rotated the record's key since, and the model trusts only the key its system prompt
-names. The turn anchor goes first in that message, as on every Smart turn (OpenAI and Grok lift it into a developer
+names. The parsed output is scrubbed of that key and of the record's current one. The turn anchor goes first in that message, as on every Smart turn (OpenAI and Grok lift it into a developer
 item placed before the history, so without it the prefix would differ there).
 
 The provider is resolved like Smart's project turn: the project's setting as a pinned override with the long cache
@@ -148,12 +148,14 @@ class ProjectFoldAgent(BaseAgent):
             model_name=frame.model, system_instruction=frame.system_prompt, messages=messages, tools=frame.tools,
             response_schema=frame.response_schema, thinking=frame.thinking_effort, max_tokens=self.MAX_TOKENS,
             timeout=self.CALL_TIMEOUT_S, turn_key=key)
+        # The output is scrubbed of the frame's key and, when a cut rotated it since, of the record's current key too.
+        scrub_keys = tuple(dict.fromkeys(k for k in (key, session.project.current_key) if k))
         usage = UsageMetadata()
         for attempt in range(self.MAX_PARSE_RETRIES + 1):
             response = await self._call_llm(request, attempt + 1, llm_override=ctx.provider, fallback_ctx_override=ctx)
             usage = _add(usage, response.usage_metadata)
             try:
-                fold, output = _parse(response, key)
+                fold, output = _parse(response, scrub_keys)
             except ValueError as e:
                 logger.warning("[ProjectFold] %s: invalid answer (attempt %d): %s", slug, attempt + 1, e)
                 continue
@@ -233,8 +235,8 @@ def _read_input(payload: Mapping[str, Any]) -> Tuple[List[int], Dict[str, str], 
     return list(seqs), dict(blocks), live_state
 
 
-def _parse(response: LLMResponse, key: str) -> Tuple[FoldOutput, Dict[str, Any]]:
-    """The fold object of one answer, scrubbed of the key; ValueError when the answer is a working-tool call or the
+def _parse(response: LLMResponse, keys: Sequence[str]) -> Tuple[FoldOutput, Dict[str, Any]]:
+    """The fold object of one answer, scrubbed of every key in `keys`; ValueError when the answer is a working-tool call or the
     object does not parse. `extract_structured_response` turns `\\n` escapes inside `full_response` into real line
     breaks, which leaves them raw inside the fold object's strings: `strict=False` reads them back as the line breaks
     they were written for."""
@@ -249,7 +251,10 @@ def _parse(response: LLMResponse, key: str) -> Tuple[FoldOutput, Dict[str, Any]]
         data = json.loads(text, strict=False)
     except json.JSONDecodeError as e:
         raise ValueError(f"full_response is not JSON: {e}") from e
-    scrubbed, removed = scrub_value(data, key)
+    scrubbed, removed = data, 0
+    for key in keys:
+        scrubbed, count = scrub_value(scrubbed, key)
+        removed += count
     if removed:
         logger.warning("[ProjectFold] scrubbed %d key/tag spellings from the fold output", removed)
     if not isinstance(scrubbed, dict):

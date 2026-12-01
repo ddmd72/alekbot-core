@@ -473,6 +473,8 @@ class FirestoreProjectStore(ProjectStorePort):
         return committed
 
     async def save_request_frame(self, user_id: str, slug: str, frame: RequestFrame) -> bool:
+        # The frame (its generation key included) is one JSON string: the export's strip_secrets cannot reach a key
+        # inside it, so the frame must stay out of the user data export.
         content = json.dumps(frame.model_dump(exclude=set(_FRAME_META)), ensure_ascii=False)
         _check_size("request frame", content)
         ref = self._ref(user_id, slug)

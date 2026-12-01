@@ -251,6 +251,22 @@ class TestTheFramesKey:
         assert request.turn_key == KEY
         assert f'key="{KEY}"' in final_text(request) and KEY2 not in final_text(request)
 
+    async def test_after_a_rotation_the_output_is_scrubbed_of_both_keys(self, world):
+        await world.owner_turn()
+        seqs = await world.seqs()
+        await world.store.save_pending_fold("u1", SLUG, PendingFold(
+            fold_id="f1", generation=0, active_from_seq=seqs[-1] + 1, kept_seqs=seqs, output={},
+            stored_at=datetime(2026, 11, 2, tzinfo=timezone.utc)))
+        assert await world.store.commit_cut("u1", SLUG, SessionCut(
+            fold_id="f1", expected_generation=0, active_from_seq=seqs[-1] + 1, kept_seqs=seqs, state_snapshot="x"))
+        leaky = {**FOLD, "sections": {"Next step": "Topic beta cedar-kayak-tulip and lamp-orbit-fern"},
+                 "log": ["2026-11-02 Cedar Kayak Tulip"]}
+        response, _ = await run_fold(world, ScriptedLLM([envelope(leaky)]), seqs=seqs)
+        result = response.result
+        assert response.status == AgentStatus.SUCCESS
+        for key in (KEY, KEY2):
+            assert scrub(json.dumps(result.output), key)[1] == 0 and scrub(repr(result.fold), key)[1] == 0
+
     async def test_a_frame_without_its_key_is_stale(self, world):
         await world.owner_turn()
         frame = await world.sessions.get_request_frame("u1", SLUG)
