@@ -14,6 +14,10 @@ The module holds several small types of one concept (the template spec) on purpo
 Shape of the mapping (unknown keys are refused, so a typo never passes silently)::
 
     name: <slug>
+    type: goal | work | area | case     # optional; a composed template carries it (project_composition)
+    status_values: [<word>, ...]        # optional; required with `type`: the values the fold may propose
+    notes_folder: <slug>                # optional: the folder of the type's append-only notes (Area: topics)
+    settings: {<key>: <int>, ...}       # optional; keys in TEMPLATE_SETTINGS (a module's numbers, e.g. Learning's)
     state:
       max_chars: <positive int>
       sections:                       # in the order they appear in state.md
@@ -21,15 +25,30 @@ Shape of the mapping (unknown keys are refused, so a typo never passes silently)
           class: regenerated | itemised | owner_only
           id_prefix: <A-Z, 1-3 letters>  # itemised only
           max_items: <positive int>      # itemised only
+          fields: [<field spec>, ...]    # itemised only, optional: the item line's fields after the id
+          view: passport | due | gaps | recurring_mistakes   # regenerated only, optional: written by code
     log:
       tags: [<tag>, ...]              # must hold `retired` when a section is itemised
       line_format: "<text with {date}, {tag} and {text} once each>"
-    ledgers:                          # optional
+    ledgers:                          # optional: the registries (§5.7)
       - path: <file>.md
         id_prefix: <A-Z, 1-3 letters>
+        role: catalogue | review | mistakes | chronology   # optional: which generic checks and views apply
+        fields: [<field spec>, ...]                        # optional: the record's fields after the id
+
+A field spec is `name` (text), `name:date` (ISO date), `name:int`, `name:cadence` (`<n>d`, `<n>w` or `<n>m`) or
+`name:a|b|c` (one of the words). A record or item line is its id followed by its fields, each led by ` · `
+(`CH3 · Name one · - · active`); `-` stands for an empty field. A `status` field never is empty, and its value
+`merged` is written `merged→<id>`, naming the record it was merged into.
+
+A registry is a keyed file outside `state.md` (§5.7): one record per line led by its id, edited in place by id, never
+deleted. Its role picks the generic code that runs on it: a catalogue's duplicate-name check, review's Leitner step
+(code owns its `box`, `due` and `lapses`), the mistakes and review lines of the Recurring mistakes view, and the
+chronology's append-only rows and Gaps view. A ledger with no fields is a reserved prefix only (the B1 shape).
 """
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from dataclasses import field as dataclass_field
 from datetime import date
 from enum import Enum
 from typing import Any, Dict, List, Mapping, Optional, Tuple
@@ -38,11 +57,25 @@ STATE_FILE = "state.md"
 LOG_FILE = "log.md"
 SECTION_HEADING_PREFIX = "## "
 RETIRED_TAG = "retired"
+QUARANTINED_TAG = "quarantined"  # code moves a registry line it cannot read to the log under this tag
+FIELD_SEPARATOR = " · "
+EMPTY_FIELD = "-"
+MERGED_STATUS = "merged"
+MERGED_MARK = "→"
+STATUS_FIELD = "status"
+# The numbers a module may set on a template, with the floor each must meet.
+TEMPLATE_SETTINGS: Mapping[str, int] = {"review_window_days": 0, "leech_lapses": 1}
 
 _SLUG = re.compile(r"[a-z0-9][a-z0-9-]*")
 _ID_PREFIX = re.compile(r"[A-Z]{1,3}")
 _TAG = re.compile(r"[a-z][a-z0-9_-]*")
 _LEDGER_PATH = re.compile(r"[a-z0-9][a-z0-9_-]*\.md")
+_FIELD_NAME = re.compile(r"[a-z][a-z0-9_]*")
+_CHOICE = re.compile(r"[a-z][a-z0-9_-]*")
+_CADENCE = re.compile(r"([1-9]\d*)([dwm])")
+_ANY_ID = re.compile(r"[A-Z]{1,3}\d+")
+_CANONICAL_ID = re.compile(r"[A-Z]{1,3}[1-9]\d*")
+REQUIRED_MARK = "!"
 _PLACEHOLDERS = ("date", "tag", "text")
 _PLACEHOLDER_RE = re.compile(r"\{(date|tag|text)\}")
 
@@ -59,14 +92,151 @@ class SectionClass(str, Enum):
     OWNER_ONLY = "owner_only"
 
 
+class CodeView(str, Enum):
+    """A regenerated section whose text code derives from dates, counts or registries; the model never writes it."""
+
+    PASSPORT = "passport"
+    DUE = "due"
+    GAPS = "gaps"
+    RECURRING_MISTAKES = "recurring_mistakes"
+
+
+class ProjectType(str, Enum):
+    """The shape of the work (§5.7): what the project mainly holds; each has its own Due view and checks."""
+
+    GOAL = "goal"
+    WORK = "work"
+    AREA = "area"
+    CASE = "case"
+
+
+class RegistryRole(str, Enum):
+    """Which generic code the fold core runs on a registry (a module brings no code of its own)."""
+
+    CATALOGUE = "catalogue"
+    REVIEW = "review"
+    MISTAKES = "mistakes"
+    CHRONOLOGY = "chronology"
+
+
+class FieldKind(str, Enum):
+    """The value a field holds; code reads the typed ones (dates for Due, ints for Leitner) and checks them."""
+
+    TEXT = "text"
+    DATE = "date"
+    INT = "int"
+    CADENCE = "cadence"
+    CHOICE = "choice"
+
+
+@dataclass(frozen=True)
+class FieldSpec:
+    """One field of an item or record line; `choices` is set for a CHOICE field only; a `required` field is never
+    empty (written `name!` or `name:kind!`)."""
+
+    name: str
+    kind: FieldKind = FieldKind.TEXT
+    choices: Tuple[str, ...] = ()
+    required: bool = False
+
+    def spec_text(self) -> str:
+        """The field as written in a template (`due:date`, `status:active|inactive|merged`, `target:date!`)."""
+        mark = REQUIRED_MARK if self.required else ""
+        if self.kind is FieldKind.TEXT:
+            return self.name + mark
+        if self.kind is FieldKind.CHOICE:
+            return f"{self.name}:{'|'.join(self.choices)}{mark}"
+        return f"{self.name}:{self.kind.value}{mark}"
+
+    def accepts(self, value: str) -> bool:
+        """Whether `value` (empty for `-`) is valid here. A `status` field and a required one must hold something."""
+        if not value:
+            return self.name != STATUS_FIELD and not self.required
+        if self.kind is FieldKind.DATE:
+            return parse_iso_date(value) is not None
+        if self.kind is FieldKind.INT:
+            return value.isascii() and value.isdigit()
+        if self.kind is FieldKind.CADENCE:
+            return _CADENCE.fullmatch(value) is not None
+        if self.kind is FieldKind.CHOICE:
+            if value in self.choices and value != MERGED_STATUS:
+                return True
+            target = merged_target(value)
+            return target is not None and MERGED_STATUS in self.choices
+        return True
+
+
+def parse_iso_date(text: str) -> Optional[date]:
+    """`YYYY-MM-DD` as a date, or None (any other form, including a datetime, is refused)."""
+    if len(text) != 10:
+        return None
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def is_canonical_id(text: str) -> bool:
+    """An id in its one written form: prefix and a number with no leading zero (`D1`, never `D01`)."""
+    return _CANONICAL_ID.fullmatch(text) is not None
+
+
+def canonical_id(text: str) -> str:
+    """The canonical form of an id (`D01` -> `D1`), so two spellings of one number are one id."""
+    found = re.fullmatch(r"([A-Z]+)(\d+)", text)
+    return f"{found.group(1)}{int(found.group(2))}" if found else text
+
+
+def merged_target(value: str) -> Optional[str]:
+    """The id a `merged→<id>` status names, or None when `value` is not that form."""
+    head, mark, target = value.partition(MERGED_MARK)
+    if head == MERGED_STATUS and mark and _ANY_ID.fullmatch(target):
+        return target
+    return None
+
+
+def cadence_parts(text: str) -> Optional[Tuple[int, str]]:
+    """The (count, unit) of a cadence (`2w` -> (2, 'w')), or None."""
+    found = _CADENCE.fullmatch(text)
+    return (int(found.group(1)), found.group(2)) if found else None
+
+
+def split_fields(rest: str) -> List[str]:
+    """The field texts of the part of a line after its id (`· a · - · c` -> ['a', '', 'c']); `-` reads as empty."""
+    text = rest.strip()
+    if text.startswith(FIELD_SEPARATOR.strip()):
+        text = text[1:].strip()
+    if not text:
+        return []
+    return ["" if part.strip() == EMPTY_FIELD else part.strip() for part in text.split(FIELD_SEPARATOR)]
+
+
+def join_fields(record_id: str, values: List[str]) -> str:
+    """A line of an id and its fields, each led by ` · `, an empty field written `-`."""
+    return record_id + "".join(FIELD_SEPARATOR + (value or EMPTY_FIELD) for value in values)
+
+
+def read_fields(rest: str, specs: Tuple[FieldSpec, ...]) -> Optional[Dict[str, str]]:
+    """The fields of a line's rest by name, or None when the count differs or a value is invalid for its kind."""
+    values = split_fields(rest)
+    if len(values) != len(specs):
+        return None
+    if not all(spec.accepts(value) for spec, value in zip(specs, values)):
+        return None
+    return {spec.name: value for spec, value in zip(specs, values)}
+
+
 @dataclass(frozen=True)
 class StateSection:
-    """One `## heading` section of `state.md`; `id_prefix` and `max_items` are set for an itemised section only."""
+    """One `## heading` section of `state.md`; `id_prefix`, `max_items` and `fields` are set for an itemised section
+    only, `view` for a regenerated section that code writes."""
 
     heading: str
     section_class: SectionClass
     id_prefix: Optional[str] = None
     max_items: Optional[int] = None
+    fields: Tuple[FieldSpec, ...] = ()
+    view: Optional[CodeView] = None
 
     def item_id_pattern(self) -> "re.Pattern[str]":
         """An item line of this section: the id first (`T07 ...`), after an optional `- ` or `* ` bullet; group 1 is
@@ -76,12 +246,54 @@ class StateSection:
         return re.compile(rf"\s*(?:[-*]\s+)?({re.escape(self.id_prefix)}\d+)(?:\s+(.*?))?\s*")
 
 
+_ROLE_FIELDS: Mapping[RegistryRole, Tuple[Tuple[str, FieldKind], ...]] = {
+    RegistryRole.CATALOGUE: (("name", FieldKind.TEXT), ("aliases", FieldKind.TEXT), (STATUS_FIELD, FieldKind.CHOICE)),
+    RegistryRole.REVIEW: (("box", FieldKind.INT), ("due", FieldKind.DATE), ("last_reviewed", FieldKind.DATE),
+                          ("last_result", FieldKind.CHOICE), ("lapses", FieldKind.INT)),
+    RegistryRole.MISTAKES: (("what", FieldKind.TEXT), ("times_seen", FieldKind.INT), (STATUS_FIELD, FieldKind.CHOICE)),
+    RegistryRole.CHRONOLOGY: (("event_date", FieldKind.DATE),),
+}
+_ROLE_CHOICES: Mapping[Tuple[RegistryRole, str], Tuple[str, ...]] = {
+    (RegistryRole.CATALOGUE, STATUS_FIELD): ("active", "inactive", MERGED_STATUS),
+    (RegistryRole.REVIEW, "last_result"): ("pass", "partial", "fail"),
+    (RegistryRole.MISTAKES, STATUS_FIELD): ("open", "fixed"),
+}
+REVIEW_CODE_FIELDS = ("box", "due", "lapses")
+
+
 @dataclass(frozen=True)
 class LedgerFile:
-    """A ledger the agent writes while working: one record per line with a leading id of `id_prefix`."""
+    """A registry the agent writes while working: one record per line with a leading id of `id_prefix`, then the
+    `fields`. With no fields it only reserves its prefix (no record is read or checked)."""
 
     path: str
     id_prefix: str
+    role: Optional[RegistryRole] = None
+    fields: Tuple[FieldSpec, ...] = ()
+
+    @property
+    def append_only(self) -> bool:
+        """Rows are never edited once written (the chronology): the fold may only add."""
+        return self.role is RegistryRole.CHRONOLOGY
+
+    @property
+    def code_fields(self) -> Tuple[str, ...]:
+        """Fields only code writes (review's box, due and lapses: the effect of a review result is code's)."""
+        return REVIEW_CODE_FIELDS if self.role is RegistryRole.REVIEW else ()
+
+    @property
+    def statuses(self) -> Tuple[str, ...]:
+        """The status vocabulary (the `status` field's choices), empty when the record has no status."""
+        spec = self.field(STATUS_FIELD)
+        return spec.choices if spec is not None else ()
+
+    def field(self, name: str) -> Optional[FieldSpec]:
+        """The field of that name, or None."""
+        return next((spec for spec in self.fields if spec.name == name), None)
+
+    def record_pattern(self) -> "re.Pattern[str]":
+        """A record line: the id first, after an optional `- ` or `* ` bullet; group 1 the id, group 2 the rest."""
+        return re.compile(rf"\s*(?:[-*]\s+)?({re.escape(self.id_prefix)}\d+)(?:\s+(.*?))?\s*")
 
 
 @dataclass(frozen=True)
@@ -114,6 +326,26 @@ class ProjectTemplate:
     log_tags: Tuple[str, ...]
     log_line_format: LogLineFormat
     ledgers: Tuple[LedgerFile, ...] = ()
+    project_type: Optional[ProjectType] = None
+    status_values: Tuple[str, ...] = ()
+    notes_folder: Optional[str] = None
+    settings: Mapping[str, int] = dataclass_field(default_factory=dict)
+
+    def section_with_prefix(self, prefix: str) -> Optional[StateSection]:
+        """The itemised section of that id prefix, or None."""
+        return next((s for s in self.itemised_sections() if s.id_prefix == prefix), None)
+
+    def ledger_for_id(self, record_id: str) -> Optional[LedgerFile]:
+        """The registry with fields whose prefix this id carries (`CH3` -> the `CH` registry), or None."""
+        return next((ledger for ledger in self.registries() if ledger.record_pattern().fullmatch(record_id)), None)
+
+    def registries(self) -> Tuple[LedgerFile, ...]:
+        """The ledgers with declared fields: the registries code reads, edits and checks."""
+        return tuple(ledger for ledger in self.ledgers if ledger.fields)
+
+    def ledgers_with_role(self, role: RegistryRole) -> Tuple[LedgerFile, ...]:
+        """The registries of one role, in order."""
+        return tuple(ledger for ledger in self.ledgers if ledger.role is role)
 
     def headings(self) -> Tuple[str, ...]:
         """The section headings in their required order."""
@@ -134,7 +366,8 @@ class ProjectTemplate:
 def parse_project_template(raw: Any) -> ProjectTemplate:
     """`raw` (the loaded YAML mapping) as a template; raises TemplateError naming the first bad field."""
     top = _mapping(raw, "template")
-    _known_keys(top, "template", required=("name", "state", "log"), optional=("ledgers",))
+    _known_keys(top, "template", required=("name", "state", "log"),
+                optional=("ledgers", "type", "status_values", "notes_folder", "settings"))
     name = _slug(top["name"], "name")
     state = _mapping(top["state"], "state")
     _known_keys(state, "state", required=("max_chars", "sections"))
@@ -146,8 +379,80 @@ def parse_project_template(raw: Any) -> ProjectTemplate:
     line_format = _line_format(log["line_format"])
     ledgers = _ledgers(top.get("ledgers"))
     _unique_prefixes(sections, ledgers)
-    return ProjectTemplate(name=name, sections=sections, state_max_chars=max_chars, log_tags=tags,
-                           log_line_format=line_format, ledgers=ledgers)
+    project_type = _enum(ProjectType, top["type"], "type") if "type" in top else None
+    status_values = _words(top["status_values"], "status_values") if "status_values" in top else ()
+    if project_type is not None and not status_values:
+        raise TemplateError("status_values: required with a type (the fold proposes one of them)")
+    notes_folder = _slug(top["notes_folder"], "notes_folder") if "notes_folder" in top else None
+    settings = _settings(top.get("settings"), "settings")
+    template = ProjectTemplate(name=name, sections=sections, state_max_chars=max_chars, log_tags=tags,
+                               log_line_format=line_format, ledgers=ledgers, project_type=project_type,
+                               status_values=status_values, notes_folder=notes_folder, settings=settings)
+    _check_views(template)
+    return _check_type(template)
+
+
+# What each type's code (its Due view, its checks) reads: the section prefix and the typed fields it needs.
+_TYPE_SECTIONS: Mapping[ProjectType, Tuple[Tuple[str, Tuple[Tuple[str, FieldKind], ...]], ...]] = {
+    ProjectType.GOAL: (("MS", (("target", FieldKind.DATE), (STATUS_FIELD, FieldKind.TEXT))),),
+    ProjectType.WORK: (),
+    ProjectType.AREA: (("T", ()), ("RC", (("cadence", FieldKind.CADENCE), ("last_done", FieldKind.DATE)))),
+    ProjectType.CASE: (("DL", (("date", FieldKind.DATE), (STATUS_FIELD, FieldKind.TEXT))),),
+}
+
+
+# The field each type's Due view dates its items by: never empty in a typed template (it is made required).
+_TYPE_DUE_FIELD: Mapping[ProjectType, Tuple[str, str]] = {
+    ProjectType.GOAL: ("MS", "target"), ProjectType.AREA: ("RC", "cadence"), ProjectType.CASE: ("DL", "date")}
+
+
+def _check_type(template: ProjectTemplate) -> ProjectTemplate:
+    """A typed template holds what its type's code reads, so a view or check never meets a missing field; the
+    field its Due view dates items by is made required (an undated milestone would never show as due)."""
+    if template.project_type is None:
+        return template
+    where = f"type: {template.project_type.value}"
+    for prefix, needs in _TYPE_SECTIONS[template.project_type]:
+        section = template.section_with_prefix(prefix)
+        if section is None:
+            raise TemplateError(f"{where} needs an itemised section with prefix {prefix!r}")
+        for field_name, kind in needs:
+            spec = next((f for f in section.fields if f.name == field_name), None)
+            if spec is None or (kind is not FieldKind.TEXT and spec.kind is not kind):
+                raise TemplateError(f"{where} needs field '{field_name}:{kind.value}' in section {section.heading!r}")
+    if template.project_type is ProjectType.AREA and template.notes_folder is None:
+        raise TemplateError(f"{where} needs notes_folder (the topic notes its Topics items link)")
+    if template.project_type is ProjectType.CASE and not template.ledgers_with_role(RegistryRole.CHRONOLOGY):
+        raise TemplateError(f"{where} needs a chronology registry")
+    due = _TYPE_DUE_FIELD.get(template.project_type)
+    if due is None:
+        return template
+    sections = tuple(
+        replace(s, fields=tuple(replace(f, required=True) if f.name == due[1] else f for f in s.fields))
+        if s.id_prefix == due[0] else s for s in template.sections)
+    return replace(template, sections=sections)
+
+
+_VIEW_NEEDS: Mapping[CodeView, Tuple[RegistryRole, ...]] = {
+    CodeView.GAPS: (RegistryRole.CHRONOLOGY,),
+    CodeView.RECURRING_MISTAKES: (RegistryRole.MISTAKES, RegistryRole.REVIEW),
+}
+
+
+def _check_views(template: ProjectTemplate) -> None:
+    """Each code view once, and the registries it is computed from present."""
+    seen: List[CodeView] = []
+    for index, section in enumerate(template.sections):
+        if section.view is None:
+            continue
+        field_path = f"state.sections[{index}].view"
+        if section.view in seen:
+            raise TemplateError(f"{field_path}: {section.view.value!r} is already a section's view")
+        seen.append(section.view)
+        needs = _VIEW_NEEDS.get(section.view, ())
+        if needs and not any(template.ledgers_with_role(role) for role in needs):
+            roles = " or ".join(role.value for role in needs)
+            raise TemplateError(f"{field_path}: {section.view.value!r} needs a {roles} registry")
 
 
 def _mapping(value: Any, field: str) -> Mapping[str, Any]:
@@ -200,37 +505,111 @@ def _id_prefix(value: Any, field: str) -> str:
     return text
 
 
+def _enum(kind: Any, value: Any, field_path: str) -> Any:
+    try:
+        return kind(value)
+    except ValueError:
+        allowed = ", ".join(member.value for member in kind)
+        raise TemplateError(f"{field_path}: must be one of {allowed}") from None
+
+
+def _words(raw: Any, field_path: str) -> Tuple[str, ...]:
+    """A non-empty list of distinct lower-case words (status values, choices)."""
+    items = _list(raw, field_path)
+    if not items:
+        raise TemplateError(f"{field_path}: must hold at least one value")
+    words: List[str] = []
+    for index, item in enumerate(items):
+        word = _text(item, f"{field_path}[{index}]")
+        if not _CHOICE.fullmatch(word):
+            raise TemplateError(f"{field_path}[{index}]: must be lower-case letters, digits, '_' and '-'")
+        if word in words:
+            raise TemplateError(f"{field_path}[{index}]: {word!r} is listed twice")
+        words.append(word)
+    return tuple(words)
+
+
+def _settings(raw: Any, field_path: str) -> Dict[str, int]:
+    if raw is None:
+        return {}
+    settings: Dict[str, int] = {}
+    for key, value in _mapping(raw, field_path).items():
+        if key not in TEMPLATE_SETTINGS:
+            raise TemplateError(f"{field_path}.{key}: unknown setting; known: {sorted(TEMPLATE_SETTINGS)}")
+        floor = TEMPLATE_SETTINGS[key]
+        if isinstance(value, bool) or not isinstance(value, int) or value < floor:
+            raise TemplateError(f"{field_path}.{key}: must be an integer of at least {floor}")
+        settings[key] = value
+    return settings
+
+
+def parse_field_spec(raw: Any, field_path: str) -> FieldSpec:
+    """One field spec (`name`, `name:date`, `name:int`, `name:cadence`, `name:a|b|c`, each with an optional `!` for a
+    required field); raises TemplateError."""
+    text = _text(raw, field_path)
+    required = text.endswith(REQUIRED_MARK)
+    name, _, kind_text = text.removesuffix(REQUIRED_MARK).partition(":")
+    if not _FIELD_NAME.fullmatch(name):
+        raise TemplateError(f"{field_path}: the field name must be lower-case letters, digits and '_'")
+    if not kind_text:
+        return FieldSpec(name, required=required)
+    if kind_text in (FieldKind.DATE.value, FieldKind.INT.value, FieldKind.CADENCE.value):
+        return FieldSpec(name, FieldKind(kind_text), required=required)
+    choices = tuple(kind_text.split("|"))
+    if len(choices) < 2 or not all(_CHOICE.fullmatch(c) for c in choices) or len(set(choices)) != len(choices):
+        raise TemplateError(f"{field_path}: the kind must be date, int, cadence or two or more distinct words a|b")
+    return FieldSpec(name, FieldKind.CHOICE, choices, required=required)
+
+
+def _field_specs(raw: Any, field_path: str) -> Tuple[FieldSpec, ...]:
+    items = _list(raw, field_path)
+    if not items:
+        raise TemplateError(f"{field_path}: must hold at least one field")
+    specs: List[FieldSpec] = []
+    for index, item in enumerate(items):
+        spec = parse_field_spec(item, f"{field_path}[{index}]")
+        if any(s.name == spec.name for s in specs):
+            raise TemplateError(f"{field_path}[{index}]: {spec.name!r} is listed twice")
+        specs.append(spec)
+    return tuple(specs)
+
+
+def parse_state_section(raw: Any, field_path: str) -> StateSection:
+    """One section entry of `state.sections` (also a type pack's or a module's); raises TemplateError."""
+    entry = _mapping(raw, field_path)
+    _known_keys(entry, field_path, required=("heading", "class"), optional=("id_prefix", "max_items", "fields", "view"))
+    heading = _text(entry["heading"], f"{field_path}.heading").strip()
+    if heading.startswith("#"):
+        raise TemplateError(f"{field_path}.heading: the text only, without '#'")
+    section_class = _enum(SectionClass, entry["class"], f"{field_path}.class")
+    if section_class is not SectionClass.REGENERATED and "view" in entry:
+        raise TemplateError(f"{field_path}.view: only a regenerated section is a code view")
+    view = _enum(CodeView, entry["view"], f"{field_path}.view") if "view" in entry else None
+    if section_class is SectionClass.ITEMISED:
+        for key in ("id_prefix", "max_items"):
+            if key not in entry:
+                raise TemplateError(f"{field_path}.{key}: required for an itemised section")
+        fields = _field_specs(entry["fields"], f"{field_path}.fields") if "fields" in entry else ()
+        return StateSection(heading=heading, section_class=section_class,
+                            id_prefix=_id_prefix(entry["id_prefix"], f"{field_path}.id_prefix"),
+                            max_items=_positive_int(entry["max_items"], f"{field_path}.max_items"), fields=fields)
+    for key in ("id_prefix", "max_items", "fields"):
+        if key in entry:
+            raise TemplateError(f"{field_path}.{key}: only an itemised section has one")
+    return StateSection(heading=heading, section_class=section_class, view=view)
+
+
 def _sections(raw: Any) -> Tuple[StateSection, ...]:
     items = _list(raw, "state.sections")
     if not items:
         raise TemplateError("state.sections: must hold at least one section")
     sections: List[StateSection] = []
     for index, item in enumerate(items):
-        field = f"state.sections[{index}]"
-        entry = _mapping(item, field)
-        _known_keys(entry, field, required=("heading", "class"), optional=("id_prefix", "max_items"))
-        heading = _text(entry["heading"], f"{field}.heading").strip()
-        if heading.startswith("#"):
-            raise TemplateError(f"{field}.heading: the text only, without '#'")
-        if any(s.heading == heading for s in sections):
-            raise TemplateError(f"{field}.heading: {heading!r} is already a section")
-        try:
-            section_class = SectionClass(entry["class"])
-        except ValueError:
-            allowed = ", ".join(c.value for c in SectionClass)
-            raise TemplateError(f"{field}.class: must be one of {allowed}") from None
-        if section_class is SectionClass.ITEMISED:
-            for key in ("id_prefix", "max_items"):
-                if key not in entry:
-                    raise TemplateError(f"{field}.{key}: required for an itemised section")
-            sections.append(StateSection(heading=heading, section_class=section_class,
-                                         id_prefix=_id_prefix(entry["id_prefix"], f"{field}.id_prefix"),
-                                         max_items=_positive_int(entry["max_items"], f"{field}.max_items")))
-        else:
-            for key in ("id_prefix", "max_items"):
-                if key in entry:
-                    raise TemplateError(f"{field}.{key}: only an itemised section has one")
-            sections.append(StateSection(heading=heading, section_class=section_class))
+        field_path = f"state.sections[{index}]"
+        section = parse_state_section(item, field_path)
+        if any(s.heading == section.heading for s in sections):
+            raise TemplateError(f"{field_path}.heading: {section.heading!r} is already a section")
+        sections.append(section)
     return tuple(sections)
 
 
@@ -280,16 +659,46 @@ def _ledgers(raw: Any) -> Tuple[LedgerFile, ...]:
         return ()
     ledgers: List[LedgerFile] = []
     for index, item in enumerate(_list(raw, "ledgers")):
-        field = f"ledgers[{index}]"
-        entry = _mapping(item, field)
-        _known_keys(entry, field, required=("path", "id_prefix"))
-        path = _text(entry["path"], f"{field}.path")
-        if not _LEDGER_PATH.fullmatch(path) or path in (STATE_FILE, LOG_FILE):
-            raise TemplateError(f"{field}.path: must be a file name like 'records.md', not state.md or log.md")
-        if any(ledger.path == path for ledger in ledgers):
-            raise TemplateError(f"{field}.path: {path!r} is listed twice")
-        ledgers.append(LedgerFile(path=path, id_prefix=_id_prefix(entry["id_prefix"], f"{field}.id_prefix")))
+        ledger = parse_ledger(item, f"ledgers[{index}]")
+        if any(other.path == ledger.path for other in ledgers):
+            raise TemplateError(f"ledgers[{index}].path: {ledger.path!r} is listed twice")
+        ledgers.append(ledger)
     return tuple(ledgers)
+
+
+def parse_ledger(raw: Any, field_path: str) -> LedgerFile:
+    """One registry entry (`ledgers[i]`, also a type pack's); raises TemplateError naming the field."""
+    entry = _mapping(raw, field_path)
+    _known_keys(entry, field_path, required=("path", "id_prefix"), optional=("role", "fields"))
+    path = _text(entry["path"], f"{field_path}.path")
+    if not _LEDGER_PATH.fullmatch(path) or path in (STATE_FILE, LOG_FILE):
+        raise TemplateError(f"{field_path}.path: must be a file name like 'records.md', not state.md or log.md")
+    prefix = _id_prefix(entry["id_prefix"], f"{field_path}.id_prefix")
+    role = _enum(RegistryRole, entry["role"], f"{field_path}.role") if "role" in entry else None
+    fields = _field_specs(entry["fields"], f"{field_path}.fields") if "fields" in entry else ()
+    if role is not None and not fields:
+        raise TemplateError(f"{field_path}.fields: required with a role")
+    if role is RegistryRole.CATALOGUE and len(prefix) < 2:
+        raise TemplateError(f"{field_path}.id_prefix: a catalogue's prefix is at least two letters")
+    ledger = LedgerFile(path=path, id_prefix=prefix, role=role, fields=fields)
+    status = ledger.field(STATUS_FIELD)
+    if status is not None and status.kind is not FieldKind.CHOICE:
+        raise TemplateError(f"{field_path}.fields: 'status' must be a choice of words (status:a|b)")
+    if role is not None:
+        _check_role_fields(ledger, role, field_path)
+    return ledger
+
+
+def _check_role_fields(ledger: LedgerFile, role: RegistryRole, field_path: str) -> None:
+    """A role's code reads named fields of a known kind; the template must declare them so."""
+    for name, kind in _ROLE_FIELDS[role]:
+        spec = ledger.field(name)
+        if spec is None or spec.kind is not kind:
+            raise TemplateError(f"{field_path}.fields: a {role.value} registry needs '{name}' of kind {kind.value}")
+        needed = _ROLE_CHOICES.get((role, name), ())
+        if any(choice not in spec.choices for choice in needed):
+            raise TemplateError(f"{field_path}.fields: '{name}' of a {role.value} registry needs the choices "
+                                f"{list(needed)}")
 
 
 def _unique_prefixes(sections: Tuple[StateSection, ...], ledgers: Tuple[LedgerFile, ...]) -> None:
@@ -297,9 +706,9 @@ def _unique_prefixes(sections: Tuple[StateSection, ...], ledgers: Tuple[LedgerFi
     seen: Dict[str, str] = {}
     owners = [(f"state.sections[{i}].id_prefix", s.id_prefix) for i, s in enumerate(sections)]
     owners += [(f"ledgers[{i}].id_prefix", ledger.id_prefix) for i, ledger in enumerate(ledgers)]
-    for field, prefix in owners:
+    for owner, prefix in owners:
         if prefix is None:
             continue
         if prefix in seen:
-            raise TemplateError(f"{field}: {prefix!r} is already the prefix of {seen[prefix]}")
-        seen[prefix] = field
+            raise TemplateError(f"{owner}: {prefix!r} is already the prefix of {seen[prefix]}")
+        seen[prefix] = owner
