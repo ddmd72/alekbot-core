@@ -4,6 +4,7 @@ from typing import Dict, Optional, Any, Callable, TYPE_CHECKING
 
 from ..domain.config_resolution import EffectiveConfig
 from ..domain.exceptions import UnsupportedProviderError
+from ..domain.llm import CacheLifetime
 from ..domain.user import PerformanceTier
 from ..ports.llm_port import LLMPort, AgentExecutionContext
 from ..ports.deep_research_port import DeepResearchPort
@@ -363,7 +364,12 @@ class AgentContextBuilder:
 
         return provider_name
 
-    def build(self, agent_type: str, config: EffectiveConfig) -> AgentExecutionContext:
+    def build(
+        self,
+        agent_type: str,
+        config: EffectiveConfig,
+        cache_lifetime: CacheLifetime = CacheLifetime.STANDARD,
+    ) -> AgentExecutionContext:
         """
         Build execution context for a specific agent and user.
 
@@ -375,20 +381,23 @@ class AgentContextBuilder:
         """
         provider_name = self.resolve_provider_name(agent_type, config)
         tier = config.agent_tier(agent_type)
-        return self._build(agent_type, config, provider_name, tier)
+        return self._build(agent_type, config, provider_name, tier, cache_lifetime)
 
     def resolve_for_task(
         self,
         agent_type: str,
         config: EffectiveConfig,
-        settings: "ComplexitySettings"
+        settings: "ComplexitySettings",
+        cache_lifetime: CacheLifetime = CacheLifetime.STANDARD,
     ) -> AgentExecutionContext:
         """
         Build execution context using dynamically resolved complexity settings.
         Overrides tier and (optionally) provider; all other logic identical to build().
         """
         provider_name = settings.provider_override or self.resolve_provider_name(agent_type, config)
-        return self._build(agent_type, config, provider_name, settings.tier or config.agent_tier(agent_type))
+        return self._build(
+            agent_type, config, provider_name, settings.tier or config.agent_tier(agent_type), cache_lifetime,
+        )
 
     def resolve_next_provider(
         self,
@@ -396,6 +405,7 @@ class AgentContextBuilder:
         config: EffectiveConfig,
         tier: PerformanceTier,
         attempted: set[str],
+        cache_lifetime: CacheLifetime = CacheLifetime.STANDARD,
     ) -> Optional[AgentExecutionContext]:
         """Resolve a full execution context on the next allowed provider not yet
         attempted and whose breaker is closed, preserving ``tier``.
@@ -415,6 +425,8 @@ class AgentContextBuilder:
 
         Returns ``None`` when every allowed provider is exhausted (caller then
         drops to the Quick fallback).
+
+        ``cache_lifetime`` is carried into ``_build`` so a rotated project turn keeps its long cache lifetime.
         """
         strategy = AgentProviderStrategy.get_strategy(agent_type)
         for name in strategy["allowed_providers"]:
@@ -423,7 +435,7 @@ class AgentContextBuilder:
             if self._resilience_port.is_provider_open(name):
                 continue
             try:
-                return self._build(agent_type, config, name, tier)
+                return self._build(agent_type, config, name, tier, cache_lifetime)
             except Exception:
                 logger.warning(
                     "llm_rotation_provider_unavailable",
@@ -441,6 +453,7 @@ class AgentContextBuilder:
         config: EffectiveConfig,
         provider_name: str,
         tier: PerformanceTier,
+        cache_lifetime: CacheLifetime = CacheLifetime.STANDARD,
     ) -> AgentExecutionContext:
         """Shared context assembly for build() and resolve_for_task()."""
         strategy = AgentProviderStrategy.get_strategy(agent_type)
@@ -456,7 +469,7 @@ class AgentContextBuilder:
 
         # Apply caching strategy (transparent to agents)
         if self._cache_strategy and self._caching_proxy_factory:
-            cache_config = self._cache_strategy.resolve(agent_type, capabilities)
+            cache_config = self._cache_strategy.resolve(agent_type, capabilities, cache_lifetime)
             if cache_config:
                 provider = self._caching_proxy_factory(provider, cache_config)
 

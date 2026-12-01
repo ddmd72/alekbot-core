@@ -339,3 +339,28 @@ def test_next_provider_override_none_when_exhausted():
     )
 
     assert override is None
+
+
+def test_next_provider_override_carries_cache_lifetime():
+    from src.domain.llm import CacheLifetime
+
+    builder = MagicMock()
+    builder.resolve_next_provider = MagicMock(return_value=_make_ctx(model_name="rotated"))
+    resolver = TaskExecutionResolver(builder)
+
+    override = resolver.next_provider_override(
+        agent_type="smart",
+        config=resolved(UserBotConfig()),
+        tier=PerformanceTier.PERFORMANCE,
+        attempted={"claude"},
+        cache_lifetime=CacheLifetime.LONG,
+    )
+
+    assert override.cache_lifetime == CacheLifetime.LONG
+    assert builder.resolve_next_provider.call_args.kwargs["cache_lifetime"] == CacheLifetime.LONG
+
+
+def test_execution_override_default_lifetime_is_standard():
+    from src.domain.llm import CacheLifetime
+
+    assert ExecutionOverride(execution_context=_make_ctx()).cache_lifetime == CacheLifetime.STANDARD

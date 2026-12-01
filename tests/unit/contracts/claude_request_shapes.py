@@ -13,7 +13,7 @@ import base64
 from dataclasses import dataclass
 from typing import Any
 
-from src.domain.llm import USER_TURN_SYSTEM_ANCHOR
+from src.domain.llm import USER_TURN_SYSTEM_ANCHOR, CacheLifetime
 from src.ports.llm_port import (
     LLMRequest,
     Message,
@@ -180,6 +180,12 @@ def _build() -> dict[str, Shape]:
     add("cache_last_message/tool_turn", "claude-sonnet-5-5",
         cache_config=PromptCacheConfig(enabled=True, cache_last_message=True), tools=[_tool()],
         messages=_tool_turn())
+
+    # --- cache lifetime `long`: ttl "1h" on the system breakpoint and on both message breakpoints
+    add("cache_lifetime/long_all_breakpoints", "claude-sonnet-5-5",
+        cache_config=PromptCacheConfig(enabled=True, cache_last_message=True, lifetime=CacheLifetime.LONG),
+        system_instruction=f"Static rules.{PROMPT_CACHE_BOUNDARY}Dynamic context.",
+        messages=[_user("First."), _model("Reply."), _user("Second.")])
 
     # --- history: tool call and its result, parallel results, anchors
     add("history/tool_turn", "claude-sonnet-5-5", tools=[_tool()], messages=_tool_turn())

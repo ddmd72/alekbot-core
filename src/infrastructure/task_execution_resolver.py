@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Optional
 
 from ..domain.config_resolution import EffectiveConfig
+from ..domain.llm import CacheLifetime
 from ..domain.task_complexity import TaskComplexity
 from ..domain.user import PerformanceTier
 from ..ports.llm_port import AgentExecutionContext
@@ -51,6 +52,7 @@ class ExecutionOverride:
     """
     execution_context: AgentExecutionContext
     thinking_effort: Optional[str] = None
+    cache_lifetime: CacheLifetime = CacheLifetime.STANDARD
 
 
 class TaskExecutionResolver:
@@ -112,6 +114,7 @@ class TaskExecutionResolver:
         tier: PerformanceTier,
         attempted: set[str],
         thinking_effort: Optional[str] = None,
+        cache_lifetime: CacheLifetime = CacheLifetime.STANDARD,
     ) -> Optional[ExecutionOverride]:
         """Build an ``ExecutionOverride`` on the next allowed provider (same
         tier) for cross-provider execution retry (provider rotation).
@@ -126,10 +129,12 @@ class TaskExecutionResolver:
             config=config,
             tier=tier,
             attempted=attempted,
+            cache_lifetime=cache_lifetime,
         )
         if execution_context is None:
             return None
         return ExecutionOverride(
             execution_context=execution_context,
             thinking_effort=thinking_effort,
+            cache_lifetime=cache_lifetime,
         )

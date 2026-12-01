@@ -227,7 +227,7 @@ class CacheLifetime(str, Enum):
 class PromptCacheConfig(BaseModel):
     """Provider-agnostic cache configuration for prompt caching."""
     enabled: bool = False
-    lifetime: CacheLifetime = CacheLifetime.STANDARD   # no reader yet: the adapters map it in a later slice
+    lifetime: CacheLifetime = CacheLifetime.STANDARD   # the adapter maps it: Claude `long` = ttl 1h on every breakpoint
     # Multi-turn loop caching: when True, the adapter places an additional
     # cache_control breakpoint on the last content block of the messages
     # array. On the next turn the prefix up to (and including) that block is
