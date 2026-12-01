@@ -294,3 +294,29 @@ def extract_structured_response(
         )
         return beside, summary, rich_content, link_list
     return result
+
+
+def extract_envelope_field(terminal_tool_args: Optional[dict], text: str, field: str) -> Any:
+    """One top-level `field` of the answer envelope, in the same shapes `extract_structured_response` reads (Grok:
+    the args are the envelope; Claude: `response` as a JSON string or an object; others: JSON text). None when the
+    answer carries no such field or cannot be read. Never raises."""
+    args = terminal_tool_args
+    if args:
+        if "response" in args and not any(k in args for k in _GROK_SHAPE_KEYS):
+            raw: Any = args["response"]
+        else:
+            return args.get(field)
+    else:
+        raw = text
+    if isinstance(raw, dict):
+        return raw.get(field)
+    if not isinstance(raw, str):
+        return None
+    start = raw.find("{")
+    if start == -1:
+        return None
+    try:
+        obj, _ = json.JSONDecoder(strict=False).raw_decode(raw, start)
+    except ValueError:
+        return None
+    return obj.get(field) if isinstance(obj, dict) else None

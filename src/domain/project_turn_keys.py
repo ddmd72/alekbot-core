@@ -8,5 +8,6 @@ The metadata keys are read by the handler from the agent response's metadata: th
 """
 PROJECT_EXECUTION_KEY = "project_execution"
 TOOL_ACTIVITY_METADATA_KEY = "tool_activity"
+TOOL_ACTIVITY_PROMPT_METADATA_KEY = "tool_activity_prompt"   # the same activity with the model's short forms; set only when the selection is on
 LAST_PROMPT_TOKENS_METADATA_KEY = "last_prompt_tokens"
 FALLBACK_ANSWER_METADATA_KEY = "fallback_answer"   # on a response that is the fallback's, not the routed turn's

@@ -8,7 +8,7 @@ import logging
 import pytest
 
 from src.domain.messaging import RichContent
-from src.utils.llm_response_parser import extract_structured_response, parse_llm_response
+from src.utils.llm_response_parser import extract_envelope_field, extract_structured_response, parse_llm_response
 
 OBJ = '{"full_response": "Hello", "response_summary": "Sum"}'
 
@@ -284,3 +284,23 @@ class TestTextBesideUnusableDeliver:
             {"full_response": ""}, '{"response_summary": "s"}'
         )
         assert text == "" and summary is None
+
+
+class TestExtractEnvelopeField:
+    CHOICES = [{"result": 1, "keep": "short", "short_form": "gist"}]
+
+    @pytest.mark.parametrize("args,text", [
+        ({"full_response": "a", "tool_result_choices": CHOICES}, ""),                                   # Grok shape
+        ({"response": json.dumps({"full_response": "a", "tool_result_choices": CHOICES})}, ""),        # Claude string
+        ({"response": {"full_response": "a", "tool_result_choices": CHOICES}}, ""),                     # Claude object
+        (None, "```json\n" + json.dumps({"full_response": "a", "tool_result_choices": CHOICES}) + "\n```"),  # text
+    ])
+    def test_reads_the_field_in_every_answer_shape(self, args, text):
+        assert extract_envelope_field(args, text, "tool_result_choices") == self.CHOICES
+
+    @pytest.mark.parametrize("args,text", [
+        ({"full_response": "a"}, ""), ({"response": 5}, ""), ({"response": "no json"}, ""),
+        ({"response": "{broken"}, ""), ({"response": "[1]"}, ""), (None, "plain words"),
+    ])
+    def test_a_missing_or_unreadable_field_is_none(self, args, text):
+        assert extract_envelope_field(args, text, "tool_result_choices") is None
