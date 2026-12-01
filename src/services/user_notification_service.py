@@ -822,22 +822,24 @@ class UserNotificationService:
                     # native file attachment instead (FileManagementAgent._fetch_video).
                     history_note = (
                         f"[Video delivered to user: {label}.\n"
-                        f'If the user asks to resend/forward this video, call the '
-                        f'open_file intent with context={{"file_ref": "{key}"}} — it '
-                        f'will be delivered to them as a file attachment, not text.]'
+                        f'If the user asks to resend or forward this video, call delegate_to_specialist with '
+                        f'intent "open_file" and context {{"file_ref": "{key}"}}: the video is sent to them '
+                        f'again as a file attachment, not as text.]'
                     )
                 elif key:
                     # Internal key → agent re-reads server-side via open_file (no
                     # external fetch, not bound to the user link's TTL).
                     history_note = (
                         f"[Document delivered to user: {label}.\n"
-                        f'If the user asks about it, read the full content using the '
-                        f'open_file intent with context={{"file_ref": "{key}"}}.]'
+                        f"If the user asks about it, its full content can be read again: call "
+                        f'delegate_to_specialist with intent "open_file" and context {{"file_ref": "{key}"}}.]'
                     )
                 else:
                     history_note = (
                         f"[Document delivered to user: {label} — {url}\n"
-                        f"If the user asks about it, you can read the full content using the fetch_url intent.]"
+                        f"If the user asks about it, its full content can be read: call delegate_to_specialist "
+                        f'with intent "fetch_url" and context {{"url": "{url}"}}, saying in query what to find '
+                        f"on the page.]"
                     )
                 doc_session_id = session_id_for(user_id, channel_info.channel_id)
                 await self._session_store.append_messages_batch(
