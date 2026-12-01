@@ -809,10 +809,11 @@ class BaseAgent(ABC):
         return {
             "name": "delegate_to_specialist",
             "description": (
-                "Commission work from a specialist. Each name in the list below is a commission: "
-                "you give one by calling this tool with the name in `intent`. "
-                "A name in the list is never a tool of its own and cannot be called directly. "
-                "The specialist that takes the commission does the work on its own and returns its result to you.\n\n"
+                "Commission work from a specialist: another model that works on its own and returns its result to you. "
+                "You write the commission in `query`, in words, as a self-contained brief; "
+                "`intent` only picks which specialist takes it. "
+                "The names in the list below are commissions, not tools: you never call a name directly, "
+                "you call this tool with it in `intent`.\n\n"
                 f"Commissions (values for `intent`):\n{intents_description}\n\n"
                 "See agents_registry in your system prompt for how to word `query` for each commission "
                 "and which `context` fields it needs."
@@ -824,15 +825,15 @@ class BaseAgent(ABC):
                     "intent": {
                         "type": "string",
                         "description": (
-                            "The commission's name, copied exactly from the list in this tool's description "
-                            "(a commission, not a tool name)."
+                            "Which specialist takes the commission: a name copied exactly from the list in this "
+                            "tool's description (a commission name, not a tool)."
                         ),
                     },
                     "query": {
                         "type": "string",
                         "description": (
-                            "Task for the specialist. "
-                            "Formulate per agents_registry rules for the chosen intent."
+                            "The commission itself, in words: a self-contained brief of what to do and why, "
+                            "worded per agents_registry for the chosen intent. Never JSON."
                         ),
                     },
                     "context": context_param,
