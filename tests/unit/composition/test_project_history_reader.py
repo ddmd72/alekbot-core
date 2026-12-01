@@ -1,0 +1,50 @@
+"""ProjectHistoryReader (PROJECT_CHANNELS_RFC §5.2): a `project:` id is read from the project session, every other id
+from the session store, both over the evaluating Firestore fake."""
+from src.adapters.firestore_project_store import FirestoreProjectStore
+from src.adapters.firestore_session_store import FirestoreSessionStore
+from src.composition.project_history_reader import ProjectHistoryReader
+from src.domain.llm import Message, MessagePart
+from src.domain.project import ProjectExecutionSetting
+from src.domain.user import PerformanceTier
+from src.services.project_session_service import ProjectSessionService
+from tests.support.firestore_eval import EvalDb
+
+SETTING = ProjectExecutionSetting(provider="claude", tier=PerformanceTier.PERFORMANCE)
+
+
+class _BrokenProjects(ProjectSessionService):
+    async def load_history(self, session_id):
+        raise RuntimeError("backend down")
+
+
+async def _reader():
+    db = EvalDb()
+    sessions = FirestoreSessionStore(db, collection_prefix="eval_")
+    projects = ProjectSessionService(FirestoreProjectStore(db, "eval_projects"), draw_key=lambda: "amber-falcon-river")
+    await projects.create_project("u1", "demo-project", "demo-template", SETTING)
+    started = await projects.mark_owner_turn_start("u1", "demo-project")
+    await projects.append_owner_turn("u1", "demo-project", turn_id="C0PROJ1:1730000001.1", started_at=started,
+                                     text="plan the week", tool_activity="",
+                                     answer="Monday: topic alpha", prompt_tokens=None)
+    await sessions.append_messages_batch("u1:C0MAIN", [Message(role="user", parts=[MessagePart(text="hello")])],
+                                         owner_id="u1", raise_on_error=True)
+    return ProjectHistoryReader(sessions, projects), sessions
+
+
+async def test_project_ids_read_the_project_session_and_others_the_session_store():
+    reader, sessions = await _reader()
+    project = await reader.load_session("project:u1:demo-project")
+    assert project.session_id == "project:u1:demo-project" and project.owner_id == "u1"
+    assert [(m.role, m.parts[0].text) for m in project.history] == [("user", "plan the week"),
+                                                                    ("model", "Monday: topic alpha")]
+    channel = await reader.load_session("u1:C0MAIN")
+    assert [m.parts[0].text for m in channel.history] == ["hello"]
+    assert (await reader.load_session("project:u1:missing")).history == []
+
+
+async def test_a_failed_project_read_is_an_empty_history(caplog):
+    _, sessions = await _reader()
+    reader = ProjectHistoryReader(sessions, _BrokenProjects(FirestoreProjectStore(EvalDb(), "p"), lambda: "k"))
+    state = await reader.load_session("project:u1:demo-project")
+    assert state.history == [] and state.owner_id == "u1"
+    assert "reading project:u1:demo-project failed" in caplog.text

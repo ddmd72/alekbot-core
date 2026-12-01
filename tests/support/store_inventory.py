@@ -172,6 +172,8 @@ KITS: Dict[str, Tuple[str, ...]] = {
     # Fact profile RFC §4.7: the owner's answers to profile questions
     _STORE + "firestore_profile_answer_repo.FirestoreProfileAnswerRepository": (
         _A + "test_profile_answer_store_kit.py",),
+    # Project channels RFC §5.2: the project record, its turns and the last owner turn's request frame
+    _STORE + "firestore_project_store.FirestoreProjectStore": (_A + "test_project_store_kit.py",),
 }
 
 ALLOWLIST_FILE = REPO / "tests" / "unit" / "adapters" / "stateful_store_allowlist.txt"

@@ -1,0 +1,133 @@
+"""Port: the projects of project channels and their sessions (docs/10_rfcs/PROJECT_CHANNELS_RFC.md §4, §5.2, §5.5)."""
+from abc import ABC, abstractmethod
+from datetime import datetime
+from typing import List, Optional, Sequence
+
+from ..domain.project import (
+    PendingFold,
+    Project,
+    ProjectExecutionSetting,
+    ProjectSession,
+    ProjectTurn,
+    ProjectTurnDraft,
+    RequestFrame,
+    SessionCut,
+)
+
+
+class ProjectStorePort(ABC):
+    """One record per user and slug, the turns of its session, its state snapshot, a pending fold's output and the
+    request frame of its last owner turn.
+
+    Holds for every method:
+    - Tenancy: every method is scoped to `(user_id, slug)`; one user's project is never read or changed through
+      another's id.
+    - Turns: a turn's seq is allocated by the store in the same atomic step that stores the turn, from the record's
+      `next_seq`, so owner, member and background appends to one project never lose a turn, store one twice or give
+      two turns one seq, whatever their interleaving (the chat adapter's per-channel lock does not order them). A
+      retried append with the same caller turn id stores nothing and returns the turn stored the first time. The
+      per-turn-id markers outlive their turns (a late retry must still find them): the future project and user data
+      deletion path must delete them with the project.
+    - Generations: the cut is compare-and-set on the record's `generation`, on the stored pending fold's id and on the
+      range that fold stored; a turn that left the current generation never re-enters it, so a stale reader can only
+      skip it.
+    - Size: a turn, frame, fold output or snapshot is stored whole up to what one commit holds; past it the write is
+      refused with `ProjectContentTooLarge` before anything is written. The record itself holds no large text.
+    - Reads: a reader never mixes two versions of a chunked text; a text replaced or deleted while it was read is read
+      again once, then skipped (turns) or read as absent.
+    - Owner turns may overlap: the frame's `owner_seq` names the turn whose frame was stored last by seq, while
+      `last_owner_seq` names the stored turn with the latest start mark; when two owner turns overlap and finish in the
+      reverse order of their starts, the two can name different turns.
+    - Errors: backend errors propagate (logged where the store decides something); a missing project is a return
+      value (None / False), never an error.
+    """
+
+    @abstractmethod
+    async def create_project(self, project: Project, state_snapshot: str = "") -> bool:
+        """Store a new project record as given, with the first generation's state snapshot; False (nothing written)
+        when the user already has a project with that slug."""
+
+    @abstractmethod
+    async def get_project(self, user_id: str, slug: str) -> Optional[Project]:
+        """The project record, or None."""
+
+    @abstractmethod
+    async def list_projects(self, user_id: str) -> List[Project]:
+        """Every project of the user, oldest `created_at` first (ties by slug)."""
+
+    @abstractmethod
+    async def set_bound_channel(self, user_id: str, slug: str, channel_id: Optional[str]) -> bool:
+        """Set (or clear, with None) the bound channel; False when there is no such project."""
+
+    @abstractmethod
+    async def set_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting) -> bool:
+        """Replace the execution setting; False when there is no such project."""
+
+    @abstractmethod
+    async def mark_owner_turn_started(self, user_id: str, slug: str, started_at: datetime) -> bool:
+        """Record that an owner turn started at `started_at`: `last_owner_turn_started_at` becomes the later of the
+        stored value and `started_at` (it never moves back). False when there is no such project."""
+
+    @abstractmethod
+    async def append_turn(self, user_id: str, slug: str, draft: ProjectTurnDraft,
+                          turn_id: str) -> Optional[ProjectTurn]:
+        """Store the turn under the next seq and return it with that seq; None (nothing written) when there is no
+        such project. `turn_id` is the caller's id of the turn (the chat turn id, a background run's fire key; an empty
+        id raises ValueError): when a
+        turn with that id is already stored, nothing is written and the stored turn is returned (built from `draft`
+        with the stored seq when a fold has deleted it since). An owner turn also moves
+        `last_finished_owner_turn_started_at` forward to its `started_at` and, when it did, sets `last_owner_seq`.
+        Raises `ProjectContentTooLarge` for a turn one commit cannot hold."""
+
+    @abstractmethod
+    async def load_turns(self, user_id: str, slug: str, seqs: Sequence[int]) -> List[ProjectTurn]:
+        """The stored turns among `seqs`, in seq order; a seq with no stored turn (or one being deleted) is left out."""
+
+    @abstractmethod
+    async def load_session(self, user_id: str, slug: str) -> Optional[ProjectSession]:
+        """The project with the turns of its current generation in order (the kept turns, then every turn from
+        `active_from_seq`) and the generation's state snapshot; None when there is no such project. A read that a
+        fold commit overtook (turns gone, snapshot of another generation) is made again once; when that read is
+        overtaken too, `ProjectSessionOvertaken` is raised (never a partial session or an empty snapshot)."""
+
+    @abstractmethod
+    async def get_state_snapshot(self, user_id: str, slug: str) -> Optional[str]:
+        """The current generation's state snapshot, or None when there is no such project."""
+
+    @abstractmethod
+    async def delete_turns(self, user_id: str, slug: str, seqs: Sequence[int]) -> List[int]:
+        """Delete the stored turns among `seqs` that have left the session — below the `next_seq` read and not in the
+        current generation — and return the seqs deleted. Any other seq is refused (kept, logged): a turn of the
+        current generation, or one appended after the read."""
+
+    @abstractmethod
+    async def save_pending_fold(self, user_id: str, slug: str, fold: PendingFold) -> Optional[PendingFold]:
+        """Store the fold's output and its range for its generation unless one is stored already, and return the stored
+        pending fold:
+        `fold` itself when it was stored, the earlier fold of the same generation otherwise (the caller re-applies that
+        one). None (nothing written) when the record's generation is not `fold.generation` or there is no such project.
+        Raises `ProjectContentTooLarge` for an output one commit cannot hold."""
+
+    @abstractmethod
+    async def get_pending_fold(self, user_id: str, slug: str) -> Optional[PendingFold]:
+        """The pending fold of the current generation, or None."""
+
+    @abstractmethod
+    async def commit_cut(self, user_id: str, slug: str, cut: SessionCut) -> bool:
+        """When the record's generation is `cut.expected_generation`, the stored pending fold is `cut.fold_id` and the
+        cut's `active_from_seq` and `kept_seqs` equal the range that fold stored:
+        generation + 1, `active_from_seq`, `kept_seqs` and the state snapshot from the cut, and the pending fold
+        removed; True. False (nothing written) on another generation, another or no pending fold, another range, or no
+        such project.
+        A cut whose start is outside `active_from_seq`..`next_seq`, or that keeps a turn outside the current generation
+        or at or past its start, raises ValueError; a snapshot one commit cannot hold raises `ProjectContentTooLarge`."""
+
+    @abstractmethod
+    async def save_request_frame(self, user_id: str, slug: str, frame: RequestFrame) -> bool:
+        """Store the frame of an owner turn, replacing the stored one only when that belongs to an earlier owner turn
+        (a lower `owner_seq`); True when stored, False when kept or no such project. Raises `ProjectContentTooLarge`
+        for a frame one commit cannot hold."""
+
+    @abstractmethod
+    async def get_request_frame(self, user_id: str, slug: str) -> Optional[RequestFrame]:
+        """The stored frame, or None."""

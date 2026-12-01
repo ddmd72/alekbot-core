@@ -766,6 +766,15 @@ class EnvironmentConfig:
         return f"{prefix}long_turns"
 
     @property
+    def projects_collection(self) -> str:
+        """
+        Project channels (PROJECT_CHANNELS_RFC §5.2): one record per user and project, doc id `{user_id}:{slug}`, with
+        the subcollections `turns/{seq}` (and their `chunks/{n}`) and `frames/last_owner`. No TTL policy.
+        Dev: development_projects
+        """
+        return f"{self.firestore_collection_prefix}projects"
+
+    @property
     def user_context_collection(self) -> str:
         """
         Get user context cache collection (infrastructure).
