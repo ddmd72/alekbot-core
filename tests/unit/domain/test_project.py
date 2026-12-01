@@ -149,3 +149,30 @@ def test_a_stored_record_with_an_unknown_field_is_refused(model, fields):
     model(**fields)
     with pytest.raises(ValidationError):
         model(**fields, retired_field="stale")
+
+
+def test_only_an_owner_turn_may_be_unanswered_for_a_known_reason():
+    from src.domain.project import UNANSWERED_FALLBACK
+
+    owner = ProjectTurnDraft(kind=TurnKind.OWNER, created_at=T0, started_at=T0, text="plan the week",
+                             unanswered=UNANSWERED_FALLBACK)
+    assert owner.unanswered == "fallback" and ProjectTurnDraft(
+        kind=TurnKind.OWNER, created_at=T0, started_at=T0, text="hi").unanswered is None
+    with pytest.raises(ValidationError):
+        ProjectTurnDraft(kind=TurnKind.OWNER, created_at=T0, started_at=T0, text="hi", unanswered="because")
+    with pytest.raises(ValidationError):
+        ProjectTurnDraft(kind=TurnKind.BACKGROUND, created_at=T0, text="hi", unanswered=UNANSWERED_FALLBACK)
+    with pytest.raises(ValidationError):
+        ProjectTurnDraft(kind=TurnKind.MEMBER, created_at=T0, text="hi", author_user_id="u2",
+                         author_display_name="Member", prompt_text="Member: hi", unanswered=UNANSWERED_FALLBACK)
+
+
+def test_history_shows_an_unanswered_owner_turn_as_the_owners_message_alone():
+    turns = [
+        ProjectTurn(seq=1, kind=TurnKind.OWNER, created_at=T0, started_at=T0, text="plan the week",
+                    unanswered="fallback"),
+        ProjectTurn(seq=2, kind=TurnKind.OWNER, created_at=T0 + timedelta(minutes=1), started_at=T0, text="again",
+                    answer="Monday: topic alpha", prompt_text="Monday: topic alpha"),
+    ]
+    assert [(m.role, m.parts[0].text) for m in turns_to_history(turns)] == [
+        ("user", "plan the week"), ("user", "again"), ("model", "Monday: topic alpha")]

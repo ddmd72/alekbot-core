@@ -88,6 +88,14 @@ class ProjectSessionService:
             answer=answer, prompt_tokens=prompt_tokens,
             prompt_text=build_turn_prompt_text(tool_activity, answer) if prompt_text is None else prompt_text))
 
+    async def append_unanswered_owner_turn(self, user_id: str, slug: str, *, turn_id: str, started_at: datetime,
+                                           text: str, reason: str) -> Optional[ProjectTurn]:
+        """Store an owner turn that has no assistant part (its reply was the fallback's, `reason` one of
+        `UNANSWERED_REASONS`) once per `turn_id`. It is an owner turn like any other: it ends the start mark it carries and
+        the history shows the owner's message alone."""
+        return await self._append(user_id, slug, turn_id, ProjectTurnDraft(
+            kind=TurnKind.OWNER, created_at=_now(), started_at=started_at, text=text, unanswered=reason))
+
     async def append_member_turn(self, user_id: str, slug: str, *, turn_id: str, author_user_id: str,
                                  author_display_name: str, text: str, prompt_text: str) -> Optional[ProjectTurn]:
         """Store another member's message (never answered) once per `turn_id` (the platform message's id).

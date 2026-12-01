@@ -93,7 +93,7 @@ from ..services.document_delivery_service import DocumentDeliveryService
 from ..services.channel_binding_service import ChannelBindingService
 from ..domain.channel_binding import ChannelBinding
 from ..domain.session_mode import SessionMode
-from ..domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, project_session_id
+from ..domain.project import UNANSWERED_FALLBACK, HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, project_session_id
 from ..domain.project_turn_keys import (
     FALLBACK_ANSWER_METADATA_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_SLUG_CONTEXT_KEY,
     TOOL_ACTIVITY_METADATA_KEY,
@@ -1260,7 +1260,7 @@ class ConversationHandler(ConversationHandlerPort):
         meta = response.metadata or {}
         text = "\n\n".join(p.text for p in user_parts if p.text)
         if meta.get(FALLBACK_ANSWER_METADATA_KEY):
-            await self._save_unanswered_owner_message(mode, context, text, turn_id)
+            await self._save_unanswered_owner_message(mode, text, started_at, turn_id)
             return
         tokens = meta.get(LAST_PROMPT_TOKENS_METADATA_KEY)
         try:
@@ -1276,19 +1276,17 @@ class ConversationHandler(ConversationHandlerPort):
             logger.error("❌ [ConversationHandler] project turn save failed for %s: %s", mode.project_slug, e,
                          exc_info=True)
 
-    async def _save_unanswered_owner_message(self, mode: SessionMode, context: MessageContext, text: str,
+    async def _save_unanswered_owner_message(self, mode: SessionMode, text: str, started_at: Optional[datetime],
                                              turn_id: str) -> None:
-        """The owner's message of a turn whose reply was the fallback's: stored with no assistant part, so nothing the
-        owner wrote is lost and the fallback's words never become the assistant's answer. It is a user-only turn (the
-        project store has no user-only owner turn), labelled with the owner's name; it is not owner activity."""
+        """The owner's message of a turn whose reply was the fallback's: an owner turn with no assistant part, so nothing
+        the owner wrote is lost, the fallback's words never become the assistant's answer, and the owner keeps the
+        authority of his own message."""
         if not text.strip() or self._projects is None or mode.project_owner_id is None or mode.project_slug is None:
             return
         try:
-            owner = await self.agent_factory.user_repo.get_user(mode.project_owner_id)
-            name = _plain_label(getattr(owner, "display_name", "") or "") or "Owner"
-            await self._projects.append_member_turn(
-                mode.project_owner_id, mode.project_slug, turn_id=turn_id, author_user_id=mode.project_owner_id,
-                author_display_name=name, text=text, prompt_text=f"{name}: {text}")
+            await self._projects.append_unanswered_owner_turn(
+                mode.project_owner_id, mode.project_slug, turn_id=turn_id,
+                started_at=started_at or datetime.now(timezone.utc), text=text, reason=UNANSWERED_FALLBACK)
             self._log_project_turn("owner_unanswered", mode.project_slug)
         except Exception:
             logger.error("[ProjectTurn] unanswered owner message not stored for %s", mode.project_slug, exc_info=True)

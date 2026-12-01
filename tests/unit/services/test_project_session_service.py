@@ -111,3 +111,27 @@ class TestProjectSessionService:
                                            state_snapshot="# State\n\n## Focus\ntopic alpha")
         session = await world.service.load_session("u1", "demo-project")
         assert session.state_snapshot == "# State\n\n## Focus\ntopic alpha"
+
+
+class TestUnansweredOwnerTurn:
+    async def test_it_is_stored_as_an_owner_turn_once_per_turn_id_and_finishes_the_start_mark(self, world):
+        await world.service.create_project("u1", "demo-project", "demo-template", SETTING)
+        started = await world.service.mark_owner_turn_start("u1", "demo-project")
+
+        turn = await world.service.append_unanswered_owner_turn(
+            "u1", "demo-project", turn_id="t1", started_at=started, text="plan the week", reason="fallback")
+        again = await world.service.append_unanswered_owner_turn(
+            "u1", "demo-project", turn_id="t1", started_at=started, text="plan the week", reason="fallback")
+
+        assert (turn.kind, turn.unanswered, turn.answer, turn.started_at) == (TurnKind.OWNER, "fallback", "", started)
+        assert again == turn
+        project = await world.service.get_project("u1", "demo-project")
+        assert not project.session.owner_turn_in_progress(T0 + timedelta(minutes=1), timedelta(minutes=30))
+        history = await world.service.load_history("project:u1:demo-project")
+        assert [(m.role, m.parts[0].text) for m in history] == [("user", "plan the week")]
+
+    async def test_an_unknown_reason_is_refused(self, world):
+        await world.service.create_project("u1", "demo-project", "demo-template", SETTING)
+        with pytest.raises(ValueError):
+            await world.service.append_unanswered_owner_turn(
+                "u1", "demo-project", turn_id="t1", started_at=T0, text="hi", reason="because")

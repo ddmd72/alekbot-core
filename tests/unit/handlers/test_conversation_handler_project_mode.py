@@ -4,6 +4,7 @@ stored and not answered, and the writers that append to "the current conversatio
 
 The real `ChannelBindingService` over an in-memory port, the real `ProjectSessionService` over the real
 `FirestoreProjectStore` on the evaluating Firestore fake; the coordinator and the response channel are the boundary."""
+from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 from unittest.mock import AsyncMock, MagicMock
@@ -266,13 +267,14 @@ class TestFallbackAnswer:
 
         assert channel.sent == [self.APOLOGY]
         [turn] = await world.turns()
-        assert (turn.kind, turn.author_user_id, turn.text, turn.prompt_text) == (
-            TurnKind.MEMBER, OWNER, "plan the week", "Owner: plan the week")
-        assert turn.answer == ""
+        assert (turn.kind, turn.text, turn.unanswered, turn.answer, turn.author_user_id) == (
+            TurnKind.OWNER, "plan the week", "fallback", "", None)
         history = await world.projects.load_history(f"project:{OWNER}:{SLUG}")
-        assert [m.role for m in history] == ["user"] and self.APOLOGY not in history[0].parts[0].text
+        assert [(m.role, m.parts[0].text) for m in history] == [("user", "plan the week")]
         project = await world.projects.get_project(OWNER, SLUG)
-        assert project is not None and project.session.last_finished_owner_turn_started_at is None
+        assert project is not None
+        assert project.session.last_finished_owner_turn_started_at == turn.started_at
+        assert not project.session.owner_turn_in_progress(turn.created_at, timedelta(minutes=30))
 
     async def test_a_successful_routed_turn_is_stored_as_usual_with_a_fallback_service_present(self, world):
         await world.bind()
@@ -292,7 +294,7 @@ class TestFallbackAnswer:
         await world.bind()
         self._with_fallback(world)
         world.response = AgentResponse.failure(task_id="t1", agent_id="smart", error="provider down")
-        monkeypatch.setattr(world.projects, "append_member_turn", AsyncMock(side_effect=RuntimeError("boom")))
+        monkeypatch.setattr(world.projects, "append_unanswered_owner_turn", AsyncMock(side_effect=RuntimeError("boom")))
         channel = Channel()
         await world.handler.handle_message(turn_context("plan the week"), channel)
         assert channel.sent == [self.APOLOGY]

@@ -686,3 +686,19 @@ async def test_a_range_valid_when_stored_still_commits_after_more_turns(kit):
     assert await kit.store.commit_cut("u1", "demo-project", SessionCut(
         fold_id="fold-a", expected_generation=0, active_from_seq=4, kept_seqs=[2])) is True
     assert [t.seq for t in (await kit.store.load_session("u1", "demo-project")).turns] == [2, 4]
+
+
+async def test_an_unanswered_owner_turn_round_trips_and_ends_the_start_mark(kit):
+    await _seed(kit)
+    started = T0 + timedelta(minutes=1)
+    await kit.store.mark_owner_turn_started("u1", "demo-project", started)
+    draft = ProjectTurnDraft(kind=TurnKind.OWNER, created_at=T0, started_at=started, text="plan the week",
+                             unanswered="fallback")
+    turn = await kit.store.append_turn("u1", "demo-project", draft, "turn-u")
+    assert turn.unanswered == "fallback" and turn.answer == "" and turn.prompt_text == ""
+    assert kit.turns()["000000001"]["unanswered"] == "fallback"
+    assert await kit.store.load_turns("u1", "demo-project", [1]) == [turn]
+    session = kit.records[REC]["session"]
+    assert (session["last_finished_owner_turn_started_at"], session["last_owner_seq"]) == (started, 1)
+    project = await kit.store.get_project("u1", "demo-project")
+    assert not project.session.owner_turn_in_progress(started + timedelta(minutes=1), timedelta(minutes=30))

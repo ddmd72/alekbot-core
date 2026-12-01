@@ -48,3 +48,14 @@ async def test_a_failed_project_read_is_an_empty_history(caplog):
     state = await reader.load_session("project:u1:demo-project")
     assert state.history == [] and state.owner_id == "u1"
     assert "reading project:u1:demo-project failed" in caplog.text
+
+
+async def test_an_unanswered_owner_turn_reads_as_the_owners_message_with_no_reply():
+    reader, _ = await _reader()
+    projects = reader._projects
+    started = await projects.mark_owner_turn_start("u1", "demo-project")
+    await projects.append_unanswered_owner_turn("u1", "demo-project", turn_id="t2", started_at=started,
+                                                text="and the second week", reason="fallback")
+    history = (await reader.load_session("project:u1:demo-project")).history
+    assert [(m.role, m.parts[0].text) for m in history][-1] == ("user", "and the second week")
+    assert [m.role for m in history] == ["user", "model", "user"]

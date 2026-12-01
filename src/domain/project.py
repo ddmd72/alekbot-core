@@ -25,6 +25,8 @@ PROJECT_SESSION_PREFIX = "project:"
 HISTORY_SESSION_ID_KEY = "history_session_id"   # context key: where the turn's history is read and written
 HISTORY_WINDOW_KEY = "history_window"           # context key: how much of the history is sent
 HISTORY_WINDOW_FULL = "full"                    # no cut by count, no history tier
+UNANSWERED_FALLBACK = "fallback"                # an owner turn whose reply was the fallback's: stored with no answer
+UNANSWERED_REASONS = frozenset({UNANSWERED_FALLBACK})
 
 MAX_SLUG_LENGTH = 64
 # The workspace path segment rule (`parse_workspace_path`), narrowed to lower-case letters, digits and hyphens (§5.6):
@@ -189,9 +191,15 @@ class ProjectTurnDraft(BaseModel):
     author_user_id: Optional[str] = None
     author_display_name: Optional[str] = None
     started_at: Optional[datetime] = None
+    # An owner turn stored with no assistant part (the reply was the fallback's, never the assistant's answer): the
+    # reason, one of `UNANSWERED_REASONS`. Only an owner turn may be unanswered; the history shows the owner's message
+    # alone. None (every turn stored before this field): answered.
+    unanswered: Optional[str] = None
 
     @model_validator(mode="after")
     def _by_kind(self) -> "ProjectTurnDraft":
+        if self.unanswered is not None and (self.kind is not TurnKind.OWNER or self.unanswered not in UNANSWERED_REASONS):
+            raise ValueError("only an owner turn may be unanswered, for one of the known reasons")
         if self.kind is TurnKind.MEMBER and not (self.author_user_id and self.author_display_name):
             raise ValueError("a member turn carries its author's user id and display name")
         if self.kind is TurnKind.OWNER and self.started_at is None:
@@ -241,7 +249,8 @@ class RequestFrame(BaseModel):
 
 def turns_to_history(turns: List[ProjectTurn]) -> List[Message]:
     """The session's turns as conversation messages, in the given order: an owner or background turn is one user
-    message (its text) and one model message (its prompt text); a member turn is one user message (its prompt text).
+    message (its text) and one model message (its prompt text), an unanswered owner turn the user message alone; a
+    member turn is one user message (its prompt text).
     Nothing else is added: no anchor, no note, no key (§5.3)."""
     messages: List[Message] = []
     for turn in turns:
@@ -250,5 +259,6 @@ def turns_to_history(turns: List[ProjectTurn]) -> List[Message]:
             messages.append(Message(role="user", parts=[MessagePart(text=turn.prompt_text)], created_at=at))
             continue
         messages.append(Message(role="user", parts=[MessagePart(text=turn.text)], created_at=at))
-        messages.append(Message(role="model", parts=[MessagePart(text=turn.prompt_text)], created_at=at))
+        if turn.unanswered is None:
+            messages.append(Message(role="model", parts=[MessagePart(text=turn.prompt_text)], created_at=at))
     return messages
