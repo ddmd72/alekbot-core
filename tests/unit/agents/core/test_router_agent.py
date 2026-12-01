@@ -1495,3 +1495,28 @@ class TestConversationHistorySessionId:
             store, "project:u1:demo-project", [MessagePart(text="now")], context_window=agent.CONTEXT_WINDOW)
 
         assert len(loaded) == agent.CONTEXT_WINDOW + 1
+
+
+class TestUnreadableHistory:
+    """A project history that cannot be read fails the turn; an ordinary one answers without history."""
+
+    @pytest.mark.asyncio
+    async def test_a_project_history_that_cannot_be_read_raises(self, router_config, caplog):
+        store = AsyncMock(spec=SessionStore)
+        store.load_session.side_effect = RuntimeError("history unreadable")
+        agent = RouterAgent(config=router_config, session_store=store)
+
+        with pytest.raises(RuntimeError, match="history unreadable"):
+            await agent._load_conversation_context(
+                store, "project:u1:demo-project", [MessagePart(text="now")], context_window=5)
+        assert "project:u1:demo-project" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_an_ordinary_history_that_cannot_be_read_is_just_the_current_message(self, router_config):
+        store = AsyncMock(spec=SessionStore)
+        store.load_session.side_effect = RuntimeError("history unreadable")
+        agent = RouterAgent(config=router_config, session_store=store)
+
+        loaded = await agent._load_conversation_context(store, "u1:C1", [MessagePart(text="now")], context_window=5)
+
+        assert len(loaded) == 1

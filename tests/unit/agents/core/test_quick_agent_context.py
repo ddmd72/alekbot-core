@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 from src.agents.core.quick_response_agent import QuickResponseAgent
 from src.domain.agent import AgentConfig, AgentMessage, AgentIntent, AgentStatus, AgentResponse
 from src.services.prompt_builder import PromptBuilder
-from src.ports.llm_port import LLMPort, LLMResponse, UsageMetadata, ToolCall, ProviderCapabilities
+from src.ports.llm_port import LLMPort, LLMResponse, UsageMetadata, ToolCall, ProviderCapabilities, MessagePart
 from src.ports.session_store import SessionStore
 from src.services.agent_context_builder import AgentExecutionContext
 from src.domain.user import PerformanceTier
@@ -206,3 +206,26 @@ async def test_quick_reads_its_own_session_on_an_ordinary_turn(mock_deps):
     await _quick_agent(llm, session_store, prompt_builder).execute(msg)
 
     session_store.load_session.assert_awaited_once_with("u1:C1")
+
+
+@pytest.mark.asyncio
+async def test_quick_fails_when_the_project_history_cannot_be_read(mock_deps, caplog):
+    llm, session_store, prompt_builder = mock_deps
+    session_store.load_session = AsyncMock(side_effect=RuntimeError("history unreadable"))
+    agent = _quick_agent(llm, session_store, prompt_builder)
+
+    with pytest.raises(RuntimeError, match="history unreadable"):
+        await agent._load_conversation_context(
+            session_store, "project:u1:demo-project", [MessagePart(text="now")], 10)
+    assert "project:u1:demo-project" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_quick_answers_without_history_when_an_ordinary_history_cannot_be_read(mock_deps):
+    llm, session_store, prompt_builder = mock_deps
+    session_store.load_session = AsyncMock(side_effect=RuntimeError("history unreadable"))
+    agent = _quick_agent(llm, session_store, prompt_builder)
+
+    loaded = await agent._load_conversation_context(session_store, "u1:C1", [MessagePart(text="now")], 10)
+
+    assert len(loaded) == 1
