@@ -8,7 +8,7 @@
 # The image holds nothing: COPY is an explicit allowlist (never `.`), computed from the static import closure of
 # sandbox_main.py and pinned by tests/unit/test_dockerfile_sandbox.py. No .env, key file, Firestore, Secret Manager or
 # Storage client. The server runs as root (G12): only the engine children drop to the unprivileged user below.
-FROM python:3.11-slim-trixie AS render
+FROM python:3.14-slim-trixie AS render
 
 # Streams logs at once; and no .pyc is ever written (an engine uid must not be able to plant bytecode the server loads).
 ENV PYTHONUNBUFFERED=1 \
@@ -64,7 +64,7 @@ RUN mkdir -p /work && chmod 711 /work && chown root:root /tmp && chmod 0700 /tmp
 # file or directory under /app (node_modules aside) or in site-packages.
 RUN chown -R root:root /app /opt/puppeteer && chmod -R go-w /app /opt/puppeteer \
     && find /app -name __pycache__ -type d -prune -exec rm -rf {} + \
-    && if find /app /opt/puppeteer /usr/local/lib/python3.11/site-packages -path '*/node_modules' -prune -o \
+    && if find /app /opt/puppeteer /usr/local/lib/python3.14/site-packages -path '*/node_modules' -prune -o \
         -perm -o+w ! -type l -print | grep -q .; then \
       echo "world-writable files under /app, /opt/puppeteer or site-packages: the engine user could rewrite them" >&2; \
       exit 1; \
@@ -78,7 +78,7 @@ CMD ["python", "sandbox_main.py"]
 # parser's child under the sandbox launcher. COPY = the closure of sandbox_main.py plus the drive child's closure plus
 # parse_child.py, file by file (tests/unit/test_sandbox_light_image.py). Same engine user, work volume and root-owned tree.
 # ================================
-FROM python:3.11-slim-trixie AS light
+FROM python:3.14-slim-trixie AS light
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -107,7 +107,7 @@ RUN mkdir -p /work && chmod 711 /work && chown root:root /tmp && chmod 0700 /tmp
 
 RUN chown -R root:root /app && chmod -R go-w /app \
     && find /app -name __pycache__ -type d -prune -exec rm -rf {} + \
-    && if find /app /usr/local/lib/python3.11/site-packages -perm -o+w ! -type l -print | grep -q .; then \
+    && if find /app /usr/local/lib/python3.14/site-packages -perm -o+w ! -type l -print | grep -q .; then \
       echo "world-writable files under /app or site-packages: the engine user could rewrite them" >&2; \
       exit 1; \
     fi

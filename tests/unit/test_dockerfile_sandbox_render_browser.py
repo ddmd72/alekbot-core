@@ -1,4 +1,5 @@
 """Dockerfile.sandbox `render` target: chrome-headless-shell + fonts for render.pdf / render.png (S2 card C)."""
+import os
 import re
 import shutil
 import subprocess
@@ -55,15 +56,15 @@ def test_both_targets_copy_the_html_engine_modules_and_png_frame():
             assert name in part, name
 
 
-@pytest.mark.skipif(shutil.which("docker") is None, reason="docker not available")
+_IMAGE = os.getenv("SANDBOX_TEST_IMAGE")
+
+
+@pytest.mark.docker
+@pytest.mark.skipif(not _IMAGE or shutil.which("docker") is None,
+                    reason="needs the built render image: set SANDBOX_TEST_IMAGE (CI: render.yml sandbox-image job)")
 def test_built_image_has_the_browser_closed_to_the_engine_user():
-    if subprocess.run(["docker", "info"], capture_output=True).returncode != 0:
-        pytest.skip("docker daemon not running")
-    tag = "sandbox-render-browser-test"
-    subprocess.run(["docker", "build", "--target", "render", "-f", "Dockerfile.sandbox", "-t", tag, "."],
-                   cwd=ROOT, check=True)
     script = ("f=$(find /opt/puppeteer -name chrome-headless-shell -type f | head -1); test -x \"$f\" && "
               "! su -s /bin/sh sandboxengine -c \"touch /opt/puppeteer/x\" 2>/dev/null && echo ok")
-    out = subprocess.run(["docker", "run", "--rm", "--entrypoint", "sh", tag, "-c", script],
+    out = subprocess.run(["docker", "run", "--rm", "--entrypoint", "sh", _IMAGE, "-c", script],
                          capture_output=True, text=True)
     assert out.stdout.strip() == "ok", out.stderr

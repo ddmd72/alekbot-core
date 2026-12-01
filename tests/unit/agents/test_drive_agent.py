@@ -302,20 +302,30 @@ async def test_still_running_ends_the_commission_and_keeps_the_mutation(ops, pro
     assert "What to do: The drive operation is still running and may complete." in resp.result
 
 
+@pytest.mark.timing   # a real-time soft deadline: step 1 and the second model turn must fit before it (wall clock)
 async def test_a_read_running_at_the_soft_deadline_ends_the_run_with_the_earlier_change_intact(ops, prompts):
+    # The agent arms its cut in real time before the first model turn, so the move and the second turn must finish
+    # inside the window for the search to be running when the cut lands. A cut before the second turn returns is a
+    # legitimate run with no step 2 (nothing was requested), not the case pinned here: the window is wide enough
+    # that only the search can still be running at the deadline, and the run must not wait for that 5 s search.
+    window_s = 1.0
+    search_started = asyncio.Event()
+
     async def slow(*a, **k):
+        search_started.set()
         await asyncio.sleep(5)
     ops.search.side_effect = slow
     agent = _agent(ops, prompts)
     agent._call_llm, _ = script(calls((tt.MOVE_FILE, {"file_ref": "drive:f1", "folder": "Archive"})),
                                  calls((tt.SEARCH_DRIVE, {"query": "lease"})))
-    token = CURRENT_RUN_DEADLINE.set(time.monotonic() + DRIVE.run_deadline_margin_s + 0.3)
+    token = CURRENT_RUN_DEADLINE.set(time.monotonic() + DRIVE.run_deadline_margin_s + window_s)
     try:
         started = time.monotonic()
         resp = await agent.execute(_msg())
     finally:
         CURRENT_RUN_DEADLINE.reset(token)
-    assert time.monotonic() - started < 2
+    assert search_started.is_set(), "the deadline passed before step 2 started: the window was missed"
+    assert time.monotonic() - started < window_s + 1.7
     assert resp.metadata["drive_status"] == "unfinished"
     assert "1. done: Moved: Inbox/lease.pdf" in resp.result
     assert "[Result r2, step 2: search]\ndid not finish in time" in resp.result

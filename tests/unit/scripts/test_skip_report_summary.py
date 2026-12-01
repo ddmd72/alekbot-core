@@ -40,3 +40,14 @@ def test_a_report_of_the_wrong_shape_is_a_note_not_a_failure(tmp_path, capsys):
         path.write_text(body)
         assert main([str(path)]) == 0
     assert capsys.readouterr().out.count("not a skip report") == 4
+
+
+def test_several_shard_reports_are_merged(tmp_path, capsys):
+    other = {"outcomes": {"passed": 2, "failed": 1}, "skipped_by_reason": {"other": {"count": 4, "tests": ["d"]}}}
+    first, second = tmp_path / "a.json", tmp_path / "b.json"
+    first.write_text(json.dumps(REPORT))
+    second.write_text(json.dumps(other))
+    assert main([str(first), str(tmp_path / "gone.json"), str(second)]) == 0
+    out = capsys.readouterr().out
+    assert "failed: 1, passed: 7, skipped: 3, xfailed: 1" in out
+    assert "| 5 | other |" in out and "| 2 | needs a / thing |" in out

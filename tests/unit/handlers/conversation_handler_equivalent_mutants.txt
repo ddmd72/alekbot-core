@@ -9,12 +9,10 @@ c8e8b9ac  # command send except is the last statement of _deliver_memory_preview
 47f8ca0d  # _get_voice_languages falls through to `return None` after the except; same return value, only the log differs
 0406c56a  # `break` is the last statement of the while body and nothing follows the loop in update_status_animation; return None and break both end the coroutine with None
 df73ee36  # CancelledError handler is the last statement of stop_status_updates, so returning None skips nothing; only the debug log differs
-30b10acf  # error-reply except is the last statement of the outer except and nothing follows try/except/finally; the finally (temp cleanup) still runs on return
-d843bf05  # inner except of the failure-line send in _finish_long_turn: the original body logs then hits the outer except's bare return; return None exits identically, finally still runs
-207b9433  # _close_long_turn_in_session: the try/except is the last statement of a -> None function; return None skips nothing but the log line
-295f14f1  # _handle_skill_save: the history-append try/except is the last statement of a -> None function, after SKILL_SAVED was sent; return None skips only the log line
-6826086a  # handle_message error-reply except (L1123) is the last statement of the outer except and nothing follows try/except/finally; the finally still runs on return; only the log differs
-6e784676  # _close_long_turn_in_session (L1398): the try/except is the last statement of a -> None function; return None skips only the log line
-2fc4d62d  # _handle_skill_save (L2050): the history-append try/except is the last statement of a -> None function, after SKILL_SAVED was sent; return None skips only the log line
 6988cb2e  # handle_message error-reply except (L1091) is the last statement of the outer except and nothing follows try/except/finally; the finally still runs on return; only the log differs
 2c67c5ea  # _close_long_turn_in_session (L1365): the try/except is the last statement of a -> None function; return None skips only the log line
+30b10acf  # handle_message history-save except (L1112, ordinal 18): only the END info log after it is skipped, inside the same try; the finally (temp cleanup) still runs; the answer was already delivered
+207b9433  # _finish_long_turn inner except of the failure-line send (L1358, ordinal 28): the original body logs then hits the outer except's `return`; return None exits identically, the finally still runs
+6e784676  # _origin_link except (L1365, ordinal 29): the handler logs then returns None; return None is the same value, only the log differs
+d4f569fd  # _deliver_external_task_receipt (L489, ordinal 12): the try/except around post_task_receipt_to is the last statement of a -> None function ("a failed post never fails the turn"); return None skips only the log line
+670a40a8  # _handle_skill_save (L2322, ordinal 44): the history-append try/except is the last statement of a -> None function, after SKILL_SAVED was sent; return None skips only the log line

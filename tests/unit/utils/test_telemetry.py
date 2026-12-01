@@ -32,6 +32,22 @@ import pytest
 from unittest.mock import MagicMock, patch
 
 
+@pytest.fixture(autouse=True)
+def _restore_request_context():
+    """Restore the request-context ContextVars after each test.
+
+    A sync test runs in the worker's own context, so a value `set_request_context` leaves behind is seen by every
+    later test on that worker (the logger formatter appends the stale trace_id). Each var is re-set to its current
+    value and reset through that token afterwards, which restores the value from before the test.
+    """
+    from src.utils import telemetry
+    ctx_vars = (telemetry._TRACE_ID_CTX, telemetry._SESSION_ID_CTX, telemetry._EVENT_ID_CTX, telemetry._USER_ID_CTX)
+    tokens = [(var, var.set(var.get())) for var in ctx_vars]
+    yield
+    for var, token in reversed(tokens):
+        var.reset(token)
+
+
 # ---------------------------------------------------------------------------
 # init_telemetry()
 # ---------------------------------------------------------------------------
