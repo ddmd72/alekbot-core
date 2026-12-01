@@ -27,6 +27,7 @@ from ..ports.html_renderer_port import HtmlRendererPort
 from ..services.file_link_service import FileLinkService
 from ..services.rich_content_service import RichContentService
 from ..services.inactive_user_check import InactiveUserCheck
+from ..services.project_session_target import ProjectSessionTarget
 from ..services.user_notification_service import UserNotificationService
 from ..utils.logger import logger
 from .language_setup import Languages
@@ -53,7 +54,8 @@ class Notifications:
 def build_notifications(config: dict, db_client: Any, env_config: EnvironmentConfig, *, coordinator: AgentCoordinator,
                         session_store: Any, media_storage: Optional[GcsMediaAdapter],
                         link_service: Optional[FileLinkService], languages: Languages,
-                        inactive_users: Optional[InactiveUserCheck] = None) -> Notifications:
+                        inactive_users: Optional[InactiveUserCheck] = None,
+                        project_target: Optional[ProjectSessionTarget] = None) -> Notifications:
     """One media adapter and one RichContentService for Slack: the chat handler and the notification service deliver
     files through the same ones; an html page goes to the media bucket and out as a `/f/<token>` link (`link_service`,
     None without the bucket). The renderer lazy-starts Chromium on the first widget request. `inactive_users`: no channel
@@ -97,6 +99,8 @@ def build_notifications(config: dict, db_client: Any, env_config: EnvironmentCon
         inactive_users=inactive_users,
         # The «Send» button of a held task's receipt that a voice request's create posts itself (external task queue).
         task_send_buttons=interactive,
+        # A project channel's pairs go to its project session (PROJECT_CHANNELS_RFC §5.2).
+        project_target=project_target,
     )
     return Notifications(slack_app=app, html_renderer=html_renderer, slack_kit=slack_kit,
                          channel_factory=channel_factory, state_repo=state_repo, service=service,

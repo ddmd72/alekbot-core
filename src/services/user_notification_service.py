@@ -14,6 +14,7 @@ Callers:
   - deep_research_failed worker (async research failure notice)
   - AgentWorkerHandler (async document delivery via notify_document_link / notify_file_bytes)
 """
+import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Mapping, Optional, Protocol, TYPE_CHECKING
 
@@ -30,6 +31,8 @@ from ..domain.llm import Message, MessagePart
 from ..domain.messaging import MEDIA_CONTENT_TYPES, RichContent, SmartResponse, session_id_for
 from ..domain.notification_kind import NotificationKind
 from ..domain.notify_result import NotifyResult
+from ..domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY
+from ..domain.project_turn_keys import LAST_PROMPT_TOKENS_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY
 from ..domain.request_context import RequestContext
 from ..domain.ui_messages import UIMessage
 from ..domain.user import PerformanceTier
@@ -46,6 +49,7 @@ if TYPE_CHECKING:
     from ..domain.notification import NotificationChannel
     from .inactive_user_check import InactiveUserCheck
     from .localization_service import LocalizationService
+    from .project_session_target import ProjectSessionTarget
     from .rich_content_service import RichContentService
 
 
@@ -118,6 +122,7 @@ class UserNotificationService:
         platform_rich_content: Optional[Mapping[str, "RichContentService"]] = None,
         inactive_users: Optional["InactiveUserCheck"] = None,
         task_send_buttons: Optional[InteractiveMessagePort] = None,
+        project_target: Optional["ProjectSessionTarget"] = None,
     ):
         self._state_repo = state_repo
         self._channel_factory = channel_factory
@@ -140,6 +145,9 @@ class UserNotificationService:
         # The «Send» button of a held external task's receipt that a create posts itself (a voice request,
         # `post_task_receipt`); None: the command goes alone.
         self._task_send_buttons = task_send_buttons
+        # A channel that is a project's workroom keeps its history in the project session (PROJECT_CHANNELS_RFC §5.2);
+        # None: every channel's pair goes to the session store as before.
+        self._project_target = project_target
 
     def register_platform(self, platform: str, *, media: PlatformMediaPort, rich_content: "RichContentService") -> None:
         """Add a platform built after this service (its media port for `notify_file_bytes`, its rich-content delivery for
@@ -620,6 +628,8 @@ class UserNotificationService:
 
         recipient = agent_id_override or f"quick_response_agent_{user_id}"
         effective_session_id = session_id if session_id is not None else session_id_for(user_id, channel_info.channel_id)
+        project = (await self._project_target.resolve(channel_info.channel_id, user_id)
+                   if self._project_target is not None else None)
         framed = MessagePart(text=f"[System: {system_alert}{framing_suffix}]")
         message = AgentMessage.create(
             sender="notification_service",
@@ -636,6 +646,9 @@ class UserNotificationService:
                 # last active by the time the document is ready (P13-D2).
                 "origin_channel_id": channel_info.channel_id,
                 "origin_platform": channel_info.platform,
+                # A project channel: the run reads the project session in full (PROJECT_CHANNELS_RFC §5.2).
+                **({HISTORY_SESSION_ID_KEY: project.session_id, HISTORY_WINDOW_KEY: HISTORY_WINDOW_FULL}
+                   if project is not None else {}),
                 **({"thinking_effort": thinking_effort} if thinking_effort else {}),
                 **({"task_complexity": task_complexity} if task_complexity else {}),
                 **({"email_for_triage": email_for_triage} if email_for_triage else {}),
@@ -696,7 +709,17 @@ class UserNotificationService:
                     f"channel={channel_info.channel_id} user={user_id[:8]} kind={kind.value}"
                 )
 
-                if self._session_store and save_history:
+                if project is not None and self._project_target is not None and save_history:
+                    try:
+                        meta = getattr(response, "metadata", None) or {}
+                        stored_alert = system_alert if system_alert_history is None else system_alert_history
+                        await self._project_target.append_background(
+                            project, turn_id=fire_key or f"notify:{uuid.uuid4().hex}", text=stored_alert, answer=text,
+                            tool_activity=meta.get(TOOL_ACTIVITY_METADATA_KEY) or "",
+                            prompt_tokens=meta.get(LAST_PROMPT_TOKENS_METADATA_KEY))
+                    except Exception as exc:
+                        logger.warning("[Notification] Failed to save project history: %s", exc)
+                elif self._session_store and save_history:
                     try:
                         meta = getattr(response, "metadata", None) or {}
                         history_summary = meta.get("response_summary") or text
@@ -816,7 +839,9 @@ class UserNotificationService:
                 f"📎 [Notification] Document link delivered to {channel_info.platform} "
                 f"channel={channel_info.channel_id} user={user_id[:8]} label={label}"
             )
-            if self._session_store:
+            doc_project = (await self._project_target.resolve(channel_info.channel_id, user_id)
+                           if self._project_target is not None else None)
+            if self._session_store or doc_project is not None:
                 if key and key.startswith("video_generation/"):
                     # Video can't be "read" as text — open_file resends it as a
                     # native file attachment instead (FileManagementAgent._fetch_video).
@@ -842,7 +867,13 @@ class UserNotificationService:
                         f'delegate_to_specialist: intent "fetch_url", in query what to find on the page, and '
                         f'context {{"url": "{url}"}}.]'
                     )
+                if doc_project is not None and self._project_target is not None:
+                    await self._project_target.append_background(
+                        doc_project, turn_id=f"doc:{uuid.uuid4().hex}",
+                        text=f"[System: async document ready — {label}]", answer=history_note)
+                    return
                 doc_session_id = session_id_for(user_id, channel_info.channel_id)
+                # Past the project branch above `self._session_store` is set (the enclosing `if`).
                 await self._session_store.append_messages_batch(
                     session_id=doc_session_id,
                     owner_id=user_id,

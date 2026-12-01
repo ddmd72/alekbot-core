@@ -111,3 +111,43 @@ class TestProjectSessionService:
                                            state_snapshot="# State\n\n## Focus\ntopic alpha")
         session = await world.service.load_session("u1", "demo-project")
         assert session.state_snapshot == "# State\n\n## Focus\ntopic alpha"
+
+
+class TestUnansweredOwnerTurn:
+    async def test_it_is_stored_as_an_owner_turn_once_per_turn_id_and_finishes_the_start_mark(self, world):
+        await world.service.create_project("u1", "demo-project", "demo-template", SETTING)
+        started = await world.service.mark_owner_turn_start("u1", "demo-project")
+
+        turn = await world.service.append_unanswered_owner_turn(
+            "u1", "demo-project", turn_id="t1", started_at=started, text="plan the week", reason="fallback")
+        again = await world.service.append_unanswered_owner_turn(
+            "u1", "demo-project", turn_id="t1", started_at=started, text="plan the week", reason="fallback")
+
+        assert (turn.kind, turn.unanswered, turn.answer, turn.started_at) == (TurnKind.OWNER, "fallback", "", started)
+        assert again == turn
+        project = await world.service.get_project("u1", "demo-project")
+        assert not project.session.owner_turn_in_progress(T0 + timedelta(minutes=1), timedelta(minutes=30))
+        history = await world.service.load_history("project:u1:demo-project")
+        assert [(m.role, m.parts[0].text) for m in history] == [("user", "plan the week")]
+
+    async def test_an_unknown_reason_is_refused(self, world):
+        await world.service.create_project("u1", "demo-project", "demo-template", SETTING)
+        with pytest.raises(ValueError):
+            await world.service.append_unanswered_owner_turn(
+                "u1", "demo-project", turn_id="t1", started_at=T0, text="hi", reason="because")
+
+
+class TestMemberTurnOwnerGate:
+    async def test_a_member_turn_is_not_stored_when_the_owner_is_not_allowed(self, world):
+        calls = []
+
+        async def owner_allowed(owner_id):
+            calls.append(owner_id)
+            return False
+
+        service = ProjectSessionService(world.store, draw_key=lambda: "k", owner_allowed=owner_allowed)
+        await service.create_project("u1", "demo-project", "demo-template", SETTING)
+        stored = await service.append_member_turn("u1", "demo-project", turn_id="m1", author_user_id="u2",
+                                                  author_display_name="Member", text="hi", prompt_text="Member: hi")
+        assert stored is None and calls == ["u1"]
+        assert (await service.load_session("u1", "demo-project")).turns == []

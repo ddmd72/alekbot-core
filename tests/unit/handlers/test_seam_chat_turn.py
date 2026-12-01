@@ -174,3 +174,61 @@ async def test_consolidate_answers_in_the_chat_it_was_typed_in(monkeypatch):
     require(len(quick.received) == 1, "the outcome was formatted once")
     assert [(p.kind, p.value) for p in world.posts_to(*TELEGRAM)] == [("text", "Memory consolidation finished.")]
     assert world.posts_to(*PRIMARY) == []
+
+
+async def test_a_page_asked_for_in_a_project_channel_is_stored_and_delivered_in_the_project_session(monkeypatch):
+    """Project mode through the seam (PROJECT_CHANNELS_RFC §5.2): the owner's turn and the async document note land in
+    the project session, `session_id` still names the channel, and the channel's own session stays empty."""
+    from src.adapters.firestore_project_store import FirestoreProjectStore
+    from src.domain.channel_binding import BINDING_KIND_PROJECT, ChannelBinding
+    from src.domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, ProjectExecutionSetting
+    from src.domain.user import PerformanceTier
+    from src.handlers.command_services import CommandServices
+    from src.services.channel_binding_service import ChannelBindingService
+    from src.services.project_session_service import ProjectSessionService
+    from src.services.project_session_target import ProjectSessionTarget
+    from tests.support.firestore_eval import EvalDb
+
+    class Bindings:
+        def __init__(self):
+            self.docs = {}
+
+        async def get(self, channel_id):
+            return self.docs.get(channel_id)
+
+        async def save(self, binding):
+            self.docs[binding.channel_id] = binding
+
+    ports = Bindings()
+    projects = ProjectSessionService(FirestoreProjectStore(EvalDb(), "eval_projects"),
+                                     draw_key=lambda: "amber-falcon-river")
+    world = SeamWorld(monkeypatch, project_target=ProjectSessionTarget(ports, projects))
+    await world.set_primary(*PRIMARY)
+    await projects.create_project(USER, "demo-project", "demo-template",
+                                  ProjectExecutionSetting(provider="claude", tier=PerformanceTier.BALANCED))
+    await ports.save(ChannelBinding(channel_id="C2", agent_type="project", intent="project", created_by=USER,
+                                    kind=BINDING_KIND_PROJECT, project_slug="demo-project"))
+    _asks_for_a_page(world)
+    chat = ChatChannel(*OTHER_SLACK)
+
+    await world.chat_handler(channel_binding_service=ChannelBindingService(ports),
+                             commands=CommandServices(projects=projects)).handle_message(
+        slack_turn("Make me a page about heat pumps in Springfield."), chat)
+
+    require(not world.unscripted(), "every agent call was scripted")
+    require(chat.texts == [ON_ITS_WAY], "the turn answered in its own chat")
+    [request] = world.requests("agent_execution")
+    context = request.body["context"]
+    assert context["session_id"] == "u1:C2"
+    assert context[HISTORY_SESSION_ID_KEY] == f"project:{USER}:demo-project"
+    assert context[HISTORY_WINDOW_KEY] == HISTORY_WINDOW_FULL
+
+    await world.run(request.body)
+
+    session = await projects.load_session(USER, "demo-project")
+    assert session is not None
+    owner, note = session.turns
+    assert (owner.kind.value, owner.text, owner.answer) == ("owner", "Make me a page about heat pumps in Springfield.",
+                                                           ON_ITS_WAY)
+    assert note.kind.value == "background" and note.text == f"[System: async document ready — {PAGE_LABEL}]"
+    assert world.history("u1:C2") == []

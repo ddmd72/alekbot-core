@@ -33,6 +33,7 @@ HELD_AS = {
     "external_tasks": "_external_tasks",
     "task_send_buttons": "_task_send_buttons",
     "guide_page_url": "_guide_page_base",
+    "projects": "_projects",
 }
 
 

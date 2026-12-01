@@ -102,4 +102,5 @@ class SlackAdapterFactory:
             language_service=language_service,
             localization=chat.localization,
             worker_queue=worker_queue,
+            channel_bindings=channel_binding_service,
         )

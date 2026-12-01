@@ -59,7 +59,8 @@ async def test_save_then_get_round_trips_every_field_and_stores_enums_as_values(
         "channel_id": "C1", "agent_type": "tutor", "intent": "tutor_chat", "created_by": "u1",
         "companion_config": {"window_threshold": 30, "batch_size": 20, "text_mode": "full", "include_biographical": True,
                              "session_domains": ["biography", "sport"], "include_standing_directives": True,
-                             "include_own_records": False, "history_recent_full_turns": 3}}
+                             "include_own_records": False, "history_recent_full_turns": 3},
+        "kind": "agent", "project_slug": None}
 
 
 async def test_old_domain_values_stored_before_the_registry_read_as_the_keys_that_replace_them(store):
@@ -117,3 +118,16 @@ async def test_a_binding_belongs_to_its_channel_not_to_the_user_who_made_it(stor
     # the store has no notion of the asking user: whoever reads C1 gets u1's binding, and anyone may overwrite it
     await store.adapter.save(binding("C1", created_by="u2"))
     assert (await store.adapter.get("C1")).created_by == "u2"
+
+
+async def test_a_project_binding_round_trips_its_kind_and_slug_and_an_old_document_reads_as_an_agent_binding(store):
+    project = ChannelBinding(channel_id="C1", agent_type="project", intent="project", created_by="u1",
+                             kind="project", project_slug="demo-project")
+    await store.adapter.save(project)
+    assert await store.adapter.get("C1") == project
+    assert (store.docs["C1"]["kind"], store.docs["C1"]["project_slug"]) == ("project", "demo-project")
+
+    store.docs["C2"] = {"channel_id": "C2", "agent_type": "tutor", "intent": "tutor_chat", "created_by": "u1",
+                        "companion_config": None}
+    old = await store.adapter.get("C2")
+    assert old is not None and (old.kind, old.project_slug, old.is_project) == ("agent", None, False)

@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from ..services.facts_pin_service import FactsPinService
     from ..services.geo_mark_service import GeoMarkService
     from ..services.memory_fact_service import MemoryFactService
+    from ..services.project_session_service import ProjectSessionService
     from ..services.skill_service import SkillService
 
 
@@ -32,3 +33,4 @@ class CommandServices:
     external_tasks: Optional["ExternalTaskService"] = None   # `$task send` (EXTERNAL_TASK_QUEUE_RFC §5.3)
     # The Slack «Send» button on a held task's command message, the button form of `$task send`; None: the command alone.
     task_send_buttons: Optional["InteractiveMessagePort"] = None
+    projects: Optional["ProjectSessionService"] = None   # project channels: the project session (PROJECT_CHANNELS_RFC §5.1)

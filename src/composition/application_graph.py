@@ -48,6 +48,8 @@ from src.composition.memory_setup import Memory, build_memory
 from src.composition.notification_setup import Notifications, build_notifications
 from src.composition.operations_setup import Operations, build_billing_agent, build_operations
 from src.composition.project_setup import Projects, build_projects
+from src.services.project_session_service import ProjectSessionService
+from src.services.project_session_target import ProjectSessionTarget
 from src.composition.session_routing_setup import SessionRouting, build_session_routing
 from src.composition.companion_extractor_runner import CompanionExtractorRunner
 from src.composition.fact_profile_setup import LazyAtlas
@@ -223,7 +225,8 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         bill_usage=True,                   # the one quota service, which bills the indexing job's account too
         document_backends=documents)
     billing_agent = build_billing_agent(container.quota_service)
-    projects = build_projects(db_client, env_config, session_store=container.session_store)
+    projects = build_projects(db_client, env_config, session_store=container.session_store, users=identity.user_repo,
+                              whitelist=identity.whitelist_repo)
     container.history_reader = projects.history_reader
     coordinator = _build_coordinator(container, ops, billing_agent)
     job_registry, image_registry, video_registry = _build_generation_registries(
@@ -234,7 +237,9 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     notifications = build_notifications(config, db_client, env_config, coordinator=coordinator,
                                         session_store=container.session_store, media_storage=delivery.media_storage,
                                         link_service=delivery.link_service, languages=languages,
-                                        inactive_users=identity.inactive_users)
+                                        inactive_users=identity.inactive_users,
+                                        project_target=ProjectSessionTarget(routing.channel_binding_adapter,
+                                                                            projects.sessions))
     device_auth = build_device_auth(db_client, env_config, session_service=identity.session_service,
                                     notification_service=notifications.service,
                                     oauth_redirect_uri=boot.auth_config.oauth_redirect_uri, cipher=boot.cipher,
@@ -259,7 +264,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                           identity=identity, ops=ops, job_registry=job_registry, image_registry=image_registry,
                           video_registry=video_registry, companions=companions,
                           notification_service=notifications.service, languages=languages, memory_search=memory_search,
-                          external_tasks=external_tasks)
+                          external_tasks=external_tasks, projects=projects.sessions)
     coordinator.set_agent_factory(agents.factory)  # Enable lazy agent instantiation
     config_admin = build_config_admin(container=container, identity=identity, device_auth=device_auth,
                                       agents=agents.factory)
@@ -272,13 +277,15 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                           memory_search=memory_search, notifications=notifications, languages=languages,
                           cabinet_memory_url=boot.deploy_topology.cabinet_memory_url, external_tasks=external_tasks)
     user_data_export = build_user_data_export(db_client, env_config, container=container, user_repo=identity.user_repo,
-                                              account_repo=identity.account_repo)
+                                              account_repo=identity.account_repo,
+                                              projects=projects.store)
     user_data_import = build_user_data_import(db_client, env_config, container=container, user_repo=identity.user_repo)
     chat, slack_adapter = _build_slack(config, db_client, container=container, coordinator=coordinator, boot=boot,
                                        identity=identity, ops=ops, routing=routing, documents=documents,
                                        delivery=delivery, languages=languages, notifications=notifications,
                                        agents=agents, memory=memory, device_sessions=device_sessions,
-                                       facts_pin=device_auth.facts_pin, external_tasks=external_tasks)
+                                       facts_pin=device_auth.facts_pin, external_tasks=external_tasks,
+                                       projects=projects.sessions)
     worker_handler = _build_worker_handler(
         db_client, env_config, container=container, identity=identity, ops=ops, delivery=delivery,
         notifications=notifications, jobs=jobs, companions=companions, agents=agents, integrations=integrations,
@@ -377,7 +384,8 @@ def _build_slack(config: dict, db_client: Any, *, container: ServiceContainer, c
                  notifications: Notifications, agents: Agents, memory: Memory,
                  device_sessions: DeviceSessionService,
                  facts_pin: FactsPinService,
-                 external_tasks: Optional[ExternalTaskService] = None) -> Tuple[ChatServices, HTTPModeAdapter]:
+                 external_tasks: Optional[ExternalTaskService] = None,
+                 projects: Optional[ProjectSessionService] = None) -> Tuple[ChatServices, HTTPModeAdapter]:
     """The ConversationHandler dependencies both platforms share, held once, and the Slack adapter over them and the
     notifications' Slack app. The fallback service (Smart failed or timed out → Quick → a synthetic apology) is built
     here for the chat handlers only."""
@@ -412,6 +420,7 @@ def _build_slack(config: dict, db_client: Any, *, container: ServiceContainer, c
         external_tasks=external_tasks,
         task_send_buttons=memory.task_send_buttons,
         guide_page_url=boot.deploy_topology.cabinet_guide_url,
+        projects=projects,
     )
     slack_adapter = SlackAdapterFactory.create_adapter(
         app=notifications.slack_app,

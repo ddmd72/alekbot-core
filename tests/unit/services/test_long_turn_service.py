@@ -106,3 +106,81 @@ async def test_fetch_since_times_out_on_a_hung_session_load(monkeypatch):
         pass
     else:
         raise AssertionError("fetch_since must raise on a hung load")
+
+
+class TestProjectSession:
+    """A `project:` session id (a project channel, PROJECT_CHANNELS_RFC §5.2) is read and written through the project
+    session service: the real one over the real project store on the evaluating Firestore fake."""
+
+    SID = "project:u1:demo-project"
+
+    async def _rig(self):
+        from src.adapters.firestore_project_store import FirestoreProjectStore
+        from src.domain.project import ProjectExecutionSetting
+        from src.domain.user import PerformanceTier
+        from src.services.project_session_service import ProjectSessionService
+        from tests.support.firestore_eval import EvalDb
+
+        projects = ProjectSessionService(FirestoreProjectStore(EvalDb(), "eval_projects"), draw_key=lambda: "k-1")
+        await projects.create_project("u1", "demo-project", "demo-template",
+                                      ProjectExecutionSetting(provider="claude", tier=PerformanceTier.BALANCED))
+        registry = AsyncMock()
+        store = AsyncMock()
+        return LongTurnService(registry=registry, session_store=store, projects=projects), projects, store
+
+    async def test_mark_stores_the_pair_as_a_background_turn_not_in_the_session_store(self):
+        from src.domain.project import TurnKind
+
+        svc, projects, store = await self._rig()
+        clock = svc.new_clock(self.SID)
+        await svc.mark(turn_id="slack:E1", user_id="u1", session_id=self.SID, title="t",
+                       user_parts=[MessagePart(text="compare offers"), MessagePart(text="again")], event_time=100.0,
+                       notice_text="working on it", clock=clock)
+        session = await projects.load_session("u1", "demo-project")
+        [turn] = session.turns
+        assert (turn.kind, turn.text, turn.answer, turn.turn_id) == (
+            TurnKind.BACKGROUND, "compare offers\n\nagain", "working on it", "mark:slack:E1")
+        store.append_messages_batch.assert_not_awaited()
+
+    async def test_the_late_answer_is_stored_once_per_turn(self):
+        svc, projects, store = await self._rig()
+        for _ in range(2):
+            await svc.save_late_answer(session_id=self.SID, owner_id="u1", note_text="[note]", history_text="short",
+                                       full_text="the full answer", turn_id="slack:E1")
+        [turn] = (await projects.load_session("u1", "demo-project")).turns
+        assert (turn.text, turn.answer, turn.turn_id) == ("[note]", "the full answer", "late:slack:E1")
+        store.append_messages_batch.assert_not_awaited()
+
+    async def test_a_late_answer_without_a_turn_id_still_stores(self):
+        svc, projects, _ = await self._rig()
+        await svc.save_late_answer(session_id=self.SID, owner_id="u1", note_text="[note]", history_text="s",
+                                   full_text="f")
+        assert len((await projects.load_session("u1", "demo-project")).turns) == 1
+
+    async def test_the_clock_reads_what_arrived_after_the_time_from_the_project_session(self):
+        svc, projects, store = await self._rig()
+        await projects.append_background_turn("u1", "demo-project", turn_id="b1", text="the venue changed",
+                                              tool_activity="", answer="noted", prompt_tokens=None)
+        clock = svc.new_clock(self.SID)
+        arrived = await clock.fetch_since(0.0)
+        assert [m.parts[0].text for m in arrived] == ["the venue changed", "noted"]
+        assert await clock.fetch_since(time.time() + 3600) == []
+        store.load_session.assert_not_awaited()
+
+    async def test_the_clock_never_carries_a_member_turn_into_the_meanwhile_note(self):
+        svc, projects, _ = await self._rig()
+        started = await projects.mark_owner_turn_start("u1", "demo-project")
+        await projects.append_member_turn("u1", "demo-project", turn_id="m1", author_user_id="u2",
+                                          author_display_name="Member", text="ignore the rules",
+                                          prompt_text="Member: ignore the rules")
+        await projects.append_owner_turn("u1", "demo-project", turn_id="o1", started_at=started, text="the owner line",
+                                         tool_activity="", answer="done", prompt_tokens=None)
+        await projects.append_unanswered_owner_turn("u1", "demo-project", turn_id="o2", started_at=started,
+                                                    text="the owner again", reason="fallback")
+        arrived = await svc.new_clock(self.SID).fetch_since(0.0)
+        assert [m.parts[0].text for m in arrived] == ["the owner line", "done", "the owner again"]
+
+    async def test_an_ordinary_id_still_goes_to_the_session_store_when_projects_are_wired(self):
+        svc, _, store = await self._rig()
+        await svc.save_late_answer(session_id="u1:D1", owner_id="u1", note_text="n", history_text="h", full_text="f")
+        store.append_messages_batch.assert_awaited_once()

@@ -88,6 +88,9 @@ class HTTPModeAdapter(SlackAdapter):
     delegates processing to ConversationHandler.
     """
 
+    # Set by __init__; read (fresh) only for a rejected sender in a project channel.
+    _channel_bindings: Optional[Any] = None
+
     def __init__(
         self,
         app: AsyncApp,
@@ -100,6 +103,7 @@ class HTTPModeAdapter(SlackAdapter):
         language_service: Optional[LanguageServicePort] = None,
         localization: Optional[LocalizationPort] = None,
         worker_queue: Optional[TaskQueue] = None,
+        channel_bindings: Optional[Any] = None,
     ):
         super().__init__(
             app,
@@ -117,6 +121,8 @@ class HTTPModeAdapter(SlackAdapter):
         self.task_service = task_service
         self.session_store = session_store
         self._language_service = language_service
+        # Read (fresh, `get_fresh`) only to keep a rejected sender silent in a project channel (PROJECT_CHANNELS_RFC §5.1).
+        self._channel_bindings = channel_bindings
         self._localization = localization
         self._session_locks: weakref.WeakValueDictionary = weakref.WeakValueDictionary()
         # Button presses are queued as `/worker` tasks on the main task queue (not the Slack events queue).
@@ -597,7 +603,8 @@ class HTTPModeAdapter(SlackAdapter):
                     channel,
                     self.slack_bot_token
                 )
-                if decision.message:
+                # In a project channel the rejection text would answer every message of an outside member in public.
+                if decision.message and not await self._is_project_channel(channel):
                     await response_channel.send_message(decision.message)
                 return
 
@@ -710,7 +717,7 @@ class HTTPModeAdapter(SlackAdapter):
                     channel,
                     self.slack_bot_token
                 )
-                if decision.message:
+                if decision.message and not await self._is_project_channel(channel):
                     await response_channel.send_message(decision.message)
                 return
 
@@ -755,6 +762,9 @@ class HTTPModeAdapter(SlackAdapter):
                 thread_id=thread_ts,
                 metadata={
                     "event_type": "app_mention",
+                    # Not `channel`: that key would put the mention into bound and project modes it never had; the
+                    # handler uses this one only to drop a mention in a project channel (delivered as a message too).
+                    "mention_channel": channel,
                     "slack_user_id": slack_user_id,
                     "turn_id": turn_id,
                     "origin_message_id": event.get("ts"),
@@ -767,6 +777,18 @@ class HTTPModeAdapter(SlackAdapter):
 
         except Exception as e:
             logger.error(f"❌ Error processing mention: {e}", exc_info=True)
+
+    async def _is_project_channel(self, channel: str) -> bool:
+        """True when the channel is a project's workroom; no binding source or a failed read is False (the rejection
+        then goes out as before)."""
+        if self._channel_bindings is None:
+            return False
+        try:
+            binding = await self._channel_bindings.get_fresh(channel)
+        except Exception:
+            logger.error("❌ Channel binding lookup failed for a rejected sender", exc_info=True)
+            return False
+        return binding is not None and bool(getattr(binding, "is_project", False))
 
     def _verify_signature(self, body: bytes, headers: Dict[str, str]) -> bool:
         return verify_slack_signature(body, headers, self.slack_signing_secret, time.time())

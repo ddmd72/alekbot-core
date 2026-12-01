@@ -58,6 +58,9 @@ class _Bindings:
     async def get(self, channel_id):
         return self.saved
 
+    async def get_fresh(self, channel_id):
+        return await self.get(channel_id)
+
 
 def _bind_handler(intent_access: dict, existing=None):
     registry = AgentRegistry()

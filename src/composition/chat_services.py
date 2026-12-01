@@ -47,6 +47,7 @@ class ChatServices:
     facts_pin: Optional[FactsPinService] = None   # `$<digits>` and `$pin cancel` (CABINET_DEVICE_SESSIONS_RFC §7.9)
     external_tasks: Optional[ExternalTaskService] = None   # `$task send` (EXTERNAL_TASK_QUEUE_RFC §5.3)
     guide_page_url: Optional[str] = None   # `$guide`'s link line (deploy_topology.cabinet_guide_url)
+    projects: Optional[Any] = None   # the project session service: `ConversationHandler`'s project mode
     task_send_buttons: Optional[InteractiveMessagePort] = None   # the Slack Send button of a held task (Memory's)
 
 
@@ -77,5 +78,5 @@ def build_conversation_handler(chat: ChatServices, rich_content: RichContentServ
                                  drive_notes=chat.drive_note_service, geo_marks=chat.geo_mark_service,
                                  device_sessions=chat.device_sessions, facts_pin=chat.facts_pin,
                                  external_tasks=chat.external_tasks, task_send_buttons=chat.task_send_buttons,
-                                 guide_page_url=chat.guide_page_url),
+                                 guide_page_url=chat.guide_page_url, projects=chat.projects),
     )

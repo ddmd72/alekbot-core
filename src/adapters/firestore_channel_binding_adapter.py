@@ -7,7 +7,7 @@ Collection: {env_prefix}channel_bindings  (doc ID = channel_id)
 from typing import Optional
 
 from ..config.environment import EnvironmentConfig
-from ..domain.channel_binding import ChannelBinding
+from ..domain.channel_binding import BINDING_KIND_AGENT, ChannelBinding
 from ..domain.companion_config import CompanionConfig, CompanionTextMode, session_domain_keys
 from ..ports.channel_binding_port import ChannelBindingPort
 from ..utils.logger import logger
@@ -43,6 +43,8 @@ class FirestoreChannelBindingAdapter(ChannelBindingPort):
             intent=data["intent"],
             created_by=data["created_by"],
             companion_config=self._deserialize_companion_config(data.get("companion_config")),
+            kind=data.get("kind", BINDING_KIND_AGENT),
+            project_slug=data.get("project_slug"),
         )
 
     async def save(self, binding: ChannelBinding) -> None:
@@ -52,6 +54,8 @@ class FirestoreChannelBindingAdapter(ChannelBindingPort):
             "intent": binding.intent,
             "created_by": binding.created_by,
             "companion_config": self._serialize_companion_config(binding.companion_config),
+            "kind": binding.kind,
+            "project_slug": binding.project_slug,
         })
 
     async def delete(self, channel_id: str) -> None:

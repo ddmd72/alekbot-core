@@ -51,6 +51,17 @@ class SessionMode:
     # write_session_id. None when unbound / no companion_config.
     history_recent_full_turns: Optional[int] = None
 
+    # Project mode (PROJECT_CHANNELS_RFC §5.1): the project's slug and owner, and the two generic history settings the
+    # handler puts on the turn's context. `route_intent` stays None, so `is_bound` stays False.
+    project_slug: Optional[str] = None
+    project_owner_id: Optional[str] = None
+    history_session_id: Optional[str] = None
+    history_window: Optional[str] = None
+
+    @property
+    def is_project(self) -> bool:
+        return self.project_slug is not None
+
     @property
     def is_bound(self) -> bool:
         """Convenience: True if this is a bound channel session."""

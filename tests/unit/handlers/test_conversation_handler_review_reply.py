@@ -83,6 +83,7 @@ class Rig:
         if binding is not None:
             bindings = MagicMock()
             bindings.get = AsyncMock(return_value=binding)
+            bindings.get_fresh = bindings.get
         self.handler = ConversationHandler(
             coordinator=self.coordinator, agent_factory=agent_factory,
             global_config=ConsolidationSettings(threshold=50, batch_size=30), channel_binding_service=bindings,

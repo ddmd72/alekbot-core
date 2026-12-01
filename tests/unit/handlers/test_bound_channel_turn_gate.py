@@ -17,6 +17,9 @@ class _Bindings:
     async def get(self, channel_id: str):
         return self._binding if channel_id == self._binding.channel_id else None
 
+    async def get_fresh(self, channel_id: str):
+        return await self.get(channel_id)
+
 
 async def _bound_turn(monkeypatch, *, deny: tuple):
     world = SeamWorld(monkeypatch)

@@ -5,9 +5,11 @@ writes the session and the registry. Every session write is an atomic pair.
 """
 import asyncio
 import time
-from typing import List, Optional
+import uuid
+from typing import TYPE_CHECKING, List, Optional
 
 from ..domain.llm import Message, MessagePart
+from ..domain.project import TurnKind, parse_project_session_id, turns_to_history
 from ..domain.long_turn import LongTurnRecord, LongTurnStatus, RetryVerdict
 from ..domain.turn_clock import HEARTBEAT_S, NOTICE_AFTER_S, STALE_AFTER_S, TurnClock
 from ..ports.long_turn_registry import LongTurnRegistry
@@ -15,15 +17,22 @@ from ..ports.session_store import SessionStore
 from ..utils.logger import logger
 from ..utils.retry import retry_store_write
 
+if TYPE_CHECKING:
+    from .project_session_service import ProjectSessionService
+
 
 # Bound on the chat-since session read: a hung store must not stall a delegation step.
 FETCH_SINCE_TIMEOUT_S = 5.0
 
 
 class LongTurnService:
-    def __init__(self, registry: LongTurnRegistry, session_store: SessionStore) -> None:
+    def __init__(self, registry: LongTurnRegistry, session_store: SessionStore,
+                 projects: Optional["ProjectSessionService"] = None) -> None:
+        """`projects`: a `project:` session id (a project channel's history, PROJECT_CHANNELS_RFC §5.2) is read and
+        written through it; without it such an id is never given to this service."""
         self._registry = registry
         self._sessions = session_store
+        self._projects = projects
         self.notice_after_s = NOTICE_AFTER_S
         self.heartbeat_s = HEARTBEAT_S
 
@@ -54,6 +63,9 @@ class LongTurnService:
     def new_clock(self, session_id: str) -> TurnClock:
         async def fetch_since(since: float) -> List[Message]:
             try:
+                if self._is_project(session_id):
+                    history = await asyncio.wait_for(self._without_members(session_id), FETCH_SINCE_TIMEOUT_S)
+                    return [m for m in history if m.created_at > since]
                 session = await asyncio.wait_for(
                     self._sessions.load_session(session_id), FETCH_SINCE_TIMEOUT_S)
             except asyncio.TimeoutError:
@@ -64,6 +76,32 @@ class LongTurnService:
             return [m for m in history if m.created_at > since]
 
         return TurnClock.start(fetch_since=fetch_since)
+
+    async def _without_members(self, session_id: str) -> List[Message]:
+        """A project session's history without the member turns: the note of what arrived while a long turn ran is a
+        system-voice text, and another member's words must never enter it (they reach the next turn as history)."""
+        parsed = parse_project_session_id(session_id)
+        if parsed is None or self._projects is None:
+            raise ValueError(f"not a project session id: {session_id}")
+        session = await self._projects.load_session(*parsed)
+        if session is None:
+            return []
+        return turns_to_history([t for t in session.turns if t.kind is not TurnKind.MEMBER])
+
+    def _is_project(self, session_id: str) -> bool:
+        return self._projects is not None and parse_project_session_id(session_id) is not None
+
+    async def _append_project_pair(self, session_id: str, turn_id: str, text: str, answer: str) -> None:
+        """A pair into a project session: a background turn (not owner activity), stored once per `turn_id`."""
+        parsed = parse_project_session_id(session_id)
+        if parsed is None or self._projects is None:
+            raise ValueError(f"not a project session id: {session_id}")
+        user_id, slug = parsed
+        await retry_store_write(
+            lambda: self._projects.append_background_turn(  # type: ignore[union-attr]
+                user_id, slug, turn_id=turn_id, text=text, tool_activity="", answer=answer, prompt_tokens=None),
+            label="Project long-turn save",
+        )
 
     async def mark(self, *, turn_id: str, user_id: str, session_id: str, title: str,
                    user_parts: List[MessagePart], event_time: float, notice_text: str,
@@ -87,6 +125,10 @@ class LongTurnService:
         clock.own_created_ats.add(notice.created_at)
         messages = [Message(role="user", parts=user_parts, created_at=event_time), notice]
         try:
+            if self._is_project(session_id):
+                question = "\n\n".join(p.text for p in user_parts if p.text)
+                await self._append_project_pair(session_id, f"mark:{turn_id}", question, notice_text)
+                return
             await retry_store_write(
                 lambda: self._sessions.append_messages_batch(
                     session_id=session_id, owner_id=user_id, messages=messages, raise_on_error=True,
@@ -107,7 +149,11 @@ class LongTurnService:
             logger.error("❌ [LongTurnService] finish(%s, %s) failed: %s", turn_id, status.value, e)
 
     async def save_late_answer(self, *, session_id: str, owner_id: str, note_text: str,
-                               history_text: str, full_text: str) -> None:
+                               history_text: str, full_text: str, turn_id: Optional[str] = None) -> None:
+        if self._is_project(session_id):
+            await self._append_project_pair(
+                session_id, f"late:{turn_id or uuid.uuid4().hex}", note_text, full_text)
+            return
         messages = [
             Message(role="user", parts=[MessagePart(text=note_text)]),
             Message(role="model", parts=[MessagePart(text=history_text, full_text=full_text)]),
