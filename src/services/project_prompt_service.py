@@ -81,7 +81,8 @@ class ProjectPromptService:
             rules = await self._read_rules(user_id, rules_path) if rules_generation else ""
             snapshot = await self._store.get_state_snapshot(user_id, slug) or ""
             skill_text = skill[1] if skill else ""
-            block = render_project_block(slug, skill_text, rules, snapshot, self._nonce_source())
+            block = render_project_block(slug, skill_text, rules, snapshot, self._nonce_source(),
+                                         generation=project.session.generation)
             has_skill = bool(skill_text.strip())
             self._built[(user_id, slug)] = (stamp, block, has_skill)
             logger.info("[ProjectPrompt] block rebuilt project=%s generation=%s rules_generation=%s",

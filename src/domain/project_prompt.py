@@ -7,7 +7,7 @@ the message, the blueprint tail) travel in a keyed turn note at the end of the l
 
 Public interface:
     PROJECT_RULES_FILE, project_rules_path(slug), project_state_path(slug)
-    render_project_block(slug, skill_text, rules_text, state_snapshot, nonce) -> str
+    render_project_block(slug, skill_text, rules_text, state_snapshot, nonce, *, generation) -> str
     project_turn_note_header(slug, *, has_skill, parts, tool_result_choices=False) -> str     # the text the provenance key wraps
 """
 import re
@@ -50,14 +50,26 @@ def _file_body(path: str, text: str, nonce: str) -> str:
                                     label=path.rsplit("/", 1)[-1]))
 
 
-def render_project_block(slug: str, skill_text: str, rules_text: str, state_snapshot: str, nonce: str) -> str:
+def _first_session_line(has_skill: bool) -> str:
+    """The comment line of a project never folded: the model is told it is new instead of inferring it from the
+    skeleton's placeholders, and the skill's first-session setup keys on it."""
+    line = ("    // This is the project's first session: no session of it has been folded into its files yet, so "
+            "nothing has been set up beyond what it was created with")
+    return line + ("; the first session in project_skill applies." if has_skill else ".")
+
+
+def render_project_block(slug: str, skill_text: str, rules_text: str, state_snapshot: str, nonce: str, *,
+                         generation: int) -> str:
     """The project block. It is one cached unit: its bodies change only when the rules file, the template or the
     generation changes, so the provider's cache stays warm for every turn in between. The comment names only the keys
     that are rendered. `nonce` marks the state snapshot (the one body that is data, not the project's own text); the
-    caller keeps it while the block is kept."""
+    caller keeps it while the block is kept. `generation` is the project's fold count: at 0 the block says this is the
+    project's first session (the block is rebuilt when it changes, so the line goes with the first fold)."""
     has_skill, has_rules, has_state = bool(skill_text.strip()), bool(rules_text.strip()), bool(state_snapshot.strip())
     state_path = project_state_path(slug)
     lines = ["project {", f"    // The workroom of one long piece of work, project {slug}."]
+    if generation == 0:
+        lines.append(_first_session_line(has_skill))
     if has_skill:
         lines.append("    // project_skill: the procedure shipped with this kind of project.")
     if has_rules:
