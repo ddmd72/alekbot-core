@@ -113,8 +113,11 @@ Smart agent directly (`src/services/execute_reminder_task.py`).
    Quick and Smart both) minus the intents turned off on the user's profile. When that removed one, the tool
    declaration ends with a sentence saying the intents missing from the list are turned off; when it removed all of
    them, the list reads "none: every specialist is turned off for this user" and the tool is still declared
-   (`src/domain/intent_access_texts.py`). Smart adds one internal intent
-   itself, the task specialist's `work_with_external_tasks`, only on the owner's own interactive turn, the owner's
+   (`src/domain/intent_access_texts.py`). Smart adds two internal intents
+   itself. The projects specialist's `manage_project` only on the owner's own interactive Slack turn with no call chain,
+   in his project's channel or in a place `ProjectManagementService.place` accepts (an unbound channel that passes every
+   BIND check, or his primary chat; a failed read offers nothing), `_offer_projects`
+   (`docs/05_building_blocks/project_channels/ENGINEERING.md` § 8). The task specialist's `work_with_external_tasks`, only on the owner's own interactive turn, the owner's
    request in a voice call (reached through Lelik and the Alek gateway, `VOICE_CALL_CHAIN` in
    `src/infrastructure/agent_manifest.py`) or a run of one of the owner's reminders (`task_entry`,
    `src/domain/external_task_entry.py`), never when Smart is reached by any other delegation, and only for a user with
