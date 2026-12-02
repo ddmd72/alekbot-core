@@ -326,7 +326,12 @@ async def test_blocks_given_to_the_fold(kit_db):
     assert "Q4 · Item four" in blocks["registry_lines"] and "Q9" not in blocks["registry_lines"]
     assert 'nonce="n0nce0001"' in blocks["registry_lines"]
     assert "defects found now:" in blocks["views"] and "heading_missing" in blocks["views"]   # Recurring mistakes
-    assert "Passport" not in blocks["views"] and blocks["fold_rules"] == ""
+    assert "Passport" not in blocks["views"]
+    # The type's FOLD.md, then the attached module's (Learning), from the loaded packages (B3b shipped both texts)
+    goal_rules = PACKAGES.type_package("goal").fold_text.strip()
+    learning_rules = PACKAGES.module_package("learning").fold_text.strip()
+    assert goal_rules and learning_rules
+    assert blocks["fold_rules"] == f"{goal_rules}\n\n{learning_rules}"
 
 
 async def test_session_start_is_the_first_folded_turns_day(kit_db):
