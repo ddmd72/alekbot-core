@@ -99,13 +99,35 @@ def is_owner_only_path(path: str) -> bool:
     return _OWNER_ONLY.fullmatch(path) is not None
 
 
-_FOLD_OWNED = re.compile(r"^projects/[a-z0-9][a-z0-9-]*/state\.md$")
+_PROJECT = r"^projects/[a-z0-9][a-z0-9-]*/"
+_FOLD_STATE = re.compile(_PROJECT + r"state\.md$")
+_FOLD_LOG = re.compile(_PROJECT + r"log\.md$")
+_FOLD_ARCHIVE = re.compile(_PROJECT + r"archive/.+$")   # the transcript archive (`project_archive.archive_paths`)
 
 
 def is_fold_owned_path(path: str) -> bool:
-    """True for a project's `state.md` (PROJECT_CHANNELS_RFC §5.5): the fold rewrites it from the session at every
-    fold, so a model command never changes it; background writes (the fold, the module attach) do."""
-    return _FOLD_OWNED.fullmatch(path) is not None
+    """True for the files of a project the fold owns (PROJECT_CHANNELS_RFC §5.5): its `state.md` (rewritten from the
+    session at every fold), its `log.md` (the fold appends the session's lines) and every file of its transcript archive
+    `archive/` (written once by the fold, the record of what was said). A model command never changes them; background
+    writes (the fold, the module attach) do."""
+    return _fold_owned_note(path) is not None
+
+
+def _fold_owned_note(path: str) -> Optional[str]:
+    """Why a model command may not change `path`, for the Tool note; None when it is not fold-owned."""
+    if _FOLD_STATE.fullmatch(path):
+        return (f"{path} is written by the project's fold: at each fold it is rebuilt from this session, so a change "
+                "made here would collide with the fold or be lost. Keep what matters in the conversation and in the "
+                "project's registry files; the fold carries it into the state file. You can read it with view")
+    if _FOLD_LOG.fullmatch(path):
+        return (f"{path} is the project's log, and only the project's fold writes it: at each fold it appends this "
+                "session's lines, so a line written here would repeat one or fall out of order. Keep what matters in "
+                "the conversation; the fold carries it into the log. You can read it with view")
+    if _FOLD_ARCHIVE.fullmatch(path):
+        return (f"{path} is in the project's transcript archive: the fold writes each part once, when turns leave the "
+                "session, and it stays the record of what was said, so nothing changes it afterwards. You can read "
+                "it with view")
+    return None
 
 
 def parse_workspace_path(raw: object, *, allow_folder: bool = False, writable: bool = False,
@@ -117,12 +139,10 @@ def parse_workspace_path(raw: object, *, allow_folder: bool = False, writable: b
     if writable and is_owner_only_path(path):
         raise WorkspaceRefused(
             f"{path} is the owner's file: only the owner changes it; you can read it with view", reason="owner_only")
-    if writable and by_model and is_fold_owned_path(path):
-        raise WorkspaceRefused(
-            f"{path} is written by the project's fold: at each fold it is rebuilt from this session, so a change "
-            "made here would collide with the fold or be lost. Keep what matters in the conversation and in the "
-            "project's registry files; the fold carries it into the state file. You can read it with view",
-            reason="fold_owned")
+    if writable and by_model:
+        note = _fold_owned_note(path)
+        if note is not None:
+            raise WorkspaceRefused(note, reason="fold_owned")
     return path
 
 

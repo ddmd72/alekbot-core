@@ -3,8 +3,8 @@ provenance key, its execution setting and the project block.
 
 The block holds the template skill, the owner's `rules.md` and the state snapshot of the current generation. It is
 rebuilt only when one of them changes: a turn costs one project record read and one workspace metadata read (the
-generation of `rules.md`), and the file texts are read again only on a change. A change to `state.md` by the agent never
-reaches the block (the snapshot is a copy, refreshed at the next fold).
+generation of `rules.md`), and the file texts are read again only on a change. A change to `state.md` between folds
+(a module attach) never reaches the block (the snapshot is a copy, refreshed at the next fold).
 
 The template skill text is an optional input: `skill_source(project)` returns `(version, body)` or None. Composition
 passes the project's type `SKILL.md` followed by its attached modules' `AGENT.md` (PROJECT_CHANNELS_RFC §5.7

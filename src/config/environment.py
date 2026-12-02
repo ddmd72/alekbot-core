@@ -769,7 +769,10 @@ class EnvironmentConfig:
     def projects_collection(self) -> str:
         """
         Project channels (PROJECT_CHANNELS_RFC §5.2): one record per user and project, doc id `{user_id}:{slug}`, with
-        the subcollections `turns/{seq}` (and their `chunks/{n}`) and `frames/last_owner`. No TTL policy.
+        the subcollections `turns/{seq:09d}`, `turn_ids/{sha256(turn_id)}`, `state/snapshot` and
+        `state/baseline_{digest}`, `folds/pending` (with `folds/pending/paths/{digest}`) and `folds/blocked`, and
+        `frames/last_owner`; a text past the inline limit is split under its document's `chunks/{version}.{n}`. The
+        layout: `FirestoreProjectStore`'s module docstring. No TTL policy.
         Dev: development_projects
         """
         return f"{self.firestore_collection_prefix}projects"

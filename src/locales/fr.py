@@ -362,6 +362,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
     UIMessage.PROJECT_UNBOUND.value: "Ce canal redevient un chat ordinaire. Le projet `{slug}` et ses fichiers restent ; la conversation tenue ici y est en cours de synthèse. `$project {slug}` dans n'importe quel canal le rouvre.",
     UIMessage.PROJECT_UNBOUND_FOLD_NOT_QUEUED.value: "Ce canal redevient un chat ordinaire. Le projet `{slug}` et ses fichiers restent, ainsi que la conversation tenue ici : elle n'a pas pu être synthétisée dans les fichiers pour l'instant, rien n'est perdu, et la prochaine synthèse du projet la prendra. `$project {slug}` dans n'importe quel canal le rouvre.",
     UIMessage.PROJECT_NOT_AVAILABLE_YET.value: "`$project {word}` n'est pas encore disponible.",
+    UIMessage.PROJECT_SETTINGS_UNREADABLE.value: "Les paramètres de ce projet n'ont pas pu être lus, votre message est donc resté sans réponse. Réessayez dans un instant.",
     UIMessage.AGENT_BOUND_TURN_REFUSED.value: "L'agent de ce canal n'est plus disponible sur votre profil. Envoyez `$agent off` pour rendre le canal à l'assistant principal.",
     UIMessage.GEO_DM_ONLY.value: "Les positions ne peuvent être partagées que dans vos messages privés avec moi. Envoyez $geo là-bas.",
     UIMessage.GEO_USE_TELEGRAM_PIN.value: "Dans Telegram, partagez votre position depuis le menu 📎 : Position, puis envoyez votre position actuelle.",

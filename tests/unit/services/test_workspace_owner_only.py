@@ -3,6 +3,7 @@ write creates, changes, moves, restores or deletes it; reading it stays open. On
 import pytest
 
 from src.domain.exceptions import WorkspaceRefused
+from src.domain.project_archive import archive_paths
 from src.domain.workspace import WorkspaceCall, is_fold_owned_path, is_owner_only_path
 from src.services.workspace_service import WorkspaceService
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
@@ -121,3 +122,74 @@ async def test_background_writes_still_change_the_state_file():
     fresh = "projects/demo-other/state.md"
     await svc.write_background(USER, fresh, "## Focus\nNot set yet.", origin="background:project_create")
     assert store.live_text(USER, fresh) == "## Focus\nNot set yet."
+
+
+# --- a project's `log.md` and its transcript archive are the fold's too (PROJECT_CHANNELS_RFC §5.5): the fold appends the
+# log and writes each archive part once; no model command writes either, reading stays open, background writes go on.
+
+LOG = "projects/demo-project/log.md"
+ARCHIVE = archive_paths("demo-project", "2026-11", 0, 1)[0]
+ARCHIVE_PART = archive_paths("demo-project", "2026-11", 1, 2)[1]
+
+
+def _log_world():
+    svc, store = _world()
+    store.seed(USER, LOG, "# Log\n- 2026-11-02 [decision] D1 the venue changed")
+    store.seed(USER, ARCHIVE, "## Turn 1 · 2026-11-02 09:00 UTC · owner\n\nTopic alpha")
+    return svc, store
+
+
+def test_a_projects_log_and_its_archive_are_fold_owned_and_nothing_near_them():
+    assert all(is_fold_owned_path(p) for p in (LOG, ARCHIVE, ARCHIVE_PART))
+    assert not any(is_fold_owned_path(p) for p in (
+        "projects/demo-project/sub/log.md", "projects/log.md", "references/demo-project/log.md",
+        "projects/demo-project/log.md.bak", "projects/demo-project/archive.md", "projects/demo-project/topics/archive.md",
+        "references/demo-project/archive/2026-11/0.md", "projects/demo-project/notes/archive/x.md"))
+
+
+@pytest.mark.parametrize("path,kind", [(LOG, "log"), (ARCHIVE, "archive"), (ARCHIVE_PART, "archive")])
+@pytest.mark.parametrize("command,args", [
+    ("create", {"content": "x"}),
+    ("str_replace", {"old_str": "alpha", "new_str": "beta"}),
+    ("insert", {"insert_line": 0, "text": "x"}),
+    ("delete", {}),
+    ("rename", {"new_path": "projects/demo-project/old.md"}),
+    ("restore", {"generation": 1}),
+    ("copy", {"source": OTHER}),
+])
+async def test_a_command_that_changes_the_log_or_the_archive_is_refused_with_a_tool_note_saying_why(
+        path, kind, command, args):
+    svc, store = _log_world()
+    before = {p: (store.live_text(USER, p), len(store.versions_of(USER, p))) for p in (LOG, ARCHIVE, OTHER)}
+    result = await svc.run(_call(), command, {"path": path, **args})
+    assert result.failed and result.text.startswith("Tool note: ") and "fold" in result.text and "view" in result.text
+    assert ("transcript archive" in result.text) is (kind == "archive")
+    assert {p: (store.live_text(USER, p), len(store.versions_of(USER, p))) for p in (LOG, ARCHIVE, OTHER)} == before
+    assert store.live_text(USER, ARCHIVE_PART) is None
+
+
+@pytest.mark.parametrize("target", [LOG, ARCHIVE_PART])
+async def test_a_rename_onto_the_log_or_into_the_archive_is_refused(target):
+    svc, store = _log_world()
+    result = await svc.run(_call(), "rename", {"path": OTHER, "new_path": target})
+    assert result.failed and result.text.startswith("Tool note: ") and "fold" in result.text
+    assert store.live_text(USER, OTHER) == "notes" and len(store.versions_of(USER, OTHER)) == 1
+
+
+@pytest.mark.parametrize("path,text", [(LOG, "D1 the venue changed"), (ARCHIVE, "Topic alpha")])
+async def test_the_log_and_the_archive_can_still_be_read_and_copied_from(path, text):
+    svc, store = _log_world()
+    viewed = await svc.run(_call(), "view", {"path": path})
+    assert not viewed.failed and text in viewed.text
+    copied = await svc.run(_call(), "copy", {"path": "projects/demo-project/copy.md", "source": f"workspace:{path}"})
+    assert not copied.failed and text in store.live_text(USER, "projects/demo-project/copy.md")
+
+
+async def test_background_writes_still_append_the_log_and_write_the_archive():
+    svc, store = _log_world()
+    await svc.append_background(USER, LOG, "\n- 2026-11-02 [progress] Topic alpha went on",
+                                origin="background:project_fold", fold_id="f1")
+    assert store.live_text(USER, LOG).endswith("[progress] Topic alpha went on")
+    await svc.write_background(USER, ARCHIVE_PART, "## Turn 2 · 2026-11-02 09:05 UTC · owner\n\nTopic beta",
+                               origin="background:project_fold")
+    assert store.live_text(USER, ARCHIVE_PART).endswith("Topic beta")

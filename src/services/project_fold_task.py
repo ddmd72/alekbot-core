@@ -454,8 +454,15 @@ class ProjectFoldTask:
         return await _Applier(self, run, project, template, pending).run()
 
     async def _blocked(self, run: _Run, reason: str) -> None:
-        """The owner learns that this project cannot fold and why (sent once per delivery)."""
-        await self._notice(run, _BLOCKED[reason], slug=run.slug)
+        """The owner learns that this project cannot fold and why: once per generation and reason (the store's claim),
+        not on every trigger that meets the same block. A failed claim sends nothing (logged)."""
+        try:
+            first = await self._store.claim_blocked_notice(run.user_id, run.slug, run.generation, reason)
+        except Exception as e:
+            logger.error("[ProjectFold] %s: notice claim failed: %s: %s", run.slug, type(e).__name__, e)
+            return
+        if first:
+            await self._notice(run, _BLOCKED[reason], slug=run.slug)
 
     async def _notice(self, run: _Run, message: UIMessage, **fields: str) -> None:
         if not run.account_id:
