@@ -1,7 +1,7 @@
 """Port: the projects of project channels and their sessions (docs/10_rfcs/PROJECT_CHANNELS_RFC.md §4, §5.2, §5.5)."""
 from abc import ABC, abstractmethod
 from datetime import datetime
-from typing import List, Optional, Sequence
+from typing import Callable, List, Optional, Sequence
 
 from ..domain.project import (
     AttachedModule,
@@ -15,6 +15,7 @@ from ..domain.project import (
     ProjectTurnDraft,
     RequestFrame,
     SessionCut,
+    SnapshotReplace,
 )
 
 
@@ -105,6 +106,16 @@ class ProjectStorePort(ABC):
     @abstractmethod
     async def get_state_snapshot(self, user_id: str, slug: str) -> Optional[str]:
         """The current generation's state snapshot, or None when there is no such project."""
+
+    @abstractmethod
+    async def replace_state_snapshot(self, user_id: str, slug: str,
+                                     edit: Callable[[str], Optional[str]]) -> SnapshotReplace:
+        """Replace the current generation's state snapshot with `edit(snapshot)`, in one transaction with the record
+        read: `NO_PROJECT` when there is no such project; `FOLD_PENDING` when a pending fold is stored (its cut writes
+        the snapshot from the live `state.md`); `NOT_APPLIED` when no snapshot of the current generation is stored or
+        `edit` returns None; else the new text is stored for the same generation, `session.snapshot_revision` is bumped
+        and `REPLACED`. `edit` is pure: a retried transaction calls it again on the text it reads. Raises
+        `ProjectContentTooLarge` for a text one commit cannot hold."""
 
     @abstractmethod
     async def delete_turns(self, user_id: str, slug: str, seqs: Sequence[int]) -> List[int]:

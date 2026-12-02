@@ -12,6 +12,7 @@ from ..ports.project_store_port import ProjectStorePort
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..services.project_fold_files import ProjectFoldFiles
 from ..services.project_fold_task import FoldAgentUnavailable, RunFold
+from ..services.project_text_service import ProjectTextService
 from ..services.workspace_service import WorkspaceService
 from .project_setup import Projects
 
@@ -42,11 +43,12 @@ class ProjectFold:
     packages: ProjectPackages
     run_fold: RunFold
     agent_budget_s: float
+    texts: Optional[ProjectTextService] = None   # the owner texts the fold proposes are drafted through it
 
 
 def build_project_fold(*, projects: Projects, workspace: WorkspaceService, workspace_store: WorkspaceStorePort,
-                       factory: Any) -> ProjectFold:
+                       factory: Any, texts: Optional[ProjectTextService] = None) -> ProjectFold:
     """The fold runner's own parts over the graph's project store, the workspace and the agent factory."""
     return ProjectFold(store=projects.store, files=ProjectFoldFiles(workspace, workspace_store),
                        packages=projects.packages, run_fold=make_run_fold(factory, projects),
-                       agent_budget_s=PROJECT_FOLD.timeout_ms / 1000)
+                       agent_budget_s=PROJECT_FOLD.timeout_ms / 1000, texts=texts)

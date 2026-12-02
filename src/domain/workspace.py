@@ -95,7 +95,8 @@ _OWNER_ONLY = re.compile(r"^projects/[a-z0-9][a-z0-9-]*/rules\.md$")
 
 def is_owner_only_path(path: str) -> bool:
     """True for a project's `rules.md` (PROJECT_CHANNELS_RFC §5.3): the owner's own lines, written only by the owner. No model
-    command and no background write changes it, moves it or removes it."""
+    command and no background write changes it, moves it or removes it; the owner's save of a draft writes it
+    (`WorkspaceService.replace_owner_file`, decision `project_owner_texts_by_draft.md`)."""
     return _OWNER_ONLY.fullmatch(path) is not None
 
 
@@ -131,11 +132,16 @@ def _fold_owned_note(path: str) -> Optional[str]:
 
 
 def parse_workspace_path(raw: object, *, allow_folder: bool = False, writable: bool = False,
-                         by_model: bool = False) -> str:
+                         by_model: bool = False, by_owner: bool = False) -> str:
     """The path without its `workspace:` prefix (§6). With `writable` (a path a command or a background write
     changes) an owner-only file is refused; with `writable` and `by_model` (a model command) a fold-owned file is
-    refused too. This is the one place those rules live."""
+    refused too. `by_owner` is the owner's save of a draft: it writes an owner-only file and nothing else. This is the
+    one place those rules live."""
     path = _parse_workspace_path(raw, allow_folder=allow_folder)
+    if by_owner:
+        if not is_owner_only_path(path):
+            raise WorkspaceRefused(f"{path} is not an owner's file", reason="path")
+        return path
     if writable and is_owner_only_path(path):
         raise WorkspaceRefused(
             f"{path} is the owner's file: only the owner changes it; you can read it with view", reason="owner_only")

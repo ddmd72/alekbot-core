@@ -2,7 +2,7 @@
 domain only; nothing here reads or writes a file.
 
 The fold call resends the session and appends one message with blocks (`project_fold_request`); the fold task renders
-five of them from the project's files and template:
+six of them from the project's files and template:
 - `template`: the composed template as data — sections in order with their class, id prefix, item cap and item fields,
   the `state.md` cap, the status values, the log line format and tags, the registries with their fields, the notes
   folder, and the next free id of every prefix. Each field is followed by the form a value of it is written in, so the
@@ -12,6 +12,8 @@ five of them from the project's files and template:
 - `registry_lines`: per registry, the record lines whose id the folded turns name, plus the lines a pre-fold check
   names (data the owner and the agent wrote: in the untrusted wrapper);
 - `views`: the code views as they stand before the fold (all but the Passport) and the defects found now (wrapped);
+- `rules`: the project's current `rules.md`, the owner's own text, which the fold may only propose a replacement for
+  (`owner_drafts`, decision `project_owner_texts_by_draft.md`); wrapped, and empty when there is none;
 - `check_failures`: on the one retry after a check refused the first answer, what each check found (wrapped).
 
 It also renders what the fold writes besides `state.md` and the registries: the `log.md` append (a session heading,
@@ -27,6 +29,7 @@ Public interface:
     render_session_block(slug, type_name, generation, fold_date, session_start, seqs) -> str
     render_registry_lines(template, slug, registry_texts, session_text, flagged, nonce) -> str
     render_pre_fold_views(views, defects, slug, nonce) -> str
+    render_rules_block(rules_text, slug, nonce) -> str
     render_check_failures(violations, nonce) -> str
     session_heading(session_start, fold_date, seqs) -> str
     render_log_append(heading, lines) -> str
@@ -277,6 +280,15 @@ def render_pre_fold_views(views: Mapping[str, str], defects: Sequence[FoldViolat
         return ""
     return wrap_untrusted("\n\n".join(parts), nonce=nonce, store="workspace",
                           ref=f"workspace:{project_file_path(slug, 'state.md')}", label="views")
+
+
+def render_rules_block(rules_text: str, slug: str, nonce: str) -> str:
+    """The `rules` body: the project's current `rules.md` in the untrusted wrapper, as the owner's file stands; "" when
+    there is no `rules.md` or it holds nothing."""
+    if not rules_text.strip():
+        return ""
+    return wrap_untrusted(rules_text, nonce=nonce, store="workspace",
+                          ref=f"workspace:{project_file_path(slug, 'rules.md')}", label="rules.md")
 
 
 def passport_heading(template: ProjectTemplate) -> str:

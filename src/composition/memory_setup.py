@@ -46,8 +46,9 @@ from .session_routing_setup import SessionRouting
 class Memory:
     """`fact_answers`, `interactive_choice` and `fact_review` are None without a task queue (the review also needs the
     ops alert sink); `/worker` then answers their tasks with 501. `task_send_buttons` is the interactive-message router
-    for the chat handler's Slack Send button on a held external task, set only when the click service answers that
-    button (a queue and the external task service); None: the command goes alone. `memory_inbox` (the outside
+    for the chat handler's Slack buttons (the Send button on a held external task, the Save button of a project text
+    draft), set only when the click service answers one of them (a queue, and the external task service or the
+    project texts); None: the command goes alone. `memory_inbox` (the outside
     assistants' submissions, MCP_MEMORY_SUBMISSIONS_RFC) is None without a task queue."""
 
     consolidation_service: ConsolidationService
@@ -63,9 +64,11 @@ class Memory:
 def build_memory(db_client: Any, env_config: EnvironmentConfig, *, container: Any, coordinator: AgentCoordinator,
                  agent_factory: Any, identity: Identity, ops: Operations, routing: SessionRouting,
                  memory_search: MemorySearch, notifications: Notifications, languages: Languages,
-                 cabinet_memory_url: str, external_tasks: Optional[ExternalTaskService] = None) -> Memory:
+                 cabinet_memory_url: str, external_tasks: Optional[ExternalTaskService] = None,
+                 project_save_choice: Optional[ChoiceHandlerPort] = None) -> Memory:
     """The services over the container's fact store, built after the agent factory (consolidation and the review run
-    agents). `external_tasks` adds the Send button of a held external task to the one click path. Two optional knobs are read here with os.getenv: FACT_PROFILER_MAX_PER_RUN (the profile step's cap) and
+    agents). `external_tasks` adds the Send button of a held external task to the one click path, `project_save_choice`
+    the Save button of a project text draft. Two optional knobs are read here with os.getenv: FACT_PROFILER_MAX_PER_RUN (the profile step's cap) and
     FACT_LIFECYCLE_SWEEP_DRY_RUN (the janitor is log-only unless it is an explicit off value)."""
     owner_zones = OwnerTimezoneResolver(account_repo=identity.account_repo, user_repo=identity.user_repo)
     lease = FirestoreMemoryWriteLease(db_client, env_config)
@@ -107,7 +110,7 @@ def build_memory(db_client: Any, env_config: EnvironmentConfig, *, container: An
         container=container, coordinator=coordinator, agent_factory=agent_factory, identity=identity, ops=ops,
         routing=routing, memory_search=memory_search, notifications=notifications, languages=languages,
         owner_zones=owner_zones, lease=lease, profile_step=profile_step, cabinet_memory_url=cabinet_memory_url,
-        external_tasks=external_tasks)
+        external_tasks=external_tasks, project_save_choice=project_save_choice)
     return Memory(consolidation_service=consolidation, fact_lifecycle_sweep=sweep, fact_answers=answers,
                   interactive_choice=choice, fact_review=review, task_send_buttons=buttons, memory_inbox=memory_inbox,
                   # The Cabinet's fact writes (the owner's delete), over the same fact repository the agents use.
@@ -118,7 +121,8 @@ def _build_fact_review(*, container: Any, coordinator: AgentCoordinator, agent_f
                        ops: Operations, routing: SessionRouting, memory_search: MemorySearch,
                        notifications: Notifications, languages: Languages, owner_zones: OwnerTimezoneResolver,
                        lease: FirestoreMemoryWriteLease, profile_step: Any, cabinet_memory_url: str,
-                       external_tasks: Optional[ExternalTaskService]) -> Tuple[
+                       external_tasks: Optional[ExternalTaskService],
+                       project_save_choice: Optional[ChoiceHandlerPort] = None) -> Tuple[
                            Optional[FactAnswerService], Optional[InteractiveChoiceService], Optional[FactReviewService],
                            Optional[InteractiveMessagePort]]:
     """The memory review, the owner's answers and the click handler, and the router for the Send button when the click
@@ -168,12 +172,15 @@ def _build_fact_review(*, container: Any, coordinator: AgentCoordinator, agent_f
     if answers is not None and external_tasks is not None:
         send = ExternalTaskSendChoice(external_tasks, languages.resolver, languages.localization_port)
         handlers[send.kind] = send
+    if answers is not None and project_save_choice is not None:
+        handlers[project_save_choice.kind] = project_save_choice
     choice = InteractiveChoiceService(
         iam=identity.iam_service,
         handlers=handlers,
         interactive=interactive,
     ) if answers is not None else None
-    buttons = interactive if choice is not None and external_tasks is not None else None
+    buttons = (interactive if choice is not None and (external_tasks is not None or project_save_choice is not None)
+               else None)
     # Needs its answer path (and so the queue, for the deferral and the next question) and its ops sink.
     review = FactReviewService(
         repo=container.repository,

@@ -103,6 +103,9 @@ class ProjectSessionState(BaseModel):
     # that leaked into a prompt record or a log is valid for one generation only. "" on a record written before the
     # field existed: `Project.provenance_key` (generation 0's key) stands in until the first cut.
     generation_key: str = Field(default="", repr=False)
+    # Bumped each time the owner's save of the Brief replaces this generation's snapshot between folds
+    # (`ProjectStorePort.replace_state_snapshot`), so the project block is rebuilt from the next message.
+    snapshot_revision: int = 0
 
     def current_seqs(self) -> List[int]:
         """The seqs of the current generation in order: the kept turns, then `active_from_seq` .. `next_seq - 1`."""
@@ -201,6 +204,16 @@ class ModuleAttach(str, Enum):
     NO_PROJECT = "no_project"
     FOLD_PENDING = "fold_pending"
     CHANGED = "changed"
+
+
+class SnapshotReplace(str, Enum):
+    """What replacing the current generation's state snapshot came to (`ProjectStorePort.replace_state_snapshot`):
+    replaced; no such project; refused while a fold's output is stored (its cut writes the snapshot from the live
+    `state.md`); or not applied (no snapshot of the current generation, or the edit found nothing to replace)."""
+    REPLACED = "replaced"
+    NO_PROJECT = "no_project"
+    FOLD_PENDING = "fold_pending"
+    NOT_APPLIED = "not_applied"
 
 
 PendingFold.model_rebuild()   # `paths` names FoldPathRecord, defined after it

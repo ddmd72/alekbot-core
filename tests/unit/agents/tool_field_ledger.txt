@@ -199,6 +199,9 @@ smart_local:draft_skill.files[].remove  # stored tests/unit/agents/core/test_sma
 smart_local:draft_skill.name  # stored tests/unit/agents/core/test_smart_local_tools_e2e.py::test_a_skill_draft_stores_name_description_body_and_every_kind_of_file_change
 smart_local:propose_memory_facts.facts[].source  # stored tests/unit/agents/core/test_smart_local_tools_e2e.py::test_proposed_facts_are_drafted_and_reach_the_session_on_save
 smart_local:propose_memory_facts.facts[].text  # stored tests/unit/agents/core/test_smart_local_tools_e2e.py::test_proposed_facts_are_drafted_and_reach_the_session_on_save
+smart_local:propose_project_text.reason  # stored tests/unit/agents/core/test_smart_local_tools_e2e.py::test_a_proposed_brief_is_stored_as_a_draft_and_delivered_and_the_owners_save_writes_it
+smart_local:propose_project_text.target  # stored tests/unit/agents/core/test_smart_local_tools_e2e.py::test_a_proposed_brief_is_stored_as_a_draft_and_delivered_and_the_owners_save_writes_it
+smart_local:propose_project_text.text  # stored tests/unit/agents/core/test_smart_local_tools_e2e.py::test_a_proposed_brief_is_stored_as_a_draft_and_delivered_and_the_owners_save_writes_it
 smart_local:workspace.command  # stored tests/unit/agents/core/test_smart_local_tools_e2e.py::test_workspace_commands_land_in_the_bucket
 smart_local:workspace.content  # stored tests/unit/agents/core/test_smart_local_tools_e2e.py::test_workspace_commands_land_in_the_bucket
 smart_local:workspace.context  # read-only grep window, never stored

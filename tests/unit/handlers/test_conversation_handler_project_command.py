@@ -145,6 +145,12 @@ FIELDS = {
     "MODULE_ADDED": {"module": "learning", "slug": "garden-plan", "files": "`review.md`"},
     "UNBOUND": {"slug": "garden-plan"}, "UNBOUND_FOLD_NOT_QUEUED": {"slug": "garden-plan"},
     "NOT_AVAILABLE_YET": {"word": "model"},
+    "TEXT_DRAFT_TURN": {"slug": "garden-plan", "part": "section Brief"},
+    "TEXT_DRAFT_FOLD": {"slug": "garden-plan", "part": "section Brief"},
+    "TEXT_REASON_LINE": {"reason": "the goal moved to spring"}, "TEXT_PART_BRIEF": {"heading": "Brief"},
+    "TEXT_SAVED": {"slug": "garden-plan", "part": "rules (rules.md)"},
+    "TEXT_SAVED_NEXT_FOLD": {"slug": "garden-plan", "part": "rules (rules.md)"},
+    "TEXT_STALE": {"slug": "garden-plan", "part": "section Brief"}, "TEXT_NO_PROJECT": {"slug": "garden-plan"},
 }
 NEW_KEYS = [m for m in UIMessage if m.name.startswith("PROJECT_") and not m.name.startswith("PROJECT_FOLD_")
             and m is not M.PROJECT_CHANNEL_BINDING_LOCKED]
@@ -157,11 +163,93 @@ def test_every_project_text_formats_with_its_documented_fields(lang, message):
     assert text and "{" not in text and "}" not in text
 
 
+PROJECT_DRAFT_KEYS = [
+    M.PROJECT_TEXT_DRAFT_TURN, M.PROJECT_TEXT_DRAFT_FOLD, M.PROJECT_TEXT_REASON_LINE, M.PROJECT_TEXT_PART_BRIEF,
+    M.PROJECT_TEXT_PART_RULES, M.PROJECT_DRAFT_SAVE_BUTTON, M.PROJECT_TEXT_SAVED, M.PROJECT_TEXT_SAVED_NEXT_FOLD,
+    M.PROJECT_DRAFT_NOT_FOUND, M.PROJECT_TEXT_STALE, M.PROJECT_TEXT_NO_PROJECT, M.PROJECT_DRAFT_REJECTED,
+    M.PROJECT_DRAFT_UNAVAILABLE, M.PROJECT_DRAFT_DELIVERY_FAILED,
+]
+
+
 def test_the_new_keys_are_the_documented_ones():
-    assert len(NEW_KEYS) == 48
+    assert len(NEW_KEYS) == 62
     # The 48th: the notice of an owner turn whose project record could not be read (no model runs). Each locale has its
     # own text, read from the locale module itself so a fallback to English cannot stand in for a missing one.
     from src.locales import en, es, fr, uk
     assert M.PROJECT_SETTINGS_UNREADABLE in NEW_KEYS
     texts = [mod.UI_STRINGS[M.PROJECT_SETTINGS_UNREADABLE.value] for mod in (en, uk, fr, es)]
     assert all(texts) and len(set(texts)) == 4
+    # The 49th to the 62nd: a project draft's notice, its Save button and every outcome of the save (decision
+    # project_owner_texts_by_draft.md), each present in every locale module itself.
+    assert all(key in NEW_KEYS for key in PROJECT_DRAFT_KEYS) and len(set(PROJECT_DRAFT_KEYS)) == 14
+    assert all(mod.UI_STRINGS.get(key.value) for key in PROJECT_DRAFT_KEYS for mod in (en, uk, fr, es))
+
+
+# --- `$project save CODE` (decision project_owner_texts_by_draft.md) ----------------------------------------------------
+
+class Drafts:
+    """A stand-in ProjectDraftService: records each save and answers a scripted outcome or raises."""
+
+    def __init__(self, outcome: Any) -> None:
+        self.saves: List[Tuple[str, str]] = []
+        self.outcome = outcome
+
+    async def save(self, user_id: str, code: str) -> Any:
+        self.saves.append((user_id, code))
+        if isinstance(self.outcome, BaseException):
+            raise self.outcome
+        return self.outcome
+
+
+def _drafts_handler(drafts: Any) -> ConversationHandler:
+    return ConversationHandler(coordinator=MagicMock(), agent_factory=MagicMock(), localization=_LOC,
+                               commands=CommandServices(project_commands=Commands(), project_drafts=drafts),
+                               channel_binding_service=None)
+
+
+def _draft(kind: str = "brief") -> Any:
+    from src.domain.project_draft import DraftOrigin, ProjectDraft, ProjectDraftKind
+    from src.domain.project_owner_text import OwnerTextPayload
+    return ProjectDraft(user_id="u1", slug="garden-plan", kind=ProjectDraftKind(kind), reason="y",
+                        origin=DraftOrigin.MODEL, generation=1, payload=OwnerTextPayload(text="x", base="0",
+                                                                                         heading="Brief"))
+
+
+async def test_save_answers_what_the_save_came_to_from_any_platform():
+    from src.domain.exceptions import ProjectDraftRefused
+    from src.domain.project_draft import ProjectDraftSaved, SaveOutcome, SaveRefusal
+    brief = _text("en", M.PROJECT_TEXT_PART_BRIEF, heading="Brief")
+    rules = _text("en", M.PROJECT_TEXT_PART_RULES)
+    saved = Drafts(ProjectDraftSaved(outcome=SaveOutcome.SAVED, draft=_draft()))
+    assert await _reply(_drafts_handler(saved), "project save ab12", platform="telegram", channel="777") == _text(
+        "en", M.PROJECT_TEXT_SAVED, slug="garden-plan", part=brief)
+    assert saved.saves == [("u1", "ab12")]
+    later = Drafts(ProjectDraftSaved(outcome=SaveOutcome.SAVED_NEXT_FOLD, draft=_draft("rules")))
+    assert await _reply(_drafts_handler(later), "project save ab12") == _text(
+        "en", M.PROJECT_TEXT_SAVED_NEXT_FOLD, slug="garden-plan", part=rules)
+    stale = Drafts(ProjectDraftRefused(SaveRefusal.STALE, _draft()))
+    assert await _reply(_drafts_handler(stale), "project save ab12") == _text(
+        "en", M.PROJECT_TEXT_STALE, slug="garden-plan", part=brief)
+    missing = Drafts(ProjectDraftRefused(SaveRefusal.NOT_FOUND))
+    assert await _reply(_drafts_handler(missing), "project save zz99") == _text("en", M.PROJECT_DRAFT_NOT_FOUND)
+
+
+async def test_a_failing_save_answers_unavailable_and_without_the_service_the_command_is_unavailable():
+    assert await _reply(_drafts_handler(Drafts(RuntimeError("store down"))), "project save ab12") == _text(
+        "en", M.PROJECT_DRAFT_UNAVAILABLE)
+    assert await _reply(_drafts_handler(None), "project save ab12") == _text("en", M.PROJECT_UNAVAILABLE)
+
+
+TEXT_FIELDS = {"slug": "garden-plan", "part": "section Brief", "heading": "Brief", "reason": "you set the purpose"}
+TEXT_KEYS = [m for m in UIMessage if m.name.startswith(("PROJECT_TEXT_", "PROJECT_DRAFT_"))] + [
+    M.PROJECT_FOLD_WARN_DRAFT_DROPPED]
+
+
+@pytest.mark.parametrize("lang", ["en", "uk", "fr", "es"])
+@pytest.mark.parametrize("message", TEXT_KEYS, ids=[m.name for m in TEXT_KEYS])
+def test_every_project_text_draft_string_formats_with_its_fields_in_every_language(lang, message):
+    from src.locales import en, es, fr, uk
+    module = {"en": en, "uk": uk, "fr": fr, "es": es}[lang]
+    raw = module.UI_STRINGS[message.value]
+    text = raw.format(**TEXT_FIELDS)
+    assert text and "{" not in text and "}" not in text

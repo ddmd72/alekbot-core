@@ -92,10 +92,17 @@ from ...infrastructure.memory_fact_tools import (
     build_propose_memory_facts_tool_declaration,
     make_propose_memory_facts_handler,
 )
+from ...infrastructure.project_text_tools import (
+    PROPOSE_PROJECT_TEXT_TOOL,
+    build_propose_project_text_declaration,
+    make_propose_project_text_handler,
+)
+from ...domain.project_draft import DraftOrigin
 
 if TYPE_CHECKING:
     from ...services.history_summary_service import HistorySummaryService
     from ...services.project_prompt_service import ProjectPromptService
+    from ...services.project_text_service import ProjectTextService
     from ...services.memory_fact_service import MemoryFactService
     from ...services.skill_service import SkillService
     from ...services.workspace_service import WorkspaceService
@@ -292,6 +299,7 @@ class SmartResponseAgent(BaseAgent):
         turn_key_source: Optional[TurnKeySource] = None,
         external_tasks_enabled: bool = False,
         project_prompts: Optional["ProjectPromptService"] = None,
+        project_texts: Optional["ProjectTextService"] = None,
     ):
         super().__init__(config)
         self.execution_context = execution_context
@@ -320,6 +328,8 @@ class SmartResponseAgent(BaseAgent):
         self.workspace_service = workspace_service
         # The project block, key and setting of a project channel's turn (PROJECT_CHANNELS_RFC §5.3); None: no projects.
         self._project_prompts = project_prompts
+        # The drafts of a project's owner texts (`propose_project_text`, decision project_owner_texts_by_draft.md).
+        self._project_texts = project_texts
         # Draws the key of each attempt (SYSTEM_TURN_FINGERPRINT_RFC §4.8); `_run` draws it, as a local.
         self._turn_key_source: TurnKeySource = turn_key_source or draw_turn_key
 
@@ -686,6 +696,18 @@ class SmartResponseAgent(BaseAgent):
                         prompt_user_id, message.context.get("session_id"), d,
                     )
                 )
+
+            # A project's owner texts (decision project_owner_texts_by_draft.md): drafted only on the owner's own
+            # interactive turn in the project's channel (a member's message never runs Smart; a reminder run is not
+            # interactive), for this turn's project only; the owner's save is the one write.
+            if (project is not None and self._project_texts is not None and prompt_user_id
+                    and message.context.get("interactive_delivery")):
+                texts, owner, slug = self._project_texts, prompt_user_id, project.slug
+                tools.append(build_propose_project_text_declaration(texts.brief_heading(project.project_type)))
+                local_tools = dict(local_tools or {})
+                local_tools[PROPOSE_PROJECT_TEXT_TOOL] = make_propose_project_text_handler(
+                    lambda target, text, reason: texts.draft(owner, slug, target, text, reason,
+                                                            origin=DraftOrigin.MODEL))
 
             # Every path, interactive or not (D2, D5): background writes are labelled with their origin, not
             # forbidden. Outside `if skills:` — a skills-store failure must not take the workspace away (§7.1).
@@ -1104,6 +1126,7 @@ def create_smart_response_agent(
     workspace_service: Optional["WorkspaceService"] = None,
     external_tasks_enabled: bool = False,
     project_prompts: Optional["ProjectPromptService"] = None,
+    project_texts: Optional["ProjectTextService"] = None,
 ) -> SmartResponseAgent:
     """Factory function to create SmartResponseAgent."""
     agent_id = f"smart_response_agent_{user_id}" if user_id else "smart_response_agent"
@@ -1141,5 +1164,6 @@ def create_smart_response_agent(
         workspace_service=workspace_service,
         external_tasks_enabled=external_tasks_enabled,
         project_prompts=project_prompts,
+        project_texts=project_texts,
     )
 

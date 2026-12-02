@@ -492,3 +492,97 @@ async def test_no_choice_note_when_the_schema_is_hidden_but_no_tools_are_offered
     assert not request.tools
     assert not any(CHOICE_FIELD in (p.text or "") for p in request.messages[-1].parts)
     assert CHOICE_FIELD in request.response_schema["properties"]   # the schema still carries the field
+
+
+# --- propose_project_text (decision project_owner_texts_by_draft.md) ----------------------------------------------
+
+PROJECT_BRIEF_TEXT = "Purpose: plan the community garden.\nDone when: the plan is approved.\nOut of scope: the shed."
+PROJECT_TEXT_CALL = {"target": "brief", "text": PROJECT_BRIEF_TEXT, "reason": "You set the purpose today."}
+GARDEN_CONTEXT = {"history_session_id": "project:u1:garden-plan", "history_window": "full"}
+
+
+async def _text_world(kit_db):
+    from tests.support.project_text_world import World as TextWorld
+    world = TextWorld(kit_db)
+    await world.create()
+    return world
+
+
+def _offered(request) -> bool:
+    return any(t.get("name") == "propose_project_text" for t in (request.tools or []))
+
+
+async def test_a_proposed_brief_is_stored_as_a_draft_and_delivered_and_the_owners_save_writes_it(kit_db):
+    from src.domain.project_draft_receipt import PROJECT_DRAFT_DELIVERY
+    from tests.support.project_text_world import STATE
+    world = await _text_world(kit_db)
+    llm = ScriptedLLM([tools(("propose_project_text", PROJECT_TEXT_CALL)), text("Press Save to keep it.")])
+
+    response = await smart_rig(llm, project_prompts=world.prompts, project_texts=world.texts).execute(
+        smart_message("the garden plan is for the community", **GARDEN_CONTEXT))
+
+    assert response.status == AgentStatus.SUCCESS
+    stored = world.stored_drafts()["u1:ab12"]
+    assert (stored["kind"], stored["payload"]["text"], stored["reason"], stored["origin"], stored["slug"],
+            stored["payload"]["heading"]) == ("brief", PROJECT_BRIEF_TEXT, "You set the purpose today.", "model", "garden-plan", "Brief")
+    [item] = [i for i in response.delivery_items if i.type == PROJECT_DRAFT_DELIVERY]
+    assert (item.data["code"], item.data["text"], item.data["kind"]) == ("ab12", PROJECT_BRIEF_TEXT, "brief")
+    [(name, result)] = tool_results(llm)
+    assert name == "propose_project_text" and (
+        "posted to the owner right after your answer, as a file with your reason and a Save button" in str(result))
+    assert "Nothing has changed yet" in str(result)
+    assert "Purpose: plan the community garden." not in world.live(STATE)       # nothing written yet
+
+    await world.saves.save("u1", "ab12")
+    assert "Purpose: plan the community garden." in world.live(STATE)
+    project = await world.prompts.load("u1", "garden-plan")
+    assert "Purpose: plan the community garden." in project.block
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+async def test_a_rejected_proposal_comes_back_to_the_model_and_nothing_is_stored(kit_db):
+    world = await _text_world(kit_db)
+    bad = {"target": "brief", "text": "Purpose: x\n## Focus\ny", "reason": "r"}
+    llm = ScriptedLLM([tools(("propose_project_text", bad), ("propose_project_text", {"target": "plan"})),
+                       text("I could not draft it.")])
+
+    response = await smart_rig(llm, project_prompts=world.prompts, project_texts=world.texts).execute(
+        smart_message("go on", **GARDEN_CONTEXT))
+
+    results = [str(r) for _, r in tool_results(llm)]
+    assert "draft rejected" in results[0] and "starts with '## '" in results[0]
+    assert "draft rejected" in results[1] and "target must be 'brief' or 'rules'" in results[1]
+    assert world.stored_drafts() == {} and response.delivery_items == []
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+async def test_a_draft_store_failure_comes_back_as_a_tool_note(kit_db, monkeypatch):
+    world = await _text_world(kit_db)
+
+    async def down(*args, **kwargs):
+        raise RuntimeError("store down")
+    monkeypatch.setattr(world.texts, "draft", down)
+    llm = ScriptedLLM([tools(("propose_project_text", PROJECT_TEXT_CALL)), text("Not now.")])
+
+    await smart_rig(llm, project_prompts=world.prompts, project_texts=world.texts).execute(
+        smart_message("go on", **GARDEN_CONTEXT))
+
+    assert [str(r) for _, r in tool_results(llm)] == ["Tool note: the draft could not be stored."]
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+async def test_the_tool_is_offered_only_on_an_interactive_project_turn(kit_db):
+    world = await _text_world(kit_db)
+    for message, offered in ((smart_message("go on", **GARDEN_CONTEXT), True),
+                             (smart_message("go on", interactive=False, **GARDEN_CONTEXT), False),
+                             (smart_message("go on"), False)):
+        llm = ScriptedLLM([text("done")])
+        await smart_rig(llm, project_prompts=world.prompts, project_texts=world.texts).execute(message)
+        assert _offered(llm.requests[0]) is offered
+    llm = ScriptedLLM([text("done")])
+    await smart_rig(llm, project_prompts=world.prompts).execute(smart_message("go on", **GARDEN_CONTEXT))
+    assert not _offered(llm.requests[0])
+
+
+def test_the_scripted_project_text_call_uses_every_declared_field():
+    assert unused("smart_local", "propose_project_text", [PROJECT_TEXT_CALL]) == []
