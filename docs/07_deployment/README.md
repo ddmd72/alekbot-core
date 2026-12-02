@@ -776,6 +776,11 @@ deploy key unless stated; set one by hand only for a test, a lasting value goes 
   mail stays unconsolidated, nothing is lost). Indexes: `make deploy-indexes` skips vector indexes, so the card vector
   index is created by `scripts/infrastructure/create_email_card_vector_index.sh` (without it the meaning list is skipped
   with one WARNING per search and only the key lists answer); the consolidation composite comes with `make deploy-indexes`.
+- **Project tool-result selection.** `PROJECT_TOOL_RESULT_SELECTION` (main service; off unless `1`/`true`/`yes`/`on`;
+  `src/infrastructure/project_flags.py::tool_result_selection_enabled`; no deploy key): in a project turn Smart's reply
+  carries `tool_result_choices`, the model's keep-full or short-form choice per tool result, and the stored turn's prompt
+  text is built from it (the full results stay in the turn). Off, the schema and the stored text are as before
+  (`docs/10_rfcs/PROJECT_CHANNELS_RFC.md` §5.2 "Trimming tool results"). Turn it on only after measuring the fold.
 - **Memory telemetry.** `MEMORY_TELEMETRY=off` and `MEMORY_SAMPLE_INTERVAL_S` (§ Memory telemetry sink above).
 
 **Drive indexing.**

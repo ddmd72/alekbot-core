@@ -258,6 +258,8 @@ class ProviderCapabilities(BaseModel):
     supports_json_mode: bool = False
     native_grounding: bool = False  # Google Search grounding injected at API level (Gemini only)
     supports_reasoning: bool = False  # Extended reasoning / thinking mode
+    # False when, with tools offered, the response is delivered through a terminal tool whose argument is one string, so the response schema never reaches the model
+    schema_reaches_model_with_tools: bool = True
 
 
 class LLMRequest(BaseModel):
@@ -303,8 +305,8 @@ class LLMRequest(BaseModel):
     # All paths translate to LLMTimeoutError on expiry.
     timeout: Optional[int] = None
     # The orchestrator's key for this execution attempt (SYSTEM_TURN_FINGERPRINT_RFC §4.8): the Claude and Gemini
-    # adapters key the turn anchor with it. None (specialists, consolidation, Lelik) = no keying.
-    turn_key: Optional[str] = None
+    # adapters key the turn anchor with it. None (specialists, consolidation, Lelik) = no keying. Never in a repr.
+    turn_key: Optional[str] = Field(default=None, repr=False)
 
 
 class FinishReason(str, Enum):

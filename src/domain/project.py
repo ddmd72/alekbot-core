@@ -245,15 +245,24 @@ class SessionCut(BaseModel):
 
 class RequestFrame(BaseModel):
     """The request of the last owner turn (§5.5): what the fold resends so its prefix matches the session's cache.
-    `owner_seq` is the seq of the owner turn it belongs to."""
+    `owner_seq` is the seq of the owner turn it belongs to (0 on the frame Smart returns: the handler stamps the stored
+    turn's seq before saving it).
+
+    `generation` is the session generation the turn ran in and `generation_key` the provenance key that generation's
+    system prompt carries (§5.3): the fold keys its final message with it, never with the record's current key, which a
+    cut may have rotated since. The key is stored with the frame because the record keeps only the current
+    generation's key; it adds no exposure, the stored system prompt already holds it verbatim. Both are absent on a
+    frame stored before the fields existed (None / "")."""
     owner_seq: int
     provider: str
     model: str
     thinking_effort: Optional[str] = None
-    system_prompt: str
+    system_prompt: str = Field(repr=False)
     tools: List[Dict[str, Any]] = Field(default_factory=list)
     response_schema: Optional[Dict[str, Any]] = None
     saved_at: datetime
+    generation: Optional[int] = None
+    generation_key: str = Field(default="", repr=False)
 
 
 def turns_to_history(turns: List[ProjectTurn]) -> List[Message]:

@@ -32,7 +32,10 @@ from ..domain.messaging import MEDIA_CONTENT_TYPES, RichContent, SmartResponse, 
 from ..domain.notification_kind import NotificationKind
 from ..domain.notify_result import NotifyResult
 from ..domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY
-from ..domain.project_turn_keys import LAST_PROMPT_TOKENS_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY
+from ..domain.project_turn_keys import (
+    LAST_PROMPT_TOKENS_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY, TOOL_ACTIVITY_PROMPT_METADATA_KEY,
+)
+from ..domain.project_tool_activity import build_turn_prompt_text
 from ..domain.request_context import RequestContext
 from ..domain.ui_messages import UIMessage
 from ..domain.user import PerformanceTier
@@ -716,7 +719,9 @@ class UserNotificationService:
                         await self._project_target.append_background(
                             project, turn_id=fire_key or f"notify:{uuid.uuid4().hex}", text=stored_alert, answer=text,
                             tool_activity=meta.get(TOOL_ACTIVITY_METADATA_KEY) or "",
-                            prompt_tokens=meta.get(LAST_PROMPT_TOKENS_METADATA_KEY))
+                            prompt_tokens=meta.get(LAST_PROMPT_TOKENS_METADATA_KEY),
+                            prompt_text=(build_turn_prompt_text(meta[TOOL_ACTIVITY_PROMPT_METADATA_KEY], text)
+                                         if isinstance(meta.get(TOOL_ACTIVITY_PROMPT_METADATA_KEY), str) else None))
                     except Exception as exc:
                         logger.warning("[Notification] Failed to save project history: %s", exc)
                 elif self._session_store and save_history:

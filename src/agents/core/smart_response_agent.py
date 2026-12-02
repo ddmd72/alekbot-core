@@ -9,10 +9,12 @@ Orchestrates specialists via AgentCoordinator — memory-first, others in parall
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import secrets
 import time
 from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Optional, Dict, Any, List, Tuple
 
 from ..base_agent import BaseAgent
@@ -61,15 +63,24 @@ from ...domain.project import (
     HISTORY_WINDOW_FULL,
     HISTORY_WINDOW_KEY,
     ProjectExecutionSetting,
+    RequestFrame,
     parse_project_session_id,
 )
 from ...domain.project_prompt import project_turn_note_header
-from ...domain.project_turn_keys import PROJECT_EXECUTION_KEY
-from ...domain.project_tool_activity import render_tool_activity
+from ...domain.project_turn_keys import (
+    PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY, TOOL_ACTIVITY_PROMPT_METADATA_KEY,
+)
+from ...domain.tool_history import sanitize_tool_history
+from ...domain.project_tool_activity import (
+    TOOL_RESULT_CHOICES_FIELD, TOOL_RESULT_CHOICES_NOTE, parse_tool_result_choices, render_tool_activity,
+    tool_result_choices_schema,
+)
+from ...domain.system_fingerprint import wrap_system
+from ...infrastructure.project_flags import tool_result_selection_enabled
 from ...infrastructure.turn_key import TurnKeySource, draw_turn_key
 from ...infrastructure.turn_fingerprint import keyed_header, neutralize_history, scrub_reply
 from ...utils.logger import logger
-from ...utils.llm_response_parser import extract_structured_response
+from ...utils.llm_response_parser import extract_envelope_field, extract_structured_response
 from ...infrastructure.skill_tools import (
     build_draft_skill_tool_declaration,
     build_use_skill_tool_declaration,
@@ -478,6 +489,18 @@ class SmartResponseAgent(BaseAgent):
         )
         return ExecutionOverride.for_context(ctx, setting.thinking_effort, pinned=True)
 
+    @staticmethod
+    def _request_frame(request: LLMRequest, eff: _EffectiveExecution, generation: int) -> RequestFrame:
+        """The parts of a project turn's request the fold must send unchanged for its prefix to match the cache: the
+        provider and model that ran, the thinking effort, the system prompt, the tools and the response schema, with
+        the generation and its key (the key the system prompt carries). `owner_seq` is 0: the handler stamps the
+        stored turn's seq. Copies, so a later change to the turn's objects never reaches the frame."""
+        return RequestFrame(
+            owner_seq=0, provider=eff.ctx.provider_name, model=request.model_name, thinking_effort=request.thinking,
+            system_prompt=request.system_instruction or "", tools=copy.deepcopy(request.tools or []),
+            response_schema=copy.deepcopy(request.response_schema), saved_at=datetime.now(timezone.utc),
+            generation=generation, generation_key=request.turn_key or "")
+
     async def _project_context(self, history_session_id: Optional[str]):
         """The project of a `project:` history id (None for any other turn). A project turn with no project prompt
         service wired, or for a project that does not exist, fails: running it without its rules, snapshot and key would
@@ -662,10 +685,18 @@ class SmartResponseAgent(BaseAgent):
                     ),
                 )
 
-            if project and (turn_parts or project.has_skill):
+            select_tool_results = project_mode and tool_result_selection_enabled()
+            # Only where the schema does not reach the model (a provider that delivers the answer through a one-string
+            # terminal tool when tools are offered). Decided from this attempt's provider capabilities, so a rotation
+            # re-decides. In memory only.
+            schema_hidden_with_tools = bool(tools) and not eff.ctx.capabilities.schema_reaches_model_with_tools
+            choice_note = select_tool_results and schema_hidden_with_tools
+            choice_note_in_turn_note = bool(project)
+            if project and (turn_parts or project.has_skill or choice_note):
                 # The per-turn parts end the last user message, keyed: the system prompt and the history before
                 # stay the same between turns (PROJECT_CHANNELS_RFC §5.3). In memory only, never stored.
-                header = project_turn_note_header(project.slug, has_skill=project.has_skill, parts=turn_parts)
+                header = project_turn_note_header(project.slug, has_skill=project.has_skill, parts=turn_parts,
+                                                  tool_result_choices=choice_note)
                 turn_note = MessagePart(text=keyed_header(header, turn_parts, turn_key))
                 last = clean_history[-1]
                 clean_history[-1] = last.model_copy(update={"parts": [*last.parts, turn_note]})
@@ -681,13 +712,19 @@ class SmartResponseAgent(BaseAgent):
                 local_tools[CANCEL_LONG_TURN_TOOL] = make_cancel_long_turn_handler(
                     self.long_turn_registry, prompt_user_id, running)
 
+            if not choice_note_in_turn_note and choice_note:
+                # No project block to carry it (a project turn without a project prompt): the same note, standalone.
+                note = MessagePart(text=wrap_system(TOOL_RESULT_CHOICES_NOTE, turn_key))
+                last = clean_history[-1]
+                clean_history[-1] = last.model_copy(update={"parts": [*last.parts, note]})
+
             engine = DelegationEngine(self.coordinator)
             base_request = LLMRequest(
                 model_name=eff.ctx.model_name,
                 system_instruction=system_prompt,
                 messages=clean_history,
                 tools=tools,
-                response_schema=self._RESPONSE_SCHEMA,
+                response_schema=self._response_schema_for(select_tool_results),
                 thinking=eff.thinking_effort,
                 max_tokens=self.MAX_TOKENS,
                 turn_key=turn_key,
@@ -785,7 +822,16 @@ class SmartResponseAgent(BaseAgent):
             }
             if project_mode:
                 # This turn's tool calls and results as text, for the project session's stored turn (§5.2).
-                metadata["tool_activity"] = render_tool_activity(delegation_result.messages[len(clean_history):])
+                this_turn = delegation_result.messages[len(clean_history):]
+                metadata["tool_activity"] = render_tool_activity(this_turn)
+                if select_tool_results:
+                    # The prompt text only: the full activity above is what the stored turn keeps (§5.2).
+                    choices = parse_tool_result_choices(extract_envelope_field(
+                        delegation_result.terminal_tool_args, delegation_result.text, TOOL_RESULT_CHOICES_FIELD))
+                    metadata[TOOL_ACTIVITY_PROMPT_METADATA_KEY] = render_tool_activity(this_turn, choices)
+            if project:
+                # The request this turn sent, for the fold to resend (§5.5); the handler keeps it after an owner turn.
+                metadata[REQUEST_FRAME_METADATA_KEY] = self._request_frame(base_request, eff, project.generation)
             if history_summary:
                 metadata["response_summary"] = history_summary
             if summary_task:
@@ -844,6 +890,16 @@ class SmartResponseAgent(BaseAgent):
         )
         final_rich = rich if rich else result.structured_data
         return SmartResponse(text=user_text or "", structured_data=final_rich, link_list=link_list), summary
+
+    @classmethod
+    def _response_schema_for(cls, select_tool_results: bool) -> dict:
+        """The response schema; with the project tool-result selection on, one required array more."""
+        if not select_tool_results:
+            return cls._RESPONSE_SCHEMA
+        schema = dict(cls._RESPONSE_SCHEMA)
+        schema["required"] = [*cls._RESPONSE_SCHEMA["required"], TOOL_RESULT_CHOICES_FIELD]
+        schema["properties"] = {**cls._RESPONSE_SCHEMA["properties"], TOOL_RESULT_CHOICES_FIELD: tool_result_choices_schema()}
+        return schema
 
     async def _load_running_jobs(self, user_id: Optional[str], message: AgentMessage) -> list:
         """The user's other long turns still running. A registry failure means none."""
@@ -999,48 +1055,9 @@ class SmartResponseAgent(BaseAgent):
                 )
 
     def _sanitize_tool_history(self, history: List[Message]) -> List[Message]:
-        """Sanitize history to remove invalid tool interactions."""
-        if not history:
-            return history
-
-        cleaned: List[Message] = []
-        pending_tool_call = False
-        for msg in history:
-            has_tool_call = any(part.tool_call for part in msg.parts)
-            has_tool_response = any(part.tool_response for part in msg.parts)
-
-            if has_tool_response and not pending_tool_call:
-                continue
-
-            if cleaned and cleaned[-1].role == msg.role:
-                prev = cleaned[-1]
-                prev_has_response = any(part.tool_response for part in prev.parts)
-
-                if prev_has_response:
-                    continue
-
-                if has_tool_response:
-                    cleaned[-1] = msg
-                else:
-                    prev.parts.extend(msg.parts)
-                continue
-
-            cleaned.append(msg)
-            if has_tool_call:
-                pending_tool_call = True
-            if has_tool_response:
-                pending_tool_call = False
-
-        while cleaned:
-            last = cleaned[-1]
-            has_tool_call = any(part.tool_call for part in last.parts)
-            has_tool_response = any(part.tool_response for part in last.parts)
-            if has_tool_call and not has_tool_response:
-                cleaned.pop()
-                continue
-            break
-
-        return cleaned
+        """Sanitize history to remove invalid tool interactions (shared with the project fold, which must send the
+        same history bytes)."""
+        return sanitize_tool_history(history)
 
 
 def create_smart_response_agent(

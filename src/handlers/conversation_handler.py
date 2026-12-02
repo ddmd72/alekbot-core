@@ -93,9 +93,13 @@ from ..services.document_delivery_service import DocumentDeliveryService
 from ..services.channel_binding_service import ChannelBindingService
 from ..domain.channel_binding import ChannelBinding
 from ..domain.session_mode import SessionMode
-from ..domain.project import UNANSWERED_FALLBACK, HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, project_session_id
+from ..domain.project import (
+    UNANSWERED_FALLBACK, HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, RequestFrame, project_session_id,
+)
+from ..domain.project_tool_activity import build_turn_prompt_text
 from ..domain.project_turn_keys import (
-    FALLBACK_ANSWER_METADATA_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, TOOL_ACTIVITY_METADATA_KEY,
+    FALLBACK_ANSWER_METADATA_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY,
+    TOOL_ACTIVITY_METADATA_KEY, TOOL_ACTIVITY_PROMPT_METADATA_KEY,
 )
 from ..utils.telemetry import get_trace_ids
 
@@ -1294,18 +1298,37 @@ class ConversationHandler(ConversationHandlerPort):
             await self._save_unanswered_owner_message(mode, text, started_at, turn_id)
             return
         tokens = meta.get(LAST_PROMPT_TOKENS_METADATA_KEY)
+        # With the tool-result selection on, Smart sends the activity with the model's short forms: it makes the turn's
+        # prompt text; the full `tool_activity` is stored beside it unchanged. Absent -> the service's default.
+        prompt_activity = meta.get(TOOL_ACTIVITY_PROMPT_METADATA_KEY)
+        prompt_text = build_turn_prompt_text(prompt_activity, answer) if isinstance(prompt_activity, str) else None
         try:
-            await retry_store_write(
+            turn = await retry_store_write(
                 lambda: self._projects.append_owner_turn(   # type: ignore[union-attr]
                     mode.project_owner_id, mode.project_slug, turn_id=turn_id,
                     started_at=started_at or datetime.now(timezone.utc), text=text,
                     tool_activity=meta.get(TOOL_ACTIVITY_METADATA_KEY) or "", answer=answer,
-                    prompt_tokens=tokens if isinstance(tokens, int) else None),
+                    prompt_tokens=tokens if isinstance(tokens, int) else None, prompt_text=prompt_text),
                 label="Project turn save", max_attempts=3)
             self._log_project_turn("owner", mode.project_slug)
         except Exception as e:
             logger.error("❌ [ConversationHandler] project turn save failed for %s: %s", mode.project_slug, e,
                          exc_info=True)
+            return
+        frame = meta.get(REQUEST_FRAME_METADATA_KEY)
+        if turn is not None and isinstance(frame, RequestFrame):
+            await self._save_request_frame(mode, frame.model_copy(
+                update={"owner_seq": turn.seq, "saved_at": datetime.now(timezone.utc)}))
+
+    async def _save_request_frame(self, mode: SessionMode, frame: RequestFrame) -> None:
+        """Keep the owner turn's request frame for the fold (PROJECT_CHANNELS_RFC §5.5). Only an owner turn's: member
+        turns never reach Smart and background turns are stored by notify, which keeps no frame. A failed write is
+        logged: the fold then rebuilds its frame (the cache is lost, nothing else)."""
+        try:
+            await self._projects.save_request_frame(   # type: ignore[union-attr]
+                mode.project_owner_id, mode.project_slug, frame)
+        except Exception:
+            logger.error("[ProjectTurn] request frame not stored for %s", mode.project_slug, exc_info=True)
 
     async def _save_unanswered_owner_message(self, mode: SessionMode, text: str, started_at: Optional[datetime],
                                              turn_id: str) -> None:

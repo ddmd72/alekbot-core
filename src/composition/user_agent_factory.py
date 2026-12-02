@@ -74,6 +74,7 @@ from ..infrastructure.agent_config import (
 from ..agents.agent_runtime import AgentRuntime
 from ..agents.core.quick_response_agent import create_quick_response_agent
 from ..agents.core.smart_response_agent import create_smart_response_agent
+from ..agents.project_fold_agent import ProjectFoldAgent, create_project_fold_agent
 from ..infrastructure.task_execution_resolver import TaskExecutionResolver
 from ..services.history_summary_service import HistorySummaryService
 from ..agents.core.router_agent import create_router_agent
@@ -119,6 +120,7 @@ from ..domain.account_log_id import short_account_id
 if TYPE_CHECKING:
     from ..infrastructure.agent_coordinator import AgentCoordinator
     from ..services.localization_service import LocalizationService
+    from ..services.project_session_service import ProjectSessionService
     from ..ports.language_service_port import LanguageServicePort
 
 
@@ -878,6 +880,28 @@ class UserAgentFactory(AgentFactoryPort):
         "Unknown recipient". Raises what the build raises (the coordinator logs it)."""
         await self.ensure_agents_for_user(user_id)
         return True
+
+    async def build_project_fold_agent(self, user_id: str, sessions: ProjectSessionService) -> ProjectFoldAgent:
+        """A fold agent for the user's project fold (PROJECT_CHANNELS_RFC §5.5), for the `project_fold` worker task,
+        which passes the graph's project session service (`ApplicationGraph.projects.sessions`). Never routed: not
+        registered and not cached (one per fold), bound to the runtime so its call is billed and recorded. Built from
+        the user's cached context (the profile read and the active check of `ensure_agents_for_user`), with Smart's
+        resolver and the user's settings: the fold resolves its provider as Smart's project turn does. Raises when the
+        user is unknown or inactive."""
+        cached = await self.ensure_agents_for_user(user_id)
+        ctx: _UserContext = cached["_user_context"]  # type: ignore[assignment]
+        agent = create_project_fold_agent(
+            user_id=user_id,
+            execution_context=self.context_builder.build("smart", ctx.model_settings),
+            prompt_builder=ctx.prompt_builder,
+            resolver=TaskExecutionResolver(self.context_builder),
+            user_config=ctx.model_settings,
+            sessions=sessions,
+            user_timezone=ctx.user_profile.config.timezone,
+        )
+        agent.bind_runtime(AgentRuntime(coordinator=self.coordinator, prompt_content_store=self.prompt_content_store,
+                                        quota_service=self.quota_service))
+        return agent
 
     # -- Builder methods: one per lazy agent type -----------------------
 

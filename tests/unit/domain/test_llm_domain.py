@@ -106,6 +106,9 @@ class TestProviderCapabilities:
         assert caps.supports_reasoning is False
         assert caps.max_context_window == 32000
 
+    def test_the_response_schema_reaches_the_model_with_tools_by_default(self):
+        assert ProviderCapabilities().schema_reaches_model_with_tools is True
+
     def test_custom_capabilities(self):
         caps = ProviderCapabilities(native_tools=True, context_caching=True, max_context_window=128000)
         assert caps.native_tools is True
@@ -290,3 +293,12 @@ class TestAppendUserDirective:
 
         assert out.messages[-1].role == "user"
         assert out.messages[-1].parts[0].text == "PARAPHRASE"
+
+
+
+def test_an_llm_requests_repr_and_str_never_show_its_turn_key():
+    from src.domain.llm import LLMRequest as _Request
+
+    request = _Request(model_name="model-x", messages=[], turn_key="lamp-orbit-fern")
+    assert "lamp-orbit-fern" not in repr(request) and "lamp-orbit-fern" not in str(request)
+    assert request.turn_key == "lamp-orbit-fern"
