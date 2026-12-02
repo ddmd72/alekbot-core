@@ -108,6 +108,14 @@ class ProjectReply:
                               for message, fields in self.lines)
 
 
+@dataclass(frozen=True)
+class ProjectApplied:
+    """What the save of a projects specialist's proposal came to: `done` when it wrote what it proposed; `reply` the
+    `$project` answer of what happened (the creation or the bind, or why not)."""
+    done: bool
+    reply: ProjectReply
+
+
 def _field_text(value: FieldValue, text: Callable[[UIMessage, Mapping[str, str]], str]) -> str:
     if isinstance(value, ProjectReply):
         return value.render(text, "\n")

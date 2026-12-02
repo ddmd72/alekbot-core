@@ -148,6 +148,9 @@ _DEFAULT_AGENT_TIERS: Dict[str, "PerformanceTier"] = {
     # The task specialist (EXTERNAL_TASK_QUEUE_RFC §5.3): rare calls, the brief is copied verbatim and checked in code,
     # so a mid model is enough.
     "external_tasks": PerformanceTier.BALANCED,
+    # The projects specialist: rare calls that choose a project's type, modules and model and write its Brief; a mid
+    # model with medium effort, every proposal checked in code before the owner sees it.
+    "projects": PerformanceTier.BALANCED,
     # Single LLM call crafts the Aurora prompt (RFC decision #1: full LLM agent
     # specifically because ECO-quality crafting degrades the technique clusters
     # — text-heavy layouts, asset-set style-locking — the RFC identified as

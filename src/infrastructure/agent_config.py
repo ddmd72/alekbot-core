@@ -526,6 +526,28 @@ EXTERNAL_TASKS = ExternalTaskAgentConfig()
 
 
 # ---------------------------------------------------------------------------
+# ProjectsAgent (src/agents/projects_agent.py)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class ProjectsAgentConfig:
+    max_tokens: int = 8192            # one proposal carries a Brief of up to 4000 characters and its reasons
+    max_turns: int = 6                # read, propose, correct a refused proposal, note
+    # The hard timeout around execute() is a backstop only: the soft deadline ends every run first and the answer is
+    # built from what ran, so a stored proposal is never lost to a slow last turn.
+    timeout_ms: int = 120_000
+    soft_deadline_s: float = 90.0
+    caller_margin_s: float = 10.0     # earlier under the caller's turn clock or its own timeout, by this much
+    call_timeout_s: int = 60          # one LLM call at most; clamped to the time left
+    # Choosing a type, modules and a model and writing the Brief is judgement; what must hold is checked in code. A
+    # user's agent_thinking["projects"] wins.
+    thinking_effort: str = "medium"
+
+
+PROJECTS = ProjectsAgentConfig()
+
+
+# ---------------------------------------------------------------------------
 # DocPlannerAgent (src/agents/doc_planner_agent.py)
 # ---------------------------------------------------------------------------
 

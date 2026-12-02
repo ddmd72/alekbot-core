@@ -1,0 +1,5 @@
+blueprint_id: projects_agent_v1
+class_order:
+- cognitive_process
+- output_format
+outer_class: ProjectsAgent extends Agent

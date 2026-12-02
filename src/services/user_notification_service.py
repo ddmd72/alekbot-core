@@ -32,6 +32,7 @@ from ..domain.messaging import MEDIA_CONTENT_TYPES, RichContent, SmartResponse, 
 from ..domain.notification_kind import NotificationKind
 from ..domain.notify_result import NotifyResult
 from ..domain.project_draft_receipt import SAVE_BUTTON_PLATFORMS as PROJECT_SAVE_BUTTON_PLATFORMS
+from ..domain.project_draft_receipt import button_label as project_button_label
 from ..domain.project_draft_receipt import render as render_project_draft
 from ..domain.project_draft_receipt import save_button_message as project_save_button
 from ..domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY
@@ -119,18 +120,22 @@ async def post_project_draft_to(channel: Any, data: Mapping[str, Any], strings: 
     """Post a project draft to `channel` (a `ResponseChannel`), the one implementation the chat turn
     (`ConversationHandler`) and the fold's post (`post_project_draft`) share (decision
     `project_owner_texts_by_draft.md`): the literal notice of its kind (for an owner text: the exact new text as its
-    file, then the project, the part and the reason in a literal message), then the `$project save` command alone. On a platform with buttons and with
-    `buttons` wired, the command message carries one «Save» button whose press saves as the pasted command does; when
-    that post fails (logged) the command is sent alone. A failure of the notice is raised and no command is sent: the
-    owner never saves text they were not shown."""
+    file, then the project, the part and the reason in a literal message; for a new project its Brief as the file; a
+    bind has no file), then the `$project save` command alone. On a platform with buttons and with `buttons` wired,
+    the command message carries one button labelled for its kind («Save», «Create project here», «Create without a
+    channel», «Bind here») whose press saves as the pasted command does; when that post fails (logged) the command is
+    sent alone. A failure of the notice is raised and no command is sent: the owner never saves text they were not
+    shown."""
     notice, command = render_project_draft(data, strings)
-    await channel.send_file(content=notice.content, filename=notice.filename, title=notice.title, thread_id=thread_id)
+    if notice.text:
+        await channel.send_file(content=notice.content, filename=notice.filename, title=notice.title,
+                                thread_id=thread_id)
     await channel.send_literal(notice.message, thread_id)
     platform = getattr(channel, "platform", None)
     if buttons is not None and platform in PROJECT_SAVE_BUTTON_PLATFORMS:
         try:
-            message = project_save_button(str(data.get("slug") or ""), str(data.get("code") or ""),
-                                          strings(UIMessage.PROJECT_DRAFT_SAVE_BUTTON))
+            label = project_button_label(str(data.get("kind") or ""), bool(data.get("channel", True)))
+            message = project_save_button(str(data.get("slug") or ""), str(data.get("code") or ""), strings(label))
             if thread_id:
                 await buttons.post_reply(platform, channel.channel_id, message, thread_id)
             else:

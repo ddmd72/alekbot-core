@@ -103,6 +103,7 @@ if TYPE_CHECKING:
     from ...services.history_summary_service import HistorySummaryService
     from ...services.project_prompt_service import ProjectPromptService
     from ...services.project_text_service import ProjectTextService
+    from ...services.project_management_service import ProjectManagementService
     from ...services.memory_fact_service import MemoryFactService
     from ...services.skill_service import SkillService
     from ...services.workspace_service import WorkspaceService
@@ -114,6 +115,8 @@ if TYPE_CHECKING:
 # Smart's offer plus the one internal intent it adds itself, under its gate (EXTERNAL_TASK_QUEUE_RFC §5.3): an explicit
 # allowlist may name an internal intent (decisions/allowlist_names_internal_intent.md).
 _EXTERNAL_TASKS_OFFER = replace(SMART_RESPONSE, allowed_intents=frozenset({Intent.WORK_WITH_EXTERNAL_TASKS}))
+# The projects specialist's internal intent, added the same way under its own gate (`_offer_projects`).
+_PROJECTS_OFFER = replace(SMART_RESPONSE, allowed_intents=frozenset({Intent.MANAGE_PROJECT}))
 
 
 @dataclass(frozen=True)
@@ -300,6 +303,7 @@ class SmartResponseAgent(BaseAgent):
         external_tasks_enabled: bool = False,
         project_prompts: Optional["ProjectPromptService"] = None,
         project_texts: Optional["ProjectTextService"] = None,
+        project_management: Optional["ProjectManagementService"] = None,
     ):
         super().__init__(config)
         self.execution_context = execution_context
@@ -330,6 +334,8 @@ class SmartResponseAgent(BaseAgent):
         self._project_prompts = project_prompts
         # The drafts of a project's owner texts (`propose_project_text`, decision project_owner_texts_by_draft.md).
         self._project_texts = project_texts
+        # Where the projects specialist is offered (`manage_project`, alek-ops design project_conversational_management.md).
+        self._project_management = project_management
         # Draws the key of each attempt (SYSTEM_TURN_FINGERPRINT_RFC §4.8); `_run` draws it, as a local.
         self._turn_key_source: TurnKeySource = turn_key_source or draw_turn_key
 
@@ -669,7 +675,8 @@ class SmartResponseAgent(BaseAgent):
             # turn. The specialist repeats the gate in code and checks the flag fresh.
             offer_external_tasks = bool(
                 prompt_user_id and self._entry_chain_holds(message) and self._external_tasks_enabled)
-            offered, turned_off = await self._offered_intents(offer_external_tasks, prompt_user_id)
+            offer_projects = await self._offer_projects(message, project is not None, prompt_user_id)
+            offered, turned_off = await self._offered_intents(offer_external_tasks, prompt_user_id, offer_projects)
             tools = self._get_tool_declarations(offer_external_tasks, offered, turned_off)
             local_tools = None
             if skills:
@@ -918,6 +925,28 @@ class SmartResponseAgent(BaseAgent):
         chain = list(message.context.get(AgentCoordinator.CALL_CHAIN_KEY) or [])
         return chain == (list(VOICE_CALL_CHAIN) if entry is TaskEntry.VOICE else [])
 
+    async def _offer_projects(self, message: AgentMessage, project_turn: bool, user_id: Optional[str]) -> bool:
+        """Whether this turn offers the projects specialist: the owner's own interactive turn on Slack (the proposal's
+        button lives there), reached by nothing (no call chain), in a place where projects are managed: his project's
+        channel (a project turn), or by `ProjectManagementService.place` an unbound channel that passes every BIND check
+        or his primary chat. A failed read offers nothing (logged). The specialist repeats the gate in code."""
+        from ...infrastructure.agent_coordinator import AgentCoordinator
+        context = message.context
+        if (self._project_management is None or not user_id or task_entry(context) is not TaskEntry.CHAT
+                or context.get(AgentCoordinator.CALL_CHAIN_KEY) or context.get("origin_platform") != "slack"):
+            return False
+        if project_turn:
+            return True
+        metadata = context.get("metadata") or {}
+        try:
+            place = await self._project_management.place(
+                user_id, "slack", str(context.get("origin_channel_id") or ""),
+                str(metadata.get("channel_type") or "") if isinstance(metadata, dict) else "")
+        except Exception as e:
+            logger.warning("[SmartResponseAgent] project place not read; projects not offered: %s", type(e).__name__)
+            return False
+        return place is not None
+
     def _build_smart_response(
         self, result: DelegationResult, *, silence_allowed: bool = False,
     ) -> tuple[SmartResponse, Optional[str]]:
@@ -1030,12 +1059,13 @@ class SmartResponseAgent(BaseAgent):
         return await self.history_summary_service.summarize_model_response(response_text)
 
     async def _offered_intents(
-        self, offer_external_tasks: bool, user_id: Optional[str],
+        self, offer_external_tasks: bool, user_id: Optional[str], offer_projects: bool = False,
     ) -> Tuple[List[Dict[str, Any]], bool]:
         """The intents the delegate tool offers this user: Smart's own offer without the intents turned off on the
         user's profile, plus the external task specialist's internal intent when `offer_external_tasks` (Smart's gate
-        held) and that intent is available to the user too. Also whether the profile removed an intent of Smart's own offer
-        (the declaration then says so; the external task offer is another gate and does not count). A courtesy only:
+        held) and that intent is available to the user too, and the projects specialist's when `offer_projects`, under
+        the same rule. Also whether the profile removed an intent of Smart's own offer
+        (the declaration then says so; the internal offers are other gates and do not count). A courtesy only:
         `handle_delegation` is the enforcement."""
         if not self.coordinator:
             return [], False
@@ -1043,6 +1073,8 @@ class SmartResponseAgent(BaseAgent):
         turned_off = len(intents) < len(self.coordinator.get_available_intents_for(self._descriptor))
         if offer_external_tasks and await self.coordinator.is_intent_available(Intent.WORK_WITH_EXTERNAL_TASKS, user_id):
             intents = [*intents, *self.coordinator.get_available_intents_for(_EXTERNAL_TASKS_OFFER)]
+        if offer_projects and await self.coordinator.is_intent_available(Intent.MANAGE_PROJECT, user_id):
+            intents = [*intents, *self.coordinator.get_available_intents_for(_PROJECTS_OFFER)]
         return intents, turned_off
 
     def _get_tool_declarations(
@@ -1127,6 +1159,7 @@ def create_smart_response_agent(
     external_tasks_enabled: bool = False,
     project_prompts: Optional["ProjectPromptService"] = None,
     project_texts: Optional["ProjectTextService"] = None,
+    project_management: Optional["ProjectManagementService"] = None,
 ) -> SmartResponseAgent:
     """Factory function to create SmartResponseAgent."""
     agent_id = f"smart_response_agent_{user_id}" if user_id else "smart_response_agent"
@@ -1165,5 +1198,6 @@ def create_smart_response_agent(
         external_tasks_enabled=external_tasks_enabled,
         project_prompts=project_prompts,
         project_texts=project_texts,
+        project_management=project_management,
     )
 

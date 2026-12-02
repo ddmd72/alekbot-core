@@ -142,6 +142,7 @@ Send a command yourself, as its own message starting with `$`: it runs at once, 
 
 ## Projects
 - `$project NAME TYPE` — turns this Slack channel into the workroom of one long piece of work: `goal` for work toward a result that ends, `area` for something you keep up with no end. Make a new private channel for it and invite me first (not a public or shared channel, not a group conversation). Nothing said there goes into your memory: it stays in the project, and I keep the project's files — where the work stands, its log and every earlier conversation — under `projects/NAME/` in your working files. NAME: lower-case Latin letters, digits and hyphens.
+- Or just tell me: in a private channel made for the work, or in your main chat, describe what you want to do, and I'll propose the whole project (name, type, modules, brief and model, with what the model costs) for you to create with one button. In a project's channel, tell me what to change in it.
 - Modules, at creation (`$project NAME TYPE MODULE ...`) or later (`$project add MODULE`): `catalogue:kind=people,fields=role,contact` keeps one record per named thing of one kind (people, sources, terms) with the fields you choose; `learning` keeps material to review and mistakes to stop making.
 - `$project` — which project this channel holds; `$project list` (in your main chat) — your projects, the types and the modules.
 - `$project NAME` in another channel — moves a project there; the conversation continues.
@@ -403,7 +404,27 @@ Send a command yourself, as its own message starting with `$`: it runs at once, 
     UIMessage.PROJECT_MODULE_ADDED.value: "Module `{module}` is attached to project `{slug}`; its files: {files}. I follow its rules from your next message, and the project's next fold reads them.",
     UIMessage.PROJECT_UNBOUND.value: 'This channel is an ordinary chat again. Project `{slug}` and its files stay; the conversation held here is being folded into them now. `$project {slug}` in any channel opens it again.',
     UIMessage.PROJECT_UNBOUND_FOLD_NOT_QUEUED.value: "This channel is an ordinary chat again. Project `{slug}` and its files stay, and so does the conversation held here: it could not be folded into the files just now, nothing is lost, and the project's next fold takes it. `$project {slug}` in any channel opens it again.",
-    UIMessage.PROJECT_NOT_AVAILABLE_YET.value: '`$project {word}` is not available yet.',
+    UIMessage.PROJECT_TALK_INSTEAD.value: "`$project {word}` is not a command: tell me in the project's channel what you want changed, and I'll propose it for you to confirm with one click.",
+    UIMessage.PROJECT_NEW_DRAFT_HERE.value: "Proposal: a new project `{slug}`, with this channel as its workroom. The file above is its {heading} as I would write it. Nothing is created until you press «Create project here» or paste the command that follows.",
+    UIMessage.PROJECT_NEW_DRAFT_NO_CHANNEL.value: "Proposal: a new project `{slug}`, without a channel for now. The file above is its {heading} as I would write it. Nothing is created until you press «Create without a channel» or paste the command that follows. Later, in a new private channel made for it, tell me the channel is for this project.",
+    UIMessage.PROJECT_NEW_TYPE_LINE.value: "Type: {type}. Why: {reason}",
+    UIMessage.PROJECT_NEW_MODULES_LINE.value: "Modules: {modules}. Why: {reason}",
+    UIMessage.PROJECT_NEW_MODULES_NONE.value: "none",
+    UIMessage.PROJECT_NEW_MODEL_LINE.value: "Model: {model}; cost {cost}, {ratio} the price of your main setting. Why: {reason}",
+    UIMessage.PROJECT_COST_LOW.value: "low",
+    UIMessage.PROJECT_COST_MEDIUM.value: "medium",
+    UIMessage.PROJECT_COST_HIGH.value: "high",
+    UIMessage.PROJECT_COST_VERY_HIGH.value: "very high",
+    UIMessage.PROJECT_COST_UNKNOWN.value: "unknown",
+    UIMessage.PROJECT_BIND_DRAFT.value: "Proposal: make this channel the workroom of your project `{slug}`. Why: {reason} Nothing changes until you press «Bind here» or paste the command that follows.",
+    UIMessage.PROJECT_CREATE_HERE_BUTTON.value: "Create project here",
+    UIMessage.PROJECT_CREATE_NO_CHANNEL_BUTTON.value: "Create without a channel",
+    UIMessage.PROJECT_BIND_HERE_BUTTON.value: "Bind here",
+    UIMessage.PROJECT_CREATED_NO_CHANNEL.value: "Project `{slug}` (`{template}`) is created, without a channel; its files are under `projects/{slug}/` in your working files. To work on it, make a private channel, invite me and tell me the channel is for this project.",
+    UIMessage.PROJECT_PROPOSAL_STALE.value: "Not done: this proposal is out of date, a newer one replaced it. Use the latest one, or ask me again.",
+    UIMessage.PROJECT_PROPOSAL_EXISTS.value: "Not created: you already have a project `{slug}`. Ask me to make this channel its workroom, or for another name.",
+    UIMessage.PROJECT_PROPOSAL_NO_PROJECT.value: "Not done: you have no project `{slug}` any more.",
+    UIMessage.PROJECT_PROPOSAL_CHANGED.value: "Not done, something changed since the proposal: {reason}. Ask me for a new one.",
     UIMessage.PROJECT_TEXT_DRAFT_TURN.value: 'Draft of the {part} of project {slug}: the whole new text is in the file above. Nothing has changed yet: it is saved only when you press Save or paste the command that follows.',
     UIMessage.PROJECT_TEXT_DRAFT_FOLD.value: 'The fold of project {slug} proposes a new {part}: the whole new text is in the file above. Nothing has changed: it is saved only when you press Save or paste the command that follows.',
     UIMessage.PROJECT_TEXT_REASON_LINE.value: 'Why: {reason}',

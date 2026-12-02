@@ -1,0 +1,272 @@
+"""The projects specialist's local tools (alek-ops design `project_conversational_management.md`): two reads and two
+proposals, served by the DelegationEngine of `ProjectsAgent`, built per execution with the owner and the place bound
+by the caller (`ProjectManagementService.place`), never taken from the model.
+
+The reads change nothing. A proposal changes nothing either: it is checked and stored as a project draft, and the tool
+returns the delivery item the chat handler posts after the answer (the notice with the Brief as a file, the reasons and
+the cost, the `$project save` command and the button). Only the owner's click or pasted command writes.
+
+Public interface:
+    build_get_project_declaration(place_kind) -> dict
+    build_list_projects_declaration() -> dict
+    build_propose_new_project_declaration(place_kind, types, modules, providers, efforts) -> dict
+    build_propose_bind_declaration() -> dict
+    make_get_project_handler(read) / make_list_projects_handler(read)
+    make_propose_new_project_handler(propose) / make_propose_bind_handler(propose)
+"""
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+
+from ..domain.agent import DeliveryItem
+from ..domain.exceptions import ProjectDraftRejected
+from ..domain.llm import ToolCall
+from ..domain.project_cost_table import SMART_TIERS
+from ..domain.project_draft import ProjectDraftStored
+from ..domain.project_draft_receipt import PROJECT_DRAFT_DELIVERY, draft_data
+from ..domain.project_management_texts import (
+    GET_PROJECT_TOOL,
+    LIST_PROJECTS_TOOL,
+    PROPOSE_BIND_TOOL,
+    PROPOSE_NEW_PROJECT_TOOL,
+)
+from ..domain.project_owner_text import BRIEF_MAX_CHARS, REASON_MAX_CHARS
+from ..domain.project_proposal import ProjectPlaceKind
+from ..utils.logger import logger
+from .delegation_engine import LocalToolHandler, ToolResult
+
+ReadOne = Callable[[Optional[str]], Awaitable[str]]
+ReadAll = Callable[[], Awaitable[str]]
+ProposeNew = Callable[[Mapping[str, Any]], Awaitable[Tuple[ProjectDraftStored, str]]]
+ProposeBind = Callable[[str, str], Awaitable[ProjectDraftStored]]
+
+_REASON = f"At most {REASON_MAX_CHARS} characters, in the owner's language."
+
+
+def build_get_project_declaration(place_kind: ProjectPlaceKind) -> Dict[str, Any]:
+    here = (" In this channel only its own project can be read, and the name may be left out."
+            if place_kind is ProjectPlaceKind.PROJECT else "")
+    return {
+        "name": GET_PROJECT_TOOL,
+        "description": (
+            "Reads one of the owner's projects and changes nothing: its type, its modules, the model it runs on with "
+            "that model's cost, its channel, how many times its session has been folded into its files, and, from "
+            "its state as the current session started, the Passport (status and dates), the owner's Brief and the "
+            "next step. Use it to answer the owner about a project, and before proposing anything that depends on "
+            "one." + here
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {"slug": {"type": "string", "description": "The project's name, exactly as stored."}},
+            "required": [],
+        },
+    }
+
+
+def build_list_projects_declaration() -> Dict[str, Any]:
+    return {
+        "name": LIST_PROJECTS_TOOL,
+        "description": (
+            "Lists every project of the owner with its type, modules and channel, and changes nothing. It names every "
+            "project and where it lives, so it answers only in the owner's main chat; anywhere else it says so."
+        ),
+        "parameters": {"type": "object", "properties": {}, "required": []},
+    }
+
+
+def build_propose_new_project_declaration(place_kind: ProjectPlaceKind, types: Sequence[str], modules: Sequence[str],
+                                          providers: Sequence[str], efforts: Sequence[str]) -> Dict[str, Any]:
+    """`types`, `modules`, `providers` and `efforts` are the built types, the built modules, the providers Smart runs on
+    here and the thinking efforts it takes."""
+    where = ("It is proposed with this channel as the project's workroom: the owner's click creates the project and "
+             "binds this channel to it." if place_kind is ProjectPlaceKind.UNBOUND else
+             "It is proposed without a channel: the owner's click creates the project, and he binds it later by "
+             "telling you in a new channel that the channel is for it.")
+    return {
+        "name": PROPOSE_NEW_PROJECT_TOOL,
+        "description": (
+            "Proposes a new project, whole: its name, its type, its modules, its Brief and the model it runs on, each "
+            "choice with the reason the owner reads next to it. It creates nothing by itself. Code checks the "
+            "proposal (the name is free and well formed, the type is built, the modules and their parameters "
+            "compose with it, the Brief fits, the model is one Smart runs on here) and either refuses it with the "
+            "reason, which you fix and propose again, or stores it and posts it to the owner after your answer: the "
+            "Brief as a file, each choice with its reason, the model with its cost class and its ratio to the "
+            "owner's main setting, and a button. " + where + " A later proposal in the same place replaces this "
+            "one, so a correction from the owner is simply a new proposal; the same proposal made twice is refused, "
+            "because an ignored proposal is the owner's answer."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "slug": {"type": "string", "description": (
+                    "The project's name: lower-case Latin letters, digits and hyphens, at most 64, short and telling "
+                    "the work apart from the owner's other projects. It names the project's folder and is how the "
+                    "owner refers to it.")},
+                "project_type": {"type": "string", "enum": list(types), "description": (
+                    "The built type whose shape fits the work, as the catalogue in your instructions describes it.")},
+                "modules": {
+                    "type": "array",
+                    "description": (
+                        "The modules the work needs from the start, each with its parameters as the catalogue gives "
+                        "them; an empty list when it needs none. A module the work may need later is not proposed "
+                        "now."),
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string", **({"enum": list(modules)} if modules else {})},
+                            "params": {
+                                "type": "array",
+                                "description": "The module's parameters; a list parameter takes several values.",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {"name": {"type": "string"},
+                                                   "values": {"type": "array", "items": {"type": "string"}}},
+                                    "required": ["name", "values"],
+                                },
+                            },
+                        },
+                        "required": ["name", "params"],
+                    },
+                },
+                "brief": {"type": "string", "description": (
+                    "The body of the type's owner-only section (its heading is in the catalogue; leave the heading "
+                    "out), in the shape the catalogue shows, written from the owner's own words: what the project is "
+                    "for, when it is done (for an Area, the standard kept), what is out of scope, the constraints. It "
+                    "binds every later session of the project, so state only what the owner said or confirmed; write "
+                    "'-' where he said nothing. No line may start with '## '. At most "
+                    f"{BRIEF_MAX_CHARS} characters.")},
+                "provider": {"type": "string", "enum": list(providers), "description": (
+                    "The provider of the model the project runs on, from the cost table.")},
+                "tier": {"type": "string", "enum": [t.value for t in SMART_TIERS], "description": (
+                    "The tier of that provider, from the cost table.")},
+                "thinking_effort": {"type": "string", "enum": list(efforts), "description": (
+                    "How hard the model thinks before answering: more effort is slower and costs more output. Leave "
+                    "it out to keep the provider's default.")},
+                "type_reason": {"type": "string", "description": "Why this type fits the work. " + _REASON},
+                "modules_reason": {"type": "string", "description": (
+                    "Why these modules, or why none is needed yet. " + _REASON)},
+                "model_reason": {"type": "string", "description": (
+                    "Why this model for this work, against the owner's main setting: what the work needs and what "
+                    "it costs. " + _REASON)},
+            },
+            "required": ["slug", "project_type", "modules", "brief", "provider", "tier", "type_reason",
+                         "modules_reason", "model_reason"],
+        },
+    }
+
+
+def build_propose_bind_declaration() -> Dict[str, Any]:
+    return {
+        "name": PROPOSE_BIND_TOOL,
+        "description": (
+            "Proposes making this channel the workroom of one of the owner's existing projects (moving it here if it "
+            "has another channel; the conversation there continues here). It changes nothing by itself: code checks "
+            "that the project exists and stores the proposal, posted to the owner after your answer with a button. "
+            "Use it when the owner says this channel is for one of his projects. The same proposal made twice is "
+            "refused."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "slug": {"type": "string", "description": "The project's name, exactly as stored."},
+                "reason": {"type": "string", "description": (
+                    "Which of the owner's words this follows from, in one sentence. " + _REASON)},
+            },
+            "required": ["slug", "reason"],
+        },
+    }
+
+
+def make_get_project_handler(read: ReadOne) -> LocalToolHandler:
+    async def handle(tool_call: ToolCall) -> ToolResult:
+        slug = (tool_call.args or {}).get("slug")
+        return await _read(tool_call, lambda: read(slug if isinstance(slug, str) and slug else None))
+    return handle
+
+
+def make_list_projects_handler(read: ReadAll) -> LocalToolHandler:
+    async def handle(tool_call: ToolCall) -> ToolResult:
+        return await _read(tool_call, read)
+    return handle
+
+
+async def _read(tool_call: ToolCall, read: Callable[[], Awaitable[str]]) -> ToolResult:
+    try:
+        return ToolResult(name=tool_call.name, result_str=await read())
+    except Exception as e:
+        logger.error("[%s] read failed: %s", tool_call.name, type(e).__name__)
+        return ToolResult(name=tool_call.name, result_str="Tool error: the project could not be read just now.",
+                          failed=True)
+
+
+def make_propose_new_project_handler(propose: ProposeNew) -> LocalToolHandler:
+    async def handle(tool_call: ToolCall) -> ToolResult:
+        args = tool_call.args or {}
+        texts = ("slug", "project_type", "brief", "provider", "tier", "type_reason", "modules_reason", "model_reason")
+        if not all(isinstance(args.get(k), str) for k in texts) or not isinstance(args.get("modules"), list):
+            return _rejected(tool_call, f"{', '.join(texts)} must be text and modules a list")
+        effort = args.get("thinking_effort")
+        if effort is not None and not isinstance(effort, str):
+            return _rejected(tool_call, "thinking_effort must be text or left out")
+        try:
+            stored, heading = await propose(args)
+        except ProjectDraftRejected as e:
+            logger.info("[%s] rejected: %s", tool_call.name, e)
+            return _rejected(tool_call, str(e))
+        except Exception as e:
+            logger.error("[%s] not stored: %s", tool_call.name, type(e).__name__)
+            return ToolResult(name=tool_call.name, result_str="Tool error: the proposal could not be stored.",
+                              failed=True)
+        return ToolResult(
+            name=tool_call.name,
+            result_str=(
+                f"Tool note: Done. The proposal of project {stored.draft.slug} is stored and is posted to the owner "
+                "right after the answer: its Brief as a file, each choice with your reason, the model's cost, and a "
+                "button. Nothing exists yet: the owner's click creates it. If the owner corrects it, propose again "
+                "with the correction; the new proposal replaces this one. Tell the owner in one or two sentences what "
+                "you proposed and why."),
+            delivery_items=[DeliveryItem(type=PROJECT_DRAFT_DELIVERY,
+                                         data=draft_data(stored.draft, stored.code, heading))],
+        )
+    return handle
+
+
+def make_propose_bind_handler(propose: ProposeBind) -> LocalToolHandler:
+    async def handle(tool_call: ToolCall) -> ToolResult:
+        args = tool_call.args or {}
+        slug, reason = args.get("slug"), args.get("reason")
+        if not isinstance(slug, str) or not isinstance(reason, str):
+            return _rejected(tool_call, "slug and reason must be text")
+        try:
+            stored = await propose(slug, reason)
+        except ProjectDraftRejected as e:
+            logger.info("[%s] rejected: %s", tool_call.name, e)
+            return _rejected(tool_call, str(e))
+        except Exception as e:
+            logger.error("[%s] not stored: %s", tool_call.name, type(e).__name__)
+            return ToolResult(name=tool_call.name, result_str="Tool error: the proposal could not be stored.",
+                              failed=True)
+        return ToolResult(
+            name=tool_call.name,
+            result_str=(
+                f"Tool note: Done. The proposal to bind this channel to project {stored.draft.slug} is stored and is "
+                "posted to the owner right after the answer, with a button. Nothing has changed yet: the owner's "
+                "click binds it. Tell the owner in one sentence what you proposed."),
+            delivery_items=[DeliveryItem(type=PROJECT_DRAFT_DELIVERY, data=draft_data(stored.draft, stored.code))],
+        )
+    return handle
+
+
+def _rejected(tool_call: ToolCall, line: str) -> ToolResult:
+    return ToolResult(name=tool_call.name,
+                      result_str=f"Tool note: proposal refused — {line}. Nothing was stored.", failed=True)
+
+
+def declarations(place_kind: ProjectPlaceKind, types: Sequence[str], modules: Sequence[str],
+                 providers: Sequence[str], efforts: Sequence[str]) -> List[Dict[str, Any]]:
+    """The tools of a place: both reads everywhere; a new project in an unbound channel and the main chat; a bind in an
+    unbound channel only."""
+    tools = [build_get_project_declaration(place_kind), build_list_projects_declaration()]
+    if place_kind in (ProjectPlaceKind.UNBOUND, ProjectPlaceKind.PRIMARY):
+        tools.append(build_propose_new_project_declaration(place_kind, types, modules, providers, efforts))
+    if place_kind is ProjectPlaceKind.UNBOUND:
+        tools.append(build_propose_bind_declaration())
+    return tools

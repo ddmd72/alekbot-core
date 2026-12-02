@@ -6,8 +6,10 @@ owner sees the exact proposal with a Save button (Slack) and the command `$proje
 kind's own applier, which re-checks everything before it writes. One store, one command, one button: the kind says
 which applier the save dispatches to (`ProjectDraftService`).
 
-Kinds today: `brief` and `rules`, the owner's texts (payload `OwnerTextPayload`, `domain.project_owner_text`). A new kind
-adds a member here, a payload model and an applier; nothing else on the path changes.
+Kinds today: `brief` and `rules`, the owner's texts (payload `OwnerTextPayload`, `domain.project_owner_text`); `create`, a
+new project, and `bind`, a channel bound to an existing one, the projects specialist's proposals (payloads
+`NewProjectPayload`, `BindPayload`, `domain.project_proposal`). A new kind adds a member here, a payload model (in
+`_PAYLOADS`) and an applier; nothing else on the path changes.
 
 Public interface:
     ProjectDraftKind                  what a draft changes
@@ -15,7 +17,8 @@ Public interface:
     SaveRefusal, SaveOutcome          what the owner's save came to
     ProjectDraft                      a stored draft
     ProjectDraftStored                a stored draft and its code
-    ProjectDraftSaved                 a save that wrote, and the draft it wrote
+    ProjectDraftSaved                 a save that wrote, the draft it wrote and, for a kind that answers itself, its
+                                      answer
 
 The module holds the small types of one concept (the project draft) on purpose, waiving the one-public-class rule.
 """
@@ -23,18 +26,22 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
+from typing import Any, Dict, Optional, Type, Union
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
+from .project_command import ProjectReply
 from .project_owner_text import OwnerTextPayload
+from .project_proposal import BindPayload, NewProjectPayload
 
 
 class ProjectDraftKind(str, Enum):
     """What a draft changes. `brief` and `rules` replace one of the owner's texts (the values equal
-    `OwnerTextTarget`'s)."""
+    `OwnerTextTarget`'s); `create` makes a new project, `bind` binds a channel to an existing one."""
     BRIEF = "brief"
     RULES = "rules"
+    CREATE = "create"
+    BIND = "bind"
 
 
 class DraftOrigin(str, Enum):
@@ -57,14 +64,23 @@ class SaveRefusal(str, Enum):
 
 class SaveOutcome(str, Enum):
     """A save that wrote: in force from the next message, or written to the files while a fold runs (its cut carries
-    the new Brief, or the next fold does)."""
+    the new Brief, or the next fold does); or applied by a kind that answers with its own reply (`create`, `bind`)."""
     SAVED = "saved"
     SAVED_NEXT_FOLD = "saved_next_fold"
+    APPLIED = "applied"
+
+
+Payload = Union[OwnerTextPayload, NewProjectPayload, BindPayload]
+_PAYLOADS: Dict[ProjectDraftKind, Type[BaseModel]] = {
+    ProjectDraftKind.BRIEF: OwnerTextPayload, ProjectDraftKind.RULES: OwnerTextPayload,
+    ProjectDraftKind.CREATE: NewProjectPayload, ProjectDraftKind.BIND: BindPayload,
+}
 
 
 class ProjectDraft(BaseModel):
     """A stored draft of one change to one project. `generation` is the project session's generation when it was
-    drafted (for the logs); `fold_id` names the fold that proposed it; `payload` is the kind's own data."""
+    drafted (for the logs; 0 for a proposal made outside a project); `fold_id` names the fold that proposed it;
+    `payload` is the kind's own data, read by the kind (`_PAYLOADS`): a payload of another kind's shape is refused."""
     model_config = ConfigDict(extra="forbid")
     user_id: str
     slug: str
@@ -73,7 +89,23 @@ class ProjectDraft(BaseModel):
     reason: str
     generation: int
     fold_id: Optional[str] = None
-    payload: OwnerTextPayload
+    payload: Payload
+
+    @model_validator(mode="before")
+    @classmethod
+    def _payload_of_kind(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        try:
+            model = _PAYLOADS[ProjectDraftKind(data.get("kind"))]
+        except ValueError:
+            return data        # the kind's own validation refuses it
+        payload = data.get("payload")
+        if isinstance(payload, dict):
+            return {**data, "payload": model(**payload)}
+        if payload is not None and not isinstance(payload, model):
+            raise ValueError(f"a {data.get('kind')} draft carries a {type(payload).__name__}")
+        return data
 
 
 @dataclass(frozen=True)
@@ -85,6 +117,7 @@ class ProjectDraftStored:
 
 @dataclass(frozen=True)
 class ProjectDraftSaved:
-    """A save that wrote, and the draft it wrote."""
+    """A save that wrote, and the draft it wrote; `reply` is the answer of a kind that answers itself (`APPLIED`)."""
     outcome: SaveOutcome
     draft: ProjectDraft
+    reply: Optional[ProjectReply] = None

@@ -295,7 +295,31 @@ class UIMessage(Enum):
     PROJECT_MODULE_ADDED = "project_module_added"
     PROJECT_UNBOUND = "project_unbound"
     PROJECT_UNBOUND_FOLD_NOT_QUEUED = "project_unbound_fold_not_queued"
-    PROJECT_NOT_AVAILABLE_YET = "project_not_available_yet"
+    # `$project model|brief|rules`: no command, the owner says what he wants in the project's channel and is shown a
+    # proposal (alek-ops design project_conversational_management.md, principle 4).
+    PROJECT_TALK_INSTEAD = "project_talk_instead"
+    # A proposal of the projects specialist (draft kinds `create` and `bind`): the notice's header by kind, its lines
+    # ({reason} fields are model text, sent literally), the cost class words, the buttons, and the answers of its save.
+    PROJECT_NEW_DRAFT_HERE = "project_new_draft_here"
+    PROJECT_NEW_DRAFT_NO_CHANNEL = "project_new_draft_no_channel"
+    PROJECT_NEW_TYPE_LINE = "project_new_type_line"
+    PROJECT_NEW_MODULES_LINE = "project_new_modules_line"
+    PROJECT_NEW_MODULES_NONE = "project_new_modules_none"
+    PROJECT_NEW_MODEL_LINE = "project_new_model_line"
+    PROJECT_COST_LOW = "project_cost_low"
+    PROJECT_COST_MEDIUM = "project_cost_medium"
+    PROJECT_COST_HIGH = "project_cost_high"
+    PROJECT_COST_VERY_HIGH = "project_cost_very_high"
+    PROJECT_COST_UNKNOWN = "project_cost_unknown"
+    PROJECT_BIND_DRAFT = "project_bind_draft"
+    PROJECT_CREATE_HERE_BUTTON = "project_create_here_button"
+    PROJECT_CREATE_NO_CHANNEL_BUTTON = "project_create_no_channel_button"
+    PROJECT_BIND_HERE_BUTTON = "project_bind_here_button"
+    PROJECT_CREATED_NO_CHANNEL = "project_created_no_channel"
+    PROJECT_PROPOSAL_STALE = "project_proposal_stale"
+    PROJECT_PROPOSAL_EXISTS = "project_proposal_exists"
+    PROJECT_PROPOSAL_NO_PROJECT = "project_proposal_no_project"
+    PROJECT_PROPOSAL_CHANGED = "project_proposal_changed"
     # A draft of a project's owner text (decision `project_owner_texts_by_draft.md`): the header of the literal notice
     # (by who drafted it), the reason line ({reason} is model text, sent literally), the part named ({heading} is the
     # template's Brief heading), the Save button, and every outcome of the save, by click or by `$project save`.

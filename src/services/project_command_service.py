@@ -17,7 +17,16 @@ ADD validates the new composition, copies the module's skeleton, records the mod
 fold's output is stored: the fold would re-apply it over the attach) and inserts the module's sections into the live
 `state.md` (a failure there is logged; the next fold re-creates missing sections). OFF requests the unbind fold, then
 unbinds (`unbind_if`): leaving a project is never refused. LIST answers only in the owner's primary chat, since it
-names every project and its channel.
+names every project and its channel. `model`, `brief` and `rules` are no commands: the answer tells the owner to say in
+the project's channel what he wants, and the bot proposes it.
+
+The projects specialist's proposals are saved through the same paths (`ProjectManagementService`, alek-ops design
+`project_conversational_management.md`): `bind_refusal` is steps 1-3 of a BIND for a channel the specialist proposes in;
+`create_here` creates a project with the proposed type, modules, Brief and execution setting and binds this channel to
+it in one BIND (a project of that name that exists by then is refused, never bound); `create_unbound` creates one with
+no channel; `bind_here` binds this channel to an existing project (moving it from another channel as the command
+does). Each runs every check of the command again and answers with the command's own reply and whether it was done
+(`ProjectApplied`).
 """
 import uuid
 from typing import TYPE_CHECKING, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple, Union
@@ -27,8 +36,11 @@ from ..domain.chat_channel import ChannelInfo, ChannelVisibility
 from ..domain.exceptions import WorkspaceConflict, WorkspaceRefused
 from ..domain.messaging import session_id_for
 from ..domain.project import AttachedModule, ModuleAttach, Project, ProjectExecutionSetting
+from ..domain.project_draft_receipt import render_model, render_module
+from ..domain.project_proposal import NewProject
 from ..domain.project_command import (
     ModuleArg,
+    ProjectApplied,
     ProjectCommand,
     ProjectCommandKind,
     ProjectReply,
@@ -42,6 +54,7 @@ from ..domain.project_files import (
     insert_module_sections,
     module_skeleton_files,
     project_folder,
+    with_brief,
 )
 from ..domain.project_fold_task_keys import FoldTrigger
 from ..domain.project_packages import ProjectPackages
@@ -72,14 +85,6 @@ class _CheckFailed(Exception):
     """A read the decision needs failed: the command answers PROJECT_CHECK_FAILED and writes nothing more."""
 
 
-def render_module(module: AttachedModule) -> str:
-    """A module in the grammar's own form: `name` or `name:k=v,k=v1,v2`."""
-    if not module.params:
-        return module.name
-    items = [f"{key}={','.join(value) if isinstance(value, list) else value}" for key, value in module.params.items()]
-    return f"{module.name}:" + ",".join(items)
-
-
 def render_template(project_type: str, modules: Sequence[AttachedModule]) -> str:
     """The project's composition as the replies show it: `goal + catalogue:kind=people,fields=role + learning`."""
     return " + ".join([project_type] + [render_module(m) for m in modules])
@@ -96,12 +101,7 @@ def render_spec(spec: ModuleSpec) -> str:
     return text
 
 
-def render_model(setting: ProjectExecutionSetting) -> str:
-    """`provider · tier[ · thinking]`."""
-    parts = [setting.provider, setting.tier.value]
-    if setting.thinking_effort:
-        parts.append(setting.thinking_effort)
-    return " · ".join(parts)
+SettingSource = Callable[[], Awaitable[ProjectExecutionSetting]]
 
 
 class ProjectCommandService:
@@ -139,7 +139,7 @@ class ProjectCommandService:
         """The reply to one parsed command; every refusal writes nothing (module docstring)."""
         try:
             if command.kind is ProjectCommandKind.NOT_YET:
-                return ProjectReply.of(UIMessage.PROJECT_NOT_AVAILABLE_YET, word=command.word or "")
+                return ProjectReply.of(UIMessage.PROJECT_TALK_INSTEAD, word=command.word or "")
             if command.kind is ProjectCommandKind.LIST:
                 return await self._list(user_id, platform, channel_id)
             if command.kind is ProjectCommandKind.STATUS:
@@ -151,6 +151,61 @@ class ProjectCommandService:
             return await self._bind(user_id, platform, channel_id, channel_type, command)
         except _CheckFailed:
             return ProjectReply.of(UIMessage.PROJECT_CHECK_FAILED)
+
+    # ---------------------------------------------------------------------------------------------- proposals
+
+    async def bind_refusal(self, user_id: str, platform: str, channel_id: str,
+                           channel_type: str) -> Optional[ProjectReply]:
+        """Steps 1-3 of a BIND for this channel (module docstring): the refusal, or None when it may be bound. A read
+        that failed is the refusal PROJECT_CHECK_FAILED."""
+        try:
+            refusal, _ = await self._fitness_refusal(user_id, platform, channel_id, channel_type)
+        except _CheckFailed:
+            return ProjectReply.of(UIMessage.PROJECT_CHECK_FAILED)
+        return refusal
+
+    async def create_here(self, user_id: str, platform: str, channel_id: str, channel_type: str, slug: str,
+                          new: NewProject) -> ProjectApplied:
+        """Create `slug` as `new` describes and bind this channel to it, as one BIND (module docstring)."""
+        async def create() -> Union[Project, ProjectReply]:
+            return await self._create_project(user_id, slug, new.project_type, list(new.modules),
+                                              self._fixed(new.execution), new.brief)
+        return await self._applied(self._bind_slug(user_id, platform, channel_id, channel_type, slug, create=create,
+                                                   must_create=True))
+
+    async def create_unbound(self, user_id: str, slug: str, new: NewProject) -> ProjectApplied:
+        """Create `slug` as `new` describes, bound to no channel; a project of that name is refused."""
+        if await self._store.get_project(user_id, slug) is not None:
+            return ProjectApplied(False, ProjectReply.of(UIMessage.PROJECT_PROPOSAL_EXISTS, slug=slug))
+        # A fixed setting is never read, so nothing here raises _CheckFailed.
+        made = await self._create_project(user_id, slug, new.project_type, list(new.modules),
+                                          self._fixed(new.execution), new.brief)
+        if isinstance(made, ProjectReply):
+            return ProjectApplied(False, made)
+        return ProjectApplied(True, ProjectReply.of(UIMessage.PROJECT_CREATED_NO_CHANNEL, slug=slug,
+                                                    template=render_template(made.template, made.modules)))
+
+    async def bind_here(self, user_id: str, platform: str, channel_id: str, channel_type: str,
+                        slug: str) -> ProjectApplied:
+        """Bind this channel to the existing project `slug` (moving it from its channel), as the command does; a
+        project that no longer exists is refused."""
+        async def missing() -> Union[Project, ProjectReply]:
+            return ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NO_PROJECT, slug=slug)
+        return await self._applied(self._bind_slug(user_id, platform, channel_id, channel_type, slug, create=missing))
+
+    @staticmethod
+    def _fixed(setting: ProjectExecutionSetting) -> SettingSource:
+        async def source() -> ProjectExecutionSetting:
+            return setting
+        return source
+
+    @staticmethod
+    async def _applied(bind: Awaitable[Tuple[bool, ProjectReply]]) -> ProjectApplied:
+        try:
+            done, reply = await bind
+        except _CheckFailed:
+            return ProjectApplied(False, ProjectReply.of(UIMessage.PROJECT_CHECK_FAILED))
+        return ProjectApplied(done, reply)
 
     # ---------------------------------------------------------------------------------------------- reads
 
@@ -222,29 +277,43 @@ class ProjectCommandService:
     async def _bind(self, user_id: str, platform: str, channel_id: str, channel_type: str,
                     command: ProjectCommand) -> ProjectReply:
         slug = command.slug or ""
+
+        async def create() -> Union[Project, ProjectReply]:
+            return await self._create(user_id, slug, command)
+        _, reply = await self._bind_slug(user_id, platform, channel_id, channel_type, slug, create=create,
+                                         args_given=command.project_type is not None or bool(command.modules))
+        return reply
+
+    async def _bind_slug(self, user_id: str, platform: str, channel_id: str, channel_type: str, slug: str, *,
+                         create: Callable[[], Awaitable[Union[Project, ProjectReply]]], args_given: bool = False,
+                         must_create: bool = False) -> Tuple[bool, ProjectReply]:
+        """The BIND of `slug` here (module docstring): `(done, reply)`. `create` makes the project when it does not
+        exist (its refusal is the reply); with `must_create` an existing project is refused instead of bound."""
         binding = await self._read_binding(channel_id)
         refusal, info = await self._fitness_refusal(user_id, platform, channel_id, channel_type)
         if refusal is not None:
             if binding is not None and binding.is_project and binding.created_by == user_id:
-                return refusal.then(UIMessage.PROJECT_STILL_BOUND, slug=binding.project_slug or "")
-            return refusal
+                return False, refusal.then(UIMessage.PROJECT_STILL_BOUND, slug=binding.project_slug or "")
+            return False, refusal
         already = False
         if binding is not None:
             taken = self._taken_reply(binding, user_id, slug)
             if taken is not None:
-                return taken
+                return False, taken
             already = True
         project = await self._store.get_project(user_id, slug)
         extra = ProjectReply(())
         created = False
         if project is not None:
-            if command.project_type is not None or command.modules:
+            if must_create:
+                return False, ProjectReply.of(UIMessage.PROJECT_PROPOSAL_EXISTS, slug=slug)
+            if args_given:
                 extra = extra.then(UIMessage.PROJECT_ARGS_IGNORED, slug=slug,
                                    template=render_template(project.template, project.modules))
         else:
-            made = await self._create(user_id, slug, command)
+            made = await create()
             if isinstance(made, ProjectReply):
-                return made
+                return False, made
             project, created = made, True
         template = render_template(project.template, project.modules)
         main: ProjectReply
@@ -268,14 +337,14 @@ class ProjectCommandService:
                 await self._store.set_bound_channel(user_id, slug, None)
                 logger.info("[ProjectCommand] %s: bind of %s by %s lost a race; project left unbound", channel_id,
                             slug, user_id[:8])
-                return lost
+                return False, lost
         await self._store.set_bound_channel(user_id, slug, channel_id)
         logger.info("[ProjectCommand] %s bound to project %s of %s (created=%s moved=%s already=%s)", channel_id, slug,
                     user_id[:8], created, moved, already)
         reply = main + self._members(info) + extra
         reply = reply + await self._hand_off(user_id, channel_id)
         await self._handoff.hand_off_others(user_id, channel_id)
-        return reply
+        return True, reply
 
     async def _write_binding(self, user_id: str, slug: str, channel_id: str) -> Optional[ProjectReply]:
         """Step 10: the conditional write. None when the channel now holds this project; else the reply for what it
@@ -290,8 +359,7 @@ class ProjectCommandService:
         return self._taken_reply(now, user_id, slug)
 
     async def _create(self, user_id: str, slug: str, command: ProjectCommand) -> Union[Project, ProjectReply]:
-        """Steps 6-8: the files, then the record. A crash between leaves files stamped `CREATE_ORIGIN`; the same
-        command repeated reuses them and completes."""
+        """Steps 6-8 for the command: its type and modules, the owner's main-agent setting, no Brief."""
         types = self.usage_fields()["types"]
         if command.project_type is None:
             return ProjectReply.of(UIMessage.PROJECT_TYPE_REQUIRED, slug=slug, types=types)
@@ -301,9 +369,28 @@ class ProjectCommandService:
             attached = [AttachedModule(name=arg.name, params=module_params(self._packages.module_package(arg.name).spec,
                                                                            arg))
                         for arg in command.modules]
-            template = self._packages.compose(slug, command.project_type,
+        except TemplateError as e:
+            return ProjectReply.of(UIMessage.PROJECT_CREATE_REFUSED, reason=str(e))
+
+        async def main_setting() -> ProjectExecutionSetting:
+            return await self._main_setting(user_id)
+        return await self._create_project(user_id, slug, command.project_type, attached, main_setting, None)
+
+    async def _create_project(self, user_id: str, slug: str, project_type: str, attached: List[AttachedModule],
+                              setting_source: SettingSource, brief: Optional[str]) -> Union[Project, ProjectReply]:
+        """Steps 6-8: the files, then the record. A crash between leaves files stamped `CREATE_ORIGIN`; the same
+        command repeated reuses them and completes. `brief`, when given, is the body of the owner-only section of the
+        new `state.md` (a proposal's Brief); `setting_source` gives the execution setting, read after every check."""
+        types = self.usage_fields()["types"]
+        if project_type not in {t.value for t in self._packages.types}:
+            return ProjectReply.of(UIMessage.PROJECT_TYPE_UNKNOWN, type=project_type, types=types)
+        try:
+            template = self._packages.compose(slug, project_type,
                                               [(m.name, m.composition_params()) for m in attached])
-            files = creation_files(self._packages, slug, command.project_type, attached, template)
+            files = creation_files(self._packages, slug, project_type, attached, template)
+            if brief is not None:
+                files[project_folder(slug) + STATE_FILE] = with_brief(files[project_folder(slug) + STATE_FILE],
+                                                                      template, brief)
         except TemplateError as e:
             return ProjectReply.of(UIMessage.PROJECT_CREATE_REFUSED, reason=str(e))
         folder = project_folder(slug)
@@ -311,7 +398,7 @@ class ProjectCommandService:
         if any(e.live and e.origin != CREATE_ORIGIN for e in entries):
             return ProjectReply.of(UIMessage.PROJECT_FOLDER_TAKEN, slug=slug)
         try:
-            setting = await self._main_setting(user_id)
+            setting = await setting_source()
         except Exception:
             logger.error("[ProjectCommand] main-agent setting of %s not read", user_id[:8], exc_info=True)
             raise _CheckFailed() from None
@@ -322,10 +409,10 @@ class ProjectCommandService:
                 return ProjectReply.of(UIMessage.PROJECT_CREATE_REFUSED, reason=str(e))
             if outcome is BackgroundWrite.TAKEN:
                 return ProjectReply.of(UIMessage.PROJECT_FOLDER_TAKEN, slug=slug)
-        project = await self._sessions.create_project(user_id, slug, command.project_type, setting,
+        project = await self._sessions.create_project(user_id, slug, project_type, setting,
                                                       state_snapshot=files[folder + STATE_FILE], modules=attached)
         logger.info("[ProjectCommand] project %s of %s created (%s)", slug, user_id[:8],
-                    render_template(command.project_type, attached))
+                    render_template(project_type, attached))
         return project
 
     @staticmethod

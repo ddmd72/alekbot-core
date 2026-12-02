@@ -1,0 +1,9 @@
+agent_id: projects
+blueprint_id: projects_agent_v1
+tokens:
+  COGNITIVE_PROCESS_PROJECTS:
+    non_overridable: true
+    order: 10
+  OUTPUT_FORMAT_PROJECTS:
+    non_overridable: true
+    order: 30

@@ -51,7 +51,7 @@ from ..domain.facts_pin_policy import PinSurface
 from ..domain.drive_note_receipt import render_drive_note_erase, render_drive_note_erased, render_drive_note_receipt
 from ..domain.external_task_receipt import EXTERNAL_TASK_RECEIPT_DELIVERY, send_refusal_reply
 from ..domain.project_draft import SaveRefusal
-from ..domain.project_draft_receipt import PROJECT_DRAFT_DELIVERY, refusal_reply, saved_reply
+from ..domain.project_draft_receipt import PROJECT_DRAFT_DELIVERY, refusal_answer, refusal_reply, saved_answer
 from ..domain.external_task_refusal import ExternalTaskRefused
 from ..domain.memory_fact import (
     MEMORY_PREVIEW_DELIVERY,
@@ -2093,11 +2093,11 @@ class ConversationHandler(ConversationHandlerPort):
             result = await self._project_drafts.save(context.user_id, code)
         except ProjectDraftRefused as e:
             logger.info("[ProjectDraft] $project save by %s refused: %s", context.user_id[:8], e.reason.value)
-            return refusal_reply(e.reason, e.draft)
+            return refusal_answer(e)
         except Exception:
             logger.error("[ProjectDraft] $project save by %s failed", context.user_id[:8], exc_info=True)
             return refusal_reply(SaveRefusal.UNAVAILABLE, None)
-        return saved_reply(result.outcome, result.draft)
+        return saved_answer(result)
 
     async def _request_project_fold(self, context: MessageContext, response_channel: ResponseChannel) -> bool:
         """`$new`/`$reset` by the owner in a project's workroom: the fold is enqueued now (trigger `new`) and

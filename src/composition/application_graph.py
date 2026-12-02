@@ -61,7 +61,7 @@ from src.services.project_fold_scheduler import ProjectFoldScheduler
 from src.services.project_prompt_service import ProjectPromptService
 from src.services.project_session_service import ProjectSessionService
 from src.services.project_session_target import ProjectSessionTarget
-from src.composition.project_draft_setup import build_project_drafts
+from src.composition.project_draft_setup import ProjectManagementDeps, build_project_drafts
 from src.services.project_draft_save_choice import ProjectDraftSaveChoice
 from src.services.project_draft_service import ProjectDraftService
 from src.composition.session_routing_setup import SessionRouting, build_session_routing
@@ -245,9 +245,6 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     if container.workspace_store is not None:   # a project's rules live in the workspace
         container.project_prompts = ProjectPromptService(projects.store, container.workspace_store,
                                                          skill_source=project_skill_source(projects.packages))
-    drafts = build_project_drafts(db_client, env_config, projects, workspace=container.workspace_service,
-                                  workspace_store=container.workspace_store, security=container.shared_security_port)
-    container.project_texts = drafts.texts
     coordinator = _build_coordinator(container, ops, billing_agent)
     job_registry, image_registry, video_registry = _build_generation_registries(
         config, boot.deploy_topology, ops.task_queue)
@@ -261,13 +258,22 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                         project_target=ProjectSessionTarget(routing.channel_binding_adapter,
                                                                             projects.sessions,
                                                                             identity.user_repo))
+    main_setting = main_setting_source(container.config_service, container.context_builder)
     project_commands = build_project_commands(
         projects, workspace=container.workspace_service, workspace_store=container.workspace_store,
         bindings=routing.channel_binding_service, session_store=container.session_store,
         route=routing.overflow_callback, batch_size=batch_size_source(container.config_service),
         notification_state=notifications.state_repo, slack_client=notifications.slack_app.client,
-        main_setting=main_setting_source(container.config_service, container.context_builder),
-        users=identity.user_repo)
+        main_setting=main_setting, users=identity.user_repo)
+    drafts = build_project_drafts(
+        db_client, env_config, projects, workspace=container.workspace_service,
+        workspace_store=container.workspace_store, security=container.shared_security_port,
+        management=ProjectManagementDeps(commands=project_commands, bindings=routing.channel_binding_service,
+                                         notification_state=notifications.state_repo,
+                                         catalogue=container.config_service.built_in.catalogue,
+                                         main_setting=main_setting))
+    container.project_texts = drafts.texts
+    container.project_management = drafts.management
     device_auth = build_device_auth(db_client, env_config, session_service=identity.session_service,
                                     notification_service=notifications.service,
                                     oauth_redirect_uri=boot.auth_config.oauth_redirect_uri, cipher=boot.cipher,
