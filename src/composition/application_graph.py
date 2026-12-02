@@ -48,7 +48,15 @@ from src.composition.memory_setup import Memory, build_memory
 from src.composition.notification_setup import Notifications, build_notifications
 from src.composition.operations_setup import Operations, build_billing_agent, build_operations
 from src.composition.project_fold_setup import ProjectFold, build_project_fold
-from src.composition.project_setup import Projects, build_projects
+from src.composition.project_setup import (
+    Projects,
+    batch_size_source,
+    build_project_commands,
+    build_projects,
+    main_setting_source,
+    project_skill_source,
+)
+from src.services.project_command_service import ProjectCommandService
 from src.services.project_fold_scheduler import ProjectFoldScheduler
 from src.services.project_prompt_service import ProjectPromptService
 from src.services.project_session_service import ProjectSessionService
@@ -232,7 +240,8 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                               whitelist=identity.whitelist_repo, task_queue=ops.task_queue)
     container.history_reader = projects.history_reader
     if container.workspace_store is not None:   # a project's rules live in the workspace
-        container.project_prompts = ProjectPromptService(projects.store, container.workspace_store)
+        container.project_prompts = ProjectPromptService(projects.store, container.workspace_store,
+                                                         skill_source=project_skill_source(projects.packages))
     coordinator = _build_coordinator(container, ops, billing_agent)
     job_registry, image_registry, video_registry = _build_generation_registries(
         config, boot.deploy_topology, ops.task_queue)
@@ -245,6 +254,12 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                         inactive_users=identity.inactive_users,
                                         project_target=ProjectSessionTarget(routing.channel_binding_adapter,
                                                                             projects.sessions))
+    project_commands = build_project_commands(
+        projects, workspace=container.workspace_service, workspace_store=container.workspace_store,
+        bindings=routing.channel_binding_service, session_store=container.session_store,
+        route=routing.overflow_callback, batch_size=batch_size_source(container.config_service),
+        notification_state=notifications.state_repo, slack_client=notifications.slack_app.client,
+        main_setting=main_setting_source(container.config_service, container.context_builder))
     device_auth = build_device_auth(db_client, env_config, session_service=identity.session_service,
                                     notification_service=notifications.service,
                                     oauth_redirect_uri=boot.auth_config.oauth_redirect_uri, cipher=boot.cipher,
@@ -290,7 +305,8 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                        delivery=delivery, languages=languages, notifications=notifications,
                                        agents=agents, memory=memory, device_sessions=device_sessions,
                                        facts_pin=device_auth.facts_pin, external_tasks=external_tasks,
-                                       projects=projects.sessions, project_folds=projects.fold_scheduler)
+                                       projects=projects.sessions, project_folds=projects.fold_scheduler,
+                                       project_commands=project_commands)
     worker_handler = _build_worker_handler(
         db_client, env_config, container=container, identity=identity, ops=ops, delivery=delivery,
         notifications=notifications, jobs=jobs, companions=companions, agents=agents, integrations=integrations,
@@ -391,7 +407,8 @@ def _build_slack(config: dict, db_client: Any, *, container: ServiceContainer, c
                  facts_pin: FactsPinService,
                  external_tasks: Optional[ExternalTaskService] = None,
                  projects: Optional[ProjectSessionService] = None,
-                 project_folds: Optional[ProjectFoldScheduler] = None) -> Tuple[ChatServices, HTTPModeAdapter]:
+                 project_folds: Optional[ProjectFoldScheduler] = None,
+                 project_commands: Optional[ProjectCommandService] = None) -> Tuple[ChatServices, HTTPModeAdapter]:
     """The ConversationHandler dependencies both platforms share, held once, and the Slack adapter over them and the
     notifications' Slack app. The fallback service (Smart failed or timed out → Quick → a synthetic apology) is built
     here for the chat handlers only."""
@@ -428,6 +445,7 @@ def _build_slack(config: dict, db_client: Any, *, container: ServiceContainer, c
         guide_page_url=boot.deploy_topology.cabinet_guide_url,
         projects=projects,
         project_folds=project_folds,
+        project_commands=project_commands,
     )
     slack_adapter = SlackAdapterFactory.create_adapter(
         app=notifications.slack_app,
