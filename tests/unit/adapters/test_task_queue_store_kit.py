@@ -232,14 +232,6 @@ async def test_consolidation_task(qc):
     assert all(t["dispatch_deadline"].seconds == 1800 and "name" not in t for t in _tasks(client))
 
 
-async def test_companion_task(qc):
-    queue, client = qc
-    await queue.enqueue_companion_consolidation_task("u1:C1")
-    [task] = _tasks(client)
-    assert client.created_bodies() == [{"task_type": "companion_consolidation", "session_id": "u1:C1"}]
-    assert task["dispatch_deadline"].seconds == 600 and "name" not in task
-
-
 async def test_email_indexing_task(qc):
     queue, client = qc
     await queue.enqueue_email_indexing_task("job-1")
@@ -272,14 +264,13 @@ def _every_method(queue):
         "slack": lambda: queue.enqueue_slack_event({"type": "message"}, "u1:C1"),
         "agent": lambda: queue.enqueue_agent_task("a", "i", "q", dict(IDS)),
         "consolidation": lambda: queue.enqueue_consolidation_task("u1"),
-        "companion": lambda: queue.enqueue_companion_consolidation_task("u1:C1"),
         "video": lambda: queue.enqueue_video_generation_polling("req-1", "u1", "a1"),
         "email": lambda: queue.enqueue_email_indexing_task("job-1"),
         "worker": lambda: queue.enqueue_worker_task("reindex_task_list", {"user_id": "u1"}),
     }
 
 
-METHODS = ["slack", "agent", "consolidation", "companion", "video", "email", "worker"]
+METHODS = ["slack", "agent", "consolidation", "video", "email", "worker"]
 
 
 @pytest.mark.parametrize("method", METHODS)
@@ -347,12 +338,11 @@ async def test_names_and_deadlines_are_valid_for_cloud_tasks(qc):
     await queue.enqueue_worker_task("telegram_update", {"update": {}}, deadline_seconds=1800, dedup_key="tg:12345")
     await queue.enqueue_worker_task("fact_review", {}, deadline_seconds=900, dedup_key="fact-review:a1:2026-10-27")
     await queue.enqueue_consolidation_task("u1")
-    await queue.enqueue_companion_consolidation_task("u1:C1")
     names = [t["name"].rsplit("/tasks/", 1)[1] for t in _tasks(client) if "name" in t]
     assert len(names) == 5 and all(re.fullmatch(r"[A-Za-z0-9_-]{1,500}", n) for n in names)
     deadlines = [t["dispatch_deadline"].seconds for t in _tasks(client) if "dispatch_deadline" in t]
-    assert len(deadlines) == 7 and all(15 <= d <= 1800 for d in deadlines)
-    assert len(client.validated) == 7
+    assert len(deadlines) == 6 and all(15 <= d <= 1800 for d in deadlines)
+    assert len(client.validated) == 6
 
 
 # ---------------------------------------------------------------------------------------------- the queue
@@ -393,7 +383,7 @@ async def test_different_dedup_keys_are_different_tasks(qc):
         f"{PARENT}/tasks/agent_execution-{_digest('k1')}", f"{PARENT}/tasks/agent_execution-{_digest('k2')}"]
 
 
-@pytest.mark.parametrize("method", ["worker", "video", "companion"])
+@pytest.mark.parametrize("method", ["worker", "video"])
 async def test_an_unnamed_task_returns_the_name_cloud_tasks_gave_it(qc, method):
     queue, client = qc
     assert await _every_method(queue)[method]() == f"{PARENT}/tasks/fake-1"     # the name the client answered

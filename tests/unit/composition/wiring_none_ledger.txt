@@ -50,7 +50,6 @@ app.telegram_adapter.conversation_handler._channel_history  # by-design the Tele
 app.coordinator.agents['router_agent_u1'].slots._thinking  # by-design the router's slots call keeps the router's cheap-model context and no thinking; only the memory-search slots agent passes thinking low (user_agent_factory.py router_slots_agent, fact_query_slots_setup.py)
 GuardedWebhookAdapter._transport  # by-design the HTTP seam is for tests only: composition passes no transport= (external_task_setup.py:50), so each send's httpx.AsyncClient builds httpx's own default transport (guarded_webhook_adapter.py build_client)
 AgentDescriptor.allowed_intents*  # by-design None means every non-internal intent (agent_registry.py:58-62)
-AgentDescriptor.companion_default_config*  # by-design only companion agents declare one (agent_registry.py:108)
 AgentDescriptor.dispatch_deadline_s*  # by-design only ASYNC agents declare a Cloud Tasks deadline (agent_registry.py:116)
 
 # ---- agents that make no LLM call: no execution context, usage sink, content store or coordinator to inject

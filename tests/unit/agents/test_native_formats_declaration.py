@@ -5,7 +5,6 @@ import pytest
 
 from src.adapters.in_memory_provider_resilience import InMemoryProviderResilience
 from src.agents import domain_researcher_agent as DR_MODULE
-from src.agents import tutor_agent as TUTOR_MODULE
 from src.agents.core import quick_response_agent as QUICK_MODULE
 from src.agents.core.smart_response_agent import SmartResponseAgent
 from src.agents.domain_researcher_agent import DomainResearcherAgent
@@ -21,10 +20,6 @@ from tests.unit.agents.core.test_quick_response_agent import (  # noqa: F401  (f
     create_query_message,
 )
 from tests.unit.agents.core.test_smart_turn_clock import _make_ctx, _make_message, _make_smart
-from tests.unit.agents.test_tutor_agent import (  # noqa: F401  (fixtures)
-    mock_prompt_builder as tutor_prompt_builder, mock_assembler, _bound_message,
-)
-from tests.unit.agents.test_tutor_deliver_response import _make_tutor
 
 PDF = NativeFormat("application/pdf", 10_000_000, 100)
 PNG = NativeFormat("image/png", 4_000_000, 1)
@@ -52,16 +47,6 @@ async def test_quick_with_a_text_only_provider_declares_an_empty_list(quick_agen
     monkeypatch.setattr(QUICK_MODULE, "DelegationEngine", engine)
     await quick_agent.execute(create_query_message("hello"))
     assert _declared(engine.last_kwargs) == []
-
-
-async def test_tutor_declares_its_provider(tutor_prompt_builder, mock_assembler, monkeypatch):
-    tutor = _make_tutor(tutor_prompt_builder, mock_assembler)
-    tutor._llm.native_formats = MagicMock(return_value=(PDF,))
-    engine = FakeEngine(result(args={"response": "x"}))
-    monkeypatch.setattr(TUTOR_MODULE, "DelegationEngine", engine)
-    await tutor.execute(_bound_message())
-    assert from_plain(_declared(engine.last_kwargs)) == (PDF,)
-    tutor._llm.native_formats.assert_called_once_with(tutor.model_name)
 
 
 async def test_domain_researcher_declares_its_provider(monkeypatch):

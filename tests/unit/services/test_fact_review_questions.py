@@ -14,7 +14,6 @@ import pytest
 from src.adapters.file_localization_adapter import FileLocalizationAdapter
 from src.domain.billing import BillingAccount
 from src.domain.channel_binding import ChannelBinding
-from src.domain.companion_config import CompanionConfig
 from src.domain.consolidation_serialization import serialize_messages_for_consolidation
 from src.domain.entities import ExpiryKind
 from src.domain.fact_answer_result import AnswerResult
@@ -338,14 +337,10 @@ class TestOneAtATime:
 # ------------------------------------------------------------------------------------------------ the channel
 
 class TestChannel:
-    @pytest.mark.parametrize("case", ["no primary channel", "companion-bound primary channel"])
+    @pytest.mark.parametrize("case", ["no primary channel"])
     async def test_without_a_usable_primary_channel_nothing_is_sent_and_the_queue_waits(self, case, caplog):
         world = await world_with("q1", primary=case != "no primary channel")
         await world.notification_state.save(USER, "telegram", "777")      # a last active channel is no primary
-        if case == "companion-bound primary channel":
-            await world.channel_bindings.save(ChannelBinding(
-                channel_id=CHANNEL, agent_type="tutor", intent="tutor_chat", created_by=USER,
-                companion_config=CompanionConfig(window_threshold=20, batch_size=10)))
         r = Rig(world)
 
         with caplog.at_level(logging.INFO):

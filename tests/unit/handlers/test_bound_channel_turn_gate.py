@@ -25,15 +25,15 @@ async def _bound_turn(monkeypatch, *, deny: tuple):
     world = SeamWorld(monkeypatch)
     if deny:
         world.coordinator._effective_config = denying(*deny)
-    tutor = world.agent("tutor_agent").always(says("a lesson"))
-    binding = ChannelBinding(channel_id="C2", agent_type="tutor", intent="tutor_chat", created_by=USER)
+    tutor = world.agent("domain_researcher_agent").always(says("a lesson"))
+    binding = ChannelBinding(channel_id="C2", agent_type="domain_researcher", intent="domain_research", created_by=USER)
     chat = ChatChannel(*OTHER_SLACK)
     await world.chat_handler(channel_binding_service=_Bindings(binding)).handle_message(slack_turn("teach me"), chat)
     return tutor
 
 
 async def test_a_bound_turn_to_a_denied_intent_never_runs_the_specialist(monkeypatch):
-    tutor = await _bound_turn(monkeypatch, deny=("tutor_chat",))
+    tutor = await _bound_turn(monkeypatch, deny=("domain_research",))
 
     assert tutor.received == []
 

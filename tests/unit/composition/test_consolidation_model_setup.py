@@ -65,5 +65,5 @@ def test_another_provider_keeps_its_tier_model(builder):
 
 
 def test_other_agents_are_built_as_before(builder):
-    assert builder.build("tutor_extractor", resolved(UserBotConfig())).model_name == "claude-model-for-performance"
+    assert builder.build("doc_planner", resolved(UserBotConfig())).model_name == "claude-model-for-performance"
     assert builder.build("smart", resolved(UserBotConfig())).model_name != CONSOLIDATION.claude_model

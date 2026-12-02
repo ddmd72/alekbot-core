@@ -41,7 +41,7 @@ async def test_unknown_user_raises(runner, user_repo):
     user_repo.get_user.return_value = None
     with pytest.raises(ValueError, match="not found"):
         await runner.extract(
-            companion_type="tutor", account_id="acc-1",
+            companion_type="voice", account_id="acc-1",
             created_by_user_id="user-1", messages=[],
         )
 
@@ -53,12 +53,12 @@ async def test_extract_success_returns_agent_result(runner, monkeypatch):
     )
     mock_process = AsyncMock(return_value=fake_response)
     monkeypatch.setattr(
-        "src.composition.companion_extractor_runner.TutorExtractorAgent.process",
+        "src.composition.companion_extractor_runner.LelikSummarizerAgent.process",
         mock_process,
     )
 
     result = await runner.extract(
-        companion_type="tutor", account_id="acc-1",
+        companion_type="voice", account_id="acc-1",
         created_by_user_id="user-1", messages=[{"role": "user", "parts": [{"text": "hi"}]}],
     )
 
@@ -69,13 +69,13 @@ async def test_extract_success_returns_agent_result(runner, monkeypatch):
 async def test_extract_agent_failure_raises(runner, monkeypatch):
     fake_response = AgentResponse.failure(task_id="t1", agent_id="tutor_extractor_user-1", error="boom")
     monkeypatch.setattr(
-        "src.composition.companion_extractor_runner.TutorExtractorAgent.process",
+        "src.composition.companion_extractor_runner.LelikSummarizerAgent.process",
         AsyncMock(return_value=fake_response),
     )
 
     with pytest.raises(RuntimeError, match="boom"):
         await runner.extract(
-            companion_type="tutor", account_id="acc-1",
+            companion_type="voice", account_id="acc-1",
             created_by_user_id="user-1", messages=[{"role": "user", "parts": [{"text": "hi"}]}],
         )
 
@@ -137,7 +137,7 @@ async def test_extract_wires_quota_service_and_prompt_content_store_onto_agent(m
     _flush_billing()/BigQuery content capture work (both silently no-op when
     the corresponding attribute is None, which is BaseAgent's default).
     Captures the actual constructed agent instance via a plain function
-    (not a Mock) substituted for TutorExtractorAgent.process, so the
+    (not a Mock) substituted for LelikSummarizerAgent.process, so the
     descriptor protocol binds `self` the normal way.
     """
     context_builder = MagicMock()
@@ -164,12 +164,12 @@ async def test_extract_wires_quota_service_and_prompt_content_store_onto_agent(m
         )
 
     monkeypatch.setattr(
-        "src.composition.companion_extractor_runner.TutorExtractorAgent.process",
+        "src.composition.companion_extractor_runner.LelikSummarizerAgent.process",
         fake_process,
     )
 
     await runner.extract(
-        companion_type="tutor", account_id="acc-1",
+        companion_type="voice", account_id="acc-1",
         created_by_user_id="user-1", messages=[{"role": "user", "parts": [{"text": "hi"}]}],
     )
 
@@ -191,12 +191,12 @@ async def test_extract_defaults_quota_service_and_prompt_content_store_to_none(r
         )
 
     monkeypatch.setattr(
-        "src.composition.companion_extractor_runner.TutorExtractorAgent.process",
+        "src.composition.companion_extractor_runner.LelikSummarizerAgent.process",
         fake_process,
     )
 
     await runner.extract(
-        companion_type="tutor", account_id="acc-1",
+        companion_type="voice", account_id="acc-1",
         created_by_user_id="user-1", messages=[{"role": "user", "parts": [{"text": "hi"}]}],
     )
 
@@ -220,13 +220,9 @@ def test_extractors_map_has_voice_entry():
     assert agent_cls is LelikSummarizerAgent
 
 
-async def test_voice_extraction_uses_its_own_timeout_not_tutors(runner, monkeypatch):
-    """Line 70 used to hardcode TUTOR_EXTRACTOR.timeout_ms for every companion_type.
-    After parameterizing it per companion_type, a "voice" extraction must construct
-    its agent with VOICE_SUMMARIZER's own timeout, not the tutor's."""
-    from src.infrastructure.agent_config import TUTOR_EXTRACTOR, VOICE_SUMMARIZER
-
-    assert VOICE_SUMMARIZER.timeout_ms != TUTOR_EXTRACTOR.timeout_ms
+async def test_voice_extraction_uses_its_own_timeout(runner, monkeypatch):
+    """A "voice" extraction must construct its agent with VOICE_SUMMARIZER's own timeout."""
+    from src.infrastructure.agent_config import VOICE_SUMMARIZER
 
     captured = {}
 
@@ -249,7 +245,6 @@ async def test_voice_extraction_uses_its_own_timeout_not_tutors(runner, monkeypa
     assert result == {"records": [], "summary": "ok"}
     agent = captured["agent"]
     assert agent.config.timeout_ms == VOICE_SUMMARIZER.timeout_ms
-    assert agent.config.timeout_ms != TUTOR_EXTRACTOR.timeout_ms
 
 
 async def test_extractor_message_carries_the_user_identity(runner, monkeypatch):
@@ -261,11 +256,11 @@ async def test_extractor_message_carries_the_user_identity(runner, monkeypatch):
         return AgentResponse.success(task_id="t1", agent_id="x", result={"records": [], "summary": "ok"})
 
     monkeypatch.setattr(
-        "src.composition.companion_extractor_runner.TutorExtractorAgent.process", fake_process,
+        "src.composition.companion_extractor_runner.LelikSummarizerAgent.process", fake_process,
     )
 
     await runner.extract(
-        companion_type="tutor", account_id="acc-1", created_by_user_id="user-1", messages=[{"x": 1}],
+        companion_type="voice", account_id="acc-1", created_by_user_id="user-1", messages=[{"x": 1}],
     )
 
     assert captured["context"] == {"account_id": "acc-1", "user_id": "user-1"}

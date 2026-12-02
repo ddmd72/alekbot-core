@@ -315,7 +315,6 @@ _FACTORY_AGENT_TYPES = [
     "pdf_generator",
     "html_page",
     "domain_researcher",
-    "tutor",
     "image_generation",
     "video_generation",
     "web_search_light",
@@ -378,7 +377,7 @@ def test_strategies_has_no_orphans():
     # - email_card: built once by EmailCardRunner (composition/) with a default UserBotConfig and a pinned model, the
     #   same way as fact_profiler — the system's card writer, not a per-user instance; its entry pins Gemini, no fallback.
     _NON_FACTORY_STRATEGIES = {
-        "email_classifier", "deep_research", "tutor_extractor", "lelik_summarizer", "drive_reader", "drive_triage",
+        "email_classifier", "deep_research", "lelik_summarizer", "drive_reader", "drive_triage",
         "drive_profiler", "drive_passages", "fact_profiler", "email_card",
     }
 

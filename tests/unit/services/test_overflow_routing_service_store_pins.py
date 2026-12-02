@@ -13,12 +13,9 @@ from types import SimpleNamespace
 
 from google.api_core.exceptions import ServiceUnavailable
 
-from src.adapters.firestore_channel_binding_adapter import FirestoreChannelBindingAdapter
 from src.adapters.firestore_consolidation_queue import FirestoreConsolidationQueue
 from src.adapters.firestore_session_store import FirestoreSessionStore
-from src.adapters.firestore_user_repo import FirestoreUserRepository
 from src.domain.llm import Message, MessagePart
-from src.services.channel_binding_service import ChannelBindingService
 from src.services.overflow_routing_service import OverflowRoutingService
 from tests.support.firestore_eval import EvalDb, EvalDocRef
 from tests.support.recording_task_queue import make_task_queue
@@ -40,9 +37,7 @@ class Chain:
         self.queue = FirestoreConsolidationQueue(self.db, env)
         self.tasks, self.client = make_task_queue()
         self.routing = OverflowRoutingService(
-            channel_binding_service=ChannelBindingService(FirestoreChannelBindingAdapter(self.db, env)),
-            user_repo=FirestoreUserRepository(self.db, env, None), consolidation_queue=self.queue,
-            companion_extraction_queue=None, task_queue=self.tasks)
+            consolidation_queue=self.queue, task_queue=self.tasks)
         self.store = FirestoreSessionStore(self.db, SESS, max_history_length=4, batch_size=2,
                                            overflow_callback=self.routing.route_overflow)
 

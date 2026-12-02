@@ -1,34 +1,25 @@
-"""Chains delivered more than once (P15 part 2, card G): the companion extraction chain (G1), the Telegram intake (G2) and
+"""Chains delivered more than once (P15 part 2, card G): the Telegram intake (G2) and
 an owner's click on a review question (G3). The email-indexing chain (G4) is in `test_worker_redelivery_email_indexing.py`
 (it builds the production graph, so it is `slow`).
 
 Every delivery goes through the redelivery world (`tests/support/redelivery_world.py`): the real `WorkerHandler` and its
 claim store on an `EvalDb`, two names the claim does not merge (`t-1`, `t-2`), one after the other or under
-`asyncio.gather`. The service under test sits on a second `EvalDb` (the companion data in G1, the review world's in G3):
+`asyncio.gather`. The service under test sits on a second `EvalDb` (the review world's in G3):
 the world builds its own database inside `RedeliveryWorld.__init__`, before the service can be built on it. Two
 databases are harmless here: the claims and the service's data never meet in one transaction.
 
-Defects pinned as strict xfails (arbiter-confirmed): P15-D5 (a companion batch is extracted by two concurrent deliveries;
-its other half, a batch that always fails revived without bound, is fixed by the `MAX_FAILED_REVIVALS` cap and its test
-passes) and P15-D12 (a concurrent double click applies the
+Defects pinned as strict xfails (arbiter-confirmed): P15-D12 (a concurrent double click applies the
 answer twice: a second owner-trail entry on the fact and doubled answer counters; the message the owner sees is
 correct). Every strict xfail checks its precondition with `require` (a failed one reports FAILED, never the expected
 failure); only its outcome is a bare `assert`.
 """
-import asyncio
 from datetime import timedelta
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import pytest
 
-from src.adapters.firestore_companion_cache_repository import FirestoreCompanionCacheRepository
-from src.adapters.firestore_companion_extraction_queue import FirestoreCompanionExtractionQueue
-from src.adapters.firestore_companion_memory_repository import FirestoreCompanionMemoryRepository
 from src.adapters.telegram.webhook_adapter import TelegramWebhookAdapter
-from src.config.environment import EnvironmentConfig
 from src.domain.auth import IAMDecision
-from src.domain.companion_extraction import CompanionExtractionBatch
 from src.domain.entities import ExpiryKind
 from src.domain.fact_review_answer_kind import AnswerKind
 from src.domain.fact_review_answers import option_id
@@ -41,214 +32,20 @@ from src.domain.language import LanguageCode
 from src.domain.messaging import MessageRef
 from src.domain.owner_timezone import ResolvedOwnerZone
 from src.domain.user import UserProfile
-from src.ports.companion_extractor_port import CompanionExtractorPort
-from src.ports.embedding_service import EmbeddingService
 from src.ports.platform_auth_port import PlatformAuthPort
-from src.services.companion_extraction_service import CompanionExtractionService
 from src.services.fact_answer_service import FactAnswerService
 from src.services.fact_question_texts import FactQuestionTexts
 from src.services.interactive_choice_service import InteractiveChoiceService
 from tests.support.fact_kit import ACC, USER as REVIEW_USER
 from tests.support.fact_lifecycle_world import NOW
 from tests.support.fact_review_world import ReviewWorld
-from tests.support.firestore_eval import EvalDb
 from tests.support.recording_task_queue import make_task_queue
 from tests.support.redelivery_world import (
-    ACCOUNT, CHANNEL, USER, RedeliveryWorld, Rendezvous, deliver, deliver_twice, require,
+    RedeliveryWorld, Rendezvous, deliver, deliver_twice, require,
 )
 
-D5 = ("P15-D5: a companion batch is extracted again by a concurrent delivery (no per-session lease); owner decision")
 D12 = ("P15-D12: a concurrent double click applies the answer twice (a second owner-trail entry, doubled answer "
        "counters); owner decision")
-
-
-# ================================================================================================ G1: companion chain
-
-SESSION = f"{USER}:{CHANNEL}"
-TURNS = [
-    {"role": "user", "parts": [{"text": "How do I say 'the conference starts at nine' in German?"}]},
-    {"role": "model", "parts": [{"text": "Die Konferenz beginnt um neun Uhr."}]},
-]
-THREE = {
-    "records": [
-        {"text": "Uses 'beginnen' correctly with a time phrase.", "domain": "progress_note", "tags": ["verbs"]},
-        {"text": "Did not know the word 'Konferenz'.", "domain": "vocabulary_gap", "tags": ["work"]},
-        {"text": "Practised describing a conference.", "domain": "topic_covered", "tags": []},
-    ],
-    "summary": "A short exchange about a conference.",
-}
-TWO = {
-    "records": [
-        {"text": "Drops the article before 'Konferenz'.", "domain": "grammar_error", "tags": []},
-        {"text": "Asked how to talk about giving a talk.", "domain": "topic_covered", "tags": []},
-    ],
-    "summary": "Conference vocabulary.",
-}
-Step = Union[Dict[str, Any], BaseException]
-
-
-class ScriptedExtractor(CompanionExtractorPort):
-    """The companion extractor (no LLM): each call is counted, awaits once (`asyncio.sleep(0)`, the model call's await),
-    then answers the next scripted step (an exception step is raised); the last step repeats."""
-
-    def __init__(self, *steps: Step) -> None:
-        self._steps = list(steps)
-        self.calls = 0
-
-    async def extract(self, companion_type: str, account_id: str, created_by_user_id: str,
-                      messages: List[Dict[str, Any]]) -> Dict[str, Any]:
-        self.calls += 1
-        await asyncio.sleep(0)
-        step = self._steps[min(self.calls, len(self._steps)) - 1]
-        if isinstance(step, BaseException):
-            raise step
-        return step
-
-
-class FlatEmbeddings(EmbeddingService):
-    """One 768-float vector per text."""
-
-    async def get_embedding(self, text: str, task_type: str = "RETRIEVAL_DOCUMENT") -> List[float]:
-        return [0.1] * 768
-
-    async def get_embeddings_batch(self, texts: List[str], task_type: str = "RETRIEVAL_DOCUMENT") -> List[List[float]]:
-        return [[0.1] * 768 for _ in texts]
-
-
-class Companion:
-    """The companion pipeline on its own `EvalDb` (module docstring), with a scripted extractor."""
-
-    def __init__(self, extractor: ScriptedExtractor) -> None:
-        self.db = EvalDb()
-        self.env = EnvironmentConfig()
-        self.extractor = extractor
-        self.queue = FirestoreCompanionExtractionQueue(self.db, self.env)
-        self.service = companion_service(self.db, self.env, self.queue, extractor)
-
-    async def seed_batch(self) -> None:
-        await self.queue.enqueue_batch(CompanionExtractionBatch(
-            batch_id="b1", session_id=SESSION, account_id=ACCOUNT, created_by_user_id=USER, companion_type="tutor",
-            messages=TURNS,
-        ))
-
-    @property
-    def batch(self) -> Optional[dict]:
-        return self.db.collection(self.env.companion_extraction_queue_collection).docs.get("b1")
-
-    @property
-    def record_texts(self) -> List[str]:
-        return sorted(d["text"] for d in self.db.collection(self.env.companion_records_collection).docs.values())
-
-
-def companion_service(db: EvalDb, env: EnvironmentConfig, queue: FirestoreCompanionExtractionQueue,
-                      extractor: ScriptedExtractor) -> CompanionExtractionService:
-    """The one place `CompanionExtractionService` is built in this file, as production wires it
-    (`application_graph.py:307,508-509,571-577`). The P15-D5 fix's PR adds its lease / queue arguments here, as a
-    `test(mechanical)` commit."""
-    return CompanionExtractionService(
-        queue=queue, companion_repo=FirestoreCompanionMemoryRepository(db, env),
-        cache_repo=FirestoreCompanionCacheRepository(db, env), embedding_service=FlatEmbeddings(), extractor=extractor,
-    )
-
-
-def _texts(step: Dict[str, Any]) -> List[str]:
-    return sorted(r["text"] for r in step["records"])
-
-
-async def _companion_world(*steps: Step) -> "tuple[RedeliveryWorld, Companion]":
-    companion = Companion(ScriptedExtractor(*steps))
-    await companion.seed_batch()
-    world = RedeliveryWorld(companion_extraction=companion.service)
-    return world, companion
-
-
-class TestCompanionChainTwice:
-    """`_handle_companion_consolidation` (`worker_handler.py:515-530`) → `process_session_batches`
-    (`companion_extraction_service.py:49-122`): revive (`:59`), read the oldest pending batch (`:66`, a query), mark it
-    PROCESSING (`:71`), extract, store records under deterministic ids (`:152`), delete the batch; a failure counts an
-    attempt and marks FAILED at 3 (`:100-113`). `reset_recoverable_batches` revives a FAILED batch with `attempts: 0` at
-    most `MAX_FAILED_REVIVALS` times, counted in its `revivals` (`firestore_companion_extraction_queue.py`)."""
-
-    @pytest.mark.xfail(strict=True, raises=AssertionError, reason=D5)
-    async def test_two_gathered_deliveries_extract_one_batch_once(self):
-        """Two deliveries under `asyncio.gather` both read batch b1 as pending and both extract it (two model calls; the
-        second's records overwrite the first's by id, so the stored set mixes two extractions).
-
-        Interleaving: `Rendezvous.wrap(queue, "get_pending_batches")`: the read is a query, which `EvalDb` never yields
-        on, so the deliveries are made to meet right after it (no collection sets `yield_on_get`). Precondition (today
-        and after the fix): both deliveries were inside `handle` at once, a delivery reached the read and nobody stalled
-        there, and the batch was extracted at least once; not `rv.met`, which the fix removes (its loser never reads the
-        batch). Flipping fix: take a per-session memory-write lease in `process_session_batches`, the loser deferring
-        by named task, as `ConsolidationService` does (`decisions/fact_versions_one_writer.md`): the second delivery
-        never reads the batch."""
-        world, companion = await _companion_world(THREE, TWO)
-        rv = Rendezvous()
-        rv.wrap(companion.queue, "get_pending_batches")
-
-        twice = await deliver_twice(world.handler, world.payload("companion_consolidation", session_id=SESSION),
-                                    gathered=True, rendezvous=rv)
-
-        twice.reraise()
-        require(twice.overlapped and rv.reached.is_set() and not rv.stalled,
-                "both deliveries were inside handle at once and one reached the batch read without a stall")
-        require(companion.extractor.calls >= 1, "a delivery read batch b1 as pending and extracted it")
-        assert companion.extractor.calls == 1
-        assert companion.record_texts == _texts(THREE)
-
-    async def test_two_sequential_deliveries_extract_once_and_the_second_finds_nothing(self):
-        """Control for the xfail above: `t-1` extracts and deletes the batch, `t-2` finds no pending batch.
-
-        Regression: a fix that leaves the batch behind after a success (every delivery extracts it again)."""
-        world, companion = await _companion_world(THREE, TWO)
-
-        twice = await deliver_twice(world.handler, world.payload("companion_consolidation", session_id=SESSION),
-                                    gathered=False)
-
-        assert twice.answers == [({"status": "ok"}, 200), ({"status": "ok"}, 200)]
-        assert companion.extractor.calls == 1
-        assert companion.batch is None
-        assert companion.record_texts == _texts(THREE)
-        assert world.bodies("companion_consolidation") == []
-
-    async def test_a_batch_that_always_fails_is_not_extracted_without_bound(self):
-        """A batch whose extraction always raises reaches FAILED at its third attempt; later deliveries revive it with
-        `attempts: 0` at most `MAX_FAILED_REVIVALS` times (3 x 3 more calls), then leave it FAILED (P15-D5's revival half,
-        fixed; before the cap every delivery ran the model again, 30 deliveries, 30 calls).
-
-        Precondition: after the third delivery the batch is FAILED with 3 attempts. Outcome: the last 6 of 30 deliveries
-        make no extractor call, and the batch is still stored FAILED. The cap's exact count is pinned at the adapter by
-        `tests/unit/adapters/test_companion_extraction_queue_failed_bounded.py`."""
-        world, companion = await _companion_world(RuntimeError("extractor unavailable"))
-        payload = world.payload("companion_consolidation", session_id=SESSION)
-
-        for n in range(1, 4):
-            await deliver(world.handler, payload, f"t-{n}")
-        batch = companion.batch or {}
-        require(batch.get("status") == "failed" and batch.get("attempts") == 3,
-                "after three deliveries the batch is FAILED with three attempts")
-        for n in range(4, 25):
-            await deliver(world.handler, payload, f"t-{n}")
-        calls_before_the_last_six = companion.extractor.calls
-        for n in range(25, 31):
-            await deliver(world.handler, payload, f"t-{n}")
-
-        assert companion.extractor.calls == calls_before_the_last_six
-        assert (companion.batch or {}).get("status") == "failed"
-
-    async def test_a_batch_that_fails_twice_then_succeeds_is_stored_and_deleted(self):
-        """Control for the test above: two failed attempts leave the batch RETRY_PENDING (never FAILED, never revived),
-        the third delivery extracts it, stores its records and deletes it.
-
-        Regression: a revival cap that also stops a batch below three attempts (a recoverable batch is lost)."""
-        world, companion = await _companion_world(RuntimeError("timeout"), RuntimeError("timeout"), THREE)
-        payload = world.payload("companion_consolidation", session_id=SESSION)
-
-        answers = [await deliver(world.handler, payload, f"t-{n}") for n in range(1, 4)]
-
-        assert answers == [({"status": "ok"}, 200)] * 3
-        assert companion.extractor.calls == 3
-        assert companion.batch is None
-        assert companion.record_texts == _texts(THREE)
 
 
 # ================================================================================================ G2: Telegram intake

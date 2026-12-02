@@ -16,9 +16,6 @@ src.adapters.firebase_auth_adapter.FirebaseAuthAdapter 1  # by-design single ins
 src.adapters.firestore_account_repo.FirestoreAccountRepository 1  # by-design single instance
 src.adapters.firestore_agent_note_adapter.FirestoreAgentNoteAdapter 1  # by-design single instance
 src.adapters.firestore_channel_binding_adapter.FirestoreChannelBindingAdapter 1  # by-design single instance
-src.adapters.firestore_companion_cache_repository.FirestoreCompanionCacheRepository 1  # by-design single instance
-src.adapters.firestore_companion_extraction_queue.FirestoreCompanionExtractionQueue 1  # by-design single instance
-src.adapters.firestore_companion_memory_repository.FirestoreCompanionMemoryRepository 1  # by-design single instance
 src.adapters.firestore_confirmed_people_repo.FirestoreConfirmedPeopleRepository 1  # by-design the one owner-confirmed people list store, built once on the ServiceContainer as confirmed_people and held by the one FactProfileService (service_container.py, fact_profile_setup.py, FACT_PROFILE_RFC 4.5)
 src.adapters.firestore_consolidation_queue.FirestoreConsolidationQueue 1  # by-design single instance
 src.adapters.firestore_credential_store.FirestoreCredentialStore 1  # by-design single instance, held by the ServiceContainer as oauth_credentials over the graph's one cipher (SECRETS_AT_REST_RFC §2.3)
@@ -151,9 +148,6 @@ src.services.call_text_file_service.CallTextFileService 1  # by-design single in
 src.services.channel_binding_service.ChannelBindingService 1  # by-design single instance
 src.services.channel_link_service.ChannelLinkService 1  # by-design the one check a Cabinet channel link needs, over the device session store and FactsPinService (identity_setup.py, CABINET_DEVICE_SESSIONS_RFC 7.3)
 src.services.channel_session_handoff.ChannelSessionHandoff 1  # by-design the one hand-off of a bound channel's session over the container's session store and the overflow route, built by build_project_commands and held by the one $project service (PROJECT_CHANNELS_RFC 5.6)
-src.services.companion_context_assembler_service.CompanionContextAssemblerService 1  # by-design single instance
-src.services.companion_extraction_service.CompanionExtractionService 1  # by-design single instance
-src.services.companion_window_resolver.CompanionWindowResolver 1  # by-design single instance
 src.services.config_admin_service.ConfigAdminService 1  # by-design single instance (config_admin_setup.py)
 src.services.configuration_service.ConfigurationService 1  # by-design single instance
 src.services.consolidation_service.ConsolidationService 1  # by-design single instance

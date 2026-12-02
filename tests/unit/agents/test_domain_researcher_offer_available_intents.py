@@ -1,4 +1,4 @@
-"""Tutor's and DomainResearcher's delegate tools offer only the intents available on the user's profile
+"""DomainResearcher's delegate tool offers only the intents available on the user's profile
 (CONFIG_OVERRIDE_HIERARCHY_RFC §3); the gate in `handle_delegation` stays the enforcement. The agent is per user
 (`user_id` of its constructor); a message with no such user falls back to the one in its context. Alex Doe is `usr-1`,
 Clara is `usr-2`."""
@@ -7,17 +7,11 @@ from typing import Optional
 import pytest
 
 from src.agents.domain_researcher_agent import DomainResearcherAgent
-from src.agents.tutor_agent import TutorAgent
 from src.domain.agent import AgentConfig, AgentIntent, AgentMessage
-from src.infrastructure.agent_manifest import DOMAIN_RESEARCHER, TUTOR, Intent
+from src.infrastructure.agent_manifest import DOMAIN_RESEARCHER, Intent
 from tests.support.denied_profile import coordinator_denying, delegate_intents, delegate_tool
 from tests.support.scripted_llm import ScriptedLLM, execution_context, text
 from tests.support.tool_e2e import StubPromptBuilder
-
-def _tutor(llm, user_id: Optional[str]) -> TutorAgent:
-    agent = TutorAgent(AgentConfig(agent_id="tutor_agent", agent_type="tutor"), execution_context(llm, "tutor"),
-                       prompt_builder=StubPromptBuilder(), assembler=None, user_id=user_id)
-    return agent
 
 
 def _researcher(llm, user_id: Optional[str]) -> DomainResearcherAgent:
@@ -36,7 +30,6 @@ def _message(intent: str, context_user: str = "usr-1") -> AgentMessage:
 
 
 SITES = [
-    pytest.param(_tutor, TUTOR, "search_web", id="tutor"),
     pytest.param(_researcher, DOMAIN_RESEARCHER, "open_file", id="domain_researcher"),
 ]
 

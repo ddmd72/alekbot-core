@@ -17,7 +17,7 @@ from src.domain.ui_messages import StatusType, UIMessage
 from src.domain.user import UserBotConfig
 from src.handlers.conversation_handler import ConversationHandler
 from src.infrastructure.agent_coordinator import AgentCoordinator
-from src.infrastructure.agent_manifest import TUTOR
+from src.infrastructure.agent_manifest import DOMAIN_RESEARCHER
 from src.infrastructure.agent_registry import AgentRegistry
 from src.locales import en
 from src.services.localization_service import LocalizationService
@@ -72,8 +72,8 @@ class _Bindings:
 
 def _bind_handler(intent_access: dict, existing=None):
     registry = AgentRegistry()
-    registry.register(TUTOR)
-    effective = resolve(BuiltInConfig(intent_access={"tutor_chat": True}), None, UserBotConfig(intent_access=intent_access))
+    registry.register(DOMAIN_RESEARCHER)
+    effective = resolve(BuiltInConfig(intent_access={"domain_research": True}), None, UserBotConfig(intent_access=intent_access))
 
     async def effective_config(user_id):
         return effective
@@ -86,18 +86,18 @@ def _bind_handler(intent_access: dict, existing=None):
 
 
 def _command_context() -> MessageContext:
-    return MessageContext(text="$agent tutor", session_id="sess-1", user_id="usr-1", account_id="acc-1",
+    return MessageContext(text="$agent domain_researcher", session_id="sess-1", user_id="usr-1", account_id="acc-1",
                           language="en", metadata={"channel": _CHANNEL_ID})
 
 
 class TestBindingRefusal:
 
     async def test_a_denied_intent_is_refused_and_nothing_is_saved(self):
-        tutor_intent = next(iter(TUTOR.capabilities))
+        tutor_intent = next(iter(DOMAIN_RESEARCHER.capabilities))
         handler, bindings = _bind_handler({tutor_intent: False})
         channel = _channel()
 
-        await handler._handle_agent_command("agent tutor", _command_context(), channel)
+        await handler._handle_agent_command("agent domain_researcher", _command_context(), channel)
 
         assert _sent(channel) == [_ui(UIMessage.AGENT_BIND_REFUSED)]
         bindings.bind.assert_not_called()
@@ -105,11 +105,11 @@ class TestBindingRefusal:
         assert bindings.saved is None
 
     async def test_a_refusal_leaves_an_existing_binding_as_it_was(self):
-        tutor_intent = next(iter(TUTOR.capabilities))
+        tutor_intent = next(iter(DOMAIN_RESEARCHER.capabilities))
         existing = ChannelBinding(channel_id=_CHANNEL_ID, agent_type="other", intent="other_intent", created_by="usr-1")
         handler, bindings = _bind_handler({tutor_intent: False}, existing=existing)
 
-        await handler._handle_agent_command("agent tutor", _command_context(), _channel())
+        await handler._handle_agent_command("agent domain_researcher", _command_context(), _channel())
 
         assert bindings.saved is existing
 
@@ -117,9 +117,9 @@ class TestBindingRefusal:
         handler, bindings = _bind_handler({})
         channel = _channel()
 
-        await handler._handle_agent_command("agent tutor", _command_context(), channel)
+        await handler._handle_agent_command("agent domain_researcher", _command_context(), channel)
 
-        assert bindings.saved is not None and bindings.saved.agent_type == "tutor"
+        assert bindings.saved is not None and bindings.saved.agent_type == "domain_researcher"
         assert _ui(UIMessage.AGENT_BIND_REFUSED) not in _sent(channel)
 
 

@@ -28,10 +28,9 @@ TURNS = [("When is the car service?", "On 2026-11-05 at the Springfield garage."
 
 def overflowing_world(monkeypatch) -> SeamWorld:
     world = SeamWorld(monkeypatch)
-    routing = build_session_routing(world.db, world.env, user_repo=world.users, task_queue=world.queue)  # type: ignore[arg-type]
+    routing = build_session_routing(world.db, world.env, task_queue=world.queue)  # type: ignore[arg-type]
     world.sessions = FirestoreSessionStore(world.db, world.env.sessions_collection, max_history_length=4, batch_size=2,
-                                           overflow_callback=routing.overflow_callback,
-                                           threshold_resolver=routing.threshold_resolver)
+                                           overflow_callback=routing.overflow_callback)
     world.factory = SeamFactory(world.sessions, world.users)
     return world
 

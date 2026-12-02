@@ -92,12 +92,6 @@ KITS: Dict[str, Tuple[str, ...]] = {
     _STORE + "firestore_agent_note_adapter.FirestoreAgentNoteAdapter": (_A + "test_agent_note_store_kit.py",),
     _STORE + "firestore_channel_binding_adapter.FirestoreChannelBindingAdapter": (
         _A + "test_channel_binding_store_kit.py",),
-    _STORE + "firestore_companion_cache_repository.FirestoreCompanionCacheRepository": (
-        _A + "test_companion_cache_store_kit.py",),
-    _STORE + "firestore_companion_memory_repository.FirestoreCompanionMemoryRepository": (
-        _A + "test_companion_memory_store_kit.py",),
-    _STORE + "firestore_companion_extraction_queue.FirestoreCompanionExtractionQueue": (
-        _A + "test_companion_extraction_queue_store_kit.py",),
     _STORE + "firestore_consolidation_queue.FirestoreConsolidationQueue": (_A + "test_consolidation_queue_store_kit.py",),
     _STORE + "firestore_dedup_store.FirestoreDedupStore": (_A + "test_dedup_store_kit.py",),
     _STORE + "firestore_task_claim_store.FirestoreTaskClaimStore": (_A + "test_task_claim_store_kit.py",),

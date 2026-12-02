@@ -12,7 +12,6 @@ from src.adapters.in_memory_provider_resilience import InMemoryProviderResilienc
 from src.agents.domain_researcher_agent import DomainResearcherAgent
 from src.agents.lelik_summarizer_agent import LelikSummarizerAgent
 from src.agents.tasks_agent import TasksAgent
-from src.agents.tutor_agent import TutorAgent
 from src.agents.web_search_agent import WebSearchAgent
 from src.domain.agent import AgentConfig
 from src.domain.exceptions import LLMRateLimitError, LLMUnavailableError
@@ -49,7 +48,6 @@ BUILDERS = {
     "web_search": lambda ctx: WebSearchAgent(_config("web_search"), ctx),
     "tasks": lambda ctx: TasksAgent(_config("tasks"), ctx, MagicMock(), MagicMock(), MagicMock()),
     "domain_researcher": lambda ctx: DomainResearcherAgent(_config("domain_researcher"), ctx),
-    "tutor": lambda ctx: TutorAgent(_config("tutor"), ctx),
     "lelik_summarizer": lambda ctx: LelikSummarizerAgent(_config("lelik_summarizer"), ctx, MagicMock()),
 }
 REQUEST = LLMRequest(model_name="primary-model", system_instruction="test", messages=[Message(role="user", parts=[MessagePart(text="hi")])])
