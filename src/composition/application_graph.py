@@ -251,9 +251,10 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     notifications = build_notifications(config, db_client, env_config, coordinator=coordinator,
                                         session_store=container.session_store, media_storage=delivery.media_storage,
                                         link_service=delivery.link_service, languages=languages,
-                                        inactive_users=identity.inactive_users, user_repo=identity.user_repo,
+                                        inactive_users=identity.inactive_users,
                                         project_target=ProjectSessionTarget(routing.channel_binding_adapter,
-                                                                            projects.sessions))
+                                                                            projects.sessions,
+                                                                            identity.user_repo))
     project_commands = build_project_commands(
         projects, workspace=container.workspace_service, workspace_store=container.workspace_store,
         bindings=routing.channel_binding_service, session_store=container.session_store,

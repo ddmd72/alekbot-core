@@ -47,7 +47,6 @@ from ..ports.language_service_port import LanguageServicePort
 from ..ports.notification_state_port import NotificationStatePort
 from ..ports.platform_media_port import PlatformMediaPort
 from ..ports.session_store import SessionStore
-from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
 
 if TYPE_CHECKING:
@@ -128,7 +127,6 @@ class UserNotificationService:
         inactive_users: Optional["InactiveUserCheck"] = None,
         task_send_buttons: Optional[InteractiveMessagePort] = None,
         project_target: Optional["ProjectSessionTarget"] = None,
-        user_repo: Optional[UserRepository] = None,
     ):
         self._state_repo = state_repo
         self._channel_factory = channel_factory
@@ -154,8 +152,6 @@ class UserNotificationService:
         # A channel that is a project's workroom keeps its history in the project session (PROJECT_CHANNELS_RFC §5.2);
         # None: every channel's pair goes to the session store as before.
         self._project_target = project_target
-        # Reads the owner's Slack identity for the @mention of a project reminder; None: no mention.
-        self._user_repo = user_repo
 
     def register_platform(self, platform: str, *, media: PlatformMediaPort, rich_content: "RichContentService") -> None:
         """Add a platform built after this service (its media port for `notify_file_bytes`, its rich-content delivery for
@@ -854,14 +850,9 @@ class UserNotificationService:
     async def _with_owner_mention(self, user_id: str, platform: str, text: str) -> str:
         """A project's reminder posted in its workroom (a channel others read) opens with the owner's Slack mention so
         it makes a sound for them. Slack only; no stored Slack identity or a failed read leaves the text as it is."""
-        if platform != _SLACK or self._user_repo is None:
+        if platform != _SLACK or self._project_target is None:
             return text
-        try:
-            profile = await self._user_repo.get_user(user_id)
-        except Exception as exc:
-            logger.warning(f"[Notification] owner mention not resolved for {user_id[:8]}: {exc}")
-            return text
-        slack_id = (profile.platform_identities or {}).get(_SLACK) if profile is not None else None
+        slack_id = await self._project_target.owner_slack_id(user_id)
         return f"<@{slack_id}> {text}" if slack_id else text
 
     async def _primary_if_moved(self, target: "ProjectSessionTarget", workroom: "ProjectTarget", user_id: str) -> Any:

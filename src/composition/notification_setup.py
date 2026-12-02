@@ -24,7 +24,6 @@ from ..infrastructure.agent_coordinator import AgentCoordinator
 from ..infrastructure.interactive_message_router import InteractiveMessageRouter
 from ..infrastructure.notification_sla import NOTIFICATION_SLA
 from ..ports.html_renderer_port import HtmlRendererPort
-from ..ports.user_repository import UserRepository
 from ..services.file_link_service import FileLinkService
 from ..services.rich_content_service import RichContentService
 from ..services.inactive_user_check import InactiveUserCheck
@@ -56,8 +55,7 @@ def build_notifications(config: dict, db_client: Any, env_config: EnvironmentCon
                         session_store: Any, media_storage: Optional[GcsMediaAdapter],
                         link_service: Optional[FileLinkService], languages: Languages,
                         inactive_users: Optional[InactiveUserCheck] = None,
-                        project_target: Optional[ProjectSessionTarget] = None,
-                        user_repo: Optional[UserRepository] = None) -> Notifications:
+                        project_target: Optional[ProjectSessionTarget] = None) -> Notifications:
     """One media adapter and one RichContentService for Slack: the chat handler and the notification service deliver
     files through the same ones; an html page goes to the media bucket and out as a `/f/<token>` link (`link_service`,
     None without the bucket). The renderer lazy-starts Chromium on the first widget request. `inactive_users`: no channel
@@ -103,8 +101,6 @@ def build_notifications(config: dict, db_client: Any, env_config: EnvironmentCon
         task_send_buttons=interactive,
         # A project channel's pairs go to its project session (PROJECT_CHANNELS_RFC §5.2).
         project_target=project_target,
-        # A project reminder posted in its workroom mentions the owner by the Slack id of their identity.
-        user_repo=user_repo,
     )
     return Notifications(slack_app=app, html_renderer=html_renderer, slack_kit=slack_kit,
                          channel_factory=channel_factory, state_repo=state_repo, service=service,

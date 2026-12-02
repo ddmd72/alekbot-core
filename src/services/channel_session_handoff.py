@@ -8,10 +8,12 @@ consolidated twice. Each chunk is cut from the session only after its hand-off r
 there and leaves the rest in the session for the next `$project` to hand off.
 """
 from dataclasses import dataclass
-from typing import Awaitable, Callable, List
+from typing import Awaitable, Callable, List, Optional
 
 from ..domain.llm import Message
+from ..domain.messaging import session_id_for
 from ..ports.session_store import SessionStore
+from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
 
 Route = Callable[[str, str, List[Message]], Awaitable[None]]
@@ -26,10 +28,33 @@ class HandoffResult:
 class ChannelSessionHandoff:
     """See the module docstring. `batch_size` answers the consolidation batch size, read at each hand-off."""
 
-    def __init__(self, session_store: SessionStore, route: Route, batch_size: Callable[[], Awaitable[int]]) -> None:
+    def __init__(self, session_store: SessionStore, route: Route, batch_size: Callable[[], Awaitable[int]],
+                 users: Optional[UserRepository] = None) -> None:
         self._sessions = session_store
         self._route = route
         self._batch_size = batch_size
+        self._users = users       # lists the other users whose sessions a bind hands off; None: only the owner's
+
+    async def hand_off_others(self, owner_id: str, channel_id: str) -> None:
+        """Every other user's ordinary session in the channel goes the owner's way: handed to that user's own
+        consolidation and cut from the session, so no one's chat history sits unread beside the project's. Best effort:
+        a failure is logged (the next BIND retries), never raised."""
+        if self._users is None:
+            return
+        try:
+            others = [u.user_id for u in await self._users.list_users() if u.user_id != owner_id]
+        except Exception:
+            logger.error("[ProjectCommand] users not listed for the hand-off of %s", channel_id, exc_info=True)
+            return
+        for other in others:
+            try:
+                result = await self.hand_off(other, session_id_for(other, channel_id))
+            except Exception:
+                logger.error("[ProjectCommand] hand-off of %s for %s failed", channel_id, other[:8], exc_info=True)
+                continue
+            if result.left > 0:
+                logger.error("[ProjectCommand] hand-off of %s for %s left %d messages", channel_id, other[:8],
+                             result.left)
 
     async def hand_off(self, user_id: str, session_id: str) -> HandoffResult:
         """Hand the whole session off, oldest first, in chunks of the batch size; counts of what left and what stays."""

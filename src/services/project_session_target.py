@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Optional
 from ..domain.project import ProjectExecutionSetting, project_session_id
 from ..domain.channel_binding import ChannelBinding
 from ..ports.channel_binding_port import ChannelBindingPort
+from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
 
 if TYPE_CHECKING:
@@ -30,9 +31,23 @@ class ProjectTarget:
 
 
 class ProjectSessionTarget:
-    def __init__(self, bindings: ChannelBindingPort, sessions: "ProjectSessionService") -> None:
+    def __init__(self, bindings: ChannelBindingPort, sessions: "ProjectSessionService",
+                 users: Optional[UserRepository] = None) -> None:
         self._bindings = bindings
         self._sessions = sessions
+        self._users = users       # reads the owner's Slack identity for the workroom mention; None: no mention
+
+    async def owner_slack_id(self, user_id: str) -> Optional[str]:
+        """The owner's Slack user id (their `slack` platform identity) for the mention that opens a project
+        reminder posted in its workroom; None without one or on a failed read (logged)."""
+        if self._users is None:
+            return None
+        try:
+            profile = await self._users.get_user(user_id)
+        except Exception as exc:
+            logger.warning("[ProjectTarget] owner mention not resolved for %s: %s", user_id[:8], exc)
+            return None
+        return (profile.platform_identities or {}).get("slack") if profile is not None else None
 
     async def resolve(self, channel_id: Optional[str], user_id: str) -> Optional[ProjectTarget]:
         """The project the channel is the workroom of, when `user_id` owns it; None for any other channel. A failed

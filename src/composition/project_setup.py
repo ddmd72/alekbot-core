@@ -134,5 +134,5 @@ def build_project_commands(projects: Projects, *, workspace: Optional[WorkspaceS
     return ProjectCommandService(
         store=projects.store, sessions=projects.sessions, packages=projects.packages, bindings=bindings,
         workspace=workspace, workspace_store=workspace_store, folds=projects.fold_scheduler,
-        handoff=ChannelSessionHandoff(session_store, route, batch_size), notification_state=notification_state,
-        channel_info=channel_info, main_setting=main_setting, users=users)
+        handoff=ChannelSessionHandoff(session_store, route, batch_size, users), notification_state=notification_state,
+        channel_info=channel_info, main_setting=main_setting)

@@ -51,7 +51,6 @@ from ..domain.workspace import BackgroundWrite
 from ..ports.chat_channel_info_port import ChatChannelInfoPort
 from ..ports.notification_state_port import NotificationStatePort
 from ..ports.project_store_port import ProjectStorePort
-from ..ports.user_repository import UserRepository
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..utils.logger import logger
 
@@ -114,7 +113,6 @@ class ProjectCommandService:
                  handoff: "ChannelSessionHandoff", notification_state: NotificationStatePort,
                  channel_info: Optional[ChatChannelInfoPort],
                  main_setting: Callable[[str], Awaitable[ProjectExecutionSetting]],
-                 users: Optional[UserRepository] = None,
                  new_id: Callable[[], str] = _new_id) -> None:
         self._store = store
         self._sessions = sessions
@@ -127,7 +125,6 @@ class ProjectCommandService:
         self._notification_state = notification_state
         self._channel_info = channel_info
         self._main_setting = main_setting
-        self._users = users
         self._new_id = new_id
 
     def usage_fields(self) -> Dict[str, str]:
@@ -277,7 +274,7 @@ class ProjectCommandService:
                     user_id[:8], created, moved, already)
         reply = main + self._members(info) + extra
         reply = reply + await self._hand_off(user_id, channel_id)
-        await self._hand_off_others(user_id, channel_id)
+        await self._handoff.hand_off_others(user_id, channel_id)
         return reply
 
     async def _write_binding(self, user_id: str, slug: str, channel_id: str) -> Optional[ProjectReply]:
@@ -347,27 +344,6 @@ class ProjectCommandService:
         if result.handed > 0:
             return ProjectReply.of(UIMessage.PROJECT_HISTORY_HANDED_OFF, count=str(result.handed))
         return ProjectReply(())
-
-    async def _hand_off_others(self, owner_id: str, channel_id: str) -> None:
-        """Every other user's ordinary session in the channel goes the owner's way: handed to that user's own
-        consolidation and cut from the session, so no one's chat history sits unread beside the project's. Best effort:
-        the owner's reply never depends on it (a failure is logged, and the next BIND retries)."""
-        if self._users is None:
-            return
-        try:
-            others = [u.user_id for u in await self._users.list_users() if u.user_id != owner_id]
-        except Exception:
-            logger.error("[ProjectCommand] users not listed for the hand-off of %s", channel_id, exc_info=True)
-            return
-        for other in others:
-            try:
-                result = await self._handoff.hand_off(other, session_id_for(other, channel_id))
-            except Exception:
-                logger.error("[ProjectCommand] hand-off of %s for %s failed", channel_id, other[:8], exc_info=True)
-                continue
-            if result.left > 0:
-                logger.error("[ProjectCommand] hand-off of %s for %s left %d messages", channel_id, other[:8],
-                             result.left)
 
     # ---------------------------------------------------------------------------------------------- ADD
 
