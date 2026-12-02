@@ -256,7 +256,7 @@ async def test_the_project_setting_becomes_a_pinned_long_override():
         capabilities=ProviderCapabilities(), resilience_port=InMemoryProviderResilience(),
         cache_lifetime=CacheLifetime.LONG)
 
-    def resolve_for_task(agent_type, config, settings, cache_lifetime=CacheLifetime.STANDARD):
+    def resolve_for_task(agent_type, config, settings, cache_lifetime=CacheLifetime.STANDARD, apply_model_pin=True):
         seen.update(agent_type=agent_type, settings=settings, cache_lifetime=cache_lifetime)
         return long_ctx
 
@@ -280,6 +280,28 @@ async def test_a_project_turn_with_no_project_prompt_service_fails_loud():
     response = await agent.execute(smart_message(
         "hi", **{HISTORY_SESSION_ID_KEY: project_session_id("u1", PROJECT_SLUG)}))
     assert response.status != AgentStatus.SUCCESS and llm.requests == []
+
+
+async def test_a_project_turn_ignores_the_owners_main_model_pin():
+    from src.domain.user import UserBotConfig
+    from src.infrastructure.task_execution_resolver import TaskExecutionResolver
+    from src.services.agent_context_builder import AgentContextBuilder
+    from src.services.provider_registry import ProviderRegistry
+    from tests.support.model_settings import resolved
+    from tests.unit.services.test_agent_context_builder import FakeProvider
+
+    registry = ProviderRegistry()
+    registry.register("claude", FakeProvider("claude"))
+    registry.register("gemini", FakeProvider("gemini"))
+    builder = AgentContextBuilder(registry, resilience_port=InMemoryProviderResilience())
+    config = resolved(UserBotConfig(model_overrides={"smart": "main-pinned-model"}))
+    agent = smart_rig(ScriptedLLM([_answer()]), prompt_builder=KeyedPromptBuilder(),
+                      resolver=TaskExecutionResolver(builder), user_config=config)
+
+    eff = agent._resolve_effective(
+        smart_message("hi", **{PROJECT_EXECUTION_KEY: _PROJECT_SETTING.model_dump(mode="json")}))
+    assert (eff.ctx.provider_name, eff.ctx.tier) == ("claude", PerformanceTier.PERFORMANCE)
+    assert eff.ctx.model_name == "claude-model-for-performance"
 
 
 async def test_no_stored_setting_means_no_pinned_override():

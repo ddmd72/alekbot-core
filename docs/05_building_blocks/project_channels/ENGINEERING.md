@@ -262,7 +262,7 @@ conflict), then `ProjectStorePort.replace_state_snapshot`. `SAVED` takes effect 
 - **The pinned execution covers Smart only, and not the Quick fallback.** Owner turns and every background run delivered
   into a workroom (a project's own reminder, an external-task delivery, a deep-research notice: `notify` sets
   `project_execution` whenever it routes a run into a project session, reading the project record fresh) reach Smart on
-  the project's setting with the long cache lifetime, so a project's budget follows its pinned model. An unreadable project
+  the project's setting with the long cache lifetime, so a project's budget follows its pinned model. The owner's main Smart model pin never applies there (`apply_model_pin=False`): the project's provider and tier decide the model. An unreadable project
   record on a delivery returns `project_read_failed` and the turn never starts. The ordinary Quick fallback of a failed
   project turn runs on Quick's own model and over the project history cut to Quick's window (owner decision: left as is);
   only an unreadable project record stops the fallback too (Flow 1, step 3).
