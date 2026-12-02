@@ -58,11 +58,13 @@ SECTIONS = {"Focus": "Topic alpha.", "Progress": "Progress one.", "Next step": "
             "Handoff": "Nothing in flight."}
 AREA_SECTIONS = {k: v for k, v in SECTIONS.items() if k != "Progress"}
 Q1_ADD = {"op": "add", "id": "Q1", "fields": {"item": "Item one", "key_idea": "Idea one", "topic": "alpha"}}
+# A decision as the fold writes it: since its day, and the owner's words quoted from a turn of the folded session.
+D1_TEXT = 'the venue changed · 2026-11-02 · "Owner message"'
 
 
 def _fold(**over: Any) -> Dict[str, Any]:
     fold: Dict[str, Any] = {"sections": dict(SECTIONS), "status": "active",
-                            "items": [{"op": "add", "id": "D1", "text": "the venue changed"}], "records": [Q1_ADD],
+                            "items": [{"op": "add", "id": "D1", "text": D1_TEXT}], "records": [Q1_ADD],
                             "log": ["- 2026-11-02 [decision] D1 the venue changed"], "keep": [], "off_topic": []}
     fold.update(over)
     return fold
@@ -324,7 +326,7 @@ async def test_blocks_given_to_the_fold(kit_db):
     assert call["live_state"] == GOAL_SKELETON["state.md"]
     blocks = call["blocks"]
     assert set(blocks) == {"fold_rules", "template", "session", "registry_lines", "views"}
-    assert "next free id: MS1, RK1, WF1, LS1, D1, OQ1, Q10, M1" in blocks["template"]
+    assert "next free id: MS1, RK1, WF1, PK1, LS1, N1, AG1, D1, OQ1, Q10, M1" in blocks["template"]
     assert "type: goal" in blocks["session"] and "turns: 1–4 (4)" in blocks["session"]
     assert "fold date: 2026-11-02" in blocks["session"] and "generation: 0" in blocks["session"]
     assert "Q4 · Item four" in blocks["registry_lines"] and "Q9" not in blocks["registry_lines"]
@@ -343,7 +345,8 @@ async def test_session_start_is_the_first_folded_turns_day(kit_db):
     await world.create()
     await world.turns(1, at=T0 - timedelta(days=1))
     await world.turns(1)
-    world.answers = [_fold(log=["- 2026-11-01 [progress] began on the first day"])]
+    world.answers = [_fold(log=["- 2026-11-01 [progress] began on the first day",
+                                "- 2026-11-02 [decision] D1 the venue changed"])]
     assert (await world.deliver())[0]["status"] == "folded"
     assert "session start: 2026-11-01" in world.calls[0]["blocks"]["session"]
     assert "## Session 2026-11-01 – 2026-11-02 · turns 1–2" in world.live(LOG)
@@ -417,7 +420,7 @@ async def test_fold_writes_state_registries_notes_then_log_then_archive_then_cut
     text = world.live(archive[0])
     assert "## Turn 1 · 2026-11-02 09:01 UTC · owner" in text and "## Turn 3" not in text
     assert "Tool call: workspace({})" in text
-    assert world.live(NOTE) == "Topic alpha starts here.\n"
+    assert world.live(NOTE) == "### 2026-11-02 (fold)\nTopic alpha starts here.\n"
     project = await world.project()
     assert project.session.generation == 1 and project.session.kept_seqs == [3]
     assert project.session.active_from_seq == 4 and project.pending_fold_id is None
@@ -456,7 +459,7 @@ async def test_a_redelivery_recomputes_from_the_input_versions_not_the_live_file
     await world.create()
     world.ws.seed(U, STATE, GOAL_SKELETON["state.md"].replace("## Open questions\n", "## Open questions\nOQ1 which day\n"))
     await world.turns(2)
-    world.answers = [_fold(items=[{"op": "add", "id": "D1", "text": "the venue changed"},
+    world.answers = [_fold(items=[{"op": "add", "id": "D1", "text": D1_TEXT},
                                   {"op": "retire", "id": "OQ1"}])]
     world.before_put(REVIEW, _crash)                     # state.md landed: the live file already holds D1
     with pytest.raises(RuntimeError):
@@ -659,9 +662,10 @@ async def test_an_abandoned_fold_leaves_the_baseline_of_the_generation_unchanged
     assert (await world.deliver())[0]["status"] == "folded"
     before = await world.store.get_fold_baseline(U, SLUG)
     await world.turns(1)
-    world.answers = [_quiet(items=[{"op": "add", "id": "D2", "text": "second decision"}])]
+    world.answers = [_quiet(items=[{"op": "add", "id": "D2", "text": 'second decision · 2026-11-02 · "Owner message"'}],
+                            log=["- 2026-11-02 [decision] D2 second decision"])]
     world.before_put(STATE, lambda: world.ws.seed(U, STATE, world.live(STATE).replace(
-        "D1 the venue changed", "D1 the venue changed\nD2 an outside decision")))
+        f"D1 {D1_TEXT}", f"D1 {D1_TEXT}\nD2 an outside decision")))
     assert await world.deliver() == ({"status": "abandoned"}, 200)
     assert await world.store.get_fold_baseline(U, SLUG) == before
 

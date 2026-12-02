@@ -31,7 +31,7 @@ T0 = datetime(2026, 11, 2, 9, 0, tzinfo=timezone.utc)
 PACKAGES = load_project_packages(PROJECT_PACKAGES_ROOT)
 FOLD = {"sections": {"Focus": "Topic alpha.", "Progress": "Progress one.", "Next step": "Step one.",
                      "Handoff": "Nothing in flight."},
-        "status": "active", "items": [{"op": "add", "id": "D1", "text": "the venue changed"}],
+        "status": "active", "items": [{"op": "add", "id": "D1", "text": 'the venue changed · 2026-11-02 · "Owner message"'}],
         "records": [{"op": "add", "id": "Q1", "fields": {"item": "Item one", "key_idea": "Idea one", "topic": "alpha"}}],
         "log": ["- 2026-11-02 [decision] D1 the venue changed"], "keep": [], "off_topic": []}
 
