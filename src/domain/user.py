@@ -87,15 +87,11 @@ _DEFAULT_AGENT_TIERS: Dict[str, "PerformanceTier"] = {
     # Multi-turn cache markers in the Claude adapter (cache_last_message +
     # sliding rolling window) further offset cost on later turns.
     "consolidation": PerformanceTier.PERFORMANCE,
-    # Same judgment-call quality bar as consolidation (extraction is a
-    # deliberate "what's worth remembering" decision, not mechanical work).
-    "tutor_extractor": PerformanceTier.PERFORMANCE,
     # RFC docs/10_rfcs/VOICE_COMPANION_RFC.md §4.9: "Bulk noisy-text summarization
-    # is a cheap-tier job" — unlike tutor_extractor, this is mechanical
-    # end-of-call summarization, not a judgment call about what to remember
-    # (it has no CompanionRecord store to write judgment calls into at all).
+    # is a cheap-tier job" — this is mechanical
+    # end-of-call summarization, not a judgment call about what to remember.
     # Explicit pin, not left to fall through to the ECO fallback: not
-    # manifest-registered (same as tutor_extractor), so
+    # manifest-registered, so
     # test_every_llm_agent_has_a_default_tier can't catch a missing entry here.
     "lelik_summarizer": PerformanceTier.ECO,
     # Stays BALANCED for the agent as a whole — this tier serves the `search_web` intent,
@@ -144,7 +140,6 @@ _DEFAULT_AGENT_TIERS: Dict[str, "PerformanceTier"] = {
     "html_page": PerformanceTier.PERFORMANCE,        # Full HTML+CSS+JS page — max quality
     "notes": PerformanceTier.PERFORMANCE,              # Multi-turn with chain delegation to compute
     "domain_researcher": PerformanceTier.PERFORMANCE, # Deep analytical reasoning (OpenAI o3/o4)
-    "tutor": PerformanceTier.BALANCED,  # conversational chat, not deep reasoning — cost-appropriate default
     "web_search_light": PerformanceTier.ECO,  # one grounded call for a live phone call: latency first
     "compute": PerformanceTier.ECO,      # Gemini code_execution sandbox — mechanical, not reasoning-bound
     "tasks": PerformanceTier.BALANCED,   # Multi-turn CRUD over TasksProviderPort — real reasoning, not mechanical

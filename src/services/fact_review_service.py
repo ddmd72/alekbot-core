@@ -736,8 +736,7 @@ class FactReviewService:
         without a usable channel no question becomes current, so no close releases a `next` run and only the daily run
         gets here)."""
         primary = await self._notification_state.get_primary(user_id)
-        binding = await self._channel_bindings.get(primary.channel_id) if primary is not None else None
-        refusal = channel_refusal(primary, binding)
+        refusal = channel_refusal(primary)
         if refusal is not None:
             logger.info(f"[FactReview] no question sent to account {short_account_id(account_id)}: {refusal}; the queue waits")
             return None

@@ -669,17 +669,6 @@ class ConversationHandler(ConversationHandlerPort):
                 history_session_id=project_session_id(binding.created_by, slug),
                 history_window=HISTORY_WINDOW_FULL,
             )
-        if binding and binding.companion_config:
-            return SessionMode(
-                history_source="session_store",
-                route_intent=binding.intent,
-                write_session=True,
-                write_session_id=f"{platform}:{channel_id}",
-                write_consolidation=False,
-                update_notification_channel=False,
-                use_threads=False,
-                history_recent_full_turns=binding.companion_config.history_recent_full_turns,
-            )
         if binding:
             return SessionMode(
                 history_source="platform",
@@ -992,10 +981,6 @@ class ConversationHandler(ConversationHandlerPort):
                 await self.agent_factory.ensure_agents_for_user(context.user_id)
                 session_store = self.agent_factory.get_session_store()
 
-                if mode.history_source == "session_store" and mode.write_session_id:
-                    session_state = await session_store.load_session(mode.write_session_id)
-                    history_messages = session_state.history
-
                 # Bound channels: strip binary path so adapters don't inline file content.
                 # Agent accesses files via open_file delegation instead.
                 if mode.is_bound:
@@ -1034,8 +1019,6 @@ class ConversationHandler(ConversationHandlerPort):
                     owner_turn_started_at = await self._mark_project_owner_turn(mode)
                 if history_messages:
                     agent_context["history"] = [m.model_dump() for m in history_messages]
-                if mode.history_recent_full_turns is not None:
-                    agent_context["history_recent_full_turns"] = mode.history_recent_full_turns
 
                 long_turn: Optional[_LongTurn] = None
                 if mode.is_bound:
@@ -1173,9 +1156,7 @@ class ConversationHandler(ConversationHandlerPort):
                     item, response_channel, thread_id_for_reply, user_id=context.user_id
                 )
 
-            # Save to History — skipped for most bound channels (platform API is the
-            # session store); a companion-type binding (companion_config set) flips
-            # write_session=True and writes under mode.write_session_id instead.
+            # Save to History — skipped for a bound channel (the platform API is its session store).
             if mode.is_project:
                 await self._save_project_owner_turn(
                     mode, context, response, clean_message_parts, response_text, owner_turn_started_at,
@@ -1184,7 +1165,7 @@ class ConversationHandler(ConversationHandlerPort):
                 try:
                     await self._save_history_with_retry(
                         session_store=session_store,
-                        session_id=mode.write_session_id or context.session_id,
+                        session_id=context.session_id,
                         user_parts=clean_message_parts,
                         history_text=history_text,
                         response_text=response_text,
@@ -1981,7 +1962,7 @@ class ConversationHandler(ConversationHandlerPort):
             elif command in ("new", "reset"):
                 # Topic marker — acknowledged by bot. SlackChannelHistorySource
                 # uses these as history boundaries (fetch stops at marker), but only
-                # in a Slack channel bound to an agent without companion_config.
+                # in a Slack channel bound to an agent.
                 ack = (
                     UIMessage.NEW_TOPIC_ACK
                     if await self._new_topic_takes_effect(context)
@@ -2092,8 +2073,7 @@ class ConversationHandler(ConversationHandlerPort):
         except Exception:
             logger.error("Channel binding lookup failed for $new", exc_info=True)
             return False
-        return bool(binding) and not getattr(binding, "is_project", False) \
-            and not getattr(binding, "companion_config", None)
+        return bool(binding) and not getattr(binding, "is_project", False)
 
     async def handle_geo_mark(
         self,
@@ -2393,7 +2373,6 @@ class ConversationHandler(ConversationHandlerPort):
             agent_type=agent_type,
             intent=intent,
             created_by=context.user_id,
-            companion_config=descriptor.companion_default_config,
         )
         if not await self._channel_binding.bind_if_absent(binding, replaceable_kind=BINDING_KIND_AGENT):
             await response_channel.send_message(

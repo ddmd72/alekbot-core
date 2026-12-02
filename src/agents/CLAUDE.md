@@ -86,7 +86,6 @@ Map: agent → where it is documented (intents: `src/infrastructure/agent_manife
 | MapsSearch | `docs/10_rfcs/MAPS_SEARCH_RFC.md` |
 | Compute | `docs/10_rfcs/COMPUTE_AGENT_RFC.md` |
 | ImageGeneration | `docs/10_rfcs/IMAGE_GENERATION_RFC.md`, `decisions/image_edit_multi_reference.md` |
-| Tutor, TutorExtractor | `docs/10_rfcs/COMPANION_AGENTS_RFC.md`, `decisions/companion_write_path.md`, `decisions/companion_history_recent_full_turns_per_channel.md` |
 | Lelik, LelikSummarizer, AlekGateway | `docs/10_rfcs/VOICE_COMPANION_RFC.md` (§4.7, §4.8, §4.10, §4.15), `decisions/lelik_send_to_chat.md` |
 
 | FactQuerySlots | `docs/10_rfcs/FACT_PROFILE_RFC.md` §5.1. Internal and unregistered, degrades to one semantic list. The memory-search path runs it on `claude-haiku-5-5` with thinking low (knob `FACT_QUERY_SLOTS_MODEL`, Claude-only `fact_query_slots` provider entry); the router path keeps the router's model and no thinking. The LIFE AREAS block is code (the domain registry); the `OUTPUT_FORMAT_FACT_QUERY_SLOTS` token is the P1 head with its `latest` clause and home paragraph rewritten (draft2, measured 2026-11-11) |
@@ -142,9 +141,6 @@ Map: agent → where it is documented (intents: `src/infrastructure/agent_manife
   lines refer to it, do not restate it in a token.
 - **ImageGeneration:** `NO_RETRY_POLICY` and `max_retries=0` on the adapter's client: a transient 5xx after xAI rendered
   (and billed) must not trigger a second paid render. `edit_image` takes `context_schemas["image_refs"]` (array), not `file_ref`.
-- **Tutor:** the agent is a per-user singleton shared by channels, so `history_recent_full_turns` is read per call from
-  `message.context`, never fixed at construction. Blueprint `tutor_agent_v1` needs `output_format` in `class_order` for
-  `OUTPUT_FORMAT_TUTOR` to render.
 - **Lelik `execute()`** must not catch `originate_call` failures: the webhook's own except deletes the ticket and releases
   the one-call marker; swallowing strands both.
 - **LelikSummarizer** is not manifest-registered: its ECO tier is pinned in `domain/user.py::_DEFAULT_AGENT_TIERS`
@@ -221,7 +217,7 @@ Map: agent → where it is documented (intents: `src/infrastructure/agent_manife
 - **Local tools** (`local_tools`: `use_skill`, `propose_memory_facts`, `workspace`) are built per execution and never
   stored on the agent (concurrent executions, provider rotation); their builders live in `src/infrastructure/`, since
   REQ-ARCH-24 forbids an agent importing a sibling `agents/` module.
-- **Terminal tool `deliver_response`** (Smart, Quick, Tutor) is live and provider-dependent (Grok: synthesized function
+- **Terminal tool `deliver_response`** (Smart, Quick) is live and provider-dependent (Grok: synthesized function
   with `_RESPONSE_SCHEMA`; Claude with schema + tools: `deliver_response(response: string)`; Gemini/OpenAI: native JSON).
   It is NOT vestigial: TD-3 is closed as invalid, do not "clean up" the machinery
   (`decisions/claude_deliver_response_string_tool.md`). Failure semantics (`empty_answer`) and the log greps are in that
@@ -237,7 +233,7 @@ Map: agent → where it is documented (intents: `src/infrastructure/agent_manife
   the same provider and otherwise raises `TranscriptLockedError`, never a mixed transcript
   (`decisions/transcript_integrity_one_provider.md`).
 - **Native-format declaration — one provider's, never carried across.** Smart (per attempt, so a rotation re-declares), Quick,
-  DomainResearcher and Tutor set `context[NATIVE_FORMATS_KEY] = to_plain(provider.native_formats(model))` on a COPY of the
+  and DomainResearcher set `context[NATIVE_FORMATS_KEY] = to_plain(provider.native_formats(model))` on a COPY of the
   context handed to the engine, always overwriting. `AgentCoordinator` drops the key from every specialist message and every
   Cloud Task body except for `NATIVE_OPENING_INTENTS`; the drive specialist hands the key it received to its open calls
   unchanged (EXTERNAL_FILES_RFC §4.3).

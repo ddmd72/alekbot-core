@@ -90,7 +90,7 @@ _CHATS = GuideSection(id="chats", emoji="💬", title="Chats as projects", block
     )),
     Paragraph(
         "A special case is a **chat bound to an agent** (`$agent NAME`): all messages go straight to one specialist, "
-        "for example a tutor or a researcher. What you write in such a chat **does not get into your long-term "
+        "for example a researcher. What you write in such a chat **does not get into your long-term "
         "memory**. The list of agents is `$agent list`; to unbind the chat, send `$agent off`."),
 ))
 

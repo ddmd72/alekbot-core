@@ -124,7 +124,7 @@ class GrokAdapter(LLMPort):
     )
 
     # Name of the synthesized terminal tool. Must match the `terminal_tool` value
-    # Smart, Quick and Tutor pass to DelegationEngine — adapters cannot import agents,
+    # Smart and Quick pass to DelegationEngine — adapters cannot import agents,
     # so the string is duplicated deliberately (ClaudeAdapter duplicates the same name).
     TERMINAL_TOOL_NAME = "deliver_response"
 

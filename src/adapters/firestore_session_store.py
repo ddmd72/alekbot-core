@@ -78,7 +78,7 @@ class FirestoreSessionStore(SessionStore):
             batch_size: Number of messages to extract during overflow (same default rule)
             overflow_callback: Optional async callback triggered on overflow
             threshold_resolver: Optional async callable resolving (max_history_length,
-                batch_size) for one session_id — e.g. CompanionWindowResolver.resolve.
+                batch_size) for one session_id.
                 Returns None to use the constructor defaults for that session.
         """
         self.db = db_client

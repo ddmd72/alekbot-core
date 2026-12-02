@@ -137,7 +137,6 @@ class ServiceContainer:
         env_config: EnvironmentConfig, deploy_topology: DeployTopology,
         account_repo: AccountRepository,
         overflow_callback: Optional[Callable] = None,
-        threshold_resolver: Optional[Callable] = None,
         alert_webhook: Optional[Any] = None,
         cipher: Optional[CipherPort] = None,
         user_repo: Optional[UserRepository] = None,
@@ -435,7 +434,7 @@ class ServiceContainer:
             max_history_length=consolidation_settings.threshold,
             batch_size=consolidation_settings.batch_size,
             overflow_callback=overflow_callback,
-            threshold_resolver=ConsolidationWindowResolver(self.config_service, threshold_resolver).resolve,
+            threshold_resolver=ConsolidationWindowResolver(self.config_service).resolve,
         )
 
         # ------------------------------------------------------------------

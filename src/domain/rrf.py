@@ -3,10 +3,8 @@ Reciprocal Rank Fusion — merges multiple ranked result lists into one.
 
 Session 2026-02-07: extracted from SearchEnrichmentService._apply_rrf_ranking
 (originally FactEntity/EnrichedFact-specific) to a generic domain/ function so
-both Alek's enrichment and the companion context-assembler (RFC:
-COMPANION_AGENTS_RFC.md §6) share one implementation. key_fn is a parameter,
-not a hardcoded `.fact_id` attribute — EnrichedFact uses fact_id, CompanionRecord
-uses id, and future callers may use neither.
+Alek's enrichment and any other ranked list share one implementation. key_fn is a parameter,
+not a hardcoded `.fact_id` attribute — EnrichedFact uses fact_id, and other callers may use neither.
 
 Algorithm: RRF_score(item) = sum(1/(k + rank_i)) across all queries the item
 appears in. Industry standard used by Elasticsearch, Pinecone, Weaviate.

@@ -89,15 +89,6 @@ class AgentProviderStrategy:
             "required_capabilities": [],
             "fallback": None
         },
-        # Single LLM call (structured JSON, no multi-turn tool loop) — no
-        # context_caching requirement, unlike consolidation's 8-step loop.
-        # No cross-provider fallback by owner ruling 2026-10-23 (P9 D8): memory quality over availability.
-        "tutor_extractor": {
-            "default_provider": "claude",
-            "allowed_providers": ["claude", "gemini", "openai"],
-            "required_capabilities": [],
-            "fallback": None
-        },
         # The end-of-call note (VOICE_COMPANION_RFC §4.9). Same providers as "quick", the strategy it used to inherit,
         # but no cross-provider fallback by owner ruling 2026-10-23 (P9 D8): a lost call note is an accepted trade-off
         # (rarely critical; the failure posts an ops alert in voice_control_plane_app), cheaper than a second
@@ -197,15 +188,6 @@ class AgentProviderStrategy:
             "default_provider": "openai",
             "allowed_providers": ["openai", "claude", "gemini"],
             "required_capabilities": [],
-            "fallback": "gemini"
-        },
-        # Conversational tutoring — no reasoning-model requirement, general-purpose chat.
-        # Default OpenAI (BALANCED -> gpt-5.6-luna) since 2026-08-31 — owner judgement that
-        # Claude Haiku 4.5 (BALANCED default) felt too weak for live tutoring conversation.
-        "tutor": {
-            "default_provider": "openai",
-            "allowed_providers": ["openai", "claude", "gemini"],
-            "required_capabilities": ["native_tools"],
             "fallback": "gemini"
         },
         # Deep research uses DeepResearchPort (not LLMPort) — AgentContextBuilder.build() is

@@ -5,8 +5,8 @@ Firestore is the only shared, multi-instance store already in this codebase
 (the main service is horizontally scaled — RFC §4.5), so it backs both the
 call ticket and the §3 one-call-per-user marker via separate collections.
 
-Client API mirrors FirestoreDedupStore (src/adapters/firestore_dedup_store.py)
-and FirestoreCompanionMemoryRepository: `db_client` is a
+Client API mirrors FirestoreDedupStore (src/adapters/firestore_dedup_store.py):
+`db_client` is a
 `google.cloud.firestore_v1.async_client.AsyncClient`; `.collection(name).document(key)`
 then `.get()` / `.set()` / `.delete()` are awaited coroutines, and `.get()`
 returns a snapshot exposing `.exists` / `.to_dict()`.

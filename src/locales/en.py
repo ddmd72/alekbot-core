@@ -136,7 +136,7 @@ Send a command yourself, as its own message starting with `$`: it runs at once, 
 ## Chats and notifications
 - `$primary` — makes this chat the one where reminders, daily reviews and alerts arrive. Use it when they come to the wrong place. A chat bound to an agent or a project cannot be primary.
 - `$agent list` — the agents a chat can be bound to.
-- `$agent NAME` — binds this chat to one agent: every message goes straight to it instead of to me. Use it for a dedicated chat — a tutor, a researcher, a companion. What you write in a bound chat does not go into your memory; a companion keeps its own.
+- `$agent NAME` — binds this chat to one agent: every message goes straight to it instead of to me. Use it for a dedicated chat — a researcher, say. What you write in a bound chat does not go into your memory.
 - `$agent` — shows whether this chat is bound; `$agent off` unbinds it.
 - `$new` (or `$reset`) — in a Slack channel bound to an agent that is not a companion, starts a new topic: the agent no longer sees the messages above it. Where it changes nothing, I tell you so.
 
@@ -166,7 +166,7 @@ Send a command yourself, as its own message starting with `$`: it runs at once, 
 - `$help` — this list.""",
     UIMessage.COMMANDS_HELP_TITLE.value: "Commands",
     UIMessage.NEW_TOPIC_ACK.value: "New topic. History cleared.",
-    UIMessage.NEW_TOPIC_NO_EFFECT.value: "Nothing changes in this chat: `$new` starts a new topic only in a Slack channel bound to an agent that is not a companion.",
+    UIMessage.NEW_TOPIC_NO_EFFECT.value: "Nothing changes in this chat: `$new` starts a new topic only in a Slack channel bound to an agent.",
     UIMessage.SOURCES_HEADING.value: "Sources:",
     UIMessage.CONSOLIDATION_STARTED.value: "🧠 Memory consolidation started…",
     UIMessage.VOICE_REQUEST_FAILED.value: "The request did not go through.",

@@ -38,7 +38,6 @@ To add a new specialist agent:
 from typing import FrozenSet, Tuple
 
 from ..domain.agent_note import ABOUT_PROJECT_FIELD
-from ..domain.companion_config import CompanionConfig
 from ..domain.drive_tool_texts import COPY_FILE_NAME
 from ..domain.memory_search_texts import QUERIES_FIELD_TEXT, SEARCH_MEMORY_DESCRIPTION
 from ..domain.voice_errand import SEND_TO_CHAT_INTENT
@@ -97,8 +96,6 @@ class Intent:
     WORK_WITH_EXTERNAL_TASKS = "work_with_external_tasks"
     # Domain research — interactive competency stack definition for agent construction
     DOMAIN_RESEARCH     = "domain_research"
-    # Text language tutor — companion agent, bound-channel only (RFC docs/10_rfcs/COMPANION_AGENTS_RFC.md §7/§9)
-    TUTOR_CHAT          = "tutor_chat"
     # Alek as a specialist — internal, named only by LELIK's allowlist (VOICE_COMPANION_RFC §4.7)
     ASK_ALEK            = "ask_alek"
     # Something for the caller's chat: Lelik's own tool `send_to_chat`, run as an errand through Alek in the
@@ -767,48 +764,6 @@ DOMAIN_RESEARCHER = AgentDescriptor(
     }),
 )
 
-TUTOR = AgentDescriptor(
-    agent_id="tutor_agent",
-    agent_type="tutor",
-    eager=False,
-    internal=True,  # bound channel only — not exposed to orchestrators (RFC §7)
-    capabilities={Intent.TUTOR_CHAT: ExecutionMode.SYNC},
-    description="Text language tutor companion — bound-channel conversational agent",
-    capability_descriptions={
-        Intent.TUTOR_CHAT: (
-            "Interactive language-tutoring conversation. Designed for bound channel use "
-            "with conversation history from the platform. Not reachable from normal "
-            "conversation — a channel must be explicitly bound via $agent tutor."
-        ),
-    },
-    allowed_intents=frozenset({
-        Intent.SEARCH_WEB,
-    }),
-    # Auto-attach a default companion policy when a channel binds to `tutor` via
-    # `$agent tutor` (Critical #1, final whole-branch review 2026-08-31 — without
-    # this, ChannelBinding.companion_config was never set anywhere and the entire
-    # companion memory pipeline was unreachable). window_threshold/batch_size were
-    # originally copied from Alek's own consolidation numbers (50/30) but tutor
-    # sessions don't share Alek's usage pattern: there is no time/idle-based sweep
-    # for companion extraction (sweep_companion_consolidation runs hourly at :47, see
-    # docs/07_deployment/SCHEDULERS.md, but only re-triggers stuck batches — extraction fires on
-    # window_threshold overflow), so a threshold sized for Alek's slow drip-feed risks
-    # a whole tutoring session ending with nothing extracted. Retuned 2026-09-17 to
-    # 20/10 — reliably crosses within one active practice session (observed ~20-40
-    # raw messages/session), batch_size kept at half the threshold so an overflow
-    # extracts a meaningful chunk while leaving residual context in the live window
-    # (batch_size must stay < window_threshold, else every overflow empties it
-    # entirely). Verified against real usage: extraction cost is dominated by fixed
-    # prompt overhead, not batch size (~$0.01/call at either magnitude), so this is a
-    # reliability tuning, not a cost one. history_recent_full_turns=5 stated
-    # explicitly (matches the domain default already) — this is Tutor's own
-    # per-type tuning, not an incidental fallback; a future companion type states its
-    # own value here too, and any individual channel can still override it.
-    companion_default_config=CompanionConfig(
-        window_threshold=20, batch_size=10, history_recent_full_turns=5,
-    ),
-)
-
 IMAGE_GENERATION = AgentDescriptor(
     agent_id="image_generation_agent",
     agent_type="image_generation",
@@ -1015,7 +970,6 @@ ALL_DESCRIPTORS = [
     DRIVE_SPECIALIST,
     EXTERNAL_TASKS,
     DOMAIN_RESEARCHER,
-    TUTOR,
     IMAGE_GENERATION,
     VIDEO_GENERATION,
     LELIK,

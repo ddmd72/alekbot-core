@@ -1,11 +1,9 @@
 """
-CompanionExtractorPort — boundary between CompanionExtractionService
-(services/, domain+ports imports only) and the concrete per-companion-type
-extractor agent (agents/), which only composition/ may import directly.
+CompanionExtractorPort — boundary between its callers (services/, domain+ports imports only) and the concrete
+per-companion-type extractor agent (agents/), which only composition/ may import directly.
 
-Raises on failure (any Exception) rather than returning a status object —
-CompanionExtractionService treats any exception the same way it would treat
-an AgentResponse.failure(): increment attempts, retry/backoff.
+Raises on failure (any Exception) rather than returning a status object — a caller treats any exception the way it
+would treat an AgentResponse.failure().
 """
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List

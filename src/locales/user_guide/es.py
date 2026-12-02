@@ -97,7 +97,7 @@ _CHATS = GuideSection(id="chats", emoji="💬", title="Los chats como proyectos"
     )),
     Paragraph(
         "Un caso especial es el **chat vinculado a un agente** (`$agent NAME`): todos los mensajes van directamente "
-        "a un solo especialista, por ejemplo un profesor particular o un investigador. Lo que escribes en un chat así **no pasa a "
+        "a un solo especialista, por ejemplo un investigador. Lo que escribes en un chat así **no pasa a "
         "tu memoria a largo plazo**. La lista de agentes es `$agent list`; para desvincular el chat, envía "
         "`$agent off`."),
 ))

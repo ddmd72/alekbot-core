@@ -9,7 +9,6 @@ from typing import (
     AbstractSet, Any, Callable, Dict, Final, Iterable, List, Literal, Mapping, Optional, Sequence, cast, get_args,
 )
 
-from .channel_binding import ChannelBinding
 from .entities import ExpiryKind, FactEntity, FactState
 from .fact_expiry import EXPIRY_NONE, Expiry, stored_expiry
 from .fact_update import AS_HISTORY_SAME_TEXT, ParsedFactUpdate
@@ -56,7 +55,7 @@ _DAY = timedelta(days=1)
 ReviewReason = Literal["stale", "reply", "timeout", "pending", "digest", "queue"]
 QueueAlertAction = Literal["raise", "rearm"]
 # Why no question may go to the owner's chat (S4-D21).
-ChannelRefusal = Literal["no_primary_channel", "companion_channel"]
+ChannelRefusal = Literal["no_primary_channel"]
 
 
 # ------------------------------------------------------------------------------------------------ selection
@@ -215,17 +214,11 @@ def may_send(state: FactReviewState, today: date, current: Optional[FactReviewQu
     return state.delivery_failed_on != today
 
 
-def channel_refusal(
-    primary: Optional[NotificationChannel], binding: Optional[ChannelBinding],
-) -> Optional[ChannelRefusal]:
+def channel_refusal(primary: Optional[NotificationChannel]) -> Optional[ChannelRefusal]:
     """Why no question may be sent now, or None (S4-D21): questions go only to the owner's primary channel (`primary`;
-    no fallback to the last active one), and never to one whose binding has a companion's memory (`binding`, that
-    channel's), whose session is the companion's, not Alek's. Without a channel the queue waits; the Cabinet can
-    answer it."""
+    no fallback to the last active one). Without a channel the queue waits; the Cabinet can answer it."""
     if primary is None:
         return "no_primary_channel"
-    if binding is not None and binding.companion_config is not None:
-        return "companion_channel"
     return None
 
 

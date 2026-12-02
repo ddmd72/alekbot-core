@@ -200,15 +200,6 @@
     ]
   },
   {
-    "collectionGroup": "development_companion_records",
-    "queryScope": "COLLECTION",
-    "fields": [
-      { "fieldPath": "session_id", "order": "ASCENDING" },
-      { "fieldPath": "account_id", "order": "ASCENDING" },
-      { "fieldPath": "vector", "vectorConfig": { "dimension": 768, "flat": {} } }
-    ]
-  },
-  {
     "collectionGroup": "development_drive_index_records",
     "queryScope": "COLLECTION",
     "fields": [
@@ -923,15 +914,6 @@
     "queryScope": "COLLECTION",
     "fields": [
       { "fieldPath": "user_id", "order": "ASCENDING" },
-      { "fieldPath": "status", "order": "ASCENDING" },
-      { "fieldPath": "created_at", "order": "ASCENDING" }
-    ]
-  },
-  {
-    "collectionGroup": "development_companion_extraction_queue",
-    "queryScope": "COLLECTION",
-    "fields": [
-      { "fieldPath": "session_id", "order": "ASCENDING" },
       { "fieldPath": "status", "order": "ASCENDING" },
       { "fieldPath": "created_at", "order": "ASCENDING" }
     ]

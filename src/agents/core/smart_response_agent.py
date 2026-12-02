@@ -902,7 +902,7 @@ class SmartResponseAgent(BaseAgent):
         """Convert DelegationResult into SmartResponse + optional history_summary.
 
         Extraction itself (terminal_tool_args vs schema-enforced text) lives in
-        extract_structured_response — shared with TutorAgent. What stays local to
+        extract_structured_response — shared helper. What stays local to
         Smart is the structured_data fallback below, specific to Smart's own
         delivery-item side channel.
         """

@@ -218,25 +218,6 @@ class EnvironmentConfig:
         return f"{prefix}voice_tickets"
 
     @property
-    def companion_records_collection(self) -> str:
-        """
-        Companion memory records — one doc per record, session_id-scoped.
-        RFC: docs/10_rfcs/COMPANION_AGENTS_RFC.md §6.
-        """
-        prefix = self.firestore_collection_prefix
-        return f"{prefix}companion_records"
-
-    @property
-    def companion_context_cache_collection(self) -> str:
-        """
-        Per-session cached context summary — the biography-cache analog
-        for companions (FirestoreRepo.user_context_collection is Alek's
-        equivalent). RFC: docs/10_rfcs/COMPANION_AGENTS_RFC.md §6.
-        """
-        prefix = self.firestore_collection_prefix
-        return f"{prefix}companion_context_cache"
-
-    @property
     def credentials_collection(self) -> str:
         """
         Integration credentials (Gmail, Google Tasks, Microsoft To Do, OneDrive). Doc id = {user_id}:{credential_id};
@@ -614,18 +595,6 @@ class EnvironmentConfig:
         """
         prefix = self.firestore_collection_prefix
         return f"{prefix}consolidation_queue"
-
-    @property
-    def companion_extraction_queue_collection(self) -> str:
-        """
-        Companion extraction queue — session-scoped batches awaiting the
-        companion extractor (ConsolidationAgent-analog, RFC §6). Mirrors
-        consolidation_queue_collection but keyed by session_id, not user_id.
-        Dev: development_companion_extraction_queue
-        Prod: companion_extraction_queue
-        """
-        prefix = self.firestore_collection_prefix
-        return f"{prefix}companion_extraction_queue"
 
     @property
     def event_dedup_collection(self) -> str:

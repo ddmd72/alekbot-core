@@ -80,8 +80,6 @@
 - **A one-time reminder is claimed with `last_fired >= due` and stays until the worker deletes it,** so `list_due_reminders`
   returns it every tick; that is expected, the claim is what stops a second fire.
 - **The skill catalog is not cached:** every Smart request reads all of the user's skill index docs (`SkillService.list_skills`).
-- **Overflow routes by the channel binding at overflow time** (`OverflowRoutingService`; session ids are `user:channel` or
-  `platform:channel`): binding a channel that holds an old user session sends its next overflow to the companion queue.
 - **`ExternalTaskService` is at the constructor arity cap** (12, `test_arch_constructor_arity_cap`): a new collaborator joins
   `WakeKit` or `ExternalTaskFiles`.
 

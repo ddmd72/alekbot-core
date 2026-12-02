@@ -17,7 +17,6 @@ from ..services.project_session_service import ProjectSessionService
 from ..services.provider_registry import ProviderRegistry
 from ..utils.logger import logger
 from .boot_setup import BootChecks
-from .companion_setup import Companions
 from .identity_setup import Identity
 from .language_setup import Languages
 from .memory_search_setup import MemorySearch
@@ -41,7 +40,7 @@ def _with_external_tasks(services: Any, external_tasks: Optional[ExternalTaskSer
 def build_agents(config: dict, db_client: Any, env_config: EnvironmentConfig, *, container: Any,
                  coordinator: AgentCoordinator, boot: BootChecks, identity: Identity, ops: Operations,
                  job_registry: ProviderRegistry, image_registry: ProviderRegistry, video_registry: ProviderRegistry,
-                 companions: Companions, notification_service: Any, languages: Languages,
+                 notification_service: Any, languages: Languages,
                  memory_search: MemorySearch, external_tasks: Optional[ExternalTaskService] = None,
                  projects: Optional[ProjectSessionService] = None) -> Agents:
     """One long-turn registry for the factory (Smart's running-jobs note, `cancel_long_turn`) and the service the chat
@@ -67,7 +66,6 @@ def build_agents(config: dict, db_client: Any, env_config: EnvironmentConfig, *,
         task_queue=ops.task_queue,
         anthropic_client=anthropic_client,
         quota_service=container.quota_service,
-        companion_context_assembler=companions.context_assembler,
         notification_service=notification_service,
         long_turn_registry=long_turn_registry,
         localization=languages.localization,

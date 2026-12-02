@@ -15,7 +15,7 @@ import asyncio
 import os
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Set
+from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Set
 
 from .agent_services import AgentServices
 from .sandbox_client_setup import docx_runner_factory, pdf_runner_factory
@@ -68,7 +68,6 @@ from ..infrastructure.agent_config import (
     WEB_SEARCH_LIGHT as WEB_SEARCH_LIGHT_CFG,
     IMAGE_GENERATION as IMAGE_GENERATION_CFG,
     VIDEO_GENERATION as VIDEO_GENERATION_CFG,
-    TUTOR as TUTOR_CFG,
     EXTERNAL_TASKS as EXTERNAL_TASKS_CFG,
 )
 from ..agents.agent_runtime import AgentRuntime
@@ -105,7 +104,6 @@ from .drive_specialist_build import build_drive_specialist
 from ..agents.domain_researcher_agent import DomainResearcherAgent
 from ..agents.image_generation_agent import ImageGenerationAgent
 from ..agents.video_generation_agent import VideoGenerationAgent
-from ..agents.tutor_agent import TutorAgent
 from ..agents.lelik_agent import LelikAgent
 from ..agents.alek_gateway_agent import ASK_ALEK_TIMEOUT_MS, AlekGatewayAgent
 from ..adapters.unsplash_adapter import UnsplashAdapter
@@ -195,7 +193,6 @@ class UserAgentFactory(AgentFactoryPort):
         job_registry: Optional[ProviderRegistry] = None,
         image_registry: Optional[ProviderRegistry] = None,
         video_registry: Optional[ProviderRegistry] = None,
-        companion_context_assembler: Optional[Any] = None,
         task_queue: Optional[TaskQueue] = None,
         anthropic_client: Optional[object] = None,
         quota_service: Optional[QuotaService] = None,
@@ -235,7 +232,6 @@ class UserAgentFactory(AgentFactoryPort):
         self.job_registry: Optional[ProviderRegistry] = job_registry
         self.image_registry: Optional[ProviderRegistry] = image_registry
         self.video_registry: Optional[ProviderRegistry] = video_registry
-        self.companion_context_assembler = companion_context_assembler
         self.task_queue = task_queue
         self.anthropic_client = anthropic_client
         self.file_conversion_service = services.file_conversion_service
@@ -1120,28 +1116,6 @@ class UserAgentFactory(AgentFactoryPort):
             user_timezone=ctx.user_profile.config.timezone,
         )
 
-    def _build_tutor(self, user_id: str, ctx: _UserContext) -> Optional[TutorAgent]:
-        if not self.companion_context_assembler:
-            logger.info(
-                "[UserAgentFactory] No companion_context_assembler configured, skipping tutor"
-            )
-            return None
-        execution_context = self.context_builder.build("tutor", ctx.model_settings)
-        return TutorAgent(
-            config=AgentConfig(
-                agent_id=f"tutor_agent_{user_id}",
-                agent_type="tutor",
-                timeout_ms=TUTOR_CFG.timeout_ms,
-                capabilities=["tutor_chat"],
-            ),
-            execution_context=execution_context,
-            prompt_builder=ctx.prompt_builder,
-            assembler=self.companion_context_assembler,
-            user_id=user_id,
-            user_timezone=ctx.user_profile.config.timezone,
-            history_summary_service=ctx.history_summary_service,
-        )
-
     async def get_memory_search(self, user_id: str) -> Optional[FactsMemoryAgent]:
         """The user's FactsMemoryAgent: the one memory entry point of the connector and the Router's callers."""
         cached = await self.ensure_agents_for_user(user_id)
@@ -1290,7 +1264,6 @@ class UserAgentFactory(AgentFactoryPort):
         "domain_researcher": _build_domain_researcher,
         "image_generation": _build_image_generation,
         "video_generation": _build_video_generation,
-        "tutor": _build_tutor,
         "lelik": _build_lelik,
         "alek": _build_alek_gateway,
         "web_search_light": _build_web_search_light,
@@ -1309,7 +1282,6 @@ class UserAgentFactory(AgentFactoryPort):
         "domain_researcher": "domain_researcher_agent",
         "image_generation": "image_generation_agent",
         "video_generation": "video_generation_agent",
-        "tutor": "tutor_agent",
         "lelik": "lelik_agent",
         "alek": "alek_agent",
         "web_search_light": "web_search_light_agent",
