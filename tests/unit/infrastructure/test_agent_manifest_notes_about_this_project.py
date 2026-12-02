@@ -14,14 +14,15 @@ T1 = (
     "they fire here and their run continues the project's conversation on the project's model. A reminder about "
     "anything else (the owner's personal matters, other work) stays out of the workroom: leave this out and it fires in "
     "the owner's main channel, where only the owner reads it. The flag applies to every reminder the commission "
-    "creates, so a personal reminder asked for together with project reminders goes in a request of its own, without "
-    "the flag. Without a project block it changes nothing. It is read when a reminder is created, never on an update."
+    "creates, so a reminder about anything else, asked for together with project reminders, goes in a commission of "
+    "its own, without the flag. Without a project block it changes nothing. It is read when a reminder is created, "
+    "never on an update."
 )
 T2 = (
     " In a project's workroom, a reminder about that project's work goes with context={\"about_this_project\": true}, "
     "so it fires in the workroom and continues the project's conversation; any other reminder fires in the owner's main "
-    "channel. The flag covers every reminder the request creates, so a personal reminder goes in a separate request "
-    "without it."
+    "channel. The flag covers every reminder the commission creates, so any other reminder goes in a separate "
+    "commission without it."
 )
 
 

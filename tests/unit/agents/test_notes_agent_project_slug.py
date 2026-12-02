@@ -30,7 +30,7 @@ PROJECT_TURN = project_session_id(USER, SLUG)
 FAR_DUE = datetime(2030, 7, 1, 9, 0, tzinfo=timezone.utc)
 CREATE = {"text": "Topic alpha", "instruction": "Check whether the venue changed.", "due": "2030-03-13T07:00:00"}
 CREATE_2 = {"text": "Topic beta", "instruction": "Check the agenda.", "due": "2030-03-14T07:00:00"}
-T5 = "Tool note: the reminder created here belongs to project demo-project and fires in its workroom."
+T5 = "Tool note: every reminder created here belongs to project demo-project and fires in its workroom."
 
 
 class Rig:
@@ -153,14 +153,16 @@ async def test_a_project_log_as_workspace_file_is_refused_before_any_model_call(
                                   history_id=PROJECT_TURN)
 
     assert response.status == AgentStatus.FAILED
-    assert (response.error or "").startswith("workspace_file: projects/demo-project/log.md is the project's log")
+    assert (response.error or "").startswith("workspace_file: projects/demo-project/log.md is refused: under projects/, a folder's log.md is a "
+                                           "project's log")
     assert rig.docs == {} and rig.receipts == [] and rig.llm.requests == []
     assert rig.finished()
 
 
 OTHER_NOTE = ("Tool note: reminder {id} belongs to project other-project, and this conversation is the workroom of "
               "project demo-project. A reminder's runs continue its own project's conversation, so it is changed only "
-              "from project other-project's workroom or the owner's main channel; it was left as it was.")
+              "from project other-project's workroom or from a channel that is no project's workroom; it was left as "
+              "it was.")
 
 
 async def test_a_project_turn_leaves_another_projects_reminder_as_it_was():

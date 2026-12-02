@@ -14,7 +14,8 @@ NOTE = AgentNote(note_id="1729401234567", user_id="u1", text="Topic alpha", inst
                  created_at=datetime(2026, 11, 2, tzinfo=UTC), due=datetime(2026, 11, 3, 9, tzinfo=UTC),
                  workspace_file="projects/demo-project/state.md")
 PROJECT_LINE = ("Project: this reminder belongs to project demo-project; its files are under "
-                "workspace:projects/demo-project/.\n")
+                "workspace:projects/demo-project/. Without a project block in your instructions, the project has no "
+                "workroom now and this run is in the owner's main channel.\n")
 
 
 def test_the_alert_names_the_project_after_the_workspace_line():

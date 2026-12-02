@@ -206,9 +206,10 @@ class TestWorkspaceFileNeverAProjectLog:
         assert e.value.reason == "workspace_file"
         slug = raw.split("/")[1]
         assert str(e.value) == (
-            f"workspace_file: projects/{slug}/log.md is the project's log, which only the fold appends to after a "
-            "session; a reminder's run pointed at it would write into the record of what was decided and done. Attach "
-            "the project's state.md or one of its registry files instead.")
+            f"workspace_file: projects/{slug}/log.md is refused: under projects/, a folder's log.md is a project's log, "
+            "which only the fold appends to after a session, and a reminder's run pointed at it could write into the "
+            "record of what was decided and done. Point the reminder at another file of that folder, such as a "
+            "project's state.md or one of its registry files.")
 
     @pytest.mark.parametrize("raw", ["projects/x/state.md", "projects/x/people.md", "projects/log.md", "scratch/log.md",
                                      "projects/x/notes/log.md"])

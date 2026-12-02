@@ -309,7 +309,7 @@ async def test_create_about_this_project_in_a_project_turn_stores_the_slug():
     [doc] = rig.docs.values()
     assert doc["project_slug"] == "demo-project"
     assert rig.receipts[0].endswith(" · fires in project demo-project")
-    assert "Tool note: the reminder created here belongs to project demo-project and fires in its workroom." in str(
+    assert "Tool note: every reminder created here belongs to project demo-project and fires in its workroom." in str(
         response.result)
     assert rig.finished()
 
