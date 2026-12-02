@@ -4,7 +4,7 @@ stored and not answered, and the writers that append to "the current conversatio
 
 The real `ChannelBindingService` over an in-memory port, the real `ProjectSessionService` over the real
 `FirestoreProjectStore` on the evaluating Firestore fake; the coordinator and the response channel are the boundary."""
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 from unittest.mock import AsyncMock, MagicMock
@@ -18,10 +18,10 @@ from src.domain.channel_binding import BINDING_KIND_PROJECT, ChannelBinding
 from src.domain.companion_config import CompanionConfig
 from src.domain.messaging import MessageContext, SmartResponse
 from src.domain.project import (
-    HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, ProjectExecutionSetting, TurnKind,
+    HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, ProjectExecutionSetting, RequestFrame, TurnKind,
 )
 from src.domain.project_turn_keys import (
-    LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, TOOL_ACTIVITY_METADATA_KEY,
+    LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY,
 )
 from src.domain.settings import ConsolidationSettings
 from src.domain.ui_messages import UIMessage
@@ -538,3 +538,63 @@ class TestMemberAccess:
         allowed["value"] = False                                            # the owner's email leaves the whitelist
         await world.handler.handle_message(turn_context("second", MEMBER, turn_id="m2"), Channel())
         assert [t.text for t in await world.turns()] == ["first"]
+
+
+class TestRequestFrame:
+    """The owner turn's request frame is kept for the fold (PROJECT_CHANNELS_RFC §5.5), stamped with the stored turn's
+    seq; nothing else keeps one."""
+
+    @staticmethod
+    def _frame(world: World, system_prompt: str = "SYSTEM") -> RequestFrame:
+        frame = RequestFrame(owner_seq=0, provider="claude", model="model-perf", thinking_effort="high",
+                             system_prompt=system_prompt, tools=[{"name": "delegate_to_specialist"}],
+                             response_schema={"type": "object"}, generation=0, generation_key="amber-falcon-river",
+                             saved_at=datetime(2026, 11, 2, tzinfo=timezone.utc))
+        world.response.metadata[REQUEST_FRAME_METADATA_KEY] = frame
+        return frame
+
+    async def test_an_owner_turn_keeps_its_frame_under_the_stored_turns_seq(self, world):
+        await world.bind()
+        sent = self._frame(world)
+        await world.handler.handle_message(turn_context("plan the week"), Channel())
+        [turn] = await world.turns()
+        frame = await world.projects.get_request_frame(OWNER, SLUG)
+        assert frame is not None and frame.owner_seq == turn.seq
+        assert frame.model_dump(exclude={"owner_seq", "saved_at"}) == sent.model_dump(exclude={"owner_seq", "saved_at"})
+
+    async def test_a_later_owner_turn_replaces_the_frame(self, world):
+        await world.bind()
+        self._frame(world, "SYSTEM one")
+        await world.handler.handle_message(turn_context("plan the week", turn_id="ev-1"), Channel())
+        self._frame(world, "SYSTEM two")
+        await world.handler.handle_message(turn_context("and the next", turn_id="ev-2"), Channel())
+        frame = await world.projects.get_request_frame(OWNER, SLUG)
+        assert frame is not None and (frame.owner_seq, frame.system_prompt) == (2, "SYSTEM two")
+
+    async def test_a_response_without_a_frame_keeps_none_and_stores_the_turn(self, world):
+        await world.bind()
+        await world.handler.handle_message(turn_context("plan the week"), Channel())
+        assert len(await world.turns()) == 1
+        assert await world.projects.get_request_frame(OWNER, SLUG) is None
+
+    async def test_a_members_message_keeps_no_frame(self, world):
+        await world.bind()
+        self._frame(world)
+        await world.handler.handle_message(turn_context("the venue changed", MEMBER, turn_id="ev-9"), Channel())
+        assert await world.projects.get_request_frame(OWNER, SLUG) is None
+
+    async def test_a_turn_that_was_not_stored_keeps_no_frame(self, world, monkeypatch):
+        await world.bind()
+        self._frame(world)
+        monkeypatch.setattr(world.projects, "append_owner_turn", AsyncMock(side_effect=RuntimeError("boom")))
+        await world.handler.handle_message(turn_context("plan the week"), Channel())
+        assert await world.projects.get_request_frame(OWNER, SLUG) is None
+
+    async def test_a_failed_frame_write_is_logged_and_the_turn_stands(self, world, monkeypatch, caplog):
+        await world.bind()
+        self._frame(world)
+        monkeypatch.setattr(world.projects, "save_request_frame", AsyncMock(side_effect=RuntimeError("boom")))
+        channel = Channel()
+        await world.handler.handle_message(turn_context("plan the week"), channel)
+        assert channel.sent == [ANSWER] and len(await world.turns()) == 1
+        assert "request frame not stored" in caplog.text

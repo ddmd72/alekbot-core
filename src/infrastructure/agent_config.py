@@ -400,6 +400,22 @@ class EmailCardAgentConfig:
     default_model: str = "gemini-3.5-flash-lite"
 
 
+# ProjectFoldAgent (PROJECT_CHANNELS_RFC §5.5): one call over a whole project session, at most one retry on an invalid
+# answer, run by the project_fold worker task (never on the chat path), so the budget is generous.
+@dataclass
+class ProjectFoldAgentConfig:
+    # One model call: a full session read back from cache plus the whole fold object written out.
+    call_timeout_s: int = 600
+    # Both calls (the answer and its one retry) plus the prompt-token read; under the Cloud Tasks 30-minute ceiling.
+    timeout_ms: int = 1_320_000
+    max_parse_retries: int = 1
+    # The fold's own output ceiling, never Smart's: the answer is the whole fold object (every regenerated section of
+    # state.md rewritten, item and record edits, log lines) as JSON text inside the full_response string, so its
+    # quotes and line breaks are escaped twice; on Claude the adaptive thinking spends from the same budget. Not part
+    # of the cached prefix: changing it never costs the cache.
+    max_tokens: int = 32_000
+
+
 @dataclass
 class DriveTranscriberAgentConfig:
     """Batch transcription of one audio window (USER_DRIVE_INDEXING_RFC §27.5). Not a `_call_llm` agent: no timeout or
@@ -445,6 +461,7 @@ DRIVE_PROFILER = DriveProfilerAgentConfig()
 DRIVE_PASSAGES = DrivePassageAgentConfig()
 FACT_PROFILER = FactProfilerAgentConfig()
 EMAIL_CARD = EmailCardAgentConfig()
+PROJECT_FOLD = ProjectFoldAgentConfig()
 DRIVE_TRANSCRIBER = DriveTranscriberAgentConfig()
 
 

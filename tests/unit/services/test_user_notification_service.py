@@ -1088,6 +1088,27 @@ class TestProjectChannelTarget:
             TurnKind.BACKGROUND, "the venue changed", "Reminder: topic alpha", "fire-1")
         rig.store.append_messages_batch.assert_not_awaited()
 
+    async def test_a_background_turn_keeps_no_request_frame(self, rig, coordinator):
+        """Only an owner turn's request is the fold's frame (PROJECT_CHANNELS_RFC §5.3, §5.5): a background run has
+        another tool list, so its frame would never match the session's cache."""
+        from datetime import datetime, timezone
+
+        from src.domain.project import RequestFrame
+        from src.domain.project_turn_keys import REQUEST_FRAME_METADATA_KEY
+
+        await rig.sessions.create_project(_USER_ID, "demo-project", "demo-template", rig.setting)
+        response = _make_success_response(SmartResponse(text="Reminder: topic alpha"))
+        response.metadata = {REQUEST_FRAME_METADATA_KEY: RequestFrame(
+            owner_seq=0, provider="claude", model="model-x", system_prompt="SYSTEM", generation=0,
+            generation_key="lamp-orbit-fern", saved_at=datetime(2026, 11, 2, tzinfo=timezone.utc))}
+        coordinator.route_message.return_value = response
+
+        result = await rig.service.notify(_USER_ID, _ACCOUNT_ID, "the venue changed",
+                                          kind=NotificationKind.INTERACTIVE, fire_key="fire-1")
+
+        assert result.delivered is True and len(await self._turns(rig)) == 1
+        assert await rig.sessions.get_request_frame(_USER_ID, "demo-project") is None
+
     async def test_a_background_turn_stores_the_chosen_short_form_as_prompt_text(self, rig, coordinator):
         await rig.sessions.create_project(_USER_ID, "demo-project", "demo-template", rig.setting)
         response = _make_success_response(SmartResponse(text="Reminder: topic alpha"))

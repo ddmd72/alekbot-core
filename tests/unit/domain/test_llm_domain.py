@@ -293,3 +293,12 @@ class TestAppendUserDirective:
 
         assert out.messages[-1].role == "user"
         assert out.messages[-1].parts[0].text == "PARAPHRASE"
+
+
+
+def test_an_llm_requests_repr_and_str_never_show_its_turn_key():
+    from src.domain.llm import LLMRequest as _Request
+
+    request = _Request(model_name="model-x", messages=[], turn_key="lamp-orbit-fern")
+    assert "lamp-orbit-fern" not in repr(request) and "lamp-orbit-fern" not in str(request)
+    assert request.turn_key == "lamp-orbit-fern"
