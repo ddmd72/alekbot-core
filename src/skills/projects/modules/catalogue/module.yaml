@@ -1,0 +1,19 @@
+# The Catalogue module (PROJECT_CHANNELS_RFC 5.7): a registry of named entities expected to recur, attached to any
+# type, several times under different kinds. It adds no state.md section and no log tag. Placeholders: {kind} and
+# {fields} take the parameters; {prefix} is the given prefix, else the one the type expects for that kind, else the
+# kind's first two letters upper-cased (src/domain/project_composition.py).
+# Checks: the `catalogue` role picks the generic ones the fold core runs (src/domain/project_registry.py): ids unique,
+# every line parses, no id vanished, merged-> names an existing id, a new name or alias equal to an existing one refused.
+name: catalogue
+parameters:
+  - name: kind                   # the entity kind; names the file
+    required: true
+  - name: fields                 # the kind's own fields, after the aliases
+    list: true
+  - name: prefix                 # an optional id prefix, two letters or more
+ledgers:
+  - path: "{kind}.md"
+    id_prefix: "{prefix}"
+    role: catalogue
+    fields: [name, aliases, "{fields}", description, "status:active|inactive|merged", "first_seen:date",
+             "last_updated:date", provenance]
