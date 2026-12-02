@@ -202,6 +202,9 @@ class KitNotificationState(NotificationStatePort):
     async def get_primary(self, user_id: str) -> Optional[NotificationChannel]:
         return self.primary.get(user_id)
 
+    async def primary_users_of(self, platform: str, channel_id: str) -> List[str]:
+        return [user for user, ch in self.primary.items() if ch.platform == platform and ch.channel_id == channel_id]
+
 
 class KitChannelBindings(ChannelBindingPort):
     """Channel bindings in memory (none by default: no channel is bound to an agent)."""
@@ -217,6 +220,22 @@ class KitChannelBindings(ChannelBindingPort):
 
     async def delete(self, channel_id: str) -> None:
         self.bindings.pop(channel_id, None)
+
+    async def bind_if_absent(self, binding: ChannelBinding, *, replaceable_kind: Optional[str] = None) -> bool:
+        stored = self.bindings.get(binding.channel_id)
+        if stored is not None and (replaceable_kind is None or stored.kind != replaceable_kind):
+            return False
+        self.bindings[binding.channel_id] = binding
+        return True
+
+    async def unbind_if(self, channel_id: str, *, kind: str, owner: Optional[str] = None,
+                        slug: Optional[str] = None) -> bool:
+        stored = self.bindings.get(channel_id)
+        if stored is None or stored.kind != kind or (owner is not None and stored.created_by != owner) \
+                or (slug is not None and stored.project_slug != slug):
+            return False
+        del self.bindings[channel_id]
+        return True
 
 
 class KitLanguagePreferences(LanguageServicePort):
