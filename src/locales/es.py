@@ -118,6 +118,7 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
 
 ## Proyectos
 - `$project NAME TYPE` — convierte este canal de Slack en el espacio de trabajo de un trabajo largo: `goal` para un trabajo hacia un resultado que termina, `area` para algo que mantienes sin fin. Primero crea un canal privado nuevo para él e invítame (no un canal público ni compartido, no una conversación de grupo). Nada de lo que se dice allí pasa a tu memoria: se queda en el proyecto, y yo guardo los archivos del proyecto — en qué punto está el trabajo, su registro y todas las conversaciones anteriores — en `projects/NAME/` de tus archivos de trabajo. NAME: letras latinas minúsculas, dígitos y guiones.
+- O simplemente cuéntamelo: en un canal privado creado para el trabajo, o en tu chat principal, describe lo que quieres hacer y te propongo el proyecto entero (nombre, tipo, módulos, brief y modelo, con lo que cuesta el modelo), que creas con un solo botón. En el canal de un proyecto, dime qué cambiar en él.
 - Módulos, al crear (`$project NAME TYPE MODULE ...`) o más tarde (`$project add MODULE`): `catalogue:kind=people,fields=role,contact` lleva una ficha por cada cosa con nombre de un mismo tipo (personas, fuentes, términos) con los campos que elijas; `learning` lleva el material para repasar y los errores que dejar de cometer.
 - `$project` — qué proyecto tiene este canal; `$project list` (en tu chat principal) — tus proyectos, los tipos y los módulos.
 - `$project NAME` en otro canal — mueve allí un proyecto; la conversación continúa.
@@ -381,7 +382,27 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.PROJECT_MODULE_ADDED.value: 'El módulo `{module}` se ha añadido al proyecto `{slug}`; sus archivos: {files}. Sigo sus reglas desde tu próximo mensaje, y el próximo resumen del proyecto las lee.',
     UIMessage.PROJECT_UNBOUND.value: 'Este canal vuelve a ser un chat normal. El proyecto `{slug}` y sus archivos se quedan; la conversación mantenida aquí se está resumiendo en ellos ahora. `$project {slug}` en cualquier canal lo vuelve a abrir.',
     UIMessage.PROJECT_UNBOUND_FOLD_NOT_QUEUED.value: 'Este canal vuelve a ser un chat normal. El proyecto `{slug}` y sus archivos se quedan, y también la conversación mantenida aquí: no se ha podido resumir en los archivos ahora mismo, no se pierde nada, y el próximo resumen del proyecto la recoge. `$project {slug}` en cualquier canal lo vuelve a abrir.',
-    UIMessage.PROJECT_NOT_AVAILABLE_YET.value: '`$project {word}` todavía no está disponible.',
+    UIMessage.PROJECT_TALK_INSTEAD.value: "`$project {word}` no es un comando: dime en el canal del proyecto qué quieres cambiar y te lo propondré para que lo confirmes con un clic.",
+    UIMessage.PROJECT_NEW_DRAFT_HERE.value: "Propuesta: un proyecto nuevo `{slug}`, con este canal como su sala de trabajo. El archivo de arriba es su sección {heading} tal como la escribiría. No se crea nada hasta que pulses «Crear el proyecto aquí» o pegues el comando que sigue.",
+    UIMessage.PROJECT_NEW_DRAFT_NO_CHANNEL.value: "Propuesta: un proyecto nuevo `{slug}`, por ahora sin canal. El archivo de arriba es su sección {heading} tal como la escribiría. No se crea nada hasta que pulses «Crear sin canal» o pegues el comando que sigue. Más adelante, en un canal privado nuevo hecho para él, dime que ese canal es para este proyecto.",
+    UIMessage.PROJECT_NEW_TYPE_LINE.value: "Tipo: {type}. Por qué: {reason}",
+    UIMessage.PROJECT_NEW_MODULES_LINE.value: "Módulos: {modules}. Por qué: {reason}",
+    UIMessage.PROJECT_NEW_MODULES_NONE.value: "ninguno",
+    UIMessage.PROJECT_NEW_MODEL_LINE.value: "Modelo: {model}; coste {cost}, {ratio} el precio de tu ajuste principal. Por qué: {reason}",
+    UIMessage.PROJECT_COST_LOW.value: "bajo",
+    UIMessage.PROJECT_COST_MEDIUM.value: "medio",
+    UIMessage.PROJECT_COST_HIGH.value: "alto",
+    UIMessage.PROJECT_COST_VERY_HIGH.value: "muy alto",
+    UIMessage.PROJECT_COST_UNKNOWN.value: "desconocido",
+    UIMessage.PROJECT_BIND_DRAFT.value: "Propuesta: convertir este canal en la sala de trabajo de tu proyecto `{slug}`. Por qué: {reason} No cambia nada hasta que pulses «Vincular aquí» o pegues el comando que sigue.",
+    UIMessage.PROJECT_CREATE_HERE_BUTTON.value: "Crear el proyecto aquí",
+    UIMessage.PROJECT_CREATE_NO_CHANNEL_BUTTON.value: "Crear sin canal",
+    UIMessage.PROJECT_BIND_HERE_BUTTON.value: "Vincular aquí",
+    UIMessage.PROJECT_CREATED_NO_CHANNEL.value: "El proyecto `{slug}` (`{template}`) está creado, sin canal; sus archivos están en `projects/{slug}/` de tus archivos de trabajo. Para trabajar en él, crea un canal privado, invítame y dime que ese canal es para este proyecto.",
+    UIMessage.PROJECT_PROPOSAL_STALE.value: "No se ha hecho: esta propuesta está desfasada, una más reciente la sustituyó. Usa la última o pídemelo otra vez.",
+    UIMessage.PROJECT_PROPOSAL_EXISTS.value: "No se ha creado: ya tienes un proyecto `{slug}`. Pídeme que convierta este canal en su sala de trabajo, o que proponga otro nombre.",
+    UIMessage.PROJECT_PROPOSAL_NO_PROJECT.value: "No se ha hecho: ya no tienes ningún proyecto `{slug}`.",
+    UIMessage.PROJECT_PROPOSAL_CHANGED.value: "No se ha hecho, algo cambió desde la propuesta: {reason}. Pídeme una nueva.",
     UIMessage.PROJECT_TEXT_DRAFT_TURN.value: 'Borrador: {part} del proyecto {slug}. El texto nuevo completo está en el archivo de arriba. Aún no ha cambiado nada: solo se guarda si pulsas Guardar o pegas el comando que sigue.',
     UIMessage.PROJECT_TEXT_DRAFT_FOLD.value: 'El resumen del proyecto {slug} propone un texto nuevo: {part}. El texto completo está en el archivo de arriba. No ha cambiado nada: solo se guarda si pulsas Guardar o pegas el comando que sigue.',
     UIMessage.PROJECT_TEXT_REASON_LINE.value: 'Por qué: {reason}',

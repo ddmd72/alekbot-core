@@ -661,6 +661,17 @@ fresh and skips an inactive user (`tests/unit/test_locked_user_entry_points.py`)
 - *No index:* `primary_users_of` and `list_projects` are one-field equalities on Firestore's automatic indexes; the
   attach and the conditional binding writes are document transactions.
 
+**Delta as built (2026-12-02, conversational management, slice S1).** The owner no longer has to remember a type, a
+module or a tier: a projects specialist behind the internal intent `manage_project` (offered by Smart only on the
+owner's interactive Slack turn in his project's channel, an unbound channel that passes every BIND check, or his
+primary chat) proposes a new project (name, type, modules, Brief, provider, tier and effort, each with a reason, the
+model's cost class and ratio to the main setting) or the bind of an existing one, as a project draft of kind `create`
+or `bind`; the owner's click re-runs every check and writes through the `$project` create and bind code, the Brief
+inserted into the skeleton and the chosen execution stored instead of a copy of the main setting. `$project
+model|brief|rules` answer "tell me in the project's channel; I'll propose it". The catalogue and the cost table are
+built by code (built packages only; `MODEL_TIERS` and `billing.py` prices with fixed class thresholds). Map:
+`docs/05_building_blocks/project_channels/ENGINEERING.md` § 8.
+
 ### 5.7 Templates: project types and modules
 
 **Why types, not topics.** A template named after a topic (an olympiad, a novel) fits one project and is rebuilt for

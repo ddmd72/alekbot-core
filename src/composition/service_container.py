@@ -132,6 +132,9 @@ class ServiceContainer:
     # The drafts of a project's owner texts and the owner's save (decision project_owner_texts_by_draft.md): Smart's
     # `propose_project_text`; the application graph sets it, None elsewhere.
     project_texts: Any = None
+    # The projects specialist's service (alek-ops design project_conversational_management.md): Smart's offer of
+    # `manage_project` and the specialist; the application graph sets it, None elsewhere.
+    project_management: Any = None
 
     def __init__(
         self,
@@ -563,6 +566,7 @@ class ServiceContainer:
             drive_notes_enabled=self.drive_notes_enabled,
             history_reader=self.history_reader,
             project_prompts=self.project_prompts, project_texts=self.project_texts,
+            project_management=self.project_management,
         )
 
     def create_fact_management_adapter(

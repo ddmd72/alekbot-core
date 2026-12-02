@@ -303,6 +303,13 @@ _PRICING_PER_MILLION_TOKENS: Dict[str, Dict[str, float]] = {
 }
 
 
+def output_price(model: str) -> Optional[float]:
+    """The output price of `model` in USD per million tokens, or None when the table has no row for it (the projects
+    specialist's cost table, `project_cost_table.py`)."""
+    row = _PRICING_PER_MILLION_TOKENS.get(model)
+    return None if row is None else row["output"]
+
+
 # Anthropic bills a 1-hour cache write at 2x the base input price (5-minute writes: 1.25x, the rows' cache_write).
 CACHE_WRITE_1H_MULT = 2.0
 

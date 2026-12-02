@@ -28,7 +28,7 @@ from ..domain.settings import ConsolidationSettings
 from ..domain.model_settings import model_built_ins
 from ..domain.provider_catalogue import ProviderCatalogue
 from ..domain.user import _DEFAULT_AGENT_TIERS, PerformanceTier
-from ..infrastructure.agent_manifest import ALL_DESCRIPTORS, DRIVE_SPECIALIST, EXTERNAL_TASKS
+from ..infrastructure.agent_manifest import ALL_DESCRIPTORS, DRIVE_SPECIALIST, EXTERNAL_TASKS, PROJECTS
 from ..infrastructure.agent_registry import system_intent_defaults
 from ..services.agent_context_builder import AgentProviderStrategy
 from ..services.provider_registry import ProviderRegistry
@@ -41,7 +41,7 @@ NOT_USER_RESOLVED = frozenset({"email_card", "fact_profiler"})
 # The agents whose wiring passes a thinking effort on (user_agent_factory: smart, the task specialist; the drive
 # specialist; the drive indexer's agents through drive_agent_build and the reader runner).
 THINKING_AGENTS = frozenset({
-    "smart", EXTERNAL_TASKS.agent_type, DRIVE_SPECIALIST.agent_type,
+    "smart", EXTERNAL_TASKS.agent_type, DRIVE_SPECIALIST.agent_type, PROJECTS.agent_type,
     "drive_reader", "drive_triage", "drive_profiler", "drive_passages",
 })
 # The agent types `AgentContextBuilder._build` resolves no model for (deep research: the job adapter picks it) or whose

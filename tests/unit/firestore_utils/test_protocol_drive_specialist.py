@@ -25,7 +25,12 @@ DRIVE_EXCEPTION = ('query_language: "Always English — regardless of the user\'
                    'language.')
 BRIEF_EXCEPTION = ('Also except the brief in work_with_external_tasks, which the worker receives word for word: write '
                    'it in the language the owner\'s skill or words ask for, otherwise in the user\'s language.')
-QUERY_LANGUAGE = f'{DRIVE_EXCEPTION} {BRIEF_EXCEPTION}"'
+# Reviewer (alek-ops design project_conversational_management.md, slice S1 text review): a third exception follows the
+# brief's, for the manage_project instruction the projects specialist writes the owner's Brief from; the line ends there.
+PROJECT_EXCEPTION = ('Also except the instruction in manage_project: the projects specialist writes the project\'s Brief '
+                     'from it, the owner\'s own text that every later session of the project reads as binding, so pass '
+                     'his description of the work in his own words and language, neither translated nor summarised.')
+QUERY_LANGUAGE = f'{DRIVE_EXCEPTION} {BRIEF_EXCEPTION} {PROJECT_EXCEPTION}"'
 KNOWLEDGE_BASE = ('knowledge_base: "The drive holds the user\'s own documents; memory holds facts about the user. When '
                   'the answer may be written in a document they keep (a contract term, an amount, a date, a booking, '
                   'a receipt, meeting notes), search the drive even if they did not ask for a file. One question can '
@@ -64,6 +69,7 @@ def test_the_query_language_rule_carries_the_drive_exception_once():
     for name, body in _bodies().items():
         assert body.count(QUERY_LANGUAGE) == 1, name
         assert body.count(DRIVE_EXCEPTION) == 1 and body.count(BRIEF_EXCEPTION) == 1, name
+        assert body.count(PROJECT_EXCEPTION) == 1, name
         assert "query_language:" in body and body.count("query_language:") == 1, name
 
 

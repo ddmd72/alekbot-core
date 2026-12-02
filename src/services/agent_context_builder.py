@@ -177,6 +177,14 @@ class AgentProviderStrategy:
             "required_capabilities": ["native_tools"],
             "fallback": "openai",
         },
+        # The projects specialist (alek-ops design project_conversational_management.md): a tool loop like the task
+        # specialist's; its proposals are checked in code.
+        "projects": {
+            "default_provider": "claude",
+            "allowed_providers": ["claude", "openai", "gemini"],
+            "required_capabilities": ["native_tools"],
+            "fallback": "openai",
+        },
         "notes": {
             "default_provider": "openai",
             "allowed_providers": ["openai", "gemini", "claude"],

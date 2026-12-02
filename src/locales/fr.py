@@ -118,6 +118,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
 
 ## Projets
 - `$project NAME TYPE` — fait de ce canal Slack l'espace de travail d'un travail de longue haleine : `goal` pour un travail vers un résultat qui a une fin, `area` pour quelque chose que tu entretiens sans fin. Crée d'abord un nouveau canal privé pour lui et invite-moi (pas un canal public ni partagé, pas une conversation de groupe). Rien de ce qui s'y dit n'entre dans ta mémoire : cela reste dans le projet, et je garde les fichiers du projet — où en est le travail, son journal et toutes les conversations précédentes — dans `projects/NAME/` de tes fichiers de travail. NAME : lettres latines minuscules, chiffres et tirets.
+- Ou dis-le-moi simplement : dans un canal privé créé pour ce travail, ou dans ton chat principal, décris ce que tu veux faire, et je te propose tout le projet (nom, type, modules, brief et modèle, avec le coût du modèle), que tu crées d'un seul bouton. Dans le canal d'un projet, dis-moi ce qu'il faut y changer.
 - Modules, à la création (`$project NAME TYPE MODULE ...`) ou plus tard (`$project add MODULE`) : `catalogue:kind=people,fields=role,contact` tient une fiche par chose nommée d'un même genre (personnes, sources, termes) avec les champs que tu choisis ; `learning` tient le matériel à réviser et les erreurs à ne plus faire.
 - `$project` — quel projet ce canal contient ; `$project list` (dans ton chat principal) — tes projets, les types et les modules.
 - `$project NAME` dans un autre canal — y déplace un projet ; la conversation continue.
@@ -381,7 +382,27 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
     UIMessage.PROJECT_MODULE_ADDED.value: 'Le module `{module}` est ajouté au projet `{slug}` ; ses fichiers : {files}. Je suis ses règles dès ton prochain message, et la prochaine synthèse du projet les lit.',
     UIMessage.PROJECT_UNBOUND.value: "Ce canal redevient un chat ordinaire. Le projet `{slug}` et ses fichiers restent ; la conversation tenue ici y est en cours de synthèse. `$project {slug}` dans n'importe quel canal le rouvre.",
     UIMessage.PROJECT_UNBOUND_FOLD_NOT_QUEUED.value: "Ce canal redevient un chat ordinaire. Le projet `{slug}` et ses fichiers restent, ainsi que la conversation tenue ici : elle n'a pas pu être synthétisée dans les fichiers pour l'instant, rien n'est perdu, et la prochaine synthèse du projet la prendra. `$project {slug}` dans n'importe quel canal le rouvre.",
-    UIMessage.PROJECT_NOT_AVAILABLE_YET.value: "`$project {word}` n'est pas encore disponible.",
+    UIMessage.PROJECT_TALK_INSTEAD.value: "`$project {word}` n'est pas une commande : dis-moi dans le canal du projet ce que tu veux changer, et je te le proposerai pour que tu le confirmes d'un clic.",
+    UIMessage.PROJECT_NEW_DRAFT_HERE.value: "Proposition : un nouveau projet `{slug}`, avec ce canal comme salle de travail. Le fichier ci-dessus est sa section {heading} telle que je l'écrirais. Rien n'est créé tant que tu n'appuies pas sur « Créer le projet ici » ou ne colles pas la commande qui suit.",
+    UIMessage.PROJECT_NEW_DRAFT_NO_CHANNEL.value: "Proposition : un nouveau projet `{slug}`, sans canal pour l'instant. Le fichier ci-dessus est sa section {heading} telle que je l'écrirais. Rien n'est créé tant que tu n'appuies pas sur « Créer sans canal » ou ne colles pas la commande qui suit. Plus tard, dans un nouveau canal privé fait pour lui, dis-moi que ce canal est pour ce projet.",
+    UIMessage.PROJECT_NEW_TYPE_LINE.value: "Type : {type}. Pourquoi : {reason}",
+    UIMessage.PROJECT_NEW_MODULES_LINE.value: "Modules : {modules}. Pourquoi : {reason}",
+    UIMessage.PROJECT_NEW_MODULES_NONE.value: "aucun",
+    UIMessage.PROJECT_NEW_MODEL_LINE.value: "Modèle : {model} ; coût {cost}, {ratio} le prix de ton réglage principal. Pourquoi : {reason}",
+    UIMessage.PROJECT_COST_LOW.value: "faible",
+    UIMessage.PROJECT_COST_MEDIUM.value: "moyen",
+    UIMessage.PROJECT_COST_HIGH.value: "élevé",
+    UIMessage.PROJECT_COST_VERY_HIGH.value: "très élevé",
+    UIMessage.PROJECT_COST_UNKNOWN.value: "inconnu",
+    UIMessage.PROJECT_BIND_DRAFT.value: "Proposition : faire de ce canal la salle de travail de ton projet `{slug}`. Pourquoi : {reason} Rien ne change tant que tu n'appuies pas sur « Lier ici » ou ne colles pas la commande qui suit.",
+    UIMessage.PROJECT_CREATE_HERE_BUTTON.value: "Créer le projet ici",
+    UIMessage.PROJECT_CREATE_NO_CHANNEL_BUTTON.value: "Créer sans canal",
+    UIMessage.PROJECT_BIND_HERE_BUTTON.value: "Lier ici",
+    UIMessage.PROJECT_CREATED_NO_CHANNEL.value: "Le projet `{slug}` (`{template}`) est créé, sans canal ; ses fichiers sont dans `projects/{slug}/` de tes fichiers de travail. Pour y travailler, crée un canal privé, invite-moi et dis-moi que ce canal est pour ce projet.",
+    UIMessage.PROJECT_PROPOSAL_STALE.value: "Rien n'a été fait : cette proposition est dépassée, une plus récente l'a remplacée. Utilise la dernière, ou redemande-moi.",
+    UIMessage.PROJECT_PROPOSAL_EXISTS.value: "Rien n'a été créé : tu as déjà un projet `{slug}`. Demande-moi de faire de ce canal sa salle de travail, ou un autre nom.",
+    UIMessage.PROJECT_PROPOSAL_NO_PROJECT.value: "Rien n'a été fait : tu n'as plus de projet `{slug}`.",
+    UIMessage.PROJECT_PROPOSAL_CHANGED.value: "Rien n'a été fait, quelque chose a changé depuis la proposition : {reason}. Demande-m'en une nouvelle.",
     UIMessage.PROJECT_TEXT_DRAFT_TURN.value: "Brouillon : {part} du projet {slug}. Le nouveau texte complet est dans le fichier ci-dessus. Rien n'a encore changé : il n'est enregistré que si tu appuies sur Enregistrer ou colles la commande qui suit.",
     UIMessage.PROJECT_TEXT_DRAFT_FOLD.value: "La synthèse du projet {slug} propose un nouveau texte : {part}. Le texte complet est dans le fichier ci-dessus. Rien n'a changé : il n'est enregistré que si tu appuies sur Enregistrer ou colles la commande qui suit.",
     UIMessage.PROJECT_TEXT_REASON_LINE.value: 'Pourquoi : {reason}',

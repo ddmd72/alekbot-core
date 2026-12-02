@@ -5,6 +5,9 @@ Creation copies the type's skeleton into `projects/<slug>/` except the owner-onl
 create it), with the attached modules' `state.md` sections inserted before Handoff and their skeleton files added. A
 module attached later adds its skeleton files and inserts its sections into the live `state.md` the same way.
 
+A project created from a proposal starts with the proposed Brief as the body of its owner-only section (`with_brief`):
+the owner saw it word for word and saved it, so it is his text, the one write of that section outside his own save.
+
 A module skeleton's placeholders are filled from the attach parameters: `{kind}` in a file name; `{prefix}` in a
 registry's heading line takes the prefix the composed template gave that registry; `{fields}` takes the module's own
 field names joined with ` · `, and with no own field ` · {fields}` is dropped with its separator. A placeholder left
@@ -19,7 +22,7 @@ from typing import Dict, List, Mapping, Sequence, Union
 
 from .project import AttachedModule
 from .project_composition import HANDOFF_HEADING
-from .project_fold import check_state
+from .project_fold import check_state, replace_section_body
 from .project_packages import ModulePackage, ProjectPackages
 from .project_template import (
     FIELD_SEPARATOR,
@@ -112,6 +115,16 @@ def _placeholder(section: StateSection) -> str:
     if section.section_class is not SectionClass.REGENERATED:
         return ""
     return CODE_VIEW_PLACEHOLDER if section.view is not None else REGENERATED_PLACEHOLDER
+
+
+def with_brief(state: str, template: ProjectTemplate, brief: str) -> str:
+    """`state` with the body of its owner-only section (the Brief, under the type's heading) replaced by `brief`;
+    TemplateError when the template or the document has no such section."""
+    heading = next((s.heading for s in template.sections if s.section_class is SectionClass.OWNER_ONLY), None)
+    new = replace_section_body(state, template, heading, brief) if heading is not None else None
+    if new is None:
+        raise TemplateError("the type's state.md has no owner-only section for the brief")
+    return new
 
 
 def creation_files(packages: ProjectPackages, slug: str, project_type: str, modules: Sequence[AttachedModule],

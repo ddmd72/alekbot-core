@@ -127,3 +127,23 @@ def test_skill_text_is_the_type_then_each_distinct_module_in_first_attach_order(
 def test_skill_text_refuses_an_unknown_type_or_module(project_type, modules):
     with pytest.raises(TemplateError):
         _packages().skill_text(project_type, modules)
+
+
+# --- a project created from a proposal starts with its Brief (design project_conversational_management.md) ----------
+
+def test_with_brief_replaces_only_the_owner_only_section():
+    from src.domain.project_files import with_brief
+    template = SHIPPED.compose("demo-project", "area")
+    files = creation_files(SHIPPED, "demo-project", "area", [], template)
+    state = files["projects/demo-project/state.md"]
+    new = with_brief(state, template, "Standard: the beds weeded weekly.")
+    heading = SHIPPED.type_package("area").pack.brief_heading
+    assert f"## {heading}\nStandard: the beds weeded weekly.\n\n" in new
+    assert new.replace("Standard: the beds weeded weekly.", "") != state     # the old body is gone, the rest kept
+    assert new.split(f"## {heading}")[0] == state.split(f"## {heading}")[0]
+
+
+def test_with_brief_refuses_a_state_without_the_section():
+    from src.domain.project_files import with_brief
+    with pytest.raises(TemplateError, match="no owner-only section"):
+        with_brief("## Focus\nx\n", _template(kind="people"), "Purpose: x")

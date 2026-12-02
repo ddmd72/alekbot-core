@@ -40,6 +40,7 @@ _CONTAINER_ATTRIBUTE = {
     "history_reader": "history_reader",
     "project_prompts": "project_prompts",
     "project_texts": "project_texts",
+    "project_management": "project_management",
 }
 
 

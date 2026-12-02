@@ -1,9 +1,12 @@
 """Smart's delegate tool offers only the intents available on the user's profile, the external task specialist's intent
 included (CONFIG_OVERRIDE_HIERARCHY_RFC §3); the gate in `handle_delegation` stays the enforcement. Alex Doe is
 `usr-1`, Clara is `usr-2`."""
+import pytest
+
 from src.agents.core.smart_response_agent import _EXTERNAL_TASKS_OFFER
 from src.domain.agent import AgentStatus
 from src.domain.intent_access_texts import no_intents_line
+from src.domain.project_proposal import ProjectPlace, ProjectPlaceKind
 from src.domain.user import UserBotConfig
 from src.infrastructure.agent_manifest import SMART_RESPONSE, Intent
 from tests.support.denied_profile import coordinator_denying, delegate_intents, delegate_tool
@@ -91,3 +94,83 @@ async def test_a_registry_with_no_intent_keeps_the_empty_delegate_tool_as_before
     from src.infrastructure.agent_coordinator import AgentCoordinator
 
     assert delegate_intents(await _offered(AgentCoordinator())) == []
+
+
+# --- the projects specialist (alek-ops design project_conversational_management.md, slice S1) ----------------------
+
+class _Places:
+    """`ProjectManagementService.place` answering a fixed place, or raising."""
+
+    def __init__(self, place) -> None:
+        self.place_answer = place
+        self.asked = []
+
+    async def place(self, user_id, platform, channel_id, channel_type):
+        self.asked.append((user_id, platform, channel_id, channel_type))
+        if isinstance(self.place_answer, Exception):
+            raise self.place_answer
+        return self.place_answer
+
+
+async def _offered_projects(places, **context) -> list:
+    llm = ScriptedLLM([text("ok")])
+    agent = smart_rig(llm, user_id="usr-1", coordinator=coordinator_denying({}), project_management=places)
+    ctx = {"origin_platform": "slack", "origin_channel_id": "C1", "metadata": {"channel_type": "channel"}}
+    ctx.update(context)
+    await agent.execute(smart_message("plan my herb bed", user_id="usr-1", account_id="acc-1",
+                                      session_id="usr-1:C1", **ctx))
+    return delegate_intents(delegate_tool(llm.requests[0].tools))
+
+
+@pytest.mark.parametrize("kind", [ProjectPlaceKind.UNBOUND, ProjectPlaceKind.PRIMARY, ProjectPlaceKind.PROJECT])
+async def test_the_projects_intent_is_offered_in_a_place_where_projects_are_managed(kind):
+    places = _Places(ProjectPlace(kind, "slack", "C1", "channel", slug="herb-bed" if kind is ProjectPlaceKind.PROJECT
+                                  else None))
+    assert Intent.MANAGE_PROJECT in await _offered_projects(places)
+    assert places.asked == [("usr-1", "slack", "C1", "channel")]
+
+
+@pytest.mark.parametrize("place, context", [
+    (None, {}),                                                                       # no place here
+    (RuntimeError("down"), {}),                                                       # the place could not be read
+    (ProjectPlace(ProjectPlaceKind.UNBOUND, "slack", "C1", "channel"), {"origin_platform": "telegram"}),
+    (ProjectPlace(ProjectPlaceKind.UNBOUND, "slack", "C1", "channel"), {"interactive_delivery": False}),
+    (ProjectPlace(ProjectPlaceKind.UNBOUND, "slack", "C1", "channel"),
+     {"_call_chain": ["lelik_agent", "alek_agent"]}),                                 # reached through delegation
+])
+async def test_the_projects_intent_is_not_offered_elsewhere(place, context):
+    offered = await _offered_projects(_Places(place), **context)
+    assert Intent.MANAGE_PROJECT not in offered and Intent.SEARCH_MEMORY in offered
+
+
+async def test_without_a_projects_service_the_intent_is_never_offered():
+    llm = ScriptedLLM([text("ok")])
+    agent = smart_rig(llm, user_id="usr-1", coordinator=coordinator_denying({}))
+    await agent.execute(smart_message("plan my herb bed", user_id="usr-1", account_id="acc-1", session_id="usr-1:C1",
+                                      origin_platform="slack", origin_channel_id="C1"))
+    assert Intent.MANAGE_PROJECT not in delegate_intents(delegate_tool(llm.requests[0].tools))
+
+
+async def _offered_on_a_project_turn(places, **context) -> list:
+    from tests.support.tool_e2e import FixedProjectPrompts
+    llm = ScriptedLLM([text("ok")])
+    agent = smart_rig(llm, user_id="usr-1", coordinator=coordinator_denying({}), project_management=places,
+                      project_prompts=FixedProjectPrompts(("usr-1", "herb-bed")))
+    ctx = {"origin_platform": "slack", "origin_channel_id": "C1", "metadata": {"channel_type": "channel"},
+           "history_session_id": "project:usr-1:herb-bed", "history_window": "full"}
+    ctx.update(context)
+    await agent.execute(smart_message("add a module for the herbs", user_id="usr-1", account_id="acc-1",
+                                      session_id="usr-1:C1", **ctx))
+    return delegate_intents(delegate_tool(llm.requests[0].tools))
+
+
+async def test_the_owners_turn_in_his_project_channel_offers_the_projects_intent_without_reading_the_place():
+    places = _Places(None)                       # the place is never read: the project turn is the place
+    assert Intent.MANAGE_PROJECT in await _offered_on_a_project_turn(places)
+    assert places.asked == []
+
+
+async def test_a_project_turn_reached_through_a_call_chain_does_not_offer_the_projects_intent():
+    places = _Places(ProjectPlace(ProjectPlaceKind.PROJECT, "slack", "C1", "channel", slug="herb-bed"))
+    offered = await _offered_on_a_project_turn(places, _call_chain=["lelik_agent", "alek_agent"])
+    assert Intent.MANAGE_PROJECT not in offered and Intent.SEARCH_MEMORY in offered and places.asked == []

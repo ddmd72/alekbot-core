@@ -1,0 +1,166 @@
+"""A proposal of the projects specialist: a new project or a channel bound to an existing one (alek-ops design
+`project_conversational_management.md`; the draft kinds `create` and `bind` of `domain.project_draft`).
+
+Where the owner talks decides what may be proposed (`ProjectPlace`): in his project's channel nothing of these two (the
+channel is taken; later slices add changes of that project), in an unbound channel that passes every BIND check a new
+project created here or one of his projects bound here, in his primary chat a new project with no channel. The place is
+read by code at every proposal and again at the save, never taken from the model.
+
+A proposal is checked by code before it is stored (`new_project_problem`, `execution_problem`; the composition, the
+slug's owner and the channel's fitness are the service's) and stored as a project draft whose payload holds everything
+the save writes: for a new project its name, type, modules with their parameters, the Brief text, the execution
+setting, the channel it binds (none: created without a channel), and the reasons and cost shown to the owner; for a bind
+the channel and the reason. Every draft also carries the place it was proposed in (`origin`): the latest proposal of a
+place is the only one its save accepts, so a corrected proposal makes the earlier one stale.
+
+An identical proposal is refused when it was already made in the same place (`proposal_key`): the owner ignoring a
+proposal is a "no", and asking again would be pressure. The key covers what the save would write (not the reasons'
+wording); its record lives as long as a draft does.
+
+Public interface:
+    ProjectPlaceKind, ProjectPlace        where the owner talks
+    ProposalChannel                       a channel a proposal binds
+    NewProjectPayload, BindPayload        the payloads of the `create` and `bind` drafts
+    NewProject                            what the save of a `create` draft hands `$project`'s creation
+    SMART_PROVIDERS_FROM                  the agent type whose allowed providers a project may run on
+    new_project_problem(...) -> str?      the shape refusal of a new-project proposal, or None
+    execution_problem(setting, providers) -> str?
+    proposal_key(kind, origin, essentials) -> str
+    origin_of(platform, channel_id) -> str
+
+The module holds the small types of one concept (the proposal) on purpose, waiving the one-public-class rule.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from enum import Enum
+from typing import Any, List, Mapping, Optional, Sequence, Tuple
+
+from pydantic import BaseModel, ConfigDict
+
+from .project import AttachedModule, ProjectExecutionSetting, is_valid_slug
+from .project_command import RESERVED_WORDS
+from .project_cost_table import SMART_AGENT_TYPE, SMART_TIERS
+from .project_owner_text import BRIEF_MAX_CHARS, REASON_MAX_CHARS
+from .setting_registry import THINKING_EFFORTS
+
+SMART_PROVIDERS_FROM = SMART_AGENT_TYPE
+_HEADING_LINE = "## "
+
+
+class ProjectPlaceKind(str, Enum):
+    PROJECT = "project"      # the owner's project channel (`slug` names it)
+    UNBOUND = "unbound"      # a channel bound to nothing that passes every BIND check
+    PRIMARY = "primary"      # the owner's primary chat
+
+
+@dataclass(frozen=True)
+class ProjectPlace:
+    """Where the turn is: its kind, the channel, and the project when it is the owner's project channel."""
+    kind: ProjectPlaceKind
+    platform: str
+    channel_id: str
+    channel_type: str
+    slug: Optional[str] = None
+
+    @property
+    def origin(self) -> str:
+        return origin_of(self.platform, self.channel_id)
+
+
+def origin_of(platform: str, channel_id: str) -> str:
+    """The place key a draft records: `platform:channel_id`."""
+    return f"{platform}:{channel_id}"
+
+
+class ProposalChannel(BaseModel):
+    """The channel a proposal binds, as the BIND checks read it."""
+    model_config = ConfigDict(extra="forbid")
+    platform: str
+    channel_id: str
+    channel_type: str
+
+
+class NewProjectPayload(BaseModel):
+    """What a `create` draft writes: the project (`ProjectDraft.slug` is its name), the Brief's body, the execution
+    setting, the channel it is bound to (None: created without one), the place it was proposed in, and what the owner
+    is shown with it: the reasons and the cost (class and ratio to the main setting, from the cost table at drafting)."""
+    model_config = ConfigDict(extra="forbid")
+    project_type: str
+    modules: List[AttachedModule]
+    brief: str
+    execution: ProjectExecutionSetting
+    channel: Optional[ProposalChannel] = None
+    origin: str
+    type_reason: str
+    modules_reason: str
+    model_reason: str
+    cost_class: Optional[str] = None
+    ratio: Optional[float] = None
+
+
+class BindPayload(BaseModel):
+    """What a `bind` draft writes: the channel `ProjectDraft.slug` is bound to; the place (the same channel)."""
+    model_config = ConfigDict(extra="forbid")
+    channel: ProposalChannel
+    origin: str
+
+
+@dataclass(frozen=True)
+class NewProject:
+    """A project the owner's save of a proposal creates: its type, its modules with their parameters, the body of its
+    owner-only section (the Brief) and its execution setting."""
+    project_type: str
+    modules: Tuple[AttachedModule, ...]
+    brief: str
+    execution: ProjectExecutionSetting
+
+
+def _text_problem(name: str, text: str, cap: int) -> Optional[str]:
+    if not text.strip():
+        return f"{name} is empty"
+    if len(text) > cap:
+        return f"{name} is {len(text)} characters, over the cap of {cap}"
+    return None
+
+
+def new_project_problem(slug: str, brief: str, reasons: Mapping[str, str]) -> Optional[str]:
+    """The one-line refusal of a new-project proposal whose shape is wrong, or None: a slug a project can have (lower
+    case letters, digits and hyphens, not a word `$project` reserves); a Brief that says something, within its cap,
+    with no line starting a section (`## `), which would split `state.md`; every reason saying something, within its
+    cap."""
+    if not is_valid_slug(slug) or slug in RESERVED_WORDS:
+        return (f"name {slug!r} cannot name a project: lower-case letters, digits and hyphens, at most 64, starting "
+                f"with a letter or digit, and none of {sorted(RESERVED_WORDS)}")
+    problem = _text_problem("brief", brief, BRIEF_MAX_CHARS)
+    if problem is not None:
+        return problem
+    if any(line.startswith(_HEADING_LINE) for line in brief.split("\n")):
+        return "a line of the brief starts with '## ', which would start another section of state.md"
+    for name, text in reasons.items():
+        problem = _text_problem(name, text, REASON_MAX_CHARS)
+        if problem is not None:
+            return problem
+    return None
+
+
+def execution_problem(setting: ProjectExecutionSetting, providers: Sequence[str]) -> Optional[str]:
+    """The refusal of an execution setting Smart cannot run on, or None: a provider Smart may run on here, one of the
+    tiers a project is offered at, and a thinking effort Smart takes (or none)."""
+    if setting.provider not in providers:
+        return f"provider {setting.provider!r} is not one Smart runs on here; one of {list(providers)}"
+    if setting.tier not in SMART_TIERS:
+        return f"tier {setting.tier.value!r} is not offered; one of {[t.value for t in SMART_TIERS]}"
+    if setting.thinking_effort is not None and setting.thinking_effort not in THINKING_EFFORTS:
+        return f"thinking effort {setting.thinking_effort!r} is not one of {list(THINKING_EFFORTS)}"
+    return None
+
+
+def proposal_key(kind: str, origin: str, essentials: Mapping[str, Any]) -> str:
+    """The key of a proposal's identity: its kind, its place and what its save would write (`essentials`, made JSON
+    with sorted keys)."""
+    blob = json.dumps({"kind": kind, "origin": origin, "essentials": essentials}, sort_keys=True, ensure_ascii=False,
+                      default=str)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:32]

@@ -137,6 +137,7 @@ PASSTHROUGH = [
     ("workspace_service", "workspace_service"), ("turn_key_source", "_turn_key_source"),
     ("external_tasks_enabled", "_external_tasks_enabled"), ("project_prompts", "_project_prompts"),
     ("project_texts", "_project_texts"),
+    ("project_management", "_project_management"),
 ]
 
 

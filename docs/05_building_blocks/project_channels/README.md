@@ -56,10 +56,19 @@ listing it shows every project, the types and the modules; with the word for att
 project; with the word for leaving it folds the session and makes the channel an ordinary chat again. The project and
 its files stay: a project never closes by itself.
 
+The owner can also just say what the work is, in a private channel made for it or in the main chat. A projects
+specialist then proposes the whole setup at once: a name, the type, the modules, the brief, and the model it runs on,
+each with a reason, and the model's cost as a class (low, medium, high, very high) and as a multiple of the owner's usual
+setting. Nothing exists until the owner presses the proposal's button: "Create project here" in a channel, "Create
+without a channel" in the main chat. In a channel that the owner says is for an existing project, it proposes to bind
+that project there instead ("Bind here"). Every check runs again on the click, so a proposal made stale by a newer one
+or by a project created meanwhile changes nothing. In the main chat the specialist can also say which projects the
+owner has; in a project's channel it reads only that project.
+
 The project keeps the model setting the owner had for the main assistant when it was created: one provider, one tier
 and one thinking effort for the whole project. The owner's turns and every background run delivered into the channel (the
 project's own reminders, a finished outside task, a research notice) run on it, and a project does not switch models by
-the difficulty of a message, so its answers stay predictable and its cost follows the model the owner chose. A command to change a project's model is reserved but not built yet.
+the difficulty of a message, so its answers stay predictable and its cost follows the model the owner chose. The model, the brief and the rules are not changed by a command: the owner says in the project's channel what he wants, and the assistant proposes it.
 
 Asking for a new topic in a project channel folds the session at once instead of starting a fresh history.
 

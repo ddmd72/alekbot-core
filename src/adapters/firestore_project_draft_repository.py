@@ -1,8 +1,12 @@
 """
 FirestoreProjectDraftRepository — project drafts of every kind, pending the owner's Save or `$project save`.
 
-Collection: EnvironmentConfig.project_drafts_collection   doc id = {user_id}:{code}
-  draft doc: the `ProjectDraft` fields (its `payload` a map), created_at, expires_at   (TTL policy on `expires_at`)
+Collection: EnvironmentConfig.project_drafts_collection   (TTL policy on `expires_at`)
+  {user_id}:{code}                  a draft: the `ProjectDraft` fields (its `payload` a map), created_at, expires_at
+  {user_id}#proposal#{key}          a proposal made (the repeat guard): created_at, expires_at
+  {user_id}#current#{origin}        the latest proposal of a place: code, created_at, expires_at
+A draft's id always has ':' right after the user id and a record's '#', so `$project save` with any code never reads a
+record (it is read as a draft id and fails validation).
 """
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
@@ -38,6 +42,9 @@ class FirestoreProjectDraftRepository(ProjectDraftRepository):
     def _ref(self, user_id: str, code: str) -> Any:
         return self._drafts.document(f"{user_id}:{code}")
 
+    def _record(self, user_id: str, name: str, value: str) -> Any:
+        return self._drafts.document(f"{user_id}#{name}#{value}")
+
     async def create_draft(self, user_id: str, code: str, draft: ProjectDraft) -> bool:
         now = datetime.now(timezone.utc)
         try:
@@ -62,3 +69,33 @@ class FirestoreProjectDraftRepository(ProjectDraftRepository):
 
     async def delete_draft(self, user_id: str, code: str) -> None:
         await self._ref(user_id, code).delete()
+
+    async def claim_proposal(self, user_id: str, key: str) -> bool:
+        ref = self._record(user_id, "proposal", key)
+        now = datetime.now(timezone.utc)
+        snapshot = await ref.get()
+        if snapshot.exists and not _expired(snapshot.to_dict() or {}, now):
+            return False
+        try:
+            if snapshot.exists:     # expired, not yet swept: claimed again
+                await ref.set({"created_at": now, "expires_at": now + DRAFT_TTL})
+            else:
+                await ref.create({"created_at": now, "expires_at": now + DRAFT_TTL})
+            return True
+        except AlreadyExists:
+            return False
+
+    async def set_current_proposal(self, user_id: str, origin: str, code: str) -> None:
+        now = datetime.now(timezone.utc)
+        await self._record(user_id, "current", origin).set({"code": code, "created_at": now,
+                                                            "expires_at": now + DRAFT_TTL})
+
+    async def current_proposal(self, user_id: str, origin: str) -> Optional[str]:
+        snapshot = await self._record(user_id, "current", origin).get()
+        if not snapshot.exists:
+            return None
+        data = snapshot.to_dict() or {}
+        if _expired(data, datetime.now(timezone.utc)):
+            return None
+        code = data.get("code")
+        return code if isinstance(code, str) else None

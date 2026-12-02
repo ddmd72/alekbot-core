@@ -346,12 +346,14 @@ class ProjectDraftRejected(Exception):
 
 class ProjectDraftRefused(Exception):
     """The owner's save of a project draft was refused: `reason` is a `project_draft.SaveRefusal`; `draft` is the draft
-    when one was found (its project and kind name the refusal to the owner)."""
+    when one was found (its project and kind name the refusal to the owner); `reply` is the answer of a kind whose
+    checks answer for themselves (a `project_command.ProjectReply`: why a new project or a bind was refused)."""
 
-    def __init__(self, reason: Any, draft: Any = None) -> None:
+    def __init__(self, reason: Any, draft: Any = None, reply: Any = None) -> None:
         super().__init__(getattr(reason, "value", str(reason)))
         self.reason = reason
         self.draft = draft
+        self.reply = reply
 
 
 class WorkspaceConflict(Exception):

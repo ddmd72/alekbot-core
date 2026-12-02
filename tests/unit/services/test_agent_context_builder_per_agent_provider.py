@@ -320,6 +320,7 @@ _FACTORY_AGENT_TYPES = [
     "web_search_light",
     "drive",
     "external_tasks",  # the task specialist: UserAgentFactory builds it lazily (_build_external_tasks)
+    "projects",  # the projects specialist: UserAgentFactory builds it lazily (_build_projects)
     "fact_query_slots",  # memory-search slots: UserAgentFactory builds it via composition/fact_query_slots_setup.py
 ]
 

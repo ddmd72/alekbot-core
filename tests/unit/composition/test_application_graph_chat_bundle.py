@@ -71,7 +71,7 @@ async def test_both_handlers_answer_the_pin_commands_through_the_graphs_facts_pi
 async def test_the_project_drafts_are_one_store_one_save_and_one_drafter_over_the_graphs_stores(prod_graph: ProdGraph):
     """Decision project_owner_texts_by_draft.md: one `ProjectTextService` over the Projects bundle's store and packages
     and the container's workspace, held by Smart (`propose_project_text`) and the fold runner (`owner_drafts`); one
-    `ProjectDraftService` over the same draft store, dispatching `brief` and `rules` to it, held by both chat handlers
+    `ProjectDraftService` over the same draft store, dispatching `brief` and `rules` to it (and `create` and `bind` to the projects specialist's service), held by both chat handlers
     (`$project save`) and the Save button's handler in the one click service."""
     from src.domain.project_draft import ProjectDraftKind
     app = prod_graph.app
@@ -87,7 +87,17 @@ async def test_the_project_drafts_are_one_store_one_save_and_one_drafter_over_th
     drafts = slack._project_drafts
     assert drafts is not None and telegram._project_drafts is drafts
     assert drafts._drafts is texts._drafts
-    assert drafts._appliers == {ProjectDraftKind.BRIEF: texts, ProjectDraftKind.RULES: texts}
+    # Slice S1 (alek-ops design project_conversational_management.md): the projects specialist's service applies the
+    # `create` and `bind` kinds over the same draft store and writes through the chat handlers' one `$project` service;
+    # Smart (its offer) and the projects agent hold that same service.
+    manager = app.container.project_management
+    assert manager is not None and app.agent_factory.project_management is manager
+    assert manager._drafts is texts._drafts
+    assert manager._commands is slack._project_commands and telegram._project_commands is manager._commands
+    assert app.coordinator.agents["smart_response_agent_u1"]._project_management is manager
+    assert app.coordinator.agents["projects_agent_u1"]._service is manager
+    assert drafts._appliers == {ProjectDraftKind.BRIEF: texts, ProjectDraftKind.RULES: texts,
+                                ProjectDraftKind.CREATE: manager, ProjectDraftKind.BIND: manager}
     save = app.worker_handler._interactive_choice._handlers["project_draft_save"]
     assert save._drafts is drafts and save._store is app.projects.store
     assert slack._task_send_buttons is app.worker_handler._interactive_choice._interactive

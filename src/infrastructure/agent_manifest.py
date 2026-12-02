@@ -94,6 +94,10 @@ class Intent:
     # The owner's external task queue, through one LLM specialist (EXTERNAL_TASK_QUEUE_RFC §5.3). Internal: Smart adds
     # it to its own offer only for the owner's own chat turn or a reminder's run with the queue switched on; Quick never sees it.
     WORK_WITH_EXTERNAL_TASKS = "work_with_external_tasks"
+    # The owner's projects (project channels), through one LLM specialist (alek-ops design
+    # project_conversational_management.md). Internal: Smart adds it only on the owner's own Slack turn in his project's
+    # channel, an unbound channel fit to be one, or his main chat.
+    MANAGE_PROJECT = "manage_project"
     # Domain research — interactive competency stack definition for agent construction
     DOMAIN_RESEARCH     = "domain_research"
     # Alek as a specialist — internal, named only by LELIK's allowlist (VOICE_COMPANION_RFC §4.7)
@@ -743,6 +747,33 @@ EXTERNAL_TASKS = AgentDescriptor(
 )
 
 
+# The owner's projects through one LLM specialist (alek-ops design project_conversational_management.md). Internal by
+# design: the intent is offered by Smart alone, which adds it only on the owner's own interactive Slack turn in a place
+# where projects are managed (his project's channel, a channel bound to nothing that passes every BIND check, or his
+# primary chat: `ProjectManagementService.place`); the specialist repeats that gate in code. It delegates nothing.
+PROJECTS = AgentDescriptor(
+    agent_id="projects_agent",
+    agent_type="projects",
+    eager=False,
+    internal=True,
+    capabilities={Intent.MANAGE_PROJECT: ExecutionMode.SYNC},
+    allowed_intents=frozenset(),   # local tools only
+    description="The owner's projects: reads them and proposes a new project or a channel's binding for one click",
+    capability_descriptions={
+        # Read by Smart on every turn its gate holds: kept short (the specialist's own prompt carries the detail).
+        Intent.MANAGE_PROJECT: (
+            "The owner's projects: long pieces of work, each with a Slack channel as its workroom and files of its own. "
+            "This specialist answers questions about them and, when the owner describes work he wants to run as a "
+            "project or says this channel is for one of his projects, proposes the whole setup or the binding; the "
+            "owner confirms the proposal with one click, and nothing changes before. It sees none of this "
+            "conversation: write the owner's own description of the work, what it is for, when it is done and how he "
+            "wants it run, in full, and any correction he made to an earlier proposal. It cannot change an existing "
+            "project yet (its modules, model or channel); in a project's channel it only reads that project."
+        ),
+    },
+)
+
+
 DOMAIN_RESEARCHER = AgentDescriptor(
     agent_id="domain_researcher_agent",
     agent_type="domain_researcher",
@@ -969,6 +1000,7 @@ ALL_DESCRIPTORS = [
     FILE_MANAGEMENT,
     DRIVE_SPECIALIST,
     EXTERNAL_TASKS,
+    PROJECTS,
     DOMAIN_RESEARCHER,
     IMAGE_GENERATION,
     VIDEO_GENERATION,

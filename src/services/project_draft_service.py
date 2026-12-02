@@ -5,23 +5,26 @@ The owner saves a draft by the Save click (`ProjectDraftSaveChoice`) or by `$pro
 reads the draft under the owner's own id (another user's code is never found), hands it to the applier of its kind and,
 once the applier wrote, deletes it. The applier re-runs every check of its kind before it writes and refuses with
 `ProjectDraftRefused`; a refusal leaves the draft in place. Today's appliers: `ProjectTextService` for `brief` and
-`rules`. A kind with no applier (the composition left it out) is refused as unavailable and logged at ERROR.
+`rules`, `ProjectManagementService` for `create` and `bind` (those answer with the `$project` reply of what they did,
+carried on the result as `reply`). A kind with no applier (the composition left it out) is refused as unavailable and
+logged at ERROR.
 
 Drafts are written by the drafters themselves through the one store (`ProjectDraftRepository.store_draft`).
 """
-from typing import Mapping, Protocol
+from typing import Mapping, Optional, Protocol, Union
 
 from ..domain.exceptions import ProjectDraftRefused
+from ..domain.project_command import ProjectReply
 from ..domain.project_draft import ProjectDraft, ProjectDraftKind, ProjectDraftSaved, SaveOutcome, SaveRefusal
 from ..ports.project_draft_repository import ProjectDraftRepository
 from ..utils.logger import logger
 
 
 class ProjectDraftApplier(Protocol):
-    """Writes one kind of draft on the owner's save: `SaveOutcome` when it wrote, `ProjectDraftRefused` when a check
-    failed (nothing written). Backend errors propagate."""
+    """Writes one kind of draft on the owner's save: `SaveOutcome` when it wrote (or the kind's own reply, for a kind
+    that answers itself), `ProjectDraftRefused` when a check failed (nothing written). Backend errors propagate."""
 
-    async def apply(self, draft: ProjectDraft, code: str) -> SaveOutcome: ...
+    async def apply(self, draft: ProjectDraft, code: str) -> Union[SaveOutcome, ProjectReply]: ...
 
 
 class ProjectDraftService:
@@ -42,11 +45,17 @@ class ProjectDraftService:
             logger.error("[ProjectDraft] draft %s of %s has kind %s, which no applier serves", code, user_id[:8],
                          draft.kind.value)
             raise ProjectDraftRefused(SaveRefusal.UNAVAILABLE, draft)
-        outcome = await applier.apply(draft, code)
+        applied = await applier.apply(draft, code)
+        reply: Optional[ProjectReply] = applied if isinstance(applied, ProjectReply) else None
+        outcome = SaveOutcome.APPLIED if reply is not None else applied
         try:
             await self._drafts.delete_draft(user_id, code)
         except Exception as e:
             logger.error("[ProjectDraft] draft %s of %s not deleted after the save: %s", code, user_id[:8], e)
         logger.info("[ProjectDraft] saved %s of %s for %s: %s", draft.kind.value, draft.slug, user_id[:8],
                     outcome.value)
-        return ProjectDraftSaved(outcome=outcome, draft=draft)
+        return ProjectDraftSaved(outcome=outcome, draft=draft, reply=reply)
+
+    async def peek(self, user_id: str, code: str) -> Optional[ProjectDraft]:
+        """The draft `code` of `user_id`, or None; reads only (the Save button's label and owner check)."""
+        return await self._drafts.get_draft(user_id, code)

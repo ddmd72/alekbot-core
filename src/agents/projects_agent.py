@@ -1,0 +1,311 @@
+"""
+Projects Agent
+==============
+
+The projects specialist behind `manage_project` (alek-ops design `project_conversational_management.md`, slice S1):
+the owner's projects, reached by Smart with a natural-language instruction (the owner's own description of the work, or
+his question about a project). It runs its own DelegationEngine loop over four local tools
+(`infrastructure/project_management_tools.py`): two reads and two proposals, and delegates nothing.
+
+The principle it serves: the owner describes the work; the specialist proposes the whole setup (name, type, modules,
+Brief, model) with a reason for each part; the owner confirms with one click. Nobody remembers a module name or a tier.
+
+The gate, in code and before any model call: the owner's own interactive chat turn on Slack (the button lives there),
+reached straight from that turn's Smart (the call chain is exactly this agent), a projects service in this deployment,
+and a place where projects are managed (`ProjectManagementService.place`: his project's channel, an unbound channel that
+passes every BIND check, or his primary chat), read fresh here whatever Smart read. A refusal is a success carrying one
+code-written line (`ANSWER_UNAVAILABLE_*`).
+
+The model sees its prompt (profile `projects`), then a state block after the cache boundary: where the turn is (with the
+place's open proposal, which a correction builds on), the built types and modules (`render_catalogue`), and the cost table against the owner's main Smart setting
+(`CostTable.render`). No memory facts, no directives, no other project's files.
+
+The answer is composed by code from the pass-through record of every tool call: every result verbatim and in order, then
+the model's short note, then a line when the run was cut. The proposals' delivery items come from the record too, so a
+run cut after a proposal still posts it; the agent answers success whenever it got that far. The only failure paths: an
+empty instruction and a prompt that cannot be built, both before any tool can run.
+
+Nothing of the instruction or a proposal is logged: one start line and one summary line of tool names.
+"""
+
+import asyncio
+import time
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Mapping, Optional, Tuple
+
+from ..agents.base_agent import BaseAgent
+from ..domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentResponse, DeliveryItem
+from ..domain.external_task_entry import TaskEntry, task_entry
+from ..domain.llm import PROMPT_CACHE_BOUNDARY, LLMRequest, LLMResponse, Message, MessagePart, ToolCall
+from ..domain.project_draft_receipt import PROJECT_DRAFT_DELIVERY
+from ..domain.project_management_texts import (
+    ANSWER_CUT,
+    ANSWER_CUT_BEFORE_ANY_TOOL,
+    ANSWER_EMPTY,
+    ANSWER_NOTE_HEAD,
+    ANSWER_RESULTS_HEAD,
+    ANSWER_UNAVAILABLE_PLACE,
+    ANSWER_UNAVAILABLE_SYSTEM,
+    ANSWER_UNAVAILABLE_TURN,
+    ERROR_FAILED,
+    GET_PROJECT_TOOL,
+    LIST_PROJECTS_TOOL,
+    PROPOSE_BIND_TOOL,
+    PROPOSE_NEW_PROJECT_TOOL,
+    render_place,
+)
+from ..domain.project_proposal import ProjectPlace
+from ..domain.retry_policy import NO_RETRY_POLICY
+from ..domain.run_deadline import CURRENT_RUN_DEADLINE
+from ..domain.setting_registry import THINKING_EFFORTS
+from ..domain.turn_clock import CURRENT_TURN_CLOCK
+from ..infrastructure.agent_config import PROJECTS as CONFIG
+from ..infrastructure.agent_coordinator import AgentCoordinator
+from ..infrastructure.agent_manifest import PROJECTS
+from ..infrastructure.delegation_engine import DelegationEngine, DelegationResult, LocalToolHandler, ToolResult
+from ..infrastructure.external_task_tools import recorded
+from ..infrastructure.project_management_tools import (
+    declarations,
+    make_get_project_handler,
+    make_list_projects_handler,
+    make_propose_bind_handler,
+    make_propose_new_project_handler,
+)
+from ..ports.llm_port import AgentExecutionContext
+from ..utils.logger import logger
+
+if TYPE_CHECKING:
+    from ..ports.prompt_builder_port import PromptBuilderPort
+    from ..services.project_management_service import ProjectManagementService
+
+AGENT_TYPE = PROJECTS.agent_type
+SLACK = "slack"
+EMPTY_INSTRUCTION = "The instruction is empty: give the owner's own description of the work, or his question."
+
+Record = List[Tuple[ToolCall, ToolResult]]
+
+
+def refusal_reason(context: Mapping[str, Any], has_service: bool) -> Optional[str]:
+    """Why this run may not touch projects (a short log word), or None: the owner's own chat turn, on Slack, reached
+    straight from its Smart (the call chain is exactly this agent), a service in this deployment and a user. The place
+    is checked after."""
+    if task_entry(context) is not TaskEntry.CHAT:
+        return "no_turn"
+    if list(context.get(AgentCoordinator.CALL_CHAIN_KEY) or []) != [PROJECTS.agent_id]:
+        return "not_top_level"
+    if context.get("origin_platform") != SLACK:
+        return "not_slack"
+    if not has_service:
+        return "no_service"
+    if not context.get("user_id"):
+        return "no_user"
+    return None
+
+
+def turn_channel(context: Mapping[str, Any]) -> Tuple[str, str, str]:
+    """`(platform, channel_id, channel_type)` of the turn: the chat the orchestrator's turn came from."""
+    metadata = context.get("metadata") or {}
+    return (str(context.get("origin_platform") or ""), str(context.get("origin_channel_id") or ""),
+            str(metadata.get("channel_type") or "") if isinstance(metadata, dict) else "")
+
+
+def compose_answer(record: Record, note: str, *, cut: bool) -> str:
+    """Every result verbatim and in order, the note, and the cut line."""
+    blocks: List[str] = []
+    if record:
+        blocks.append("\n\n".join([ANSWER_RESULTS_HEAD, *(result.result_str for _, result in record)]))
+    if note:
+        blocks.append(f"{ANSWER_NOTE_HEAD}\n{note}")
+    if cut:
+        blocks.append(ANSWER_CUT if record else ANSWER_CUT_BEFORE_ANY_TOOL)
+    return "\n\n".join(blocks) or ANSWER_EMPTY
+
+
+def soft_deadline(started: float, now: float) -> float:
+    """`soft_deadline_s` from the start, earlier under the caller's turn clock or its own timeout (monotonic)."""
+    deadline = started + CONFIG.soft_deadline_s
+    clock = CURRENT_TURN_CLOCK.get()
+    if clock is not None:
+        deadline = min(deadline, now + clock.call_timeout(now) - CONFIG.caller_margin_s)
+    outer = CURRENT_RUN_DEADLINE.get()
+    if outer is not None:
+        deadline = min(deadline, outer - CONFIG.caller_margin_s)
+    return deadline
+
+
+class ProjectsAgent(BaseAgent):
+    """The projects specialist. One instance per user; every piece of a run's state is a local of `execute`."""
+
+    # A whole-execution retry after a proposal would propose twice (and the second is refused as a repeat).
+    RETRY_POLICY = NO_RETRY_POLICY
+
+    def __init__(
+        self,
+        config: AgentConfig,
+        execution_context: AgentExecutionContext,
+        service: Optional["ProjectManagementService"],
+        prompt_builder: "PromptBuilderPort",
+        thinking: Optional[str] = None,
+        monotonic: Callable[[], float] = time.monotonic,
+    ) -> None:
+        """`service` is None in a deployment without projects: every run then answers `ANSWER_UNAVAILABLE_SYSTEM`.
+        `thinking` is the user's `agent_thinking["projects"]`; None takes the config's effort."""
+        super().__init__(config)
+        self._set_execution_context(execution_context)
+        self._llm = execution_context.provider
+        self.model_name = execution_context.model_name
+        self._service = service
+        self._prompt_builder = prompt_builder
+        self.thinking = thinking if thinking is not None else CONFIG.thinking_effort
+        self._monotonic = monotonic
+
+    async def can_handle(self, message: AgentMessage) -> bool:
+        return message.intent == AgentIntent.QUERY
+
+    def _on_agent_start(self, text: str = "") -> None:
+        """The instruction carries the owner's words about his work: never logged."""
+        logger.info(f"[{self.agent_id}] start")
+
+    async def execute(self, message: AgentMessage) -> AgentResponse:
+        started = self._monotonic()
+        context = message.context
+        user_id = str(context.get("user_id") or "")
+        instruction = str(message.payload.get("query") or "")
+        self._on_agent_start()
+        service = self._service
+        reason = refusal_reason(context, service is not None)
+        if reason is not None or service is None:
+            return self._unavailable(message, reason or "no_service")
+        if not instruction.strip():
+            return AgentResponse.failure(task_id=message.task_id, agent_id=self.agent_id, error=EMPTY_INSTRUCTION)
+        platform, channel_id, channel_type = turn_channel(context)
+
+        place_result, prompt_result = await asyncio.gather(
+            service.place(user_id, platform, channel_id, channel_type),
+            self._build_prompt(user_id, context.get("account_id")), return_exceptions=True)
+        for result in (place_result, prompt_result):
+            if isinstance(result, BaseException) and not isinstance(result, Exception):
+                raise result     # a cancel of this turn, never an answer
+        if isinstance(prompt_result, Exception):
+            self._on_agent_error(prompt_result, "prompt_builder")
+            return AgentResponse.failure(task_id=message.task_id, agent_id=self.agent_id,
+                                         error=f"PromptBuilder failed: {prompt_result}")
+        if isinstance(place_result, Exception):
+            logger.error("[ProjectsAgent] user=%s place not read: %s", user_id[:8], type(place_result).__name__)
+            return self._reply(message, ERROR_FAILED, [])
+        if not isinstance(place_result, ProjectPlace):
+            return self._unavailable(message, "place")
+        place = place_result
+        try:
+            state = await self._state(service, user_id, place)
+        except Exception as e:
+            logger.error("[ProjectsAgent] user=%s state not read: %s", user_id[:8], type(e).__name__)
+            return self._reply(message, ERROR_FAILED, [])
+
+        record: Record = []
+        handlers = self._handlers(service, user_id, place)
+        providers = service.smart_providers()
+        tools = declarations(place.kind, sorted(t.value for t in service.packages.types),
+                             sorted(service.packages.modules), providers, THINKING_EFFORTS)
+        prompt = str(prompt_result)
+        boundary = "" if PROMPT_CACHE_BOUNDARY in prompt else f"\n\n{PROMPT_CACHE_BOUNDARY}"
+        base = LLMRequest(model_name=self.model_name, system_instruction=f"{prompt}{boundary}\n\n{state}",
+                          messages=[Message(role="user", parts=[MessagePart(text=instruction)])], tools=tools,
+                          thinking=self.thinking, max_tokens=CONFIG.max_tokens)
+        deadline = soft_deadline(started, self._monotonic())
+
+        async def call_llm(request: LLMRequest, turn: int = 0) -> LLMResponse:
+            left = int(deadline - self._monotonic())
+            return await self._call_llm(
+                request.model_copy(update={"timeout": max(1, min(CONFIG.call_timeout_s, left))}), turn)
+
+        outcome, cut = await self._run(DelegationEngine(self.coordinator).execute(
+            call_llm=call_llm, base_request=base, context=dict(context), max_turns=CONFIG.max_turns,
+            calling_agent_id=self.agent_id, local_tools=recorded(handlers, record), use_turn_clock=False,
+            allow_delegation=False), deadline, user_id)
+        note = (outcome.text or "").strip() if outcome is not None else ""
+        logger.info("[ProjectsAgent] user=%s place=%s tools=%s proposals=%s cut=%s ms=%s", user_id[:8],
+                    place.kind.value, ",".join(call.name for call, _ in record) or "-", len(_proposals(record)), cut,
+                    int((self._monotonic() - started) * 1000))
+        return self._reply(message, compose_answer(record, note, cut=cut), record)
+
+    async def _build_prompt(self, user_id: str, account_id: Optional[str]) -> str:
+        # No memory facts, directives or location: the work is described in the instruction.
+        return await self._prompt_builder.build_for_agent(
+            agent_type=AGENT_TYPE, user_id=user_id, account_id=account_id, include_biographical=False,
+            include_directives=False, include_location=False)
+
+    @staticmethod
+    async def _state(service: "ProjectManagementService", user_id: str, place: ProjectPlace) -> str:
+        """The block after the cache boundary: where the turn is, the catalogue, the cost table."""
+        table = await service.cost_table(user_id)
+        proposal = await service.open_proposal(user_id, place)
+        where = render_place(place) + (f"\n{proposal}" if proposal is not None else "")
+        return "\n\n".join([
+            f"WHERE THIS TURN IS\n{where}",
+            f"WHAT CAN BE BUILT\n{service.catalogue_text()}",
+            f"MODELS AND THEIR COST\n{table.render()}",
+        ])
+
+    @staticmethod
+    def _handlers(service: "ProjectManagementService", user_id: str,
+                  place: ProjectPlace) -> Dict[str, LocalToolHandler]:
+        async def propose_new(args: Mapping[str, Any]) -> Any:
+            return await service.propose_new_project(
+                user_id, place, slug=args["slug"], project_type=args["project_type"], modules=args["modules"],
+                brief=args["brief"], provider=args["provider"], tier=args["tier"],
+                thinking_effort=args.get("thinking_effort"), type_reason=args["type_reason"],
+                modules_reason=args["modules_reason"], model_reason=args["model_reason"])
+
+        async def propose_bind(slug: str, reason: str) -> Any:
+            return await service.propose_bind(user_id, place, slug=slug, reason=reason)
+
+        async def read_one(slug: Optional[str]) -> str:
+            return await service.project_view(user_id, place, slug)
+
+        async def read_all() -> str:
+            return await service.projects_view(user_id, place)
+
+        return {
+            GET_PROJECT_TOOL: make_get_project_handler(read_one),
+            LIST_PROJECTS_TOOL: make_list_projects_handler(read_all),
+            PROPOSE_NEW_PROJECT_TOOL: make_propose_new_project_handler(propose_new),
+            PROPOSE_BIND_TOOL: make_propose_bind_handler(propose_bind),
+        }
+
+    async def _run(self, engine_run: Any, deadline: float, user_id: str) -> Tuple[Optional[DelegationResult], bool]:
+        """The engine under the soft deadline. Returns its result (None when it did not finish) and whether the run was
+        cut: the deadline, an exception, or the turn cap."""
+        engine = asyncio.ensure_future(engine_run)
+        outcome: Optional[DelegationResult] = None
+        cut = False
+        try:
+            done, _ = await asyncio.wait({engine}, timeout=max(0.0, deadline - self._monotonic()))
+            if engine in done:
+                outcome = engine.result()
+                cut = outcome.failed
+            else:
+                cut = True
+                logger.warning("[ProjectsAgent] user=%s soft deadline reached; answering from what ran", user_id[:8])
+        except Exception as exc:   # the answer is built from the record on any exit
+            logger.warning("[ProjectsAgent] user=%s engine ended with %s", user_id[:8], type(exc).__name__)
+            cut = True
+        finally:
+            if not engine.done():
+                engine.cancel()
+            await asyncio.gather(engine, return_exceptions=True)
+        return outcome, cut
+
+    def _unavailable(self, message: AgentMessage, reason: str) -> AgentResponse:
+        logger.info("[ProjectsAgent] user=%s refused: %s", str(message.context.get("user_id") or "")[:8], reason)
+        line = {"no_service": ANSWER_UNAVAILABLE_SYSTEM, "place": ANSWER_UNAVAILABLE_PLACE}.get(
+            reason, ANSWER_UNAVAILABLE_TURN)
+        return self._reply(message, line, [])
+
+    def _reply(self, message: AgentMessage, text: str, record: Record) -> AgentResponse:
+        return AgentResponse.success(task_id=message.task_id, agent_id=self.agent_id, result=text,
+                                     delivery_items=_proposals(record), history_context=None)
+
+
+def _proposals(record: Record) -> List[DeliveryItem]:
+    """The proposals of every call that stored one, in call order."""
+    return [item for _, result in record for item in result.delivery_items if item.type == PROJECT_DRAFT_DELIVERY]

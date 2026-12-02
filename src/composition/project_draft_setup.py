@@ -1,16 +1,26 @@
-"""Project drafts (decision project_owner_texts_by_draft.md): the one draft store, the drafter and applier of the owner
-texts (`ProjectTextService`, the `brief` and `rules` kinds) and the one save (`ProjectDraftService`), which dispatches a
-draft to the applier of its kind. Built after the Projects bundle and the container (the workspace and its store, the
-shared security port). Without working files (a project's files live there) neither is built."""
+"""Project drafts (decision project_owner_texts_by_draft.md; alek-ops design project_conversational_management.md): the one
+draft store, the drafter and applier of the owner texts (`ProjectTextService`, the `brief` and `rules` kinds), the
+projects specialist's service, which reads projects and drafts and applies new projects and bindings
+(`ProjectManagementService`, the `create` and `bind` kinds), and the one save (`ProjectDraftService`), which dispatches a
+draft to the applier of its kind. Built after the `$project` service (the management service writes through it) and
+the container (the workspace and its store, the shared security port). Without working files (a project's files live
+there) none is built; without the `$project` service the management service is not built and its kinds have no
+applier."""
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Awaitable, Callable, Dict, Optional
 
 from ..adapters.firestore_project_draft_repository import FirestoreProjectDraftRepository
 from ..config.environment import EnvironmentConfig
+from ..domain.project import ProjectExecutionSetting
 from ..domain.project_draft import ProjectDraftKind
+from ..domain.provider_catalogue import ProviderCatalogue
+from ..ports.notification_state_port import NotificationStatePort
 from ..ports.security_port import SecurityPort
 from ..ports.workspace_store_port import WorkspaceStorePort
-from ..services.project_draft_service import ProjectDraftService
+from ..services.channel_binding_service import ChannelBindingService
+from ..services.project_command_service import ProjectCommandService
+from ..services.project_draft_service import ProjectDraftApplier, ProjectDraftService
+from ..services.project_management_service import ProjectManagementService
 from ..services.project_text_service import ProjectTextService
 from ..services.workspace_service import WorkspaceService
 from .project_setup import Projects
@@ -18,21 +28,43 @@ from .project_setup import Projects
 
 @dataclass(frozen=True)
 class ProjectDrafts:
-    """`texts` drafts the owner texts (Smart's tool, the fold); `service` is the save behind `$project save` and the
-    Save button. Both None without working files."""
+    """`texts` drafts the owner texts (Smart's tool, the fold); `management` is the projects specialist's service;
+    `service` is the save behind `$project save` and the Save button. All None without working files."""
     texts: Optional[ProjectTextService] = None
     service: Optional[ProjectDraftService] = None
+    management: Optional[ProjectManagementService] = None
+
+
+@dataclass(frozen=True)
+class ProjectManagementDeps:
+    """What the projects specialist's service needs besides the drafts: the `$project` service it writes through, the
+    channel bindings and the primary chats it reads where a turn is from, the providers' tier models it prices, and the
+    owner's main Smart setting its costs are compared with."""
+    commands: Optional[ProjectCommandService]
+    bindings: ChannelBindingService
+    notification_state: NotificationStatePort
+    catalogue: ProviderCatalogue
+    main_setting: Callable[[str], Awaitable[ProjectExecutionSetting]]
 
 
 def build_project_drafts(db_client: Any, env_config: EnvironmentConfig, projects: Projects, *,
                          workspace: Optional[WorkspaceService], workspace_store: Optional[WorkspaceStorePort],
-                         security: SecurityPort) -> ProjectDrafts:
-    """One draft repository shared by the drafter and the save; `security` is the container's one shared stateless
+                         security: SecurityPort, management: Optional[ProjectManagementDeps] = None) -> ProjectDrafts:
+    """One draft repository shared by the drafters and the save; `security` is the container's one shared stateless
     port. A later kind adds its applier to the save's map here."""
     if workspace is None or workspace_store is None:
         return ProjectDrafts()
     drafts = FirestoreProjectDraftRepository(db_client, env_config)
     texts = ProjectTextService(drafts=drafts, store=projects.store, packages=projects.packages,
                                workspace_store=workspace_store, workspace=workspace, security=security)
-    return ProjectDrafts(texts=texts, service=ProjectDraftService(
-        drafts, appliers={ProjectDraftKind.BRIEF: texts, ProjectDraftKind.RULES: texts}))
+    appliers: Dict[ProjectDraftKind, ProjectDraftApplier] = {ProjectDraftKind.BRIEF: texts,
+                                                             ProjectDraftKind.RULES: texts}
+    manager: Optional[ProjectManagementService] = None
+    if management is not None and management.commands is not None:
+        manager = ProjectManagementService(
+            store=projects.store, packages=projects.packages, drafts=drafts, commands=management.commands,
+            bindings=management.bindings, notification_state=management.notification_state, security=security,
+            catalogue=management.catalogue, main_setting=management.main_setting)
+        appliers[ProjectDraftKind.CREATE] = manager
+        appliers[ProjectDraftKind.BIND] = manager
+    return ProjectDrafts(texts=texts, service=ProjectDraftService(drafts, appliers=appliers), management=manager)
