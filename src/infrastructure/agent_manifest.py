@@ -769,7 +769,9 @@ PROJECTS = AgentDescriptor(
             "owner confirms the proposal with one click, and nothing changes before. It sees none of this "
             "conversation: write the owner's own description of the work, what it is for, when it is done and how he "
             "wants it run, in full, and any correction he made to an earlier proposal. In a project's channel it proposes "
-            "changes of that project: a module added or removed, another model, or the channel made ordinary again."
+            "changes of that project: a module added or removed, another model, or the channel made ordinary again. "
+            "For a change, write what the owner asked for in his own words and, for a module, what in the work keeps "
+            "calling for it."
         ),
     },
 )

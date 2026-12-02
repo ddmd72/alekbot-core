@@ -319,7 +319,8 @@ primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself 
   fold, as `$new`: the fold runs on the current setting, whose model its stored request frame names, and its cut
   applies the pending setting with the notice flag; a `new` fold with nothing to fold applies it at once; one that
   ends `failed` or `stale_frame` drops it and posts `PROJECT_MODEL_NOT_SWITCHED` in the channel; a fold that cannot be
-  queued switches at once; a plain switch meanwhile replaces it); `unbind_here` (OFF: the session is
+  queued switches at once and says the fresh start did not happen (`PROJECT_MODEL_SWITCHED_NOT_FRESH`); a plain
+  switch meanwhile replaces it); `unbind_here` (OFF: the session is
   folded, then the channel unbound; the project and its files stay, nothing is deleted).
 
 ## Invariants and traps

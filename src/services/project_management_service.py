@@ -348,8 +348,8 @@ class ProjectManagementService:
         if project is None:
             raise ProjectDraftRejected(f"project {place.slug} is not found")
         if check_fold and project.pending_fold_id is not None:
-            raise ProjectDraftRejected("the project's session is being folded right now; propose it again in a few "
-                                       "minutes")
+            raise ProjectDraftRejected("the project's session is being folded right now; nothing was stored: tell the "
+                                       "owner to ask again in a few minutes")
         return project
 
     async def _store_change(self, project: Project, kind: ProjectDraftKind, reason: str, payload: Any,

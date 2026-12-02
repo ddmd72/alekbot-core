@@ -1111,3 +1111,17 @@ async def test_a_change_of_a_project_whose_record_is_gone_is_refused(world, monk
     monkeypatch.setattr(world.store, "get_project", none)
     applied = await world.service.add_module_here("u1", P1, SLUG, LEARNING, [])
     assert applied.reply.messages() == (M.PROJECT_PROPOSAL_NO_PROJECT,)
+
+
+async def test_a_fresh_switch_whose_fold_cannot_be_queued_switches_now_and_says_the_fresh_start_did_not_happen(
+        world, monkeypatch):
+    await _created(world)
+
+    async def not_queued(*args, **kwargs):
+        return False
+    monkeypatch.setattr(world.service._folds, "request", not_queued)
+    eco = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.ECO)
+    applied = await world.service.switch_model("u1", P1, SLUG, eco, SETTING, fresh=True)
+    assert applied.done and applied.reply.messages() == (UIMessage.PROJECT_MODEL_SWITCHED_NOT_FRESH,)
+    project = await world.store.get_project("u1", SLUG)
+    assert (project.execution, project.pending_execution, project.model_notice) == (eco, None, True)

@@ -250,7 +250,8 @@ class ProjectCommandService:
                 return False, project
             if project.execution != previous:
                 return False, ProjectReply.of(UIMessage.PROJECT_PROPOSAL_MODEL_CHANGED, slug=slug)
-            switched = ProjectReply.of(UIMessage.PROJECT_MODEL_SWITCHED, slug=slug, model=render_model(setting))
+            message = UIMessage.PROJECT_MODEL_SWITCHED_NOT_FRESH if fresh else UIMessage.PROJECT_MODEL_SWITCHED
+            switched = ProjectReply.of(message, slug=slug, model=render_model(setting))     # at once
             if fresh and self._folds is not None:
                 waiting = ProjectReply.of(UIMessage.PROJECT_MODEL_SWITCHED_FRESH, slug=slug, model=render_model(setting))
                 if project.pending_execution == setting:     # this switch already waits for its fold

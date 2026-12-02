@@ -198,7 +198,7 @@ Such messages are kept only while the project's owner is active and allowed in.
 - A sharing of the owner's position is refused in a project channel, as in any bound channel.
 - The assistant in any other channel can read a project's files when asked, and the archive too; nothing is pushed
   from one channel into another.
-- Not built yet: changing a project's model, the owner typing the rules or the brief directly (they change only by
+- Not built yet: the owner typing the rules or the brief directly (they change only by
   saving a draft), the Work and Case types, a mechanical cut if folds keep failing, removing a project's
   data on account deletion.
 

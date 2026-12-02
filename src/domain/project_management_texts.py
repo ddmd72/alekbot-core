@@ -63,11 +63,13 @@ _PLACES = {
     ProjectPlaceKind.UNBOUND: (
         "This turn is in a channel bound to nothing, which passed every check a project's workroom needs. Here you can "
         "propose a new project with this channel as its workroom, or propose binding one of the owner's existing "
-        "projects here. Other people may read this channel: the list of all projects answers only in the main chat."),
+        "projects here. Other people may read this channel: the list of all projects answers only in the main chat."
+        " A change of an existing project (a module, its model, unbinding) is proposed only in that project's own channel: say so in your note."),
     ProjectPlaceKind.PRIMARY: (
         "This turn is in the owner's main chat, where reminders and alerts arrive; it can never be a project's "
         "workroom. Here you can list and read all his projects, and propose a new project created without a channel: "
-        "he binds it later by telling you, in a new channel, that the channel is for it."),
+        "he binds it later by telling you, in a new channel, that the channel is for it."
+        " A change of an existing project (a module, its model, unbinding) is proposed only in that project's own channel: say so in your note."),
 }
 
 

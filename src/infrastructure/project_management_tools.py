@@ -184,9 +184,9 @@ def build_propose_module_attach_declaration(modules: Sequence[str]) -> Dict[str,
             "rules from the owner's next message. It changes nothing by itself: code checks that the module and "
             "its parameters compose with the project's type and modules, that the project does not have it already "
             "and that the session is not being folded, and stores the proposal, posted to the owner after your "
-            "answer with a button. A file the module keeps that is already in the project's folder, left there when "
-            "the same module was removed, is taken back when it still reads as the module's file; one that does not "
-            "is named to the owner and the attach waits. Propose it when the work keeps returning to what the module "
+            "answer with a button. A registry file still there from when the same module was removed is taken back "
+            "when it still reads as one; any other file at a path the module writes, or a registry that does not "
+            "read, is named to the owner and the attach is refused until he fixes or moves it. Propose it when the work keeps returning to what the module "
             "keeps, or when the owner asks what else the project could keep. A proposal he passed over is his "
             "answer: the same one made again is refused."
         ),
@@ -248,8 +248,9 @@ def build_propose_model_declaration(providers: Sequence[str], efforts: Sequence[
                 "tier": {"type": "string", "enum": [t.value for t in SMART_TIERS], "description": (
                     "The tier of that provider, from the cost table.")},
                 "thinking_effort": {"type": "string", "enum": list(efforts), "description": (
-                    "How hard the model thinks before answering: more effort is slower and costs more output. Leave "
-                    "it out to keep the provider's default.")},
+                    "How hard the model thinks before answering: more effort is slower and costs more output. Give "
+                    "the project's current effort (get_project shows it after the tier) unless the owner's request is "
+                    "about effort; left out, the provider's default applies.")},
                 "reason": {"type": "string", "description": (
                     "Why this model suits the project's work better than the one it runs on now. " + _REASON)},
                 "trade_off": {"type": "string", "description": (
@@ -431,7 +432,7 @@ def _change_handler(propose: ProposeChange) -> LocalToolHandler:
         return ToolResult(
             name=tool_call.name,
             result_str=(
-                f"Tool note: Done. The proposal to {_CHANGE_DONE[tool_call.name]} of project {stored.draft.slug} is "
+                f"Tool note: Done. The proposal for project {stored.draft.slug} to {_CHANGE_DONE[tool_call.name]} is "
                 "stored and is posted to the owner right after the answer, with what it changes and a button. "
                 "Nothing has changed yet: the owner's click does it. The orchestrator tells the owner in one or two "
                 "sentences what is proposed and why; a correction from the owner goes back to the projects specialist, "
