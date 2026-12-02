@@ -373,6 +373,42 @@ class TestFallbackAnswer:
         await world.handler.handle_message(turn_context("plan the week"), channel)
         assert channel.sent == [self.APOLOGY]
 
+    async def test_an_unreadable_project_record_fails_the_turn_into_the_fallback_and_keeps_the_message(
+            self, world, monkeypatch):
+        from src.services.agent_fallback_service import AgentFallbackService
+
+        await world.bind()
+        monkeypatch.setattr(world.projects, "get_project", AsyncMock(side_effect=RuntimeError("down")))
+        recipients: List[str] = []
+        fallback_contexts: List[Dict[str, Any]] = []
+
+        async def route(message):
+            recipients.append(message.recipient)
+            fallback_contexts.append(message.context)
+            return AgentResponse.success(task_id="t1", agent_id="quick", result=SmartResponse(text=self.APOLOGY))
+
+        world.coordinator.route_message = AsyncMock(side_effect=route)
+        world.handler._fallback_service = AgentFallbackService(coordinator=world.coordinator)
+        channel = Channel()
+
+        await world.handler.handle_message(turn_context("plan the week"), channel)
+
+        # Router and Smart never run: the only routed message is the fallback's, on the project's history.
+        assert recipients == [f"quick_response_agent_{OWNER}"]
+        assert fallback_contexts[0][HISTORY_SESSION_ID_KEY] == f"project:{OWNER}:{SLUG}"
+        assert channel.sent == [self.APOLOGY]
+        [turn] = await world.turns()
+        assert (turn.kind, turn.text, turn.unanswered, turn.answer) == (TurnKind.OWNER, "plan the week", "fallback", "")
+
+    async def test_an_unreadable_project_record_without_a_fallback_service_routes_nothing_and_stores_nothing(
+            self, world, monkeypatch):
+        await world.bind()
+        monkeypatch.setattr(world.projects, "get_project", AsyncMock(side_effect=RuntimeError("down")))
+        channel = Channel()
+        await world.handler.handle_message(turn_context("plan the week"), channel)
+        assert world.contexts == [] and channel.sent == []
+        assert await world.turns() == []
+
 
 class TestMemberTurn:
     async def test_a_members_message_is_stored_under_the_owner_labelled_and_not_answered(self, world):
