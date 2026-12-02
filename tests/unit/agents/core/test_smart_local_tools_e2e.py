@@ -528,7 +528,9 @@ async def test_a_proposed_brief_is_stored_as_a_draft_and_delivered_and_the_owner
     [item] = [i for i in response.delivery_items if i.type == PROJECT_DRAFT_DELIVERY]
     assert (item.data["code"], item.data["text"], item.data["kind"]) == ("ab12", PROJECT_BRIEF_TEXT, "brief")
     [(name, result)] = tool_results(llm)
-    assert name == "propose_project_text" and "delivered to the owner with a Save button" in str(result)
+    assert name == "propose_project_text" and (
+        "posted to the owner right after your answer, as a file with your reason and a Save button" in str(result))
+    assert "Nothing has changed yet" in str(result)
     assert "Purpose: plan the community garden." not in world.live(STATE)       # nothing written yet
 
     await world.saves.save("u1", "ab12")
