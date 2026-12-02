@@ -99,9 +99,9 @@ Every session that touches memory facts, consolidation, the baseline, memory sea
 or the fact lifecycle ends by updating this file.
 
 What it is not: the drive index, the agent workspace and the Gmail index are separate stores (only Stage 3, §3 step 8,
-reads indexed mail into facts, see [email](../email/ENGINEERING.md)). Companion channels (a
-channel bound with `$agent tutor`) do not feed facts: their overflow goes to the companion's own extraction queue
-(`src/services/overflow_routing_service.py::OverflowRoutingService`). Lelik's phone calls reach memory only as the
+reads indexed mail into facts, see [email](../email/ENGINEERING.md)). Every session's overflow goes to
+consolidation (`src/services/overflow_routing_service.py::OverflowRoutingService`; the text tutor's own extraction
+branch is gone, `decisions/text_tutor_removed.md`). Lelik's phone calls reach memory only as the
 call-summary pair written into the primary channel's history, which is consolidated like any other message.
 
 **Links.** RFCs (design records; where they differ from this file, the code and this file win):
@@ -443,8 +443,7 @@ same sessions and count toward the window.
 When the session holds more than `threshold` messages after an append, the oldest `batch_size` form a batch, repeatedly
 until the rest is back under the threshold. The values are `src/domain/settings.py::ConsolidationSettings` (threshold and batch size),
 lowered by `load_settings` only for the `is_production` environment, which is not the live one; they are global:
-`consolidation_batch_size` of the user only sizes the `$consolidate` cut (§5.4). A channel bound to a companion uses that
-binding's own window (`threshold_resolver`) and routes elsewhere. The append is stored whole; a batch leaves the session
+`consolidation_batch_size` of the user only sizes the `$consolidate` cut (§5.4). The append is stored whole; a batch leaves the session
 only after it was queued (step 3). The values are read at every append, but a batch keeps the boundaries it was formed
 with (step 3), so a changed threshold or batch size applies to the messages after the batches already formed.
 
@@ -459,8 +458,8 @@ to `OverflowRoutingService.route_overflow` and then cuts it with `FirestoreSessi
 removes exactly those messages if they still start the history). If the hand-off raises, that batch and the later ones stay
 in the session and the next append over the window hands them off again. The batch id is `handoff_key` of the messages
 (`src/domain/consolidation.py::handoff_key`) and the queue stores a batch only if its id is absent, so a repeat finds the
-first record and leaves it as it is. **A repeat is the same batch even when the window changed in between** (a Cabinet
-edit of a companion's `window_threshold`/`batch_size`, new `ConsolidationSettings` on a deploy): the append's transaction
+first record and leaves it as it is. **A repeat is the same batch even when the window changed in between** (new
+`ConsolidationSettings` on a deploy): the append's transaction
 also stores `handoff_plan` on the session, the size and `handoff_key` of each batch it formed, and the next append forms
 those batches first, as recorded, before it applies the current values to the rest
 (`src/domain/consolidation_window.py::overflow_window`). `remove_head` drops the cut batches from the plan in its own
@@ -741,7 +740,7 @@ Why: `docs/04_solution_strategy/decisions/sonnet55_adaptive_thinking_stall.md`.
 
 **Who gets it.** `PromptBuilder.build_for_agent` loads the cache unless the caller passes `include_biographical=False`
 (`src/services/prompt_builder.py`); grep that argument for the list of agents that skip it (the Router, the query-slots and
-profiler agents, web, maps, compute, document, image and video agents, mail classification and card agents, the tutor, the
+profiler agents, web, maps, compute, document, image and video agents, mail classification and card agents, the
 drive agents, Lelik's summarizer). Smart and Quick read the cache document directly and merge the Router's prefetch. Lelik
 gets a filtered copy (§4.6).
 
@@ -798,7 +797,7 @@ fact; the sources are `superseded`); the backstop cut it (over 15, lowest priori
 
 **What makes a fact a directive** is decided in one place, `is_directive` (§2.2): the consolidator's `directive` flag and
 nothing else. The prompt builder's split, the baseline fill, the profile step and the review rules call it; the reads that
-select directives (the baseline, Stage 2b and its backstop, the companion) filter on the same flag. A fact written before the flag existed is a directive only once the owner-run
+select directives (the baseline, Stage 2b and its backstop) filter on the same flag. A fact written before the flag existed is a directive only once the owner-run
 mark script has set it (`scripts/migration/fact_directive_flag_mark.py`). The expiry pin (`expiry_pinned`) is wider: a
 directive, a principle or a `mindset` fact; principles are pinned but are not directives.
 
@@ -811,8 +810,7 @@ cut. How it ranks: it embeds the queries' subject, kinds and message in one batc
 from the kNN and from set membership over profile keys (labels, domain, time, kinds, places, people, home); one linear
 score with fitted weights (`src/domain/fact_search_rank.py`) orders them; a near-duplicate pass and a cut follow; several
 phrases are fused by `fuse_phrases` with priority weights and a bonus for a fact several phrases found
-(`src/domain/fact_search_lists.py`). The Router, `search_memory`, Lelik and the connector all reach it (§4.4, §4.5, §4.7), and so does the companion's
-biographical slice (`FactSearchPort.search` with the channel's `session_domains`). The rest of this section describes
+(`src/domain/fact_search_lists.py`). The Router, `search_memory`, Lelik and the connector all reach it (§4.4, §4.5, §4.7). The rest of this section describes
 `enrich_context`, the older multi-vector engine, which only the consolidator's `search_existing_facts` still calls.
 
 `SearchEnrichmentService.enrich_context` (`src/services/search_enrichment_service.py::SearchEnrichmentService`):
@@ -1148,7 +1146,7 @@ questions ordered by how long their facts have been stale. There is one current 
 (`current_question_id` in the state). The next goes out only when the current one is closed or, if the owner does not
 answer, on the next local day (the old one becomes `unanswered` and keeps its timeout). At most `MAX_QUESTIONS_PER_DAY` go
 per owner-local day and none on a day a delivery failed. There are no quiet hours in code. Questions go **only to the
-owner's primary channel**; with no primary channel, or one bound to a companion, nothing is sent and the queue waits (the
+owner's primary channel**; with no primary channel nothing is sent and the queue waits (the
 Cabinet can answer it). A send: claim the first queued question in one transaction on the state; append the pair to the
 session (user part `[System: memory review q=<id> — …]`, model part the question, `text == full_text`, raising when not
 stored); post; store the message reference; mark `asked`. A pair that cannot be appended puts the question back at the
@@ -1522,7 +1520,7 @@ search `[SearchEnrichment] Final: N facts`.
 
 ### 9.2 Why did the bot not remember X?
 
-1. Was it said in a channel that consolidates? Companion-bound channels do not (top of this file).
+1. Was it said in a channel that consolidates? A channel bound to an agent keeps no session history (top of this file).
 2. Has that channel overflowed since? Count messages since (§7). If not: it is waiting (`$consolidate` forces it).
 3. Was the batch consumed? Grep the batch id: `DELETED`, `failed`, or still in the consolidation queue.
 4. What did Stage 1 decide? BigQuery `prompt_content` for that run: the candidate list, the searches, the DISCARD reasons
@@ -1548,8 +1546,7 @@ search `[SearchEnrichment] Final: N facts`.
 4. Did a question arrive twice? A send that crashed between the post and the `asked` mark is completed by the next run's
    housekeeping from the recorded post or message reference, never sent again (§5.6 housekeeping).
 5. Is a question waiting? `queued` questions wait for the current one to be answered, or for the next local day; at most
-   `MAX_QUESTIONS_PER_DAY` go per local day; a failed delivery stops that day; with no primary channel, or one bound to a
-   companion, nothing is sent (`no question sent … the queue waits`). The Cabinet's question list shows the same queue.
+   `MAX_QUESTIONS_PER_DAY` go per local day; a failed delivery stops that day; with no primary channel, nothing is sent (`no question sent … the queue waits`). The Cabinet's question list shows the same queue.
 6. Did a button do nothing? Interactivity must be enabled in the Slack app with the main service's `/slack/interactivity` as
    its request URL; a click that failed leaves no `[SlackInteractivity] queued …` line (a bad signature is a 401). A thread
    reply works without it.

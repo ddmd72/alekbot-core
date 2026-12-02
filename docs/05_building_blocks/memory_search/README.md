@@ -145,8 +145,6 @@ never facts and never enter a prompt.
 - An outside assistant sees search results only. Its description tells it that what memory returns is already in
   memory and must not be sent back into it, so that memory does not confirm itself.
 - The Cabinet lets the owner browse by area and by state, see recently closed facts, and delete.
-- Companion channels see no owner facts today. Their read side could take a slice limited to the areas named on the
-  binding, but the one companion, the tutor, is closed to the biography in code.
 
 ## Principles and what must never break
 

@@ -36,9 +36,9 @@ meaning and are not listed.
 - **Batch.** The oldest messages of a channel's history, handed over together when the window overflows and
   consolidated by one background task. See [consolidation](../05_building_blocks/consolidation/README.md).
 - **Binding (channel binding).** An owner command that hands a chat channel to one agent. In a bound channel the main
-  bot is not reachable. See [companion agents](../05_building_blocks/companion_agents/README.md).
+  bot is not reachable. See [bound channels](../05_building_blocks/companion_agents/README.md).
 - **Biography.** The owner's facts taken together: what the system knows about him and his life, as opposed to a
-  companion's memory of a conversation. See [the memory model](../08_concepts/memory_model.md).
+  project's memory of its own work. See [the memory model](../08_concepts/memory_model.md).
 - **Blueprint.** The layout of a prompt: its outer shape and the order of its sections. See
   [prompts](../05_building_blocks/prompts/README.md).
 - **Built-in default.** The value of a setting written in the code that owns it, used when no stored level sets one.
@@ -64,8 +64,8 @@ meaning and are not listed.
 - **Command.** An owner message that starts with a dollar sign. The system answers it itself and it never reaches a
   model; a few commands, such as the memory save command or a location mark, leave their result in the history. See
   [conversation sessions](../05_building_blocks/conversation_sessions/README.md).
-- **Companion.** A bound agent that also keeps a memory of its own conversation, apart from the owner's facts. The
-  language tutor is the one companion. See [companion agents](../05_building_blocks/companion_agents/README.md).
+- **Companion.** Today only the voice companion (Lelik, below). The text companion agent, a bound agent with a memory of
+  its own conversation, was removed with the text tutor. See [decision](../04_solution_strategy/decisions/text_tutor_removed.md).
 - **Compute.** The specialist that runs real code for exact arithmetic, dates and numeric analysis, instead of letting
   a model guess. See [specialist agents](../05_building_blocks/specialist_agents/README.md).
 - **Configuration levels.** The person, the account, the system and the built-in default: the levels a setting's value
@@ -325,7 +325,7 @@ meaning and are not listed.
   network. See [untrusted content sandbox](../05_building_blocks/untrusted_content_sandbox/README.md).
 - **Scope (drive scope).** The part of a drive that is indexed and searched: chosen folders, or the whole drive. See
   [drive connections](../05_building_blocks/drive_connections/README.md).
-- **Session.** The recent history of one chat channel, kept short; also a companion's own channel history. See
+- **Session.** The recent history of one chat channel, kept short. See
   [conversation sessions](../05_building_blocks/conversation_sessions/README.md).
 - **Setting registry.** The one declaration of every setting: what it accepts, which levels may set it and where it is
   stored. See [configuration hierarchy](../05_building_blocks/configuration_hierarchy/README.md).
@@ -379,8 +379,8 @@ meaning and are not listed.
 - **Turn clock.** The one absolute deadline of a long chat turn. See [long running turns](../05_building_blocks/long_running_turns/README.md).
 - **Turn key.** The short secret drawn fresh for each attempt of a turn. Only a note that carries it speaks for the
   system. See [system voice](../05_building_blocks/system_voice/README.md).
-- **Tutor.** The language tutor: a companion agent in a bound text channel, and also one of Lelik's call modes. See
-  [companion agents](../05_building_blocks/companion_agents/README.md) and [voice companion](../05_building_blocks/voice_companion/README.md).
+- **Tutor.** One of Lelik's call modes (the text tutor channel agent was removed). See
+  [voice companion](../05_building_blocks/voice_companion/README.md).
 
 ## U
 

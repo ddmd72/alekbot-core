@@ -85,7 +85,7 @@ All Scheduler jobs POST to the main service, with OIDC (`/health` keep-alive exc
 | `start_drive_sync` | Scheduler | `WorkerHandler._handle_start_drive_sync` → `DriveSyncSchedulerService.fan_out` | See § Start Drive Sync |
 | `drive_sync` | Cloud Task on the drive queue | the indexer service (`indexer_main.py`), not this hub | See § Start Drive Sync |
 | `sweep_consolidation`, `consolidation` | Scheduler, Cloud Task | `WorkerHandler._handle_sweep_consolidation`, `_handle_consolidation` | See § Consolidation sweeps |
-| `sweep_companion_consolidation`, `companion_consolidation` | Scheduler, Cloud Task | `WorkerHandler._handle_sweep_companion_consolidation`, `_handle_companion_consolidation` | Session-keyed twin (`docs/10_rfcs/COMPANION_AGENTS_RFC.md` §6) |
+| `sweep_companion_consolidation`, `companion_consolidation` | Scheduler, Cloud Task | `WorkerHandler._handle_retired_*` | **Retired** with the text tutor: 200 `{"status": "retired"}`, nothing done (see below) |
 | `fact_lifecycle_sweep` | Scheduler | `WorkerHandler._handle_fact_lifecycle_sweep` | See § Fact Lifecycle Sweep |
 | `fact_review`, `interactive_choice` | Cloud Task | `WorkerHandler._handle_fact_review`, `_handle_interactive_choice` | See § Fact Lifecycle Sweep |
 | `memory_inbox_sweep` | Scheduler | `MemoryInboxSweepTask` | Daily 08:30 Europe/Madrid: expires unanswered inbox candidates, enqueues `memory_inbox_triage` per user with new submissions (interval in owner-local days) and the final backstop (`MCP_MEMORY_SUBMISSIONS_RFC.md` §10.1); 501 without the inbox |
@@ -333,10 +333,11 @@ about an hour. The sweep takes no lease. A zombie reset (a `processing` batch pa
 lease) counts the lost run as an attempt, so a batch that kills its worker ends `failed` instead of looping. Memory map
 `docs/05_building_blocks/memory/README.md` §3.
 
-`sweep_companion_consolidation` (hourly) is the session-keyed twin but not the same: it enqueues one
-`companion_consolidation` Cloud Task per session found by `CompanionExtractionService.find_stuck_sessions`; the handler
-does no bounded revival, the companion queue resets `FAILED` batches without a cap (attempts back to 0), and the path
-takes no memory-write lease.
+`sweep_companion_consolidation` and `companion_consolidation` are **retired** (`decisions/text_tutor_removed.md`): the
+text tutor's extraction is gone, and the worker answers both with 200 `{"status": "retired"}` and does nothing. They stay
+registered because the hourly Cloud Scheduler job for the sweep still exists (its lines remain in the deploy's scheduler
+script) and a queued task may still arrive; an error status would be retried for nothing. Deleting the job, then its
+lines and the two retired task types, is the owner's action.
 
 ## Tasks without a Scheduler job
 

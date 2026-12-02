@@ -145,7 +145,7 @@ item is fixed, delete it; a new item takes the next free id.
 - `AgentRegistry.get_available_intents_for` (`src/infrastructure/agent_registry.py`) filters the intents an agent is
   shown by `AgentDescriptor.allowed_intents`, but neither `DelegationEngine.dispatch` nor
   `AgentCoordinator.handle_delegation` checks it when the call arrives. A model that names an intent outside its list
-  still runs it. Smart, Quick and Tutor depend on the declaration alone.
+  still runs it. Smart and Quick depend on the declaration alone.
 - `LelikAgent.delegate` (`src/agents/lelik_agent.py`) already refuses an intent outside `permitted_intents`.
 - Fix: reject, in the engine's dispatch, any intent not in the calling descriptor's `allowed_intents` (when set), with
   a tool result that says so.

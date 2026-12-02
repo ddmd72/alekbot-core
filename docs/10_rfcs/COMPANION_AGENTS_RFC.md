@@ -1,6 +1,10 @@
 # RFC: Companion agents and session-scoped memory
 
-**Status:** Implemented (Phases A-G, 2026-09-01) — text language tutor shipped as the pilot companion
+**Status:** Obsolete. Implemented (Phases A-G, 2026-09-01) with the text language tutor as the pilot companion; the
+tutor and everything this RFC built for it (the companion memory and cache, the extraction queue, the companion
+branch of the overflow routing, `CompanionConfig`) were removed in phase D of `PROJECT_CHANNELS_RFC.md` (§8,
+`decisions/text_tutor_removed.md`). What outlives it: the shared extractor port and runner, now used by the voice
+companion only. The body below is the historical design and is left as written.
 **History:** a point-in-time design record; how it works now: [CLAUDE.md](../../src/agents/CLAUDE.md)
 **Date:** 2026-08-17
 **Owner:** Dmytro
