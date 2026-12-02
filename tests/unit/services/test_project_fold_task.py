@@ -955,3 +955,107 @@ async def test_missing_leaving_turns_fail_at_the_delivery_cap_and_tell_the_owner
     assert await world.deliver("ceiling", retry=2) == ({"status": "failed"}, 200)
     assert world.notice_kinds() == [UIMessage.PROJECT_FOLD_STUCK]
     assert world.archive_paths() == [] and (await world.project()).session.generation == 0
+
+
+# --- the owner texts and where the owner is told (decision project_owner_texts_by_draft.md) ---------------------------
+
+class DraftWorld(World):
+    """The world with the project text service wired and a recording draft post."""
+
+    def __init__(self, kit_db, **kw: Any) -> None:
+        super().__init__(kit_db, **kw)
+        from src.adapters.firestore_project_draft_repository import FirestoreProjectDraftRepository
+        from src.adapters.security.composite_adapter import CompositeAdapter
+        from src.adapters.security.regex_adapter import RegexSecurityAdapter
+        from src.services.project_text_service import ProjectTextService
+        self.drafts = FirestoreProjectDraftRepository(self.db, SimpleNamespace(
+            project_drafts_collection="eval_project_drafts"))
+        self.texts = ProjectTextService(drafts=self.drafts, store=self.store, packages=PACKAGES,
+                                        workspace_store=self.ws, workspace=WorkspaceService(self.ws),
+                                        security=CompositeAdapter([RegexSecurityAdapter()]))
+        self.task._texts = self.texts
+        self.posted: List[tuple] = []
+        self.post_ok = True
+
+    async def post_project_draft(self, user_id: str, data: Dict[str, Any], *, channel_id: Optional[str]) -> bool:
+        self.posted.append((data, channel_id))
+        return self.post_ok
+
+
+async def _draft_world(kit_db, bound: Optional[str] = "C0PROJ1") -> DraftWorld:
+    world = DraftWorld(kit_db)
+    await world.create()
+    if bound:
+        await world.store.set_bound_channel(U, SLUG, bound)
+    await world.turns(2)
+    return world
+
+
+BRIEF_PROPOSAL = {"target": "brief", "text": "Purpose: ship topic alpha.\nDone when: Q1 is learned.",
+                  "reason": "The owner set the purpose in turn 1."}
+RULES_PROPOSAL = {"target": "rules", "text": "Answer in short lines.", "reason": "The owner asked for it in turn 2."}
+
+
+async def test_the_owner_texts_a_fold_proposes_are_drafted_and_posted_to_the_project_channel_after_the_cut(kit_db):
+    world = await _draft_world(kit_db)
+    world.answers = [_fold(owner_drafts=[BRIEF_PROPOSAL, RULES_PROPOSAL])]
+    assert await world.deliver() == ({"status": "folded"}, 200)
+    assert (await world.project()).session.generation == 1
+    assert [(d["kind"], d["text"], d["origin"], channel) for d, channel in world.posted] == [
+        ("brief", BRIEF_PROPOSAL["text"], "fold", "C0PROJ1"), ("rules", RULES_PROPOSAL["text"], "fold", "C0PROJ1")]
+    stored = world.db.collection("eval_project_drafts").docs
+    assert sorted(d["kind"] for d in stored.values()) == ["brief", "rules"]
+    assert all(d["fold_id"] for d in stored.values())
+    assert "ship topic alpha" not in world.live(STATE)               # the fold never writes the Brief
+    assert world.live(BASE + "rules.md") is None
+    assert await world.deliver("new", generation=0, seq=2) == ({"status": "stale"}, 200)
+    assert len(world.posted) == 2                                     # a later delivery posts nothing
+
+
+async def test_a_proposal_its_checks_refuse_becomes_a_warning_line_and_the_fold_stands(kit_db):
+    world = await _draft_world(kit_db)
+    same = {"target": "brief", "text": "Purpose: -\nDone when: -\nOut of scope: -\nConstraints: -",
+            "reason": "Nothing new."}
+    world.answers = [_fold(owner_drafts=[same, RULES_PROPOSAL])]
+    assert await world.deliver() == ({"status": "folded"}, 200)
+    assert [d["kind"] for d, _ in world.posted] == ["rules"]
+    assert world.notice_kinds() == [UIMessage.PROJECT_FOLD_WARNINGS]
+    message, fields = world.notices[0]
+    assert "project_fold_warn_draft_dropped" in fields["lines"]
+    assert "the same as the current brief" in fields["lines"]
+    assert "project_text_part_brief: heading=Brief" in fields["lines"]
+    assert fields["channel_id_override"] == "C0PROJ1" and fields["platform_override"] == "slack"
+
+
+async def test_a_proposal_not_stored_or_not_posted_is_logged_and_the_fold_stands(kit_db, caplog):
+    world = await _draft_world(kit_db)
+    world.post_ok = False
+
+    async def broken_create(user_id, code, draft):
+        raise RuntimeError("backend down")
+
+    world.answers = [_fold(owner_drafts=[RULES_PROPOSAL])]
+    assert await world.deliver() == ({"status": "folded"}, 200)
+    assert "owner draft of rules not posted" in caplog.text
+    world.drafts.create_draft = broken_create
+    await world.turns(2)
+    world.answers = [_quiet(owner_drafts=[RULES_PROPOSAL])]
+    assert await world.deliver("new") == ({"status": "folded"}, 200)
+    assert "owner draft of rules not stored" in caplog.text
+
+
+async def test_without_the_text_service_a_proposal_is_dropped_and_logged(kit_db, caplog):
+    world = await _draft_world(kit_db)
+    world.task._texts = None
+    world.answers = [_fold(owner_drafts=[RULES_PROPOSAL])]
+    assert await world.deliver() == ({"status": "folded"}, 200)
+    assert world.posted == [] and "owner draft(s) dropped" in caplog.text
+
+
+async def test_a_fold_notice_goes_to_the_projects_channel_when_it_has_one(kit_db):
+    world = await _draft_world(kit_db)
+    world.answers = [_fold()]
+    world.ws.fail_next["put"] = [WorkspaceRefused("the workspace is full", reason="caps")]
+    assert await world.deliver() == ({"status": "failed"}, 200)
+    assert world.notices == [(UIMessage.PROJECT_FOLD_BLOCKED_WORKSPACE,
+                              {"channel_id_override": "C0PROJ1", "platform_override": "slack", "slug": SLUG})]

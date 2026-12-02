@@ -2,7 +2,7 @@
 write creates, changes, moves, restores or deletes it; reading it stays open. One rule, in `parse_workspace_path`."""
 import pytest
 
-from src.domain.exceptions import WorkspaceRefused
+from src.domain.exceptions import WorkspaceConflict, WorkspaceRefused
 from src.domain.project_archive import archive_paths
 from src.domain.workspace import WorkspaceCall, is_fold_owned_path, is_owner_only_path
 from src.services.workspace_service import WorkspaceService
@@ -193,3 +193,61 @@ async def test_background_writes_still_append_the_log_and_write_the_archive():
     await svc.write_background(USER, ARCHIVE_PART, "## Turn 2 · 2026-11-02 09:05 UTC · owner\n\nTopic beta",
                                origin="background:project_fold")
     assert store.live_text(USER, ARCHIVE_PART).endswith("Topic beta")
+
+
+# --- the owner's save of a draft (decision project_owner_texts_by_draft.md): the one write an owner-only file takes,
+# and only an owner-only file.
+
+async def test_the_owner_write_replaces_the_rules_file_under_the_generation_read():
+    svc, store = _world()
+    generation = store.versions_of(USER, RULES)[-1].generation
+    entry = await svc.replace_owner_file(USER, RULES, "Answer in full sentences.", origin="owner_text",
+                                         expected_generation=generation)
+    assert store.live_text(USER, RULES) == "Answer in full sentences."
+    assert entry.origin == "owner_text" and len(store.versions_of(USER, RULES)) == 2
+
+
+async def test_the_owner_write_creates_an_absent_rules_file_only_with_generation_zero():
+    store = InMemoryWorkspaceStore()
+    svc = WorkspaceService(store)
+    await svc.replace_owner_file(USER, RULES, "First rule.", origin="owner_text", expected_generation=0)
+    assert store.live_text(USER, RULES) == "First rule."
+    with pytest.raises(WorkspaceConflict):
+        await svc.replace_owner_file(USER, RULES, "Second.", origin="owner_text", expected_generation=0)
+    assert store.live_text(USER, RULES) == "First rule."
+
+
+async def test_the_owner_write_refuses_a_stale_generation_and_writes_nothing():
+    svc, store = _world()
+    with pytest.raises(WorkspaceConflict):
+        await svc.replace_owner_file(USER, RULES, "x", origin="owner_text", expected_generation=999)
+    assert store.live_text(USER, RULES) == "Answer in short lines." and len(store.versions_of(USER, RULES)) == 1
+
+
+@pytest.mark.parametrize("path", [OTHER, "projects/demo-project/state.md", "projects/demo-project/log.md"])
+async def test_the_owner_write_refuses_every_path_that_is_not_an_owner_file(path):
+    svc, store = _world()
+    with pytest.raises(WorkspaceRefused) as refused:
+        await svc.replace_owner_file(USER, path, "x", origin="owner_text", expected_generation=0)
+    assert refused.value.reason == "path"
+    assert store.live_text(USER, OTHER) == "notes" and len(store.versions_of(USER, OTHER)) == 1
+
+
+def test_only_the_project_text_service_calls_the_owner_write():
+    """The owner write is reached only from the owner's save (`ProjectTextService.save`): no other module of `src/`
+    calls it, and nothing but `replace_owner_file` passes `by_owner`."""
+    import ast
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[3] / "src"
+    callers, by_owner = set(), set()
+    for path in root.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                name = getattr(node.func, "attr", getattr(node.func, "id", ""))
+                if name == "replace_owner_file":
+                    callers.add(path.relative_to(root).as_posix())
+                if any(k.arg == "by_owner" for k in node.keywords):
+                    by_owner.add(path.relative_to(root).as_posix())
+    assert callers == {"services/project_text_service.py"}
+    assert by_owner == {"services/workspace_service.py"}

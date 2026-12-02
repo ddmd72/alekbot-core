@@ -26,6 +26,7 @@ from src.domain.project import (
     ProjectTurnDraft,
     RequestFrame,
     SessionCut,
+    SnapshotReplace,
     TurnKind,
 )
 from src.domain.user import PerformanceTier
@@ -929,3 +930,78 @@ async def test_a_blocked_notice_is_claimed_once_per_generation_and_kind(kit):
     assert await kit.store.claim_blocked_notice("u1", "demo-project", 1, "size") is True
     assert await kit.store.claim_blocked_notice("u1", "demo-project", 0, "baseline") is False
     assert dict(kit.db.collection(f"{PROJECTS}/{REC}/folds").docs["blocked"]) == {"generation": 1, "kinds": ["size"]}
+
+
+
+# ------------------------------------------------------------------------------------------------ the snapshot replace
+
+async def _with_snapshot(kit: Kit, snapshot: str = "# State v0") -> None:
+    require(await kit.store.create_project(_project(), state_snapshot=snapshot), "the project was created")
+
+
+async def test_a_snapshot_replace_stores_the_edit_for_the_same_generation_and_bumps_the_revision(kit):
+    await _with_snapshot(kit)
+    seen = []
+
+    def edit(text: str) -> str:
+        seen.append(text)
+        return text + "\n## Brief\nThe new brief."
+
+    assert await kit.store.replace_state_snapshot("u1", "demo-project", edit) is SnapshotReplace.REPLACED
+    assert seen == ["# State v0"]
+    assert await kit.store.get_state_snapshot("u1", "demo-project") == "# State v0\n## Brief\nThe new brief."
+    assert kit.records[REC]["session"]["snapshot_revision"] == 1
+    assert (await kit.store.get_project("u1", "demo-project")).session.snapshot_revision == 1
+    session = await kit.store.load_session("u1", "demo-project")     # the generation still matches: a whole read
+    assert session.state_snapshot == "# State v0\n## Brief\nThe new brief."
+    assert await kit.store.replace_state_snapshot("u1", "demo-project", lambda text: text + "!") \
+        is SnapshotReplace.REPLACED
+    assert kit.records[REC]["session"]["snapshot_revision"] == 2
+
+
+async def test_a_chunked_snapshot_is_replaced_and_its_old_chunks_are_deleted(kit_db):
+    kit = Kit(kit_db, chunk_bytes=50)
+    await _with_snapshot(kit, WIDE * 10)
+    old_chunks = set(kit.chunks("state/snapshot"))
+    require(len(old_chunks) > 1, "the first snapshot is chunked")
+    assert await kit.store.replace_state_snapshot("u1", "demo-project", lambda text: text.replace(
+        WIDE * 10, WIDE * 12) + "\n## Brief\nsaved") is SnapshotReplace.REPLACED
+    assert await kit.store.get_state_snapshot("u1", "demo-project") == WIDE * 12 + "\n## Brief\nsaved"
+    chunks = set(kit.chunks("state/snapshot"))
+    assert chunks and not chunks & old_chunks
+    assert all(c.startswith("0r1.") for c in chunks)
+
+
+async def test_a_snapshot_replace_is_refused_while_a_fold_is_pending_and_for_a_missing_project(kit):
+    await _session_of_three(kit)
+    require(await kit.store.save_pending_fold("u1", "demo-project", _fold("fold-a", [], 2)) is not None,
+            "the fold is stored")
+    before = await kit.store.get_state_snapshot("u1", "demo-project")
+    assert await kit.store.replace_state_snapshot(
+        "u1", "demo-project", lambda text: "changed") is SnapshotReplace.FOLD_PENDING
+    assert await kit.store.get_state_snapshot("u1", "demo-project") == before
+    assert kit.records[REC]["session"].get("snapshot_revision", 0) == 0
+    assert await kit.store.replace_state_snapshot(
+        "u1", "missing", lambda text: "changed") is SnapshotReplace.NO_PROJECT
+
+
+async def test_a_snapshot_replace_whose_edit_declines_or_whose_snapshot_is_of_another_generation_writes_nothing(kit):
+    await _with_snapshot(kit)
+    assert await kit.store.replace_state_snapshot(
+        "u1", "demo-project", lambda text: None) is SnapshotReplace.NOT_APPLIED
+    assert kit.records[REC]["session"].get("snapshot_revision", 0) == 0
+    state = kit.db.collection(f"{PROJECTS}/{REC}/state")
+    state.docs["snapshot"] = {**state.docs["snapshot"], "generation": 7}
+    assert await kit.store.replace_state_snapshot(
+        "u1", "demo-project", lambda text: "changed") is SnapshotReplace.NOT_APPLIED
+    assert await kit.store.get_state_snapshot("u1", "demo-project") == "# State v0"
+
+
+async def test_a_cut_after_a_snapshot_replace_writes_the_next_generation_over_it(kit):
+    await _session_of_three(kit)
+    assert await kit.store.replace_state_snapshot(
+        "u1", "demo-project", lambda text: "# State with the saved brief") is SnapshotReplace.REPLACED
+    await _fold_and_cut(kit, 3, snapshot="# State v1")
+    assert await kit.store.get_state_snapshot("u1", "demo-project") == "# State v1"
+    project = await kit.store.get_project("u1", "demo-project")
+    assert project.session.generation == 1 and project.session.snapshot_revision == 1

@@ -66,3 +66,28 @@ async def test_both_handlers_answer_the_pin_commands_through_the_graphs_facts_pi
     for adapter in (app.slack_adapter, app.telegram_adapter):
         assert adapter.conversation_handler._facts_pin is app.facts_pin
     assert app.facts_pin._lock is app.account_lock
+
+
+async def test_the_project_drafts_are_one_store_one_save_and_one_drafter_over_the_graphs_stores(prod_graph: ProdGraph):
+    """Decision project_owner_texts_by_draft.md: one `ProjectTextService` over the Projects bundle's store and packages
+    and the container's workspace, held by Smart (`propose_project_text`) and the fold runner (`owner_drafts`); one
+    `ProjectDraftService` over the same draft store, dispatching `brief` and `rules` to it, held by both chat handlers
+    (`$project save`) and the Save button's handler in the one click service."""
+    from src.domain.project_draft import ProjectDraftKind
+    app = prod_graph.app
+    texts = app.container.project_texts
+    assert texts is not None
+    assert texts._store is app.projects.store and texts._packages is app.projects.packages
+    assert texts._workspace is app.container.workspace_service
+    assert texts._workspace_store is app.container.workspace_store
+    assert texts._security is app.container.shared_security_port
+    assert app.coordinator.agents["smart_response_agent_u1"]._project_texts is texts
+    assert app.worker_handler._tasks["project_fold"]._texts is texts
+    slack, telegram = app.slack_adapter.conversation_handler, app.telegram_adapter.conversation_handler
+    drafts = slack._project_drafts
+    assert drafts is not None and telegram._project_drafts is drafts
+    assert drafts._drafts is texts._drafts
+    assert drafts._appliers == {ProjectDraftKind.BRIEF: texts, ProjectDraftKind.RULES: texts}
+    save = app.worker_handler._interactive_choice._handlers["project_draft_save"]
+    assert save._drafts is drafts and save._store is app.projects.store
+    assert slack._task_send_buttons is app.worker_handler._interactive_choice._interactive
