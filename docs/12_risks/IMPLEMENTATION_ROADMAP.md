@@ -156,8 +156,7 @@ item is fixed, delete it; a new item takes the next free id.
   made by `$agent <type>`) outlives its channel. An old binding may still carry a stored `companion_config`; the adapter
   (`src/adapters/firestore_channel_binding_adapter.py`) ignores the field on read.
 - Open before building: whether the Slack app receives these events with its current manifest and scopes; delete or
-  soft-delete the binding, A one-time cleanup of existing orphans is a
-  separate, smaller task.
+  soft-delete the binding. A one-time cleanup of existing orphans is a separate, smaller task.
 
 ### TD-20: `_migrate_ownership_fields` can overwrite `account_id`; `write_superseding` has no tenancy check [P3]
 
