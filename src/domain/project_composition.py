@@ -10,7 +10,8 @@ loader (composition layer) reads a type's `template.yaml` and a module's `module
 
 The core, in order (§5.7): Passport (code view) · Brief, titled by the pack (Standard in an Area; owner-only) · Focus ·
 Due (code view; absent in a pack without one unless a module brings it, as Learning does in a Work) · the pack ·
-Decisions in force (`D`, each item `decision · since:date · basis`) · Open questions (`OQ`) · Next step · the modules'
+Decisions in force (`D`, each item `decision · since:date · basis`) · Open questions (`OQ`) · Next step (at most
+`NEXT_STEP_MAX_LINES` non-blank lines: one next action, or a Now list of that many tasks in progress) · the modules'
 sections in attach order · Handoff (always last). Log tags: the core's (`decision`, `question`, `proposal`, `retired`),
 the pack's, the modules', once each.
 
@@ -83,6 +84,9 @@ NEXT_STEP_HEADING = "Next step"
 HANDOFF_HEADING = "Handoff"
 DECISIONS_MAX_ITEMS = 30
 QUESTIONS_MAX_ITEMS = 20
+# The Now list's work-in-progress limit: switching between unfinished things costs attention, so Next step holds at
+# most this many lines (alek-ops design `project_ways_of_working.md`).
+NEXT_STEP_MAX_LINES = 3
 CORE_LOG_TAGS: Tuple[str, ...] = ("decision", "question", "proposal", RETIRED_TAG)
 LOG_LINE_FORMAT = "- {date} [{tag}] {text}"
 
@@ -167,7 +171,7 @@ CORE_AFTER_PACK: Tuple[StateSection, ...] = (
     StateSection(DECISIONS_HEADING, SectionClass.ITEMISED, id_prefix="D", max_items=DECISIONS_MAX_ITEMS,
                  fields=tuple(parse_field_spec(spec, "core.decisions") for spec in DECISION_FIELDS)),
     StateSection(QUESTIONS_HEADING, SectionClass.ITEMISED, id_prefix="OQ", max_items=QUESTIONS_MAX_ITEMS),
-    StateSection(NEXT_STEP_HEADING, SectionClass.REGENERATED),
+    StateSection(NEXT_STEP_HEADING, SectionClass.REGENERATED, max_lines=NEXT_STEP_MAX_LINES),
 )
 CORE_LAST = StateSection(HANDOFF_HEADING, SectionClass.REGENERATED)
 
@@ -319,6 +323,8 @@ def section_mapping(section: StateSection) -> Dict[str, Any]:
         entry["fields"] = [spec.spec_text() for spec in section.fields]
     if section.view is not None:
         entry["view"] = section.view.value
+    if section.max_lines is not None:
+        entry["max_lines"] = section.max_lines
     return entry
 
 

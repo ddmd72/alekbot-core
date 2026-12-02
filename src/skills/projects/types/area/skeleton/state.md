@@ -21,6 +21,8 @@ Written by code at the first fold.
 
 ## Spawned goals
 
+## Agenda
+
 ## Decisions in force
 
 ## Open questions

@@ -24,9 +24,13 @@ Not set yet.
 
 ## Waiting for
 
+## Parked
+
 ## Lessons
 
 ## Notes
+
+## Agenda
 
 ## Decisions in force
 

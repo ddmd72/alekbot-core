@@ -27,6 +27,7 @@ Shape of the mapping (unknown keys are refused, so a typo never passes silently)
           max_items: <positive int>      # itemised only
           fields: [<field spec>, ...]    # itemised only, optional: the item line's fields after the id
           view: passport | due | gaps | recurring_mistakes   # regenerated only, optional: written by code
+          max_lines: <positive int>      # regenerated and model-written only, optional: the most non-blank lines
     log:
       tags: [<tag>, ...]              # must hold `retired` when a section is itemised
       line_format: "<text with {date}, {tag} and {text} once each>"
@@ -230,7 +231,8 @@ def read_fields(rest: str, specs: Tuple[FieldSpec, ...]) -> Optional[Dict[str, s
 @dataclass(frozen=True)
 class StateSection:
     """One `## heading` section of `state.md`; `id_prefix`, `max_items` and `fields` are set for an itemised section
-    only, `view` for a regenerated section that code writes."""
+    only, `view` for a regenerated section that code writes, `max_lines` for a regenerated section the fold writes
+    whose text holds at most that many non-blank lines (the core's Next step: a Now list of three)."""
 
     heading: str
     section_class: SectionClass
@@ -238,6 +240,7 @@ class StateSection:
     max_items: Optional[int] = None
     fields: Tuple[FieldSpec, ...] = ()
     view: Optional[CodeView] = None
+    max_lines: Optional[int] = None
 
     def item_id_pattern(self) -> "re.Pattern[str]":
         """An item line of this section: the id first (`T07 ...`), after an optional `- ` or `* ` bullet; group 1 is
@@ -578,13 +581,16 @@ def _field_specs(raw: Any, field_path: str) -> Tuple[FieldSpec, ...]:
 def parse_state_section(raw: Any, field_path: str) -> StateSection:
     """One section entry of `state.sections` (also a type pack's or a module's); raises TemplateError."""
     entry = _mapping(raw, field_path)
-    _known_keys(entry, field_path, required=("heading", "class"), optional=("id_prefix", "max_items", "fields", "view"))
+    _known_keys(entry, field_path, required=("heading", "class"),
+                optional=("id_prefix", "max_items", "fields", "view", "max_lines"))
     heading = _text(entry["heading"], f"{field_path}.heading").strip()
     if heading.startswith("#"):
         raise TemplateError(f"{field_path}.heading: the text only, without '#'")
     section_class = _enum(SectionClass, entry["class"], f"{field_path}.class")
     if section_class is not SectionClass.REGENERATED and "view" in entry:
         raise TemplateError(f"{field_path}.view: only a regenerated section is a code view")
+    if "max_lines" in entry and (section_class is not SectionClass.REGENERATED or "view" in entry):
+        raise TemplateError(f"{field_path}.max_lines: only a regenerated section the fold writes has one")
     view = _enum(CodeView, entry["view"], f"{field_path}.view") if "view" in entry else None
     if section_class is SectionClass.ITEMISED:
         for key in ("id_prefix", "max_items"):
@@ -597,7 +603,8 @@ def parse_state_section(raw: Any, field_path: str) -> StateSection:
     for key in ("id_prefix", "max_items", "fields"):
         if key in entry:
             raise TemplateError(f"{field_path}.{key}: only an itemised section has one")
-    return StateSection(heading=heading, section_class=section_class, view=view)
+    max_lines = _positive_int(entry["max_lines"], f"{field_path}.max_lines") if "max_lines" in entry else None
+    return StateSection(heading=heading, section_class=section_class, view=view, max_lines=max_lines)
 
 
 def _sections(raw: Any) -> Tuple[StateSection, ...]:

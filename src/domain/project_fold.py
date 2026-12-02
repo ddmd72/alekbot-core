@@ -30,7 +30,8 @@ not fix it and would fail forever. The merge repairs it without losing text and 
 The state merge, by section class (`project_template.SectionClass`):
 - regenerated: the body is replaced by the fold's text for that heading. A regenerated section the fold left out, or
   gave only whitespace, is a violation: it is rewritten at every fold, and "nothing" is said in words ("Nothing due."),
-  which also tells the next session the section was considered;
+  which also tells the next session the section was considered. A section with `max_lines` (the core's Next step: a
+  Now list of at most three) whose text holds more non-blank lines is a violation too;
 - itemised: item lines (one per item, the id first after an optional `- `/`* ` bullet: `T07 · topic · status`) are
   merged by id in place — `add` appends after the last item, `update` replaces the line, `retire` removes every line
   of that id and records one `[retired]` log line per removed line, dated with the fold's date, whose text is the
@@ -61,8 +62,8 @@ Types and modules (§5.7, slice C1). A composed template (`project_composition`)
 - `appends`: lines appended to the type's notes (`<notes_folder>/<subject>.md`: a Goal's notes, an Area's topic
   notes), which code never rewrites; they come back in `FoldApplication.appends`, each note's batch led by one line
   with the fold's date (`NOTE_BATCH_STAMP`), so every point a note holds is dated by the batch it came in;
-- a retire edit may carry a `reason`, written into its `[retired]` log line; retiring a decision (`D`) requires one,
-  and a `superseded by D<n>` in it must name a decision of the new state;
+- a retire edit may carry a `reason`, written into its `[retired]` log line; retiring a decision (`D`) or an item of
+  the agent's Agenda (`AG`) requires one, and a `superseded by D<n>` in it must name a decision of the new state;
 - a decision item is `decision · since:date · basis` (`project_composition.DECISION_FIELDS`). Its basis is grounded:
   either `accepted your proposal: <its wording>` (the owner's yes to a proposal of the agent's) or the owner's own
   words in quotation marks, each quote found (whitespace, case and quote marks normalised) in an owner turn of the
@@ -145,6 +146,9 @@ _OTHER_LINE_BREAKS = re.compile("[\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]")
 _SUPERSEDED_BY = re.compile(r"\b(?i:superseded\s+by)\s+(D\d+)\b")
 DECISION_PREFIX = "D"
 _DECISION_ID = re.compile(r"D\d+")
+# The agent's own Agenda (Goal and Area): its moves to make later. A retired move says why (made, or no longer
+# applying), so the log shows what became of each.
+AGENDA_PREFIX = "AG"
 CONTRADICTION_TAG = "contradiction"
 DECISION_TAG = "decision"
 ACCEPTED_PROPOSAL = "accepted your proposal:"
@@ -162,6 +166,8 @@ SHRINK_MIN_CHARS = 300
 SHRINK_KEEP_PERCENT = 40
 # The section each type's Due view reads (project_template checks a typed template has it).
 _DUE_SOURCE: Mapping[ProjectType, str] = {ProjectType.GOAL: "MS", ProjectType.CASE: "DL", ProjectType.AREA: "RC"}
+# The waits a type's Due view also lists on their chase day: a Goal's Waiting for (the owner's own commitments too).
+_DUE_WAITS: Mapping[ProjectType, str] = {ProjectType.GOAL: "WF"}
 
 
 class ItemOp(str, Enum):
@@ -403,6 +409,7 @@ def check_fold(previous_state: str, new_state: str, log_lines: Sequence[str], fo
             listed.add(seq)
     violations.extend(_check_status(fold, template))
     violations.extend(_check_decisions(fold, _decisions_in_force(new_state, template)))
+    violations.extend(_check_agenda_retires(fold, template))
     violations.extend(_check_decision_basis(previous_state, fold, template, owner_turns))
     violations.extend(_check_decisions_logged(fold, template))
     violations.extend(_check_canonical_ids(fold, template))
@@ -459,6 +466,17 @@ def _check_decisions(fold: FoldOutput, in_force: Set[str]) -> List[FoldViolation
                     FoldCheck.DECISION_SUPERSEDER_UNKNOWN,
                     f"decision {edit.item_id} is superseded by {successor}, which is not a decision in force"))
     return violations
+
+
+def _check_agenda_retires(fold: FoldOutput, template: ProjectTemplate) -> List[FoldViolation]:
+    """A retired Agenda item says why: the move was made, or it no longer applies."""
+    section = template.section_with_prefix(AGENDA_PREFIX)
+    if section is None:
+        return []
+    return [FoldViolation(FoldCheck.AGENDA_RETIRE_NO_REASON, f"retiring agenda item {edit.item_id} needs a reason: "
+                          "the move was made, or why it no longer applies")
+            for edit in fold.items
+            if edit.op is ItemOp.RETIRE and not edit.reason and section.item_id_pattern().fullmatch(edit.item_id)]
 
 
 def _decision_section(template: ProjectTemplate) -> Optional[StateSection]:
@@ -709,8 +727,11 @@ def _view_texts(state_text: str, template: ProjectTemplate, status: Optional[str
     reviews = _role_records(template, records, RegistryRole.REVIEW)
     prefix = _DUE_SOURCE.get(template.project_type) if template.project_type else None
     source = template.section_with_prefix(prefix) if prefix else None
+    waits_prefix = _DUE_WAITS.get(template.project_type) if template.project_type else None
+    waits = template.section_with_prefix(waits_prefix) if waits_prefix else None
     due = due_entries(template.project_type, _items_of(state_text, template, source), reviews, fold_date,
-                      review_window_days=template.settings.get("review_window_days", DEFAULT_REVIEW_WINDOW_DAYS))
+                      review_window_days=template.settings.get("review_window_days", DEFAULT_REVIEW_WINDOW_DAYS),
+                      waits=_items_of(state_text, template, waits))
     blocks, _ = _split(state_text, template)
     counts = [(s.heading, len(set(_section_ids(blocks, s)))) for s in template.itemised_sections()]
     renderers: Dict[CodeView, Callable[[], str]] = {
@@ -1048,6 +1069,11 @@ def _merge(previous_state: str, fold: FoldOutput, template: ProjectTemplate, fol
                 violations.append(FoldViolation(
                     FoldCheck.REGENERATED_SECTION_EMPTY,
                     f"sections[{section.heading!r}] is empty; say in words that there is nothing"))
+            elif section.max_lines is not None and _filled_lines(text) > section.max_lines:
+                violations.append(FoldViolation(
+                    FoldCheck.REGENERATED_SECTION_TOO_LONG,
+                    f"sections[{section.heading!r}] holds {_filled_lines(text)} lines, over its cap of "
+                    f"{section.max_lines}; one line per entry"))
             else:
                 warnings.extend(_shrank(section.heading, body, text, session_turns))
                 body = text.strip("\n").split("\n") + [""]
@@ -1070,6 +1096,11 @@ def _merge(previous_state: str, fold: FoldOutput, template: ProjectTemplate, fol
             f"{item_id} led a line of a regenerated section of the old state and is not an item of the new one",
             UIMessage.PROJECT_FOLD_WARN_ID_DROPPED, item=item_id))
     return state_text, retired_lines, violations, warnings
+
+
+def _filled_lines(text: str) -> int:
+    """The non-blank lines of a section text (what a section's `max_lines` counts)."""
+    return sum(1 for line in text.split("\n") if line.strip())
 
 
 def _shrank(heading: str, old_body: Sequence[str], new_text: str, session_turns: int) -> List[FoldViolation]:

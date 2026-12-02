@@ -8,7 +8,9 @@ an empty string.
 
 Choices the RFC leaves to code, fixed here: a milestone is near within `GOAL_NEAR_DAYS` of its target, a deadline
 within `CASE_NEAR_DAYS`; a recurring check is due on its last date plus its cadence (`2w`, `1m`: calendar months),
-or at once when never done; an item whose status is in `CLOSED_ITEM_STATUSES` is never due. Leitner: boxes 1 to
+or at once when never done; an item whose status is in `CLOSED_ITEM_STATUSES` is never due. A Goal's Waiting for
+entry is due from its chase day (`next_check`) on, with no lead time: the owner's own commitments and the waits to
+chase come up on their day, in the same view as the milestones. Leitner: boxes 1 to
 `len(LEITNER_INTERVALS_DAYS)`; a pass moves up one box, a partial keeps the box, a fail goes back to box 1 and counts
 a lapse; the next due date is the review date plus the new box's interval. A chronology gap is a stretch of more than
 `CASE_GAP_DAYS` between two consecutive event dates. A view with nothing to show holds one line saying so.
@@ -82,11 +84,18 @@ def add_cadence(day: date, count: int, unit: str) -> date:
 
 
 def due_entries(project_type: Optional[ProjectType], items: Sequence[Record], reviews: Sequence[Record], on: date, *,
-                review_window_days: int = DEFAULT_REVIEW_WINDOW_DAYS) -> List[DueEntry]:
+                review_window_days: int = DEFAULT_REVIEW_WINDOW_DAYS, waits: Sequence[Record] = ()) -> List[DueEntry]:
     """The Due view's entries on `on`, by date: the type's items (Goal milestones near or past their target, Case
-    deadlines near or past, Area recurring checks due or overdue; Work has none) and the review items due within the
-    window. `items` are the type's source section's items; unreadable dates are skipped (the fold checks them)."""
+    deadlines near or past, Area recurring checks due or overdue; Work has none), the waits whose chase day has come
+    (`waits`: a Goal's Waiting for, `who · what · since · next_check`; one without a chase day is never listed) and the
+    review items due within the window. `items` are the type's source section's items; unreadable dates are skipped
+    (the fold checks them)."""
     entries: List[DueEntry] = []
+    for item_id, fields in waits:
+        when = parse_iso_date(fields.get("next_check", ""))
+        if when is not None and when <= on:
+            who, what = fields.get("who", ""), fields.get("what", "")
+            entries.append(DueEntry(item_id, f"{who}: {what}" if who and what else who or what, when))
     if project_type is ProjectType.GOAL:
         entries += _dated(items, "milestone", "target", on + timedelta(days=GOAL_NEAR_DAYS))
     elif project_type is ProjectType.CASE:

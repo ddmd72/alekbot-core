@@ -169,7 +169,8 @@ def _section_lines(section: StateSection) -> List[str]:
     if section.section_class is SectionClass.REGENERATED:
         if section.view is not None:
             return [f"- {section.heading} · written by code ({section.view.value} view): never in sections"]
-        return [f"- {section.heading} · regenerated: the fold writes its whole text every time"]
+        cap = f" · at most {section.max_lines} lines" if section.max_lines is not None else ""
+        return [f"- {section.heading} · regenerated: the fold writes its whole text every time{cap}"]
     lines = [f"- {section.heading} · itemised · id prefix {section.id_prefix} · at most {section.max_items} items"]
     if section.fields:
         lines.append(f"{_INDENT}item line: {_line_shape(f'{section.id_prefix}<n>', section.fields)}")

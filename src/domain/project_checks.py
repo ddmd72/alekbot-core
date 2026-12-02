@@ -87,6 +87,9 @@ class FoldCheck(str, Enum):
     DECISION_WITHOUT_OWNER_TURN = "decision_without_owner_turn"
     DECISION_NOT_LOGGED = "decision_not_logged"
     MATERIAL_REF_MISSING = "material_ref_missing"
+    # --- ways of working: the Now list's limit, the agent's own Agenda
+    REGENERATED_SECTION_TOO_LONG = "regenerated_section_too_long"
+    AGENDA_RETIRE_NO_REASON = "agenda_retire_no_reason"
 
 
 @dataclass(frozen=True)

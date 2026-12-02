@@ -2,10 +2,10 @@
 
 A Goal project works toward one result and ends when the owner says it is reached or dropped. The next session, and
 anyone who asks from another channel how the project is going, judges it from state.md alone: how far the result is,
-which milestones stand and by when, what the work waits for, what could still stop it, and the next step. What the
-work has taught lives in the notes, one file per subject in the notes folder template names, linked from Notes. The
-instruction above says how every fold works; this text says what a Goal needs beyond it. Where the owner's own rules
-for this project ask for something else, they win, within what code checks.
+which milestones stand and by when, the cycle goal, what the work waits for, what could still stop it, and the next
+step. What the work has taught lives in the notes, one file per subject in the notes folder template names, linked from
+Notes. The instruction above says how every fold works; this text says what a Goal needs beyond it. Where the owner's
+own rules for this project ask for something else, they win, within what code checks.
 
 The Brief is the owner's statement of the goal: its purpose, the done criteria, the starting point every measure of
 progress is read against, its resources, what is out of scope, the constraints. Every other judgment about the project
@@ -15,11 +15,21 @@ this session already carries it, propose it through owner_drafts as the instruct
 measure for Progress and the milestones.
 
 Progress is the one section only a Goal has that you rewrite whole. It says where the result stands against the done
-criteria of the Brief and against the milestones: what is achieved and what remains, in a few lines. It is not Focus
-(what the work is on now), not Next step (the next action), and not a history: what happened in this session goes to
-the log, and anything that must last goes into an item.
+criteria of the Brief and against the milestones: what is achieved and what remains, in a few lines. It is not Focus,
+not Next step, and not a history: what happened in this session goes to the log, and anything that must last goes
+into an item.
+
+Focus and Next step carry the way of working the agent and the owner agreed, so the next session holds the work to
+it:
+- Focus is the current cycle goal and the day the cycle ends, as the owner last agreed them; a weekly review in this
+  session sets the next ones. Before a cycle is agreed, Focus says what the work is on now.
+- Next step is the agreed next action with its moment. When the work runs on a Now list, it is the tasks in progress,
+  one per line, three at most: code refuses a longer Next step, which is why a task beyond three is parked or waits
+  for a free place.
 
 Milestones are the plan, so a change to them is a change to the plan and is logged with its reason.
+- A milestone's text names the checkpoint and then says what counts as reached, so that reaching it can be checked
+  rather than felt; a milestone written before it carried that phrase gains it when the session settles it.
 - A milestone's fields are the milestone, its target date and its status. Code's Due view reads the target date and
   lists the milestone while its status is anything but done or dropped, so both are written in the one form code
   reads: the target date as YYYY-MM-DD, or - when the owner set none; the status as the word done, lower-case and
@@ -35,13 +45,31 @@ a decision or an open question.
 
 Waiting for holds what the work depends on: who, what, since when, and the day to chase it. Since is the day the wait
 began; the next check is the day the session set for chasing it, and - when none was set: the agent raises an entry
-whose chase day has passed, so a made-up day would make it chase on a guess. Both are written as YYYY-MM-DD, the only
-date form code reads. The work waits on the owner too: when his own turns committed him to something by a day, enter
-it with owner as who, what he committed to, and that day as the next check, so it comes up on that day like any other
-wait. Retire an entry when the thing arrived, was done, or the owner stopped waiting for it, saying which.
+whose chase day has passed, so a made-up day would make it chase on a guess. Code's Due view lists an entry from its
+next check on, so both are written as YYYY-MM-DD, the only date form code reads. The work waits on the owner too: when
+his own turns committed him to something by a day, enter it with owner as who, what he committed to, and that day as the
+next check, so it comes up on that day like any other wait. Retire an entry when the thing arrived, was done, or the
+owner stopped waiting for it, saying which.
 
-The rhythm of work the owner agreed to is a decision: it binds the later sessions the way any decision does, so it is
-recorded as one.
+The way of working the owner agreed to - the cycle length, the day of the weekly review, a Now list - is a decision:
+it binds the later sessions the way any decision does, so it is recorded as one.
+
+Parked holds ideas worth keeping that are not for now, so they do not pull the cycle off course; its cap of three
+keeps it read. Add an idea the session parked. When the list is full, retire the oldest, its reason saying a newer
+idea displaced it, unless the owner's turns chose another to give way. An idea taken up is retired with a reason
+naming what it became - a milestone, a task of Next step - and an idea a weekly review dropped is retired saying so.
+
+Agenda holds the agent's own moves to make later, so they come back at their moment without anyone remembering them:
+a thing to re-check, a proposal to put at a milestone, something to verify happened. An item's fields are the move,
+its trigger - what brings it due: a day, a milestone, an event - and since, the day the agent set it.
+- Add an item only where the agent's answer said plainly that it will make that move later. A move the agent only
+  considered, or one the owner is to make, is not an Agenda item.
+- What another section or a reminder already brings back stays there: the owner's tasks in Next step or Waiting for, a
+  thing due at a clock time in a reminder, a question in Open questions, a threat in Risks, what has been understood
+  in the notes.
+- Retire an item once the session shows the move made or no longer applying, with a reason saying which; code refuses
+  an Agenda retire without one. Update an item whose trigger the session moved.
+- The cap is five, so only live moves stay: at the cap, a new move takes a place only after an item is retired.
 
 Status follows the owner's word: active, paused when the owner put the work on hold, reached when the owner said the
 done criteria are met, dropped when the owner gave the result up. In the fold that sets paused, Next step says what
