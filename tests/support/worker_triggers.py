@@ -30,10 +30,11 @@ OTHER_SERVICE: Dict[str, str] = {"drive_sync": "indexer_main.py /worker, deliver
 # A registered task type nothing sends. Empty: every task has a trigger.
 MANUAL_ONLY: Dict[str, str] = {}
 # A task type whose work was removed but which may still arrive: registered on a `_handle_retired_*` method that does
-# nothing and answers success, sent by no enqueue site in `src/`; a scheduler job may still send it until it is deleted.
+# nothing and answers success, sent by no enqueue site in `src/` and no job of the scheduler script; a queued task or a
+# live job the owner has not deleted yet may still send it.
 RETIRED: Dict[str, str] = {
     "companion_consolidation": "text tutor removed (PROJECT_CHANNELS_RFC §8): a Cloud Task queued before the deploy",
-    "sweep_companion_consolidation": "text tutor removed (PROJECT_CHANNELS_RFC §8): the live hourly scheduler job",
+    "sweep_companion_consolidation": "text tutor removed (PROJECT_CHANNELS_RFC §8): the live hourly job, until the owner deletes it",
 }
 # Names that stand for a task type: the module attribute they are read from, checked against its runtime value.
 CONSTANTS: Dict[str, str] = {"DRIVE_SYNC_TASK": "src.domain.drive_task_keys", "FACT_REVIEW_TASK": "src.domain.fact_review_task_keys",

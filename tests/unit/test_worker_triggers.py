@@ -35,8 +35,9 @@ def test_every_job_has_an_update_and_a_create_with_the_same_body_and_uri():
 def test_the_worker_jobs_post_to_worker_with_a_task_type():
     posting = [j for j in wt.scheduler_jobs().values() if "message-body" in j.create]
     # SECRETS_AT_REST_RFC §6.2 R1, plan D-P4: + reconnect_notice_sweep;
-    # email index v2 slice 10: - repair_email_embeddings; MCP_MEMORY_SUBMISSIONS_RFC §10.1: + memory_inbox_sweep
-    assert len(posting) == 12
+    # email index v2 slice 10: - repair_email_embeddings; MCP_MEMORY_SUBMISSIONS_RFC §10.1: + memory_inbox_sweep;
+    # PROJECT_CHANNELS_RFC §8: - sweep_companion_consolidation
+    assert len(posting) == 11
     for job in posting:
         assert job.create["uri"].endswith("/worker"), job.name
         assert job.create["http-method"] == "POST", job.name
@@ -66,20 +67,23 @@ def test_the_exemption_tables_are_not_stale():
 @pytest.mark.slow
 def test_a_retired_task_type_runs_a_retired_handler_and_no_enqueue_site_sends_it():
     """PROJECT_CHANNELS_RFC §8: a retired type is still registered (an unknown type is a 400, which Cloud Tasks and the
-    scheduler would retry), its entry is a `_handle_retired_*` method, and nothing in `src/` enqueues it any more."""
+    scheduler would retry), its entry is a `_handle_retired_*` method, and nothing in `src/` or the scheduler script
+    sends it any more (only a queued task or a live job the owner has not deleted yet)."""
     own, _ = wt.registry_parts(wt.WORKER_HANDLER.read_text())
     assert {t: own[t].method.startswith("_handle_retired_") for t in wt.RETIRED} == {t: True for t in wt.RETIRED}
-    assert not {s.task_type for s in wt.enqueue_sites()} & set(wt.RETIRED)
+    assert not wt.trigger_types() & set(wt.RETIRED)
+    assert set(wt.RETIRED) == {"companion_consolidation", "sweep_companion_consolidation"}
     assert not {t for t, e in own.items() if e.method.startswith("_handle_retired_")} - set(wt.RETIRED)
 
 
 @pytest.mark.slow
-def test_the_trigger_set_is_the_twelve_scheduler_types_and_the_enqueue_only_ones():
+def test_the_trigger_set_is_the_eleven_scheduler_types_and_the_enqueue_only_ones():
     scheduler = set(wt.scheduler_task_types())
     enqueue_only = {s.task_type for s in wt.enqueue_sites()} - scheduler
     # email index v2 slice 10: repair_email_embeddings is no longer scheduled; MCP_MEMORY_SUBMISSIONS_RFC §10.1: the
     # memory inbox sweep is
-    assert len(scheduler) == 12
+    assert len(scheduler) == 11
+    assert not set(wt.RETIRED) & scheduler          # PROJECT_CHANNELS_RFC §8: the script no longer sends a retired type
     assert "repair_email_embeddings" not in scheduler
     assert "reconnect_notice_sweep" in scheduler   # SECRETS_AT_REST_RFC §6.2 R1, plan D-P4: a scheduled worker task
     assert "memory_inbox_sweep" in scheduler       # MCP_MEMORY_SUBMISSIONS_RFC §10.1: its own daily job
