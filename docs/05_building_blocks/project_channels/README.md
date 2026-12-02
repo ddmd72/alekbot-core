@@ -56,11 +56,9 @@ project; with the word for leaving it folds the session and makes the channel an
 its files stay: a project never closes by itself.
 
 The project keeps the model setting the owner had for the main assistant when it was created: one provider, one tier
-and one thinking effort for the whole project. The owner's turns and the project's own reminders run on it, and a
-project does not switch models by the difficulty of a message, so its answers stay predictable. Other results
-delivered into the channel later (a finished outside task, a research notice) read the project's conversation but run
-on the main assistant's ordinary model choice; whether they should follow the project's setting is an open question
-for the owner. A command to change a project's model is reserved but not built yet.
+and one thinking effort for the whole project. The owner's turns and every background run delivered into the channel (the
+project's own reminders, a finished outside task, a research notice) run on it, and a project does not switch models by
+the difficulty of a message, so its answers stay predictable and its cost follows the model the owner chose. A command to change a project's model is reserved but not built yet.
 
 Asking for a new topic in a project channel folds the session at once instead of starting a fresh history.
 
