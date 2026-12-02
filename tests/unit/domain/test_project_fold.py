@@ -738,6 +738,12 @@ CHECK_CASES += [
 ]
 
 
+CHECK_CASES += [
+    ("status_set_by_close_only", _typed_case("goal", status="reached"),
+     {FoldCheck.STATUS_SET_BY_CLOSE_ONLY}, "status 'reached' is set only by the owner's close"),
+]
+
+
 @pytest.mark.parametrize("case, expected, fragment", [c[1:] for c in CHECK_CASES], ids=[c[0] for c in CHECK_CASES])
 def test_each_check_fires(case: Case, expected: Set[FoldCheck], fragment: str):
     violations = case()
@@ -1585,3 +1591,28 @@ def test_the_last_fold_takes_the_outcome_as_its_status_and_proposes_no_owner_tex
     assert stored == {k: v for k, v in output.items() if k != "owner_drafts"} | {"status": "dropped"}
     assert parse_fold_output(json.dumps(stored)) == closed        # what is stored re-applies as the same fold
     assert output["status"] == "active" and "owner_drafts" in output       # the call's own output is untouched
+
+
+# --- a final status comes only from the owner's close ------------------------------------------------------------------
+
+@pytest.mark.parametrize("kind, final", [("goal", "reached"), ("goal", "dropped"), ("area", "closed")])
+def test_an_ordinary_fold_may_not_set_a_final_status(kind: str, final: str):
+    result = _typed_apply(kind, _typed_fold(kind, status=final))
+    assert [v.check for v in result.violations] == [FoldCheck.STATUS_SET_BY_CLOSE_ONLY]
+
+
+@pytest.mark.parametrize("kind, live", [("goal", "active"), ("goal", "paused"), ("area", "active"), ("area", "dormant")])
+def test_an_ordinary_fold_keeping_a_live_status_passes(kind: str, live: str):
+    assert _typed_apply(kind, _typed_fold(kind, status=live)).violations == ()
+
+
+@pytest.mark.parametrize("kind, final", [("goal", "reached"), ("goal", "dropped"), ("area", "closed")])
+def test_the_closing_fold_still_sets_the_outcome(kind: str, final: str):
+    template, state, _, _, _ = _TYPED[kind]
+    fold = parse_fold_output(json.dumps(_typed_fold(kind, status="active")))
+    from src.domain.project_fold import as_closing
+    closed, _stored = as_closing(fold, {}, final)
+    registries = {"goal": _goal_registries(), "area": {"sources.md": RegistryInput("", seen="")}}[kind]
+    result = apply_fold(state, closed, template, SESSION, C1_DAY, registries=registries,
+                        note_paths=("topics/topic-alpha.md",), project_name="Demo project", closing=True)
+    assert result.violations == () and result.status == final

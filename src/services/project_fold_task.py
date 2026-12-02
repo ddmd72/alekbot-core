@@ -230,6 +230,7 @@ class _Fold:
     dropped: FrozenSet[str] = frozenset()   # the headings modules bring (a detached module's sections leave the state)
     owner_turns: Tuple[str, ...] = ()       # the texts of the folded owner turns (a decision's quoted basis)
     project_paths: Optional[List[str]] = None   # the live files of the project folder; None: no ref is checked
+    closing: bool = False                   # the fold that follows the owner's close: its status is the outcome
 
     @property
     def slug(self) -> str:
@@ -251,7 +252,7 @@ class _Fold:
                           session_start=self.session_start, retired_ids=retired_ids_from_log(log, self.template),
                           registries=registries, note_paths=self.note_paths, project_name=self.slug,
                           dropped_headings=self.dropped, owner_turns=self.owner_turns,
-                          project_paths=self.project_paths)
+                          project_paths=self.project_paths, closing=self.closing)
 
 
 def _owner_texts(turns: Sequence[ProjectTurn], seqs: Sequence[int]) -> Tuple[str, ...]:
@@ -385,7 +386,8 @@ class ProjectFoldTask:
         now = self._clock()
         fold_ctx = _Fold(project=project, template=template, baseline=baseline, seqs=seqs, fold_date=_utc_day(now),
                          session_start=_utc_day(session.turns[0].created_at), note_paths=[],
-                         dropped=self._packages.module_headings(), owner_turns=_owner_texts(session.turns, seqs))
+                         dropped=self._packages.module_headings(), owner_turns=_owner_texts(session.turns, seqs),
+                         closing=project.archived is not None)
         live = await self._read_inputs(run, fold_ctx)
         rules = await self._files.live(run.user_id, project_rules_path(run.slug))   # read only: the fold never writes it
         blocks = self._blocks(fold_ctx, live.texts, session.turns, rules[0] if rules is not None else "")
@@ -763,7 +765,7 @@ class _Applier:
         self.ctx = _Fold(project=self.project, template=self.template, baseline=baseline, seqs=seqs,
                          fold_date=_utc_day(pending.stored_at), session_start=_utc_day(turns[0].created_at),
                          note_paths=list(pending.note_paths), dropped=t._packages.module_headings(),
-                         owner_turns=_owner_texts(turns, seqs))
+                         owner_turns=_owner_texts(turns, seqs), closing=pending.closing)
         self.ctx.project_paths = await t._project_paths(self.run_, self.ctx)
         for path, generation in pending.run_inputs.items():
             text = await t._files.read_at(self.user_id, path, generation)

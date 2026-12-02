@@ -254,7 +254,7 @@ def apply_fold(previous_state: str, fold: FoldOutput, template: ProjectTemplate,
                registries: Optional[Mapping[str, RegistryInput]] = None, note_paths: Collection[str] = (),
                project_name: Optional[str] = None, dropped_headings: Collection[str] = (),
                owner_turns: Optional[Sequence[str]] = None,
-               project_paths: Optional[Collection[str]] = None) -> FoldApplication:
+               project_paths: Optional[Collection[str]] = None, closing: bool = False) -> FoldApplication:
     """Merge the fold into `previous_state` and run every check (merge violations first, then the post-fold checks).
     A model log line must be dated from `session_start` (default: `fold_date`) to `fold_date`; `retired_ids` are the
     ids retired by earlier folds, which an `add` may not reuse. `registries` holds every registry of the template by
@@ -263,7 +263,8 @@ def apply_fold(previous_state: str, fold: FoldOutput, template: ProjectTemplate,
     module brings (`ProjectPackages.module_headings`): a section of one the template does not hold is dropped.
     `owner_turns` are the texts of the owner turns of the folded session, which a decision's quoted basis is found in;
     `project_paths` the workspace paths of the live files of the project's folder, which a `workspace:` ref names. None
-    leaves the check that reads it out (a caller with no session or no listing)."""
+    leaves the check that reads it out (a caller with no session or no listing). `closing` marks the fold that follows
+    the owner's close: any other fold may not propose a status of the template's `close_statuses`."""
     registry = apply_registries(template, registries or {}, fold.records, fold_date)
 
     def views(state_text: str) -> Dict[str, str]:
@@ -276,7 +277,7 @@ def apply_fold(previous_state: str, fold: FoldOutput, template: ProjectTemplate,
     model_log = _check_model_log(fold, template, session_start or fold_date, fold_date)
     log_lines = tuple(fold.log) + tuple(retired_lines) + registry.log_lines
     checks = check_fold(previous_state, state_text, log_lines, fold, template, session_seqs, retired_ids=retired_ids,
-                        note_paths=note_paths, dropped=dropped, owner_turns=owner_turns)
+                        note_paths=note_paths, dropped=dropped, owner_turns=owner_turns, closing=closing)
     contradictions, flagged = _check_contradictions(fold, template, registries or {}, registry.records)
     contradictions.extend(_check_workspace_refs(template, registries or {}, registry.records, project_paths))
     warnings.extend(_old_items_unreadable(state_text, fold, template))
@@ -356,7 +357,8 @@ def _check_id_homes(blocks: Sequence["_Block"], template: ProjectTemplate) -> Li
 def check_fold(previous_state: str, new_state: str, log_lines: Sequence[str], fold: FoldOutput,
                template: ProjectTemplate, session_seqs: Collection[int], *,
                retired_ids: Collection[str] = (), note_paths: Collection[str] = (),
-               dropped: Collection[str] = (), owner_turns: Optional[Sequence[str]] = None) -> List[FoldViolation]:
+               dropped: Collection[str] = (), owner_turns: Optional[Sequence[str]] = None,
+               closing: bool = False) -> List[FoldViolation]:
     """The post-fold checks: `check_state` on the new state; no item id of the old state gone unless a `[retired]`
     line of `log_lines` names it, and no retired id still present; no `add` of an id in `retired_ids`; every log line
     in the template's format with a known tag and a real date; every `keep` and `off_topic` number a turn of the session
@@ -407,7 +409,7 @@ def check_fold(previous_state: str, new_state: str, log_lines: Sequence[str], fo
                 violations.append(FoldViolation(
                     FoldCheck.TURN_LISTED_TWICE, f"{name}: turn {seq} is already listed in keep or off_topic"))
             listed.add(seq)
-    violations.extend(_check_status(fold, template))
+    violations.extend(_check_status(fold, template, closing))
     violations.extend(_check_decisions(fold, _decisions_in_force(new_state, template)))
     violations.extend(_check_agenda_retires(fold, template))
     violations.extend(_check_decision_basis(previous_state, fold, template, owner_turns))
@@ -421,13 +423,18 @@ def check_fold(previous_state: str, new_state: str, log_lines: Sequence[str], fo
 
 # --- the typed checks (C1) -------------------------------------------------------------------------------------------
 
-def _check_status(fold: FoldOutput, template: ProjectTemplate) -> List[FoldViolation]:
+def _check_status(fold: FoldOutput, template: ProjectTemplate, closing: bool = False) -> List[FoldViolation]:
     values = list(template.status_values)
     if fold.status is None:
         return [FoldViolation(FoldCheck.STATUS_MISSING, f"status is missing; propose one of {values}")] if values else []
     if fold.status not in values:
         allowed = f"one of {values}" if values else "none (this template has no status)"
         return [FoldViolation(FoldCheck.STATUS_UNKNOWN, f"status {fold.status!r} is not allowed here: {allowed}")]
+    if not closing and fold.status in template.close_statuses:
+        return [FoldViolation(
+            FoldCheck.STATUS_SET_BY_CLOSE_ONLY,
+            f"status {fold.status!r} is set only by the owner's close of the project; keep the status as it stands "
+            f"(one of {[v for v in values if v not in template.close_statuses]})")]
     return []
 
 

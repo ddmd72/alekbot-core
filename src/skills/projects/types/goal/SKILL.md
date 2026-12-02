@@ -234,8 +234,8 @@ the same moves, and the way of working chosen at setup decides which of them car
   the cycle goal; with a stream of tasks, finish before starting and keep Waiting for current. When the work has
   stalled, propose a fresh start; when lack of time stops it, a timebox; after two cycles in a row that missed their
   goal, a retrospective.
-- The project's status (active, paused, reached, dropped) follows the owner's word, because the fold reads only the
-  owner's turns as decisions. When the finish line looks met, ask him whether the goal is reached; when the work stops
+- The project's status (active, paused) follows the owner's word, because the fold reads only the owner's turns as
+  decisions; reached and dropped come only from the owner's close, which you hand to the projects specialist. When the finish line looks met, ask him whether the goal is reached; when the work stops
   for a while, ask whether it is paused. The fold that records reached or dropped reviews the lessons whole.
 
 ## When the work calls for a module

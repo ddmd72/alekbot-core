@@ -71,10 +71,11 @@ its trigger - what brings it due: a day, a milestone, an event - and since, the 
   an Agenda retire without one. Update an item whose trigger the session moved.
 - The cap is five, so only live moves stay: at the cap, a new move takes a place only after an item is retired.
 
-Status follows the owner's word: active, paused when the owner put the work on hold, reached when the owner said the
-done criteria are met, dropped when the owner gave the result up. When the owner closes the Goal, the fold that
-follows is its last: code sets its status to the outcome he closed it with, reached or dropped, and it counts as a fold
-that sets that status even when an earlier fold already had. In the fold that sets paused, Next step says what would
+Status follows the owner's word: active, or paused when the owner put the work on hold. Reached and dropped come only
+from the owner's close: when he says in a session that the goal is reached or given up, the bot hands the close to the
+projects specialist, and until it is made the fold keeps the status as it stands (code refuses reached or dropped in any
+other fold). When the owner closes the Goal, the fold that follows is its last: code sets its status to the outcome he
+closed it with, and it counts as a fold that sets that status even when an earlier fold already had. In the fold that sets paused, Next step says what would
 resume the work; in the fold that sets reached or dropped, it says what is left to tidy up, or that nothing is.
 
 Lessons are what the rest of this work, and a later Goal of the owner's, should do differently, so they are kept as the

@@ -316,6 +316,8 @@ def compose_template(name: str, pack: TypePack, modules: Sequence[ModuleAttachme
         "ledgers": [ledger_mapping(ledger) for ledger in pack.ledgers] + [entry for group in resolved
                                                                            for entry in group],
     }
+    if pack.close_statuses:
+        mapping["close_statuses"] = list(pack.close_statuses)
     if pack.notes_folder is not None:
         mapping["notes_folder"] = pack.notes_folder
     if settings:

@@ -90,6 +90,8 @@ class FoldCheck(str, Enum):
     # --- ways of working: the Now list's limit, the agent's own Agenda
     REGENERATED_SECTION_TOO_LONG = "regenerated_section_too_long"
     AGENDA_RETIRE_NO_REASON = "agenda_retire_no_reason"
+    # --- a final status comes only from the owner's close
+    STATUS_SET_BY_CLOSE_ONLY = "status_set_by_close_only"
 
 
 @dataclass(frozen=True)
