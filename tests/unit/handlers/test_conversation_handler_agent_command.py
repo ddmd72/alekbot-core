@@ -38,7 +38,7 @@ def _make_registry() -> AgentRegistry:
 
 def _make_handler():
     channel_binding = MagicMock()
-    channel_binding.bind = AsyncMock()
+    channel_binding.bind_if_absent = AsyncMock(return_value=True)   # the channel has no binding: the write lands
     channel_binding.get_fresh = AsyncMock(return_value=None)
 
     coordinator = MagicMock()
@@ -79,8 +79,8 @@ class TestHandleAgentCommandBind:
 
         await handler._handle_agent_command("agent tutor", context, channel)
 
-        channel_binding.bind.assert_called_once()
-        bound = channel_binding.bind.call_args[0][0]
+        channel_binding.bind_if_absent.assert_called_once()
+        bound = channel_binding.bind_if_absent.call_args[0][0]
         assert bound.channel_id == _CHANNEL_ID
         assert bound.agent_type == "tutor"
         assert bound.companion_config == CompanionConfig(window_threshold=20, batch_size=10)
@@ -92,8 +92,8 @@ class TestHandleAgentCommandBind:
 
         await handler._handle_agent_command("agent domain_researcher", context, channel)
 
-        channel_binding.bind.assert_called_once()
-        bound = channel_binding.bind.call_args[0][0]
+        channel_binding.bind_if_absent.assert_called_once()
+        bound = channel_binding.bind_if_absent.call_args[0][0]
         assert bound.channel_id == _CHANNEL_ID
         assert bound.agent_type == "domain_researcher"
         assert bound.companion_config is None

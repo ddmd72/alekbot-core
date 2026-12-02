@@ -1030,7 +1030,11 @@ class TestAccountLockChannelResolution:
 
 class TestProjectChannelTarget:
     """A channel that is a project's workroom keeps its async pairs in the project session (PROJECT_CHANNELS_RFC §5.2):
-    the real project store on the evaluating Firestore fake, the real binding port contract in memory."""
+    the real project store on the evaluating Firestore fake, the real binding port contract in memory. A delivery that
+    belongs to the project names its channel, as every async result does (its origin channel): the last-active fallback
+    never reaches a workroom (`TestProjectWorkroomIsNoFallback`)."""
+
+    _ORIGIN = {"channel_id_override": _CHANNEL_ID, "platform_override": _PLATFORM}
 
     @pytest.fixture
     def rig(self, state_repo, channel_factory, coordinator):
@@ -1076,7 +1080,7 @@ class TestProjectChannelTarget:
         coordinator.route_message.return_value = _make_success_response(SmartResponse(text="Reminder: topic alpha"))
 
         result = await rig.service.notify(_USER_ID, _ACCOUNT_ID, "the venue changed", kind=NotificationKind.INTERACTIVE,
-                                          fire_key="fire-1")
+                                          fire_key="fire-1", **self._ORIGIN)
 
         assert result.delivered is True
         context = coordinator.route_message.call_args.args[0].context
@@ -1104,7 +1108,7 @@ class TestProjectChannelTarget:
         coordinator.route_message.return_value = response
 
         result = await rig.service.notify(_USER_ID, _ACCOUNT_ID, "the venue changed",
-                                          kind=NotificationKind.INTERACTIVE, fire_key="fire-1")
+                                          kind=NotificationKind.INTERACTIVE, fire_key="fire-1", **self._ORIGIN)
 
         assert result.delivered is True and len(await self._turns(rig)) == 1
         assert await rig.sessions.get_request_frame(_USER_ID, "demo-project") is None
@@ -1116,7 +1120,7 @@ class TestProjectChannelTarget:
         coordinator.route_message.return_value = response
 
         await rig.service.notify(_USER_ID, _ACCOUNT_ID, "the venue changed", kind=NotificationKind.INTERACTIVE,
-                                 fire_key="fire-2")
+                                 fire_key="fire-2", **self._ORIGIN)
 
         [turn] = await self._turns(rig)
         assert turn.tool_activity == "Tool result: full text"
@@ -1125,33 +1129,34 @@ class TestProjectChannelTarget:
     async def test_a_notify_without_save_history_stores_nothing(self, rig, coordinator):
         await rig.sessions.create_project(_USER_ID, "demo-project", "demo-template", rig.setting)
         coordinator.route_message.return_value = _make_success_response(SmartResponse(text="Hello"))
-        await rig.service.notify(_USER_ID, _ACCOUNT_ID, "a", kind=NotificationKind.INTERACTIVE, save_history=False)
+        await rig.service.notify(_USER_ID, _ACCOUNT_ID, "a", kind=NotificationKind.INTERACTIVE, save_history=False,
+                                 **self._ORIGIN)
         assert await self._turns(rig) == []
 
     async def test_a_failing_project_append_is_logged_and_the_delivery_stands(self, rig, coordinator, monkeypatch, caplog):
         await rig.sessions.create_project(_USER_ID, "demo-project", "demo-template", rig.setting)
         monkeypatch.setattr(rig.service._project_target, "append_background", AsyncMock(side_effect=RuntimeError("boom")))
         coordinator.route_message.return_value = _make_success_response(SmartResponse(text="Hello"))
-        result = await rig.service.notify(_USER_ID, _ACCOUNT_ID, "a", kind=NotificationKind.INTERACTIVE)
+        result = await rig.service.notify(_USER_ID, _ACCOUNT_ID, "a", kind=NotificationKind.INTERACTIVE, **self._ORIGIN)
         assert result.delivered is True and "Failed to save project history" in caplog.text
         assert await self._turns(rig) == []
 
     async def test_a_project_write_failure_is_logged_and_the_delivery_stands(self, rig, coordinator):
         coordinator.route_message.return_value = _make_success_response(SmartResponse(text="Hello"))
-        result = await rig.service.notify(_USER_ID, _ACCOUNT_ID, "a", kind=NotificationKind.INTERACTIVE)
+        result = await rig.service.notify(_USER_ID, _ACCOUNT_ID, "a", kind=NotificationKind.INTERACTIVE, **self._ORIGIN)
         assert result.delivered is True    # no such project: the store refuses, the answer is already sent
 
     async def test_another_users_project_channel_or_a_failed_lookup_goes_the_ordinary_way(self, rig, coordinator):
         coordinator.route_message.return_value = _make_success_response(SmartResponse(text="Hello"))
         rig.docs["fail"] = True
-        await rig.service.notify(_USER_ID, _ACCOUNT_ID, "a", kind=NotificationKind.INTERACTIVE)
+        await rig.service.notify(_USER_ID, _ACCOUNT_ID, "a", kind=NotificationKind.INTERACTIVE, **self._ORIGIN)
         rig.store.append_messages_batch.assert_awaited_once()
         rig.docs.pop("fail")
         rig.docs[_CHANNEL_ID] = rig.docs[_CHANNEL_ID].__class__(
             channel_id=_CHANNEL_ID, agent_type="project", intent="project", created_by="someone-else",
             kind="project", project_slug="demo-project")
         rig.store.append_messages_batch.reset_mock()
-        await rig.service.notify(_USER_ID, _ACCOUNT_ID, "a", kind=NotificationKind.INTERACTIVE)
+        await rig.service.notify(_USER_ID, _ACCOUNT_ID, "a", kind=NotificationKind.INTERACTIVE, **self._ORIGIN)
         rig.store.append_messages_batch.assert_awaited_once()
 
     async def test_a_document_link_note_goes_to_the_project_session(self, rig, response_channel):
@@ -1160,7 +1165,8 @@ class TestProjectChannelTarget:
         await rig.sessions.create_project(_USER_ID, "demo-project", "demo-template", rig.setting)
         response_channel.send_document_link = AsyncMock()
 
-        await rig.service.notify_document_link(_USER_ID, _ACCOUNT_ID, "https://example.com/d", "Plan", key="docs/plan.docx")
+        await rig.service.notify_document_link(_USER_ID, _ACCOUNT_ID, "https://example.com/d", "Plan", key="docs/plan.docx",
+                                              **self._ORIGIN)
 
         [turn] = await self._turns(rig)
         assert turn.kind is TurnKind.BACKGROUND and turn.text == "[System: async document ready — Plan]"

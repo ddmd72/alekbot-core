@@ -55,6 +55,13 @@ class _Bindings:
     async def _bind(self, binding) -> None:
         self.saved = binding
 
+    async def bind_if_absent(self, binding, *, replaceable_kind=None) -> bool:
+        """The port's conditional write: only over no binding, or over one of `replaceable_kind`."""
+        if self.saved is not None and self.saved.kind != replaceable_kind:
+            return False
+        self.saved = binding
+        return True
+
     async def get(self, channel_id):
         return self.saved
 
