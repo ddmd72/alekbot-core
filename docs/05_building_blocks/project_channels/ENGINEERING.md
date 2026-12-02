@@ -312,8 +312,8 @@ primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself 
   setting. Only the draft's owner can save it. A change is refused when its project left the channel
   (`PROJECT_PROPOSAL_NOT_HERE`), when the modules or the model changed since the proposal
   (`PROJECT_PROPOSAL_MODULES_CHANGED`, `PROJECT_PROPOSAL_MODEL_CHANGED`), and, keeping the button, an attach or
-  a detach while a fold is pending (`PROJECT_CHANGE_FOLD_PENDING`) or a check fails on a read. Then: `add_module_here` (ADD, § 5); `detach_here`
-  (`detach_module`, a transaction that removes the module from the record only: its files stay, its sections leave at
+  a detach while a fold is pending (`PROJECT_CHANGE_FOLD_PENDING`) or a check fails on a read. Then:
+  `add_module_here` (ADD, § 5); `detach_here` (`detach_module`, a transaction that removes the module from the record only: its files stay, its sections leave at
   the next fold, § 4); `switch_model` (`set_execution(announce=True)` at once, from the next message, which posts
   the notice of Flow 1; "start fresh" also requests the `new` fold, as `$new`); `unbind_here` (OFF: the session is
   folded, then the channel unbound; the project and its files stay, nothing is deleted).
