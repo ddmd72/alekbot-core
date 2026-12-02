@@ -1,6 +1,8 @@
 """The project's prompt texts (PROJECT_CHANNELS_RFC §5.3): the block comment names only the keys rendered, and the
 turn-note heading names only the sections the turn has."""
-from src.domain.project_prompt import project_turn_note_header, render_project_block
+import pytest
+
+from src.domain.project_prompt import LOG_TAIL_MAX_CHARS, project_log_path, project_turn_note_header, recent_log_tail, render_project_block
 
 NONCE = "n0nce1234"
 SLUG = "demo-project"
@@ -126,3 +128,54 @@ def test_after_the_first_fold_the_block_has_no_first_session_line():
         block = render_project_block(SLUG, "Keep the log.", "Rule.", "Topic alpha: open", NONCE, generation=generation)
         assert not any(line.startswith(FIRST_SESSION) for line in _comment(block))
         assert "first session" not in block
+
+
+# --- the log's recent tail (PROJECT_CHANNELS_RFC §5.3; design H2) ------------------------------------------------------
+
+_LOG = (
+    "# Log\n\n"
+    "## Session 2026-11-01 – 2026-11-02 · turns 1–9\n\n- 2026-11-02 [decision] Chose the cedar boards.\n\n"
+    "## Session 2026-11-03 – 2026-11-04 · turns 10–19\n\n- 2026-11-04 [retired] Dropped the pergola: too costly.\n"
+)
+
+
+def test_the_tail_takes_whole_session_blocks_and_not_the_title():
+    tail = recent_log_tail(_LOG)
+    assert tail.startswith("## Session 2026-11-01") and "# Log" not in tail
+    assert "Chose the cedar boards." in tail and "Dropped the pergola" in tail
+
+
+def test_the_cap_keeps_the_newest_block_and_drops_the_older_whole():
+    tail = recent_log_tail(_LOG, max_chars=130)
+    assert tail.startswith("## Session 2026-11-03") and "cedar" not in tail and "pergola: too costly." in tail
+
+
+def test_a_block_longer_than_the_cap_keeps_its_newest_whole_lines():
+    lines = [f"- 2026-11-0{i} [note] line number {i}" for i in range(1, 6)]
+    log = "## Session 2026-11-01 – 2026-11-05 · turns 1–5\n\n" + "\n".join(lines) + "\n"
+    tail = recent_log_tail(log, max_chars=80)
+    kept = tail.split("\n")
+    assert kept[-1] == lines[-1] and all(line in lines or line.startswith("## Session") for line in kept if line)
+    assert len(tail) <= 80
+
+
+def test_the_default_cap_is_applied():
+    big = "".join(f"## Session 2026-11-01 – 2026-11-02 · turns {i}–{i}\n\n- 2026-11-02 [note] {'x' * 200}\n\n"
+                  for i in range(40))
+    assert len(recent_log_tail(big)) <= LOG_TAIL_MAX_CHARS
+
+
+@pytest.mark.parametrize("text", ["", "   \n", "# Log\n", "# Log\n\n"])
+def test_an_absent_or_empty_log_has_no_tail(text):
+    assert recent_log_tail(text) == ""
+
+
+def test_the_block_renders_the_log_key_and_comment_only_when_there_is_a_tail():
+    with_log = render_project_block("demo-project", "", "", "State.", NONCE, generation=1,
+                                    recent_log=recent_log_tail(_LOG))
+    assert "    // recent_log:" in with_log and "    recent_log:\n" in with_log
+    assert with_log.index("state_snapshot:\n") < with_log.index("    recent_log:\n")
+    assert project_log_path("demo-project") in with_log and "Dropped the pergola" in with_log
+    assert NONCE in with_log.split("    recent_log:\n", 1)[1]    # inside the untrusted wrapper
+    without = render_project_block("demo-project", "", "", "State.", NONCE, generation=1)
+    assert "recent_log" not in without

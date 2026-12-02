@@ -1,7 +1,10 @@
 """What Smart needs from a project to build its prompt (docs/10_rfcs/PROJECT_CHANNELS_RFC.md §5.3): the project's
 provenance key, its execution setting and the project block.
 
-The block holds the template skill, the owner's `rules.md` and the state snapshot of the current generation. It is
+The block holds the template skill, the owner's `rules.md`, the state snapshot of the current generation and the
+newest part of `log.md` (`recent_log_tail`). The log has one writer, the fold (a model command is refused on it, the
+module attach writes `state.md` only), and the fold ends by starting a new generation, so the log's tail changes only
+with a generation, which is already part of the key the block is held by. It is
 rebuilt only when one of them changes: a turn costs one project record read and one workspace metadata read (the
 generation of `rules.md`), and the file texts are read again only on a change. A change to `state.md` between folds
 (a module attach) never reaches the block (the snapshot is a copy, refreshed at the next fold), except the owner's save
@@ -19,7 +22,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, Optional, Tuple
 
 from ..domain.project import Project, ProjectExecutionSetting
-from ..domain.project_prompt import project_rules_path, render_project_block
+from ..domain.project_prompt import project_log_path, project_rules_path, recent_log_tail, render_project_block
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..utils.logger import logger
@@ -79,10 +82,11 @@ class ProjectPromptService:
                 return ProjectPromptContext(slug, project.current_key, project.execution, held[1], held[2],
                                             project.session.generation, project.template)
             rules = await self._read_rules(user_id, rules_path) if rules_generation else ""
+            log_tail = recent_log_tail(await self._read_text(user_id, project_log_path(slug)))
             snapshot = await self._store.get_state_snapshot(user_id, slug) or ""
             skill_text = skill[1] if skill else ""
             block = render_project_block(slug, skill_text, rules, snapshot, self._nonce_source(),
-                                         generation=project.session.generation)
+                                         generation=project.session.generation, recent_log=log_tail)
             has_skill = bool(skill_text.strip())
             self._built[(user_id, slug)] = (stamp, block, has_skill)
             logger.info("[ProjectPrompt] block rebuilt project=%s generation=%s rules_generation=%s",
@@ -91,8 +95,11 @@ class ProjectPromptService:
                                     project.session.generation, project.template)
 
     async def _read_rules(self, user_id: str, path: str) -> str:
+        return await self._read_text(user_id, path)
+
+    async def _read_text(self, user_id: str, path: str) -> str:
         try:
             blob = await self._workspace.read(user_id, path)
-        except FileNotFoundError:   # deleted between the listing and the read: no rules this turn
+        except FileNotFoundError:   # deleted between the listing and the read: none this turn
             return ""
         return blob.data.decode("utf-8", errors="replace")

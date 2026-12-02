@@ -256,3 +256,28 @@ async def test_the_block_says_first_session_until_the_first_cut_and_not_after():
     assert "This is the project's first session" not in after.block
     assert after.block == render_project_block(SLUG, "Procedure: keep the log.", "", "Topic beta: done", "n0nce1234",
                                                generation=1)
+
+
+# --- the log's recent tail (design H2) ------------------------------------------------------------------------------
+
+LOG_PATH = "projects/demo-project/log.md"
+LOG_TEXT = "# Log\n\n## Session 2026-11-01 – 2026-11-02 · turns 1–9\n\n- 2026-11-02 [decision] Chose the cedar boards.\n"
+
+
+async def test_the_block_holds_the_logs_tail(world):
+    world.workspace.seed("u1", LOG_PATH, LOG_TEXT)
+    block = (await world.service.load("u1", SLUG)).block
+    assert "recent_log:" in block and "Chose the cedar boards." in block
+
+
+async def test_no_log_means_no_log_key(world):
+    assert "recent_log" not in (await world.service.load("u1", SLUG)).block
+
+
+async def test_the_log_tail_is_rebuilt_on_a_new_generation_only(world):
+    first = (await world.service.load("u1", SLUG)).block
+    world.workspace.seed("u1", LOG_PATH, LOG_TEXT)
+    assert (await world.service.load("u1", SLUG)).block is first    # the log alone does not change the stamp
+    await _cut(world)
+    second = (await world.service.load("u1", SLUG)).block
+    assert "recent_log" not in first and "Chose the cedar boards." in second
