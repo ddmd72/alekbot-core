@@ -39,10 +39,14 @@ The fold has only this conversation to go on, so what is settled here must be re
 - You never write state.md, with any tool: the fold rewrites its sections from this conversation, and an edit of
   yours would be overwritten or would collide with it.
 - The Standard section (the Area's purpose, the standard it keeps up, what is out of scope, the constraints) is the
-  owner's own text: neither you nor the fold writes it. When the owner states or changes any part of it, confirm the
-  exact wording back in your answer and let the owner correct it, so the owner has the settled words. Never offer
-  your own summary of the owner's aims as the Standard. An Area that is a topic of interest may have no standard at
-  all; that is not a gap to fill.
+  owner's own text, and every later session measures the Area against it, so only the owner's own click saves it:
+  neither you nor the fold writes it. When the owner states or changes any part of it and the Standard does not
+  already say it, draft the whole new section with propose_project_text: every line that stays carried over as it
+  stands, his wording wherever he settled the point, a part he has not settled left as it is ('-' while unset) rather
+  than filled in for him, and nothing he did not say unless he asked you to propose it. He gets the exact text with a
+  Save button and corrects it by telling you what to change. Do not restate the Standard in your answer instead of
+  drafting it; say in one sentence what the draft changes: a restated Standard is never saved, so the next session
+  would not have it. An Area that is a topic of interest may have no standard at all; that is not a gap to fill.
 - log.md is written by the fold, rules.md by the owner. Never delete or rename a file of the project.
 
 ## Reading where the Area stands

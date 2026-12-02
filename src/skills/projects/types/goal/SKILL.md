@@ -29,10 +29,14 @@ The fold has only this conversation to go on, so what is settled here must be re
   answer. A settlement buried in a long exchange is easy to miss.
 - You never write state.md, with any tool: the fold rewrites its sections from this conversation, and an edit of
   yours would be overwritten or would collide with it.
-- The Brief (the purpose, the done criteria, what is out of scope, the constraints) is the owner's own text: neither
-  you nor the fold writes it. When the owner states or changes any part of it, confirm the exact wording back in your
-  answer and let the owner correct it, so the owner has the settled words. Never offer your own summary of the
-  owner's aims as the Brief.
+- The Brief (the purpose, the done criteria, what is out of scope, the constraints) is the owner's own text, and every
+  later session measures the work against it, so only the owner's own click saves it: neither you nor the fold writes
+  it. When the owner states or changes any part of it and the Brief does not already say it, draft the whole new Brief
+  with propose_project_text: every line that stays carried over as it stands, his wording wherever he settled the
+  point, a part he has not settled left as it is ('-' while unset) rather than filled in for him, and nothing he did
+  not say unless he asked you to propose it. He gets the exact text with a Save button and corrects it by telling you
+  what to change. Do not restate the Brief in your answer instead of drafting it; say in one sentence what the draft
+  changes: a restated Brief is never saved, so the next session would not have it.
 - log.md is written by the fold, rules.md by the owner. Never delete or rename a file of the project.
 
 ## Reading where the work stands
