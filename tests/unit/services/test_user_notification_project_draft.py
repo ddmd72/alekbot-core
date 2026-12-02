@@ -33,10 +33,11 @@ EN = FileLocalizationAdapter()
 
 
 class Channel:
-    def __init__(self, platform: str = "slack", channel_id: str = "C0PROJ1", broken_file: bool = False) -> None:
+    def __init__(self, platform: str = "slack", channel_id: str = "C0PROJ1", broken_file: bool = False,
+                 broken_literal: bool = False) -> None:
         self.posts = []
         self.platform, self.channel_id, self.language = platform, channel_id, "en"
-        self.broken_file = broken_file
+        self.broken_file, self.broken_literal = broken_file, broken_literal
 
     async def send_file(self, content: bytes, filename: str, title: str, thread_id=None) -> None:
         if self.broken_file:
@@ -44,6 +45,8 @@ class Channel:
         self.posts.append(("file", filename, content.decode("utf-8")))
 
     async def send_literal(self, text: str, thread_id=None) -> None:
+        if self.broken_literal:
+            raise RuntimeError("post failed")
         self.posts.append(("literal", text))
 
     async def send_message(self, text: str, thread_id=None, link_list=None) -> None:
@@ -114,11 +117,34 @@ async def test_a_button_that_cannot_be_posted_leaves_the_command_alone(platform)
     assert channel.posts[-1] == ("message", "`$project save ab12`")
 
 
-async def test_when_the_file_fails_the_owner_is_told_and_no_command_is_sent():
+def _chat_handler() -> ConversationHandler:
+    return ConversationHandler(
+        coordinator=MagicMock(), agent_factory=MagicMock(),
+        global_config=ConsolidationSettings(threshold=50, batch_size=30),
+        localization=LocalizationService(FileLocalizationAdapter()))
+
+
+async def test_when_the_file_fails_its_text_goes_inline_and_the_draft_stays_saveable():
+    # A file that cannot be uploaded no longer loses the draft (fix 42c966fcf): the owner is told the file did not
+    # upload, gets the exact text inline, then the same literal message and command a delivered file is followed by.
+    whole = Channel()
+    assert await _service(whole).post_project_draft("usr-1", DATA, channel_id="C0PROJ1") is True
     broken = Channel(broken_file=True)
-    assert await _service(broken).post_project_draft("usr-1", DATA, channel_id="C0PROJ1") is False
-    assert broken.posts == [("message", EN.get_ui_string("en", UIMessage.PROJECT_DRAFT_DELIVERY_FAILED))]
+    assert await _service(broken).post_project_draft("usr-1", DATA, channel_id="C0PROJ1") is True
+    assert broken.posts == [("message", EN.get_ui_string("en", UIMessage.PROJECT_DRAFT_FILE_FALLBACK)),
+                            ("literal", TEXT)] + whole.posts[1:]
+    assert broken.posts[-1] == ("message", "`$project save ab12`")
     chat = Channel(broken_file=True)
+    await _chat_handler()._deliver_item(DeliveryItem(PROJECT_DRAFT_DELIVERY, DATA), chat, None, "usr-1")
+    assert chat.posts == broken.posts
+
+
+async def test_when_the_inline_text_fails_too_the_owner_is_told_and_no_command_is_sent():
+    broken = Channel(broken_file=True, broken_literal=True)
+    assert await _service(broken).post_project_draft("usr-1", DATA, channel_id="C0PROJ1") is False
+    assert broken.posts == [("message", EN.get_ui_string("en", UIMessage.PROJECT_DRAFT_FILE_FALLBACK)),
+                            ("message", EN.get_ui_string("en", UIMessage.PROJECT_DRAFT_DELIVERY_FAILED))]
+    chat = Channel(broken_file=True, broken_literal=True)
     handler = ConversationHandler(
         coordinator=MagicMock(), agent_factory=MagicMock(),
         global_config=ConsolidationSettings(threshold=50, batch_size=30),

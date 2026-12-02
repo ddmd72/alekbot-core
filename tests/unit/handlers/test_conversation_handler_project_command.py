@@ -211,7 +211,7 @@ PROJECT_DRAFT_KEYS = [
     M.PROJECT_TEXT_DRAFT_TURN, M.PROJECT_TEXT_DRAFT_FOLD, M.PROJECT_TEXT_REASON_LINE, M.PROJECT_TEXT_PART_BRIEF,
     M.PROJECT_TEXT_PART_RULES, M.PROJECT_DRAFT_SAVE_BUTTON, M.PROJECT_TEXT_SAVED, M.PROJECT_TEXT_SAVED_NEXT_FOLD,
     M.PROJECT_DRAFT_NOT_FOUND, M.PROJECT_TEXT_STALE, M.PROJECT_TEXT_NO_PROJECT, M.PROJECT_DRAFT_REJECTED,
-    M.PROJECT_DRAFT_UNAVAILABLE, M.PROJECT_DRAFT_DELIVERY_FAILED,
+    M.PROJECT_DRAFT_UNAVAILABLE, M.PROJECT_DRAFT_DELIVERY_FAILED, M.PROJECT_DRAFT_FILE_FALLBACK,
 ]
 
 
@@ -252,8 +252,10 @@ def test_the_new_keys_are_the_documented_ones():
     # now tell the owner to say what he wants, alek-ops design project_conversational_management.md), plus the 21 keys of
     # the projects specialist's proposals, pinned by name; 101 = those 82 plus the 19 keys of a project's changes
     # (S2-S5) and the 3 of the fresh-start fix and the ratio clause: 104, the 22 change keys pinned by name; 118 = those
-    # 104 plus the 14 keys of a project's close and reopen, pinned by name.
-    assert len(NEW_KEYS) == 118
+    # 104 plus the 14 keys of a project's close and reopen, pinned by name; 119 = those 118 plus
+    # PROJECT_DRAFT_FILE_FALLBACK (a draft whose file did not upload gets its text inline, fix 42c966fcf), pinned with
+    # the draft keys.
+    assert len(NEW_KEYS) == 119
     assert "PROJECT_NOT_AVAILABLE_YET" not in UIMessage.__members__
     new_names = {m.name for m in NEW_KEYS}
     assert len(PROJECT_PROPOSAL_KEY_NAMES) == 21 and PROJECT_PROPOSAL_KEY_NAMES <= new_names
@@ -261,7 +263,7 @@ def test_the_new_keys_are_the_documented_ones():
     assert len(PROJECT_CLOSE_KEY_NAMES) == 14 and PROJECT_CLOSE_KEY_NAMES <= new_names
     assert not PROJECT_CHANGE_KEY_NAMES & PROJECT_PROPOSAL_KEY_NAMES
     assert not PROJECT_CLOSE_KEY_NAMES & (PROJECT_PROPOSAL_KEY_NAMES | PROJECT_CHANGE_KEY_NAMES)
-    assert len(new_names - PROJECT_PROPOSAL_KEY_NAMES - PROJECT_CHANGE_KEY_NAMES - PROJECT_CLOSE_KEY_NAMES) == 61
+    assert len(new_names - PROJECT_PROPOSAL_KEY_NAMES - PROJECT_CHANGE_KEY_NAMES - PROJECT_CLOSE_KEY_NAMES) == 62
     # The 48th: the notice of an owner turn whose project record could not be read (no model runs). Each locale has its
     # own text, read from the locale module itself so a fallback to English cannot stand in for a missing one.
     from src.locales import en, es, fr, uk
@@ -269,8 +271,9 @@ def test_the_new_keys_are_the_documented_ones():
     texts = [mod.UI_STRINGS[M.PROJECT_SETTINGS_UNREADABLE.value] for mod in (en, uk, fr, es)]
     assert all(texts) and len(set(texts)) == 4
     # The 49th to the 62nd: a project draft's notice, its Save button and every outcome of the save (decision
-    # project_owner_texts_by_draft.md), each present in every locale module itself.
-    assert all(key in NEW_KEYS for key in PROJECT_DRAFT_KEYS) and len(set(PROJECT_DRAFT_KEYS)) == 14
+    # project_owner_texts_by_draft.md), plus the line before a draft's text sent inline when its file did not upload,
+    # each present in every locale module itself.
+    assert all(key in NEW_KEYS for key in PROJECT_DRAFT_KEYS) and len(set(PROJECT_DRAFT_KEYS)) == 15
     assert all(mod.UI_STRINGS.get(key.value) for key in PROJECT_DRAFT_KEYS for mod in (en, uk, fr, es))
     # The 21 proposal keys: each present in every locale module itself, and each in the per-locale format check below.
     assert all(mod.UI_STRINGS.get(UIMessage[name].value) for name in PROJECT_PROPOSAL_KEY_NAMES
