@@ -779,7 +779,7 @@ async def _seed(world: World, user: str, channel: str, texts: List[str]) -> None
 
 
 async def test_a_bind_hands_off_every_other_users_session_in_the_channel(world):
-    world.service._users = _Users("u1", "u2", "u3")
+    world.service._handoff._users = _Users("u1", "u2", "u3")
     await _seed(world, "u2", P1, ["x0", "x1"])
     await _seed(world, "u2", P2, ["elsewhere"])
     await world.run(f"project {SLUG} goal")
@@ -789,7 +789,7 @@ async def test_a_bind_hands_off_every_other_users_session_in_the_channel(world):
 
 
 async def test_a_failing_hand_off_of_another_user_never_changes_the_owners_reply(world):
-    world.service._users = _Users("u2")
+    world.service._handoff._users = _Users("u2")
     await _seed(world, "u2", P1, ["x0"])
     world.route_fails = True
     reply = await world.run(f"project {SLUG} goal")

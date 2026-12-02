@@ -1492,7 +1492,7 @@ class TestProjectReminderFire:
 
         async def get_user(user_id):
             return SimpleNamespace(platform_identities={"slack": slack_id} if slack_id else {})
-        world.service._user_repo = SimpleNamespace(get_user=get_user)
+        world.service._project_target._users = SimpleNamespace(get_user=get_user)
 
     async def test_a_project_reminder_in_its_workroom_mentions_the_owner(self):
         world = await self._world()
