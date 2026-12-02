@@ -1,0 +1,24 @@
+# The Learning module (PROJECT_CHANNELS_RFC 5.7): material to be learned and reviewed, attached to any type. It brings
+# the core Due section (review items due within the window) and the Recurring mistakes view, both written by code.
+# Checks: the `review` and `mistakes` roles pick the generic ones the fold core runs (src/domain/project_registry.py):
+# ids unique, every line parses, no id vanished, and on review the Leitner step (code owns box, due and lapses).
+name: learning
+brings_due: true
+settings:
+  review_window_days: 2          # review items due within this many days show in Due
+  leech_lapses: 4                # past this many lapses a review item surfaces for rework
+sections:
+  - heading: Recurring mistakes
+    class: regenerated
+    view: recurring_mistakes
+ledgers:
+  - path: review.md
+    id_prefix: Q
+    role: review
+    fields: [item, key_idea, topic, "box:int", "due:date", "last_reviewed:date", "last_result:pass|partial|fail",
+             "lapses:int"]
+  - path: mistakes.md
+    id_prefix: M
+    role: mistakes
+    fields: ["date:date", ref, topic, "cause:concept|method|careless|misread|time", what, why, correct_approach,
+             prevention_rule, "times_seen:int", "status:open|fixed"]

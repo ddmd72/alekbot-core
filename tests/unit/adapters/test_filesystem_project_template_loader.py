@@ -1,0 +1,287 @@
+"""The project type and module packages shipped under `src/skills/projects/` (PROJECT_CHANNELS_RFC §5.7, "Packages"):
+every shipped package loads and composes with every module, the loaded data equals the domain fixtures the fold core
+is tested with, the skeletons pass the domain checks, and a broken package fails startup naming its file."""
+import shutil
+from datetime import date
+from pathlib import Path
+from typing import Callable, Dict, List, Mapping, Tuple
+
+import pytest
+
+from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
+from src.domain.project_composition import (
+    HANDOFF_HEADING,
+    NEXT_STEP_HEADING,
+    ParamValue,
+    parse_module_spec,
+    parse_type_pack,
+)
+from src.domain.project_fold import check_state
+from src.domain.project_registry import RecordEdit, RecordOp, RegistryInput, apply_registries, check_registry
+from src.domain.project_template import FieldKind, ProjectTemplate, ProjectType, RegistryRole, TemplateError
+from tests.unit.domain.project_type_fixtures import (
+    AREA,
+    AREA_TEMPLATE,
+    CATALOGUE,
+    GOAL,
+    GOAL_TEMPLATE,
+    LEARNING,
+)
+
+SHIPPED = load_project_packages(PROJECT_PACKAGES_ROOT)
+TYPES = (ProjectType.GOAL, ProjectType.AREA)
+# Each type with no module, each module alone, and both (a catalogue under a kind the type expects, or a free one).
+MODULE_SETS: Dict[str, Tuple[Tuple[str, Mapping[str, object]], ...]] = {
+    "none": (),
+    "catalogue": (("catalogue", {"kind": "items", "fields": ("role",)}),),
+    "learning": (("learning", {}),),
+    "both": (("catalogue", {"kind": "items"}), ("learning", {})),
+}
+
+
+def _copy(tmp_path: Path) -> Path:
+    root = tmp_path / "projects"
+    shutil.copytree(PROJECT_PACKAGES_ROOT, root)
+    for text_file in [*root.glob("*/*/SKILL.md"), *root.glob("*/*/FOLD.md"), *root.glob("*/*/AGENT.md")]:
+        text_file.unlink()   # the text files are drafted in parallel; these tests own their presence
+    return root
+
+
+# --- the shipped packages ----------------------------------------------------------------------------------------------
+
+def test_every_shipped_package_loads():
+    assert set(SHIPPED.types) == set(TYPES)
+    assert set(SHIPPED.modules) == {"catalogue", "learning"}
+    for project_type in TYPES:
+        assert set(SHIPPED.types[project_type].skeleton) == {"state.md", "log.md", "rules.md"}
+    assert set(SHIPPED.modules["learning"].skeleton) == {"review.md", "mistakes.md"}
+    assert set(SHIPPED.modules["catalogue"].skeleton) == {"{kind}.md"}
+
+
+@pytest.mark.parametrize("loaded, fixture", [
+    (lambda: SHIPPED.types[ProjectType.GOAL].pack, lambda: parse_type_pack(GOAL)),
+    (lambda: SHIPPED.types[ProjectType.AREA].pack, lambda: parse_type_pack(AREA)),
+    (lambda: SHIPPED.modules["catalogue"].spec, lambda: parse_module_spec(CATALOGUE)),
+    (lambda: SHIPPED.modules["learning"].spec, lambda: parse_module_spec(LEARNING)),
+], ids=["goal", "area", "catalogue", "learning"])
+def test_the_shipped_data_equals_the_domain_fixture(loaded: Callable[[], object], fixture: Callable[[], object]):
+    assert loaded() == fixture()
+
+
+def test_the_composed_templates_equal_the_fixture_templates():
+    goal = SHIPPED.compose("demo-project", ProjectType.GOAL,
+                           [("catalogue", {"kind": "characters", "fields": ("role",)}), ("learning", {})])
+    area = SHIPPED.compose("demo-project", "area", [("catalogue", {"kind": "sources"})])
+    assert goal == GOAL_TEMPLATE
+    assert area == AREA_TEMPLATE
+
+
+@pytest.mark.parametrize("modules", list(MODULE_SETS), ids=list(MODULE_SETS))
+@pytest.mark.parametrize("project_type", TYPES, ids=[t.value for t in TYPES])
+def test_every_type_composes_with_every_module_set(project_type: ProjectType, modules: str):
+    template = SHIPPED.compose("demo-project", project_type, list(MODULE_SETS[modules]))
+    attached = {name for name, _ in MODULE_SETS[modules]}
+    headings = template.headings()
+    assert headings[-1] == HANDOFF_HEADING
+    tail = [NEXT_STEP_HEADING, "Recurring mistakes", HANDOFF_HEADING] if "learning" in attached \
+        else [NEXT_STEP_HEADING, HANDOFF_HEADING]
+    assert list(headings[-len(tail):]) == tail
+    assert ("items.md" in [ledger.path for ledger in template.ledgers]) is ("catalogue" in attached)
+    assert bool(template.ledgers_with_role(RegistryRole.REVIEW)) is ("learning" in attached)
+
+
+def test_an_expected_catalogue_takes_the_type_prefix():
+    area = SHIPPED.compose("demo-project", ProjectType.AREA,
+                           [("catalogue", {"kind": "glossary"}), ("catalogue", {"kind": "sources"}), ("learning", {})])
+    assert [(ledger.path, ledger.id_prefix) for ledger in area.ledgers_with_role(RegistryRole.CATALOGUE)] == [
+        ("glossary.md", "GL"), ("sources.md", "SR")]
+
+
+@pytest.mark.parametrize("project_type", TYPES, ids=[t.value for t in TYPES])
+def test_the_skeleton_state_passes_under_its_bare_template(project_type: ProjectType):
+    template = SHIPPED.compose("demo-project", project_type)
+    assert check_state(SHIPPED.types[project_type].skeleton["state.md"], template) == []
+
+
+def _registry_skeletons(own_fields: Tuple[str, ...]) -> Tuple[ProjectTemplate, Dict[str, str]]:
+    """A Goal with a catalogue of `items` (with those own fields) and Learning, and the module skeletons' registry
+    files under their composed paths, the catalogue's placeholders filled as an attach fills them."""
+    params: Dict[str, ParamValue] = {"kind": "items", "fields": own_fields} if own_fields else {"kind": "items"}
+    template = SHIPPED.compose("demo-project", ProjectType.GOAL, [("catalogue", params), ("learning", {})])
+    files = dict(SHIPPED.modules["learning"].skeleton)
+    catalogue = template.ledgers_with_role(RegistryRole.CATALOGUE)[0]
+    text = SHIPPED.modules["catalogue"].skeleton["{kind}.md"].replace("{prefix}", catalogue.id_prefix)
+    files[catalogue.path] = (text.replace("{fields}", " · ".join(own_fields)) if own_fields
+                             else text.replace(" · {fields}", ""))
+    return template, files
+
+
+@pytest.mark.parametrize("own_fields", [("role",), ()], ids=["own-fields", "no-own-fields"])
+def test_each_registry_skeleton_heading_names_the_record_fields_in_order(own_fields: Tuple[str, ...]):
+    template, files = _registry_skeletons(own_fields)
+    for ledger in template.registries():
+        first, *rest = files[ledger.path].split("\n")
+        assert first.startswith("# ") and rest == [""], ledger.path
+        assert first[2:].split(" · ") == [f"{ledger.id_prefix}<n>", *(spec.name for spec in ledger.fields)]
+
+
+@pytest.mark.parametrize("own_fields", [("role",), ()], ids=["own-fields", "no-own-fields"])
+def test_the_registry_skeletons_pass_the_module_checks(own_fields: Tuple[str, ...]):
+    """The heading line is not a record: the checks pass, the fold keeps it (no quarantine, no warning) and its
+    first added record lands after it."""
+    template, files = _registry_skeletons(own_fields)
+    for ledger in template.registries():
+        assert check_registry(files[ledger.path], ledger) == [], ledger.path
+    edits = [RecordEdit(RecordOp.ADD, f"{ledger.id_prefix}1",
+                        {next(s.name for s in ledger.fields if s.kind is FieldKind.TEXT): "Entry one"})
+             for ledger in template.registries()]
+    result = apply_registries(template, {path: RegistryInput(current=text) for path, text in files.items()}, edits,
+                              date(2026, 11, 2))
+    assert (result.violations, result.warnings, result.log_lines) == ((), (), ())
+    for ledger in template.registries():
+        lines = result.texts[ledger.path].split("\n")
+        assert lines[0] == files[ledger.path].split("\n")[0], ledger.path
+        assert lines[1].startswith(f"{ledger.id_prefix}1 · "), ledger.path
+        assert [record_id for record_id, _ in result.records[ledger.path]] == [f"{ledger.id_prefix}1"]
+
+
+def test_an_unknown_type_or_module_is_refused_with_the_known_ones():
+    with pytest.raises(TemplateError, match="known: \\['area', 'goal'\\]"):
+        SHIPPED.compose("demo-project", "work")
+    with pytest.raises(TemplateError, match="known: \\['area', 'goal'\\]"):
+        SHIPPED.compose("demo-project", "not-a-type")
+    with pytest.raises(TemplateError, match="known: \\['catalogue', 'learning'\\]"):
+        SHIPPED.compose("demo-project", ProjectType.GOAL, [("register", {})])
+
+
+# --- text files -------------------------------------------------------------------------------------------------------
+
+def test_absent_text_files_read_as_empty(tmp_path):
+    packages = load_project_packages(_copy(tmp_path))
+    for package in packages.types.values():
+        assert (package.skill_text, package.fold_text) == ("", "")
+    for module in packages.modules.values():
+        assert (module.agent_text, module.fold_text) == ("", "")
+
+
+def test_present_text_files_are_carried_whole(tmp_path):
+    root = _copy(tmp_path)
+    (root / "types/goal/SKILL.md").write_text("Skill line one.\n", encoding="utf-8")
+    (root / "types/goal/FOLD.md").write_text("Fold line one.\n", encoding="utf-8")
+    (root / "modules/learning/AGENT.md").write_text("Agent line one.\n", encoding="utf-8")
+    (root / "modules/learning/FOLD.md").write_text("Fold rule one.\n", encoding="utf-8")
+    packages = load_project_packages(root)
+    goal, learning = packages.types[ProjectType.GOAL], packages.modules["learning"]
+    assert (goal.skill_text, goal.fold_text) == ("Skill line one.\n", "Fold line one.\n")
+    assert (learning.agent_text, learning.fold_text) == ("Agent line one.\n", "Fold rule one.\n")
+    assert packages.types[ProjectType.AREA].skill_text == ""
+
+
+def test_dot_entries_and_plain_files_beside_packages_are_skipped(tmp_path):
+    root = _copy(tmp_path)
+    (root / "types/README.md").write_text("x", encoding="utf-8")
+    (root / "types/.cache").mkdir()
+    (root / "types/goal/.DS_Store").write_bytes(b"\x00\xff")
+    (root / "types/goal/skeleton/.gitkeep").write_text("", encoding="utf-8")
+    (root / "types/goal/skeleton/.hidden").mkdir()
+    (root / "types/goal/skeleton/.hidden/notes.md").write_text("x", encoding="utf-8")
+    (root / "types/goal/skeleton/topics").mkdir()
+    (root / "types/goal/skeleton/topics/hub.md").write_text("# Hub\n", encoding="utf-8")
+    packages = load_project_packages(root)
+    assert set(packages.types) == set(TYPES)
+    assert set(packages.types[ProjectType.GOAL].skeleton) == {"state.md", "log.md", "rules.md", "topics/hub.md"}
+
+
+def test_a_module_needs_no_skeleton_and_no_module_is_needed(tmp_path):
+    root = _copy(tmp_path)
+    shutil.rmtree(root / "modules/catalogue")
+    shutil.rmtree(root / "modules/learning/skeleton")
+    assert load_project_packages(root).modules["learning"].skeleton == {}
+    shutil.rmtree(root / "modules/learning")
+    packages = load_project_packages(root)
+    assert packages.modules == {} and set(packages.types) == set(TYPES)
+
+
+# --- a broken package fails startup naming its file -------------------------------------------------------------------
+
+def _edit(path: str, old: str, new: str) -> Callable[[Path], List[str]]:
+    def apply(root: Path) -> List[str]:
+        target = root / path
+        text = target.read_text(encoding="utf-8")
+        assert old in text
+        target.write_text(text.replace(old, new, 1), encoding="utf-8")
+        return [path]
+    return apply
+
+
+def _write(path: str, data: bytes, named: str = "") -> Callable[[Path], List[str]]:
+    def apply(root: Path) -> List[str]:
+        (root / path).write_bytes(data)
+        return [named or path]
+    return apply
+
+
+def _remove(path: str, named: str = "") -> Callable[[Path], List[str]]:
+    def apply(root: Path) -> List[str]:
+        target = root / path
+        shutil.rmtree(target) if target.is_dir() else target.unlink()
+        return [named or path]
+    return apply
+
+
+def _link(path: str) -> Callable[[Path], List[str]]:
+    def apply(root: Path) -> List[str]:
+        (root / path).symlink_to(root / "types/goal/template.yaml")
+        return [path]
+    return apply
+
+
+def _empty_types(root: Path) -> List[str]:
+    shutil.rmtree(root / "types")
+    (root / "types").mkdir()
+    return ["types"]
+
+
+BROKEN: Dict[str, Callable[[Path], List[str]]] = {
+    "yaml syntax": _edit("types/goal/template.yaml", "max_items: 20", "max_items: [20"),
+    "key written twice": _edit("types/goal/template.yaml", "max_chars: 12000", "max_chars: 12000\nmax_chars: 9000"),
+    "unknown pack field": _edit("types/area/template.yaml", "brief_heading:", "brief_title:"),
+    "bad module field": _edit("modules/learning/module.yaml", "brings_due: true", "brings_due: yes-please"),
+    "type folder mismatch": _edit("types/goal/template.yaml", "type: goal", "type: case"),
+    "module folder mismatch": _edit("modules/learning/module.yaml", "name: learning", "name: review"),
+    "unknown top file": _write("types/goal/NOTES.md", b"x"),
+    "symlink at the top": _link("modules/learning/FOLD.md"),
+    "symlink in a skeleton": _link("types/area/skeleton/extra.md"),
+    "not utf-8 text": _write("types/goal/FOLD.md", b"\xff\xfe\x00"),
+    "not utf-8 skeleton": _write("modules/learning/skeleton/review.md", b"\xff\xfe\x00"),
+    "template missing": _remove("types/area/template.yaml"),
+    "module file missing": _remove("modules/catalogue/module.yaml"),
+    "skeleton state missing": _remove("types/goal/skeleton/state.md"),
+    "skeleton state off its template": _edit("types/area/skeleton/state.md", "## Ideas\n", "## Idea list\n"),
+    "types folder missing": _remove("types"),
+    "modules folder missing": _remove("modules"),
+    "no type package": _empty_types,
+    # A module whose prefix collides with a pack's: both files are named.
+    "composition refused": lambda root: [*_edit("modules/learning/module.yaml", "id_prefix: M\n",
+                                                "id_prefix: MS\n")(root), "types/goal/template.yaml"],
+}
+
+
+@pytest.mark.parametrize("breaks", list(BROKEN.values()), ids=list(BROKEN))
+def test_a_broken_package_fails_naming_its_file(tmp_path, breaks: Callable[[Path], List[str]]):
+    root = _copy(tmp_path)
+    named = breaks(root)
+    with pytest.raises(TemplateError) as raised:
+        load_project_packages(root)
+    for path in named:
+        assert str(root / path) in str(raised.value)
+
+
+def test_an_expected_kind_is_composed_at_load(tmp_path):
+    """The free-kind sample composes; only the Area's expected `sources` catalogue collides (prefix `Q`), so the load
+    fails on that one attachment."""
+    root = _copy(tmp_path)
+    _edit("types/area/template.yaml", "sources: SR", "sources: QQ")(root)
+    _edit("modules/learning/module.yaml", "id_prefix: Q\n", "id_prefix: QQ\n")(root)
+    with pytest.raises(TemplateError, match="'kind': 'sources'"):
+        load_project_packages(root)

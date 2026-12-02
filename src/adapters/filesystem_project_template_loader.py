@@ -1,0 +1,182 @@
+"""Project type and module packages (PROJECT_CHANNELS_RFC §5.7, "Packages"): read-only data shipped in git under
+`src/skills/projects/`, loaded once at startup and never shown in the skills catalog.
+
+Layout::
+
+    types/<type>/      template.yaml (required), SKILL.md, FOLD.md, skeleton/ (holding state.md, required)
+    modules/<module>/  module.yaml (required), AGENT.md, FOLD.md, skeleton/
+
+A package that cannot be used fails startup, naming the file and the reason (`TemplateError`): a YAML file that does
+not parse (a key written twice included) or does not describe a pack or module, a folder whose name differs from the
+`type` or `name` it declares, an unknown file at a package's top, a symlink, a file that is not UTF-8 text, a type
+without `skeleton/state.md` or whose skeleton `state.md` does not pass the structural check under its own template,
+and any composition that does not compose. Every type is composed bare, with each module alone and with every module
+at once; a module is attached with its required parameters filled with their own names (a list parameter with one
+value, its name), and a module taking a `kind` also once per catalogue kind the type expects. The real parameters are
+checked again when a project is created or a module attached. A text file a package does not ship reads as empty:
+there is no fallback text.
+"""
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Mapping, Sequence, Tuple
+
+import yaml
+
+from ..domain.project_composition import ModuleSpec, ParamValue, parse_module_spec, parse_type_pack
+from ..domain.project_fold import check_state
+from ..domain.project_packages import ModulePackage, ProjectPackages, TypePackage
+from ..domain.project_template import STATE_FILE, TemplateError
+
+PROJECT_PACKAGES_ROOT = Path(__file__).resolve().parent.parent / "skills" / "projects"
+TYPES_FOLDER = "types"
+MODULES_FOLDER = "modules"
+TEMPLATE_FILE = "template.yaml"
+MODULE_FILE = "module.yaml"
+SKILL_FILE = "SKILL.md"
+FOLD_FILE = "FOLD.md"
+AGENT_FILE = "AGENT.md"
+SKELETON_FOLDER = "skeleton"
+_KIND_PARAM = "kind"
+
+
+class _StrictLoader(yaml.SafeLoader):
+    """A safe loader that refuses a mapping key written twice (the plain loader keeps the last one silently)."""
+
+
+def _mapping_without_repeats(loader: _StrictLoader, node: yaml.MappingNode) -> Dict[Any, Any]:
+    seen = set()
+    for key_node, _ in node.value:
+        key = loader.construct_object(key_node)
+        if key in seen:
+            raise yaml.constructor.ConstructorError(None, None, f"key {key!r} is written twice", key_node.start_mark)
+        seen.add(key)
+    return loader.construct_mapping(node)
+
+
+_StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _mapping_without_repeats)
+
+
+def load_project_packages(root: Path) -> ProjectPackages:
+    """Every type and module package under `root`, validated; raises TemplateError naming the file at fault."""
+    types: Dict[Any, TypePackage] = {}
+    type_files: Dict[Any, Path] = {}
+    for folder in _package_folders(root / TYPES_FOLDER):
+        template_file = folder / TEMPLATE_FILE
+        _only_known(folder, (TEMPLATE_FILE, SKILL_FILE, FOLD_FILE, SKELETON_FOLDER))
+        pack = _parsed(template_file, parse_type_pack)
+        if pack.project_type.value != folder.name:
+            raise TemplateError(f"{template_file}: type {pack.project_type.value!r} must equal its folder "
+                                f"{folder.name!r}")
+        skeleton = _skeleton(folder / SKELETON_FOLDER)
+        if STATE_FILE not in skeleton:
+            raise TemplateError(f"{folder / SKELETON_FOLDER / STATE_FILE}: a type's skeleton needs its {STATE_FILE}")
+        types[pack.project_type] = TypePackage(pack=pack, skill_text=_text(folder / SKILL_FILE),
+                                               fold_text=_text(folder / FOLD_FILE), skeleton=skeleton)
+        type_files[pack.project_type] = template_file
+    modules: Dict[str, ModulePackage] = {}
+    module_files: Dict[str, Path] = {}
+    for folder in _package_folders(root / MODULES_FOLDER, allow_none=True):
+        module_file = folder / MODULE_FILE
+        _only_known(folder, (MODULE_FILE, AGENT_FILE, FOLD_FILE, SKELETON_FOLDER))
+        spec = _parsed(module_file, parse_module_spec)
+        if spec.name != folder.name:
+            raise TemplateError(f"{module_file}: name {spec.name!r} must equal its folder {folder.name!r}")
+        modules[spec.name] = ModulePackage(spec=spec, agent_text=_text(folder / AGENT_FILE),
+                                           fold_text=_text(folder / FOLD_FILE), skeleton=_skeleton(folder / SKELETON_FOLDER))
+        module_files[spec.name] = module_file
+    packages = ProjectPackages(types=types, modules=modules)
+    for project_type, template_file in type_files.items():
+        _validate_type(packages, project_type, template_file, module_files)
+    return packages
+
+
+def _validate_type(packages: ProjectPackages, project_type: Any, template_file: Path,
+                   module_files: Mapping[str, Path]) -> None:
+    """The type composes bare, with each module alone and with every module at once, and its skeleton `state.md`
+    passes the structural check under its bare template."""
+    package = packages.types[project_type]
+    samples = {name: _samples(module.spec, package.pack.catalogues) for name, module in packages.modules.items()}
+    combos: List[List[Tuple[str, Mapping[str, ParamValue]]]] = [[]]
+    combos.extend([(name, params)] for name, group in samples.items() for params in group)
+    if len(samples) > 1:
+        combos.append([(name, params) for name, group in samples.items() for params in group])
+    for combo in combos:
+        try:
+            template = packages.compose(project_type.value, project_type, combo)
+        except TemplateError as e:
+            files = ", ".join(str(path) for path in [template_file, *(module_files[name] for name, _ in combo)])
+            attached = ", ".join(f"{name} {dict(params)}" for name, params in combo) or "no module"
+            raise TemplateError(f"{files}: does not compose with {attached}: {e}") from e
+        if not combo:
+            violations = check_state(package.skeleton[STATE_FILE], template)
+            if violations:
+                state_file = template_file.parent / SKELETON_FOLDER / STATE_FILE
+                raise TemplateError(f"{state_file}: does not pass under its template: "
+                                    + "; ".join(v.detail for v in violations))
+
+
+def _samples(spec: ModuleSpec, catalogues: Mapping[str, str]) -> List[Mapping[str, ParamValue]]:
+    """The parameter sets a module is validated with: its required parameters filled with their own names, and when
+    it takes a `kind`, one set per catalogue kind the type expects."""
+    base: Dict[str, ParamValue] = {p.name: ((p.name,) if p.is_list else p.name) for p in spec.parameters if p.required}
+    samples: List[Mapping[str, ParamValue]] = [base]
+    if any(p.name == _KIND_PARAM for p in spec.parameters):
+        samples.extend({**base, _KIND_PARAM: kind} for kind in catalogues)
+    return samples
+
+
+def _package_folders(folder: Path, allow_none: bool = False) -> List[Path]:
+    """The package folders under `folder`; a plain or dot-named entry is not a package."""
+    if not folder.is_dir():
+        raise TemplateError(f"{folder}: the project packages folder is missing")
+    found = sorted(p for p in folder.iterdir() if p.is_dir() and not p.name.startswith("."))
+    if not found and not allow_none:
+        raise TemplateError(f"{folder}: no package was found")
+    return found
+
+
+def _only_known(folder: Path, names: Sequence[str]) -> None:
+    for entry in sorted(folder.iterdir()):
+        if entry.is_symlink():
+            raise TemplateError(f"{entry}: symlinks are not allowed in a project package")
+        if not entry.name.startswith(".") and entry.name not in names:
+            raise TemplateError(f"{entry}: unknown file in a project package; known: {list(names)}")
+
+
+def _parsed(path: Path, parse: Callable[[Any], Any]) -> Any:
+    if not path.is_file():
+        raise TemplateError(f"{path}: missing")
+    try:
+        raw = yaml.load(_read(path), Loader=_StrictLoader)  # a SafeLoader subclass: no arbitrary objects
+    except yaml.YAMLError as e:
+        raise TemplateError(f"{path}: not valid YAML: {e}") from e
+    try:
+        return parse(raw)
+    except TemplateError as e:
+        raise TemplateError(f"{path}: {e}") from e
+
+
+def _text(path: Path) -> str:
+    """The text of an optional package file; empty when the package does not ship it."""
+    return _read(path) if path.is_file() else ""
+
+
+def _read(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as e:
+        raise TemplateError(f"{path}: not UTF-8 text: {e}") from e
+
+
+def _skeleton(folder: Path) -> Dict[str, str]:
+    """The starting files under `folder` by relative POSIX path (dot-named entries skipped); empty when absent."""
+    files: Dict[str, str] = {}
+    if not folder.is_dir():
+        return files
+    for path in sorted(folder.rglob("*")):
+        if path.is_symlink():
+            raise TemplateError(f"{path}: symlinks are not allowed in a project package")
+        rel_parts = path.relative_to(folder).parts
+        if any(part.startswith(".") for part in rel_parts) or path.is_dir():
+            continue
+        files[path.relative_to(folder).as_posix()] = _read(path)
+    return files
