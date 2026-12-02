@@ -514,11 +514,15 @@ async def test_add_is_refused_while_a_fold_is_pending_and_writes_nothing(world):
 
 
 async def test_add_is_refused_when_a_file_of_that_name_exists_and_writes_nothing(world):
+    # S5 (alek-ops design project_conversational_management.md: adopt-on-reattach): a file at a module registry's path
+    # is adopted when it reads as that registry, and refused naming the file and why when it does not ("mine" does not).
     await _created(world)
     world.ws.seed("u1", f"projects/{SLUG}/mistakes.md", "mine")
     reply = await world.run("project add learning")
-    assert reply.messages() == (M.PROJECT_ADD_FILE_EXISTS,)
-    assert fields(reply, M.PROJECT_ADD_FILE_EXISTS) == {"path": "mistakes.md"}
+    assert reply.messages() == (M.PROJECT_ADD_FILE_UNREADABLE,)
+    found = fields(reply, M.PROJECT_ADD_FILE_UNREADABLE)
+    assert set(found) == {"path", "reason"} and found["path"] == "mistakes.md" and "mine" in found["reason"]
+    assert world.ws.live_text("u1", f"projects/{SLUG}/mistakes.md") == "mine"
     assert world.ws.live_text("u1", f"projects/{SLUG}/review.md") is None
     assert (await world.store.get_project("u1", SLUG)).modules == []
 
