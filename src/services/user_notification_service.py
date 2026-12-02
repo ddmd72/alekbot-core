@@ -47,6 +47,7 @@ from ..ports.language_service_port import LanguageServicePort
 from ..ports.notification_state_port import NotificationStatePort
 from ..ports.platform_media_port import PlatformMediaPort
 from ..ports.session_store import SessionStore
+from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
 
 if TYPE_CHECKING:
@@ -127,6 +128,7 @@ class UserNotificationService:
         inactive_users: Optional["InactiveUserCheck"] = None,
         task_send_buttons: Optional[InteractiveMessagePort] = None,
         project_target: Optional["ProjectSessionTarget"] = None,
+        user_repo: Optional[UserRepository] = None,
     ):
         self._state_repo = state_repo
         self._channel_factory = channel_factory
@@ -152,6 +154,8 @@ class UserNotificationService:
         # A channel that is a project's workroom keeps its history in the project session (PROJECT_CHANNELS_RFC §5.2);
         # None: every channel's pair goes to the session store as before.
         self._project_target = project_target
+        # Reads the owner's Slack identity for the @mention of a project reminder; None: no mention.
+        self._user_repo = user_repo
 
     def register_platform(self, platform: str, *, media: PlatformMediaPort, rich_content: "RichContentService") -> None:
         """Add a platform built after this service (its media port for `notify_file_bytes`, its rich-content delivery for
@@ -342,6 +346,14 @@ class UserNotificationService:
         lang = await self._ui_language(user_id)
         text = self._localization.get_ui_string(lang, message).format(**fields)
         return await self.notify_raw(user_id, account_id, text, literal=True)
+
+    async def ui_text(self, user_id: str, message: UIMessage, **fields: str) -> Optional[str]:
+        """One fixed UI string in the owner's UI language with its fields filled, for a notice that is composed of
+        several strings (the project fold's warning lines); None without localization (logged)."""
+        if self._localization is None:
+            logger.error(f"[Notification] No localization wired: {message.value} not rendered for {user_id[:8]}")
+            return None
+        return self._localization.get_ui_string(await self._ui_language(user_id), message).format(**fields)
 
     async def notify_ui_notice_all_channels(self, user_id: str, message: UIMessage, **fields: str) -> int:
         """Post one fixed UI string, in the owner's UI language and literally, to EVERY stored channel of the user: the
@@ -761,6 +773,8 @@ class UserNotificationService:
                 # that fits raw but overflows once [N] anchors expand into full
                 # links is threaded instead of truncated.
                 sent = True
+                if workroom is not None and channel_info.channel_id == workroom.channel_id:
+                    text = await self._with_owner_mention(user_id, channel_info.platform, text)
                 await self._send_answer_text(response_channel, channel_info, text, link_list)
                 logger.info(
                     f"📬 [Notification] Sent to {channel_info.platform} "
@@ -827,6 +841,19 @@ class UserNotificationService:
                 sent=sent,
                 turn_started=turn_started,
             )
+
+    async def _with_owner_mention(self, user_id: str, platform: str, text: str) -> str:
+        """A project's reminder posted in its workroom (a channel others read) opens with the owner's Slack mention so
+        it makes a sound for them. Slack only; no stored Slack identity or a failed read leaves the text as it is."""
+        if platform != _SLACK or self._user_repo is None:
+            return text
+        try:
+            profile = await self._user_repo.get_user(user_id)
+        except Exception as exc:
+            logger.warning(f"[Notification] owner mention not resolved for {user_id[:8]}: {exc}")
+            return text
+        slack_id = (profile.platform_identities or {}).get(_SLACK) if profile is not None else None
+        return f"<@{slack_id}> {text}" if slack_id else text
 
     async def _primary_if_moved(self, target: "ProjectSessionTarget", workroom: "ProjectTarget", user_id: str) -> Any:
         """Just before a project run's post (PROJECT_CHANNELS_RFC §5.8): None while the workroom's channel is still the

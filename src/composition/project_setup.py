@@ -120,7 +120,7 @@ def build_project_commands(projects: Projects, *, workspace: Optional[WorkspaceS
                            batch_size: Callable[[], Awaitable[int]], notification_state: NotificationStatePort,
                            slack_client: Any,
                            main_setting: Callable[[str], Awaitable[ProjectExecutionSetting]],
-                           ) -> Optional[ProjectCommandService]:
+                           users: Optional[UserRepository] = None) -> Optional[ProjectCommandService]:
     """The `$project` service; None without working files (a project's files live there)."""
     if workspace is None or workspace_store is None:
         return None
@@ -128,4 +128,4 @@ def build_project_commands(projects: Projects, *, workspace: Optional[WorkspaceS
         store=projects.store, sessions=projects.sessions, packages=projects.packages, bindings=bindings,
         workspace=workspace, workspace_store=workspace_store, folds=projects.fold_scheduler,
         handoff=ChannelSessionHandoff(session_store, route, batch_size), notification_state=notification_state,
-        channel_info=SlackChannelInfoAdapter(slack_client), main_setting=main_setting)
+        channel_info=SlackChannelInfoAdapter(slack_client), main_setting=main_setting, users=users)

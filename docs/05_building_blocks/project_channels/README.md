@@ -65,7 +65,8 @@ for the owner. A command to change a project's model is reserved but not built y
 Asking for a new topic in a project channel folds the session at once instead of starting a fresh history.
 
 A reminder the owner sets in the workroom about the project's work belongs to the project: it fires in the project's
-channel, looked up when it fires, and its run continues the project's conversation on the project's model. Any other
+channel, looked up when it fires, and its run continues the project's conversation on the project's model; the post
+mentions you, so it makes a sound. Any other
 reminder fires in the owner's main chat. A project's reminder whose project has no channel when it fires goes to the
 main chat too, and says so. A workroom cannot change another project's reminders, and a project's log can never be the
 file a reminder works from.

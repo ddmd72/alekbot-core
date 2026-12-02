@@ -78,6 +78,8 @@ from typing import Any, Callable, Collection, Dict, List, Mapping, Optional, Seq
 
 from .project_checks import FoldCheck as FoldCheck
 from .project_checks import FoldViolation as FoldViolation
+from .project_checks import warning
+from .ui_messages import UIMessage
 from .project_registry import (
     RecordEdit,
     RegistryInput,
@@ -462,7 +464,8 @@ def _check_contradictions(fold: FoldOutput, template: ProjectTemplate, inputs: M
     for line in fold.log:
         parsed = template.log_line_format.match(line)
         if parsed is not None and parsed[1] == CONTRADICTION_TAG:
-            flagged.append(FoldViolation(FoldCheck.CONTRADICTION_FLAGGED, f"flagged by the fold: {parsed[2]}"))
+            flagged.append(warning(FoldCheck.CONTRADICTION_FLAGGED, f"flagged by the fold: {parsed[2]}",
+                                   UIMessage.PROJECT_FOLD_WARN_CONTRADICTION, text=parsed[2]))
             logged.append(parsed[2])
     violations: List[FoldViolation] = []
     for ledger in template.ledgers_with_role(RegistryRole.CHRONOLOGY):
@@ -489,9 +492,10 @@ def _old_items_unreadable(state_text: str, fold: FoldOutput, template: ProjectTe
             continue
         for item_id, rest in _item_lines(state_text, template, section):
             if item_id not in edited and read_fields(rest, section.fields) is None:
-                warnings.append(FoldViolation(
+                warnings.append(warning(
                     FoldCheck.ITEM_FIELDS_INVALID, f"item {item_id} does not parse as {_item_shape(section)}; "
-                    "code views skip it until it is updated"))
+                    "code views skip it until it is updated", UIMessage.PROJECT_FOLD_WARN_ITEM_FIELDS,
+                    item=item_id, shape=_item_shape(section)))
     return warnings
 
 
@@ -787,8 +791,9 @@ def _merge(previous_state: str, fold: FoldOutput, template: ProjectTemplate, fol
     warnings: List[FoldViolation] = []
     blocks, malformed = _split(previous_state, template)
     for line, heading in malformed:
-        warnings.append(FoldViolation(
-            FoldCheck.HEADING_MALFORMED, f"line {line!r} of the old state was read as '## {heading}' and rewritten"))
+        warnings.append(warning(
+            FoldCheck.HEADING_MALFORMED, f"line {line!r} of the old state was read as '## {heading}' and rewritten",
+            UIMessage.PROJECT_FOLD_WARN_HEADING_REWRITTEN, line=repr(line), heading=heading))
     regenerated = _regenerated(template)
     code_views = {s.heading for s in template.sections if s.view is not None}
     old_regenerated_ids = _loose_ids([line for b in blocks if b.heading in regenerated - code_views
@@ -806,9 +811,10 @@ def _merge(previous_state: str, fold: FoldOutput, template: ProjectTemplate, fol
             anchor = block.heading
             carried[anchor] = []
         else:
-            warnings.append(FoldViolation(
+            warnings.append(warning(
                 FoldCheck.HEADING_REPEATED,
-                f"'## {block.heading}' was repeated in the old state; the repeat was joined to the first"))
+                f"'## {block.heading}' was repeated in the old state; the repeat was joined to the first",
+                UIMessage.PROJECT_FOLD_WARN_HEADING_REPEATED, heading=block.heading))
             if block.heading not in regenerated:
                 bodies[block.heading].extend(block.lines)
     for section in template.sections:
@@ -866,9 +872,10 @@ def _merge(previous_state: str, fold: FoldOutput, template: ProjectTemplate, fol
         state_text = _render(out)
 
     for item_id in sorted(old_regenerated_ids - _all_ids(state_text, template)):
-        warnings.append(FoldViolation(
+        warnings.append(warning(
             FoldCheck.ID_IN_REGENERATED_SECTION,
-            f"{item_id} led a line of a regenerated section of the old state and is not an item of the new one"))
+            f"{item_id} led a line of a regenerated section of the old state and is not an item of the new one",
+            UIMessage.PROJECT_FOLD_WARN_ID_DROPPED, item=item_id))
     return state_text, retired_lines, violations, warnings
 
 
@@ -878,10 +885,11 @@ def _shrank(heading: str, old_body: Sequence[str], new_text: str, session_turns:
     new_chars = _visible(new_text)
     if (session_turns >= SHRINK_MIN_TURNS and old_chars >= SHRINK_MIN_CHARS
             and new_chars * 100 < old_chars * SHRINK_KEEP_PERCENT):
-        return [FoldViolation(
+        return [warning(
             FoldCheck.REGENERATED_SECTION_SHRANK,
             f"'{heading}' went from {old_chars} to {new_chars} characters after a {session_turns}-turn session; "
-            "durable knowledge belongs in items or registries")]
+            "durable knowledge belongs in items or registries", UIMessage.PROJECT_FOLD_WARN_SECTION_SHRANK,
+            heading=heading, old=old_chars, new=new_chars, turns=session_turns)]
     return []
 
 
@@ -916,9 +924,10 @@ def _move_out(lines: Sequence[str], heading: Optional[str], bodies: Dict[str, Li
             continue
         target = bodies[home.heading]
         target.insert(_insert_at(target, home), line)
-        warnings.append(FoldViolation(
+        warnings.append(warning(
             FoldCheck.ITEM_IN_WRONG_SECTION,
-            f"line {line.strip()!r} of the old state stood under '{heading}'; moved to '{home.heading}'"))
+            f"line {line.strip()!r} of the old state stood under '{heading}'; moved to '{home.heading}'",
+            UIMessage.PROJECT_FOLD_WARN_ITEM_MOVED, line=repr(line.strip()), heading=heading, home=home.heading))
     return kept
 
 

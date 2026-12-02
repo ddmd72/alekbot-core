@@ -5,8 +5,11 @@ without importing the fold; `project_fold` re-exports both names.
 
 The module holds two small types of one concept (a check finding) on purpose, waiving the one-public-class rule.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
+from typing import Optional, Tuple
+
+from .ui_messages import UIMessage
 
 
 class FoldCheck(str, Enum):
@@ -87,3 +90,12 @@ class FoldViolation:
 
     check: FoldCheck
     detail: str
+    # What the owner reads for a repaired defect (a warning): a UI string of the owner's language and its fields
+    # (identifiers, paths and quoted file text only). `detail` stays English: it is for the model and the logs.
+    notice: Optional[UIMessage] = field(default=None, compare=False)
+    notice_fields: Tuple[Tuple[str, str], ...] = field(default=(), compare=False)
+
+
+def warning(check: FoldCheck, detail: str, notice: UIMessage, **fields: object) -> FoldViolation:
+    """A repaired defect: `detail` for the model and logs, `notice` with `fields` for the owner."""
+    return FoldViolation(check, detail, notice, tuple((k, str(v)) for k, v in fields.items()))
