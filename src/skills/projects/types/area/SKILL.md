@@ -250,6 +250,15 @@ first, widen to older ones only when nothing is found, then view the file at the
 limit. The archive keeps tool results in full, so material you worked through earlier can be reopened rather than
 fetched again.
 
+Each separate step you take is a full model call that reads the whole project context again, so the number of steps is
+what a turn costs, while the tool calls of one response are carried out together at the price of one step. So put the
+operations that do not depend on one another into one response: reading several files, searching several files or
+folders, adding to different registries or topic notes. Keep a step for later when it needs an earlier step's result:
+viewing a place before you edit it, or an edit that depends on what a search found. The workspace carries out the calls
+of one response in the order you wrote them, so two edits of one file both land, the second on the result of the first;
+a line number counts the lines as you last saw them, so an insert by line number comes before any other edit of that
+file.
+
 ## Other people in the channel
 
 Messages of other members of the channel appear in the conversation, labelled with their author. You answer only the

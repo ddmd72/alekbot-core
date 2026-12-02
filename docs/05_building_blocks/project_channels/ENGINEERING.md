@@ -308,7 +308,9 @@ materials record, else a log line: the token's `keep`); the owner's own commitme
 who (the Goal Due view lists it from its chase day on, below); materials: texts under
 `materials/`, binaries under `files/`, drive files and URLs by ref, a materials row added when a material enters the
 work and grepped before asking again (catalogue `AGENT.md` / `FOLD.md`); "Looking things up" reads the log first for
-why and when.
+why and when, and ends with the batching rail: independent workspace operations go in one response, since every step
+re-reads the whole project context; the code side is the handler's session lock (`workspace_tools.py`), which applies
+one response's calls in emission order.
 
 The ways of working (alek-ops design `project_ways_of_working.md`): each type `SKILL.md` names the terms a work lead
 operates with, each with what it is for and where it lives (Goal: finish line, milestone with what counts as reached,
