@@ -30,8 +30,8 @@ specialists, because a search engine has no use for it and a tool-calling agent 
 ## How it fits
 
 - [Smart](../smart_orchestrator/README.md) and Quick call web search like any other specialist; the
-  roster and delegation rules are in [specialist agents](../specialist_agents/README.md). The text tutor in
-  [companion agents](../companion_agents/README.md) may call it too, and it is the only tool the tutor has.
+  roster and delegation rules are in [specialist agents](../specialist_agents/README.md). A channel-bound agent
+  (see [bound channels](../companion_agents/README.md)) may call it too.
 - **Search is done by the model provider, not by us.** There is no search index of our own. Each provider's own search
   tool is switched on for the call, and the model reads and cites what it finds. The block therefore works only with
   providers that offer such a tool. See [model providers](../model_providers/README.md) and

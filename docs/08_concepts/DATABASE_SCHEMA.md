@@ -116,7 +116,6 @@ What the fact fields mean (versions, `lineage_id`, `state`, expiry) is in `../05
 | :--- | :--- | :--- |
 | `{p}sessions` | `session_id` | `Session`, `src/domain/session.py`; `FirestoreSessionStore` |
 | `{p}consolidation_queue` | `batch_id` | `ConsolidationBatch`, `src/domain/consolidation.py` |
-| `{p}companion_extraction_queue` (keyed by session, not user) | `batch_id` | `src/adapters/firestore_companion_extraction_queue.py` |
 | `{p}event_dedup` (Slack/Telegram event idempotency) | platform event id | `src/adapters/firestore_dedup_store.py` |
 | `{p}worker_task_dedup` | task name or mark key | `TaskClaimStore`, `src/ports/task_claim_store.py` |
 | `{p}long_turns` | `turn_id` | `src/adapters/firestore_long_turn_registry.py` |
@@ -132,8 +131,11 @@ What the fact fields mean (versions, `lineage_id`, `state`, expiry) is in `../05
 **Sessions per channel.** `session_id = f"{user_id}:{channel_id}"` (`src/domain/messaging.py::session_id_for`) is
 deterministic: each channel (a Slack channel or DM, a Telegram chat) has its own session, history and consolidation
 stream. History is a sliding window; batches past it are handed to `{p}consolidation_queue`
-(a channel bound to a companion hands them to `{p}companion_extraction_queue`:
-`src/services/overflow_routing_service.py`).
+(`src/services/overflow_routing_service.py`; every session routes the same way).
+
+**Retired collections, data awaiting deletion.** `{p}companion_extraction_queue`, `{p}companion_records` and
+`{p}companion_context_cache` belonged to the removed text tutor (`decisions/text_tutor_removed.md`). No code reads or
+writes them; the documents stay until the owner deletes them, together with their live composite indexes.
 
 ### 3.4 Prompts
 
@@ -161,14 +163,12 @@ How these combine into a prompt: `../05_building_blocks/prompts/README.md`.
 | `{p}skills` (`versions/v<n>`, `files/{sha256}` below each) | `{user_id}:{name}` | `src/adapters/firestore_skill_repository.py` |
 | `{p}skill_drafts` (awaiting `$skill save`) | `{user_id}:{code}` | same |
 
-### 3.6 Voice, companions and the MCP server
+### 3.6 Voice and the MCP server
 
 | Collection | Doc id | Model / code |
 | :--- | :--- | :--- |
 | `{p}voice_tickets` | ticket or marker key | `src/adapters/firestore_ephemeral_store.py` |
 | `{p}geo_mark_links` (one-time `$geo` links) | `geo_link:<keyed digest of the link id>` | `src/services/geo_mark_service.py`; `../10_rfcs/GEO_MARKS_RFC.md` |
-| `{p}companion_records` (scoped by session) | record id | `src/adapters/firestore_companion_memory_repository.py` |
-| `{p}companion_context_cache` | session id | `src/adapters/firestore_companion_cache_repository.py` |
 | `{p}mcp_clients` | `client_id` | `src/adapters/firestore_mcp_client_repository.py` |
 | `{p}mcp_auth_codes` | keyed digest of the code | same |
 | `{p}mcp_refresh_tokens` | sha256 of the token | same |

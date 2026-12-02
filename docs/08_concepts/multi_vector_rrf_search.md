@@ -10,7 +10,7 @@ about:
 
 How the system finds what the owner means rather than what he typed, and how it decides that two things it found are
 really the same. Memory search uses these ideas most (see
-[memory search](../05_building_blocks/memory_search/README.md)); the companion tutor, the task list, the mail index and
+[memory search](../05_building_blocks/memory_search/README.md)); the task list, the mail index and
 the drive build on the same ground.
 
 ## Search by meaning

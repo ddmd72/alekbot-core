@@ -1,6 +1,6 @@
 # Decision: history_recent_full_turns is per-channel-binding, not per-user
 
-**Status:** Adopted
+**Status:** Superseded by [text_tutor_removed.md](text_tutor_removed.md) (the text tutor and this write path were removed)
 **Date:** 2026-09-02
 
 ## Context
