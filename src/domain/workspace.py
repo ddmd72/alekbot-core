@@ -17,7 +17,12 @@ from pydantic import BaseModel
 
 from .drive_ref import REF_PREFIX as DRIVE_REF_PREFIX
 from .exceptions import WorkspaceFileTooLarge, WorkspaceRefused
+from .project_template import LOG_FILE as PROJECT_LOG_FILE
 from .skill import SKILL_FILE_EXTENSIONS
+
+# The projects folder's name, as `project_fold_inputs.PROJECTS_FOLDER` spells it (not imported: that module pulls in
+# the fold's whole vocabulary).
+_PROJECTS_FOLDER = "projects"
 
 WORKSPACE_TOOL = "workspace"
 WORKSPACE_REF_PREFIX = "workspace:"
@@ -248,9 +253,19 @@ def validate_workspace_file(raw: str) -> str:
     """The normalised path of a reminder's workspace file: any valid file path, any folder (D17); it need not exist
     yet — a first run may create it (§8.3)."""
     try:
-        return parse_workspace_path(raw)
+        path = parse_workspace_path(raw)
     except WorkspaceRefused as e:
         raise WorkspaceRefused(f"workspace_file: {e}", reason="workspace_file") from e
+    segments = path.split("/")
+    if len(segments) == 3 and segments[0] == _PROJECTS_FOLDER and segments[2] == PROJECT_LOG_FILE:
+        # PROJECT_CHANNELS_RFC §5.8: a project's log is the fold's record; no reminder is pointed at it.
+        raise WorkspaceRefused(
+            f"workspace_file: {path} is the project's log, which only the fold appends to after a session; a "
+            "reminder's run pointed at it would write into the record of what was decided and done. Attach the "
+            "project's state.md or one of its registry files instead.",
+            reason="workspace_file",
+        )
+    return path
 
 
 def binding_system_line(field: ReminderField) -> str:

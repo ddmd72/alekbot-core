@@ -20,6 +20,7 @@ Existing documents without 'instruction' fall back to 'text'.
 'recurrence' was a map {type, interval} before 2026-07-30 and is a bare RRULE string
 now; _read_recurrence translates the old shape on read (no backfill).
 'workspace_file' (AGENT_WORKSPACE_RFC §8.3) is optional: absent on older documents, read as None.
+'project_slug' (PROJECT_CHANNELS_RFC §5.8) is written on create only, never by an update: absent reads as None.
 """
 
 from datetime import datetime, timezone
@@ -86,6 +87,8 @@ class FirestoreAgentNoteAdapter(AgentNotePort):
             doc["complexity"] = data.complexity.value
         if data.workspace_file:
             doc["workspace_file"] = data.workspace_file
+        if data.project_slug:
+            doc["project_slug"] = data.project_slug
 
         await self._col.document(note_id).set(doc)
         return AgentNote(
@@ -97,6 +100,7 @@ class FirestoreAgentNoteAdapter(AgentNotePort):
             due=data.due,
             recurrence=data.recurrence,
             workspace_file=data.workspace_file,
+            project_slug=data.project_slug or None,
         )
 
     async def delete_note(self, note_id: str, user_id: str) -> bool:
@@ -393,4 +397,5 @@ class FirestoreAgentNoteAdapter(AgentNotePort):
             complexity=complexity,
             last_delivered_due=cls._ensure_utc(data.get("last_delivered_due")),
             workspace_file=data.get("workspace_file") or None,
+            project_slug=data.get("project_slug") or None,
         )

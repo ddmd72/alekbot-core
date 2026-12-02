@@ -20,6 +20,8 @@ Two-field model:
                 fires. Cloud Scheduler → WorkerHandler → UserNotificationService.notify(
                 system_alert=instruction) → QuickAgent executes as a new conversation.
   workspace_file — optional, bound by code from the payload (AGENT_WORKSPACE_RFC §8.3)
+  project_slug   — set by code on create when the delegate flag `about_this_project` is true in a project turn
+                   (PROJECT_CHANNELS_RFC §5.8); a project turn never updates or deletes another project's reminder
 
 Context injection:
   - Orchestrator: sees active_reminders {} summary (text + fires datetime) via RouterAgent
@@ -35,15 +37,18 @@ from __future__ import annotations
 
 import time
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Dict, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ..agents.base_agent import BaseAgent
 from ..domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentResponse, AgentStatus
-from ..domain.agent_note import NoteCreate, NoteUpdate
+from ..domain.agent_note import (
+    ABOUT_PROJECT_FIELD, NoteCreate, NoteUpdate, about_project_flag, reminder_project_slug,
+)
 from ..domain.exceptions import WorkspaceRefused
 from ..domain.literal_notice import LiteralNotice, render_literal_notice
 from ..domain.local_time import wall_time_instant
+from ..domain.project import HISTORY_SESSION_ID_KEY
 from ..domain.task_complexity import TaskComplexity
 from ..domain.workspace import (
     BINDING_INSTRUCTION_NOTE,
@@ -268,6 +273,42 @@ class _BindGuard:
         self.applied = False
 
 
+class _ProjectRun:
+    """The project side of one `_run` (PROJECT_CHANNELS_RFC §5.8), a local like `_BindGuard`, never instance state.
+    `create_slug`: the project every create of this request stores (the flag was true in a project turn of this user);
+    `turn_slug`: the project whose workroom this turn is in (None outside one); `stored`: a create stored the slug;
+    `notes`: the code-written `Tool note:` lines the result to the orchestrator carries."""
+
+    def __init__(self, create_slug: Optional[str] = None, turn_slug: Optional[str] = None) -> None:
+        self.create_slug = create_slug
+        self.turn_slug = turn_slug
+        self.stored = False
+        self.notes: List[str] = []
+
+    def summary(self, text: str) -> str:
+        lines = list(self.notes)
+        if self.stored and self.create_slug:
+            lines.append(f"Tool note: the reminder created here belongs to project {self.create_slug} and fires in "
+                         "its workroom.")
+        return "\n".join([text, *lines]) if lines else text
+
+    @property
+    def in_a_project_turn(self) -> bool:
+        return self.turn_slug is not None
+
+    def refusal_for(self, note_id: str, note_slug: Optional[str]) -> Optional[str]:
+        """In a project turn, why a reminder of ANOTHER project is left as it is (a `Tool note:` for the orchestrator,
+        also kept in `notes`); None for this project's reminders, ordinary ones, and outside a project turn."""
+        if self.turn_slug is None or not note_slug or note_slug == self.turn_slug:
+            return None
+        reason = (f"Tool note: reminder {note_id} belongs to project {note_slug}, and this conversation is the workroom "
+                  f"of project {self.turn_slug}. A reminder's runs continue its own project's conversation, so it is "
+                  f"changed only from project {note_slug}'s workroom or the owner's main channel; it was left as it "
+                  "was.")
+        self.notes.append(reason)
+        return reason
+
+
 class NotesAgent(BaseAgent):
     """
     Specialist for self-reminders — deferred instructions that fire proactively.
@@ -321,11 +362,21 @@ class NotesAgent(BaseAgent):
                 logger.info("📌 [NotesAgent] workspace_file refused: %s", refusal)
                 return AgentResponse.failure(task_id=message.task_id, agent_id=self.agent_id, error=refusal)
 
+        # PROJECT_CHANNELS_RFC §5.8: the project is read by code from the flag and the turn's history id, never from
+        # the LLM; a flag outside a project turn of this user changes nothing.
+        history_id = message.context.get(HISTORY_SESSION_ID_KEY)
+        project = _ProjectRun(
+            create_slug=reminder_project_slug(message.payload.get(ABOUT_PROJECT_FIELD), history_id, user_id),
+            turn_slug=reminder_project_slug(True, history_id, user_id),
+        )
+        if project.create_slug is None and about_project_flag(message.payload.get(ABOUT_PROJECT_FIELD)):
+            logger.info("[NotesAgent] about_this_project outside a project turn: ignored")
         self._on_agent_start(query[:60])
         start_time = time.time()
 
         result = await self._run(
-            query, user_id, account_id, message.context, binding=binding if binding.provided else None
+            query, user_id, account_id, message.context, binding=binding if binding.provided else None,
+            project=project,
         )
 
         duration_ms = int((time.time() - start_time) * 1000)
@@ -369,7 +420,9 @@ class NotesAgent(BaseAgent):
         context: Optional[Dict[str, Any]] = None,
         *,
         binding: Optional[ReminderField] = None,
+        project: Optional[_ProjectRun] = None,
     ) -> Dict[str, Any]:
+        project = project or _ProjectRun()
         if not self._prompt_builder:
             raise ValueError("NotesAgent requires prompt_builder")
         system_prompt = await self._prompt_builder.build_for_agent(
@@ -431,7 +484,7 @@ class NotesAgent(BaseAgent):
             if not response.tool_calls:
                 text = response.text or ""
                 if text:
-                    return {"summary": self._binding_note(text, binding, guard)}
+                    return {"summary": project.summary(self._binding_note(text, binding, guard))}
                 return {"error": "LLM did not select a tool or provide a response."}
 
             bindable = [tc for tc in response.tool_calls if tc.name in _BINDABLE]
@@ -479,7 +532,7 @@ class NotesAgent(BaseAgent):
                     if bind_now is not None:
                         guard.applied = True
                     result = await self._execute_tool(
-                        tc.name, tc.args or {}, user_id, account_id, binding=bind_now,
+                        tc.name, tc.args or {}, user_id, account_id, binding=bind_now, project=project,
                     )
                     crud_results.append(result)
                     tool_results.append((tc, str(result)))
@@ -501,7 +554,7 @@ class NotesAgent(BaseAgent):
                 errors = [r.get("error") for r in crud_results if isinstance(r, dict) and r.get("error")]
                 if errors:
                     return {"error": "; ".join(errors)}
-                return {"summary": self._binding_note(summary, binding, guard)}
+                return {"summary": project.summary(self._binding_note(summary, binding, guard))}
 
             if has_delegation:
                 continue  # next turn — LLM will use delegation results
@@ -522,7 +575,9 @@ class NotesAgent(BaseAgent):
         account_id: str,
         *,
         binding: Optional[ReminderField] = None,
+        project: Optional[_ProjectRun] = None,
     ) -> Any:
+        project = project or _ProjectRun()
         if args.get("_parse_error") == "truncated_json":
             return {"error": (
                 f"Tool arguments for {name} were truncated by the model API "
@@ -561,7 +616,10 @@ class NotesAgent(BaseAgent):
                 recurrence=rule,
                 complexity=_parse_complexity(args.get("complexity")),
                 workspace_file=binding.value if binding else None,
+                project_slug=project.create_slug,
             ))
+            if project.create_slug:
+                project.stored = True
             result: Dict[str, Any] = {"note_id": note.note_id, "status": "created"}
             active = await self._notes.list_active_notes(user_id, as_of=datetime.now(timezone.utc))
             if len(active) >= _NOTES_SOFT_THRESHOLD:
@@ -574,7 +632,7 @@ class NotesAgent(BaseAgent):
                 f"📌 Reminder set: \"{note.text}\"", note.instruction,
                 filename=_REMINDER_FILENAME, title=note.text or _REMINDER_FILENAME,
                 lines=[self._fmt_due(note.due) + self._fmt_recurrence(note.recurrence)
-                       + self._fmt_binding(binding, creating=True)],
+                       + self._fmt_binding(binding, creating=True) + self._fmt_project(project.create_slug)],
             )
             await self._notify(user_id, account_id, notice.message, literal=True, attachment=notice)
             return result
@@ -583,6 +641,9 @@ class NotesAgent(BaseAgent):
             note_id = str(args.get("note_id") or "").strip()
             if not note_id:
                 return {"error": "update_self_reminder requires non-empty 'note_id'. Read it from active_reminders block; never fabricate or omit."}
+            refused = await self._other_project(note_id, user_id, project)
+            if refused is not None:
+                return refused
             clear_recurrence = bool(args.get("clear_recurrence"))
             try:
                 rule = self._normalize_rule(args.get("recurrence"))
@@ -636,6 +697,9 @@ class NotesAgent(BaseAgent):
             note_id = str(args.get("note_id") or "").strip()
             if not note_id:
                 return {"error": "delete_self_reminder requires non-empty 'note_id'. Read it from active_reminders block; never fabricate or omit."}
+            refused = await self._other_project(note_id, user_id, project)
+            if refused is not None:
+                return refused
             deleted = await self._notes.delete_note(note_id=note_id, user_id=user_id)
             if not deleted:
                 return {"error": f"Reminder {note_id!r} not found or does not belong to this user."}
@@ -662,6 +726,19 @@ class NotesAgent(BaseAgent):
         except ValueError as exc:
             raise ValueError(f"Invalid recurrence rule {text!r}: {exc}") from exc
 
+    async def _other_project(self, note_id: str, user_id: str, project: _ProjectRun) -> Optional[Dict[str, Any]]:
+        """In a project turn, the refusal of a change to a reminder of ANOTHER project (PROJECT_CHANNELS_RFC §5.8): its
+        runs continue that project's conversation, which this workroom's members do not read. The refusal is not an
+        error: it is noted for the orchestrator (`Tool note:`) and the request's other changes stand. None: go on."""
+        if not project.in_a_project_turn:
+            return None
+        note = await self._notes.get_note(user_id=user_id, note_id=note_id)
+        reason = project.refusal_for(note_id, note.project_slug if note is not None else None)
+        if reason is None:
+            return None
+        logger.info("📌 [NotesAgent] change of a reminder of another project refused in a project's workroom")
+        return {"note_id": note_id, "status": "refused", "reason": reason}
+
     async def _current_due(self, note_id: str, user_id: str) -> Optional[datetime]:
         note = await self._notes.get_note(user_id=user_id, note_id=note_id)
         return note.due if note else None
@@ -684,6 +761,11 @@ class NotesAgent(BaseAgent):
         if binding.clear and not creating:
             return " · workspace file removed"
         return ""
+
+    @staticmethod
+    def _fmt_project(slug: Optional[str]) -> str:
+        """Receipt suffix (PROJECT_CHANNELS_RFC §5.8): ' · fires in project <slug>' for a project's reminder."""
+        return f" · fires in project {slug}" if slug else ""
 
     @staticmethod
     def _binding_note(summary: str, binding: Optional[ReminderField], guard: _BindGuard) -> str:

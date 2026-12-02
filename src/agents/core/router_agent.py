@@ -473,7 +473,7 @@ class RouterAgent(BaseAgent):
     def _note_context(n: AgentNote) -> dict:
         """One active reminder as the orchestrator sees it. The orchestrator edits reminders by delegation, so it
         needs every field a delegation can change — a schedule it cannot see is a schedule it can only overwrite
-        blindly. workspace_file: AGENT_WORKSPACE_RFC §8.3."""
+        blindly. workspace_file: AGENT_WORKSPACE_RFC §8.3; project_slug (where it fires): PROJECT_CHANNELS_RFC §5.8."""
         return {
             "note_id": n.note_id,
             "text": n.text,
@@ -482,6 +482,7 @@ class RouterAgent(BaseAgent):
             "complexity": n.complexity.value if n.complexity else None,
             "last_fired": n.last_fired.isoformat() if n.last_fired else None,
             "workspace_file": n.workspace_file,
+            "project_slug": n.project_slug,
         }
 
     async def _classify_request_with_fallback(self, text: str, message: AgentMessage, history: List[Message] = None) -> dict:

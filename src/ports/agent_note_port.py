@@ -24,7 +24,7 @@ class AgentNotePort(ABC):
     - Times: every datetime read back from the store is aware UTC.
     - Legacy: a note without `instruction` reads its `text`; a pre-2026-07-30 map recurrence {type, interval} reads as
       an RRULE; an unreadable recurrence reads as one-time; an unknown complexity reads as None; a missing
-      workspace_file reads as None. A note missing user_id, text or due, or whose due is not a timestamp: no writer
+      workspace_file reads as None; a missing project_slug reads as None. A note missing user_id, text or due, or whose due is not a timestamp: no writer
       produces one; behaviour pending the data audit.
     - Errors: backend errors propagate.
     """
@@ -45,7 +45,7 @@ class AgentNotePort(ABC):
     @abstractmethod
     async def update_note(self, data: NoteUpdate) -> AgentNote:
         """PATCH the user's note: only the fields given change; clear_recurrence and clear_workspace_file set them
-        to None. Returns the note as stored after the update.
+        to None; project_slug is never changed by an update. Returns the note as stored after the update.
 
         Errors: ValueError, nothing written, when the note is absent or foreign, the id is empty, or text exceeds 25
         words. Atomicity: read then update, no precondition; a note deleted between them raises the backend's not-found error (NotFound today).
