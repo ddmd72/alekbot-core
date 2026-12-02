@@ -21,8 +21,12 @@ The topic notes are where this fold matters most, because a note is the only pla
 the session came to understand and nobody wrote into a note is left only in the archive.
 - Append to a topic's note the points this session established about that topic: what was found, what was explained
   and settled, a source worth returning to, a correction of what the note or an earlier session believed. Write each
-  point so it reads on its own months later, without the conversation. A point that rests only on another member's
-  message is written as that member's.
+  point so it reads on its own months later, without the conversation, with what it rests on: the owner's words, a
+  member's words with the member named, a source named, or the agent's conclusion with what it was drawn from. A
+  working conclusion says why it holds and how to apply it. Code puts a line with the fold's date above what you
+  append to a note; a point established on another day of the session carries that day.
+- A correction is appended as a new point naming what it corrects; the earlier point stays as written, so the note
+  shows what changed and when.
 - The agent writes notes while it works, and its tool activity in this session shows what it wrote. Append only what
   is not already there, so a point never stands in a note twice.
 - A topic new in this session gets a Topics item and an append to its note in the same fold: the item links the note,

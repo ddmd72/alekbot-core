@@ -34,3 +34,10 @@ update, merge and repair them, but not to know every record a catalogue holds.
 - Update a record when the session established something about the thing that the agent did not write into it, and
   set its last updated to the day the session established it.
 - Deactivate a record only when the owner's turns say the thing no longer matters to the work.
+
+In a catalogue of the kind materials, add a record for each material the session brought into the work that the
+agent's tool activity and registry_lines show no record for: a file the owner uploaded or linked, a drive file or a
+page opened for the project, a text the agent saved as a file. ref is where the material is: a drive file by its
+drive: ref, a web page by its URL, a file of the project's folder by workspace: followed by the path the session's tool
+activity shows it saved or read at. Code refuses a workspace: path that names no file of the project's folder, so
+write only a path the session shows. use says what the material is for in this work.
