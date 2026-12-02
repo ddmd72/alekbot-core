@@ -620,3 +620,25 @@ def test_built_context_carries_its_lifetime(builder_with_cache):
     assert ctx.cache_lifetime == CacheLifetime.LONG
     assert ctx.provider._cache_config.lifetime == ctx.cache_lifetime
     assert builder_with_cache.build("consolidation", resolved(UserBotConfig())).cache_lifetime == CacheLifetime.STANDARD
+
+
+# ---- a project's own execution beats the owner's main model pin ----
+
+def test_resolve_for_task_without_the_pin_uses_the_tier_model(builder):
+    from src.domain.complexity_settings import ComplexitySettings
+
+    config = resolved(UserBotConfig(model_overrides={"smart": "main-pinned-model"}))
+    settings = ComplexitySettings(tier=PerformanceTier.PERFORMANCE, provider_override="claude")
+    pinned = builder.resolve_for_task("smart", config, settings)
+    free = builder.resolve_for_task("smart", config, settings, apply_model_pin=False)
+
+    assert pinned.model_name == "main-pinned-model"           # the main Smart keeps its pin
+    assert (free.provider_name, free.tier, free.model_name) == ("claude", PerformanceTier.PERFORMANCE,
+                                                                "claude-model-for-performance")
+
+
+def test_resolve_next_provider_without_the_pin_uses_the_tier_model(builder):
+    config = resolved(UserBotConfig(model_overrides={"smart": "main-pinned-model"}))
+    ctx = builder.resolve_next_provider("smart", config, PerformanceTier.PERFORMANCE, attempted={"openai"},
+                                        apply_model_pin=False)
+    assert ctx is not None and ctx.model_name == f"{ctx.provider_name}-model-for-performance"

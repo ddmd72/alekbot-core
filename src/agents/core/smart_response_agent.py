@@ -397,6 +397,7 @@ class SmartResponseAgent(BaseAgent):
                     attempted=attempted,
                     thinking_effort=eff.thinking_effort,
                     cache_lifetime=eff.cache_lifetime,
+                    apply_model_pin=not message.context.get(PROJECT_EXECUTION_KEY),
                 )
                 if override is None:
                     logger.warning(
@@ -503,7 +504,7 @@ class SmartResponseAgent(BaseAgent):
         ctx = self.resolver.context_builder.resolve_for_task(
             "smart", self.user_config,
             ComplexitySettings(tier=setting.tier, provider_override=setting.provider),
-            cache_lifetime=CacheLifetime.LONG,
+            cache_lifetime=CacheLifetime.LONG, apply_model_pin=False,
         )
         return ExecutionOverride.for_context(ctx, setting.thinking_effort, pinned=True)
 

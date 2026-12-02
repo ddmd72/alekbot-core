@@ -224,7 +224,8 @@ either history key is set.
   use), so a changed router token or config reaches an active user within the hour.
 - **A complexity default always applies when `task_complexity` is present.** `agent_tiers["smart"]` is the tier only
   when the context carries no (valid) complexity. A `model_overrides` pin beats any tier in both cases
-  (`AgentContextBuilder._build`).
+  (`AgentContextBuilder._build`), except on a project turn: the project's execution setting (and its provider rotation)
+  builds with `apply_model_pin=False`, so the owner's main pin never replaces the project's provider and tier.
 - **Merge is per field, one reading.** `EffectiveConfig.complexity_settings` is the only merge of the levels onto the
   defaults; the reminder SLA clock uses it too (the task takes the resolver), so the clock and the work agree
   (`src/services/execute_reminder_task.py`; the split reading killed a reminder at the wrong budget). A partial

@@ -143,6 +143,7 @@ class TaskExecutionResolver:
         attempted: set[str],
         thinking_effort: Optional[str] = None,
         cache_lifetime: CacheLifetime = CacheLifetime.STANDARD,
+        apply_model_pin: bool = True,
     ) -> Optional[ExecutionOverride]:
         """Build an ``ExecutionOverride`` on the next allowed provider (same
         tier) for cross-provider execution retry (provider rotation).
@@ -158,6 +159,7 @@ class TaskExecutionResolver:
             tier=tier,
             attempted=attempted,
             cache_lifetime=cache_lifetime,
+            apply_model_pin=apply_model_pin,
         )
         if execution_context is None:
             return None
