@@ -147,7 +147,7 @@ class ProjectCommandService:
                  handoff: "ChannelSessionHandoff", notification_state: NotificationStatePort,
                  channel_info: Optional[ChatChannelInfoPort],
                  main_setting: Callable[[str], Awaitable[ProjectExecutionSetting]],
-                 new_id: Callable[[], str] = _new_id, clock: Callable[[], datetime] = _utcnow) -> None:
+                 new_id: Callable[[], str] = _new_id) -> None:
         self._store = store
         self._sessions = sessions
         self._packages = packages
@@ -160,7 +160,7 @@ class ProjectCommandService:
         self._channel_info = channel_info
         self._main_setting = main_setting
         self._new_id = new_id
-        self._clock = clock
+        self._clock: Callable[[], datetime] = _utcnow     # when a close is recorded (tests set it)
 
     def usage_fields(self) -> Dict[str, str]:
         """The `types` and `modules` fields of the usage and list texts, from the loaded packages."""

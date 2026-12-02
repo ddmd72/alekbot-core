@@ -16,7 +16,7 @@ Callers:
 """
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, Mapping, Optional, Protocol, TYPE_CHECKING
+from typing import Any, Callable, Dict, Mapping, Optional, Protocol, Sequence, TYPE_CHECKING
 
 from ..domain.agent import AgentMessage, AgentIntent, AgentResponse, AgentStatus, DeliveryItem
 from ..domain.drive_note import DRIVE_NOTE_ERASE_DELIVERY
@@ -35,6 +35,7 @@ from ..domain.project_draft_receipt import SAVE_BUTTON_PLATFORMS as PROJECT_SAVE
 from ..domain.project_draft_receipt import button_label as project_button_label
 from ..domain.project_draft_receipt import render as render_project_draft
 from ..domain.project_draft_receipt import save_button_message as project_save_button
+from ..domain.project_close_reminders import CloseReminder, close_reminders_frame, render_close_reminders
 from ..domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY
 from ..domain.project_turn_keys import (
     LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, TOOL_ACTIVITY_METADATA_KEY,
@@ -989,6 +990,61 @@ class UserNotificationService:
             return False
         logger.info(f"📬 [Notification] Project draft posted for {user_id[:8]}")
         return True
+
+    async def post_closed_project_reminders(self, user_id: str, slug: str,
+                                            reminders: Sequence[CloseReminder]) -> bool:
+        """The open reminders of the project `slug` the owner just closed, posted to his primary chat in his UI language
+        (literally: the labels are stored text) with the question what to keep, move or cancel, then stored in the
+        primary session as the pair `close_reminders_frame` (user) + the message (model), the memory-review shape
+        (`domain/project_close_reminders.py`), so Smart reads it on his next turn there. Nothing without reminders,
+        localization, an active owner or a primary chat (logged); a pair that is not stored after the post is logged.
+        Returns whether the message was posted."""
+        if not reminders:
+            return False
+        strings = await self.ui_strings(user_id)
+        if strings is None:
+            logger.error(f"[Notification] No localization wired: reminders of closed {slug} not posted for {user_id[:8]}")
+            return False
+        primary = await self._active_primary(user_id)
+        if primary is None:
+            logger.warning(f"[Notification] No primary chat for {user_id[:8]}: reminders of closed {slug} not posted")
+            return False
+        response_channel = self._channel_factory.create(platform=primary.platform, channel_id=primary.channel_id)
+        if not response_channel:
+            logger.warning(f"[Notification] Cannot create channel for closed-project reminders: platform={primary.platform}")
+            return False
+        text = render_close_reminders(slug, reminders, strings)
+        try:
+            await response_channel.send_literal(text)
+        except Exception as exc:
+            logger.error(f"[Notification] Reminders of closed {slug} not posted for {user_id[:8]}: "
+                         f"{type(exc).__name__}: {exc}", exc_info=True)
+            return False
+        logger.info(f"📬 [Notification] {len(reminders)} reminder(s) of closed {slug} posted for {user_id[:8]}")
+        if self._session_store is None:
+            logger.error(f"[Notification] No session store: the reminders of closed {slug} are not in history")
+            return True
+        try:
+            await self._session_store.append_messages_batch(
+                session_id=session_id_for(user_id, primary.channel_id),
+                owner_id=user_id,
+                messages=[Message(role="user", parts=[MessagePart(text=close_reminders_frame(slug))]),
+                          Message(role="model", parts=[MessagePart(text=text, full_text=text)])],
+                raise_on_error=True)
+        except Exception:
+            logger.error(f"[Notification] Reminders pair of closed {slug} not stored for {user_id[:8]}", exc_info=True)
+        return True
+
+    async def _active_primary(self, user_id: str) -> Optional["NotificationChannel"]:
+        """The owner's primary chat when he is active; None otherwise and on a failed read (logged)."""
+        try:
+            if self._inactive_users is not None and await self._inactive_users.is_inactive(user_id):
+                logger.warning(f"🔒 [Notification] User {user_id[:8]} is inactive (account lock): nothing posted")
+                return None
+            return await self._state_repo.get_primary(user_id)
+        except Exception as exc:
+            logger.error(f"[Notification] Primary chat of {user_id[:8]} not read: {exc}", exc_info=True)
+            return None
 
     async def notify_document_link(
         self,

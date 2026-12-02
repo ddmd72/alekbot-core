@@ -18,6 +18,7 @@ from ..ports.notification_state_port import NotificationStatePort
 from ..ports.security_port import SecurityPort
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..services.channel_binding_service import ChannelBindingService
+from ..services.project_close_reminders import ProjectCloseReminders
 from ..services.project_command_service import ProjectCommandService
 from ..services.project_draft_service import ProjectDraftApplier, ProjectDraftService
 from ..services.project_management_service import ProjectManagementService
@@ -39,12 +40,14 @@ class ProjectDrafts:
 class ProjectManagementDeps:
     """What the projects specialist's service needs besides the drafts: the `$project` service it writes through, the
     channel bindings and the primary chats it reads where a turn is from, the providers' tier models it prices, and the
-    owner's main Smart setting its costs are compared with."""
+    owner's main Smart setting its costs are compared with; the notice of a closed project's open reminders (None:
+    none is sent)."""
     commands: Optional[ProjectCommandService]
     bindings: ChannelBindingService
     notification_state: NotificationStatePort
     catalogue: ProviderCatalogue
     main_setting: Callable[[str], Awaitable[ProjectExecutionSetting]]
+    close_reminders: Optional[ProjectCloseReminders] = None
 
 
 def build_project_drafts(db_client: Any, env_config: EnvironmentConfig, projects: Projects, *,
@@ -64,7 +67,8 @@ def build_project_drafts(db_client: Any, env_config: EnvironmentConfig, projects
         manager = ProjectManagementService(
             store=projects.store, packages=projects.packages, drafts=drafts, commands=management.commands,
             bindings=management.bindings, notification_state=management.notification_state, security=security,
-            catalogue=management.catalogue, main_setting=management.main_setting)
+            catalogue=management.catalogue, main_setting=management.main_setting,
+            close_reminders=management.close_reminders)
         for kind in (ProjectDraftKind.CREATE, ProjectDraftKind.BIND, ProjectDraftKind.ATTACH, ProjectDraftKind.DETACH,
                      ProjectDraftKind.MODEL, ProjectDraftKind.UNBIND, ProjectDraftKind.ARCHIVE):
             appliers[kind] = manager

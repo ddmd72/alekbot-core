@@ -56,6 +56,7 @@ from src.composition.project_setup import (
     main_setting_source,
     project_skill_source,
 )
+from src.services.project_close_reminders import ProjectCloseReminders
 from src.services.project_command_service import ProjectCommandService
 from src.services.project_fold_scheduler import ProjectFoldScheduler
 from src.services.project_prompt_service import ProjectPromptService
@@ -271,7 +272,11 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         management=ProjectManagementDeps(commands=project_commands, bindings=routing.channel_binding_service,
                                          notification_state=notifications.state_repo,
                                          catalogue=container.config_service.built_in.catalogue,
-                                         main_setting=main_setting))
+                                         main_setting=main_setting,
+                                         close_reminders=ProjectCloseReminders(
+                                             notes=container.notes_adapter, users=identity.user_repo,
+                                             recurrence=container.recurrence_adapter,
+                                             notifier=notifications.service)))
     container.project_texts = drafts.texts
     container.project_management = drafts.management
     device_auth = build_device_auth(db_client, env_config, session_service=identity.session_service,

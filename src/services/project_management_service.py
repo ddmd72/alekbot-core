@@ -40,7 +40,8 @@ around the model on both ends:
   run their own checks themselves (the channel still holds the project, the modules or the model did not change since
   the proposal, no fold is pending; `close_project` for a close). A refusal raises `ProjectDraftRefused` carrying the
   command's own reply (a read that failed or a fold being written keeps the draft for another press); a done save
-  answers with that reply.
+  answers with that reply. A done close then lists the project's open reminders in the owner's primary chat
+  (`ProjectCloseReminders`; none: no message), which never changes the save's answer.
 """
 import secrets
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -94,6 +95,7 @@ from ..utils.logger import logger
 
 if TYPE_CHECKING:
     from .channel_binding_service import ChannelBindingService
+    from .project_close_reminders import ProjectCloseReminders
     from .project_command_service import ProjectCommandService
 
 MainSetting = Callable[[str], Awaitable[ProjectExecutionSetting]]
@@ -117,7 +119,8 @@ class ProjectManagementService:
     def __init__(self, *, store: ProjectStorePort, packages: ProjectPackages, drafts: ProjectDraftRepository,
                  commands: "ProjectCommandService", bindings: "ChannelBindingService",
                  notification_state: NotificationStatePort, security: SecurityPort, catalogue: ProviderCatalogue,
-                 main_setting: MainSetting, code_source: Callable[[], str] = _draw_code) -> None:
+                 main_setting: MainSetting, code_source: Callable[[], str] = _draw_code,
+                 close_reminders: Optional["ProjectCloseReminders"] = None) -> None:
         self._store = store
         self._packages = packages
         self._drafts = drafts
@@ -128,6 +131,7 @@ class ProjectManagementService:
         self._catalogue = catalogue
         self._main_setting = main_setting
         self._code_source = code_source
+        self._close_reminders = close_reminders     # None: a close lists no reminders (tests, no notes store)
 
     # ------------------------------------------------------------------------------------------------ where and what
 
@@ -478,8 +482,11 @@ class ProjectManagementService:
                 fresh=option == FRESH_START), draft)
         await self._check(user_id, {"reason": draft.reason}, None, draft)
         if isinstance(payload, ArchivePayload):
-            return self._done(await self._commands.close_project(user_id, slug, payload.outcome,
-                                                                 channel_id=payload.channel_id), draft)
+            reply = self._done(await self._commands.close_project(user_id, slug, payload.outcome,
+                                                                  channel_id=payload.channel_id), draft)
+            if self._close_reminders is not None:
+                await self._close_reminders.tell(user_id, slug)
+            return reply
         if isinstance(payload, UnbindPayload):
             return self._done(await self._commands.unbind_here(user_id, payload.channel_id, slug), draft)
         change = (self._commands.add_module_here if draft.kind is ProjectDraftKind.ATTACH else self._commands.detach_here)

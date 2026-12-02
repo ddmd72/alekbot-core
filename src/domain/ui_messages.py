@@ -359,6 +359,9 @@ class UIMessage(Enum):
     PROJECT_REOPEN_DRAFT = "project_reopen_draft"
     PROJECT_REOPEN_BUTTON = "project_reopen_button"
     PROJECT_REOPENED = "project_reopened"
+    PROJECT_CLOSED_REMINDERS = "project_closed_reminders"
+    PROJECT_CLOSED_REMINDER_ONCE = "project_closed_reminder_once"
+    PROJECT_CLOSED_REMINDER_REPEATS = "project_closed_reminder_repeats"
     # A draft of a project's owner text (decision `project_owner_texts_by_draft.md`): the header of the literal notice
     # (by who drafted it), the reason line ({reason} is model text, sent literally), the part named ({heading} is the
     # template's Brief heading), the Save button, and every outcome of the save, by click or by `$project save`.
