@@ -41,6 +41,13 @@ covers:
   src/infrastructure/project_text_tools.py
   src/composition/project_*.py
   src/infrastructure/project_flags.py
+  src/agents/projects_agent.py
+  src/services/project_management_service.py
+  src/infrastructure/project_management_tools.py
+  src/domain/project_proposal.py
+  src/domain/project_catalogue.py
+  src/domain/project_cost_table.py
+  src/domain/project_management_texts.py
   src/skills/projects/
 -->
 # Project channels: engineering map
@@ -207,7 +214,11 @@ Grammar: `src/domain/project_command.py`. Flows: `ProjectCommandService` (the ha
 - **SAVE** (`$project save CODE`): the owner's save of a draft of the project's Brief or `rules.md`, from any chat
   (`ConversationHandler._project_save` over `ProjectDraftService.save`; the Save button's click ends in the same call
   through `ProjectDraftSaveChoice`). See § 7.
-- `model`, `brief`, `rules` are reserved words that answer "not available yet"; `save` is reserved too.
+- `model`, `brief`, `rules` are reserved words that answer "tell me in the project's channel what you want; I'll
+  propose it" (`PROJECT_TALK_INSTEAD`): changes are proposed by the projects specialist (§ 8); `save` is reserved too.
+- The BIND and create steps are also public methods (`bind_refusal`, `create_here`, `create_unbound`, `bind_here`,
+  each returning `ProjectApplied`) that the projects specialist's save calls, so a click writes through the same code
+  as the command.
 
 `$new` / `$reset` from the owner in the workroom enqueue the `new` fold instead of a topic marker. `$agent` refuses a
 project channel; `$geo` refuses it like any bound channel.
@@ -243,6 +254,37 @@ rules through `WorkspaceService.replace_owner_file` under the generation the dra
 `replace_background` of `state.md` with only that section replaced (`replace_section_body`, one retry on a generation
 conflict), then `ProjectStorePort.replace_state_snapshot`. `SAVED` takes effect from the next message,
 `SAVED_NEXT_FOLD` once the stored fold is cut.
+
+### 8. The projects specialist (`manage_project`)
+
+The owner describes the work in words; the specialist proposes the whole setup and the owner confirms with one click.
+`ProjectsAgent` (`internal=True`, lazy, `NO_RETRY_POLICY`) is offered by Smart under its own gate (`_offer_projects`):
+the owner's interactive Slack turn, no call chain, and a place from `ProjectManagementService.place`: his project's
+channel (`PROJECT`), an unbound channel that passes every BIND check (`UNBOUND`, `bind_refusal` is None), or his
+primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself before any model call.
+
+- **What the model reads** (after `PROMPT_CACHE_BOUNDARY`): the place, the catalogue (`render_catalogue`: built types and
+  modules only, purpose from `SKILL.md`/`AGENT.md`, parameters from `module.yaml`; Work and Case are named as not built),
+  and the cost table (`build_cost_table`: Smart's providers × ECO..ULTRA from `ProviderCatalogue`, output price from
+  `billing.output_price`, a class by fixed thresholds ≤3 / ≤12 / ≤30 / above, USD per million output tokens, and the
+  ratio to the owner's main Smart setting; an unpriced model is "unknown", never free).
+- **Tools** (`project_management_tools.declarations`): `get_project` and `list_projects` everywhere (`list_projects`
+  answers only in the primary chat; in a project channel `get_project` reads only that project), `propose_new_project`
+  in `UNBOUND` and `PRIMARY`, `propose_bind` in `UNBOUND`.
+- **A proposal is a draft** of kind `create` (`NewProjectPayload`: type, modules, Brief, execution, the place's channel
+  or none, the reasons, the cost class and ratio) or `bind` (`BindPayload`), stored through the one draft store and
+  delivered as `PROJECT_DRAFT_DELIVERY` with a button labelled by kind ("Create project here", "Create without a
+  channel", "Bind here"). Code checks at proposal: slug rules, the name free (else "propose_bind binds it" in a channel),
+  `packages.compose`, Brief caps and no `## ` line, a Smart provider/tier/effort that exists, every BIND check, the
+  security check (UNTRUSTED) of every model-written text. A repeat guard (`claim_proposal`, a 7-day record keyed by
+  kind + place + essentials) refuses the identical proposal twice in one place; `set_current_proposal` makes the newest
+  proposal of a place the only one that can be saved.
+- **The click** (`ProjectDraftService.save` → `ProjectManagementService.apply`): the draft must still be the place's
+  current proposal (else `STALE`), every check runs again (a changed answer is `PROJECT_PROPOSAL_CHANGED`, a project made
+  meanwhile `PROJECT_PROPOSAL_EXISTS`, a bind's project gone `PROJECT_PROPOSAL_NO_PROJECT`, a failed read `UNAVAILABLE`
+  and the draft is kept), then `create_here` / `create_unbound` / `bind_here` write through the `$project` code with the
+  Brief inserted into the skeleton's Brief section (`with_brief`) and the chosen execution, not a copy of the main
+  setting. Only the draft's owner can save it.
 
 ## Invariants and traps
 
