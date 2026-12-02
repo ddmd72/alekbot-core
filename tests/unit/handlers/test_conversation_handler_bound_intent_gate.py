@@ -51,11 +51,12 @@ class _Bindings:
     def __init__(self, existing=None) -> None:
         self.saved = existing
         self.bind = AsyncMock(side_effect=self._bind)
+        self.bind_if_absent = AsyncMock(side_effect=self._bind_if_absent)
 
     async def _bind(self, binding) -> None:
         self.saved = binding
 
-    async def bind_if_absent(self, binding, *, replaceable_kind=None) -> bool:
+    async def _bind_if_absent(self, binding, *, replaceable_kind=None) -> bool:
         """The port's conditional write: only over no binding, or over one of `replaceable_kind`."""
         if self.saved is not None and self.saved.kind != replaceable_kind:
             return False
@@ -100,6 +101,7 @@ class TestBindingRefusal:
 
         assert _sent(channel) == [_ui(UIMessage.AGENT_BIND_REFUSED)]
         bindings.bind.assert_not_called()
+        bindings.bind_if_absent.assert_not_called()
         assert bindings.saved is None
 
     async def test_a_refusal_leaves_an_existing_binding_as_it_was(self):
