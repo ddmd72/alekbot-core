@@ -336,8 +336,8 @@ class ProjectFoldTask:
             result = await self._call(run, seqs, retry_blocks, live_state)
             application = fold_ctx.compute(result.fold, live.texts)
             if not application.ok:
-                logger.error("[ProjectFold] %s: second answer failed %d checks; nothing written", run.slug,
-                               len(application.violations))
+                self._log_by_cap(run, "[ProjectFold] %s: second answer failed %d checks; nothing written", run.slug,
+                                 len(application.violations))
                 raise self._by_cap(run)
         await self._size_check(run, fold_ctx, application, live.texts)
         for relative in application.appends:            # the notes the output appends to, as they are now
@@ -417,7 +417,7 @@ class ProjectFoldTask:
         """One fold call within the dispatch deadline; any failure ends the delivery (`_Answer`)."""
         left = FOLD_DEADLINE_S - (self._monotonic() - run.started) - DEADLINE_RESERVE_S
         if left < self._agent_budget_s:
-            logger.error("[ProjectFold] %s: %ds left, under one call's budget; no call", run.slug, int(left))
+            self._log_by_cap(run, "[ProjectFold] %s: %ds left, under one call's budget; no call", run.slug, int(left))
             raise self._by_cap(run)
         run.calls += 1
         try:
@@ -428,7 +428,7 @@ class ProjectFoldTask:
             logger.warning("[ProjectFold] %s: no fold agent: %s", run.slug, e)
             raise _Answer(SKIPPED)
         except Exception as e:      # a timeout, a provider error past the agent's own retries
-            logger.error("[ProjectFold] %s: the call raised %s: %s", run.slug, type(e).__name__, e)
+            self._log_by_cap(run, "[ProjectFold] %s: the call raised %s: %s", run.slug, type(e).__name__, e)
             raise self._by_cap(run)
         if response.status is AgentStatus.SUCCESS and isinstance(response.result, FoldCallResult):
             return response.result
@@ -436,7 +436,7 @@ class ProjectFoldTask:
         if error.startswith(_AGENT_FAILED_PREFIX):
             error = error[len(_AGENT_FAILED_PREFIX):]
         code = error.split(":", 1)[0].strip()
-        logger.error("[ProjectFold] %s: the call failed (%s)", run.slug, code or response.status.value)
+        self._log_by_cap(run, "[ProjectFold] %s: the call failed (%s)", run.slug, code or response.status.value)
         if code in (FOLD_STALE_FRAME, FOLD_NO_FRAME):
             raise _Answer(STALE_FRAME)
         if code == FOLD_NO_PROJECT:
@@ -446,6 +446,12 @@ class ProjectFoldTask:
         if code == FOLD_BAD_INPUT:
             raise _Answer(FAILED)
         raise self._by_cap(run)     # the prompt, an invalid answer, a transient error, a timeout, the breaker
+
+    @staticmethod
+    def _log_by_cap(run: _Run, message: str, *args: Any) -> None:
+        """A failure that `_by_cap` answers: WARNING while another delivery will try again (not an alert), ERROR on
+        the final one, which ends `failed` and is the one ops alerting picks up."""
+        (logger.warning if run.retry_count + 1 < MAX_FOLD_DELIVERIES else logger.error)(message, *args)
 
     @staticmethod
     def _by_cap(run: _Run) -> _Answer:
@@ -749,7 +755,7 @@ class _Applier:
                 await self._refused(path, e)
             await self._landed(path, entry.generation)
             return
-        logger.error("[ProjectFold] %s: %s kept changing under the fold", self.project.slug, relative)
+        logger.warning("[ProjectFold] %s: %s kept changing under the fold", self.project.slug, relative)
         raise _Answer(RETRY, 503)
 
     async def _recheck_failed(self, path: str, warning: str) -> None:

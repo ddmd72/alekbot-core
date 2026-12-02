@@ -367,22 +367,27 @@ async def test_two_check_failures_write_and_store_nothing(kit_db):
     assert all(world.fold_versions(p) == [] for p in (STATE, LOG, REVIEW))
 
 
-async def test_two_check_failures_are_logged_at_error_level(kit_db, caplog):
+def _levels(caplog, text: str) -> set:
+    return {r.levelname for r in caplog.records if text in r.getMessage()}
+
+
+@pytest.mark.parametrize("retry, level", [(0, "WARNING"), (2, "ERROR")], ids=["not_final", "final"])
+async def test_two_check_failures_log_error_only_on_the_final_delivery(kit_db, caplog, retry, level):
     world = await _world(kit_db)
     world.answers = [_fold(status="won"), _fold(status="won")]
-    await world.deliver()
-    assert any(r.levelname == "ERROR" and "second answer failed" in r.getMessage() for r in caplog.records)
+    await world.deliver(retry=retry)
+    assert _levels(caplog, "second answer failed") == {level}
 
 
-async def test_a_raising_agent_call_is_logged_at_error_level(kit_db, caplog):
+@pytest.mark.parametrize("retry, level", [(0, "WARNING"), (2, "ERROR")], ids=["not_final", "final"])
+async def test_a_raising_agent_call_logs_error_only_on_the_final_delivery(kit_db, caplog, retry, level):
     world = await _world(kit_db)
 
     async def boom(*args, **kwargs):
         raise RuntimeError("provider down")
-    world._run_fold = boom
     world.task._run_fold = boom
-    assert (await world.deliver())[1] == 503
-    assert any(r.levelname == "ERROR" and "the call raised" in r.getMessage() for r in caplog.records)
+    await world.deliver(retry=retry)
+    assert _levels(caplog, "the call raised") == {level}
 
 
 async def test_a_template_that_does_not_compose_fails(kit_db):
