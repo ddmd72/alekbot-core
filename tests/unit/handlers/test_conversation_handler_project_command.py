@@ -112,6 +112,17 @@ async def test_parse_errors_answer_usage_or_the_slug_rule():
     assert commands.calls == []
 
 
+@pytest.mark.parametrize("lang", ["en", "uk", "fr", "es"])
+def test_the_usage_names_every_typed_command_including_the_save_of_a_draft(lang):
+    """A draft's button can fail to arrive or to work; the pasted command is the owner's other way to save it."""
+    from src.domain.project_draft_receipt import SAVE_COMMAND
+    lines = _text(lang, M.PROJECT_USAGE, types="`goal`", modules="`learning`").split("\n")
+    commands = [line.split("`")[1] for line in lines if line.startswith("- `")]
+    assert commands == ["$project NAME TYPE [MODULE ...]", "$project NAME", "$project add MODULE", "$project",
+                        "$project off", f"{SAVE_COMMAND} CODE"]
+    assert len(lines) == 8                     # the heading, the six commands, the line on changes asked in words
+
+
 async def test_a_raising_service_answers_failed():
     assert await _reply(_handler(Commands(fails=True)), "project off") == _text("en", M.PROJECT_FAILED)
 
