@@ -144,3 +144,45 @@ class TestChannelBindingDomain:
         assert binding.agent_type == "translator"
         assert binding.intent == "translate"
         assert binding.created_by == "user_abc"
+
+
+class TestConditionalWrites:
+    """`bind_if_absent` / `unbind_if` over a binding fake with semantics: the cache holds what was written, and a
+    write that lost drops the cached entry, so the next `get` reads the store."""
+
+    @staticmethod
+    def _counted():
+        from tests.support.fact_review_world import FakeChannelBindings
+
+        class Counted(FakeChannelBindings):
+            reads = 0
+
+            async def get(self, channel_id):
+                Counted.reads += 1
+                return await super().get(channel_id)
+        Counted.reads = 0
+        return Counted()
+
+    async def test_a_written_bind_is_cached(self):
+        port = self._counted()
+        service = ChannelBindingService(port=port)
+        assert await service.bind_if_absent(_make_binding()) is True
+        assert await service.get("C123") == _make_binding() and port.reads == 0
+
+    async def test_a_lost_bind_drops_the_cache_and_the_next_get_reads_the_store(self):
+        port = self._counted()
+        service = ChannelBindingService(port=port)
+        await service.get("C123")                                   # caches "unbound"
+        port.bindings["C123"] = _make_binding(agent_type="tutor")   # another writer
+        assert await service.bind_if_absent(_make_binding()) is False
+        assert (await service.get("C123")).agent_type == "tutor" and port.reads == 2
+
+    async def test_a_written_unbind_is_cached_and_a_lost_one_drops_the_cache(self):
+        port = self._counted()
+        service = ChannelBindingService(port=port)
+        port.bindings["C123"] = _make_binding()
+        assert await service.unbind_if("C123", kind="agent") is True
+        assert await service.get("C123") is None and port.reads == 0
+        port.bindings["C123"] = _make_binding(agent_type="tutor")
+        assert await service.unbind_if("C123", kind="project") is False
+        assert (await service.get("C123")).agent_type == "tutor" and port.reads == 1

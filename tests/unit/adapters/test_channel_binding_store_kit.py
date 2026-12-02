@@ -1,18 +1,21 @@
 """ChannelBindingPort kit (P11, G3 store 3): the docstring of `src/ports/channel_binding_port.py` checked against
 `FirestoreChannelBindingAdapter` on the evaluating Firestore fake (H1), with the index refusal ON (the adapter issues no
-query). Assertions are on the raw stored documents and on what `get` returns.
+query). Assertions are on the raw stored documents and on what `get` returns. The conditional writes (`bind_if_absent`,
+`unbind_if`) read and write in one transaction: a binding stored meanwhile is never overwritten or deleted.
 
 `_adapter(db)` is the one place the adapter is constructed.
 """
+import asyncio
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from src.adapters.firestore_channel_binding_adapter import FirestoreChannelBindingAdapter
-from src.domain.channel_binding import ChannelBinding
+from src.domain.channel_binding import BINDING_KIND_AGENT, BINDING_KIND_PROJECT, ChannelBinding
 from src.domain.companion_config import CompanionConfig, CompanionTextMode
 from src.domain.fact_domains import Domain, config_key
+from tests.support.redelivery_world import Rendezvous, require
 
 INDEXES_FILE = Path(__file__).resolve().parents[3] / "config" / "firestore.indexes.json"
 COL = "eval_channel_bindings"
@@ -131,3 +134,100 @@ async def test_a_project_binding_round_trips_its_kind_and_slug_and_an_old_docume
                         "companion_config": None}
     old = await store.adapter.get("C2")
     assert old is not None and (old.kind, old.project_slug, old.is_project) == ("agent", None, False)
+
+
+# --- conditional writes (C2) ----------------------------------------------------------------------------------------
+
+def project(channel_id="C1", created_by="u1", slug="demo-project") -> ChannelBinding:
+    return ChannelBinding(channel_id=channel_id, agent_type=BINDING_KIND_PROJECT, intent=BINDING_KIND_PROJECT,
+                          created_by=created_by, kind=BINDING_KIND_PROJECT, project_slug=slug)
+
+
+async def test_bind_if_absent_writes_the_whole_document_on_a_free_channel(store):
+    assert await store.adapter.bind_if_absent(project()) is True
+    await _adapter(store.db).save(project(channel_id="C2"))
+    expected = dict(store.docs["C2"], channel_id="C1")
+    assert store.docs["C1"] == expected
+    assert await store.adapter.get("C1") == project()
+
+
+async def test_bind_if_absent_replaces_only_the_replaceable_kind(store):
+    await store.adapter.save(binding())
+    assert await store.adapter.bind_if_absent(binding(created_by="u2"), replaceable_kind=BINDING_KIND_AGENT) is True
+    assert store.docs["C1"]["created_by"] == "u2"
+    assert await store.adapter.bind_if_absent(project()) is False                 # an agent binding, no replaceable kind
+    assert store.docs["C1"]["created_by"] == "u2" and store.docs["C1"]["kind"] == BINDING_KIND_AGENT
+
+
+@pytest.mark.parametrize("replaceable", [BINDING_KIND_AGENT, None])
+async def test_bind_if_absent_never_replaces_a_project_binding(store, replaceable):
+    await store.adapter.save(project())
+    before = dict(store.docs["C1"])
+    assert await store.adapter.bind_if_absent(binding(), replaceable_kind=replaceable) is False
+    assert store.docs["C1"] == before
+
+
+async def test_a_legacy_document_without_kind_counts_as_an_agent_binding(store):
+    raw_binding(store, None)
+    assert await store.adapter.bind_if_absent(project(), replaceable_kind=BINDING_KIND_AGENT) is True
+    raw_binding(store, None)
+    assert await store.adapter.unbind_if("C1", kind=BINDING_KIND_AGENT) is True
+    assert "C1" not in store.docs
+
+
+async def test_two_binds_racing_on_a_free_channel_bind_one(store):
+    rv = Rendezvous(parties=2)
+    real_get = store.adapter._collection.document
+
+    def document(channel_id):
+        ref = real_get(channel_id)
+        original = ref.get
+
+        async def get(*a, **kw):
+            snap = await original(*a, **kw)
+            await rv.arrive()
+            return snap
+        ref.get = get
+        return ref
+
+    store.adapter._collection.document = document
+
+    async def bind(created_by):
+        try:
+            return await store.adapter.bind_if_absent(project(created_by=created_by))
+        finally:
+            rv.done()
+
+    results = await asyncio.gather(bind("u1"), bind("u2"))
+    require(rv.met and not rv.stalled, "both binds read the channel before either committed")
+    assert sorted(results) == [False, True]
+    winner = "u1" if results[0] else "u2"
+    assert store.docs["C1"]["created_by"] == winner
+
+
+@pytest.mark.parametrize("kw", [{"kind": BINDING_KIND_PROJECT, "owner": "u1", "slug": "demo-project"},
+                                {"kind": BINDING_KIND_PROJECT}, {"kind": BINDING_KIND_PROJECT, "owner": "u1"}])
+async def test_unbind_if_deletes_a_matching_binding(store, kw):
+    await store.adapter.save(project())
+    assert await store.adapter.unbind_if("C1", **kw) is True
+    assert "C1" not in store.docs
+
+
+@pytest.mark.parametrize("kw", [{"kind": BINDING_KIND_AGENT}, {"kind": BINDING_KIND_PROJECT, "owner": "u2"},
+                                {"kind": BINDING_KIND_PROJECT, "owner": "u1", "slug": "garden-plan"}])
+async def test_unbind_if_leaves_a_binding_that_does_not_match(store, kw):
+    await store.adapter.save(project())
+    before = dict(store.docs["C1"])
+    assert await store.adapter.unbind_if("C1", **kw) is False
+    assert store.docs["C1"] == before
+
+
+async def test_unbind_if_on_a_free_channel_writes_nothing(store):
+    assert await store.adapter.unbind_if("C1", kind=BINDING_KIND_AGENT) is False
+    assert "C1" not in store.docs
+
+
+async def test_unbind_if_removes_an_agent_binding_without_owner_or_slug(store):
+    await store.adapter.save(binding())
+    assert await store.adapter.unbind_if("C1", kind=BINDING_KIND_AGENT) is True
+    assert "C1" not in store.docs

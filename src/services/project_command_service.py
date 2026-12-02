@@ -70,10 +70,8 @@ class _CheckFailed(Exception):
     """A read the decision needs failed: the command answers PROJECT_CHECK_FAILED and writes nothing more."""
 
 
-def render_module(module: Union[AttachedModule, ModuleArg]) -> str:
+def render_module(module: AttachedModule) -> str:
     """A module in the grammar's own form: `name` or `name:k=v,k=v1,v2`."""
-    if isinstance(module, ModuleArg):
-        return module.render()
     if not module.params:
         return module.name
     items = [f"{key}={','.join(value) if isinstance(value, list) else value}" for key, value in module.params.items()]

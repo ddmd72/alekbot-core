@@ -1166,3 +1166,117 @@ class TestProjectChannelTarget:
         assert turn.kind is TurnKind.BACKGROUND and turn.text == "[System: async document ready — Plan]"
         assert "docs/plan.docx" in turn.answer
         rig.store.append_messages_batch.assert_not_awaited()
+
+
+class TestProjectWorkroomIsNoFallback:
+    """The last-active fallback of `resolve_channel` skips a project's workroom (PROJECT_CHANNELS_RFC §5.8): reached
+    only when a stored primary is gone, since `$project` binds only with one. Fakes with semantics for the
+    notification state and the bindings, the real `ProjectSessionTarget`, the real session store on the fake."""
+
+    async def _world(self, *, last=("slack", "C0PROJ1"), binding="own", primary=None, target=True):
+        from datetime import datetime, timezone
+
+        from src.adapters.file_localization_adapter import FileLocalizationAdapter
+        from src.adapters.firestore_session_store import FirestoreSessionStore
+        from src.domain.channel_binding import BINDING_KIND_PROJECT, ChannelBinding
+        from src.services.localization_service import LocalizationService
+        from src.services.project_session_target import ProjectSessionTarget
+        from tests.support.fact_review_world import FakeChannelBindings, FakeNotificationState, RecordingChannelFactory
+        from tests.support.firestore_eval import EvalDb
+
+        state = FakeNotificationState(datetime(2026, 11, 2, tzinfo=timezone.utc))
+        await state.save("u1", *last)
+        if primary is not None:
+            await state.save_primary("u1", *primary)
+        bindings = FakeChannelBindings()
+        owners = {"own": "u1", "other": "u2"}
+        if binding in owners:
+            bindings.bindings["C0PROJ1"] = ChannelBinding(
+                channel_id="C0PROJ1", agent_type="project", intent="project", created_by=owners[binding],
+                kind=BINDING_KIND_PROJECT, project_slug="demo-project")
+        elif binding == "agent":
+            bindings.bindings["C0PROJ1"] = ChannelBinding(channel_id="C0PROJ1", agent_type="tutor",
+                                                           intent="tutor_chat", created_by="u1")
+        sessions = FirestoreSessionStore(EvalDb(), collection_prefix="eval_")
+        channels = RecordingChannelFactory()
+        service = UserNotificationService(
+            state_repo=state, channel_factory=channels, coordinator=MagicMock(), notification_sla={},
+            localization=LocalizationService(FileLocalizationAdapter()), session_store=sessions,
+            project_target=ProjectSessionTarget(bindings, MagicMock()) if target else None)
+        return service, channels, bindings, sessions
+
+    @pytest.mark.parametrize("binding", ["own", "other"])
+    async def test_a_project_bound_last_active_channel_gets_nothing(self, binding):
+        from src.domain.ui_messages import UIMessage
+        service, channels, _, sessions = await self._world(binding=binding)
+        assert await service.resolve_channel("u1") is None
+        assert await service.notify_raw("u1", "a1", "Reminder: topic alpha") is False
+        assert await service.notify_ui_notice("u1", "a1", UIMessage.FACTS_PIN_RESET_DONE_NOTICE, time="now") is False
+        assert channels.sent == [] and channels.sent_literal == []
+        assert (await sessions.load_session("u1:C0PROJ1")).history == []
+
+    @pytest.mark.parametrize("binding", [None, "agent"])
+    async def test_an_ordinary_or_agent_last_active_channel_is_returned(self, binding):
+        service, *_ = await self._world(binding=binding)
+        assert (await service.resolve_channel("u1")).channel_id == "C0PROJ1"
+
+    async def test_a_primary_wins_whatever_the_last_active_is(self):
+        service, *_ = await self._world(primary=("slack", "D0DM1"))
+        assert (await service.resolve_channel("u1")).channel_id == "D0DM1"
+
+    async def test_an_override_is_used_even_for_a_project_channel(self):
+        service, *_ = await self._world()
+        assert (await service.resolve_channel("u1", "C0PROJ1", "slack")).channel_id == "C0PROJ1"
+
+    async def test_a_failed_binding_read_returns_the_last_active_and_logs(self, caplog):
+        service, _, bindings, _ = await self._world()
+
+        async def boom(channel_id):
+            raise RuntimeError("down")
+        bindings.get = boom
+        assert (await service.resolve_channel("u1")).channel_id == "C0PROJ1"
+        assert "[ProjectTarget] binding lookup for C0PROJ1 failed" in caplog.text
+
+    async def test_without_a_project_target_the_last_active_is_returned(self):
+        service, *_ = await self._world(target=False)
+        assert (await service.resolve_channel("u1")).channel_id == "C0PROJ1"
+
+    async def test_the_lock_notice_still_reaches_a_project_bound_last_active_channel(self):
+        from src.domain.ui_messages import UIMessage
+        service, channels, *_ = await self._world()
+        assert await service.notify_ui_notice_all_channels("u1", UIMessage.ACCOUNT_LOCKED_DURESS_NOTICE) == 1
+        assert {(p, c) for p, c, _ in channels.sent} == {("slack", "C0PROJ1")}
+
+
+class TestIsWorkroom:
+    """`ProjectSessionTarget.is_workroom`: any owner's project binding is a workroom; a failed read is not (logged)."""
+
+    @pytest.mark.parametrize("stored, expected", [("own", True), ("other", True), ("agent", False), (None, False)])
+    async def test_a_project_binding_of_any_owner_is_a_workroom(self, stored, expected):
+        from src.domain.channel_binding import BINDING_KIND_PROJECT, ChannelBinding
+        from src.services.project_session_target import ProjectSessionTarget
+        from tests.support.fact_review_world import FakeChannelBindings
+
+        bindings = FakeChannelBindings()
+        if stored == "agent":
+            bindings.bindings["C0PROJ1"] = ChannelBinding("C0PROJ1", "tutor", "tutor_chat", "u1")
+        elif stored is not None:
+            bindings.bindings["C0PROJ1"] = ChannelBinding(
+                "C0PROJ1", "project", "project", "u1" if stored == "own" else "u2", kind=BINDING_KIND_PROJECT,
+                project_slug="demo-project")
+        assert await ProjectSessionTarget(bindings, MagicMock()).is_workroom("C0PROJ1") is expected
+
+    async def test_a_failed_read_is_no_workroom_and_logged(self, caplog):
+        import logging
+
+        from src.services.project_session_target import ProjectSessionTarget
+        from tests.support.fact_review_world import FakeChannelBindings
+
+        bindings = FakeChannelBindings()
+
+        async def boom(channel_id):
+            raise RuntimeError("down")
+        bindings.get = boom
+        with caplog.at_level(logging.ERROR):
+            assert await ProjectSessionTarget(bindings, MagicMock()).is_workroom("C0PROJ1") is False
+        assert any(r.levelno == logging.ERROR and "C0PROJ1" in r.getMessage() for r in caplog.records)

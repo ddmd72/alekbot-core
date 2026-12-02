@@ -1,0 +1,762 @@
+"""ProjectCommandService (PROJECT_CHANNELS_RFC §5.6, §5.7 "Attaching"): `$project` over the real stores on one
+evaluating Firestore fake (project store, channel bindings with their caching service, notification state, session
+store), the real workspace service over the in-memory store, the real fold scheduler over the recording task queue, the
+shipped packages, a recording hand-off route and an in-memory channel lookup. Assertions are on what is stored.
+
+Default world: `u1`'s primary is the DM `D0DM1`; `C0PROJ1` and `C0PROJ2` are private channels with 4 members.
+"""
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Dict, List, Optional
+
+import pytest
+
+from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
+from src.adapters.firestore_channel_binding_adapter import FirestoreChannelBindingAdapter
+from src.adapters.firestore_notification_state_adapter import FirestoreNotificationStateAdapter
+from src.adapters.firestore_project_store import FirestoreProjectStore
+from src.adapters.firestore_session_store import FirestoreSessionStore
+from src.domain.channel_binding import BINDING_KIND_PROJECT, ChannelBinding
+from src.domain.exceptions import WorkspaceRefused
+from src.domain.chat_channel import ChannelInfo, ChannelVisibility
+from src.domain.llm import Message, MessagePart
+from src.domain.project import AttachedModule, PendingFold, ProjectExecutionSetting
+from src.domain.project_command import ProjectReply, parse_project_command
+from src.domain.project_files import ATTACH_ORIGIN, CODE_VIEW_PLACEHOLDER, CREATE_ORIGIN
+from src.domain.ui_messages import UIMessage
+from src.domain.user import PerformanceTier
+from src.ports.chat_channel_info_port import ChatChannelInfoPort
+from src.services.channel_binding_service import ChannelBindingService
+from src.services.channel_session_handoff import ChannelSessionHandoff
+from src.services.project_command_service import ProjectCommandService
+from src.services.project_fold_scheduler import ProjectFoldScheduler
+from src.services.project_session_service import ProjectSessionService
+from src.services.workspace_service import WorkspaceService
+from tests.support.recording_task_queue import make_task_queue
+from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
+
+INDEXES_FILE = Path(__file__).resolve().parents[3] / "config" / "firestore.indexes.json"
+PACKAGES = load_project_packages(PROJECT_PACKAGES_ROOT)
+SETTING = ProjectExecutionSetting(provider="claude", tier=PerformanceTier.BALANCED, thinking_effort="medium")
+P1, P2, AGENT, DM = "C0PROJ1", "C0PROJ2", "C0AGENT", "D0DM1"
+SLUG = "garden-plan"
+M = UIMessage
+
+
+class Lookup(ChatChannelInfoPort):
+    def __init__(self) -> None:
+        self.channels: Dict[str, ChannelInfo] = {}
+
+    async def describe(self, channel_id: str) -> ChannelInfo:
+        if channel_id not in self.channels:
+            raise RuntimeError("channel_not_found")
+        return self.channels[channel_id]
+
+
+def info(channel_id: str, visibility=ChannelVisibility.PRIVATE, shared=False, members=4) -> ChannelInfo:
+    return ChannelInfo(channel_id, visibility, shared, members)
+
+
+class Bindings(FirestoreChannelBindingAdapter):
+    """The real adapter; `before_bind` / `before_unbind` write a competing state through it right before the
+    conditional write, i.e. between the service's read and its write."""
+    before_bind = None
+    before_unbind = None
+
+    async def bind_if_absent(self, binding, *, replaceable_kind=None):
+        if self.before_bind is not None:
+            await self.before_bind(self)
+        return await super().bind_if_absent(binding, replaceable_kind=replaceable_kind)
+
+    async def unbind_if(self, channel_id, *, kind, owner=None, slug=None):
+        if self.before_unbind is not None:
+            await self.before_unbind(self, channel_id)
+        return await super().unbind_if(channel_id, kind=kind, owner=owner, slug=slug)
+
+
+def project_binding(channel_id=P1, owner="u1", slug=SLUG) -> ChannelBinding:
+    return ChannelBinding(channel_id=channel_id, agent_type=BINDING_KIND_PROJECT, intent=BINDING_KIND_PROJECT,
+                          created_by=owner, kind=BINDING_KIND_PROJECT, project_slug=slug)
+
+
+def agent_binding(channel_id=P1) -> ChannelBinding:
+    return ChannelBinding(channel_id=channel_id, agent_type="tutor", intent="tutor_chat", created_by="u1")
+
+
+class World:
+    def __init__(self, kit_db, *, folds: bool = True) -> None:
+        self.db = kit_db(indexes=INDEXES_FILE)
+        self.store = FirestoreProjectStore(self.db, "eval_projects")
+        self.sessions = ProjectSessionService(self.store, draw_key=lambda: "amber-falcon-river")
+        self.adapter = Bindings(self.db, SimpleNamespace(firestore_collection_prefix="eval_"))
+        self.bindings = ChannelBindingService(self.adapter)
+        self.ws = InMemoryWorkspaceStore()
+        self.workspace = WorkspaceService(self.ws)
+        self.chat_sessions = FirestoreSessionStore(self.db, collection_prefix="eval_")
+        self.routed: List[List[str]] = []
+        self.route_fails = False
+        self.state = FirestoreNotificationStateAdapter(self.db, SimpleNamespace(
+            user_notification_state_collection="eval_user_notification_state", firestore_collection_prefix="eval_"))
+        self.lookup = Lookup()
+        self.lookup.channels.update({P1: info(P1), P2: info(P2)})
+        queue, self.tasks = make_task_queue()
+        self.setting_fails = False
+        self.service = ProjectCommandService(
+            store=self.store, sessions=self.sessions, packages=PACKAGES, bindings=self.bindings,
+            workspace=self.workspace, workspace_store=self.ws,
+            folds=ProjectFoldScheduler(queue, self.store) if folds else None,
+            handoff=ChannelSessionHandoff(self.chat_sessions, self._route, self._batch),
+            notification_state=self.state, channel_info=self.lookup, main_setting=self._setting,
+            new_id=lambda: "n1")
+
+    async def _route(self, user_id: str, session_id: str, messages: List[Message]) -> None:
+        if self.route_fails:
+            raise RuntimeError("queue down")
+        self.routed.append([m.parts[0].text for m in messages])
+
+    @staticmethod
+    async def _batch() -> int:
+        return 10
+
+    async def _setting(self, user_id: str) -> ProjectExecutionSetting:
+        if self.setting_fails:
+            raise RuntimeError("config down")
+        return SETTING
+
+    async def run(self, command: str, channel: str = P1, user: str = "u1", platform: str = "slack",
+                  channel_type: str = "channel") -> ProjectReply:
+        return await self.service.run(user, platform, channel, channel_type, parse_project_command(command))
+
+    async def binding(self, channel: str = P1) -> Optional[ChannelBinding]:
+        return await self.adapter.get(channel)
+
+    def files(self, user: str = "u1") -> Dict[str, str]:
+        return {path: self.ws.live_text(uid, path) for (uid, path) in self.ws.objects
+                if uid == user and self.ws.live_text(uid, path) is not None}
+
+    async def seed_chat(self, channel: str = P1, count: int = 2) -> None:
+        messages = [Message(role="user", parts=[MessagePart(text=f"m{i}")], created_at=1_790_000_000.0 + i)
+                    for i in range(count)]
+        await self.chat_sessions.append_messages_batch(f"u1:{channel}", messages, owner_id="u1", raise_on_error=True)
+
+    async def existing(self, bound_channel: Optional[str] = None) -> None:
+        await self.sessions.create_project("u1", SLUG, "goal", SETTING)
+        if bound_channel is not None:
+            await self.adapter.save(project_binding(bound_channel))
+            await self.store.set_bound_channel("u1", SLUG, bound_channel)
+
+
+@pytest.fixture
+async def world(kit_db):
+    w = World(kit_db)
+    await w.state.save_primary("u1", "slack", DM)
+    return w
+
+
+def fields(reply: ProjectReply, message: UIMessage) -> dict:
+    return next(dict(f) for m, f in reply.lines if m is message)
+
+
+# ------------------------------------------------------------------------------------------------ create
+
+async def test_create_writes_the_files_the_record_and_the_binding_and_hands_off_the_channel(world):
+    await world.seed_chat(count=2)
+    reply = await world.run(f"project {SLUG} goal catalogue:kind=people,fields=role,contact learning")
+    assert reply.messages() == (M.PROJECT_CREATED, M.PROJECT_MEMBERS, M.PROJECT_HISTORY_HANDED_OFF)
+    assert fields(reply, M.PROJECT_CREATED) == {
+        "slug": SLUG, "template": "goal + catalogue:kind=people,fields=role,contact + learning"}
+    assert fields(reply, M.PROJECT_MEMBERS) == {"count": "2"}
+    assert fields(reply, M.PROJECT_HISTORY_HANDED_OFF) == {"count": "2"}
+    folder = f"projects/{SLUG}/"
+    files = world.files()
+    assert sorted(files) == [folder + name for name in ("log.md", "mistakes.md", "people.md", "review.md", "state.md")]
+    assert all(e.origin == CREATE_ORIGIN for e in await world.ws.list("u1", folder))
+    state = files[folder + "state.md"]
+    assert state.index("## Recurring mistakes") < state.index("## Handoff")
+    assert f"## Recurring mistakes\n{CODE_VIEW_PLACEHOLDER}" in state
+    assert files[folder + "people.md"].startswith("# PE<n> · name · aliases · role · contact · description")
+    assert await world.store.get_state_snapshot("u1", SLUG) == state
+    project = await world.store.get_project("u1", SLUG)
+    assert (project.template, project.execution, project.bound_channel) == ("goal", SETTING, P1)
+    assert project.modules == [AttachedModule(name="catalogue", params={"kind": "people", "fields": ["role", "contact"]}),
+                               AttachedModule(name="learning")]
+    assert await world.binding() == project_binding()
+    assert world.routed == [["m0", "m1"]]
+    assert (await world.chat_sessions.load_session(f"u1:{P1}")).history == []
+
+
+async def test_a_repeat_after_files_without_a_record_completes(world):
+    await WorkspaceService(world.ws).write_background("u1", f"projects/{SLUG}/state.md", "half", origin=CREATE_ORIGIN)
+    reply = await world.run(f"project {SLUG} goal")
+    assert reply.messages()[0] is M.PROJECT_CREATED
+    assert await world.store.get_project("u1", SLUG) is not None
+    assert world.ws.live_text("u1", f"projects/{SLUG}/state.md") == "half"     # an earlier attempt's file is reused
+
+
+@pytest.mark.parametrize("command, expected", [
+    (f"project {SLUG}", M.PROJECT_TYPE_REQUIRED),
+    (f"project {SLUG} work", M.PROJECT_TYPE_UNKNOWN),
+    (f"project {SLUG} goal catalogue:kind=rules", M.PROJECT_CREATE_REFUSED),
+    (f"project {SLUG} goal missing", M.PROJECT_CREATE_REFUSED),
+    (f"project {SLUG} goal catalogue:kind=people,kind=sources", M.PROJECT_CREATE_REFUSED),
+])
+async def test_a_create_the_packages_refuse_writes_nothing(world, command, expected):
+    reply = await world.run(command)
+    assert reply.messages() == (expected,)
+    assert (world.files(), await world.store.get_project("u1", SLUG), await world.binding()) == ({}, None, None)
+
+
+async def test_the_type_lists_come_from_the_packages(world):
+    assert fields(await world.run(f"project {SLUG}"), M.PROJECT_TYPE_REQUIRED)["types"] == "`area`, `goal`"
+    assert world.service.usage_fields()["modules"] == "`catalogue:kind=…[,fields=…][,prefix=…]`, `learning`"
+
+
+async def test_a_folder_holding_other_files_is_refused(world):
+    world.ws.seed("u1", f"projects/{SLUG}/notes.md", "mine")
+    assert (await world.run(f"project {SLUG} goal")).messages() == (M.PROJECT_FOLDER_TAKEN,)
+    assert (await world.store.get_project("u1", SLUG), await world.binding()) == (None, None)
+
+
+async def test_a_failed_setting_read_answers_check_failed_and_writes_nothing(world):
+    world.setting_fails = True
+    assert (await world.run(f"project {SLUG} goal")).messages() == (M.PROJECT_CHECK_FAILED,)
+    assert (world.files(), await world.binding()) == ({}, None)
+
+
+# ------------------------------------------------------------------------------------------------ bind checks
+
+async def _no_primary(w: World) -> None:
+    await w.state._primary_collection.document("u1").delete()
+
+
+async def _primary_here(w: World) -> None:
+    await w.state.save_primary("u1", "slack", P1)
+
+
+async def _others_primary(w: World) -> None:
+    await w.state.save_primary("u2", "slack", P1)
+
+
+async def _public(w: World) -> None:
+    w.lookup.channels[P1] = info(P1, ChannelVisibility.PUBLIC)
+
+
+async def _shared_public(w: World) -> None:
+    w.lookup.channels[P1] = info(P1, ChannelVisibility.PUBLIC, shared=True)
+
+
+async def _group_dm(w: World) -> None:
+    w.lookup.channels[P1] = info(P1, ChannelVisibility.GROUP_DM)
+
+
+async def _dm_lookup(w: World) -> None:
+    w.lookup.channels[P1] = info(P1, ChannelVisibility.DM, members=0)
+
+
+async def _lookup_fails(w: World) -> None:
+    del w.lookup.channels[P1]
+
+
+async def _primary_read_fails(w: World) -> None:
+    async def boom(*a, **k):
+        raise RuntimeError("down")
+    w.state.get_primary = boom
+
+
+async def _reverse_read_fails(w: World) -> None:
+    async def boom(*a, **k):
+        raise RuntimeError("down")
+    w.state.primary_users_of = boom
+
+
+REFUSALS = [
+    (_public, "channel", M.PROJECT_PUBLIC_REFUSED),
+    (_shared_public, "channel", M.PROJECT_SHARED_REFUSED),
+    (_group_dm, "channel", M.PROJECT_GROUP_DM_REFUSED),
+    (_dm_lookup, "channel", M.PROJECT_DM_REFUSED),
+    (None, "im", M.PROJECT_DM_REFUSED),
+    (None, "mpim", M.PROJECT_DM_REFUSED),
+    (_lookup_fails, "channel", M.PROJECT_CHECK_FAILED),
+    (_no_primary, "channel", M.PROJECT_NO_PRIMARY_REFUSED),
+    (_primary_here, "channel", M.PROJECT_PRIMARY_REFUSED),
+    (_others_primary, "channel", M.PROJECT_OTHERS_PRIMARY_REFUSED),
+    (_primary_read_fails, "channel", M.PROJECT_CHECK_FAILED),
+    (_reverse_read_fails, "channel", M.PROJECT_CHECK_FAILED),
+]
+REFUSAL_IDS = ["public", "shared", "group-dm-mention", "dm-lookup", "im", "mpim", "lookup-fails", "no-primary",
+               "primary-here", "others-primary", "primary-read-fails", "reverse-read-fails"]
+
+
+@pytest.mark.parametrize("mode", ["create", "existing", "move"])
+@pytest.mark.parametrize("setup, channel_type, expected", REFUSALS, ids=REFUSAL_IDS)
+async def test_every_bind_refusal_writes_nothing(world, mode, setup, channel_type, expected):
+    await world.seed_chat()
+    if mode == "existing":
+        await world.existing()
+    elif mode == "move":
+        await world.existing(bound_channel=P2)
+    before = (await world.store.get_project("u1", SLUG), world.files(), await world.binding(P2))
+    if setup is not None:
+        await setup(world)
+    reply = await world.run(f"project {SLUG} goal" if mode == "create" else f"project {SLUG}",
+                            channel_type=channel_type)
+    assert reply.messages() == (expected,)
+    assert all(not f for _, f in reply.lines)                      # no id, name or count of anyone in the reply
+    assert (await world.store.get_project("u1", SLUG), world.files(), await world.binding(P2)) == before
+    assert await world.binding() is None
+    assert world.routed == []
+
+
+@pytest.mark.parametrize("setup, expected", [(_public, M.PROJECT_PUBLIC_REFUSED),
+                                             (_no_primary, M.PROJECT_NO_PRIMARY_REFUSED)], ids=["public", "no-primary"])
+async def test_an_already_bound_channel_that_is_no_longer_fit_stays_bound_and_says_so(world, setup, expected):
+    await world.existing(bound_channel=P1)
+    await setup(world)
+    reply = await world.run(f"project {SLUG}")
+    assert reply.messages() == (expected, M.PROJECT_STILL_BOUND)
+    assert fields(reply, M.PROJECT_STILL_BOUND) == {"slug": SLUG}
+    assert await world.binding() == project_binding()
+
+
+async def test_a_bind_succeeds_once_the_primary_is_set(world):
+    await _no_primary(world)
+    assert (await world.run(f"project {SLUG} goal")).messages() == (M.PROJECT_NO_PRIMARY_REFUSED,)
+    await world.state.save_primary("u1", "telegram", "777")      # a Telegram primary counts as set
+    assert (await world.run(f"project {SLUG} goal")).messages()[0] is M.PROJECT_CREATED
+
+
+async def test_another_users_telegram_primary_with_the_same_id_does_not_refuse(world):
+    await world.state.save_primary("u2", "telegram", P1)
+    assert (await world.run(f"project {SLUG} goal")).messages()[0] is M.PROJECT_CREATED
+
+
+@pytest.mark.parametrize("stored, expected", [
+    (agent_binding(), M.PROJECT_AGENT_CHANNEL_REFUSED),
+    (project_binding(owner="u2", slug="demo-project"), M.PROJECT_NOT_OWNER),
+    (project_binding(slug="demo-project"), M.PROJECT_CHANNEL_TAKEN),
+], ids=["agent", "other-owner", "other-slug"])
+async def test_a_channel_holding_another_binding_is_refused(world, stored, expected):
+    await world.adapter.save(stored)
+    reply = await world.run(f"project {SLUG} goal")
+    assert reply.messages() == (expected,)
+    assert (await world.binding(), await world.store.get_project("u1", SLUG), world.files()) == (stored, None, {})
+
+
+async def test_a_failed_binding_read_answers_check_failed(world):
+    async def boom(channel_id):
+        raise RuntimeError("down")
+    world.adapter.get = boom
+    assert (await world.run(f"project {SLUG} goal")).messages() == (M.PROJECT_CHECK_FAILED,)
+    assert world.files() == {}
+
+
+# ------------------------------------------------------------------------------------------------ bind, move, already
+
+async def test_bind_existing_writes_the_binding_and_the_record(world):
+    await world.existing()
+    reply = await world.run(f"project {SLUG}")
+    assert reply.messages() == (M.PROJECT_BOUND, M.PROJECT_MEMBERS)
+    assert await world.binding() == project_binding()
+    assert (await world.store.get_project("u1", SLUG)).bound_channel == P1
+
+
+async def test_move_unbinds_the_old_channel_and_writes_no_file(world):
+    await world.existing(bound_channel=P2)
+    reply = await world.run(f"project {SLUG}")
+    assert reply.messages() == (M.PROJECT_MOVED, M.PROJECT_MEMBERS)
+    assert fields(reply, M.PROJECT_MOVED)["old_channel"] == P2
+    assert (await world.binding(P2), await world.binding()) == (None, project_binding())
+    assert (await world.store.get_project("u1", SLUG)).bound_channel == P1
+    assert world.files() == {}
+
+
+async def test_already_bound_writes_no_binding_and_retries_the_hand_off(world):
+    await world.existing(bound_channel=P1)
+    await world.seed_chat(count=3)
+    reply = await world.run(f"project {SLUG}")
+    assert reply.messages() == (M.PROJECT_ALREADY_BOUND, M.PROJECT_MEMBERS, M.PROJECT_HISTORY_HANDED_OFF)
+    assert world.routed == [["m0", "m1", "m2"]]
+
+
+async def test_args_for_an_existing_project_are_ignored_and_said_so(world):
+    await world.existing()
+    reply = await world.run(f"project {SLUG} area learning")
+    assert reply.messages() == (M.PROJECT_BOUND, M.PROJECT_MEMBERS, M.PROJECT_ARGS_IGNORED)
+    assert fields(reply, M.PROJECT_ARGS_IGNORED) == {"slug": SLUG, "template": "goal"}
+    assert (await world.store.get_project("u1", SLUG)).modules == []
+
+
+async def test_a_channel_with_only_the_owner_and_the_bot_has_the_no_members_line(world):
+    world.lookup.channels[P1] = info(P1, members=2)
+    assert (await world.run(f"project {SLUG} goal")).messages() == (M.PROJECT_CREATED, M.PROJECT_MEMBERS_NONE)
+
+
+async def test_a_failed_hand_off_keeps_the_messages_and_says_so(world):
+    await world.seed_chat()
+    world.route_fails = True
+    reply = await world.run(f"project {SLUG} goal")
+    assert reply.messages()[-1] is M.PROJECT_HISTORY_HANDOFF_FAILED
+    assert len((await world.chat_sessions.load_session(f"u1:{P1}")).history) == 2
+
+
+# ------------------------------------------------------------------------------------------------ races
+
+@pytest.mark.parametrize("competing, expected", [
+    (agent_binding(), M.PROJECT_AGENT_CHANNEL_REFUSED),
+    (project_binding(owner="u2", slug="demo-project"), M.PROJECT_NOT_OWNER),
+    (project_binding(slug="demo-project"), M.PROJECT_CHANNEL_TAKEN),
+], ids=["agent", "other-owner", "own-other-slug"])
+async def test_a_binding_written_between_the_check_and_the_write_survives(world, competing, expected):
+    await world.seed_chat()
+
+    async def before(adapter):
+        await adapter.save(competing)
+    world.adapter.before_bind = before
+    reply = await world.run(f"project {SLUG} goal")
+    assert reply.messages() == (expected, M.PROJECT_LEFT_UNBOUND)
+    assert await world.binding() == competing
+    assert (await world.store.get_project("u1", SLUG)).bound_channel is None
+    assert world.routed == []
+
+
+async def test_the_same_project_bound_meanwhile_counts_as_bound(world):
+    async def before(adapter):
+        await adapter.save(project_binding())
+    world.adapter.before_bind = before
+    assert (await world.run(f"project {SLUG} goal")).messages()[0] is M.PROJECT_CREATED
+    assert (await world.store.get_project("u1", SLUG)).bound_channel == P1
+
+
+async def test_a_move_whose_old_channel_was_rebound_meanwhile_leaves_it_and_binds_here(world):
+    await world.existing(bound_channel=P2)
+
+    async def before(adapter, channel_id):
+        await adapter.save(agent_binding(P2))
+    world.adapter.before_unbind = before
+    reply = await world.run(f"project {SLUG}")
+    assert reply.messages()[0] is M.PROJECT_BOUND
+    assert (await world.binding(P2), await world.binding()) == (agent_binding(P2), project_binding())
+
+
+async def test_a_move_that_then_loses_the_bind_leaves_the_project_unbound(world):
+    await world.existing(bound_channel=P2)
+
+    async def before(adapter):
+        await adapter.save(agent_binding())
+    world.adapter.before_bind = before
+    reply = await world.run(f"project {SLUG}")
+    assert reply.messages() == (M.PROJECT_AGENT_CHANNEL_REFUSED, M.PROJECT_LEFT_UNBOUND)
+    assert (await world.binding(P2), (await world.store.get_project("u1", SLUG)).bound_channel) == (None, None)
+
+
+async def test_a_bound_existing_project_losing_the_race_has_no_left_unbound_line(world):
+    await world.existing()
+
+    async def before(adapter):
+        await adapter.save(agent_binding())
+    world.adapter.before_bind = before
+    assert (await world.run(f"project {SLUG}")).messages() == (M.PROJECT_AGENT_CHANNEL_REFUSED,)
+
+
+async def test_a_binding_that_appeared_and_vanished_answers_check_failed(world):
+    async def before(adapter):
+        await adapter.save(agent_binding())
+    world.adapter.before_bind = before
+    real_get = world.adapter.get
+    reads = []
+
+    async def get(channel_id):
+        reads.append(channel_id)
+        return None if len(reads) > 1 else await real_get(channel_id)
+    world.adapter.get = get
+    reply = await world.run(f"project {SLUG} goal")
+    assert reply.messages() == (M.PROJECT_CHECK_FAILED, M.PROJECT_LEFT_UNBOUND)
+
+
+# ------------------------------------------------------------------------------------------------ add
+
+async def _created(world: World, command: str = f"project {SLUG} goal") -> None:
+    assert (await world.run(command)).messages()[0] is M.PROJECT_CREATED
+
+
+async def test_add_writes_the_files_records_the_module_and_inserts_its_sections(world):
+    await _created(world)
+    reply = await world.run("project add learning")
+    assert reply.messages() == (M.PROJECT_MODULE_ADDED,)
+    assert fields(reply, M.PROJECT_MODULE_ADDED) == {"module": "learning", "slug": SLUG,
+                                                     "files": "`mistakes.md`, `review.md`"}
+    folder = f"projects/{SLUG}/"
+    entries = {e.path: e for e in await world.ws.list("u1", folder)}
+    assert entries[folder + "review.md"].origin == ATTACH_ORIGIN
+    assert entries[folder + "state.md"].fire == "attach:n1"
+    state = world.ws.live_text("u1", folder + "state.md")
+    assert state.index("## Recurring mistakes") < state.index("## Handoff")
+    assert (await world.store.get_project("u1", SLUG)).modules == [AttachedModule(name="learning")]
+
+
+async def test_add_a_catalogue_takes_the_composed_prefix(world):
+    await _created(world, f"project {SLUG} area")
+    reply = await world.run("project add catalogue:kind=sources,fields=url")
+    assert fields(reply, M.PROJECT_MODULE_ADDED)["module"] == "catalogue:kind=sources,fields=url"
+    assert world.ws.live_text("u1", f"projects/{SLUG}/sources.md").startswith("# SR<n> · name · aliases · url ·")
+
+
+async def test_add_is_refused_while_a_fold_is_pending_and_writes_nothing(world):
+    await _created(world)
+    project = await world.store.get_project("u1", SLUG)
+    await world.store.save_pending_fold("u1", SLUG, PendingFold(
+        fold_id="fold-a", generation=0, active_from_seq=project.session.next_seq, kept_seqs=[], output={},
+        stored_at=project.created_at))
+    before = world.files()
+    assert (await world.run("project add learning")).messages() == (M.PROJECT_ADD_FOLD_PENDING,)
+    assert world.files() == before
+    assert (await world.store.get_project("u1", SLUG)).modules == []
+
+
+async def test_add_is_refused_when_a_file_of_that_name_exists_and_writes_nothing(world):
+    await _created(world)
+    world.ws.seed("u1", f"projects/{SLUG}/mistakes.md", "mine")
+    reply = await world.run("project add learning")
+    assert reply.messages() == (M.PROJECT_ADD_FILE_EXISTS,)
+    assert fields(reply, M.PROJECT_ADD_FILE_EXISTS) == {"path": "mistakes.md"}
+    assert world.ws.live_text("u1", f"projects/{SLUG}/review.md") is None
+    assert (await world.store.get_project("u1", SLUG)).modules == []
+
+
+async def test_add_reuses_a_file_an_earlier_attach_wrote(world):
+    await _created(world)
+    world.ws.seed("u1", f"projects/{SLUG}/review.md", "# earlier\n", origin=ATTACH_ORIGIN)
+    assert (await world.run("project add learning")).messages() == (M.PROJECT_MODULE_ADDED,)
+    assert world.ws.live_text("u1", f"projects/{SLUG}/review.md") == "# earlier\n"
+
+
+async def test_add_with_a_state_that_keeps_changing_attaches_and_leaves_state_to_the_fold(world, caplog):
+    await _created(world)
+    path = f"projects/{SLUG}/state.md"
+    real_read = world.ws.read
+
+    async def read(user_id, p, *a, **k):
+        blob = await real_read(user_id, p, *a, **k)
+        if p == path:
+            world.ws.seed(user_id, path, blob.data.decode() + "edited\n", origin="chat")
+        return blob
+    world.ws.read = read
+    assert (await world.run("project add learning")).messages() == (M.PROJECT_MODULE_ADDED,)
+    assert "## Recurring mistakes" not in world.ws.live_text("u1", path)
+    assert (await world.store.get_project("u1", SLUG)).modules == [AttachedModule(name="learning")]
+    assert "left to the next fold" in caplog.text
+
+
+@pytest.mark.parametrize("command, expected", [
+    ("project add missing", M.PROJECT_ADD_REFUSED),
+    ("project add catalogue:kind=rules", M.PROJECT_ADD_REFUSED),
+    ("project add catalogue:kind=people,kind=sources", M.PROJECT_ADD_REFUSED),
+])
+async def test_add_refused_by_the_composition_writes_nothing(world, command, expected):
+    await _created(world)
+    before = world.files()
+    assert (await world.run(command)).messages() == (expected,)
+    assert world.files() == before
+
+
+async def test_add_twice_the_same_catalogue_kind_is_refused_by_the_prefix_clash(world):
+    await _created(world)
+    assert (await world.run("project add catalogue:kind=people")).messages() == (M.PROJECT_MODULE_ADDED,)
+    reply = await world.run("project add catalogue:kind=persons,prefix=pe")
+    assert reply.messages() == (M.PROJECT_ADD_REFUSED,)
+
+
+@pytest.mark.parametrize("stored, expected", [
+    (None, M.PROJECT_NOT_BOUND), (agent_binding(), M.PROJECT_NOT_BOUND),
+    (project_binding(owner="u2"), M.PROJECT_NOT_OWNER), (project_binding(slug="missing"), M.PROJECT_NOT_BOUND),
+], ids=["unbound", "agent", "other-owner", "no-record"])
+@pytest.mark.parametrize("command", ["project add learning", "project", "project off"])
+async def test_add_status_and_off_need_the_owners_project(world, stored, expected, command):
+    if stored is not None:
+        await world.adapter.save(stored)
+    if command == "project off" and stored is not None and stored.is_project and stored.created_by == "u1":
+        expected = M.PROJECT_UNBOUND_FOLD_NOT_QUEUED     # no record: no fold to request, the binding still goes
+    assert (await world.run(command)).messages() == (expected,)
+
+
+# ------------------------------------------------------------------------------------------------ off, status
+
+async def test_off_requests_the_unbind_fold_then_unbinds_and_clears_the_record(world):
+    await _created(world)
+    assert (await world.run("project off")).messages() == (M.PROJECT_UNBOUND,)
+    assert [body["trigger"] for task, body in world.tasks.worker_tasks() if task == "project_fold"] == ["unbind"]
+    assert await world.binding() is None
+    assert (await world.store.get_project("u1", SLUG)).bound_channel is None
+
+
+async def test_off_without_a_fold_scheduler_says_the_fold_was_not_queued(kit_db):
+    world = World(kit_db, folds=False)
+    await world.state.save_primary("u1", "slack", DM)
+    await _created(world)
+    assert (await world.run("project off")).messages() == (M.PROJECT_UNBOUND_FOLD_NOT_QUEUED,)
+    assert await world.binding() is None
+
+
+async def test_off_in_a_channel_that_became_public_still_unbinds(world):
+    await _created(world)
+    await _public(world)
+    await _no_primary(world)
+    assert (await world.run("project off")).messages() == (M.PROJECT_UNBOUND,)
+    assert await world.binding() is None
+
+
+@pytest.mark.parametrize("meanwhile", [None, project_binding(slug="demo-project")], ids=["deleted", "moved"])
+async def test_off_losing_the_binding_meanwhile_deletes_nothing(world, meanwhile):
+    await _created(world)
+
+    async def before(adapter, channel_id):
+        await adapter.delete(channel_id)
+        if meanwhile is not None:
+            await adapter.save(meanwhile)
+    world.adapter.before_unbind = before
+    assert (await world.run("project off")).messages() == (M.PROJECT_NOT_BOUND,)
+    assert await world.binding() == meanwhile
+
+
+async def test_off_keeps_a_record_that_names_another_channel(world):
+    await _created(world)
+    await world.store.set_bound_channel("u1", SLUG, P2)
+    assert (await world.run("project off")).messages() == (M.PROJECT_UNBOUND,)
+    assert (await world.store.get_project("u1", SLUG)).bound_channel == P2
+
+
+async def test_status_names_the_project_and_its_model(world):
+    await _created(world, f"project {SLUG} goal learning")
+    reply = await world.run("project")
+    assert reply.messages() == (M.PROJECT_STATUS,)
+    assert fields(reply, M.PROJECT_STATUS) == {"slug": SLUG, "template": "goal + learning",
+                                               "model": "claude · balanced · medium"}
+
+
+# ------------------------------------------------------------------------------------------------ list, not yet
+
+async def test_list_in_the_primary_names_every_project_and_its_channel(world):
+    await _created(world)
+    await world.sessions.create_project("u1", "demo-project", "area", SETTING)
+    reply = await world.run("project list", channel=DM)
+    assert reply.messages() == (M.PROJECT_LIST,)
+    projects = fields(reply, M.PROJECT_LIST)["projects"]
+    assert [dict(f) for _, f in projects.lines] == [
+        {"slug": SLUG, "template": "goal", "channel": f"<#{P1}>"},
+        {"slug": "demo-project", "template": "area", "channel": M.PROJECT_LIST_NO_CHANNEL}]
+
+
+async def test_list_with_no_project_is_empty_and_works_from_a_telegram_primary(world):
+    await world.state.save_primary("u1", "telegram", "777")
+    reply = await world.run("project list", channel="777", platform="telegram")
+    assert fields(reply, M.PROJECT_LIST)["projects"] is M.PROJECT_LIST_EMPTY
+
+
+@pytest.mark.parametrize("channel", [P1, AGENT, "D0DM2"])
+async def test_list_anywhere_but_the_primary_reads_no_project(world, channel):
+    await _created(world)
+    reads = []
+    real = world.store.list_projects
+
+    async def counted(user_id):
+        reads.append(user_id)
+        return await real(user_id)
+    world.store.list_projects = counted
+    assert (await world.run("project list", channel=channel)).messages() == (M.PROJECT_LIST_PRIMARY_ONLY,)
+    assert reads == []
+
+
+async def test_list_without_a_primary_says_so(world):
+    await _no_primary(world)
+    assert (await world.run("project list", channel=DM)).messages() == (M.PROJECT_LIST_NO_PRIMARY,)
+    await _primary_read_fails(world)
+    assert (await world.run("project list", channel=DM)).messages() == (M.PROJECT_CHECK_FAILED,)
+
+
+@pytest.mark.parametrize("command, word", [("project model", "model"), ("project brief topic alpha", "brief"),
+                                           ("project rules", "rules")])
+async def test_a_reserved_word_answers_not_available_and_reads_nothing(world, command, word):
+    reply = await world.run(command, channel="777", platform="telegram")
+    assert reply.messages() == (M.PROJECT_NOT_AVAILABLE_YET,)
+    assert fields(reply, M.PROJECT_NOT_AVAILABLE_YET) == {"word": word}
+
+
+# ------------------------------------------------------------------------------------------------ workspace refusals
+
+async def test_a_workspace_refusal_at_create_answers_its_reason_and_binds_nothing(world):
+    world.ws.fail_next["put"] = [WorkspaceRefused("the workspace is full", reason="caps")]
+    reply = await world.run(f"project {SLUG} goal")
+    assert reply.messages() == (M.PROJECT_CREATE_REFUSED,)
+    assert fields(reply, M.PROJECT_CREATE_REFUSED) == {"reason": "the workspace is full"}
+    assert (await world.store.get_project("u1", SLUG), await world.binding()) == (None, None)
+
+
+async def test_a_file_taken_meanwhile_at_create_answers_folder_taken(world):
+    world.ws.before_put = [lambda: world.ws.seed("u1", f"projects/{SLUG}/log.md", "mine")]
+    assert (await world.run(f"project {SLUG} goal")).messages() == (M.PROJECT_FOLDER_TAKEN,)
+    assert (await world.store.get_project("u1", SLUG), await world.binding()) == (None, None)
+
+
+async def test_a_workspace_refusal_or_a_file_taken_meanwhile_at_add_refuses_it(world):
+    await _created(world)
+    world.ws.fail_next["put"] = [WorkspaceRefused("the workspace is full", reason="caps")]
+    assert (await world.run("project add learning")).messages() == (M.PROJECT_ADD_REFUSED,)
+    world.ws.before_put = [lambda: world.ws.seed("u1", f"projects/{SLUG}/mistakes.md", "mine")]
+    reply = await world.run("project add learning")
+    assert reply.messages() == (M.PROJECT_ADD_FILE_EXISTS,)
+    assert (await world.store.get_project("u1", SLUG)).modules == []
+
+
+@pytest.mark.parametrize("meanwhile, expected", [("fold", M.PROJECT_ADD_FOLD_PENDING), ("attach", M.PROJECT_ADD_CHANGED),
+                                                  ("gone", M.PROJECT_NOT_BOUND)])
+async def test_the_record_changing_before_the_attach_refuses_it(world, meanwhile, expected):
+    await _created(world)
+    real = world.store.attach_module
+
+    async def attach(user_id, slug, module, *, expected_count):
+        if meanwhile == "fold":
+            project = await world.store.get_project(user_id, slug)
+            await world.store.save_pending_fold(user_id, slug, PendingFold(
+                fold_id="fold-a", generation=0, active_from_seq=project.session.next_seq, kept_seqs=[], output={},
+                stored_at=project.created_at))
+        elif meanwhile == "attach":
+            await real(user_id, slug, AttachedModule(name="catalogue", params={"kind": "people"}), expected_count=0)
+        else:
+            slug = "missing"
+        return await real(user_id, slug, module, expected_count=expected_count)
+    world.store.attach_module = attach
+    assert (await world.run("project add learning")).messages() == (expected,)
+    assert "## Recurring mistakes" not in world.ws.live_text("u1", f"projects/{SLUG}/state.md")
+
+
+async def test_add_with_no_state_file_or_the_sections_already_there_leaves_state_alone(world):
+    await _created(world)
+    path = f"projects/{SLUG}/state.md"
+    world.ws.objects.pop(("u1", path))
+    assert (await world.run("project add learning")).messages() == (M.PROJECT_MODULE_ADDED,)
+    assert world.ws.live_text("u1", path) is None
+    await world.run("project off")
+    await _created(world, "project demo-project goal")
+    path = "projects/demo-project/state.md"
+    world.ws.seed("u1", path, "## Next step\nGo.\n\n## Recurring mistakes\nx\n\n## Handoff\nNothing.\n")
+    generation = (await world.ws.read("u1", path)).entry.generation
+    assert (await world.run("project add learning")).messages() == (M.PROJECT_MODULE_ADDED,)
+    assert (await world.ws.read("u1", path)).entry.generation == generation
+
+
+async def test_a_refused_state_write_at_add_is_logged_and_the_module_stays(world, caplog):
+    await _created(world)
+
+    async def refuse(*a, **k):
+        raise WorkspaceRefused("state.md would pass its size limit", reason="size")
+    world.workspace.replace_background = refuse
+    assert (await world.run("project add learning")).messages() == (M.PROJECT_MODULE_ADDED,)
+    assert (await world.store.get_project("u1", SLUG)).modules == [AttachedModule(name="learning")]
+    assert "sections not inserted" in caplog.text
+
+
+async def test_status_without_a_thinking_effort_shows_provider_and_tier(world):
+    await world.sessions.create_project("u1", SLUG, "goal",
+                                        ProjectExecutionSetting(provider="gemini", tier=PerformanceTier.ECO))
+    await world.adapter.save(project_binding())
+    assert fields(await world.run("project"), M.PROJECT_STATUS)["model"] == "gemini · eco"

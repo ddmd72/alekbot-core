@@ -15,7 +15,9 @@ import src.adapters.firestore_project_store as store_module
 from src.adapters.firestore_project_store import FirestoreProjectStore, split_utf8
 from src.domain.exceptions import ProjectContentTooLarge, ProjectSessionOvertaken
 from src.domain.project import (
+    AttachedModule,
     FoldBaseline,
+    ModuleAttach,
     FoldPathRecord,
     PendingFold,
     Project,
@@ -842,3 +844,51 @@ async def test_a_baseline_text_of_another_generation_reads_as_none(kit):
     name = next(d for d in _state_docs(kit) if d.startswith("baseline_"))
     _state_docs(kit)[name] = {**_state_docs(kit)[name], "generation": 0}
     assert await kit.store.get_fold_baseline("u1", "demo-project") is None
+
+
+# ------------------------------------------------------------------------------------------------ attach (C2)
+
+PEOPLE = AttachedModule(name="catalogue", params={"kind": "people", "fields": ["role", "contact"]})
+LEARNING = AttachedModule(name="learning")
+
+
+async def test_create_stores_the_modules_and_attach_appends_in_order(kit):
+    await _seed(kit, modules=[PEOPLE])
+    assert kit.records[REC]["modules"] == [{"name": "catalogue", "params": {"kind": "people",
+                                                                            "fields": ["role", "contact"]}}]
+    assert await kit.store.attach_module("u1", "demo-project", LEARNING, expected_count=1) is ModuleAttach.ATTACHED
+    assert (await kit.store.get_project("u1", "demo-project")).modules == [PEOPLE, LEARNING]
+
+
+async def test_attach_is_refused_while_a_fold_is_pending_and_writes_nothing(kit):
+    await _seed(kit)
+    require(await kit.store.save_pending_fold("u1", "demo-project", _fold("fold-a", [], 1)) is not None,
+            "a fold is pending")
+    before = dict(kit.records[REC])
+    assert await kit.store.attach_module("u1", "demo-project", LEARNING, expected_count=0) is ModuleAttach.FOLD_PENDING
+    assert kit.records[REC] == before
+
+
+async def test_attach_on_a_stale_count_or_a_missing_project_writes_nothing(kit):
+    await _seed(kit, modules=[PEOPLE])
+    assert await kit.store.attach_module("u1", "demo-project", LEARNING, expected_count=0) is ModuleAttach.CHANGED
+    assert (await kit.store.get_project("u1", "demo-project")).modules == [PEOPLE]
+    assert await kit.store.attach_module("u1", "missing", LEARNING, expected_count=0) is ModuleAttach.NO_PROJECT
+    assert "u1:missing" not in kit.records
+
+
+async def test_two_attaches_racing_on_one_count_attach_one(kit):
+    await _seed(kit)
+    rv = Rendezvous(parties=2)
+    rv.wrap(kit.store, "_read_record")
+
+    async def attach(module: AttachedModule) -> ModuleAttach:
+        try:
+            return await kit.store.attach_module("u1", "demo-project", module, expected_count=0)
+        finally:
+            rv.done()
+
+    outcomes = await asyncio.gather(attach(PEOPLE), attach(LEARNING))
+    require(rv.met and not rv.stalled, "both attaches read the record before either committed")
+    assert sorted(o.value for o in outcomes) == ["attached", "changed"]
+    assert len((await kit.store.get_project("u1", "demo-project")).modules) == 1
