@@ -117,6 +117,12 @@ if TYPE_CHECKING:
 _EXTERNAL_TASKS_OFFER = replace(SMART_RESPONSE, allowed_intents=frozenset({Intent.WORK_WITH_EXTERNAL_TASKS}))
 # The projects specialist's internal intent, added the same way under its own gate (`_offer_projects`).
 _PROJECTS_OFFER = replace(SMART_RESPONSE, allowed_intents=frozenset({Intent.MANAGE_PROJECT}))
+# The prompt profiles: a project turn's leaves out what cannot apply in a project channel (Lelik's commissions and the
+# memory-review markers reach the main chat only) and the closing rule the lead role contradicts, and reconciles the
+# voice's brevity with explaining the method (PROTOCOL_PROJECT_LEAD). A missing profile fails the project turn: it is
+# uploaded before the code that names it deploys.
+_PROMPT_PROFILE = "smart"
+_PROJECT_PROMPT_PROFILE = "smart_project"
 
 
 @dataclass(frozen=True)
@@ -634,7 +640,7 @@ class SmartResponseAgent(BaseAgent):
                 prompt_extra["turn_parts_out"] = turn_parts
 
             system_prompt = await self.prompt_builder.build_for_agent(
-                agent_type="smart",
+                agent_type=_PROJECT_PROMPT_PROFILE if project else _PROMPT_PROFILE,
                 user_id=prompt_user_id,
                 account_id=account_id,
                 routing_metadata=routing_metadata,

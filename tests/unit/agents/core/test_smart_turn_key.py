@@ -248,6 +248,14 @@ async def test_an_ordinary_turn_draws_its_key_and_asks_for_no_turn_parts():
     assert not any("This turn's context" in p for p in last_user_parts(llm.requests[0]))
 
 
+async def test_a_project_turn_builds_with_the_project_profile_and_an_ordinary_turn_with_smarts(project):
+    _, _, builder, _ = await project.turn([])
+    assert builder.calls[0]["agent_type"] == "smart_project"
+    ordinary = ProjectPromptBuilder([])
+    await smart_rig(ScriptedLLM([_answer()]), prompt_builder=ordinary).execute(smart_message("hi"))
+    assert ordinary.calls[0]["agent_type"] == "smart"
+
+
 async def test_the_project_setting_becomes_a_pinned_long_override():
     llm = ScriptedLLM([_answer()])
     seen = {}
