@@ -5,10 +5,13 @@ import pytest
 
 from src.domain.exceptions import ProjectDraftRefused, ProjectDraftRejected
 from src.domain.project import PendingFold
+from src.domain.project_catalogue import section_text
 from src.domain.project_draft import DraftOrigin, ProjectDraftKind, SaveOutcome, SaveRefusal
 from src.domain.project_owner_text import OwnerTextTarget, text_digest
 from src.services.project_text_service import OWNER_TEXT_ORIGIN
 from tests.support.project_text_world import BRIEF, GOAL_STATE, INJECTION, RULES, SLUG, STATE, T0, U, World
+
+START_BRIEF = section_text(GOAL_STATE, "Brief")    # the Goal Brief as the shipped skeleton starts it
 
 
 @pytest.fixture
@@ -24,7 +27,7 @@ async def test_a_brief_draft_is_stored_against_the_digest_of_the_current_brief(w
     result = await world.texts.draft(U, SLUG, OwnerTextTarget.BRIEF, BRIEF, "You set the purpose today.",
                                      origin=DraftOrigin.MODEL)
     assert result.code == "ab12"
-    current = "Purpose: -\nDone when: -\nOut of scope: -\nConstraints: -"
+    current = START_BRIEF
     assert (result.draft.payload.base, result.draft.payload.heading, result.draft.generation) == (text_digest(current), "Brief", 0)
     stored = world.stored_drafts()[f"{U}:ab12"]
     assert (stored["kind"], stored["payload"]["text"], stored["origin"], stored["slug"]) == ("brief", BRIEF, "model", SLUG)
@@ -55,7 +58,7 @@ async def test_a_rules_draft_is_stored_against_the_rules_generation(world):
 @pytest.mark.parametrize("target,text,reason,expected", [
     (OwnerTextTarget.BRIEF, "Purpose: x\n## Focus\ny", "r", "starts with '## '"),
     (OwnerTextTarget.RULES, "x" * 8001, "r", "over the cap of 8000"),
-    (OwnerTextTarget.BRIEF, "Purpose: -\nDone when: -\nOut of scope: -\nConstraints: -", "r", "the same as the current"),
+    (OwnerTextTarget.BRIEF, START_BRIEF, "r", "the same as the current"),
     (OwnerTextTarget.BRIEF, "Purpose: plan.\n# passport", "r", "would break state.md"),
     (OwnerTextTarget.BRIEF, INJECTION, "r", "text was flagged by the security check"),
     (OwnerTextTarget.RULES, "Answer briefly.", INJECTION, "reason was flagged by the security check"),
@@ -106,7 +109,7 @@ async def test_a_saved_brief_replaces_only_that_section_and_the_next_block_carri
                                     origin=DraftOrigin.MODEL)).code
     result = await world.saves.save(U, code)
     assert result.outcome is SaveOutcome.SAVED
-    expected = GOAL_STATE.replace("Purpose: -\nDone when: -\nOut of scope: -\nConstraints: -\n", BRIEF + "\n")
+    expected = GOAL_STATE.replace(START_BRIEF + "\n", BRIEF + "\n")
     assert world.live(STATE) == expected
     assert await world.store.get_state_snapshot(U, SLUG) == expected
     assert (await world.store.get_project(U, SLUG)).session.snapshot_revision == 1
@@ -140,8 +143,7 @@ async def test_a_brief_save_retries_once_when_another_writer_lands_between_its_r
 
     world.ws.read = read_then_fold_writes
     assert (await world.saves.save(U, code)).outcome is SaveOutcome.SAVED
-    assert world.live(STATE) == focus.replace("Purpose: -\nDone when: -\nOut of scope: -\nConstraints: -\n",
-                                              BRIEF + "\n")
+    assert world.live(STATE) == focus.replace(START_BRIEF + "\n", BRIEF + "\n")
 
 
 async def test_a_brief_save_that_keeps_meeting_another_writer_is_unavailable_and_keeps_the_draft(world):

@@ -27,6 +27,7 @@ from src.domain.project import (
     ProjectTurnDraft,
     TurnKind,
 )
+from src.domain.project_catalogue import section_text
 from src.domain.project_fold import parse_fold_output
 from src.domain.project_fold_request import FoldCallResult
 from src.domain.project_fold_task_keys import FOLD_ORIGIN
@@ -1014,7 +1015,7 @@ async def test_the_owner_texts_a_fold_proposes_are_drafted_and_posted_to_the_pro
 
 async def test_a_proposal_its_checks_refuse_becomes_a_warning_line_and_the_fold_stands(kit_db):
     world = await _draft_world(kit_db)
-    same = {"target": "brief", "text": "Purpose: -\nDone when: -\nOut of scope: -\nConstraints: -",
+    same = {"target": "brief", "text": section_text(GOAL_SKELETON["state.md"], "Brief"),
             "reason": "Nothing new."}
     world.answers = [_fold(owner_drafts=[same, RULES_PROPOSAL])]
     assert await world.deliver() == ({"status": "folded"}, 200)
