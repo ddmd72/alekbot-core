@@ -48,6 +48,9 @@ one of the system-wide principles applied to that block.
   answer.
 - [Agent skills and workspace](./agent_skills_workspace/README.md): Smart's own procedures and its versioned working
   files.
+- [Project channels](./project_channels/README.md): a channel bound to one long piece of work, a session never cut
+  while the owner works, and the fold into the project's files. Engineering reference:
+  [project channels](./project_channels/ENGINEERING.md).
 - [Self-reminders](./self_reminders/README.md): deferred instructions that fire later as a turn of their own.
 - [Companion agents](./companion_agents/README.md): a channel bound straight to one agent, and the companions' own
   memory.

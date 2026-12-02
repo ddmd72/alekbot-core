@@ -169,6 +169,46 @@ retry) re-runs the whole turn on the next allowed provider at the same tier
 exhausted the failure goes to the Quick fallback. A long-running turn does not rotate: its budget is one clock
 (`decisions/cross_provider_execution_retry.md`).
 
+### 6. A project turn (pinned execution, project prompt layout)
+
+A turn in a project channel (`docs/05_building_blocks/project_channels/ENGINEERING.md`) reaches Smart with
+`history_session_id` (`project:{user}:{slug}`), `history_window = "full"` and `project_execution` (the project's stored
+provider, tier and thinking effort) on its context; `session_id` stays the channel's own. A background run into a
+project session (`UserNotificationService.notify`) sets the same two history keys; only a project's own reminder run
+also carries `project_execution`, so any other background run delivered into a workroom (an external-task delivery, a
+deep-research notice) reads the project session on the ordinary resolution, unpinned. Smart is in project mode when
+either history key is set.
+
+1. **Pinned execution.** With no explicit `execution_override`, `SmartResponseAgent._resolve_effective` turns
+   `project_execution` into an `ExecutionOverride` with `pinned=True` (`SmartResponseAgent._project_override`), built by
+   `AgentContextBuilder.resolve_for_task` through the `smart` strategy entry with `CacheLifetime.LONG`. The complexity
+   resolver is not consulted, and the override's thinking effort beats `context["thinking_effort"]` (an unpinned
+   override loses to it). An unreadable setting fails the turn rather than run on another model. A provider rotation
+   rebuilds the context with the same lifetime (`AgentContextBuilder.resolve_next_provider`). The pin covers Smart
+   only: the Quick fallback of a failed project turn runs on Quick's own fixed context over the project history cut to
+   Quick's window (an open question in the RFC, §11). A turn whose project record the handler cannot read never reaches
+   Smart or the fallback (`ConversationHandler._unreadable_project_notice`).
+2. **History.** `_load_conversation_context` reads `history_session_id or session_id`; with `"full"` it skips the
+   `context_window` cut and `_apply_history_tier`, so every stored model turn is sent with its full text. A past turn
+   is one user message and one model message whose text is that turn's tool activity followed by its answer: no
+   provider tool parts, so rotation between turns keeps working.
+3. **Static prompt.** `ProjectPromptService.load` gives the project block, appended as one `extra_static_blocks` entry
+   (the procedure, the owner's `rules.md`, the generation's `state.md` snapshot), and the generation's provenance key,
+   used as the turn key instead of `draw_turn_key`, so the end of the system prompt is stable for the generation
+   (`decisions/project_provenance_key_per_generation.md`).
+4. **Per-turn parts move into the last user message.** Smart passes `turn_parts_out` to the prompt build, and
+   `PromptAssemblyService` returns the per-turn parts (active reminders, the current time, the query-specific facts,
+   the blueprint tail) in that list instead of after the cache boundary. Smart renders them as a keyed turn note
+   (`project_turn_note_header` + `keyed_header`) appended to the last user message, in memory only. The system prompt
+   and the history before the note stay identical between turns, so the provider cache reads across turns. On
+   OpenAI and Grok the note stays in the user message: only the exact turn anchor is lifted into the developer item.
+5. **Tools and schema.** `propose_memory_facts` is not offered. The response schema is the project variant
+   (`_PROJECT_RESPONSE_SCHEMA`: `response_summary` is only a label, the full answer stays in view), with one more
+   required array, the tool-result choices, when `PROJECT_TOOL_RESULT_SELECTION` is on.
+6. **Metadata out.** This turn's tool calls and results as text, the last call's prompt size (step 6 of the loop
+   above), and the request frame (`SmartResponseAgent._request_frame`: provider, model, thinking effort, system prompt,
+   tools, response schema, generation and its key), which the handler stores after an owner turn for the fold to resend.
+
 ## Invariants and traps
 
 - **Router always routes to Smart.** `RouterAgent._apply_routing_rules` ignores the metadata. Reviving a cheap Quick
@@ -211,7 +251,9 @@ exhausted the failure goes to the Quick fallback. A long-running turn does not r
 - RFC: [`TASK_COMPLEXITY_EXECUTION_SETTINGS_RFC.md`](../../10_rfcs/TASK_COMPLEXITY_EXECUTION_SETTINGS_RFC.md),
   `FACT_PROFILE_RFC.md` §5.4 (the prefetch).
 - Decisions (`docs/04_solution_strategy/decisions/`): `per_call_execution_context.md`, `two_layer_provider_override.md`,
-  `cross_provider_execution_retry.md`, `quick_agent_deferred_deletion.md`, `terminal_tool_co_emitted_calls.md`.
+  `cross_provider_execution_retry.md`, `quick_agent_deferred_deletion.md`, `terminal_tool_co_emitted_calls.md`,
+  `project_provenance_key_per_generation.md`, `prompt_cache_lifetime_class.md`.
+- Project channels: [project_channels](../project_channels/ENGINEERING.md).
 - Neighbours: [specialist_agents](../specialist_agents/README.md),
   [model_providers](../model_providers/README.md), [memory](../memory/README.md),
   [prompts](../prompts/README.md).

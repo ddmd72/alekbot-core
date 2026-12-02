@@ -100,6 +100,13 @@ marked too, and the other cached agents get only the system part. Nothing is cac
 a prompt shorter than the provider's minimum is not cached whatever is asked. Which provider an agent uses by default,
 and not the strategy, decides what is cached out of the box.
 
+**Project channels move the per-turn parts.** In a project channel the whole session is sent every turn, so the
+cache pays only if everything before the latest message stays the same. There the parts that change per request
+(reminders, relevant facts, the time) leave the system prompt and travel as a marked note at the end of the latest
+message; the project's own block (its procedure, the owner's rules, where the work stood at the start of the session)
+joins the stable part; the turn's secret is drawn once per session generation instead of per turn; and the cache is
+asked to live long enough to outlast a pause and serve the fold (see [project channels](../project_channels/README.md)).
+
 **Cache lifetime inside the process.** The static template is held in memory for a while. An uploaded token reaches a
 running instance when that time passes, or when the cache is cleared by a restart, the owner's reset, or a language
 change. A reset clears only the instance that handled it.

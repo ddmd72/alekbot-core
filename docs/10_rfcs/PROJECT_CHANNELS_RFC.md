@@ -1,6 +1,11 @@
 # RFC: Project channels — a chat channel as the workroom of a long piece of work
 
-**Status:** PROPOSED (2026-12-01).
+**Status:** Accepted (2026-12-01); phases A, B and C1–C3 built (project mode, Firestore storage, the prompt layout and
+cache lifetime, the fold, the Goal and Area types with the Catalogue and Learning modules, `$project`, a project's own
+reminders); `$project model`, the Work and Case types, the last-resort cut, project data deletion, phases D and E
+not built. Where the text and the code differ, the code wins: see the "Delta as built" notes in §5.2, §5.3, §5.5, §5.6,
+§5.8.
+Current shape: `docs/05_building_blocks/project_channels/README.md` and `ENGINEERING.md` next to it.
 **History:** a point-in-time design record. Product decisions are the owner's and binding (§2); this RFC turns them
 into a design. Open questions: one, switching a project's type (§11). Slices, file anchors and tests: the private delivery plan.
 
@@ -197,7 +202,8 @@ delivery, but the claim fails open on a store error and is released on a 5xx or 
 - carries the project (`project_slug`) and two generic history settings the handler puts on the turn's context
   (§5.2): `history_session_id` (where the history is read and written) and `history_window = "full"` (no cut, no
   tier). `message.context["session_id"]` keeps its meaning — the channel's own session id;
-- carries the project's execution setting as a pinned execution override (§5.4): the project's provider, tier and
+- carries the project's execution setting as a pinned execution override (§5.4; as built it covers owner turns and the
+  project's own reminder runs, not other background runs nor the Quick fallback, §11): the project's provider, tier and
   thinking effort apply to every turn, whatever complexity Router reports;
 - `write_session=True` under the project session, no overflow window, no consolidation hand-off;
 - `update_notification_channel=False`, `use_threads=False` (the channel is one flat conversation).
@@ -287,6 +293,30 @@ made once, at the end of the turn that produced the results: older turns are nev
 never rewritten. The switch is turned on after measuring how often the size-triggered fold fires (§12), and the
 wording that steers the choice is tuned by the results.
 
+**Delta as built (2026-12-02, storage: Firestore only).** Where the text above and the code differ, the code is this
+(`src/adapters/firestore_project_store.py`, its module docstring is the layout; `docs/08_concepts/DATABASE_SCHEMA.md`
+§ 3.8):
+- *No object store.* There is no private bucket and no GCS adapter: every turn's content (text, full tool activity,
+  answer, prompt text, kept apart) is a document `turns/{seq}` under the project record, as one JSON string. A turn is
+  stored with its seq in one Firestore transaction (record update, idempotency marker, turn document), which a GCS
+  write could not join; one store also means one thing for export and deletion to cover. The 1 MiB document limit is met
+  by chunking: a text past `CHUNK_BYTES` goes into `<doc>/chunks/{version}.{n}`, written in the same commit; the
+  10 MiB commit limit by refusing a text past `MAX_CUT_BYTES` (`ProjectContentTooLarge`) before any write.
+- *The record holds no large text.* The state snapshot (`state/snapshot`), the registry baseline (`state/baseline_*`),
+  the pending fold (`folds/pending`, its per-path records below it) and the request frame (`frames/last_owner`) are
+  documents of their own, not fields of the record; the record keeps `pending_fold_id` and the session state.
+- *Idempotent appends.* An append carries the caller's turn id (the chat turn id, a background run's key); a create-only
+  marker `turn_ids/{sha256}` makes a retried append return the stored turn. Markers outlive their turns, so project
+  data deletion (not built) must remove them with the project.
+- *Owner activity marks.* Beside `last_owner_turn_started_at` the state keeps `last_finished_owner_turn_started_at` and
+  `last_owner_seq`; an owner turn started more than 30 minutes ago and never stored no longer holds back an idle fold.
+- *Unanswered owner turns.* An owner turn whose reply was the fallback's is stored without an assistant part. An owner
+  turn whose project record cannot be read runs no model at all (no routing, no Quick fallback, since the project may
+  pin its execution): the owner gets the fixed localized `PROJECT_SETTINGS_UNREADABLE` notice and the session keeps
+  only the owner's message, unanswered.
+- *Export.* The user data export writes each project's record (keys stripped) and the stored turns of its current
+  generation; the request frame and the pending fold stay out (the frame holds a generation key inside one JSON string).
+
 **Full text always.** `SmartResponseAgent._load_conversation_context` cuts the history to `context_window` and then
 applies the history tier. In `_run`, where it is called, Smart reads `message.context["history_window"]`: `"full"`
 skips both, so every stored model turn is sent with its full text; absent, everything is as today. The handler sets
@@ -322,8 +352,9 @@ the private estimate of session sizes.
   the template skill body, the project's `rules.md` (the user's own lines) and a snapshot of `state.md` taken at the
   start of the generation. A copy is used, not the live file: the agent and other paths may edit project files at any
   time, and a live read would change the prefix on every turn. A change to `rules.md` or to the template skill
-  refreshes the snapshot at the next turn (the cache is rebuilt once); a change to `state.md` by the agent is visible
-  through the workspace tool and reaches the prompt at the next fold.
+  refreshes the snapshot at the next turn (the cache is rebuilt once). (As built, see the delta below: only the fold
+  writes `state.md` — the type skeleton is copied at create and a module attach only inserts empty sections — and
+  neither the owner nor the model edits it directly; an attach's sections reach the prompt at the next fold.)
 - The provenance key (below), the provider, tier and thinking effort (the project setting).
 
 **What may still change between turns** — the parts of Smart's static prompt that come from the user's data: the
@@ -349,6 +380,18 @@ cache again on every turn. The key lets the model tell which text in the current
 it is never written into stored turns or the archive (anchors and notes are in memory only), it is scrubbed from
 replies and tool-call arguments, and tool results are never keyed. Residual risk: a key that ever leaked into stored
 text (a request log, a telemetry row) stays valid until the next cut, one generation at most; the scrubbing that guards the per-turn key guards this one too.
+
+**Delta as built (2026-12-02, the key and the prompt).** The key is stricter than "drawn once per project", which the
+first revision said: `commit_cut` draws a new `generation_key` in the cut's own transaction, Smart keys a turn
+with `Project.current_key`, and the request frame stores the generation and key of the turn it came from, so the fold
+keys its final message with the frame's key and scrubs its output of both that key and the record's current one
+(`decisions/project_provenance_key_per_generation.md`). The project block holds the procedure and the owner's rules as
+the project's own text, and the state snapshot in the untrusted wrapper: it is a workspace file, data with no
+authority of the system. Only the fold writes `state.md` (the skeleton copied at create is its starting text, a module
+attach only inserts empty sections); a model command is refused (`is_fold_owned_path`) and the owner has no direct
+write path. The owner-only Brief stays the owner's text, which the fold never writes; how the owner writes it is an
+open owner decision (§11). The block is rebuilt when the generation, the `rules.md` generation or the procedure text changes. The project
+variant of Smart's response schema makes `response_summary` a label only, since the full answer stays in view.
 
 **Tool list.** Owner turns are interactive, so their tool list is stable across a session. A background turn (a
 reminder run into the project) has no `interactive_delivery` and so a different list: it rebuilds the cache for itself
@@ -523,10 +566,22 @@ fresh and skips an inactive user (`tests/unit/test_locked_user_entry_points.py`)
   9 MiB): past it the fold stores nothing and the owner is told.
 - *The archive guard.* The fold loads every leaving turn before any write; a missing one answers 503 with nothing
   written, archived or cut.
-- *Who writes `state.md`.* The fold, and the module attach's structural insert (C2); no model command
-  (`parse_workspace_path(..., by_model=True)` refuses it with a `Tool note:` saying why). C2 must refuse an attach while
-  a pending fold exists, since the fold re-applies its stored output over the attach's version.
+- *Who writes `state.md`, `log.md` and the archive.* Only the fold writes `state.md` (the create copies the type
+  skeleton, the module attach of C2 inserts empty sections) and appends to `log.md`, and it writes each archive part
+  once. A model command is refused on all three (`parse_workspace_path(..., by_model=True)`, `is_fold_owned_path`,
+  with a `Tool note:` saying why); neither the owner nor the model edits them directly.
+- *Owner notices.* A successful fold is silent in the workroom. The owner is told in the main chat (the primary, else
+  the last active channel, never a workroom) what retrying cannot fix: that the project cannot fold, once per
+  generation and reason (`claim_blocked_notice`); that a stored output cannot finish, once per stored output and
+  kind (`claim_fold_notice`); and, after the cut, the defects the fold repaired or the paths it left to an outside edit.
+- The module attach (C2) is refused while a pending fold exists (`pending_fold_id`), since the fold re-applies its
+  stored output over the attach's version.
 - *Last resort* (above) is not built in B4.
+- *Where the pending fold lives.* "Saved on the project record" above is, as built, the record's `pending_fold_id` plus
+  the document `folds/pending` (the output and its inputs) and one record per path below it (§5.2 delta, Firestore
+  only). The first fold stored for a generation wins; every other fold of that generation re-applies the winner's
+  output, and only the winner's id may commit the cut, with exactly the range it stored
+  (`decisions/project_fold_data_safety.md`).
 
 ### 5.6 Binding: `$project`
 
@@ -571,11 +626,14 @@ fresh and skips an inactive user (`tests/unit/test_locked_user_entry_points.py`)
   has a `$primary`, it is not this channel, and this channel is no other user's primary
   (`NotificationStatePort.primary_users_of`, the one cross-tenant read, never named in a reply); the channel holds no
   agent binding and no other project. A channel already bound that fails the checks stays bound and the reply says so.
-  The reply names the members besides the owner and the bot, read at bind time.
+  The reply names the members besides the owner and the bot, read at bind time. (As built it gives their number, people
+  and apps together, from the platform's member count, not their names: `ChannelInfo.others`.)
 - *Order:* a move unbinds the old channel (`unbind_if`, only while it still holds this project) before the new binding
   is written; the binding (`bind_if_absent`, conditional and transactional) is written before the record. A binding
-  that appeared after the check wins; the reply names it, and when the command created the project or unbound the old
-  channel it adds that the project is left with no channel (the record's channel cleared). `$agent`'s two writes are
+  that appeared after the check wins: the record's channel is cleared whenever `bind_if_absent` loses, and the reply
+  names what the channel holds now, adding that the project is left with no channel when the command created it or
+  unbound its old channel. A lost `unbind_if` writes nothing: in a move the old channel no longer holds the project
+  and the bind goes on; `$project off` answers that the channel is not bound. `$agent`'s two writes are
   conditional too (`bind_if_absent` replacing only an agent binding, `unbind_if` on an agent binding).
 - *Files:* creation copies the type skeleton (minus `rules.md`), inserts the modules' `state.md` sections before
   Handoff, adds the module skeletons (placeholders filled), checks `state.md` against the composed template, then
@@ -805,6 +863,31 @@ Structure is ASCII English (headings, ids, tags, keys, dates); content is in the
   of the current channel (skill-save notes, long-turn notices) are switched to the mode's session in the delivery
   plan. `$geo` stays refused in a project channel (pending the owner's confirmation).
 
+**Delta as built (2026-12-02, slice C3).** Where the text above and the code differ, the code is this:
+- *The flag.* The reminders intent's delegation context declares `about_this_project` (boolean). `NotesAgent` reads it
+  by code, never through its model, and only on create: true in a project turn of the user's own project (its
+  `history_session_id`) stores that project's slug on every reminder the commission creates
+  (`reminder_project_slug`); the receipt adds "fires in project <slug>". Outside a project turn the flag changes
+  nothing (logged). An update never changes `project_slug`.
+- *Cross-project changes refused.* In a project's workroom an update or delete of a reminder of ANOTHER project is
+  refused with a `Tool note:` (its runs continue that project's conversation, which this room's members do not read);
+  the request's other changes stand. Ordinary reminders and this project's own stay changeable.
+- *Firing.* `execute_reminder` passes the note's `project_slug` to `UserNotificationService.notify`, which looks the
+  workroom up at fire time (`ProjectSessionTarget.workroom`: the record's bound channel, only while that channel's
+  binding still names this owner and project). There the run goes on the project session, pinned to the project's
+  setting (whose tier also sets its clock), and is stored as a background turn. The channel is checked again just
+  before the post (`holds`); one that stopped being the project's gets the post in the owner's primary, the turn still
+  stored in the project's session. A failed read of the project or its binding runs nothing (`project_read_failed`,
+  500, Cloud Tasks retries).
+- *Unbound project.* With no workroom the reminder fires in the owner's main channel; the alert carries a line saying
+  whose reminder it is, where the project's files are, and that without a project block the project has no workroom
+  now and the run is in the main channel.
+- *`log.md` refused.* A `workspace_file` of `projects/<folder>/log.md` is refused at set time with the reason (only the
+  fold appends to a project's log).
+- *Fail closed.* `resolve_channel` answers None (nothing posted, logged at ERROR) when the primary or the last active
+  channel's binding cannot be read, and `is_workroom` raises on a failed read, so no read error turns into a post in a
+  channel members read. The set, updated and deleted notices stay in the main channel.
+
 ### 5.9 Memory and visibility
 
 - Nothing in a project session reaches consolidation: there is no window, so no overflow hand-off, and the session
@@ -819,7 +902,7 @@ Structure is ASCII English (headings, ids, tags, keys, dates); content is in the
 |---|---|
 | `Project`, `ProjectTurn`, the fold output model, the template composition from a type and modules, the state merge and the post-fold checks (pure), the cache lifetime class | `src/domain/` |
 | `ProjectStorePort` | `src/ports/` |
-| Firestore adapter (record, turn index), GCS adapter (live turn objects) | `src/adapters/` |
+| Firestore adapter (record, turns, folds, frames; Firestore only, §5.2 delta) | `src/adapters/` |
 | `ProjectSessionService` (bind, load, append turn), `ProjectFoldTask` (the worker runner), the two background workspace writes | `src/services/` |
 | `ProjectFoldAgent` | `src/agents/` |
 | the type and module loader, the history reader that serves `project:` ids, wiring | `src/composition/` |
@@ -830,7 +913,7 @@ Structure is ASCII English (headings, ids, tags, keys, dates); content is in the
 - **A — project mode, storage, prompt.** `ProjectStorePort` and adapters, the `history_session_id` and
   `history_window` context settings and their consumers (§5.2), the project mode with its pinned execution setting,
   per-turn storage with tool activity and the prompt text kept apart, member turns, full-text history, the turn note
-  and the per-project provenance key, the tool-result selection behind its switch, the cache lifetime class.
+  and the provenance key per generation, the tool-result selection behind its switch, the cache lifetime class.
 - **B — the fold.** Idle, ceiling and `$new` triggers, `ProjectFoldAgent`, the output through the answer, apply and
   checks, the two background writes, the archive files and the raised workspace caps, the commit, the last resort.
 - **C — types, modules and binding.** The fold core's growth (C1, §5.7); the first types, Goal and Area, with the
@@ -942,6 +1025,18 @@ The voice companion becomes one more way into a project, with no channel of its 
 
 - **Switching a project's type** (a Goal that turns out to be an Area, a Case that becomes a Goal): not designed;
   the owner decides whether it is offered and what happens to the old pack's sections.
+- **How the owner writes `rules.md` and the Brief** (open, for the owner): no model command and no background write may
+  write either, so as built a project has no rules and an empty Brief unless the owner writes them by a path not yet
+  designed.
+Two runs read a project session without the project's pinned execution (open, for the owner; known limits as built):
+- **Other background runs delivered into a workroom.** Owner turns and a project's own reminder runs reach Smart on the
+  project's setting with the long cache lifetime. Any other background run delivered into a workroom (an async result
+  aimed at its origin channel: an external-task delivery, a deep-research notice) reads the project session but runs on
+  the ordinary resolution, unpinned.
+- **The Quick fallback of a failed project turn**: when Smart fails a
+  project owner turn, the ordinary Quick fallback answers on Quick's own model, not the project's pinned execution,
+  over the project history cut to Quick's window. Only a turn whose project record cannot be read runs no model at all
+  (the owner gets a fixed localized notice and the message is stored unanswered).
 
 Every other question raised while writing this RFC was decided by the owner (§2). Engineering choices left to the
 build (the raised cap values, the turn-note wording, the fold instruction text) are settled in the
@@ -961,5 +1056,5 @@ flags, and `[proposal]` lines the owner never takes up.
 Docs to update at implementation: `docs/05_building_blocks/conversation_sessions/README.md`,
 `docs/05_building_blocks/agent_skills_workspace/README.md`, `docs/05_building_blocks/smart_orchestrator/ENGINEERING.md`,
 `docs/07_deployment/SCHEDULERS.md`, `docs/08_concepts/DATABASE_SCHEMA.md`, the data export and deletion pages; the
-companion pages and RFCs are marked obsolete in phase D; a decision record for the per-project provenance key and
+companion pages and RFCs are marked obsolete in phase D; a decision record for the provenance key per generation and
 one for the cache lifetime class.
