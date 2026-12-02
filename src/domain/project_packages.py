@@ -23,9 +23,9 @@ rule.
 """
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
-from typing import List, Mapping, Sequence, Tuple, Union
+from typing import FrozenSet, List, Mapping, Sequence, Tuple, Union
 
-from .project_composition import ModuleAttachment, ModuleSpec, ParamValue, TypePack, compose_template
+from .project_composition import DUE_HEADING, ModuleAttachment, ModuleSpec, ParamValue, TypePack, compose_template
 from .project_template import ProjectTemplate, ProjectType, TemplateError
 
 
@@ -81,6 +81,15 @@ class ProjectPackages:
         pack = self.type_package(project_type).pack
         attachments = [ModuleAttachment(self.module_package(module).spec, dict(params)) for module, params in modules]
         return compose_template(name, pack, attachments)
+
+    def module_headings(self) -> FrozenSet[str]:
+        """Every `state.md` heading a module brings: its own sections, and Due when it brings that. A section of one of
+        these headings that a project's template does not hold is left over from a detached module, and the next fold
+        drops it (`apply_fold`'s `dropped_headings`)."""
+        headings = {s.heading for package in self.modules.values() for s in package.spec.sections}
+        if any(package.spec.brings_due for package in self.modules.values()):
+            headings.add(DUE_HEADING)
+        return frozenset(headings)
 
     def skill_text(self, project_type: Union[ProjectType, str], module_names: Sequence[str] = ()) -> str:
         """The project block's procedure: the type's skill text, then the agent text of each distinct module in the

@@ -721,3 +721,31 @@ class TestFoldTriggers:
         client = self._folds(world)
         await world.handler.handle_command("new", turn_context("$new"), Channel())
         assert client.create_task_requests == []
+
+
+class _LiteralChannel(Channel):
+    async def send_literal(self, text, thread_id=None):
+        self.sent.append(text)
+
+
+class TestModelNotice:
+    """After a switch of the project's model (alek-ops design project_conversational_management.md, S3) the next owner
+    turn posts one line naming the model it runs on, before the answer, once."""
+
+    async def test_the_first_owner_turn_after_a_switch_names_the_model_once(self, world):
+        await world.bind()
+        eco = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.ECO, thinking_effort="low")
+        await world.store.set_execution(OWNER, SLUG, eco, announce=True)
+        channel = _LiteralChannel()
+        await world.handler.handle_message(turn_context("plan the week"), channel)
+        assert channel.sent[0] == "From this message: openai · eco · low."
+        assert world.contexts[0][PROJECT_EXECUTION_KEY]["provider"] == "openai"
+        again = _LiteralChannel()
+        await world.handler.handle_message(turn_context("and the next day"), again)
+        assert not any(line.startswith("From this message") for line in again.sent)
+
+    async def test_a_notice_that_cannot_be_posted_never_stops_the_turn(self, world, caplog):
+        await world.bind()
+        await world.store.set_execution(OWNER, SLUG, SETTING, announce=True)
+        await world.handler.handle_message(turn_context("plan the week"), Channel())     # no send_literal: it fails
+        assert len(world.contexts) == 1 and "model notice for demo-project not posted" in caplog.text

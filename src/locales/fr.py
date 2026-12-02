@@ -118,7 +118,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
 
 ## Projets
 - `$project NAME TYPE` — fait de ce canal Slack l'espace de travail d'un travail de longue haleine : `goal` pour un travail vers un résultat qui a une fin, `area` pour quelque chose que tu entretiens sans fin. Crée d'abord un nouveau canal privé pour lui et invite-moi (pas un canal public ni partagé, pas une conversation de groupe). Rien de ce qui s'y dit n'entre dans ta mémoire : cela reste dans le projet, et je garde les fichiers du projet — où en est le travail, son journal et toutes les conversations précédentes — dans `projects/NAME/` de tes fichiers de travail. NAME : lettres latines minuscules, chiffres et tirets.
-- Ou dis-le-moi simplement : dans un canal privé créé pour ce travail, ou dans ton chat principal, décris ce que tu veux faire, et je te propose tout le projet (nom, type, modules, brief et modèle, avec le coût du modèle), que tu crées d'un seul bouton. Dans le canal d'un projet, dis-moi ce qu'il faut y changer.
+- Ou dis-le-moi simplement : dans un canal privé créé pour ce travail, ou dans ton chat principal, décris ce que tu veux faire, et je te propose tout le projet (nom, type, modules, brief et modèle, avec le coût du modèle), que tu crées d'un seul bouton. Dans le canal d'un projet, dis-moi ce qu'il faut changer : je propose d'ajouter ou de retirer un module, un autre modèle (avec son coût à côté de ton réglage habituel, et ce que coûte le premier message dessus) ou de refaire de ce canal un chat ordinaire ; rien ne change tant que tu n'appuies pas sur le bouton de la proposition.
 - Modules, à la création (`$project NAME TYPE MODULE ...`) ou plus tard (`$project add MODULE`) : `catalogue:kind=people,fields=role,contact` tient une fiche par chose nommée d'un même genre (personnes, sources, termes) avec les champs que tu choisis ; `learning` tient le matériel à réviser et les erreurs à ne plus faire.
 - `$project` — quel projet ce canal contient ; `$project list` (dans ton chat principal) — tes projets, les types et les modules.
 - `$project NAME` dans un autre canal — y déplace un projet ; la conversation continue.
@@ -377,7 +377,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
     UIMessage.PROJECT_LIST_NO_PRIMARY.value: "`$project list` ne répond que dans ton chat principal, et tu n'en as pas encore choisi. Envoie `$primary` dans ton chat principal (tes messages directs avec moi, par exemple), puis `$project list` là-bas.",
     UIMessage.PROJECT_ADD_FOLD_PENDING.value: 'La session du projet `{slug}` est en cours de synthèse. Renvoie la même commande dans quelques minutes, une fois que ce sera fini.',
     UIMessage.PROJECT_ADD_REFUSED.value: "Le module n'a pas été ajouté : {reason}",
-    UIMessage.PROJECT_ADD_FILE_EXISTS.value: "Le module n'a pas été ajouté : le projet a déjà un fichier `{path}`. Renomme ou supprime d'abord ce fichier (tu peux me le demander), puis renvoie la commande.",
+    UIMessage.PROJECT_ADD_FILE_EXISTS.value: "Le module n'a pas été ajouté : le projet a déjà un fichier `{path}`. Renomme ou supprime d'abord ce fichier (tu peux me le demander), puis recolle la commande de la proposition (ou renvoie `$project add`).",
     UIMessage.PROJECT_ADD_CHANGED.value: "Le projet a changé pendant l'ajout du module. Renvoie la même commande.",
     UIMessage.PROJECT_MODULE_ADDED.value: 'Le module `{module}` est ajouté au projet `{slug}` ; ses fichiers : {files}. Je suis ses règles dès ton prochain message, et la prochaine synthèse du projet les lit.',
     UIMessage.PROJECT_UNBOUND.value: "Ce canal redevient un chat ordinaire. Le projet `{slug}` et ses fichiers restent ; la conversation tenue ici y est en cours de synthèse. `$project {slug}` dans n'importe quel canal le rouvre.",
@@ -388,7 +388,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
     UIMessage.PROJECT_NEW_TYPE_LINE.value: "Type : {type}. Pourquoi : {reason}",
     UIMessage.PROJECT_NEW_MODULES_LINE.value: "Modules : {modules}. Pourquoi : {reason}",
     UIMessage.PROJECT_NEW_MODULES_NONE.value: "aucun",
-    UIMessage.PROJECT_NEW_MODEL_LINE.value: "Modèle : {model} ; coût {cost}, {ratio} le prix de ton réglage principal. Pourquoi : {reason}",
+    UIMessage.PROJECT_NEW_MODEL_LINE.value: "Modèle : {model} ; coût {cost}{ratio}. Pourquoi : {reason}",
     UIMessage.PROJECT_COST_LOW.value: "faible",
     UIMessage.PROJECT_COST_MEDIUM.value: "moyen",
     UIMessage.PROJECT_COST_HIGH.value: "élevé",
@@ -403,6 +403,28 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
     UIMessage.PROJECT_PROPOSAL_EXISTS.value: "Rien n'a été créé : tu as déjà un projet `{slug}`. Demande-moi de faire de ce canal sa salle de travail, ou un autre nom.",
     UIMessage.PROJECT_PROPOSAL_NO_PROJECT.value: "Rien n'a été fait : tu n'as plus de projet `{slug}`.",
     UIMessage.PROJECT_PROPOSAL_CHANGED.value: "Rien n'a été fait, quelque chose a changé depuis la proposition : {reason}. Demande-m'en une nouvelle.",
+    UIMessage.PROJECT_ATTACH_DRAFT.value: "Proposition pour le projet `{slug}` : ajouter le module `{module}`. Pourquoi : {reason} Rien ne change tant que tu n'appuies pas sur « Ajouter le module » ou ne colles pas la commande qui suit.",
+    UIMessage.PROJECT_DETACH_DRAFT.value: "Proposition pour le projet `{slug}` : retirer le module `{module}`. Pourquoi : {reason}\nCe qui reste : ses fichiers ({files}), comme fichiers ordinaires que je ne tiens plus à jour.\nCe qui part : ses sections de l'état du projet ({sections}), à la prochaine synthèse.\nSi tu l'ajoutes de nouveau plus tard, je reprends ses fichiers s'ils se lisent encore correctement. Rien ne change tant que tu n'appuies pas sur « Retirer le module » ou ne colles pas la commande qui suit.",
+    UIMessage.PROJECT_MODEL_DRAFT.value: "Proposition pour le projet `{slug}` : le faire tourner sur {model} au lieu de {current} ; coût {cost}{ratio}. Pourquoi : {reason}\nCe que tu échanges : {trade_off}\nCoût unique : le premier message sur le nouveau modèle relit toute la conversation du projet depuis zéro, sans rien réutiliser des messages précédents, donc ce message-là coûte plus que d'habitude. Le changement s'applique dès ton prochain message. Rien ne change tant que tu n'appuies pas sur « Changer » ou ne colles pas la commande qui suit.",
+    UIMessage.PROJECT_MODEL_FRESH_LINE.value: "« Changer et repartir à neuf » fait d'abord la synthèse de la conversation jusqu'ici dans les fichiers du projet, comme `$new`, et change de modèle une fois cela terminé, pour que le nouveau modèle travaille à partir des fichiers plutôt que de toute la conversation.",
+    UIMessage.PROJECT_UNBIND_DRAFT.value: "Proposition : refaire de ce canal un chat ordinaire. Le projet `{slug}` et ses fichiers restent, et la conversation tenue ici y est résumée, maintenant ou lors de la prochaine synthèse du projet. Pour le rouvrir, envoie `$project {slug}` dans un autre canal, ou dis-moi là-bas que le canal est pour lui. Pourquoi : {reason} Rien ne change tant que tu n'appuies pas sur « Délier » ou ne colles pas la commande qui suit.",
+    UIMessage.PROJECT_ATTACH_BUTTON.value: "Ajouter le module",
+    UIMessage.PROJECT_DETACH_BUTTON.value: "Retirer le module",
+    UIMessage.PROJECT_SWITCH_BUTTON.value: "Changer",
+    UIMessage.PROJECT_SWITCH_FRESH_BUTTON.value: "Changer et repartir à neuf",
+    UIMessage.PROJECT_UNBIND_BUTTON.value: "Délier",
+    UIMessage.PROJECT_MODULE_REMOVED.value: "Le module `{module}` est retiré du projet `{slug}`. Ses fichiers restent comme fichiers ordinaires ; ses sections quittent l'état du projet à la prochaine synthèse. J'arrête de suivre ses règles dès ton prochain message.",
+    UIMessage.PROJECT_MODEL_SWITCHED.value: "Le projet `{slug}` tourne sur {model} dès ton prochain message.",
+    UIMessage.PROJECT_MODEL_SWITCHED_FRESH.value: "Projet `{slug}` : la conversation jusqu'ici est en cours de synthèse dans ses fichiers ; une fois terminé, il tournera sur {model}, et je le dirai ici.",
+    UIMessage.PROJECT_MODEL_FROM_NOW.value: "À partir de ce message : {model}.",
+    UIMessage.PROJECT_MODEL_NOT_SWITCHED.value: "La conversation du projet `{slug}` n'a pas pu être synthétisée : il n'est donc pas passé sur {model} et tourne toujours sur son modèle actuel. Redemande-moi de changer.",
+    UIMessage.PROJECT_MODEL_SWITCHED_NOT_FRESH.value: "Le projet `{slug}` tourne sur {model} dès ton prochain message. Le nouveau départ n'a pas eu lieu : la conversation n'a pas pu être synthétisée tout de suite, donc le nouveau modèle la relit en entier.",
+    UIMessage.PROJECT_RATIO_CLAUSE.value: ", {ratio} le prix de ton réglage principal",
+    UIMessage.PROJECT_PROPOSAL_MODULES_CHANGED.value: "Rien n'a été fait : les modules du projet `{slug}` ont changé depuis cette proposition. Redemande-moi si tu le veux toujours.",
+    UIMessage.PROJECT_PROPOSAL_MODEL_CHANGED.value: "Rien n'a été fait : le modèle du projet `{slug}` a changé depuis cette proposition. Redemande-moi si tu le veux toujours.",
+    UIMessage.PROJECT_PROPOSAL_NOT_HERE.value: "Rien n'a été fait : ce canal n'est plus la salle de travail du projet `{slug}`.",
+    UIMessage.PROJECT_CHANGE_FOLD_PENDING.value: "La session du projet `{slug}` est en cours de synthèse. Rappuie sur le bouton dans quelques minutes, une fois que ce sera fini.",
+    UIMessage.PROJECT_ADD_FILE_UNREADABLE.value: "Le module n'a pas été ajouté : le projet a déjà un fichier `{path}`, et il ne se lit pas comme un fichier de ce module ({reason}). Corrige ou déplace d'abord ce fichier (tu peux me le demander), puis recolle la commande venue avec la proposition (ou renvoie `$project add`).",
     UIMessage.PROJECT_TEXT_DRAFT_TURN.value: "Brouillon : {part} du projet {slug}. Le nouveau texte complet est dans le fichier ci-dessus. Rien n'a encore changé : il n'est enregistré que si tu appuies sur Enregistrer ou colles la commande qui suit.",
     UIMessage.PROJECT_TEXT_DRAFT_FOLD.value: "La synthèse du projet {slug} propose un nouveau texte : {part}. Le texte complet est dans le fichier ci-dessus. Rien n'a changé : il n'est enregistré que si tu appuies sur Enregistrer ou colles la commande qui suit.",
     UIMessage.PROJECT_TEXT_REASON_LINE.value: 'Pourquoi : {reason}',

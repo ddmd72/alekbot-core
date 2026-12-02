@@ -5,9 +5,12 @@ kind), the command and the answers of a save. Kind-specific: the notice `render`
 (`button_label`): for the owner-text kinds (`brief`, `rules`) the text as the file and «Save»; for a new project
 (`create`) its Brief as the file, then its name, type, modules and model each with the reason, the model with its cost
 class and its ratio to the owner's main setting, and «Create project here» or «Create without a channel»; for a bind
-(`bind`) no file, the project and the reason, and «Bind here». A kind that answers its own save (`create`, `bind`:
-the `$project` replies of the creation or the bind) carries that answer on the save's result or on its refusal
-(`saved_answer`, `refusal_answer`).
+(`bind`) no file, the project and the reason, and «Bind here». The changes of a project have no file either: a module
+attached (`attach`, «Add module»), a module removed with what stays and what goes (`detach`, «Remove module»), another
+model with its cost, the trade-off and the one-time cost of the switch (`model`, «Switch», and «Switch and start fresh»
+when the proposal offers it: a second option on the same message, `option_id`), the channel unbound (`unbind`,
+«Unbind»). Every kind but the owner texts answers its own save (the `$project` replies of what it did) and carries
+that answer on the save's result or on its refusal (`saved_answer`, `refusal_answer`).
 
 The draft is shown the way an external task's held text is (`external_task_receipt`): a literal notice whose FILE is
 the exact new text, byte for byte (`domain.literal_notice`), with a message naming the project, the part and the
@@ -26,7 +29,8 @@ Public interface:
     part_label(data, strings) -> str                             "section Brief" / "rules (rules.md)", localized
     render(data, strings) -> (LiteralNotice, command)            the notice and the command text
     button_label(kind, has_channel) -> UIMessage                 the button's label of a kind
-    save_button_message(slug, code, label) -> InteractiveMessage the command message with the button
+    save_button_message(slug, code, label, fresh_label) -> InteractiveMessage   the command message with its buttons
+    option_id(code, option) / split_option(option_id)          a button's id: the code, or the code and an option
     saved_reply(outcome, draft) -> ProjectReply                  the answer of an owner text's save that wrote
     refusal_reply(refusal, draft) -> ProjectReply                the answer of a refused save
     saved_answer(saved) -> ProjectReply                          the answer of any save that wrote
@@ -35,7 +39,7 @@ Public interface:
 from __future__ import annotations
 
 import re
-from typing import Any, Callable, Dict, Final, FrozenSet, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, Final, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 from .exceptions import ProjectDraftRefused
 from .interactive_binding import InteractiveBinding
@@ -46,6 +50,8 @@ from .project import AttachedModule, ProjectExecutionSetting
 from .project_command import ProjectReply
 from .project_cost_table import CostClass, render_ratio
 from .project_draft import (
+    FRESH_START,
+    SAVE_OPTIONS,
     DraftOrigin,
     ProjectDraft,
     ProjectDraftKind,
@@ -54,7 +60,7 @@ from .project_draft import (
     SaveRefusal,
 )
 from .project_owner_text import OwnerTextPayload
-from .project_proposal import BindPayload, NewProjectPayload
+from .project_proposal import BindPayload, ModelPayload, ModulePayload, NewProjectPayload, UnbindPayload
 from .ui_messages import UIMessage
 
 PROJECT_DRAFT_DELIVERY: Final[str] = "project_draft"
@@ -96,7 +102,14 @@ def draft_data(draft: ProjectDraft, code: str, heading: str = "") -> Dict[str, A
                     cost_class=payload.cost_class, ratio=payload.ratio, type_reason=payload.type_reason,
                     modules_reason=payload.modules_reason, model_reason=payload.model_reason,
                     channel=payload.channel is not None)
-    elif isinstance(payload, BindPayload):
+    elif isinstance(payload, ModulePayload):
+        data.update(text="", module=render_module(payload.module), files=list(payload.files),
+                    sections=list(payload.sections))
+    elif isinstance(payload, ModelPayload):
+        data.update(text="", model=render_model(payload.execution), current=render_model(payload.previous),
+                    cost_class=payload.cost_class, ratio=payload.ratio, trade_off=payload.trade_off,
+                    fresh=payload.fresh_offered)
+    elif isinstance(payload, (BindPayload, UnbindPayload)):
         data.update(text="", channel=True)
     return data
 
@@ -132,7 +145,8 @@ def _render_create(data: Mapping[str, Any], strings: Strings) -> LiteralNotice:
         strings(UIMessage.PROJECT_NEW_MODEL_LINE).format(
             model=str(data.get("model") or ""),
             cost=strings(_COSTS.get(str(data.get("cost_class")), UIMessage.PROJECT_COST_UNKNOWN)),
-            ratio=render_ratio(float(ratio)) if isinstance(ratio, (int, float)) else "?",
+            ratio=(strings(UIMessage.PROJECT_RATIO_CLAUSE).format(ratio=render_ratio(float(ratio)))
+                   if isinstance(ratio, (int, float)) else ""),     # an unknown ratio: no clause
             reason=str(data.get("model_reason") or "")),
     ]
     filename = _file_name(slug, "brief")
@@ -145,6 +159,43 @@ def _render_bind(data: Mapping[str, Any], strings: Strings) -> LiteralNotice:
     return render_literal_notice(header, "", filename="", title="")
 
 
+def _no_file(template: str, lines: Sequence[str] = (), **fields: str) -> LiteralNotice:
+    """A notice with no file: the template's lines, each formatted on its own (a field's text never splits a line or
+    merges two), then `lines`."""
+    first, *rest = [line.format(**fields) for line in template.split("\n")]
+    return render_literal_notice(first, "", filename="", title="", lines=[*rest, *lines])
+
+
+def _listed(items: Any, strings: Strings) -> str:
+    names = [f"`{item}`" for item in items or []]
+    return ", ".join(names) or strings(UIMessage.PROJECT_NEW_MODULES_NONE)
+
+
+def _render_change(data: Mapping[str, Any], strings: Strings) -> LiteralNotice:
+    kind = data.get("kind")
+    fields = {"slug": str(data.get("slug") or ""), "reason": str(data.get("reason") or ""),
+              "module": str(data.get("module") or "")}
+    if kind == ProjectDraftKind.ATTACH.value:
+        return _no_file(strings(UIMessage.PROJECT_ATTACH_DRAFT), **fields)
+    if kind == ProjectDraftKind.DETACH.value:
+        return _no_file(strings(UIMessage.PROJECT_DETACH_DRAFT), files=_listed(data.get("files"), strings),
+                        sections=_listed(data.get("sections"), strings), **fields)
+    if kind == ProjectDraftKind.MODEL.value:
+        ratio = data.get("ratio")
+        fresh = [strings(UIMessage.PROJECT_MODEL_FRESH_LINE)] if data.get("fresh") else []
+        return _no_file(strings(UIMessage.PROJECT_MODEL_DRAFT), fresh, model=str(data.get("model") or ""),
+                        current=str(data.get("current") or ""),
+                        cost=strings(_COSTS.get(str(data.get("cost_class")), UIMessage.PROJECT_COST_UNKNOWN)),
+                        ratio=(strings(UIMessage.PROJECT_RATIO_CLAUSE).format(ratio=render_ratio(float(ratio)))
+                               if isinstance(ratio, (int, float)) else ""),     # an unknown ratio: no clause
+                        trade_off=str(data.get("trade_off") or ""), **fields)
+    return _no_file(strings(UIMessage.PROJECT_UNBIND_DRAFT), **fields)
+
+
+_CHANGES: FrozenSet[str] = frozenset(k.value for k in (ProjectDraftKind.ATTACH, ProjectDraftKind.DETACH,
+                                                        ProjectDraftKind.MODEL, ProjectDraftKind.UNBIND))
+
+
 def render(data: Mapping[str, Any], strings: Strings) -> Tuple[LiteralNotice, str]:
     """The literal notice (the file holds the text unchanged; the message the header and the reason line; a bind has
     no file: its notice's text is empty) and the command as it is posted, in backticks."""
@@ -153,6 +204,8 @@ def render(data: Mapping[str, Any], strings: Strings) -> Tuple[LiteralNotice, st
         return _render_create(data, strings), command
     if data.get("kind") == ProjectDraftKind.BIND.value:
         return _render_bind(data, strings), command
+    if data.get("kind") in _CHANGES:
+        return _render_change(data, strings), command
     slug = str(data.get("slug") or "")
     header_message = (UIMessage.PROJECT_TEXT_DRAFT_FOLD if data.get("origin") == DraftOrigin.FOLD.value
                       else UIMessage.PROJECT_TEXT_DRAFT_TURN)
@@ -166,14 +219,46 @@ def render(data: Mapping[str, Any], strings: Strings) -> Tuple[LiteralNotice, st
     return notice, command
 
 
+_LABELS: Mapping[str, UIMessage] = {
+    ProjectDraftKind.BIND.value: UIMessage.PROJECT_BIND_HERE_BUTTON,
+    ProjectDraftKind.ATTACH.value: UIMessage.PROJECT_ATTACH_BUTTON,
+    ProjectDraftKind.DETACH.value: UIMessage.PROJECT_DETACH_BUTTON,
+    ProjectDraftKind.MODEL.value: UIMessage.PROJECT_SWITCH_BUTTON,
+    ProjectDraftKind.UNBIND.value: UIMessage.PROJECT_UNBIND_BUTTON,
+}
+
+
 def button_label(kind: Optional[str], has_channel: bool = True) -> UIMessage:
     """The label of a draft's button: «Create project here» / «Create without a channel» for a new project, «Bind
-    here» for a bind, «Save» for an owner text (and for a draft no longer found)."""
+    here», «Add module», «Remove module», «Switch», «Unbind» by kind, «Save» for an owner text (and for a draft no
+    longer found)."""
     if kind == ProjectDraftKind.CREATE.value:
         return UIMessage.PROJECT_CREATE_HERE_BUTTON if has_channel else UIMessage.PROJECT_CREATE_NO_CHANNEL_BUTTON
-    if kind == ProjectDraftKind.BIND.value:
-        return UIMessage.PROJECT_BIND_HERE_BUTTON
-    return UIMessage.PROJECT_DRAFT_SAVE_BUTTON
+    return _LABELS.get(kind or "", UIMessage.PROJECT_DRAFT_SAVE_BUTTON)
+
+
+def fresh_offered(draft: Optional[ProjectDraft]) -> bool:
+    """Whether a stored draft's message carries the second button «Switch and start fresh»."""
+    return draft is not None and isinstance(draft.payload, ModelPayload) and draft.payload.fresh_offered
+
+
+_OPTION_SEPARATOR = "."
+
+
+def option_id(code: str, option: Optional[str] = None) -> str:
+    """A button's id: the code for the plain save, `code.option` for an option of the kind (`SAVE_OPTIONS`)."""
+    return code if option is None else f"{code}{_OPTION_SEPARATOR}{option}"
+
+
+def split_option(value: str) -> Tuple[str, Optional[str]]:
+    """`(code, option or None)` of a button's id (`option_id`)."""
+    code, _, option = value.partition(_OPTION_SEPARATOR)
+    return code, option or None
+
+
+def option_allowed(kind: ProjectDraftKind, option: Optional[str]) -> bool:
+    """Whether a save of a draft of `kind` may carry `option` (None: the plain save, always)."""
+    return option is None or option in SAVE_OPTIONS.get(kind, frozenset())
 
 
 def draft_button_label(draft: Optional[ProjectDraft]) -> UIMessage:
@@ -184,13 +269,17 @@ def draft_button_label(draft: Optional[ProjectDraft]) -> UIMessage:
     return button_label(draft.kind.value, not isinstance(payload, NewProjectPayload) or payload.channel is not None)
 
 
-def save_button_message(slug: str, code: str, label: str) -> InteractiveMessage:
+def save_button_message(slug: str, code: str, label: str, fresh_label: Optional[str] = None) -> InteractiveMessage:
     """The command message as an interactive message: the prompt is the command exactly as `render` returns it, the
-    one option is the button (`label`) whose id is the code, and the binding names the project. Raises ValueError for
-    a slug or a code the mechanism cannot carry."""
+    first option is the button (`label`) whose id is the code, a second one (`fresh_label`, when given) saves with the
+    option `fresh` (`option_id`), and the binding names the project. Raises ValueError for a slug or a code the
+    mechanism cannot carry."""
+    options = [InteractiveOption(id=code, label=label)]
+    if fresh_label is not None:
+        options.append(InteractiveOption(id=option_id(code, FRESH_START), label=fresh_label))
     return InteractiveMessage(
         prompt=f"`{SAVE_COMMAND} {code}`",
-        options=(InteractiveOption(id=code, label=label),),
+        options=tuple(options),
         binding=InteractiveBinding(kind=PROJECT_DRAFT_SAVE_KIND, id=slug),
         min_options=1,
     )
@@ -220,7 +309,7 @@ def refusal_reply(refusal: SaveRefusal, draft: Optional[ProjectDraft]) -> Projec
     """The answer to a refused save, by the click and by the command alike (a refusal with no draft names nothing)."""
     if draft is None:
         return ProjectReply.of(_REFUSALS[refusal], slug="", part="")
-    if draft.kind in (ProjectDraftKind.CREATE, ProjectDraftKind.BIND):
+    if draft.kind not in (ProjectDraftKind.BRIEF, ProjectDraftKind.RULES):
         message = {SaveRefusal.STALE: UIMessage.PROJECT_PROPOSAL_STALE,
                    SaveRefusal.NO_PROJECT: UIMessage.PROJECT_PROPOSAL_NO_PROJECT}.get(refusal, _REFUSALS[refusal])
         return ProjectReply.of(message, slug=draft.slug, part="")

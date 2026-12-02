@@ -514,11 +514,15 @@ async def test_add_is_refused_while_a_fold_is_pending_and_writes_nothing(world):
 
 
 async def test_add_is_refused_when_a_file_of_that_name_exists_and_writes_nothing(world):
+    # S5 (alek-ops design project_conversational_management.md: adopt-on-reattach): a file at a module registry's path
+    # is adopted when it reads as that registry, and refused naming the file and why when it does not ("mine" does not).
     await _created(world)
     world.ws.seed("u1", f"projects/{SLUG}/mistakes.md", "mine")
     reply = await world.run("project add learning")
-    assert reply.messages() == (M.PROJECT_ADD_FILE_EXISTS,)
-    assert fields(reply, M.PROJECT_ADD_FILE_EXISTS) == {"path": "mistakes.md"}
+    assert reply.messages() == (M.PROJECT_ADD_FILE_UNREADABLE,)
+    found = fields(reply, M.PROJECT_ADD_FILE_UNREADABLE)
+    assert set(found) == {"path", "reason"} and found["path"] == "mistakes.md" and "mine" in found["reason"]
+    assert world.ws.live_text("u1", f"projects/{SLUG}/mistakes.md") == "mine"
     assert world.ws.live_text("u1", f"projects/{SLUG}/review.md") is None
     assert (await world.store.get_project("u1", SLUG)).modules == []
 
@@ -933,3 +937,195 @@ async def test_bind_here_of_a_project_that_is_gone_is_refused(world):
 async def test_model_brief_and_rules_tell_the_owner_to_say_what_he_wants_and_read_nothing(world, command, word):
     reply = await world.run(command, channel="777", platform="telegram")
     assert reply == ProjectReply.of(M.PROJECT_TALK_INSTEAD, word=word)
+
+
+# ------------------------------------------------------------------------------------------------ changes of a project
+# (alek-ops design project_conversational_management.md, S2-S5: the projects specialist's saves in the project's channel)
+
+LEARNING = AttachedModule(name="learning")
+PEOPLE = AttachedModule(name="catalogue", params={"kind": "people", "fields": ["role"]})
+
+
+async def _pending(world: World) -> None:
+    project = await world.store.get_project("u1", SLUG)
+    await world.store.save_pending_fold("u1", SLUG, PendingFold(
+        fold_id="fold-a", generation=0, active_from_seq=project.session.next_seq, kept_seqs=[], output={},
+        stored_at=project.created_at))
+
+
+async def test_add_module_here_runs_add_when_the_modules_are_the_ones_proposed_against(world):
+    await _created(world)
+    applied = await world.service.add_module_here("u1", P1, SLUG, LEARNING, [])
+    assert applied.done and applied.reply.messages() == (M.PROJECT_MODULE_ADDED,)
+    assert (await world.store.get_project("u1", SLUG)).modules == [LEARNING]
+    again = await world.service.add_module_here("u1", P1, SLUG, PEOPLE, [])
+    assert (again.done, again.reply.messages()) == (False, (M.PROJECT_PROPOSAL_MODULES_CHANGED,))
+
+
+@pytest.mark.parametrize("channel, slug", [(P2, SLUG), (P1, "other-plan")])
+async def test_a_change_saved_where_the_channel_no_longer_holds_the_project_writes_nothing(world, channel, slug):
+    await _created(world)
+    before = world.files()
+    for applied in (await world.service.add_module_here("u1", channel, slug, LEARNING, []),
+                    await world.service.detach_here("u1", channel, slug, LEARNING, [LEARNING]),
+                    await world.service.switch_model("u1", channel, slug, SETTING, SETTING, fresh=False),
+                    await world.service.unbind_here("u1", channel, slug)):
+        assert (applied.done, applied.reply.messages()) == (False, (M.PROJECT_PROPOSAL_NOT_HERE,))
+    assert world.files() == before and await world.binding() == project_binding()
+
+
+async def test_add_module_here_while_a_fold_is_pending_asks_for_another_press(world):
+    await _created(world)
+    await _pending(world)
+    applied = await world.service.add_module_here("u1", P1, SLUG, LEARNING, [])
+    assert (applied.done, applied.reply.messages()) == (False, (M.PROJECT_CHANGE_FOLD_PENDING,))
+
+
+async def test_detach_here_removes_the_module_and_keeps_its_files(world):
+    await _created(world)
+    await world.run("project add learning")
+    files = world.files()
+    applied = await world.service.detach_here("u1", P1, SLUG, LEARNING, [LEARNING])
+    assert applied.done and fields(applied.reply, M.PROJECT_MODULE_REMOVED) == {"module": "learning", "slug": SLUG}
+    assert (await world.store.get_project("u1", SLUG)).modules == []
+    assert world.files() == files                                      # files and state.md untouched until the fold
+
+
+@pytest.mark.parametrize("expected, module, message", [
+    ([], LEARNING, M.PROJECT_PROPOSAL_MODULES_CHANGED),                # the list changed since the proposal
+    ([LEARNING], PEOPLE, M.PROJECT_PROPOSAL_MODULES_CHANGED),          # the module is not attached
+])
+async def test_detach_here_on_a_changed_list_writes_nothing(world, expected, module, message):
+    await _created(world)
+    await world.run("project add learning")
+    applied = await world.service.detach_here("u1", P1, SLUG, module, expected)
+    assert (applied.done, applied.reply.messages()) == (False, (message,))
+    assert (await world.store.get_project("u1", SLUG)).modules == [LEARNING]
+
+
+async def test_detach_here_while_a_fold_is_pending_or_racing_another_change_writes_nothing(world, monkeypatch):
+    from src.domain.project import ModuleDetach
+    await _created(world)
+    await world.run("project add learning")
+    await _pending(world)
+    applied = await world.service.detach_here("u1", P1, SLUG, LEARNING, [LEARNING])
+    assert applied.reply.messages() == (M.PROJECT_CHANGE_FOLD_PENDING,)
+    for outcome, message in ((ModuleDetach.CHANGED, M.PROJECT_PROPOSAL_MODULES_CHANGED),
+                             (ModuleDetach.NO_PROJECT, M.PROJECT_PROPOSAL_NO_PROJECT)):
+        async def detach(*args, outcome=outcome, **kwargs):
+            return outcome
+        monkeypatch.setattr(world.store, "detach_module", detach)
+        assert (await world.service.detach_here("u1", P1, SLUG, LEARNING, [LEARNING])).reply.messages() == (message,)
+    assert (await world.store.get_project("u1", SLUG)).modules == [LEARNING]
+
+
+async def test_a_reattach_adopts_the_module_files_that_still_read(world):
+    await _created(world)
+    await world.run("project add learning")
+    folder = f"projects/{SLUG}/"
+    world.ws.seed("u1", folder + "review.md", world.ws.live_text("u1", folder + "review.md") +
+                  "Q1 · item · key · topic · 1 · 2026-12-03 · 2026-12-01 · pass · 0\n", origin="fold")
+    await world.service.detach_here("u1", P1, SLUG, LEARNING, [LEARNING])
+    kept = world.ws.live_text("u1", folder + "review.md")
+    reply = await world.run("project add learning")
+    assert reply.messages() == (M.PROJECT_MODULE_ADDED,)
+    assert world.ws.live_text("u1", folder + "review.md") == kept   # adopted, never overwritten
+    assert (await world.store.get_project("u1", SLUG)).modules == [LEARNING]
+
+
+async def test_a_reattach_refuses_a_module_file_that_does_not_read_and_names_why(world):
+    await _created(world)
+    world.ws.seed("u1", f"projects/{SLUG}/review.md", "free notes, not records\n", origin="chat")
+    reply = await world.run("project add learning")
+    assert reply.messages() == (M.PROJECT_ADD_FILE_UNREADABLE,)
+    found = fields(reply, M.PROJECT_ADD_FILE_UNREADABLE)
+    assert found["path"] == "review.md" and "free notes, not records" in found["reason"]
+    assert (await world.store.get_project("u1", SLUG)).modules == []
+
+
+async def test_switch_model_sets_the_execution_now_with_the_notice_and_a_fresh_start_folds(world):
+    await _created(world)
+    eco = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.ECO)
+    applied = await world.service.switch_model("u1", P1, SLUG, eco, SETTING, fresh=False)
+    assert applied.done and fields(applied.reply, M.PROJECT_MODEL_SWITCHED) == {"slug": SLUG, "model": "openai · eco"}
+    project = await world.store.get_project("u1", SLUG)
+    assert (project.execution, project.model_notice) == (eco, True)
+    assert [t for t, _ in world.tasks.worker_tasks() if t == "project_fold"] == []
+    fresh = await world.service.switch_model("u1", P1, SLUG, SETTING, eco, fresh=True)
+    assert fresh.reply.messages() == (M.PROJECT_MODEL_SWITCHED_FRESH,)
+    assert [b["trigger"] for t, b in world.tasks.worker_tasks() if t == "project_fold"] == ["new"]
+
+
+async def test_switch_model_from_a_setting_that_changed_meanwhile_writes_nothing(world):
+    await _created(world)
+    eco = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.ECO)
+    applied = await world.service.switch_model("u1", P1, SLUG, eco, eco, fresh=True)
+    assert (applied.done, applied.reply.messages()) == (False, (M.PROJECT_PROPOSAL_MODEL_CHANGED,))
+    assert (await world.store.get_project("u1", SLUG)).execution == SETTING
+    assert world.tasks.worker_tasks() == []
+
+
+async def test_switch_model_of_a_project_gone_meanwhile_is_refused(world, monkeypatch):
+    await _created(world)
+
+    async def gone(*args, **kwargs):
+        return False
+    monkeypatch.setattr(world.store, "set_execution", gone)
+    applied = await world.service.switch_model("u1", P1, SLUG, SETTING.model_copy(update={"thinking_effort": None}),
+                                               SETTING, fresh=False)
+    assert applied.reply.messages() == (M.PROJECT_PROPOSAL_NO_PROJECT,)
+
+
+async def test_switch_model_without_a_fold_scheduler_switches_without_folding(kit_db):
+    world = World(kit_db, folds=False)
+    await world.state.save_primary("u1", "slack", "D0DM1")
+    await _created(world)
+    eco = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.ECO)
+    applied = await world.service.switch_model("u1", P1, SLUG, eco, SETTING, fresh=True)
+    # No fold can be queued: the switch applies at once and the owner is told the fresh start did not happen.
+    assert applied.done and applied.reply == ProjectReply.of(M.PROJECT_MODEL_SWITCHED_NOT_FRESH, slug=SLUG,
+                                                            model="openai · eco")
+    project = await world.store.get_project("u1", SLUG)
+    assert (project.execution, project.pending_execution, project.model_notice) == (eco, None, True)
+
+
+async def test_unbind_here_folds_then_unbinds_and_keeps_the_project(world):
+    await _created(world)
+    applied = await world.service.unbind_here("u1", P1, SLUG)
+    assert applied.done and applied.reply.messages() == (M.PROJECT_UNBOUND,)
+    assert await world.binding() is None and (await world.store.get_project("u1", SLUG)).bound_channel is None
+    assert [b["trigger"] for t, b in world.tasks.worker_tasks() if t == "project_fold"] == ["unbind"]
+
+
+async def test_a_project_change_after_a_failed_binding_read_is_a_check_failure(world):
+    await _created(world)
+
+    async def boom(channel_id):
+        raise RuntimeError("down")
+    world.adapter.get = boom
+    applied = await world.service.unbind_here("u1", P1, SLUG)
+    assert (applied.done, applied.reply.messages()) == (False, (M.PROJECT_CHECK_FAILED,))
+
+
+async def test_a_change_of_a_project_whose_record_is_gone_is_refused(world, monkeypatch):
+    await _created(world)
+
+    async def none(*args):
+        return None
+    monkeypatch.setattr(world.store, "get_project", none)
+    applied = await world.service.add_module_here("u1", P1, SLUG, LEARNING, [])
+    assert applied.reply.messages() == (M.PROJECT_PROPOSAL_NO_PROJECT,)
+
+
+async def test_a_fresh_switch_whose_fold_cannot_be_queued_switches_now_and_says_the_fresh_start_did_not_happen(
+        world, monkeypatch):
+    await _created(world)
+
+    async def not_queued(*args, **kwargs):
+        return False
+    monkeypatch.setattr(world.service._folds, "request", not_queued)
+    eco = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.ECO)
+    applied = await world.service.switch_model("u1", P1, SLUG, eco, SETTING, fresh=True)
+    assert applied.done and applied.reply.messages() == (UIMessage.PROJECT_MODEL_SWITCHED_NOT_FRESH,)
+    project = await world.store.get_project("u1", SLUG)
+    assert (project.execution, project.pending_execution, project.model_notice) == (eco, None, True)

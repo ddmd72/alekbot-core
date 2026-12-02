@@ -102,12 +102,16 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
    dropped: the same text arrives as a plain message event.
 3. The owner's turn: the handler puts the history keys and the setting on the context, marks the owner turn's start
    (`ProjectSessionService.mark_owner_turn_start`) and routes as usual. When the project record cannot be read
-   (`ConversationHandler._project_execution` raises), the turn runs no model at all, neither Smart on the ordinary
+   (`ConversationHandler._project_record` raises), the turn runs no model at all, neither Smart on the ordinary
    resolution nor the Quick fallback, since the project may pin its execution:
    `ConversationHandler._unreadable_project_notice` answers with the fixed localized `PROJECT_SETTINGS_UNREADABLE`
    notice, marked as a fallback answer, so the session keeps only the owner's message, unanswered. Router, Quick and the fallback read
    `history_session_id or session_id` through `ProjectHistoryReader` (a `project:` id goes to the project session,
-   any other to the session store; an unreadable project session fails the turn).
+   any other to the session store; an unreadable project session fails the turn). The first owner turn after a model
+   switch (§ 8: the record's `model_notice`, set by `set_execution(announce=True)`) posts one line into the channel
+   before the turn runs, `PROJECT_MODEL_FROM_NOW` with the model this message runs on (`_post_model_notice`, literal,
+   not into history); `claim_model_notice` clears the flag in a transaction so it is posted once; a failure is logged
+   and the turn goes on.
 4. Smart (see the Smart map, Flow 6) returns the answer, this turn's tool activity as text
    (`src/domain/project_tool_activity.py`), the prompt size of its last call and the request frame.
 5. `ConversationHandler._save_project_owner_turn` appends the owner turn (text, tool activity, answer, the prompt text
@@ -161,7 +165,9 @@ runner is `ProjectFoldTask`; its module docstring is the authoritative flow. In 
    reads it and appends one keyed user message (`render_fold_message`: the `OUTPUT_FORMAT_PROJECT_FOLD` token and the
    blocks code builds). The fold object travels as JSON text inside Smart's `full_response`. A frame whose
    provider or model no longer matches the project's setting is refused (`stale_frame`); nothing is called.
-4. `apply_fold` merges and checks; a failed check goes back once as a `check_failures` block, a second failure stores
+4. `apply_fold` merges and checks (`dropped_headings`: every module section heading the composed template no longer
+   holds, `ProjectPackages.module_headings`, so a detached module's sections leave `state.md` here and their ids are
+   not counted as vanished); a failed check goes back once as a `check_failures` block, a second failure stores
    nothing.
 5. The checked output is stored as the pending fold (`save_pending_fold`, first fold of a generation wins), then the
    writes: `state.md`, the registries, the notes, `log.md` last, then the archive, then `commit_cut` with the new
@@ -205,7 +211,10 @@ Grammar: `src/domain/project_command.py`. Flows: `ProjectCommandService` (the ha
   other user's session `{user}:{channel}` in the channel is handed off the same way through their own user id
   (`list_users`; best effort, logged, never part of the owner's reply).
   Checks and order: `decisions/project_binding_safety.md`.
-- **ADD**: compose and validate, write the module's skeleton files, `attach_module` (refused while a fold is pending
+- **ADD**: compose and validate, write the module's skeleton files (a file already there from an earlier attach is
+  adopted, never overwritten, when it is one of the module's registries and `check_registry` reads it; any other
+  file there refuses the attach, `PROJECT_ADD_FILE_EXISTS`, and a registry that does not read refuses it with the
+  first problem, `PROJECT_ADD_FILE_UNREADABLE`), `attach_module` (refused while a fold is pending
   or when another attach landed), then insert the module's sections into the live `state.md` (a failure is logged; the
   next fold re-creates missing sections).
 - **OFF**: request the unbind fold, then `unbind_if`; never refused, no channel checks. When `unbind_if` loses (the
@@ -216,9 +225,10 @@ Grammar: `src/domain/project_command.py`. Flows: `ProjectCommandService` (the ha
   through `ProjectDraftSaveChoice`). See § 7.
 - `model`, `brief`, `rules` are reserved words that answer "tell me in the project's channel what you want; I'll
   propose it" (`PROJECT_TALK_INSTEAD`): changes are proposed by the projects specialist (§ 8); `save` is reserved too.
-- The BIND and create steps are also public methods (`bind_refusal`, `create_here`, `create_unbound`, `bind_here`,
-  each returning `ProjectApplied`) that the projects specialist's save calls, so a click writes through the same code
-  as the command.
+- The BIND and create steps, ADD, OFF and the model switch are also public methods (`bind_refusal`, `create_here`,
+  `create_unbound`, `bind_here`, `add_module_here`, `detach_here`, `switch_model`, `unbind_here`, each returning
+  `ProjectApplied`) that the projects specialist's save calls, so a click writes through the same code as the command.
+  Removing a module and switching the model have no command; nothing new is added to `$project`.
 
 `$new` / `$reset` from the owner in the workroom enqueue the `new` fold instead of a topic marker. `$agent` refuses a
 project channel; `$geo` refuses it like any bound channel.
@@ -242,7 +252,10 @@ then the command, with the Save button on Slack; shared by the chat turn's `Deli
 command (`$project save CODE`) and one button binding (`project_draft_save`, `ProjectDraftSaveChoice`), both ending in
 `ProjectDraftService.save`, which reads the draft under the owner's id and dispatches it to the applier of its kind
 (`build_project_drafts` wires the map; a kind with no applier is refused as unavailable). Kinds built: `brief` and
-`rules`, both drafted and applied by `ProjectTextService`; a later kind adds an enum member, a payload and an applier.
+`rules`, both drafted and applied by `ProjectTextService`; `create`, `bind`, `attach`, `detach`, `model` and `unbind`,
+proposed and applied by `ProjectManagementService` (§ 8); a later kind adds an enum member, a payload and an applier.
+A kind may offer a second button (`SAVE_OPTIONS`: only `model`, option `fresh`): its option id is `{code}.{option}`
+(`option_id`, `split_option`), and `ProjectDraftService.save` refuses an option the kind does not take as not found.
 
 **The owner texts.** Drafted by Smart (`propose_project_text`, offered only on an interactive
 turn with a project and a project text service; the handler binds the owner and the turn's project) or by the fold
@@ -270,9 +283,10 @@ primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself 
   `billing.output_price`, a class by fixed thresholds ≤3 / ≤12 / ≤30 / above, USD per million output tokens, and the
   ratio to the owner's main Smart setting; an unpriced model is "unknown", never free).
 - **Tools** (`project_management_tools.declarations`): `get_project` and `list_projects` everywhere (`list_projects`
-  answers only in the primary chat; in a project channel `get_project` reads only that project; in an unbound channel,
-  which other people may read, it says only whether the project exists and its type), `propose_new_project`
-  in `UNBOUND` and `PRIMARY`, `propose_bind` in `UNBOUND`.
+  answers only in the primary chat; in a project channel `get_project` reads only that project, with its session's
+  turn count; in an unbound channel, which other people may read, it says only whether the project exists and its
+  type), `propose_new_project` in `UNBOUND` and `PRIMARY`, `propose_bind` in `UNBOUND`, and in `PROJECT` the changes of
+  that project: `propose_module_attach`, `propose_module_detach`, `propose_model`, `propose_unbind`.
 - **A proposal is a draft** of kind `create` (`NewProjectPayload`: type, modules, Brief, execution, the place's channel
   or none, the reasons, the cost class and ratio) or `bind` (`BindPayload`), stored through the one draft store and
   delivered as `PROJECT_DRAFT_DELIVERY` with a button labelled by kind ("Create project here", "Create without a
@@ -281,12 +295,33 @@ primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself 
   security check (UNTRUSTED) of every model-written text. A repeat guard (`claim_proposal`, a 7-day record keyed by
   kind + place + essentials) refuses the identical proposal twice in one place; `set_current_proposal` makes the newest
   proposal of a place the only one that can be saved.
+- **A change of a project** is a draft proposed in its own channel (`_here`: the place is that project's channel, the
+  project is read, and a pending fold refuses an attach and a detach). `attach` and `detach` carry the module and
+  the modules as read (`ModulePayload.expected`); a removal also carries what the owner is shown: the module's files,
+  which stay as plain files, and the `state.md` sections that leave at the next fold (the template's headings with the
+  module minus those without it). `model` carries the new and the current execution (`ModelPayload.previous`), the
+  cost class and ratio from the cost table, the trade-off, and whether a second button, "Switch and start fresh", is
+  offered; the notice states that the first message on the new model reads the history without the cache. `unbind`
+  carries the channel. The repeat key of a change includes the session's generation. Buttons: "Add module", "Remove
+  module", "Switch" (and "Switch and start fresh"), "Unbind".
 - **The click** (`ProjectDraftService.save` → `ProjectManagementService.apply`): the draft must still be the place's
   current proposal (else `STALE`), every check runs again (a changed answer is `PROJECT_PROPOSAL_CHANGED`, a project made
   meanwhile `PROJECT_PROPOSAL_EXISTS`, a bind's project gone `PROJECT_PROPOSAL_NO_PROJECT`, a failed read `UNAVAILABLE`
   and the draft is kept), then `create_here` / `create_unbound` / `bind_here` write through the `$project` code with the
   Brief inserted into the skeleton's Brief section (`with_brief`) and the chosen execution, not a copy of the main
-  setting. Only the draft's owner can save it.
+  setting. Only the draft's owner can save it. A change is refused when its project left the channel
+  (`PROJECT_PROPOSAL_NOT_HERE`), when the modules or the model changed since the proposal
+  (`PROJECT_PROPOSAL_MODULES_CHANGED`, `PROJECT_PROPOSAL_MODEL_CHANGED`), and, keeping the button, an attach or
+  a detach while a fold is pending (`PROJECT_CHANGE_FOLD_PENDING`) or a check fails on a read. Then:
+  `add_module_here` (ADD, § 5); `detach_here` (`detach_module`, a transaction that removes the module from the record only: its files stay, its sections leave at
+  the next fold, § 4); `switch_model` (`set_execution(announce=True)` at once, from the next message, which posts
+  the notice of Flow 1; "start fresh" instead records the setting as `pending_execution` and requests the `new`
+  fold, as `$new`: the fold runs on the current setting, whose model its stored request frame names, and its cut
+  applies the pending setting with the notice flag; a `new` fold with nothing to fold applies it at once; one that
+  ends `failed` or `stale_frame` drops it and posts `PROJECT_MODEL_NOT_SWITCHED` in the channel; a fold that cannot be
+  queued switches at once and says the fresh start did not happen (`PROJECT_MODEL_SWITCHED_NOT_FRESH`); a plain
+  switch meanwhile replaces it); `unbind_here` (OFF: the session is
+  folded, then the channel unbound; the project and its files stay, nothing is deleted).
 
 ## Invariants and traps
 
@@ -313,11 +348,14 @@ primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself 
 - **The request frame must not leave the system:** it holds a generation key inside one JSON string that the export's
   secret stripping cannot reach (`FirestoreProjectStore.save_request_frame`), so the export leaves it out, with the pending
   fold.
-- **The record's `pending_fold_id` blocks a module attach**: the fold re-applies its stored output over `state.md`.
+- **The record's `pending_fold_id` blocks a module attach or detach**: the fold re-applies its stored output over
+  `state.md`, computed against the modules it read.
+- **A detached module's sections are dropped by heading** (`dropped_headings`): a heading the type's own template also
+  holds (a goal's Due) is never dropped.
 - **Composite indexes: none.** `list_projects` and `primary_users_of` are single-field equalities; everything else is
   a document read or a transaction.
-- **Not built:** `$project model` (Smart reads the record's setting every turn and nothing defers a change to the cut),
-  the Work and Case types, the last-resort mechanical cut, deletion of
+- **Not built:** `$project model` as a command (the model is switched by the specialist's proposal, § 8; Smart reads
+  the record's setting every turn and nothing defers a change to the cut), the Work and Case types, the last-resort mechanical cut, deletion of
   a project's data (records, turns, the `turn_ids` markers, which outlive their turns on purpose).
 ## Settings and knobs
 

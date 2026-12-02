@@ -377,8 +377,12 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
 - **`project_fold`** is enqueued by `ProjectFoldScheduler` (`docs/10_rfcs/PROJECT_CHANNELS_RFC.md` §5.5, Triggers):
   after every stored owner turn of a project's workroom the `idle` fold, delayed by `PROJECT_FOLD_IDLE_S` (default
   3300 s), and the `ceiling` fold at once when the prompt of the turn's last model call (every input leg) was above
-  `PROJECT_FOLD_CEILING_TOKENS` (default 150000); the owner's `$new` / `$reset` in the workroom enqueues `new` at once
-  (and acknowledges it); `unbind` is reserved for `$project off`. Body `{user_id, slug, generation, trigger, seq}`;
+  `PROJECT_FOLD_CEILING_TOKENS` (default 150000); the owner's `$new` / `$reset` in the workroom, and his "Switch and start
+  fresh" click on a model proposal, enqueue `new` at once (and acknowledge it); `unbind` is reserved for `$project off`
+  and the "Unbind" click on the projects specialist's proposal, which runs the same OFF. A fold drops the `state.md`
+  sections of a module detached since the last cut (`dropped_headings`). A `new` fold settles a fresh model switch
+  waiting for it (`pending_execution`): its cut applies it, `empty` applies it at once, a final `failed` or
+  `stale_frame` drops it with an owner notice in the project's channel (`PROJECT_MODEL_NOT_SWITCHED`). Body `{user_id, slug, generation, trigger, seq}`;
   dedup key `<user>:<slug>:<generation>:<trigger>:<seq>` (`fold_dedup_key`), so one turn's triggers never merge and a
   redelivered owner turn enqueues each once. A failed enqueue is logged at error level and the turn goes on. The
   runner answers 400 on a malformed body; 200 `skipped` (an inactive or unknown user, no fold agent), `no_project`,

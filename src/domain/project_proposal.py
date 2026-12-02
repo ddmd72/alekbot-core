@@ -1,16 +1,18 @@
-"""A proposal of the projects specialist: a new project or a channel bound to an existing one (alek-ops design
-`project_conversational_management.md`; the draft kinds `create` and `bind` of `domain.project_draft`).
+"""A proposal of the projects specialist (alek-ops design `project_conversational_management.md`; the draft kinds
+`create`, `bind`, `attach`, `detach`, `model` and `unbind` of `domain.project_draft`).
 
-Where the owner talks decides what may be proposed (`ProjectPlace`): in his project's channel nothing of these two (the
-channel is taken; later slices add changes of that project), in an unbound channel that passes every BIND check a new
-project created here or one of his projects bound here, in his primary chat a new project with no channel. The place is
-read by code at every proposal and again at the save, never taken from the model.
+Where the owner talks decides what may be proposed (`ProjectPlace`): in his project's channel a change of that project
+(a module attached or removed, another model, the channel unbound), in an unbound channel that passes every BIND check
+a new project created here or one of his projects bound here, in his primary chat a new project with no channel. The
+place is read by code at every proposal and again at the save, never taken from the model.
 
 A proposal is checked by code before it is stored (`new_project_problem`, `execution_problem`; the composition, the
 slug's owner and the channel's fitness are the service's) and stored as a project draft whose payload holds everything
 the save writes: for a new project its name, type, modules with their parameters, the Brief text, the execution
 setting, the channel it binds (none: created without a channel), and the reasons and cost shown to the owner; for a bind
-the channel and the reason. Every draft also carries the place it was proposed in (`origin`): the latest proposal of a
+the channel and the reason; for a module change the module and the module list it was checked against (the save is
+refused when the list changed), and for a removal what stays and what goes; for a model the new and the current setting,
+the cost and the trade-off, and whether a fresh start is offered with it; for an unbind only the channel. Every draft also carries the place it was proposed in (`origin`): the latest proposal of a
 place is the only one its save accepts, so a corrected proposal makes the earlier one stale.
 
 An identical proposal is refused when it was already made in the same place (`proposal_key`): the owner ignoring a
@@ -21,6 +23,7 @@ Public interface:
     ProjectPlaceKind, ProjectPlace        where the owner talks
     ProposalChannel                       a channel a proposal binds
     NewProjectPayload, BindPayload        the payloads of the `create` and `bind` drafts
+    ModulePayload, ModelPayload, UnbindPayload   the payloads of `attach`/`detach`, `model` and `unbind`
     NewProject                            what the save of a `create` draft hands `$project`'s creation
     SMART_PROVIDERS_FROM                  the agent type whose allowed providers a project may run on
     new_project_problem(...) -> str?      the shape refusal of a new-project proposal, or None
@@ -105,6 +108,43 @@ class BindPayload(BaseModel):
     """What a `bind` draft writes: the channel `ProjectDraft.slug` is bound to; the place (the same channel)."""
     model_config = ConfigDict(extra="forbid")
     channel: ProposalChannel
+    origin: str
+
+
+class ModulePayload(BaseModel):
+    """What an `attach` or `detach` draft writes: the module with its parameters, the project's modules as the proposal
+    read them (`expected`: the save is refused when they changed), the project's channel and the place; for a removal,
+    what the owner is shown: the module's files that stay as plain files and the `state.md` sections that leave at
+    the next fold."""
+    model_config = ConfigDict(extra="forbid")
+    module: AttachedModule
+    expected: List[AttachedModule]
+    channel_id: str
+    origin: str
+    files: List[str] = []
+    sections: List[str] = []
+
+
+class ModelPayload(BaseModel):
+    """What a `model` draft writes: the new execution setting, the one it replaces (`previous`: the save is refused
+    when the project's setting changed meanwhile), the project's channel and the place, what the owner is shown (the
+    cost class and the ratio to the main setting, from the cost table at drafting, and the trade-off), and whether a
+    second button also starts the session fresh (`fresh_offered`)."""
+    model_config = ConfigDict(extra="forbid")
+    execution: ProjectExecutionSetting
+    previous: ProjectExecutionSetting
+    channel_id: str
+    origin: str
+    trade_off: str
+    fresh_offered: bool = False
+    cost_class: Optional[str] = None
+    ratio: Optional[float] = None
+
+
+class UnbindPayload(BaseModel):
+    """What an `unbind` draft writes: nothing but the channel the project leaves, and the place (the same channel)."""
+    model_config = ConfigDict(extra="forbid")
+    channel_id: str
     origin: str
 
 

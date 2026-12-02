@@ -1005,3 +1005,65 @@ async def test_a_cut_after_a_snapshot_replace_writes_the_next_generation_over_it
     assert await kit.store.get_state_snapshot("u1", "demo-project") == "# State v1"
     project = await kit.store.get_project("u1", "demo-project")
     assert project.session.generation == 1 and project.session.snapshot_revision == 1
+
+
+# ------------------------------------------------------------------------------------------------ detach, model notice
+
+async def test_detach_removes_the_first_equal_module_when_the_list_is_the_one_read(kit):
+    from src.domain.project import ModuleDetach
+    await _seed(kit, modules=[PEOPLE, LEARNING, PEOPLE])
+    assert await kit.store.detach_module("u1", "demo-project", PEOPLE,
+                                         expected=[PEOPLE, LEARNING, PEOPLE]) is ModuleDetach.DETACHED
+    assert (await kit.store.get_project("u1", "demo-project")).modules == [LEARNING, PEOPLE]
+
+
+async def test_detach_on_another_list_an_absent_module_a_pending_fold_or_no_project_writes_nothing(kit):
+    from src.domain.project import ModuleDetach
+    await _seed(kit, modules=[PEOPLE])
+    assert await kit.store.detach_module("u1", "demo-project", PEOPLE, expected=[]) is ModuleDetach.CHANGED
+    assert await kit.store.detach_module("u1", "demo-project", LEARNING,
+                                         expected=[PEOPLE]) is ModuleDetach.CHANGED
+    assert await kit.store.detach_module("u1", "missing", PEOPLE, expected=[PEOPLE]) is ModuleDetach.NO_PROJECT
+    require(await kit.store.save_pending_fold("u1", "demo-project", _fold("fold-a", [], 1)) is not None,
+            "a fold is pending")
+    before = dict(kit.records[REC])
+    assert await kit.store.detach_module("u1", "demo-project", PEOPLE,
+                                         expected=[PEOPLE]) is ModuleDetach.FOLD_PENDING
+    assert kit.records[REC] == before and "u1:missing" not in kit.records
+
+
+async def test_an_announced_execution_sets_the_notice_which_is_claimed_once(kit):
+    await _seed(kit)
+    eco = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.ECO, thinking_effort="low")
+    assert await kit.store.claim_model_notice("u1", "demo-project") is False
+    assert await kit.store.set_execution("u1", "demo-project", eco, announce=True) is True
+    stored = await kit.store.get_project("u1", "demo-project")
+    assert (stored.execution, stored.model_notice) == (eco, True)
+    assert await kit.store.claim_model_notice("u1", "demo-project") is True
+    assert await kit.store.claim_model_notice("u1", "demo-project") is False
+    assert (await kit.store.get_project("u1", "demo-project")).model_notice is False
+    assert await kit.store.claim_model_notice("u1", "missing") is False
+    await kit.store.set_execution("u1", "demo-project", eco)
+    assert kit.records[REC]["model_notice"] is False             # a plain set never announces
+
+
+async def test_a_pending_execution_is_applied_or_dropped_once_and_a_plain_set_replaces_it(kit):
+    await kit.store.create_project(_project(), state_snapshot="")
+    eco = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.ECO, thinking_effort="low")
+    assert await kit.store.apply_pending_execution("u1", "demo-project") is None
+    assert await kit.store.set_pending_execution("u1", "demo-project", eco) is True
+    assert await kit.store.set_pending_execution("u1", "missing", eco) is False
+    assert (await kit.store.get_project("u1", "demo-project")).execution == SETTING      # nothing switched yet
+    assert await kit.store.apply_pending_execution("u1", "demo-project") == eco
+    stored = await kit.store.get_project("u1", "demo-project")
+    assert (stored.execution, stored.pending_execution, stored.model_notice) == (eco, None, True)
+    assert await kit.store.apply_pending_execution("u1", "demo-project") is None          # once
+    await kit.store.set_pending_execution("u1", "demo-project", SETTING)
+    assert await kit.store.drop_pending_execution("u1", "demo-project") == SETTING
+    assert await kit.store.drop_pending_execution("u1", "demo-project") is None
+    assert (await kit.store.get_project("u1", "demo-project")).execution == eco
+    await kit.store.set_pending_execution("u1", "demo-project", SETTING)
+    await kit.store.set_execution("u1", "demo-project", eco.model_copy(update={"thinking_effort": None}))
+    stored = await kit.store.get_project("u1", "demo-project")
+    assert stored.pending_execution is None and stored.execution.thinking_effort is None
+    assert await kit.store.drop_pending_execution("u1", "missing") is None

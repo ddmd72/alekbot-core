@@ -758,7 +758,8 @@ PROJECTS = AgentDescriptor(
     internal=True,
     capabilities={Intent.MANAGE_PROJECT: ExecutionMode.SYNC},
     allowed_intents=frozenset(),   # local tools only
-    description="The owner's projects: reads them and proposes a new project or a channel's binding for one click",
+    description=("The owner's projects: reads them and proposes a new project, a channel's binding or a change of "
+                 "a project for one click"),
     capability_descriptions={
         # Read by Smart on every turn its gate holds: kept short (the specialist's own prompt carries the detail).
         Intent.MANAGE_PROJECT: (
@@ -767,8 +768,10 @@ PROJECTS = AgentDescriptor(
             "project or says this channel is for one of his projects, proposes the whole setup or the binding; the "
             "owner confirms the proposal with one click, and nothing changes before. It sees none of this "
             "conversation: write the owner's own description of the work, what it is for, when it is done and how he "
-            "wants it run, in full, and any correction he made to an earlier proposal. It cannot change an existing "
-            "project yet (its modules, model or channel); in a project's channel it only reads that project."
+            "wants it run, in full, and any correction he made to an earlier proposal. In a project's channel it proposes "
+            "changes of that project: a module added or removed, another model, or the channel made ordinary again. "
+            "For a change, write what the owner asked for in his own words and, for a module, what in the work keeps "
+            "calling for it."
         ),
     },
 )

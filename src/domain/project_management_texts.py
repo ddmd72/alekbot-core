@@ -3,7 +3,8 @@ names, the lines it answers with when it may not run, what it is told about wher
 read tools return. English: the orchestrator and the specialist read them, never the owner directly.
 
 Public interface:
-    GET_PROJECT_TOOL, LIST_PROJECTS_TOOL, PROPOSE_NEW_PROJECT_TOOL, PROPOSE_BIND_TOOL
+    GET_PROJECT_TOOL, LIST_PROJECTS_TOOL, PROPOSE_NEW_PROJECT_TOOL, PROPOSE_BIND_TOOL, PROPOSE_MODULE_ATTACH_TOOL,
+    PROPOSE_MODULE_DETACH_TOOL, PROPOSE_MODEL_TOOL, PROPOSE_UNBIND_TOOL
     ANSWER_UNAVAILABLE_TURN, ANSWER_UNAVAILABLE_PLACE, ANSWER_UNAVAILABLE_SYSTEM, ANSWER_EMPTY, ANSWER_CUT,
     ANSWER_CUT_BEFORE_ANY_TOOL, ANSWER_RESULTS_HEAD, ANSWER_NOTE_HEAD, ERROR_FAILED
     render_place(place) -> str                       the state block's line on where the turn is
@@ -16,14 +17,27 @@ from __future__ import annotations
 from typing import Optional, Sequence, Tuple
 
 from .project import Project
-from .project_draft import ProjectDraft
+from .project_cost_table import render_ratio
+from .project_draft import ProjectDraft, ProjectDraftKind
 from .project_draft_receipt import render_model, render_module
-from .project_proposal import BindPayload, NewProjectPayload, ProjectPlace, ProjectPlaceKind
+from .project_proposal import (
+    BindPayload,
+    ModelPayload,
+    ModulePayload,
+    NewProjectPayload,
+    ProjectPlace,
+    ProjectPlaceKind,
+    UnbindPayload,
+)
 
 GET_PROJECT_TOOL = "get_project"
 LIST_PROJECTS_TOOL = "list_projects"
 PROPOSE_NEW_PROJECT_TOOL = "propose_new_project"
 PROPOSE_BIND_TOOL = "propose_bind"
+PROPOSE_MODULE_ATTACH_TOOL = "propose_module_attach"
+PROPOSE_MODULE_DETACH_TOOL = "propose_module_detach"
+PROPOSE_MODEL_TOOL = "propose_model"
+PROPOSE_UNBIND_TOOL = "propose_unbind"
 
 ANSWER_UNAVAILABLE_TURN = (
     "Tool note: project management runs only on the owner's own message in Slack, reached straight from that turn. "
@@ -43,16 +57,19 @@ ERROR_FAILED = "Tool error: the projects could not be read just now. Nothing was
 _PLACES = {
     ProjectPlaceKind.PROJECT: (
         "This turn is in the channel of the owner's project {slug}: its workroom. Read that project when asked about "
-        "it. Nothing else is proposed here: the channel already holds this project, so a new project starts in a new "
-        "channel or in the owner's main chat, and the list of all projects answers only in the main chat."),
+        "it, and propose its changes here: a module attached or removed, another model, or this channel unbound. A "
+        "new project starts in a new channel or in the owner's main chat, and the list of all projects answers only "
+        "in the main chat."),
     ProjectPlaceKind.UNBOUND: (
         "This turn is in a channel bound to nothing, which passed every check a project's workroom needs. Here you can "
         "propose a new project with this channel as its workroom, or propose binding one of the owner's existing "
-        "projects here. Other people may read this channel: the list of all projects answers only in the main chat."),
+        "projects here. Other people may read this channel: the list of all projects answers only in the main chat."
+        " A change of an existing project (a module, its model, unbinding) is proposed only in that project's own channel: say so in your note."),
     ProjectPlaceKind.PRIMARY: (
         "This turn is in the owner's main chat, where reminders and alerts arrive; it can never be a project's "
         "workroom. Here you can list and read all his projects, and propose a new project created without a channel: "
-        "he binds it later by telling you, in a new channel, that the channel is for it."),
+        "he binds it later by telling you, in a new channel, that the channel is for it."
+        " A change of an existing project (a module, its model, unbinding) is proposed only in that project's own channel: say so in your note."),
 }
 
 
@@ -71,18 +88,26 @@ def _channel(project: Project, show_channel: bool, here: Optional[str]) -> str:
 
 def render_project(project: Project, *, snapshot_sections: Sequence[Tuple[str, str]], model_cost: str, show_channel: bool,
                    here: Optional[str] = None) -> str:
-    """One project: type, modules, model with its cost, channel (named only where `show_channel`), folds so far,
-    whether a fold is running, then the named sections of the state as the current session started from it."""
+    """One project: type, modules, model with its cost, channel (named only where `show_channel`), folds so far, the
+    turns of the current session, whether a fold is running, then the named sections of the state as the current
+    session started from it."""
     modules = ", ".join(render_module(m) for m in project.modules) or "none"
     lines = [
         f"Project {project.slug}: type {project.template}; modules: {modules}; model: {render_model(project.execution)}"
         f" ({model_cost}); channel: {_channel(project, show_channel, here)}; folds so far: "
         f"{project.session.generation}; a fold is being written now: "
-        f"{'yes' if project.pending_fold_id is not None else 'no'}.",
+        f"{'yes' if project.pending_fold_id is not None else 'no'}. Turns in the current session: "
+        f"{_session_turns(project)}.",
     ]
     for heading, body in snapshot_sections:
         lines.append(f"{heading} (as this session started):\n{body if body else '-'}")
     return "\n".join(lines)
+
+
+def _session_turns(project: Project) -> int:
+    """The turns of the current generation: the kept ones and every one from `active_from_seq`."""
+    state = project.session
+    return len(state.kept_seqs) + max(state.next_seq - state.active_from_seq, 0)
 
 
 def render_project_list(projects: Sequence[Project]) -> str:
@@ -109,4 +134,18 @@ def render_open_proposal(draft: ProjectDraft) -> str:
                 f"{payload.model_reason}). Its Brief:\n{payload.brief}")
     if isinstance(payload, BindPayload):
         return f"{head} bind this channel to project {draft.slug} (why: {draft.reason})."
+    if isinstance(payload, ModulePayload) and draft.kind is ProjectDraftKind.ATTACH:
+        return f"{head} add module {render_module(payload.module)} to project {draft.slug} (why: {draft.reason})."
+    if isinstance(payload, ModulePayload):
+        return (f"{head} remove module {render_module(payload.module)} from project {draft.slug}; its files stay as "
+                f"plain files: {', '.join(payload.files) or 'none'}; the state.md sections that leave at the next "
+                f"fold: {', '.join(payload.sections) or 'none'} (why: {draft.reason}).")
+    if isinstance(payload, ModelPayload):
+        ratio = f", {render_ratio(payload.ratio)} the main setting's price" if payload.ratio is not None else ""
+        fresh = "a second button also starts fresh" if payload.fresh_offered else "no fresh start offered"
+        return (f"{head} switch project {draft.slug} from {render_model(payload.previous)} to "
+                f"{render_model(payload.execution)} (cost {payload.cost_class or 'unknown'}{ratio}; {fresh}) (why: "
+                f"{draft.reason}; trade-off: {payload.trade_off}).")
+    if isinstance(payload, UnbindPayload):
+        return f"{head} unbind this channel from project {draft.slug} (why: {draft.reason})."
     return f"{head} a {draft.kind.value} of project {draft.slug} (why: {draft.reason})."

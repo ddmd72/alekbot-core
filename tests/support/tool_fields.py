@@ -16,10 +16,11 @@ A surface is a list of tool declarations, built by the production builder each t
   §8.1; the two passages tools of USER_DRIVE_INDEXING_RFC §28.3 A3);
 - `drive_notes`: the drive specialist's eleven note tools on an owner turn, `get_note` and the ten writers
   (`drive_note_tool_declarations(writes=True)`, DRIVE_SPECIALIST_RFC §9.2);
-- `projects`: the projects specialist's four tools in an unbound channel, where every one is offered (alek-ops design
-  project_conversational_management.md, slice S1; `project_management_tools.declarations`, built over the shipped
-  types and modules): the writing ones are `propose_new_project` and `propose_bind` (each stores a project draft that
-  the owner's click applies), the reader `get_project` is in `READ_ONLY`
+- `projects`: the projects specialist's tools in an unbound channel plus the change tools of a project's own channel
+  (alek-ops design project_conversational_management.md, slices S1-S5; `project_management_tools.declarations`, built
+  over the shipped types and modules): the writing ones are `propose_new_project`, `propose_bind`,
+  `propose_module_attach`, `propose_module_detach`, `propose_model` and `propose_unbind` (each stores a project draft
+  that the owner's click applies), the reader `get_project` is in `READ_ONLY`
   (`list_projects` declares no field, so it appears in no key and no `READ_ONLY` line);
 - `delegate`: the `context` schema Smart's `delegate_to_specialist` declares for one intent, built through the real
   `BaseAgent._build_delegate_tool_declaration`, for `work_with_drive_files` (its one field `file_contents`, the text a
@@ -81,8 +82,11 @@ def _external_tasks() -> List[Dict[str, Any]]:
 
 def _projects() -> List[Dict[str, Any]]:
     packages = load_project_packages(PROJECT_PACKAGES_ROOT)
-    return project_management_declarations(ProjectPlaceKind.UNBOUND, sorted(t.value for t in packages.types),
-                                           sorted(packages.modules), ["claude", "openai"], THINKING_EFFORTS)
+    args = (sorted(t.value for t in packages.types), sorted(packages.modules), ["claude", "openai"], THINKING_EFFORTS)
+    unbound = project_management_declarations(ProjectPlaceKind.UNBOUND, *args)
+    names = {d["name"] for d in unbound}
+    changes = [d for d in project_management_declarations(ProjectPlaceKind.PROJECT, *args) if d["name"] not in names]
+    return unbound + changes
 
 
 def _delegate() -> List[Dict[str, Any]]:

@@ -14,7 +14,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from typing import Callable, Coroutine, Dict, List, Optional, Any, TYPE_CHECKING
+from typing import Callable, Coroutine, List, Optional, Any, TYPE_CHECKING
 
 from ..domain.messaging import MessageContext, ResponseChannel, SmartResponse, RichContent
 from ..domain.ui_messages import StatusType, UIMessage
@@ -51,7 +51,9 @@ from ..domain.facts_pin_policy import PinSurface
 from ..domain.drive_note_receipt import render_drive_note_erase, render_drive_note_erased, render_drive_note_receipt
 from ..domain.external_task_receipt import EXTERNAL_TASK_RECEIPT_DELIVERY, send_refusal_reply
 from ..domain.project_draft import SaveRefusal
-from ..domain.project_draft_receipt import PROJECT_DRAFT_DELIVERY, refusal_answer, refusal_reply, saved_answer
+from ..domain.project_draft_receipt import (
+    PROJECT_DRAFT_DELIVERY, refusal_answer, refusal_reply, render_model, saved_answer,
+)
 from ..domain.external_task_refusal import ExternalTaskRefused
 from ..domain.memory_fact import (
     MEMORY_PREVIEW_DELIVERY,
@@ -102,8 +104,8 @@ from ..services.channel_binding_service import ChannelBindingService
 from ..domain.channel_binding import BINDING_KIND_AGENT, ChannelBinding
 from ..domain.session_mode import SessionMode
 from ..domain.project import (
-    UNANSWERED_FALLBACK, HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, ProjectTurn, RequestFrame,
-    project_session_id,
+    UNANSWERED_FALLBACK, HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, Project, ProjectTurn,
+    RequestFrame, project_session_id,
 )
 from ..domain.project_fold_task_keys import FoldTrigger
 from ..domain.project_tool_activity import build_turn_prompt_text
@@ -1047,7 +1049,11 @@ class ConversationHandler(ConversationHandlerPort):
                     agent_context[HISTORY_SESSION_ID_KEY] = mode.history_session_id
                     agent_context[HISTORY_WINDOW_KEY] = mode.history_window
                     try:
-                        agent_context[PROJECT_EXECUTION_KEY] = await self._project_execution(mode)
+                        project_record = await self._project_record(mode)
+                        agent_context[PROJECT_EXECUTION_KEY] = (
+                            None if project_record is None else project_record.execution.model_dump(mode="json"))
+                        if project_record is not None and project_record.model_notice:
+                            await self._post_model_notice(context, project_record, response_channel)
                     except _ProjectRecordUnreadable:
                         agent_context[PROJECT_EXECUTION_KEY] = None
                         agent_context[_PROJECT_RECORD_UNREADABLE_KEY] = True
@@ -1267,19 +1273,31 @@ class ConversationHandler(ConversationHandlerPort):
         slug = binding.project_slug or ""
         return project_session_id(binding.created_by, slug), slug
 
-    async def _project_execution(self, mode: SessionMode) -> Optional[Dict[str, Any]]:
-        """The project's execution setting as stored, as a plain dict; None when there is none (no project record).
-        A failed read raises `_ProjectRecordUnreadable`: the owner may have pinned this project's execution, so the turn
-        runs no model at all (`_unreadable_project_notice`), never an unpinned one."""
+    async def _project_record(self, mode: SessionMode) -> Optional[Project]:
+        """The project record, whose execution setting the turn runs on; None when there is none. A failed read raises
+        `_ProjectRecordUnreadable`: the owner may have pinned this project's execution, so the turn runs no model at
+        all (`_unreadable_project_notice`), never an unpinned one."""
         if self._projects is None or mode.project_owner_id is None or mode.project_slug is None:
             return None
         try:
-            project = await self._projects.get_project(mode.project_owner_id, mode.project_slug)
+            return await self._projects.get_project(mode.project_owner_id, mode.project_slug)
         except Exception:
             logger.error("[ProjectTurn] project record not read for %s; the turn fails", mode.project_slug,
                          exc_info=True)
             raise _ProjectRecordUnreadable(mode.project_slug)
-        return None if project is None else project.execution.model_dump(mode="json")
+
+    async def _post_model_notice(self, context: MessageContext, project: Project,
+                                 response_channel: ResponseChannel) -> None:
+        """The first owner turn after a model switch: one line in the project's channel naming the model this message
+        runs on, posted once (`claim_model_notice`). A failure is logged; the turn goes on."""
+        try:
+            if not await self._projects.claim_model_notice(project.user_id, project.slug):
+                return
+            line = self._ui_string(context, UIMessage.PROJECT_MODEL_FROM_NOW, model=render_model(project.execution))
+            await response_channel.send_literal(line, context.thread_id)
+            logger.info("[ProjectTurn] model notice posted for %s", project.slug)
+        except Exception:
+            logger.error("[ProjectTurn] model notice for %s not posted", project.slug, exc_info=True)
 
     async def _mark_project_owner_turn(self, mode: SessionMode) -> Optional[datetime]:
         """Record that an owner turn starts (the idle fold's activity mark); a failed mark is logged, the turn goes on."""

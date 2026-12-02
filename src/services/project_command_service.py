@@ -26,7 +26,16 @@ The projects specialist's proposals are saved through the same paths (`ProjectMa
 it in one BIND (a project of that name that exists by then is refused, never bound); `create_unbound` creates one with
 no channel; `bind_here` binds this channel to an existing project (moving it from another channel as the command
 does). Each runs every check of the command again and answers with the command's own reply and whether it was done
-(`ProjectApplied`).
+(`ProjectApplied`). The changes of a project are saved in its own channel, which must still hold that project:
+`add_module_here` runs ADD with the proposed module (refused when the modules changed since the proposal); `detach_here`
+removes a module from the record (its files stay as plain files, its `state.md` sections leave at the next fold:
+`ProjectPackages.module_headings`); `switch_model` sets the execution now, with the flag that makes the next owner
+turn post the model it runs on, or with `fresh` records it as pending and requests the `new` fold, as `$new` does, whose
+cut applies it (a plain switch meanwhile replaces it); `unbind_here` is OFF.
+
+ADD adopts a file the module would write that is already in the project's folder (left by a removed module of the same
+shape) when it is one of the module's registries and reads as one (`check_registry`); any other file there refuses the
+attach, naming the file and, for a registry that does not read, the first reason.
 """
 import uuid
 from typing import TYPE_CHECKING, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple, Union
@@ -35,7 +44,7 @@ from ..domain.channel_binding import BINDING_KIND_PROJECT, ChannelBinding
 from ..domain.chat_channel import ChannelInfo, ChannelVisibility
 from ..domain.exceptions import WorkspaceConflict, WorkspaceRefused
 from ..domain.messaging import session_id_for
-from ..domain.project import AttachedModule, ModuleAttach, Project, ProjectExecutionSetting
+from ..domain.project import AttachedModule, ModuleAttach, ModuleDetach, Project, ProjectExecutionSetting
 from ..domain.project_draft_receipt import render_model, render_module
 from ..domain.project_proposal import NewProject
 from ..domain.project_command import (
@@ -58,7 +67,8 @@ from ..domain.project_files import (
 )
 from ..domain.project_fold_task_keys import FoldTrigger
 from ..domain.project_packages import ProjectPackages
-from ..domain.project_template import STATE_FILE, TemplateError
+from ..domain.project_registry import check_registry
+from ..domain.project_template import STATE_FILE, ProjectTemplate, TemplateError
 from ..domain.ui_messages import UIMessage
 from ..domain.workspace import BackgroundWrite
 from ..ports.chat_channel_info_port import ChatChannelInfoPort
@@ -192,6 +202,95 @@ class ProjectCommandService:
         async def missing() -> Union[Project, ProjectReply]:
             return ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NO_PROJECT, slug=slug)
         return await self._applied(self._bind_slug(user_id, platform, channel_id, channel_type, slug, create=missing))
+
+    async def add_module_here(self, user_id: str, channel_id: str, slug: str, module: AttachedModule,
+                          expected: Sequence[AttachedModule]) -> ProjectApplied:
+        """ADD of `module` to `slug` in its channel, when its modules are still `expected` (module docstring)."""
+        async def attach() -> Tuple[bool, ProjectReply]:
+            project = await self._project_here(user_id, channel_id, slug)
+            if isinstance(project, ProjectReply):
+                return False, project
+            if project.modules != list(expected):
+                return False, ProjectReply.of(UIMessage.PROJECT_PROPOSAL_MODULES_CHANGED, slug=slug)
+            if project.pending_fold_id is not None:     # the command's own text asks for the command again
+                return False, ProjectReply.of(UIMessage.PROJECT_CHANGE_FOLD_PENDING, slug=slug)
+            return await self._attach(user_id, project, module)
+        return await self._applied(attach())
+
+    async def detach_here(self, user_id: str, channel_id: str, slug: str, module: AttachedModule,
+                          expected: Sequence[AttachedModule]) -> ProjectApplied:
+        """`module` removed from `slug`'s record in its channel, when its modules are still `expected`."""
+        async def detach() -> Tuple[bool, ProjectReply]:
+            project = await self._project_here(user_id, channel_id, slug)
+            if isinstance(project, ProjectReply):
+                return False, project
+            changed = ProjectReply.of(UIMessage.PROJECT_PROPOSAL_MODULES_CHANGED, slug=slug)
+            if project.modules != list(expected) or module not in project.modules:
+                return False, changed
+            outcome = await self._store.detach_module(user_id, slug, module, expected=expected)
+            if outcome is ModuleDetach.FOLD_PENDING:
+                return False, ProjectReply.of(UIMessage.PROJECT_CHANGE_FOLD_PENDING, slug=slug)
+            if outcome is ModuleDetach.NO_PROJECT:
+                return False, ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NO_PROJECT, slug=slug)
+            if outcome is ModuleDetach.CHANGED:
+                return False, changed
+            logger.info("[ProjectCommand] module %s detached from %s of %s", module.name, slug, user_id[:8])
+            return True, ProjectReply.of(UIMessage.PROJECT_MODULE_REMOVED, module=render_module(module), slug=slug)
+        return await self._applied(detach())
+
+    async def switch_model(self, user_id: str, channel_id: str, slug: str, setting: ProjectExecutionSetting,
+                           previous: ProjectExecutionSetting, *, fresh: bool) -> ProjectApplied:
+        """`slug` runs on `setting` when it still runs on `previous`, and the next owner turn tells the owner. At once
+        (from the next message), or with `fresh` after a fold: the session is folded now, as `$new` does, on the current
+        setting (its stored request frame names that model), and the fold's cut applies `setting`
+        (`pending_execution`); a fold that cannot be queued switches at once."""
+        async def switch() -> Tuple[bool, ProjectReply]:
+            project = await self._project_here(user_id, channel_id, slug)
+            if isinstance(project, ProjectReply):
+                return False, project
+            if project.execution != previous:
+                return False, ProjectReply.of(UIMessage.PROJECT_PROPOSAL_MODEL_CHANGED, slug=slug)
+            message = UIMessage.PROJECT_MODEL_SWITCHED_NOT_FRESH if fresh else UIMessage.PROJECT_MODEL_SWITCHED
+            switched = ProjectReply.of(message, slug=slug, model=render_model(setting))     # at once
+            if fresh and self._folds is not None:
+                waiting = ProjectReply.of(UIMessage.PROJECT_MODEL_SWITCHED_FRESH, slug=slug, model=render_model(setting))
+                if project.pending_execution == setting:     # this switch already waits for its fold
+                    return True, waiting
+                if not await self._store.set_pending_execution(user_id, slug, setting):
+                    return False, ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NO_PROJECT, slug=slug)
+                if await self._folds.request(user_id, slug, FoldTrigger.NEW):
+                    logger.info("[ProjectCommand] %s of %s switches to %s at the fold's cut", slug, user_id[:8],
+                                render_model(setting))
+                    return True, waiting
+                await self._store.drop_pending_execution(user_id, slug)
+            if not await self._store.set_execution(user_id, slug, setting, announce=True):
+                return False, ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NO_PROJECT, slug=slug)
+            logger.info("[ProjectCommand] %s of %s switched to %s (fresh=%s)", slug, user_id[:8], render_model(setting),
+                        fresh)
+            return True, switched
+        return await self._applied(switch())
+
+    async def unbind_here(self, user_id: str, channel_id: str, slug: str) -> ProjectApplied:
+        """OFF in `slug`'s channel, when the channel still holds it: the session is folded, then the channel unbound."""
+        async def unbind() -> Tuple[bool, ProjectReply]:
+            own = await self._own_project(user_id, channel_id)
+            if isinstance(own, ProjectReply) or own.project_slug != slug:
+                return False, ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NOT_HERE, slug=slug)
+            reply = await self._off(user_id, channel_id)
+            done = bool({UIMessage.PROJECT_UNBOUND, UIMessage.PROJECT_UNBOUND_FOLD_NOT_QUEUED}
+                        & set(reply.messages()))
+            return done, reply
+        return await self._applied(unbind())
+
+    async def _project_here(self, user_id: str, channel_id: str, slug: str) -> Union[Project, ProjectReply]:
+        """The project `slug` when this channel still holds it (the owner's binding of that slug); else the refusal."""
+        own = await self._own_project(user_id, channel_id)
+        if isinstance(own, ProjectReply) or own.project_slug != slug:
+            return ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NOT_HERE, slug=slug)
+        project = await self._store.get_project(user_id, slug)
+        if project is None:
+            return ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NO_PROJECT, slug=slug)
+        return project
 
     @staticmethod
     def _fixed(setting: ProjectExecutionSetting) -> SettingSource:
@@ -445,39 +544,75 @@ class ProjectCommandService:
         if project.pending_fold_id is not None:
             return ProjectReply.of(UIMessage.PROJECT_ADD_FOLD_PENDING, slug=slug)
         try:
-            package = self._packages.module_package(arg.name)
-            attached = AttachedModule(name=arg.name, params=module_params(package.spec, arg))
+            attached = AttachedModule(name=arg.name,
+                                      params=module_params(self._packages.module_package(arg.name).spec, arg))
+        except TemplateError as e:
+            return ProjectReply.of(UIMessage.PROJECT_ADD_REFUSED, reason=str(e))
+        _, reply = await self._attach(user_id, project, attached)
+        return reply
+
+    async def _attach(self, user_id: str, project: Project, attached: AttachedModule) -> Tuple[bool, ProjectReply]:
+        """ADD of `attached` to `project` as read (module docstring): `(done, reply)`."""
+        slug = project.slug
+        if project.pending_fold_id is not None:
+            return False, ProjectReply.of(UIMessage.PROJECT_ADD_FOLD_PENDING, slug=slug)
+        try:
+            package = self._packages.module_package(attached.name)
             modules = [*project.modules, attached]
             template = self._packages.compose(slug, project.template,
                                               [(m.name, m.composition_params()) for m in modules])
             files = module_skeleton_files(package, attached.params, template)
         except TemplateError as e:
-            return ProjectReply.of(UIMessage.PROJECT_ADD_REFUSED, reason=str(e))
+            return False, ProjectReply.of(UIMessage.PROJECT_ADD_REFUSED, reason=str(e))
         folder = project_folder(slug)
         live = {e.path: e for e in await self._workspace_store.list(user_id, folder) if e.live}
+        adopted = set()
         for relative in files:
             entry = live.get(folder + relative)
             if entry is not None and entry.origin != ATTACH_ORIGIN:
-                return ProjectReply.of(UIMessage.PROJECT_ADD_FILE_EXISTS, path=relative)
+                refusal = await self._adoption_refusal(user_id, folder, relative, template)
+                if refusal is not None:
+                    return False, refusal
+                adopted.add(relative)
         for relative, text in files.items():
+            if relative in adopted:
+                continue
             try:
                 outcome = await self._workspace.write_background(user_id, folder + relative, text,
                                                                  origin=ATTACH_ORIGIN)
             except WorkspaceRefused as e:
-                return ProjectReply.of(UIMessage.PROJECT_ADD_REFUSED, reason=str(e))
+                return False, ProjectReply.of(UIMessage.PROJECT_ADD_REFUSED, reason=str(e))
             if outcome is BackgroundWrite.TAKEN:
-                return ProjectReply.of(UIMessage.PROJECT_ADD_FILE_EXISTS, path=relative)
+                return False, ProjectReply.of(UIMessage.PROJECT_ADD_FILE_EXISTS, path=relative)
         outcome_attach = await self._store.attach_module(user_id, slug, attached, expected_count=len(project.modules))
         if outcome_attach is ModuleAttach.FOLD_PENDING:
-            return ProjectReply.of(UIMessage.PROJECT_ADD_FOLD_PENDING, slug=slug)
+            return False, ProjectReply.of(UIMessage.PROJECT_ADD_FOLD_PENDING, slug=slug)
         if outcome_attach is ModuleAttach.CHANGED:
-            return ProjectReply.of(UIMessage.PROJECT_ADD_CHANGED)
+            return False, ProjectReply.of(UIMessage.PROJECT_ADD_CHANGED)
         if outcome_attach is ModuleAttach.NO_PROJECT:
-            return ProjectReply.of(UIMessage.PROJECT_NOT_BOUND)
+            return False, ProjectReply.of(UIMessage.PROJECT_NOT_BOUND)
         await self._insert_sections(user_id, folder + STATE_FILE, package.spec)
-        logger.info("[ProjectCommand] module %s attached to %s of %s", arg.name, slug, user_id[:8])
-        return ProjectReply.of(UIMessage.PROJECT_MODULE_ADDED, module=render_module(attached), slug=slug,
-                               files=", ".join(f"`{relative}`" for relative in files))
+        logger.info("[ProjectCommand] module %s attached to %s of %s (adopted %d file(s))", attached.name, slug,
+                    user_id[:8], len(adopted))
+        return True, ProjectReply.of(UIMessage.PROJECT_MODULE_ADDED, module=render_module(attached), slug=slug,
+                                     files=", ".join(f"`{relative}`" for relative in files))
+
+    async def _adoption_refusal(self, user_id: str, folder: str, relative: str,
+                                template: ProjectTemplate) -> Optional[ProjectReply]:
+        """None when the file already at `relative` is one of the module's registries and reads as one (it is adopted,
+        never overwritten); else the refusal naming it."""
+        ledger = next((entry for entry in template.ledgers if entry.path == relative), None)
+        if ledger is None:
+            return ProjectReply.of(UIMessage.PROJECT_ADD_FILE_EXISTS, path=relative)
+        try:
+            blob = await self._workspace_store.read(user_id, folder + relative)
+        except FileNotFoundError:
+            return ProjectReply.of(UIMessage.PROJECT_ADD_FILE_EXISTS, path=relative)
+        problems = check_registry(blob.data.decode("utf-8", errors="replace"), ledger)
+        if problems:
+            logger.info("[ProjectCommand] %s not adopted: %d problem(s)", relative, len(problems))
+            return ProjectReply.of(UIMessage.PROJECT_ADD_FILE_UNREADABLE, path=relative, reason=problems[0].detail)
+        return None
 
     async def _insert_sections(self, user_id: str, path: str, spec: ModuleSpec) -> None:
         """Step 6 of ADD: the module's sections into the live `state.md`, under the generation read (one retry on a

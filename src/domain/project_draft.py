@@ -6,13 +6,19 @@ owner sees the exact proposal with a Save button (Slack) and the command `$proje
 kind's own applier, which re-checks everything before it writes. One store, one command, one button: the kind says
 which applier the save dispatches to (`ProjectDraftService`).
 
-Kinds today: `brief` and `rules`, the owner's texts (payload `OwnerTextPayload`, `domain.project_owner_text`); `create`, a
-new project, and `bind`, a channel bound to an existing one, the projects specialist's proposals (payloads
-`NewProjectPayload`, `BindPayload`, `domain.project_proposal`). A new kind adds a member here, a payload model (in
-`_PAYLOADS`) and an applier; nothing else on the path changes.
+Kinds today: `brief` and `rules`, the owner's texts (payload `OwnerTextPayload`, `domain.project_owner_text`); the
+projects specialist's proposals (payloads in `domain.project_proposal`): `create`, a new project, and `bind`, a channel
+bound to an existing one (`NewProjectPayload`, `BindPayload`); `attach` and `detach`, a module added to or removed from
+a project (`ModulePayload`); `model`, the project's model switched (`ModelPayload`); `unbind`, the project's channel
+made an ordinary chat again (`UnbindPayload`). A new kind adds a member here, a payload model (in `_PAYLOADS`) and an
+applier; nothing else on the path changes.
+
+A save may carry an option the kind offers as a second button (`SAVE_OPTIONS`): a `model` draft's `fresh` switches and
+also starts the project's session fresh, as `$new` does.
 
 Public interface:
     ProjectDraftKind                  what a draft changes
+    FRESH_START, SAVE_OPTIONS         the option a kind's save may carry
     DraftOrigin                       who drafted: Smart on an owner turn, or the fold
     SaveRefusal, SaveOutcome          what the owner's save came to
     ProjectDraft                      a stored draft
@@ -26,22 +32,27 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Dict, Optional, Type, Union
+from typing import Any, Dict, Final, FrozenSet, Optional, Type, Union
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from .project_command import ProjectReply
 from .project_owner_text import OwnerTextPayload
-from .project_proposal import BindPayload, NewProjectPayload
+from .project_proposal import BindPayload, ModelPayload, ModulePayload, NewProjectPayload, UnbindPayload
 
 
 class ProjectDraftKind(str, Enum):
     """What a draft changes. `brief` and `rules` replace one of the owner's texts (the values equal
-    `OwnerTextTarget`'s); `create` makes a new project, `bind` binds a channel to an existing one."""
+    `OwnerTextTarget`'s); `create` makes a new project, `bind` binds a channel to an existing one; `attach` and `detach`
+    add or remove a module; `model` switches the project's model; `unbind` makes its channel an ordinary chat again."""
     BRIEF = "brief"
     RULES = "rules"
     CREATE = "create"
     BIND = "bind"
+    ATTACH = "attach"
+    DETACH = "detach"
+    MODEL = "model"
+    UNBIND = "unbind"
 
 
 class DraftOrigin(str, Enum):
@@ -70,11 +81,17 @@ class SaveOutcome(str, Enum):
     APPLIED = "applied"
 
 
-Payload = Union[OwnerTextPayload, NewProjectPayload, BindPayload]
+Payload = Union[OwnerTextPayload, NewProjectPayload, BindPayload, ModulePayload, ModelPayload, UnbindPayload]
 _PAYLOADS: Dict[ProjectDraftKind, Type[BaseModel]] = {
     ProjectDraftKind.BRIEF: OwnerTextPayload, ProjectDraftKind.RULES: OwnerTextPayload,
     ProjectDraftKind.CREATE: NewProjectPayload, ProjectDraftKind.BIND: BindPayload,
+    ProjectDraftKind.ATTACH: ModulePayload, ProjectDraftKind.DETACH: ModulePayload,
+    ProjectDraftKind.MODEL: ModelPayload, ProjectDraftKind.UNBIND: UnbindPayload,
 }
+
+FRESH_START: Final[str] = "fresh"
+# The options a kind's save takes, beside the plain save (a second button on the proposal; never a command).
+SAVE_OPTIONS: Dict[ProjectDraftKind, FrozenSet[str]] = {ProjectDraftKind.MODEL: frozenset({FRESH_START})}
 
 
 class ProjectDraft(BaseModel):

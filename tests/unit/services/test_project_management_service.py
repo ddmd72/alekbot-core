@@ -386,3 +386,291 @@ async def test_a_click_that_may_pass_later_keeps_its_own_label(world):
     world.store.get_project = boom
     outcome = await choice.handle(_press("ab12"), U, "a1")
     assert outcome.keep_options and [o.label for o in outcome.message.options] == ["Create without a channel"]
+
+
+# ------------------------------------------------------------------------------------------------ changes of a project
+# (S2-S5: a module attached or removed, another model, the channel unbound; proposed in the project's own channel)
+
+from src.domain.project import AttachedModule, PendingFold  # noqa: E402
+from src.domain.project_draft import FRESH_START  # noqa: E402
+from src.services.project_draft_service import ProjectDraftService  # noqa: E402
+from src.services.project_fold_scheduler import ProjectFoldScheduler  # noqa: E402
+from tests.support.recording_task_queue import make_task_queue  # noqa: E402
+
+LEARNING = AttachedModule(name="learning")
+CHANGES = (ProjectDraftKind.ATTACH, ProjectDraftKind.DETACH, ProjectDraftKind.MODEL, ProjectDraftKind.UNBIND)
+ECO = {"provider": "openai", "tier": "eco", "thinking_effort": None}
+
+
+@pytest.fixture
+async def room(world):
+    """The owner's project `herb-bed` bound to C0PROJ2, with every proposal kind saved by the service."""
+    await world.existing(bound_channel=P2)
+    world.saves = ProjectDraftService(world.drafts, {k: world.service for k in (*CHANGES, ProjectDraftKind.CREATE,
+                                                                                ProjectDraftKind.BIND)})
+    return world
+
+
+def here():
+    return in_project(channel=P2)
+
+
+def model_args(**over):
+    args = dict(ECO, reason="Short notes need no large model.", trade_off="Plainer answers, a twentieth of the price.",
+                offer_fresh_start=False)
+    args.update(over)
+    return args
+
+
+async def _pending(world) -> None:
+    project = await world.store.get_project(U, SLUG)
+    await world.store.save_pending_fold(U, SLUG, PendingFold(
+        fold_id="fold-a", generation=0, active_from_seq=project.session.next_seq, kept_seqs=[], output={},
+        stored_at=project.created_at))
+
+
+async def test_an_attach_is_stored_against_the_modules_read_and_its_save_attaches(room):
+    stored = await room.service.propose_module_attach(U, here(), module={"name": "learning", "params": []},
+                                                      reason="You keep returning to what each herb needs.")
+    payload = stored.draft.payload
+    assert (stored.draft.kind, payload.module, payload.expected, payload.channel_id) == (
+        ProjectDraftKind.ATTACH, LEARNING, [], P2)
+    assert await room.drafts.current_proposal(U, "slack:C0PROJ2") == stored.code
+    saved = await room.saves.save(U, stored.code)
+    assert saved.reply.messages() == (M.PROJECT_MODULE_ADDED,)
+    assert (await room.store.get_project(U, SLUG)).modules == [LEARNING]
+
+
+@pytest.mark.parametrize("place, module, reason, fragment", [
+    (unbound(), {"name": "learning", "params": []}, "r", "only in that project's own channel"),
+    (primary(), {"name": "learning", "params": []}, "r", "only in that project's own channel"),
+    (here(), {"name": "learning", "params": []}, " ", "reason must say something"),
+    (here(), {"name": "garden", "params": []}, "r", "no module 'garden'"),
+    (here(), {"name": "catalogue", "params": [{"name": "kind", "values": ["a", "b"]}]}, "r", "kind"),
+    (here(), {"name": "learning", "params": []}, INJECTION, "reason was flagged"),
+])
+async def test_an_attach_the_code_refuses_stores_nothing(room, place, module, reason, fragment):
+    with pytest.raises(ProjectDraftRejected, match=fragment):
+        await room.service.propose_module_attach(U, place, module=module, reason=reason)
+    assert room.stored_drafts() == {}
+
+
+async def test_an_attach_of_a_module_the_project_has_or_while_a_fold_is_pending_is_refused(room):
+    await room.service.propose_module_attach(U, here(), module={"name": "learning", "params": []}, reason="r")
+    await room.saves.save(U, "ab12")
+    with pytest.raises(ProjectDraftRejected, match="already has learning"):
+        await room.service.propose_module_attach(U, here(), module={"name": "learning", "params": []}, reason="r")
+    await _pending(room)
+    with pytest.raises(ProjectDraftRejected, match="being folded"):
+        await room.service.propose_module_attach(
+            U, here(), module={"name": "catalogue", "params": [{"name": "kind", "values": ["herbs"]}]}, reason="r")
+
+
+async def test_a_removal_says_what_stays_and_what_goes_and_its_save_detaches(room):
+    await room.service.propose_module_attach(U, here(), module={"name": "learning", "params": []}, reason="r")
+    await room.saves.save(U, "ab12")
+    stored = await room.service.propose_module_detach(U, here(), module="learning", reason="You stopped reviewing.")
+    payload = stored.draft.payload
+    assert (payload.files, payload.sections, payload.expected) == (["mistakes.md", "review.md"],
+                                                                    ["Recurring mistakes"], [LEARNING])   # a goal keeps its own Due
+    saved = await room.saves.save(U, stored.code)
+    assert saved.reply.messages() == (M.PROJECT_MODULE_REMOVED,)
+    assert (await room.store.get_project(U, SLUG)).modules == []
+    assert f"projects/{SLUG}/review.md" in room.files()
+
+
+async def test_a_removal_of_a_module_the_project_lacks_names_its_modules(room):
+    with pytest.raises(ProjectDraftRejected, match="its modules: none"):
+        await room.service.propose_module_detach(U, here(), module="learning", reason="r")
+
+
+async def test_a_removal_saved_after_the_modules_changed_is_refused_for_good(room):
+    await room.service.propose_module_attach(U, here(), module={"name": "learning", "params": []}, reason="r")
+    await room.saves.save(U, "ab12")
+    stored = await room.service.propose_module_detach(U, here(), module="learning", reason="r")
+    await room.store.attach_module(U, SLUG, AttachedModule(name="catalogue", params={"kind": "herbs"}),
+                                   expected_count=1)
+    with pytest.raises(ProjectDraftRefused) as refused:
+        await room.saves.save(U, stored.code)
+    assert (refused.value.reason, refused.value.reply.messages()) == (SaveRefusal.STALE,
+                                                                       (M.PROJECT_PROPOSAL_MODULES_CHANGED,))
+
+
+async def test_a_change_while_a_fold_is_pending_keeps_the_proposal_for_another_press(room):
+    stored = await room.service.propose_module_attach(U, here(), module={"name": "learning", "params": []},
+                                                      reason="r")
+    await _pending(room)
+    with pytest.raises(ProjectDraftRefused) as refused:
+        await room.saves.save(U, stored.code)
+    assert refused.value.reason is SaveRefusal.UNAVAILABLE and f"u1:{stored.code}" in room.stored_drafts()
+
+
+async def test_a_model_proposal_carries_both_models_its_cost_and_its_trade_off(room):
+    stored = await room.service.propose_model(U, here(), **model_args(offer_fresh_start=True))
+    payload = stored.draft.payload
+    assert (payload.execution.provider, payload.previous, payload.cost_class, payload.ratio, payload.fresh_offered) == (
+        "openai", room.main, "low", 0.05, True)
+    assert payload.trade_off == "Plainer answers, a twentieth of the price."
+
+
+@pytest.mark.parametrize("over, fragment", [
+    ({"provider": "claude", "tier": "balanced", "thinking_effort": "medium"}, "already runs on this model"),
+    ({"trade_off": " "}, "trade_off must say something"),
+    ({"trade_off": "x" * 2000}, "trade_off is 2000 characters"),
+    ({"tier": "fastest"}, "not a tier"),
+    ({"trade_off": INJECTION}, "trade_off was flagged"),
+])
+async def test_a_model_proposal_the_code_refuses_stores_nothing(room, over, fragment):
+    with pytest.raises(ProjectDraftRejected, match=fragment):
+        await room.service.propose_model(U, here(), **model_args(**over))
+    assert room.stored_drafts() == {}
+
+
+async def test_the_same_change_twice_in_one_session_is_refused(room):
+    await room.service.propose_model(U, here(), **model_args())
+    with pytest.raises(ProjectDraftRejected, match="already made here"):
+        await room.service.propose_model(U, here(), **model_args(reason="Worded otherwise."))
+
+
+async def test_saving_a_model_switches_it_now_and_announces_it_and_the_fresh_option_folds(room):
+    # The fresh-start fix (a0b170d70): [Switch] applies at once and announces; [Switch and start fresh] queues the
+    # `new` fold and waits for its cut (the setting is pending, nothing announced yet; the cut is pinned in
+    # test_project_fold_task.py).
+    queue, tasks = make_task_queue()
+    room.commands._folds = ProjectFoldScheduler(queue, room.store)
+    stored = await room.service.propose_model(U, here(), **model_args(offer_fresh_start=True))
+    saved = await room.saves.save(U, stored.code)
+    assert saved.reply.messages() == (M.PROJECT_MODEL_SWITCHED,)
+    project = await room.store.get_project(U, SLUG)
+    assert (project.execution.provider, project.execution.tier, project.model_notice) == ("openai",
+                                                                                          PerformanceTier.ECO, True)
+    assert project.pending_execution is None
+    assert [b for t, b in tasks.worker_tasks() if t == "project_fold"] == []
+    fresh = await room.service.propose_model(U, here(), **model_args(
+        tier="performance", offer_fresh_start=True, reason="Harder work now.",
+        trade_off="A higher price for deeper answers."))
+    saved = await room.saves.save(U, fresh.code, FRESH_START)
+    assert saved.reply.messages() == (M.PROJECT_MODEL_SWITCHED_FRESH,)
+    project = await room.store.get_project(U, SLUG)
+    assert (project.execution.provider, project.execution.tier) == ("openai", PerformanceTier.ECO)   # not yet
+    assert project.pending_execution == ProjectExecutionSetting(provider="openai", tier=PerformanceTier.PERFORMANCE)
+    assert [b["trigger"] for t, b in tasks.worker_tasks() if t == "project_fold"] == ["new"]
+
+
+async def test_a_model_saved_after_the_projects_model_changed_or_no_longer_allowed_is_refused(room):
+    stored = await room.service.propose_model(U, here(), **model_args())
+    await room.store.set_execution(U, SLUG, ProjectExecutionSetting(provider="claude", tier=PerformanceTier.ECO))
+    with pytest.raises(ProjectDraftRefused) as refused:
+        await room.saves.save(U, stored.code)
+    assert refused.value.reply.messages() == (M.PROJECT_PROPOSAL_MODEL_CHANGED,)
+    draft = stored.draft.model_copy(update={"payload": stored.draft.payload.model_copy(update={
+        "execution": ProjectExecutionSetting(provider="gemini", tier=PerformanceTier.ECO)})})
+    await room.drafts.create_draft(U, "zz99", draft)
+    await room.drafts.set_current_proposal(U, "slack:C0PROJ2", "zz99")
+    with pytest.raises(ProjectDraftRefused) as refused:
+        await room.saves.save(U, "zz99")
+    assert refused.value.reply.messages() == (M.PROJECT_PROPOSAL_CHANGED,)
+
+
+async def test_a_flagged_trade_off_at_the_click_is_rejected(room):
+    stored = await room.service.propose_model(U, here(), **model_args())
+    draft = stored.draft.model_copy(update={"payload": stored.draft.payload.model_copy(update={
+        "trade_off": INJECTION})})
+    await room.drafts.create_draft(U, "zz99", draft)
+    await room.drafts.set_current_proposal(U, "slack:C0PROJ2", "zz99")
+    with pytest.raises(ProjectDraftRefused) as refused:
+        await room.saves.save(U, "zz99")
+    assert refused.value.reason is SaveRefusal.REJECTED
+
+
+async def test_an_option_the_kind_does_not_offer_finds_no_draft(room):
+    stored = await room.service.propose_unbind(U, here(), reason="You want the channel back.")
+    with pytest.raises(ProjectDraftRefused) as refused:
+        await room.saves.save(U, stored.code, FRESH_START)
+    assert refused.value.reason is SaveRefusal.NOT_FOUND
+
+
+async def test_saving_an_unbind_frees_the_channel_and_keeps_the_project(room):
+    stored = await room.service.propose_unbind(U, here(), reason="You want the channel back.")
+    assert isinstance(stored.draft.payload.channel_id, str) and stored.draft.generation == 0
+    saved = await room.saves.save(U, stored.code)
+    assert saved.reply.messages()[0] in (M.PROJECT_UNBOUND, M.PROJECT_UNBOUND_FOLD_NOT_QUEUED)
+    assert await room.adapter.get(P2) is None and await room.store.get_project(U, SLUG) is not None
+
+
+async def test_a_change_of_a_project_gone_meanwhile_is_refused_at_the_proposal(room, monkeypatch):
+    async def none(*args):
+        return None
+    monkeypatch.setattr(room.store, "get_project", none)
+    with pytest.raises(ProjectDraftRejected, match="not found"):
+        await room.service.propose_unbind(U, here(), reason="r")
+
+
+def _press_option(option: str) -> InteractiveChoice:
+    choice = _press(option)
+    return choice.model_copy(update={"binding": InteractiveBinding(kind=PROJECT_DRAFT_SAVE_KIND, id=SLUG),
+                                     "message_ref": MessageRef(platform="slack", channel_id=P2, message_id="1.2")})
+
+
+async def test_the_fresh_button_saves_with_its_option_and_a_kept_message_shows_both_buttons(room):
+    choice = ProjectDraftSaveChoice(room.saves, room.store, _Language(), _Localization())
+    stored = await room.service.propose_model(U, here(), **model_args(offer_fresh_start=True))
+    real = room.commands.switch_model
+
+    async def down(*args, **kwargs):
+        raise RuntimeError("store down")
+    room.commands.switch_model = down
+    kept = await choice.handle(_press_option(f"{stored.code}.fresh"), U, "a1")
+    assert kept.keep_options and [o.label for o in kept.message.options] == ["Switch", "Switch and start fresh"]
+    room.commands.switch_model = real
+    done = await choice.handle(_press_option(f"{stored.code}.fresh"), U, "a1")
+    assert done.note.startswith(f"Project `{SLUG}` runs on openai · eco from your next message")
+
+
+async def test_each_change_is_the_project_channels_open_proposal_with_what_it_changes(room):
+    head = "The current proposal here, posted to the owner and not taken yet: "
+    await room.service.propose_module_attach(U, here(), module={"name": "learning", "params": []}, reason="r1")
+    assert await room.service.open_proposal(U, here()) == f"{head}add module learning to project {SLUG} (why: r1)."
+    await room.saves.save(U, "ab12")
+    await room.service.propose_module_detach(U, here(), module="learning", reason="r2")
+    assert await room.service.open_proposal(U, here()) == (
+        f"{head}remove module learning from project {SLUG}; its files stay as plain files: mistakes.md, review.md; "
+        "the state.md sections that leave at the next fold: Recurring mistakes (why: r2).")
+    await room.service.propose_model(U, here(), **model_args(offer_fresh_start=True))
+    shown = await room.service.open_proposal(U, here())
+    assert shown.startswith(f"{head}switch project {SLUG} from claude · balanced · medium to openai · eco")
+    assert "x0.05 the main setting's price; a second button also starts fresh)" in shown
+    assert shown.endswith("trade-off: Plainer answers, a twentieth of the price.).")
+    await room.service.propose_unbind(U, here(), reason="r3")
+    assert await room.service.open_proposal(U, here()) == f"{head}unbind this channel from project {SLUG} (why: r3)."
+
+
+async def test_a_fresh_switch_waits_for_its_fold_and_a_second_click_on_the_draft_does_nothing(room):
+    queue, tasks = make_task_queue()
+    room.commands._folds = ProjectFoldScheduler(queue, room.store)
+    stored = await room.service.propose_model(U, here(), **model_args(offer_fresh_start=True))
+    saved = await room.saves.save(U, stored.code, FRESH_START)
+    assert saved.reply.messages() == (M.PROJECT_MODEL_SWITCHED_FRESH,)
+    waiting = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.ECO)
+    project = await room.store.get_project(U, SLUG)
+    assert (project.execution.provider, project.pending_execution, project.model_notice) == ("claude", waiting, False)
+    for option in (FRESH_START, None):
+        with pytest.raises(ProjectDraftRefused) as refused:
+            await room.saves.save(U, stored.code, option)
+        assert refused.value.reason is SaveRefusal.NOT_FOUND
+    assert (await room.store.get_project(U, SLUG)).pending_execution == waiting
+    assert [b["trigger"] for t, b in tasks.worker_tasks() if t == "project_fold"] == ["new"]
+
+
+async def test_a_plain_switch_while_a_fresh_one_waits_replaces_it(room):
+    queue, tasks = make_task_queue()
+    room.commands._folds = ProjectFoldScheduler(queue, room.store)
+    fresh = await room.service.propose_model(U, here(), **model_args(offer_fresh_start=True))
+    await room.saves.save(U, fresh.code, FRESH_START)
+    plain = await room.service.propose_model(U, here(), **model_args(tier="performance", reason="Harder work now.",
+                                                                       trade_off="A higher price for deeper answers."))
+    saved = await room.saves.save(U, plain.code)
+    assert saved.reply.messages() == (M.PROJECT_MODEL_SWITCHED,)
+    project = await room.store.get_project(U, SLUG)
+    assert (project.execution, project.pending_execution, project.model_notice) == (
+        ProjectExecutionSetting(provider="openai", tier=PerformanceTier.PERFORMANCE), None, True)

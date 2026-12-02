@@ -1,5 +1,6 @@
 """ProjectManagementService — what the projects specialist reads and proposes, and the owner's save of its proposals
-(alek-ops design `project_conversational_management.md`, slice S1; draft kinds `create` and `bind`).
+(alek-ops design `project_conversational_management.md`; draft kinds `create` and `bind`, slice S1; `attach`,
+`model`, `unbind` and `detach`, slices S2-S5).
 
 The owner describes the work; the specialist proposes the whole setup; one click confirms. This service is the code
 around the model on both ends:
@@ -19,10 +20,21 @@ around the model on both ends:
   project), refuses an identical proposal already made in the same place, prices the model from the cost table, and
   stores a draft under a fresh code; the latest proposal of a place replaces the earlier one. A refusal raises
   `ProjectDraftRejected` with the one line the specialist reads; nothing is stored.
-- The save (`apply`, the applier of `create` and `bind` that `ProjectDraftService` dispatches to): the draft must be its
+- Changes of a project, proposed only in its own channel (`propose_module_attach`, `propose_module_detach`,
+  `propose_model`, `propose_unbind`): the project is read; an attach must compose with the project's modules and a
+  module already attached with the same parameters is refused; a removal names a module the project has, and the
+  owner is shown what stays (its files, as plain files) and what goes (its `state.md` sections, at the next fold); both
+  are refused while a fold's output is stored, and both record the module list they were checked against. A model is
+  one Smart runs on here and not the one the project runs on; the owner is shown its cost against the main setting,
+  the trade-off and the one-time cost of the switch, and, when proposed, a second button that also starts the session
+  fresh. Every reason passes the security check. The repeat guard of these kinds also keys on the session's
+  generation: the same change may be proposed again after a fold.
+- The save (`apply`, the applier of every kind above that `ProjectDraftService` dispatches to): the draft must be its
   place's latest proposal; every check runs again; then `ProjectCommandService` writes through the `$project` paths
-  (`create_here`, `create_unbound`, `bind_here`), which run the BIND and creation checks themselves. A refusal raises
-  `ProjectDraftRefused` carrying the command's own reply; a done save answers with that reply.
+  (`create_here`, `create_unbound`, `bind_here`, `add_module_here`, `detach_here`, `switch_model`, `unbind_here`), which
+  run their own checks themselves (the channel still holds the project, the modules or the model did not change since
+  the proposal, no fold is pending). A refusal raises `ProjectDraftRefused` carrying the command's own reply (a read
+  that failed or a fold being written keeps the draft for another press); a done save answers with that reply.
 """
 import secrets
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -34,18 +46,29 @@ from ..domain.project_catalogue import render_catalogue, section_text
 from ..domain.project_command import ModuleArg, ProjectApplied, ProjectReply, module_params
 from ..domain.project_composition import NEXT_STEP_HEADING, PASSPORT_HEADING
 from ..domain.project_cost_table import CostTable, build_cost_table, render_ratio
-from ..domain.project_draft import DraftOrigin, ProjectDraft, ProjectDraftKind, ProjectDraftStored, SaveRefusal
-from ..domain.project_files import creation_files, project_folder, with_brief
+from ..domain.project_draft import (
+    FRESH_START,
+    DraftOrigin,
+    ProjectDraft,
+    ProjectDraftKind,
+    ProjectDraftStored,
+    SaveRefusal,
+)
+from ..domain.project_draft_receipt import render_module
+from ..domain.project_files import creation_files, module_skeleton_files, project_folder, with_brief
 from ..domain.project_management_texts import render_open_proposal, render_project, render_project_list
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_proposal import (
     SMART_PROVIDERS_FROM,
     BindPayload,
+    ModelPayload,
+    ModulePayload,
     NewProject,
     NewProjectPayload,
     ProjectPlace,
     ProjectPlaceKind,
     ProposalChannel,
+    UnbindPayload,
     execution_problem,
     new_project_problem,
     proposal_key,
@@ -71,6 +94,14 @@ MainSetting = Callable[[str], Awaitable[ProjectExecutionSetting]]
 
 def _draw_code() -> str:
     return secrets.token_hex(2)
+
+
+def _text_problem(name: str, text: str) -> Optional[str]:
+    if not text.strip():
+        return f"{name} must say something"
+    if len(text) > REASON_MAX_CHARS:
+        return f"{name} is {len(text)} characters, over the cap of {REASON_MAX_CHARS}"
+    return None
 
 
 class ProjectManagementService:
@@ -232,6 +263,101 @@ class ProjectManagementService:
                              reason=reason, generation=0, payload=BindPayload(channel=channel, origin=place.origin))
         return await self._store_proposal(draft, place, {"slug": slug})
 
+    async def propose_module_attach(self, user_id: str, place: ProjectPlace, *, module: Mapping[str, Any],
+                                    reason: str) -> ProjectDraftStored:
+        """Check and store the proposal to attach `module` (`{name, params}`) to the project of this channel."""
+        project = await self._here(user_id, place, reason)
+        [attached] = self._modules([module])
+        if attached in project.modules:
+            raise ProjectDraftRejected(f"the project already has {render_module(attached)}; nothing to attach")
+        try:
+            template = self._packages.compose(project.slug, project.template,
+                                              [(m.name, m.composition_params()) for m in [*project.modules, attached]])
+            module_skeleton_files(self._packages.module_package(attached.name), attached.params, template)
+        except TemplateError as e:
+            raise ProjectDraftRejected(str(e)) from None
+        await self._check(user_id, {"reason": reason}, ProjectDraftRejected)
+        payload = ModulePayload(module=attached, expected=list(project.modules), channel_id=place.channel_id,
+                                origin=place.origin)
+        return await self._store_change(project, ProjectDraftKind.ATTACH, reason, payload, place,
+                                        {"module": attached.model_dump()})
+
+    async def propose_module_detach(self, user_id: str, place: ProjectPlace, *, module: str,
+                                    reason: str) -> ProjectDraftStored:
+        """Check and store the proposal to remove `module` (as `get_project` names it) from the project of this
+        channel, with what stays and what goes."""
+        project = await self._here(user_id, place, reason)
+        found = next((m for m in project.modules if render_module(m) == module), None)
+        if found is None:
+            names = ", ".join(render_module(m) for m in project.modules) or "none"
+            raise ProjectDraftRejected(f"the project has no module {module!r}; its modules: {names}")
+        remaining = list(project.modules)
+        remaining.remove(found)
+        try:
+            before = self._packages.compose(project.slug, project.template,
+                                            [(m.name, m.composition_params()) for m in project.modules])
+            after = self._packages.compose(project.slug, project.template,
+                                           [(m.name, m.composition_params()) for m in remaining])
+            files = sorted(module_skeleton_files(self._packages.module_package(found.name), found.params, before))
+        except TemplateError as e:
+            raise ProjectDraftRejected(str(e)) from None
+        sections = [h for h in before.headings() if h not in after.headings()]
+        await self._check(user_id, {"reason": reason}, ProjectDraftRejected)
+        payload = ModulePayload(module=found, expected=list(project.modules), channel_id=place.channel_id,
+                                origin=place.origin, files=files, sections=sections)
+        return await self._store_change(project, ProjectDraftKind.DETACH, reason, payload, place,
+                                        {"module": found.model_dump()})
+
+    async def propose_model(self, user_id: str, place: ProjectPlace, *, provider: str, tier: str,
+                            thinking_effort: Optional[str], reason: str, trade_off: str,
+                            offer_fresh_start: bool) -> ProjectDraftStored:
+        """Check and store the proposal to run the project of this channel on another model."""
+        project = await self._here(user_id, place, reason, check_fold=False)
+        problem = _text_problem("trade_off", trade_off)
+        if problem is not None:
+            raise ProjectDraftRejected(problem)
+        setting = self._setting(provider, tier, thinking_effort)
+        if setting == project.execution:
+            raise ProjectDraftRejected("the project already runs on this model")
+        await self._check(user_id, {"reason": reason, "trade_off": trade_off}, ProjectDraftRejected)
+        row = (await self.cost_table(user_id)).row(setting.provider, setting.tier)
+        payload = ModelPayload(
+            execution=setting, previous=project.execution, channel_id=place.channel_id, origin=place.origin,
+            trade_off=trade_off, fresh_offered=offer_fresh_start,
+            cost_class=row.cost_class.value if row is not None and row.cost_class is not None else None,
+            ratio=row.ratio if row is not None else None)
+        return await self._store_change(project, ProjectDraftKind.MODEL, reason, payload, place,
+                                        {"execution": setting.model_dump(mode="json"), "fresh": offer_fresh_start})
+
+    async def propose_unbind(self, user_id: str, place: ProjectPlace, *, reason: str) -> ProjectDraftStored:
+        """Check and store the proposal to make the project's channel an ordinary chat again."""
+        project = await self._here(user_id, place, reason, check_fold=False)
+        await self._check(user_id, {"reason": reason}, ProjectDraftRejected)
+        payload = UnbindPayload(channel_id=place.channel_id, origin=place.origin)
+        return await self._store_change(project, ProjectDraftKind.UNBIND, reason, payload, place, {})
+
+    async def _here(self, user_id: str, place: ProjectPlace, reason: str, *, check_fold: bool = True) -> Project:
+        """The project of this channel for a change of it; `ProjectDraftRejected` anywhere else, for a reason that says
+        nothing, and (for a module change) while a fold's output is stored."""
+        if place.kind is not ProjectPlaceKind.PROJECT or not place.slug:
+            raise ProjectDraftRejected("a change of a project is proposed only in that project's own channel")
+        problem = _text_problem("reason", reason)
+        if problem is not None:
+            raise ProjectDraftRejected(problem)
+        project = await self._store.get_project(user_id, place.slug)
+        if project is None:
+            raise ProjectDraftRejected(f"project {place.slug} is not found")
+        if check_fold and project.pending_fold_id is not None:
+            raise ProjectDraftRejected("the project's session is being folded right now; nothing was stored: tell the "
+                                       "owner to ask again in a few minutes")
+        return project
+
+    async def _store_change(self, project: Project, kind: ProjectDraftKind, reason: str, payload: Any,
+                            place: ProjectPlace, essentials: Mapping[str, Any]) -> ProjectDraftStored:
+        draft = ProjectDraft(user_id=project.user_id, slug=project.slug, kind=kind, origin=DraftOrigin.MODEL,
+                             reason=reason, generation=project.session.generation, payload=payload)
+        return await self._store_proposal(draft, place, {**essentials, "generation": project.session.generation})
+
     async def _store_proposal(self, draft: ProjectDraft, place: ProjectPlace,
                               essentials: Mapping[str, Any]) -> ProjectDraftStored:
         key = proposal_key(draft.kind.value, place.origin, essentials)
@@ -249,14 +375,16 @@ class ProjectManagementService:
 
     # ------------------------------------------------------------------------------------------------ the save
 
-    async def apply(self, draft: ProjectDraft, code: str) -> ProjectReply:
-        """Write a `create` or `bind` draft (module docstring): the command's reply when done, `ProjectDraftRefused`
-        otherwise. Backend errors propagate."""
+    async def apply(self, draft: ProjectDraft, code: str, option: Optional[str] = None) -> ProjectReply:
+        """Write a proposal's draft (module docstring); `option` `fresh` also starts a switched project fresh. The
+        command's reply when done, `ProjectDraftRefused` otherwise. Backend errors propagate."""
         payload = draft.payload
-        if not isinstance(payload, (NewProjectPayload, BindPayload)):
+        if not isinstance(payload, (NewProjectPayload, BindPayload, ModulePayload, ModelPayload, UnbindPayload)):
             raise ProjectDraftRefused(SaveRefusal.UNAVAILABLE, draft)
         if await self._drafts.current_proposal(draft.user_id, payload.origin) != code:
             raise ProjectDraftRefused(SaveRefusal.STALE, draft)
+        if isinstance(payload, (ModulePayload, ModelPayload, UnbindPayload)):
+            return await self._apply_change(draft, payload, option)
         if isinstance(payload, BindPayload):
             await self._check(draft.user_id, {"reason": draft.reason}, None, draft)
             ch = payload.channel
@@ -279,12 +407,32 @@ class ProjectManagementService:
         return self._done(await self._commands.create_here(draft.user_id, ch.platform, ch.channel_id,
                                                            ch.channel_type, draft.slug, new), draft)
 
-    @staticmethod
-    def _done(applied: ProjectApplied, draft: ProjectDraft) -> ProjectReply:
+    async def _apply_change(self, draft: ProjectDraft, payload: Any, option: Optional[str]) -> ProjectReply:
+        user_id, slug = draft.user_id, draft.slug
+        if isinstance(payload, ModelPayload):
+            problem = execution_problem(payload.execution, self.smart_providers())
+            if problem is not None:
+                raise ProjectDraftRefused(SaveRefusal.STALE, draft,
+                                          ProjectReply.of(UIMessage.PROJECT_PROPOSAL_CHANGED, reason=problem))
+            await self._check(user_id, {"reason": draft.reason, "trade_off": payload.trade_off}, None, draft)
+            return self._done(await self._commands.switch_model(
+                user_id, payload.channel_id, slug, payload.execution, payload.previous,
+                fresh=option == FRESH_START), draft)
+        await self._check(user_id, {"reason": draft.reason}, None, draft)
+        if isinstance(payload, UnbindPayload):
+            return self._done(await self._commands.unbind_here(user_id, payload.channel_id, slug), draft)
+        change = (self._commands.add_module_here if draft.kind is ProjectDraftKind.ATTACH else self._commands.detach_here)
+        return self._done(await change(user_id, payload.channel_id, slug, payload.module, payload.expected), draft)
+
+    # A read that failed, or a fold being written, may pass on the next press: the draft and its button stay.
+    _RETRY_LATER = frozenset({UIMessage.PROJECT_CHECK_FAILED, UIMessage.PROJECT_CHANGE_FOLD_PENDING})
+
+    @classmethod
+    def _done(cls, applied: ProjectApplied, draft: ProjectDraft) -> ProjectReply:
         if applied.done:
             return applied.reply
-        # A read that failed may work on the next press; any other refusal stands (the channel or the project changed).
-        reason = (SaveRefusal.UNAVAILABLE if UIMessage.PROJECT_CHECK_FAILED in applied.reply.messages()
+        # Any other refusal stands (the channel, the project or what it holds changed).
+        reason = (SaveRefusal.UNAVAILABLE if cls._RETRY_LATER & set(applied.reply.messages())
                   else SaveRefusal.STALE)
         raise ProjectDraftRefused(reason, draft, applied.reply)
 

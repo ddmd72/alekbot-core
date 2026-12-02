@@ -63,6 +63,10 @@ class ProjectSessionService:
     async def get_project(self, user_id: str, slug: str) -> Optional[Project]:
         return await self._store.get_project(user_id, slug)
 
+    async def claim_model_notice(self, user_id: str, slug: str) -> bool:
+        """True once after the project's model was switched: the owner turn that claims it tells the owner."""
+        return await self._store.claim_model_notice(user_id, slug)
+
     async def load_session(self, user_id: str, slug: str) -> Optional[ProjectSession]:
         """The project and the turns of its current generation, in order; None when there is no such project."""
         return await self._store.load_session(user_id, slug)

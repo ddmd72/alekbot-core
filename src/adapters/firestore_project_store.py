@@ -42,6 +42,7 @@ from ..domain.project import (
     AttachedModule,
     FoldBaseline,
     ModuleAttach,
+    ModuleDetach,
     FoldPathRecord,
     PendingFold,
     Project,
@@ -296,8 +297,80 @@ class FirestoreProjectStore(ProjectStorePort):
     async def set_bound_channel(self, user_id: str, slug: str, channel_id: Optional[str]) -> bool:
         return await self._update(user_id, slug, {"bound_channel": channel_id})
 
-    async def set_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting) -> bool:
-        return await self._update(user_id, slug, {"execution": {**setting.model_dump(), "tier": setting.tier.value}})
+    async def detach_module(self, user_id: str, slug: str, module: AttachedModule, *,
+                            expected: Sequence[AttachedModule]) -> ModuleDetach:
+        ref = self._ref(user_id, slug)
+        wanted = [m.model_dump() for m in expected]
+        target = module.model_dump()
+
+        @firestore.async_transactional
+        async def _detach(transaction: Any) -> ModuleDetach:
+            snap = await self._read_record(ref, transaction)
+            if not snap.exists:
+                return ModuleDetach.NO_PROJECT
+            data = snap.to_dict()
+            if data.get("pending_fold_id") is not None:
+                return ModuleDetach.FOLD_PENDING
+            modules = [AttachedModule(**m).model_dump() for m in data.get("modules") or []]
+            if modules != wanted or target not in modules:
+                return ModuleDetach.CHANGED
+            modules.remove(target)
+            transaction.update(ref, {"modules": modules})
+            return ModuleDetach.DETACHED
+
+        outcome: ModuleDetach = await _detach(self._db.transaction())
+        logger.info("[ProjectStore] %s detach %s: %s", project_record_id(user_id, slug), module.name, outcome.value)
+        return outcome
+
+    async def set_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting, *,
+                            announce: bool = False) -> bool:
+        changes: Dict[str, Any] = {"execution": _execution_doc(setting), "pending_execution": None}
+        if announce:
+            changes["model_notice"] = True
+        return await self._update(user_id, slug, changes)
+
+    async def set_pending_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting) -> bool:
+        return await self._update(user_id, slug, {"pending_execution": _execution_doc(setting)})
+
+    async def apply_pending_execution(self, user_id: str, slug: str) -> Optional[ProjectExecutionSetting]:
+        return await self._take_pending_execution(user_id, slug, apply=True)
+
+    async def drop_pending_execution(self, user_id: str, slug: str) -> Optional[ProjectExecutionSetting]:
+        return await self._take_pending_execution(user_id, slug, apply=False)
+
+    async def _take_pending_execution(self, user_id: str, slug: str, *,
+                                      apply: bool) -> Optional[ProjectExecutionSetting]:
+        ref = self._ref(user_id, slug)
+
+        @firestore.async_transactional
+        async def _take(transaction: Any) -> Optional[ProjectExecutionSetting]:
+            snap = await self._read_record(ref, transaction)
+            pending = snap.to_dict().get("pending_execution") if snap.exists else None
+            if not pending:
+                return None
+            setting = ProjectExecutionSetting(**pending)
+            changes: Dict[str, Any] = {"pending_execution": None}
+            if apply:
+                changes.update({"execution": _execution_doc(setting), "model_notice": True})
+            transaction.update(ref, changes)
+            return setting
+
+        taken: Optional[ProjectExecutionSetting] = await _take(self._db.transaction())
+        return taken
+
+    async def claim_model_notice(self, user_id: str, slug: str) -> bool:
+        ref = self._ref(user_id, slug)
+
+        @firestore.async_transactional
+        async def _claim(transaction: Any) -> bool:
+            snap = await self._read_record(ref, transaction)
+            if not snap.exists or not snap.to_dict().get("model_notice"):
+                return False
+            transaction.update(ref, {"model_notice": False})
+            return True
+
+        claimed: bool = await _claim(self._db.transaction())
+        return claimed
 
     async def mark_owner_turn_started(self, user_id: str, slug: str, started_at: datetime) -> bool:
         ref = self._ref(user_id, slug)
@@ -699,13 +772,18 @@ class FirestoreProjectStore(ProjectStorePort):
                 return False
             _check_cut(state, cut.active_from_seq, cut.kept_seqs)
             generation = state.generation + 1
-            transaction.update(ref, {
+            record: Dict[str, Any] = {
                 "session.generation": generation,
                 "session.generation_key": self._draw_key(),    # a new generation, a new provenance key (§5.3)
                 "session.active_from_seq": cut.active_from_seq,
                 "session.kept_seqs": sorted(set(cut.kept_seqs)),
                 "pending_fold_id": None,
-            })
+            }
+            switch = snap.to_dict().get("pending_execution")
+            if switch:          # a fresh model switch waited for this fold: the next generation runs on it
+                record.update({"execution": _execution_doc(ProjectExecutionSetting(**switch)),
+                               "pending_execution": None, "model_notice": True})
+            transaction.update(ref, record)
             if fold.exists:
                 self._delete_fold(transaction, ref, fold_ref, stored)
             manifest = sorted(cut.registry_baseline)
@@ -779,3 +857,8 @@ def _check_cut(state: ProjectSessionState, active_from_seq: int, kept_seqs: Sequ
     stray = sorted(s for s in kept_seqs if s not in current or s >= active_from_seq)
     if stray:
         raise ValueError(f"cut keeps turns outside the folded range: {stray}")
+
+
+def _execution_doc(setting: ProjectExecutionSetting) -> Dict[str, Any]:
+    """An execution setting as the record stores it (the tier by its value)."""
+    return {**setting.model_dump(), "tier": setting.tier.value}

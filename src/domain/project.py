@@ -6,7 +6,7 @@ session (generation, the turns of the current generation, seq allocation, the ow
 stored output of a fold that has not committed yet, `TurnKind` / `ProjectTurnDraft` / `ProjectTurn` one turn of the
 session, `ProjectSession` a project with the turns of its current generation and its state snapshot, `SessionCut` what
 a fold commits (with `FoldBaseline`, the registry texts a cut left), `AttachedModule` a module attached to the project
-(`ModuleAttach` what the store's attach came to), and `RequestFrame` the request of the last owner turn the fold resends. The large texts (the state
+(`ModuleAttach` what the store's attach came to, `ModuleDetach` what its detach came to), and `RequestFrame` the request of the last owner turn the fold resends. The large texts (the state
 snapshot, a pending fold's output, the frame) are stored apart from the record, so the record stays small.
 
 The project history has its own id, `project:{user_id}:{slug}` (`project_session_id`), carried in the turn context
@@ -206,6 +206,16 @@ class ModuleAttach(str, Enum):
     CHANGED = "changed"
 
 
+class ModuleDetach(str, Enum):
+    """What removing a module from a stored project came to (`ProjectStorePort.detach_module`): detached; no such
+    project; refused while a fold's output is stored (the fold was computed with the module); or refused because the
+    module list is not the one the caller read (the module is gone, or another change landed)."""
+    DETACHED = "detached"
+    NO_PROJECT = "no_project"
+    FOLD_PENDING = "fold_pending"
+    CHANGED = "changed"
+
+
 class SnapshotReplace(str, Enum):
     """What replacing the current generation's state snapshot came to (`ProjectStorePort.replace_state_snapshot`):
     replaced; no such project; refused while a fold's output is stored (its cut writes the snapshot from the live
@@ -232,6 +242,12 @@ class Project(BaseModel):
     provenance_key: str = Field(repr=False)  # generation 0's key, drawn at create; Smart reads `current_key` (§5.3)
     pending_fold_id: Optional[str] = None  # the fold whose output is stored for the current generation, if any
     modules: List[AttachedModule] = Field(default_factory=list)   # attached modules, in attach order (§5.7)
+    # The execution setting changed and the owner has not been told yet: the next owner turn posts one line naming the
+    # model it now runs on, and clears this (`ProjectStorePort.claim_model_notice`).
+    model_notice: bool = False
+    # A fresh model switch waiting for its fold (the owner's «Switch and start fresh»): the fold runs on `execution`,
+    # its cut makes this the execution (and sets `model_notice`); a fold that fails finally drops it.
+    pending_execution: Optional[ProjectExecutionSetting] = None
 
     @field_validator("slug")
     @classmethod

@@ -1082,3 +1082,50 @@ async def test_without_rules_the_fold_request_has_no_rules_block(kit_db, seeded)
     world.answers = [_fold()]
     assert (await world.deliver())[0]["status"] == "folded"
     assert "rules" not in world.calls[0]["blocks"]
+
+
+# --- a fresh model switch waits for the `new` fold: the cut applies it, a failed fold drops it ----------------------
+
+SWITCH_TO = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.ECO, thinking_effort="low")
+
+
+async def test_a_fresh_switch_runs_the_fold_on_the_current_model_and_the_cut_applies_it(kit_db):
+    world = await _world(kit_db)
+    assert await world.store.set_pending_execution(U, SLUG, SWITCH_TO)
+    world.answers = [_fold()]
+    assert await world.deliver("new") == ({"status": "folded"}, 200)
+    project = await world.project()
+    assert (project.execution, project.pending_execution, project.model_notice) == (SWITCH_TO, None, True)
+    assert project.session.generation == 1 and len(world.calls) == 1
+
+
+async def test_a_new_fold_that_fails_keeps_the_model_and_tells_the_projects_channel(kit_db):
+    world = await _world(kit_db)
+    await world.store.set_bound_channel(U, SLUG, "C0PROJ1")
+    assert await world.store.set_pending_execution(U, SLUG, SWITCH_TO)
+    world.answers = [_failure("fold_bad_input")]
+    assert await world.deliver("new") == ({"status": "failed"}, 200)
+    project = await world.project()
+    assert project.execution.provider == "claude" and project.pending_execution is None
+    assert project.model_notice is False
+    assert world.notices == [(UIMessage.PROJECT_MODEL_NOT_SWITCHED,
+                              {"channel_id_override": "C0PROJ1", "platform_override": "slack", "slug": SLUG,
+                               "model": "openai · eco · low"})]
+
+
+async def test_a_new_fold_that_will_be_delivered_again_or_is_not_new_leaves_the_switch_waiting(kit_db):
+    world = await _world(kit_db)
+    assert await world.store.set_pending_execution(U, SLUG, SWITCH_TO)
+    world.answers = [RuntimeError("provider down"), _failure("fold_bad_input")]
+    assert await world.deliver("new", retry=0) == ({"status": "retry"}, 503)
+    assert await world.deliver("idle") == ({"status": "failed"}, 200)
+    assert (await world.project()).pending_execution == SWITCH_TO and world.notices == []
+
+
+async def test_a_fresh_switch_with_nothing_to_fold_applies_at_once(kit_db):
+    world = await _world(kit_db, turns=0)
+    assert await world.store.set_pending_execution(U, SLUG, SWITCH_TO)
+    assert await world.deliver("new", seq=0) == ({"status": "empty"}, 200)
+    project = await world.project()
+    assert (project.execution, project.pending_execution, project.model_notice) == (SWITCH_TO, None, True)
+    assert world.calls == [] and world.notices == []

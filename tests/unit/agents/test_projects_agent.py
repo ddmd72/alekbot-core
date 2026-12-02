@@ -10,6 +10,7 @@ import pytest
 from src.agents.projects_agent import ProjectsAgent, compose_answer
 from src.domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentStatus
 from src.domain.llm import PROMPT_CACHE_BOUNDARY
+from src.domain.project import AttachedModule
 from src.domain.project_draft import ProjectDraftKind
 from src.domain.project_draft_receipt import PROJECT_DRAFT_DELIVERY
 from src.domain.project_management_texts import (
@@ -155,7 +156,9 @@ async def test_a_correction_reads_the_places_open_proposal_where_the_turn_is(wor
 @pytest.mark.parametrize("channel, channel_type, bound, names", [
     (P1, "channel", False, ["get_project", "list_projects", "propose_new_project", "propose_bind"]),
     (DM, "im", False, ["get_project", "list_projects", "propose_new_project"]),
-    (P2, "channel", True, ["get_project", "list_projects"]),
+    # S2-S5 (alek-ops design project_conversational_management.md): the project's own channel offers its four changes.
+    (P2, "channel", True, ["get_project", "list_projects", "propose_module_attach", "propose_module_detach",
+                           "propose_model", "propose_unbind"]),
 ])
 async def test_a_place_offers_its_own_tools(world, channel, channel_type, bound, names):
     if bound:
@@ -261,6 +264,66 @@ async def test_a_store_or_read_that_fails_is_a_tool_error_not_a_proposal(world):
     assert response.delivery_items == []
 
 
+# ------------------------------------------------------------------------------------------------ a project's channel
+
+MODEL_CALL = {"provider": "openai", "tier": "eco", "thinking_effort": "low", "reason": "Short notes need no large model.",
+              "trade_off": "Plainer answers for a twentieth of the price.", "offer_fresh_start": True}
+
+
+async def test_the_projects_channel_offers_the_reads_and_the_changes_of_that_project(world):
+    await world.existing(bound_channel=P2)
+    llm = ScriptedLLM([text("ok")])
+    await rig(llm, world).execute(message(channel=P2))
+    assert _tool_names(llm) == ["get_project", "list_projects", "propose_module_attach", "propose_module_detach",
+                                "propose_model", "propose_unbind"]
+
+
+async def test_each_change_is_stored_and_posted_with_its_kind(world):
+    await world.existing(bound_channel=P2)
+    llm = ScriptedLLM([tools(("propose_model", MODEL_CALL)),
+                       tools(("propose_module_attach", {"module": {"name": "learning", "params": []},
+                                                        "reason": "You keep returning to each herb's needs."})),
+                       text("Proposed.")])
+    response = await rig(llm, world).execute(message(channel=P2))
+    assert [(i.data["kind"], i.data.get("fresh")) for i in response.delivery_items] == [("model", True),
+                                                                                       ("attach", None)]
+    assert all(r.startswith("Tool note: Done.") for _, r in tool_results(llm))
+    llm2 = ScriptedLLM([tools(("propose_module_detach", {"module": "catalogue", "reason": "r"}),
+                              ("propose_unbind", {"reason": "You want the channel back."})), text("Done.")])
+    response = await rig(llm2, world).execute(message(channel=P2))
+    results = [r for _, r in tool_results(llm2)]
+    assert results[0].startswith("Tool note: proposal refused") and "its modules: none" in results[0]
+    assert [i.data["kind"] for i in response.delivery_items] == ["unbind"]
+    assert llm.unanswered == 0 and llm2.unanswered == 0
+
+
+@pytest.mark.parametrize("call, fragment", [
+    (("propose_model", {**MODEL_CALL, "offer_fresh_start": "yes"}), "offer_fresh_start must be true or false"),
+    (("propose_model", {**MODEL_CALL, "thinking_effort": 2}), "thinking_effort must be text"),
+    (("propose_model", {**MODEL_CALL, "trade_off": None}), "must be text"),
+    (("propose_module_attach", {"module": "learning", "reason": "r"}), "module must be an object"),
+    (("propose_unbind", {}), "reason must be text"),
+])
+async def test_a_malformed_change_is_refused_and_stores_nothing(world, call, fragment):
+    await world.existing(bound_channel=P2)
+    llm = ScriptedLLM([tools(call), text("Nothing proposed.")])
+    await rig(llm, world).execute(message(channel=P2))
+    (_, result), = tool_results(llm)
+    assert result.startswith("Tool note: proposal refused") and fragment in result
+    assert world.stored_drafts() == {}
+
+
+async def test_a_change_the_store_cannot_keep_is_a_tool_error(world):
+    await world.existing(bound_channel=P2)
+
+    async def boom(*args, **kwargs):
+        raise RuntimeError("store down")
+    world.drafts.store_draft = boom
+    llm = ScriptedLLM([tools(("propose_unbind", {"reason": "You want the channel back."})), text("Failed.")])
+    await rig(llm, world).execute(message(channel=P2))
+    assert [r for _, r in tool_results(llm)] == ["Tool error: the proposal could not be stored."]
+
+
 # ------------------------------------------------------------------------------------------------ every tool field reaches the draft (P14)
 
 NEW_PROJECT_CALL: Dict[str, Any] = {
@@ -304,3 +367,51 @@ async def test_every_field_of_a_bind_proposal_is_stored_in_its_draft(world):
 def test_the_scripted_calls_use_every_declared_field():
     assert unused("projects", "propose_new_project", [NEW_PROJECT_CALL]) == []
     assert unused("projects", "propose_bind", [BIND_CALL]) == []
+
+
+# ------------------------------------------------------------------------------------------------ every field of a change reaches its draft (P14)
+
+ATTACH_CALL: Dict[str, Any] = {
+    "module": {"name": "catalogue", "params": [{"name": "kind", "values": ["herb"]},
+                                              {"name": "fields", "values": ["sun", "water"]}]},
+    "reason": "You keep naming herbs and what each one needs.",
+}
+DETACH_CALL: Dict[str, Any] = {"module": "catalogue:kind=herb,fields=sun,water", "reason": "You stopped tracking the herbs."}
+UNBIND_CALL: Dict[str, Any] = {"reason": "You want this channel back for other talk."}
+
+
+async def test_every_field_of_an_attach_and_a_detach_proposal_is_stored_in_its_draft(world):
+    await world.existing(bound_channel=P2)
+    llm = ScriptedLLM([tools(("propose_module_attach", ATTACH_CALL)), text("Proposed.")])
+    await rig(llm, world).execute(message(channel=P2))
+    [attach] = world.stored_drafts().values()
+    assert (attach["kind"], attach["reason"]) == ("attach", ATTACH_CALL["reason"])
+    catalogue = {"name": "catalogue", "params": {"kind": "herb", "fields": ["sun", "water"]}}
+    assert attach["payload"]["module"] == catalogue and attach["payload"]["expected"] == []
+    await world.store.attach_module(U, SLUG, AttachedModule(**catalogue), expected_count=0)
+    llm2 = ScriptedLLM([tools(("propose_module_detach", DETACH_CALL)), text("Proposed.")])
+    await rig(llm2, world).execute(message(channel=P2))
+    [detach] = [d for d in world.stored_drafts().values() if d["kind"] == "detach"]
+    assert detach["reason"] == DETACH_CALL["reason"] and detach["payload"]["module"] == catalogue
+    assert detach["payload"]["files"] == ["herb.md"]
+    assert llm.unanswered == 0 and llm.pending() == 0 and llm2.unanswered == 0 and llm2.pending() == 0
+
+
+async def test_every_field_of_a_model_and_an_unbind_proposal_is_stored_in_its_draft(world):
+    await world.existing(bound_channel=P2)
+    llm = ScriptedLLM([tools(("propose_model", MODEL_CALL), ("propose_unbind", UNBIND_CALL)), text("Proposed.")])
+    await rig(llm, world).execute(message(channel=P2))
+    drafts = {d["kind"]: d for d in world.stored_drafts().values()}
+    model = drafts["model"]
+    assert model["reason"] == MODEL_CALL["reason"]
+    assert model["payload"]["execution"] == {"provider": "openai", "tier": "eco", "thinking_effort": "low"}
+    assert (model["payload"]["trade_off"], model["payload"]["fresh_offered"]) == (MODEL_CALL["trade_off"], True)
+    assert (drafts["unbind"]["reason"], drafts["unbind"]["payload"]["channel_id"]) == (UNBIND_CALL["reason"], P2)
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+def test_the_change_calls_use_every_declared_field():
+    assert unused("projects", "propose_module_attach", [ATTACH_CALL]) == []
+    assert unused("projects", "propose_module_detach", [DETACH_CALL]) == []
+    assert unused("projects", "propose_model", [MODEL_CALL]) == []
+    assert unused("projects", "propose_unbind", [UNBIND_CALL]) == []

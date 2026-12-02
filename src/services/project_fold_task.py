@@ -47,6 +47,10 @@ files whose input version is gone are skipped when every violation is about them
 cannot finish (that failure, or leaving turns still missing at the delivery cap) tells the owner once per stored
 output. `log.md` is composed from the path records as stored at that moment, without a line about a skipped file.
 
+A fresh model switch (`Project.pending_execution`) waits for a `new` fold: the cut applies it (`commit_cut`); a `new`
+fold with nothing to fold applies it at once; a `new` fold that ends `failed` or `stale_frame` drops it and tells the
+owner, in the project's channel, that the model did not switch (`_settle_switch`).
+
 One `[ProjectFold]` line per delivery (ids and counts, never file text).
 """
 from __future__ import annotations
@@ -59,7 +63,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping, NoReturn, Optional, Sequence, Set, Tuple
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, FrozenSet, List, Mapping, NoReturn, Optional, Sequence, Set, Tuple
 
 from ..domain.agent import AgentResponse, AgentStatus
 from ..domain.cloud_task_delivery import CloudTaskDelivery
@@ -81,7 +85,7 @@ from ..domain.project import (
 from ..domain.project_archive import archive_base, render_archive
 from ..domain.project_checks import FoldViolation
 from ..domain.project_draft import DraftOrigin
-from ..domain.project_draft_receipt import draft_data
+from ..domain.project_draft_receipt import draft_data, render_model
 from ..domain.project_fold import FoldApplication, FoldOutput, apply_fold, check_state, code_views, parse_fold_output
 from ..domain.project_fold_inputs import (
     archive_turns,
@@ -200,6 +204,7 @@ class _Fold:
     fold_date: date
     session_start: date
     note_paths: List[str]          # relative to the project folder
+    dropped: FrozenSet[str] = frozenset()   # the headings modules bring (a detached module's sections leave the state)
 
     @property
     def slug(self) -> str:
@@ -219,7 +224,8 @@ class _Fold:
                       for ledger in self.template.registries()}
         return apply_fold(texts.get(self.path(STATE_FILE), ""), fold, self.template, self.seqs, self.fold_date,
                           session_start=self.session_start, retired_ids=retired_ids_from_log(log, self.template),
-                          registries=registries, note_paths=self.note_paths, project_name=self.slug)
+                          registries=registries, note_paths=self.note_paths, project_name=self.slug,
+                          dropped_headings=self.dropped)
 
 
 def _one_line(violations: Sequence[FoldViolation]) -> str:
@@ -284,6 +290,8 @@ class ProjectFoldTask:
             status, code = await self._fold(run), 200
         except _Answer as answer:
             status, code = answer.status, answer.code
+        if run.trigger is FoldTrigger.NEW and code < 500:
+            await self._settle_switch(run, status)
         line = (f"[ProjectFold] user={run.user_id[:8]} slug={run.slug} trigger={run.trigger.value} "
                 f"gen={run.generation} status={status} calls={run.calls} skipped={run.skipped_paths} "
                 f"ms={int((self._monotonic() - run.started) * 1000)}")
@@ -342,7 +350,8 @@ class ProjectFoldTask:
         baseline = await self._baseline(run)
         now = self._clock()
         fold_ctx = _Fold(project=project, template=template, baseline=baseline, seqs=seqs, fold_date=_utc_day(now),
-                         session_start=_utc_day(session.turns[0].created_at), note_paths=[])
+                         session_start=_utc_day(session.turns[0].created_at), note_paths=[],
+                         dropped=self._packages.module_headings())
         live = await self._read_inputs(run, fold_ctx)
         rules = await self._files.live(run.user_id, project_rules_path(run.slug))   # read only: the fold never writes it
         blocks = self._blocks(fold_ctx, live.texts, session.turns, rules[0] if rules is not None else "")
@@ -549,6 +558,29 @@ class ProjectFoldTask:
                 logger.error("[ProjectFold] %s: owner draft of %s not posted", run.slug, proposal.target.value)
         return lines
 
+    async def _settle_switch(self, run: _Run, status: str) -> None:
+        """A fresh model switch waits for a `new` fold (`Project.pending_execution`) and the cut applies it. A session
+        with nothing to fold applies it now; a fold that ends without a cut and with no delivery to come (`failed`,
+        `stale_frame`) drops it and tells the owner the model did not switch. Every other outcome leaves it: a cut
+        already applied it, or a later cut will. A store error is logged; the delivery's answer stands."""
+        try:
+            if status == EMPTY:
+                applied = await self._store.apply_pending_execution(run.user_id, run.slug)
+                if applied is not None:
+                    logger.info("[ProjectFold] %s: nothing to fold; switched to %s", run.slug, render_model(applied))
+                return
+            if status not in (FAILED, STALE_FRAME):
+                return
+            dropped = await self._store.drop_pending_execution(run.user_id, run.slug)
+        except Exception as e:
+            logger.error("[ProjectFold] %s: the pending model switch was not settled: %s: %s", run.slug,
+                         type(e).__name__, e)
+            return
+        if dropped is not None:
+            logger.warning("[ProjectFold] %s: fold %s; the switch to %s is dropped", run.slug, status,
+                           render_model(dropped))
+            await self._notice(run, UIMessage.PROJECT_MODEL_NOT_SWITCHED, slug=run.slug, model=render_model(dropped))
+
     async def _notice(self, run: _Run, message: UIMessage, **fields: str) -> None:
         if not run.account_id:
             return
@@ -673,7 +705,7 @@ class _Applier:
         self.turns = turns
         self.ctx = _Fold(project=self.project, template=self.template, baseline=baseline, seqs=seqs,
                          fold_date=_utc_day(pending.stored_at), session_start=_utc_day(turns[0].created_at),
-                         note_paths=list(pending.note_paths))
+                         note_paths=list(pending.note_paths), dropped=t._packages.module_headings())
         for path, generation in pending.run_inputs.items():
             text = await t._files.read_at(self.user_id, path, generation)
             if text is None:        # U5: the version the fold read is gone; the path is a conflict

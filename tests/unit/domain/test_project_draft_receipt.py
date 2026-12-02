@@ -136,7 +136,8 @@ def test_a_new_project_without_a_channel_or_a_price_says_so():
     notice, _ = render(draft_data(_new(channel=None, ratio=None, cost_class=None), "ef56", "Brief"), strings)
     lines = notice.message.split("\n")
     assert lines[0] == strings(UIMessage.PROJECT_NEW_DRAFT_NO_CHANNEL).format(slug="herb-bed", heading="Brief")
-    assert "cost unknown, ? the price" in lines[3]
+    # An unknown ratio drops the ratio clause (PROJECT_RATIO_CLAUSE, f1ba9ea50) instead of showing "? the price".
+    assert "; cost unknown. Why: " in lines[3] and "the price" not in lines[3] and "?" not in lines[3]
 
 
 def test_a_new_project_with_no_module_says_none():
@@ -181,3 +182,108 @@ def test_a_proposal_refused_without_a_reply_names_the_project(refusal, message):
         answer = refusal_answer(ProjectDraftRefused(refusal, draft))
         assert answer == ProjectReply.of(message, slug="herb-bed", part="")
         assert "{" not in answer.render(text)
+
+
+# ------------------------------------------------------------------------------------------------ changes of a project
+
+from src.domain.project_draft import FRESH_START  # noqa: E402
+from src.domain.project_draft_receipt import (  # noqa: E402
+    fresh_offered,
+    option_allowed,
+    option_id,
+    split_option,
+)
+from src.domain.project_proposal import ModelPayload, ModulePayload, UnbindPayload  # noqa: E402
+
+LEARN = AttachedModule(name="learning")
+PEOPLE = AttachedModule(name="catalogue", params={"kind": "people", "fields": ["role"]})
+OLD = ProjectExecutionSetting(provider="claude", tier=PerformanceTier.BALANCED, thinking_effort="medium")
+NEW = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.ECO)
+
+
+def _change(kind: ProjectDraftKind, payload) -> ProjectDraft:
+    return ProjectDraft(user_id="u1", slug="herb-bed", kind=kind, origin=DraftOrigin.MODEL, reason="You asked {so}.",
+                        generation=2, payload=payload)
+
+
+def _module(kind, module=LEARN, **over) -> ProjectDraft:
+    return _change(kind, ModulePayload(module=module, expected=[PEOPLE], channel_id="C0PROJ1", origin="slack:C0PROJ1",
+                                       **over))
+
+
+def _model(fresh=True, cost_class="low", ratio=0.05) -> ProjectDraft:
+    return _change(ProjectDraftKind.MODEL, ModelPayload(
+        execution=NEW, previous=OLD, channel_id="C0PROJ1", origin="slack:C0PROJ1", trade_off="Shorter answers.",
+        fresh_offered=fresh, cost_class=cost_class, ratio=ratio))
+
+
+def _unbind() -> ProjectDraft:
+    return _change(ProjectDraftKind.UNBIND, UnbindPayload(channel_id="C0PROJ1", origin="slack:C0PROJ1"))
+
+
+def test_an_attach_has_no_file_and_names_the_module_and_the_reason():
+    notice, command = render(draft_data(_module(ProjectDraftKind.ATTACH), "ab12"), strings)
+    assert (notice.text, command) == ("", "`$project save ab12`")
+    assert notice.message == strings(UIMessage.PROJECT_ATTACH_DRAFT).format(slug="herb-bed", module="learning",
+                                                                             reason="You asked {so}.")
+
+
+def test_a_detach_says_what_stays_and_what_goes_line_by_line():
+    data = draft_data(_module(ProjectDraftKind.DETACH, files=["mistakes.md", "review.md"],
+                              sections=["Recurring mistakes"]), "ab12")
+    notice, _ = render(data, strings)
+    lines = notice.message.split("\n")
+    assert lines[0].startswith("Proposal for project `herb-bed`: remove the module `learning`. Why: You asked {so}.")
+    assert lines[1] == "What stays: its files (`mistakes.md`, `review.md`), as plain files I no longer keep up."
+    assert lines[2] == "What goes: its sections of the project's state (`Recurring mistakes`), at the next fold."
+    nothing, _ = render(draft_data(_module(ProjectDraftKind.DETACH, module=PEOPLE, files=["people.md"]), "ab12"),
+                        strings)
+    assert "(none), at the next fold" in nothing.message
+
+
+def test_a_model_switch_shows_both_models_the_cost_the_trade_off_and_the_one_time_cost():
+    notice, _ = render(draft_data(_model(), "ab12"), strings)
+    lines = notice.message.split("\n")
+    assert lines[0].startswith("Proposal for project `herb-bed`: run it on openai · eco instead of claude · balanced · "
+                               "medium; cost low, x0.05 the price of your main setting. Why: You asked {so}.")
+    assert lines[1] == "What you trade: Shorter answers."
+    assert lines[2].startswith("One-time cost: the first message on the new model reads")
+    assert lines[3] == strings(UIMessage.PROJECT_MODEL_FRESH_LINE)
+    plain, _ = render(draft_data(_model(fresh=False, cost_class=None, ratio=None), "ab12"), strings)
+    # An unknown ratio drops the ratio clause (PROJECT_RATIO_CLAUSE, 1bba71518) instead of showing "? the price".
+    first = plain.message.split("\n")[0]
+    assert len(plain.message.split("\n")) == 3 and "; cost unknown. Why: You asked {so}." in first
+    assert "the price" not in first and "?" not in first
+
+
+def test_an_unbind_names_the_project_and_how_to_open_it_again():
+    notice, _ = render(draft_data(_unbind(), "ab12"), strings)
+    assert notice.text == "" and "`$project herb-bed` in another channel" in notice.message
+
+
+@pytest.mark.parametrize("draft, label", [
+    (_module(ProjectDraftKind.ATTACH), UIMessage.PROJECT_ATTACH_BUTTON),
+    (_module(ProjectDraftKind.DETACH), UIMessage.PROJECT_DETACH_BUTTON),
+    (_model(), UIMessage.PROJECT_SWITCH_BUTTON),
+    (_unbind(), UIMessage.PROJECT_UNBIND_BUTTON),
+])
+def test_each_change_has_its_button_label(draft, label):
+    assert draft_button_label(draft) is label
+    assert button_label(draft_data(draft, "ab12")["kind"]) is label
+
+
+def test_only_a_model_switch_offering_it_carries_the_fresh_button_and_its_option():
+    assert fresh_offered(_model()) and not fresh_offered(_model(fresh=False)) and not fresh_offered(_unbind())
+    assert not fresh_offered(None)
+    message = save_button_message("herb-bed", "ab12", "Switch", "Switch and start fresh")
+    assert [(o.id, o.label) for o in message.options] == [("ab12", "Switch"), ("ab12.fresh", "Switch and start fresh")]
+    assert split_option("ab12.fresh") == ("ab12", FRESH_START) and split_option("ab12") == ("ab12", None)
+    assert option_id("ab12") == "ab12"
+    assert option_allowed(ProjectDraftKind.MODEL, FRESH_START) and option_allowed(ProjectDraftKind.ATTACH, None)
+    assert not option_allowed(ProjectDraftKind.ATTACH, FRESH_START)
+    assert not option_allowed(ProjectDraftKind.MODEL, "other")
+
+
+def test_a_refused_change_names_the_project():
+    reply = refusal_reply(SaveRefusal.STALE, _unbind())
+    assert reply == ProjectReply.of(UIMessage.PROJECT_PROPOSAL_STALE, slug="herb-bed", part="")
