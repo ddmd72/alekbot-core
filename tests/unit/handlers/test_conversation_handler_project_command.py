@@ -145,6 +145,12 @@ FIELDS = {
     "MODULE_ADDED": {"module": "learning", "slug": "garden-plan", "files": "`review.md`"},
     "UNBOUND": {"slug": "garden-plan"}, "UNBOUND_FOLD_NOT_QUEUED": {"slug": "garden-plan"},
     "NOT_AVAILABLE_YET": {"word": "model"},
+    "TEXT_DRAFT_TURN": {"slug": "garden-plan", "part": "section Brief"},
+    "TEXT_DRAFT_FOLD": {"slug": "garden-plan", "part": "section Brief"},
+    "TEXT_REASON_LINE": {"reason": "the goal moved to spring"}, "TEXT_PART_BRIEF": {"heading": "Brief"},
+    "TEXT_SAVED": {"slug": "garden-plan", "part": "rules (rules.md)"},
+    "TEXT_SAVED_NEXT_FOLD": {"slug": "garden-plan", "part": "rules (rules.md)"},
+    "TEXT_STALE": {"slug": "garden-plan", "part": "section Brief"}, "TEXT_NO_PROJECT": {"slug": "garden-plan"},
 }
 NEW_KEYS = [m for m in UIMessage if m.name.startswith("PROJECT_") and not m.name.startswith("PROJECT_FOLD_")
             and m is not M.PROJECT_CHANNEL_BINDING_LOCKED]
@@ -157,14 +163,26 @@ def test_every_project_text_formats_with_its_documented_fields(lang, message):
     assert text and "{" not in text and "}" not in text
 
 
+PROJECT_DRAFT_KEYS = [
+    M.PROJECT_TEXT_DRAFT_TURN, M.PROJECT_TEXT_DRAFT_FOLD, M.PROJECT_TEXT_REASON_LINE, M.PROJECT_TEXT_PART_BRIEF,
+    M.PROJECT_TEXT_PART_RULES, M.PROJECT_DRAFT_SAVE_BUTTON, M.PROJECT_TEXT_SAVED, M.PROJECT_TEXT_SAVED_NEXT_FOLD,
+    M.PROJECT_DRAFT_NOT_FOUND, M.PROJECT_TEXT_STALE, M.PROJECT_TEXT_NO_PROJECT, M.PROJECT_DRAFT_REJECTED,
+    M.PROJECT_DRAFT_UNAVAILABLE, M.PROJECT_DRAFT_DELIVERY_FAILED,
+]
+
+
 def test_the_new_keys_are_the_documented_ones():
-    assert len(NEW_KEYS) == 48
+    assert len(NEW_KEYS) == 62
     # The 48th: the notice of an owner turn whose project record could not be read (no model runs). Each locale has its
     # own text, read from the locale module itself so a fallback to English cannot stand in for a missing one.
     from src.locales import en, es, fr, uk
     assert M.PROJECT_SETTINGS_UNREADABLE in NEW_KEYS
     texts = [mod.UI_STRINGS[M.PROJECT_SETTINGS_UNREADABLE.value] for mod in (en, uk, fr, es)]
     assert all(texts) and len(set(texts)) == 4
+    # The 49th to the 62nd: a project draft's notice, its Save button and every outcome of the save (decision
+    # project_owner_texts_by_draft.md), each present in every locale module itself.
+    assert all(key in NEW_KEYS for key in PROJECT_DRAFT_KEYS) and len(set(PROJECT_DRAFT_KEYS)) == 14
+    assert all(mod.UI_STRINGS.get(key.value) for key in PROJECT_DRAFT_KEYS for mod in (en, uk, fr, es))
 
 
 # --- `$project save CODE` (decision project_owner_texts_by_draft.md) ----------------------------------------------------
