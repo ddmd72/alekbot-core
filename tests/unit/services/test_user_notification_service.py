@@ -1286,3 +1286,314 @@ class TestIsWorkroom:
         with caplog.at_level(logging.ERROR):
             assert await ProjectSessionTarget(bindings, MagicMock()).is_workroom("C0PROJ1") is False
         assert any(r.levelno == logging.ERROR and "C0PROJ1" in r.getMessage() for r in caplog.records)
+
+
+class _LinkChannel:
+    """A recording channel that takes the answer path's `link_list` (`_send_answer_text`)."""
+
+    def __init__(self, platform: str, channel_id: str) -> None:
+        self.platform, self.channel_id = platform, channel_id
+        self.texts: list = []
+
+    async def send_long_text(self, text, link_list=None):
+        self.texts.append(text)
+
+    async def send_literal(self, text, to_message_id=None):
+        self.texts.append(text)
+
+
+class _LinkChannels(NotificationChannelFactoryPort):
+    def __init__(self) -> None:
+        self.channels: dict = {}
+
+    def create(self, platform, channel_id):
+        return self.channels.setdefault((platform, channel_id), _LinkChannel(platform, channel_id))
+
+    @property
+    def sent(self) -> list:
+        return [(c.platform, c.channel_id, t) for c in self.channels.values() for t in c.texts]
+
+
+class _Turn:
+    """The agent side of a background run: records the message, may act while the run is under way (`during`), and
+    answers one SmartResponse."""
+
+    def __init__(self, answer: str = "Topic alpha: the venue changed.", during=None) -> None:
+        self.messages: list = []
+        self.answer, self.during = answer, during
+
+    async def route_message(self, message):
+        self.messages.append(message)
+        if self.during is not None:
+            await self.during()
+        return AgentResponse.success(task_id=message.task_id, agent_id="smart", result=SmartResponse(text=self.answer))
+
+
+class TestProjectReminderFire:
+    """`notify(project_slug=...)`, a project's own reminder (PROJECT_CHANNELS_RFC §5.8): it fires in the project's
+    bound channel when the binding still names the project, runs on the project session with the project's setting and
+    is stored there as a background turn; otherwise it fires in the primary as an ordinary reminder. The real project
+    store and session store on the evaluating Firestore fake, the real `ProjectSessionTarget`, fakes with semantics for
+    the bindings and the notification state."""
+
+    SLUG = "demo-project"
+    ALERT = '[SELF-REMINDER] "Topic alpha"\nCheck whether the venue changed.'
+
+    async def _world(self, *, bound: bool = True, binding: str = "own", target: bool = True, primary: bool = True,
+                     during=None):
+        from types import SimpleNamespace
+
+        from src.adapters.firestore_project_store import FirestoreProjectStore
+        from src.adapters.firestore_session_store import FirestoreSessionStore
+        from src.domain.channel_binding import BINDING_KIND_PROJECT, ChannelBinding
+        from src.domain.project import ProjectExecutionSetting
+        from src.domain.user import PerformanceTier
+        from src.services.project_session_service import ProjectSessionService
+        from src.services.project_session_target import ProjectSessionTarget
+        from tests.support.fact_review_world import FakeChannelBindings, FakeNotificationState
+        from tests.support.firestore_eval import EvalDb
+
+        state = FakeNotificationState(datetime(2026, 11, 2))
+        if primary:
+            await state.save_primary(_USER_ID, "slack", "D0PRIMARY")
+        await state.save(_USER_ID, "slack", "C0PROJ1")
+        store = FirestoreProjectStore(EvalDb(), "eval_projects")
+        sessions = ProjectSessionService(store, draw_key=lambda: "k-1")
+        setting = ProjectExecutionSetting(provider="claude", tier=PerformanceTier.PERFORMANCE, thinking_effort="high")
+        await sessions.create_project(_USER_ID, self.SLUG, "demo-template", setting)
+        if bound:
+            await store.set_bound_channel(_USER_ID, self.SLUG, "C0PROJ1")
+        bindings = FakeChannelBindings()
+        owners = {"own": (_USER_ID, self.SLUG), "other-slug": (_USER_ID, "other-project"), "other-owner": ("u2", self.SLUG)}
+        if binding in owners:
+            owner, slug = owners[binding]
+            bindings.bindings["C0PROJ1"] = ChannelBinding(
+                channel_id="C0PROJ1", agent_type="project", intent="project", created_by=owner,
+                kind=BINDING_KIND_PROJECT, project_slug=slug)
+        history = FirestoreSessionStore(EvalDb(), collection_prefix="eval_")
+        channels = _LinkChannels()
+        world = SimpleNamespace(state=state, store=store, sessions=sessions, bindings=bindings, history=history,
+                                channels=channels, setting=setting)
+        world.turn = _Turn(during=(lambda: during(world)) if during else None)
+        world.service = UserNotificationService(
+            state_repo=state, channel_factory=channels, coordinator=world.turn, notification_sla=NOTIFICATION_SLA,
+            session_store=history, project_target=ProjectSessionTarget(bindings, sessions) if target else None)
+        return world
+
+    async def _fire(self, world, **extra):
+        from src.domain.user import PerformanceTier
+        from src.services.execute_reminder_task import REMINDER_FRAMING_SUFFIX
+
+        kwargs = dict(kind=NotificationKind.REMINDER, tier=PerformanceTier.ECO, task_complexity="small_talk",
+                      agent_id_override=f"smart_response_agent_{_USER_ID}", suppress_transient_retry=True,
+                      origin_detail="execute_reminder", fire_key="reminder:n1@2026-11-02T09:00:00+00:00",
+                      framing_suffix=REMINDER_FRAMING_SUFFIX, system_alert_summary='Received reminder: "Topic alpha"')
+        kwargs.update(extra)
+        return await world.service.notify(_USER_ID, _ACCOUNT_ID, self.ALERT, **kwargs)
+
+    async def _turns(self, world):
+        session = await world.sessions.load_session(_USER_ID, self.SLUG)
+        return session.turns if session else []
+
+    async def _history(self, world, channel):
+        return (await world.history.load_session(f"{_USER_ID}:{channel}")).history
+
+    async def _assert_ordinary_primary(self, world, result):
+        from src.domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_KEY
+        from src.domain.project_turn_keys import PROJECT_EXECUTION_KEY
+        from src.domain.user import PerformanceTier
+
+        assert result.delivered is True
+        assert world.channels.sent == [("slack", "D0PRIMARY", "Topic alpha: the venue changed.")]
+        context = world.turn.messages[0].context
+        assert not {HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_KEY, PROJECT_EXECUTION_KEY} & set(context)
+        # The caller's tier sets the clock, as for any reminder.
+        assert world.turn.messages[0].timeout_ms == NOTIFICATION_SLA[NotificationKind.REMINDER].tier_overrides[
+            PerformanceTier.ECO]
+        assert len(await self._history(world, "D0PRIMARY")) == 2
+        assert await self._turns(world) == []
+
+    async def test_a_bound_project_fires_in_its_workroom_on_its_session_and_setting(self):
+        from src.domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, TurnKind
+        from src.domain.project_turn_keys import PROJECT_EXECUTION_KEY
+        from src.domain.user import PerformanceTier
+        from src.services.execute_reminder_task import REMINDER_FRAMING_SUFFIX
+
+        world = await self._world()
+
+        result = await self._fire(world, project_slug=self.SLUG)
+
+        assert result.delivered is True and result.sent is True
+        assert world.channels.sent == [("slack", "C0PROJ1", "Topic alpha: the venue changed.")]
+        [message] = world.turn.messages
+        assert message.context[HISTORY_SESSION_ID_KEY] == f"project:{_USER_ID}:{self.SLUG}"
+        assert message.context[HISTORY_WINDOW_KEY] == HISTORY_WINDOW_FULL
+        assert message.context[PROJECT_EXECUTION_KEY] == world.setting.model_dump(mode="json")
+        assert message.timeout_ms == NOTIFICATION_SLA[NotificationKind.REMINDER].tier_overrides[PerformanceTier.PERFORMANCE]
+        # The live frame is the existing notify frame, byte for byte; the stored text is the alert alone.
+        assert [p.text for p in message.context["current_message_parts"]] == [
+            "[System: " + self.ALERT + REMINDER_FRAMING_SUFFIX + "]"]
+        [turn] = await self._turns(world)
+        assert (turn.kind, turn.text, turn.answer, turn.turn_id) == (
+            TurnKind.BACKGROUND, self.ALERT, "Topic alpha: the venue changed.", "reminder:n1@2026-11-02T09:00:00+00:00")
+        assert await self._history(world, "C0PROJ1") == [] and await self._history(world, "D0PRIMARY") == []
+
+    async def test_an_unbound_project_fires_in_the_primary_as_an_ordinary_reminder(self):
+        world = await self._world(bound=False)
+        await self._assert_ordinary_primary(world, await self._fire(world, project_slug=self.SLUG))
+
+    @pytest.mark.parametrize("binding", ["other-slug", "other-owner", None])
+    async def test_a_channel_whose_binding_is_not_the_projects_fires_in_the_primary(self, binding):
+        world = await self._world(binding=binding)
+        await self._assert_ordinary_primary(world, await self._fire(world, project_slug=self.SLUG))
+
+    async def test_a_missing_project_fires_in_the_primary(self):
+        world = await self._world()
+        result = await self._fire(world, project_slug="other-project")
+        assert result.delivered is True
+        assert world.channels.sent == [("slack", "D0PRIMARY", "Topic alpha: the venue changed.")]
+
+    async def test_without_a_project_target_it_fires_in_the_primary(self):
+        world = await self._world(target=False)
+        result = await self._fire(world, project_slug=self.SLUG)
+        assert result.delivered is True
+        assert world.channels.sent == [("slack", "D0PRIMARY", "Topic alpha: the venue changed.")]
+
+    @pytest.mark.parametrize("failing", ["record", "binding"])
+    async def test_a_failed_project_read_runs_nothing_and_is_retryable(self, failing, monkeypatch):
+        from src.domain.notify_result import is_retryable_failure
+
+        world = await self._world()
+
+        async def boom(*_args, **_kw):
+            raise RuntimeError("down")
+
+        monkeypatch.setattr(world.store if failing == "record" else world.bindings,
+                            "get_project" if failing == "record" else "get", boom)
+        result = await self._fire(world, project_slug=self.SLUG)
+
+        assert (result.delivered, result.turn_started, result.error) == (False, False, "project_read_failed")
+        assert is_retryable_failure(result)
+        assert world.turn.messages == [] and world.channels.sent == []
+
+    async def test_an_ordinary_reminder_into_the_same_world_is_unchanged(self):
+        world = await self._world()
+        await self._assert_ordinary_primary(world, await self._fire(world))
+
+    @pytest.mark.parametrize("change", ["rebound", "unbound", "read-fails"])
+    async def test_a_channel_that_stops_being_the_workroom_mid_run_gets_no_post_and_the_turn_stays_the_projects(
+            self, change):
+        from src.domain.channel_binding import BINDING_KIND_PROJECT, ChannelBinding
+        from src.domain.project import TurnKind
+
+        async def during(world):
+            if change == "rebound":
+                world.bindings.bindings["C0PROJ1"] = ChannelBinding(
+                    channel_id="C0PROJ1", agent_type="project", intent="project", created_by=_USER_ID,
+                    kind=BINDING_KIND_PROJECT, project_slug="other-project")
+            elif change == "unbound":
+                await world.store.set_bound_channel(_USER_ID, self.SLUG, None)
+                del world.bindings.bindings["C0PROJ1"]
+            else:
+                async def boom(_channel_id):
+                    raise RuntimeError("down")
+                world.bindings.get = boom
+
+        world = await self._world(during=during)
+
+        result = await self._fire(world, project_slug=self.SLUG)
+
+        assert result.delivered is True
+        assert world.channels.sent == [("slack", "D0PRIMARY", "Topic alpha: the venue changed.")]
+        [turn] = await self._turns(world)
+        assert (turn.kind, turn.text) == (TurnKind.BACKGROUND, self.ALERT)
+        assert await self._history(world, "D0PRIMARY") == [] and await self._history(world, "C0PROJ1") == []
+
+    async def test_a_moved_workroom_with_no_primary_posts_nothing(self):
+        from src.domain.channel_binding import BINDING_KIND_PROJECT, ChannelBinding
+
+        async def during(world):
+            world.bindings.bindings["C0PROJ1"] = ChannelBinding(
+                channel_id="C0PROJ1", agent_type="project", intent="project", created_by=_USER_ID,
+                kind=BINDING_KIND_PROJECT, project_slug="other-project")
+
+        world = await self._world(primary=False, during=during)
+
+        result = await self._fire(world, project_slug=self.SLUG)
+
+        # The last active channel is now another project's workroom: no fallback there, nothing posted, the turn ran.
+        assert (result.delivered, result.turn_started, result.error) == (False, True, "no_channel")
+        assert world.channels.sent == [] and await self._turns(world) == []
+
+    async def test_a_moved_workroom_whose_primary_has_no_adapter_posts_nothing(self):
+        async def during(world):
+            del world.bindings.bindings["C0PROJ1"]
+            real = world.channels.create
+            world.channels.create = lambda platform, channel_id: (
+                None if channel_id == "D0PRIMARY" else real(platform, channel_id))
+
+        world = await self._world(during=during)
+
+        result = await self._fire(world, project_slug=self.SLUG)
+
+        assert (result.delivered, result.turn_started, result.error) == (
+            False, True, "channel_factory_returned_none:slack")
+        assert world.channels.sent == [] and await self._turns(world) == []
+
+
+class TestResolveChannelReadFailures:
+    """A failed read while resolving the channel answers no channel (PROJECT_CHANNELS_RFC §5.8): the next step of the
+    chain may be a workroom its members read, and a Cloud Task caller retries a delivery that never started."""
+
+    async def _service(self):
+        from src.services.project_session_target import ProjectSessionTarget
+        from tests.support.fact_review_world import FakeChannelBindings, FakeNotificationState
+
+        state = FakeNotificationState(datetime(2026, 11, 2))
+        await state.save(_USER_ID, "slack", "C0LAST1")
+        bindings = FakeChannelBindings()
+        channels = _LinkChannels()
+        turn = _Turn()
+        service = UserNotificationService(
+            state_repo=state, channel_factory=channels, coordinator=turn, notification_sla=NOTIFICATION_SLA,
+            project_target=ProjectSessionTarget(bindings, MagicMock()))
+        return service, state, bindings, channels, turn
+
+    async def test_a_failed_primary_read_resolves_nothing_and_notify_is_retryable(self, monkeypatch, caplog):
+        import logging
+
+        service, state, _, channels, turn = await self._service()
+
+        async def boom(_user_id):
+            raise RuntimeError("down")
+
+        monkeypatch.setattr(state, "get_primary", boom)
+        with caplog.at_level(logging.ERROR):
+            assert await service.resolve_channel(_USER_ID) is None
+            result = await service.notify(_USER_ID, _ACCOUNT_ID, "a", kind=NotificationKind.REMINDER)
+
+        assert (result.delivered, result.turn_started, result.error) == (False, False, "no_channel")
+        assert turn.messages == [] and channels.sent == []
+        assert any(r.levelno == logging.ERROR and "Primary channel read failed" in r.getMessage()
+                   for r in caplog.records)
+
+    async def test_a_failed_workroom_check_of_the_last_active_resolves_nothing(self, monkeypatch, caplog):
+        import logging
+
+        service, _, bindings, channels, turn = await self._service()
+
+        async def boom(_channel_id):
+            raise RuntimeError("down")
+
+        monkeypatch.setattr(bindings, "get", boom)
+        with caplog.at_level(logging.ERROR):
+            assert await service.resolve_channel(_USER_ID) is None
+            result = await service.notify(_USER_ID, _ACCOUNT_ID, "a", kind=NotificationKind.REMINDER)
+
+        assert (result.delivered, result.turn_started, result.error) == (False, False, "no_channel")
+        assert turn.messages == [] and channels.sent == []
+        assert any("not checked for a workroom" in r.getMessage() for r in caplog.records)
+
+    async def test_a_readable_ordinary_last_active_is_still_returned(self):
+        service, *_ = await self._service()
+        assert (await service.resolve_channel(_USER_ID)).channel_id == "C0LAST1"

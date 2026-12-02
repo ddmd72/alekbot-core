@@ -194,3 +194,23 @@ def test_exceptions():
     assert str(e) == "x is wrong" and e.reason == "path"
     assert WorkspaceRefused("y").reason == "refused"
     assert isinstance(WorkspaceConflict("projects/a.md"), Exception)
+
+
+class TestWorkspaceFileNeverAProjectLog:
+    """PROJECT_CHANNELS_RFC §5.8 (D3): a project's log.md is the fold's record, never a reminder's file."""
+
+    @pytest.mark.parametrize("raw", ["projects/x/log.md", "workspace:projects/demo-project/log.md"])
+    def test_a_project_log_is_refused(self, raw):
+        with pytest.raises(WorkspaceRefused) as e:
+            validate_workspace_file(raw)
+        assert e.value.reason == "workspace_file"
+        slug = raw.split("/")[1]
+        assert str(e.value) == (
+            f"workspace_file: projects/{slug}/log.md is the project's log, which only the fold appends to after a "
+            "session; a reminder's run pointed at it would write into the record of what was decided and done. Attach "
+            "the project's state.md or one of its registry files instead.")
+
+    @pytest.mark.parametrize("raw", ["projects/x/state.md", "projects/x/people.md", "projects/log.md", "scratch/log.md",
+                                     "projects/x/notes/log.md"])
+    def test_other_files_are_accepted(self, raw):
+        assert validate_workspace_file(raw) == raw

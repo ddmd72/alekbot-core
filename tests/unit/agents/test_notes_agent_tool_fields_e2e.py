@@ -289,6 +289,31 @@ async def test_an_unparsable_due_on_update_is_refused_not_dropped():
     assert response.status == AgentStatus.FAILED and "due" in (response.error or "")
 
 
+PARAMS_PROJECT = {"about_this_project": True}
+
+
+async def test_create_about_this_project_in_a_project_turn_stores_the_slug():
+    """PROJECT_CHANNELS_RFC §5.8: the delegate flag reaches the real NotesAgent through the coordinator's `params` spread,
+    and the turn's history id (a project session of this user) names the project code stores."""
+    from src.domain.project import HISTORY_SESSION_ID_KEY, project_session_id
+
+    rig = await Rig([tools(("create_self_reminder", {**CREATE_ALL, "recurrence": None})),
+                     text("Reminder set.")]).start()
+
+    response = await rig.coordinator.handle_delegation(
+        intent=Intent.MANAGE_SELF_REMINDERS, query="manage the reminder",
+        context={"user_id": USER, "account_id": ACCOUNT, "params": PARAMS_PROJECT,
+                 HISTORY_SESSION_ID_KEY: project_session_id(USER, "demo-project")})
+
+    assert response.status == AgentStatus.SUCCESS
+    [doc] = rig.docs.values()
+    assert doc["project_slug"] == "demo-project"
+    assert rig.receipts[0].endswith(" · fires in project demo-project")
+    assert "Tool note: the reminder created here belongs to project demo-project and fires in its workroom." in str(
+        response.result)
+    assert rig.finished()
+
+
 def test_the_scripted_calls_use_every_declared_field():
     assert unused("notes", "create_self_reminder", [CREATE_ALL]) == []
     assert unused("notes", "update_self_reminder", [UPDATE_ALL, UPDATE_CLEAR]) == []
