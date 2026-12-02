@@ -9,6 +9,7 @@ from src.domain.project_checks import FoldCheck, FoldViolation
 from src.domain.project_fold_inputs import (
     archive_turns,
     extra_log_lines,
+    lines_not_naming,
     next_free_ids,
     passport_heading,
     project_file_path,
@@ -22,6 +23,7 @@ from src.domain.project_fold_inputs import (
     retired_ids_from_log,
     session_heading,
     session_seqs_for,
+    violation_file,
 )
 from src.domain.project_fold_task_keys import (
     FOLD_DEADLINE_S,
@@ -175,3 +177,23 @@ def test_fold_deadline_covers_the_agent_budget():
     from src.services.project_fold_task import DEADLINE_RESERVE_S
     assert FOLD_DEADLINE_S == 1800
     assert PROJECT_FOLD.timeout_ms / 1000 <= FOLD_DEADLINE_S - DEADLINE_RESERVE_S
+
+
+def test_a_violation_is_about_the_registry_its_detail_or_record_id_names_else_the_state():
+    def about(detail: str) -> str:
+        return violation_file(FoldViolation(FoldCheck.ID_VANISHED, detail), GOAL)
+
+    assert about("review.md: Q3 leads 2 lines; update it to write one") == "review.md"
+    assert about("record Q12 already exists in review.md; use update") == "review.md"
+    assert about("merge CH4 into CH2: CH2 is itself merged") == "characters.md"
+    assert about("record M3 (update) is not in mistakes.md") == "mistakes.md"
+    assert about("record ZZ1: no registry has its prefix") == "state.md"
+    assert about("section '## Focus' is missing") == "state.md"
+
+
+def test_lines_about_a_skipped_file_are_left_out():
+    lines = ["- 2026-11-02 [decision] D1 the venue changed",
+             f"- 2026-11-02 [{QUARANTINED_TAG}] review.md: a loose line",
+             f"- 2026-11-02 [{QUARANTINED_TAG}] characters.md: another"]
+    assert lines_not_naming(lines, {"review.md"}) == [lines[0], lines[2]]
+    assert lines_not_naming(lines, set()) == lines

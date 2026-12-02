@@ -221,6 +221,7 @@ class UIMessage(Enum):
     PROJECT_FOLD_BLOCKED_BASELINE = "project_fold_blocked_baseline"
     PROJECT_FOLD_BLOCKED_SIZE = "project_fold_blocked_size"
     PROJECT_FOLD_BLOCKED_WORKSPACE = "project_fold_blocked_workspace"
+    PROJECT_FOLD_STUCK = "project_fold_stuck"
     # `$project` (PROJECT_CHANNELS_RFC §5.6, §5.7 "Attaching"): one key per reply line the command service returns
     # (`domain/project_command.ProjectReply`). Fields: {slug}, {other} a slug; {template} a composition
     # (`goal + catalogue:kind=people + learning`); {types}, {modules} lists in backticks; {channel}, {old_channel} a Slack

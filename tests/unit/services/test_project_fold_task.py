@@ -700,10 +700,12 @@ async def test_a_missing_input_version_after_a_landed_path_skips_and_warns(kit_d
     outside = LEARNING["review.md"] + "Q7 · Item seven · Idea · beta · 1 · 2026-11-02 · - · - · 0\n"
     world.ws.seed(U, REVIEW, outside)
     world.ws.erase(REVIEW, read)
+    assert (await world.store.get_fold_baseline(U, SLUG)).texts == {}     # the first fold: no previous baseline
     assert (await world.deliver("new"))[0]["status"] == "folded"
     assert world.live(REVIEW) == outside and world.fold_versions(REVIEW) == []
     assert "the version of review.md the fold read is gone" in world.notices[0][1]["lines"]
-    assert "review.md" not in (await world.store.get_fold_baseline(U, SLUG)).texts      # its input is unreadable
+    # skipped, its input unreadable and no previous baseline: the live text, never left out (H1)
+    assert (await world.store.get_fold_baseline(U, SLUG)).texts["review.md"] == outside
 
 
 # ------------------------------------------------------------------------------------------------ U6: deleted
@@ -751,4 +753,132 @@ async def test_missing_leaving_turns_answer_503_without_archive_or_cut(kit_db):
         await world.deliver()
     del world.db.collection(f"{PROJECTS}/{REC}/turns").docs["000000001"]
     assert await world.deliver("new") == ({"status": "retry"}, 503)
+    assert world.archive_paths() == [] and (await world.project()).session.generation == 0
+
+
+# ------------------------------------------------------------------------------------------------ data safety of the skip
+# paths: the baseline after a skip (H1), a failing base with an input gone (H2), no log line about a skipped file (H3),
+# path records re-read before log.md (H4), and the owner told once when a fold cannot finish
+
+Q_ROW = "Q{n} · Item {n} · Idea · beta · 1 · 2026-11-02 · - · - · 0\n"
+
+
+async def _fold_once(world: World, answer: Dict[str, Any], **deliver: Any) -> None:
+    world.answers = [answer]
+    assert (await world.deliver(**deliver))[0]["status"] == "folded"
+
+
+async def test_a_skipped_registry_keeps_the_previous_baseline_so_the_next_fold_steps_once(kit_db):
+    world = await _world(kit_db)
+    await _fold_once(world, _fold())
+    world.ws.seed(U, REVIEW, world.live(REVIEW).replace("· 1 · 2026-11-02 · - · - · 0",
+                                                        "· 1 · 2026-11-02 · 2026-11-02 · pass · 0"))
+    await world.turns(1)
+    # The fold adds Q2; someone writes a Q2 row first: the re-check fails after state.md landed, review.md is skipped.
+    written = len(world.fold_versions(REVIEW))
+    world.before_put(REVIEW, lambda: world.ws.seed(U, REVIEW, world.live(REVIEW) + Q_ROW.format(n=2)))
+    await _fold_once(world, _quiet(records=[{"op": "add", "id": "Q2", "fields": {
+        "item": "Item two", "key_idea": "Idea two", "topic": "beta"}}]))
+    assert len(world.fold_versions(REVIEW)) == written, "review.md was skipped"
+    assert " · 1 · " in _q1(world.live(REVIEW))           # this session's review is not applied yet
+    await world.turns(1)
+    await _fold_once(world, _quiet())
+    stepped = _q1(world.live(REVIEW))
+    assert " · 2 · " in stepped
+    await world.turns(1)
+    await _fold_once(world, _quiet())
+    assert _q1(world.live(REVIEW)) == stepped              # once, never again
+
+
+async def test_an_untouched_registry_whose_input_version_is_gone_keeps_its_baseline(kit_db):
+    world = await _world(kit_db)
+    await _fold_once(world, _fold())
+    world.ws.seed(U, REVIEW, world.live(REVIEW).replace("· 1 · 2026-11-02 · - · - · 0",
+                                                        "· 1 · 2026-11-02 · 2026-11-02 · pass · 0"))
+    await world.turns(1)
+    await _fold_once(world, _quiet())
+    stepped = _q1(world.live(REVIEW))
+    assert " · 2 · " in stepped, "the review moved the box"
+
+    async def churn() -> None:         # the version the next fold read is expired; the live text is the same
+        read = (await world.store.get_pending_fold(U, SLUG)).run_inputs[REVIEW]
+        world.ws.seed(U, REVIEW, world.live(REVIEW))
+        world.ws.erase(REVIEW, read)
+
+    world.before_put(LOG, churn)
+    await world.turns(1)
+    await _fold_once(world, _quiet())
+    assert "review.md" in (await world.store.get_fold_baseline(U, SLUG)).texts
+    await world.turns(1)
+    await _fold_once(world, _quiet())
+    assert _q1(world.live(REVIEW)) == stepped              # no reset to box 1
+
+
+async def test_a_failing_base_on_a_gone_input_after_a_landed_path_skips_that_file_and_writes_the_rest(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    world.before_put(REVIEW, _crash)
+    with pytest.raises(RuntimeError):
+        await world.deliver()
+    read = (await world.store.get_pending_fold(U, SLUG)).run_inputs[REVIEW]
+    outside = LEARNING["review.md"] + "Q1 · Outside item · Idea · gamma · 1 · 2026-11-02 · - · - · 0\n"
+    world.ws.seed(U, REVIEW, outside)                      # the fold's add of Q1 no longer applies
+    world.ws.erase(REVIEW, read)
+    assert (await world.deliver("new"))[0]["status"] == "folded"
+    assert world.live(REVIEW) == outside and world.fold_versions(REVIEW) == []
+    assert world.live(LOG).count("[decision] D1 the venue changed") == 1 and world.archive_paths()
+    assert "the version of review.md the fold read is gone" in world.notices[0][1]["lines"]
+
+
+async def test_a_base_failing_after_a_landed_path_fails_and_tells_the_owner_once(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    world.before_put(REVIEW, _crash)
+    with pytest.raises(RuntimeError):
+        await world.deliver()
+    records = world.db.collection(PROJECTS).docs
+    records[REC] = {**records[REC], "template": "area"}   # the stored sections no longer fit the template
+    assert await world.deliver("new") == ({"status": "failed"}, 200)
+    assert await world.deliver("ceiling") == ({"status": "failed"}, 200)
+    assert world.notice_kinds() == [UIMessage.PROJECT_FOLD_STUCK]
+    assert (await world.project()).pending_fold_id is not None and len(world.calls) == 1
+
+
+async def test_no_log_line_names_a_registry_the_fold_skipped(kit_db):
+    world = World(kit_db)
+    await world.create()
+    world.ws.seed(U, REVIEW, LEARNING["review.md"] + "a loose line\n")
+    await world.turns(2)
+    world.before_put(REVIEW, lambda: world.ws.seed(U, REVIEW, LEARNING["review.md"] + "a loose line\n"
+                                                   "Q1 · Outside item · Idea · gamma · 1 · 2026-11-02 · - · - · 0\n"))
+    await _fold_once(world, _fold())
+    assert world.fold_versions(REVIEW) == [], "review.md was skipped"
+    log = world.live(LOG)
+    assert "[decision] D1 the venue changed" in log and "[quarantined] review.md" not in log
+
+
+async def test_log_lines_recorded_by_a_concurrent_delivery_reach_the_log(kit_db):
+    world = await _world(kit_db)
+    line = "- 2026-11-02 [quarantined] mistakes.md: a stray line"
+
+    async def other_delivery() -> None:
+        fold_id = (await world.store.get_pending_fold(U, SLUG)).fold_id
+        await world.store.record_fold_path(U, SLUG, fold_id, MISTAKES, extra_log_lines=[line])
+
+    world.before_put(REVIEW, other_delivery)
+    await _fold_once(world, _fold())
+    assert world.live(LOG).count(line) == 1
+
+
+async def test_missing_leaving_turns_fail_at_the_delivery_cap_and_tell_the_owner_once(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    world.before_put(STATE, _crash)
+    with pytest.raises(RuntimeError):
+        await world.deliver()
+    del world.db.collection(f"{PROJECTS}/{REC}/turns").docs["000000001"]
+    assert await world.deliver("new", retry=1) == ({"status": "retry"}, 503)
+    assert await world.deliver("new", retry=2) == ({"status": "failed"}, 200)
+    assert await world.deliver("ceiling", retry=2) == ({"status": "failed"}, 200)
+    assert world.notice_kinds() == [UIMessage.PROJECT_FOLD_STUCK]
     assert world.archive_paths() == [] and (await world.project()).session.generation == 0

@@ -70,10 +70,6 @@ class ProjectFoldFiles:
         return sorted((e for e in entries if e.path == path and e.generation > generation),
                       key=lambda e: e.generation)
 
-    async def has_live(self, user_id: str, path: str) -> bool:
-        entries = await self._store.list(user_id, path)
-        return any(e.live and e.path == path for e in entries)
-
     async def own_version(self, user_id: str, path: str, fold_id: str, after: int) -> Optional[int]:
         """The generation of a version of the path stamped with `fold_id` written after `after`, or None."""
         own = [e.generation for e in await self.versions_after(user_id, path, after) if e.fire == fold_id]

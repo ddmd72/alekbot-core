@@ -524,6 +524,26 @@ class FirestoreProjectStore(ProjectStorePort):
             logger.info("[ProjectStore] %s: path record of fold %s refused (not the pending fold)", ref.id, fold_id)
         return recorded
 
+    async def claim_fold_notice(self, user_id: str, slug: str, fold_id: str, kind: str) -> bool:
+        ref = self._ref(user_id, slug)
+        fold_ref = self._fold_ref(ref)
+
+        @firestore.async_transactional
+        async def _claim(transaction: Any) -> bool:
+            snap = await self._read_record(ref, transaction)
+            fold = await fold_ref.get(transaction=transaction)
+            if not snap.exists or snap.to_dict().get("pending_fold_id") != fold_id or not fold.exists \
+                    or fold.to_dict().get("fold_id") != fold_id:
+                return False
+            claimed = list(fold.to_dict().get("notices") or [])
+            if kind in claimed:
+                return False
+            transaction.update(fold_ref, {"notices": sorted({*claimed, kind})})
+            return True
+
+        claimed_now: bool = await _claim(self._db.transaction())
+        return claimed_now
+
     async def abandon_pending_fold(self, user_id: str, slug: str, fold_id: str) -> bool:
         ref = self._ref(user_id, slug)
         fold_ref = self._fold_ref(ref)

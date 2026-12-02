@@ -33,6 +33,8 @@ Public interface:
     archive_turns(turns) -> List[ArchiveTurn]
     session_seqs_for(state, active_from_seq) -> List[int]
     extra_log_lines(base, recomputed) -> List[str]
+    violation_file(violation, template) -> str
+    lines_not_naming(lines, relatives) -> List[str]
 
 The module holds functions of one concept (the fold's inputs) on purpose, waiving the one-public-class rule.
 """
@@ -57,6 +59,7 @@ from .project_template import (
     LedgerFile,
     ProjectTemplate,
     RegistryRole,
+    STATE_FILE,
     SectionClass,
     StateSection,
 )
@@ -335,3 +338,30 @@ def extra_log_lines(base: Sequence[str], recomputed: Sequence[str]) -> List[str]
     """The lines of `recomputed` that `base` does not hold, in their order."""
     known = set(base)
     return [line for line in recomputed if line not in known]
+
+
+_EDIT_ID = re.compile(r"^(?:record|merge) ([A-Z]+)\d+\b")
+
+
+def violation_file(violation: FoldViolation, template: ProjectTemplate) -> str:
+    """The project file (relative path) a violation is about: a registry when its detail leads with the registry's
+    path or with a record edit whose id carries the registry's prefix; `state.md` otherwise (the sections, the items,
+    the log lines and the turn numbers are all checked against the state)."""
+    for ledger in template.registries():
+        if violation.detail.startswith(f"{ledger.path}:"):
+            return ledger.path
+    found = _EDIT_ID.match(violation.detail)
+    if found is not None:
+        for ledger in template.registries():
+            if ledger.id_prefix == found.group(1):
+                return ledger.path
+    return STATE_FILE
+
+
+def lines_not_naming(lines: Sequence[str], relatives: Collection[str]) -> List[str]:
+    """`lines` without those about one of the files `relatives` (a tagged log line whose text leads with
+    `<file>:`, as code writes a quarantined registry line): a file the fold did not write gets no line about it."""
+    if not relatives:
+        return list(lines)
+    marks = tuple(f"] {relative}:" for relative in relatives)
+    return [line for line in lines if not any(mark in line for mark in marks)]

@@ -892,3 +892,19 @@ async def test_two_attaches_racing_on_one_count_attach_one(kit):
     require(rv.met and not rv.stalled, "both attaches read the record before either committed")
     assert sorted(o.value for o in outcomes) == ["attached", "changed"]
     assert len((await kit.store.get_project("u1", "demo-project")).modules) == 1
+
+
+async def test_a_fold_notice_is_claimed_once_per_pending_fold_and_kind(kit):
+    await _session_of_three(kit)
+    await kit.store.save_pending_fold("u1", "demo-project", _full_fold())
+    assert await kit.store.claim_fold_notice("u1", "demo-project", "fold-a", "base_failed") is True
+    assert await kit.store.claim_fold_notice("u1", "demo-project", "fold-a", "base_failed") is False
+    assert await kit.store.claim_fold_notice("u1", "demo-project", "fold-a", "turns_missing") is True
+    assert await kit.store.claim_fold_notice("u1", "demo-project", "fold-b", "base_failed") is False
+    assert await kit.store.claim_fold_notice("u1", "missing", "fold-a", "base_failed") is False
+    # A path record keeps the claims; a new pending fold starts with none.
+    await kit.store.record_fold_path("u1", "demo-project", "fold-a", REVIEW_PATH, extra_log_lines=["a"])
+    assert await kit.store.claim_fold_notice("u1", "demo-project", "fold-a", "base_failed") is False
+    assert await kit.store.abandon_pending_fold("u1", "demo-project", "fold-a") is True
+    await kit.store.save_pending_fold("u1", "demo-project", _full_fold("fold-b"))
+    assert await kit.store.claim_fold_notice("u1", "demo-project", "fold-b", "base_failed") is True
