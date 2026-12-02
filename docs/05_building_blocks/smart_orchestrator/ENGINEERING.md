@@ -198,7 +198,14 @@ either history key is set.
 3. **Static prompt.** `ProjectPromptService.load` gives the project block, appended as one `extra_static_blocks` entry
    (the procedure, the owner's `rules.md`, the generation's `state.md` snapshot), and the generation's provenance key,
    used as the turn key instead of `draw_turn_key`, so the end of the system prompt is stable for the generation
-   (`decisions/project_provenance_key_per_generation.md`).
+   (`decisions/project_provenance_key_per_generation.md`). The prompt is built from the profile `smart_project`, not
+   `smart`: the same slots without `PROTOCOL_VOICE_PARTNER` and `PROTOCOL_MEMORY_REVIEW_MARKERS` (Lelik's commissions
+   and memory-review questions reach the primary chat only) and without `POLICY_NO_OPEN_LOOPS` (the project procedure
+   has the bot lead by one decisive question at a time and by settlements put for a yes), plus `PROTOCOL_PROJECT_LEAD`,
+   which says the voice's brevity does not cut the method's explanations the procedure asks for. User and account
+   overrides are keyed per user and land in it as in `smart`. A missing `smart_project` profile fails the project turn
+   (no blueprint `smart_project_agent_v1`): the profile and the token are uploaded before the code that names it
+   deploys.
 4. **Per-turn parts move into the last user message.** Smart passes `turn_parts_out` to the prompt build, and
    `PromptAssemblyService` returns the per-turn parts (active reminders, the current time, the query-specific facts,
    the blueprint tail) in that list instead of after the cache boundary. Smart renders them as a keyed turn note

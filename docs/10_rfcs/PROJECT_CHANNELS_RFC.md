@@ -858,7 +858,8 @@ the project's template: the core with the type's pack, then each module's sectio
 type's log tags with the modules'; the modules' and the type's registries. The result has the shape the template spec
 reads (`parse_project_template`, `src/domain/project_template.py`), which already refuses an id prefix used twice
 across sections and ledgers, so a colliding composition is refused at creation or attach with the reason. The project
-block (§5.3) holds the type's `SKILL.md` followed by each module's agent rule lines; the fold instruction (§5.5) holds
+block (§5.3) holds the type's `SKILL.md`, then the procedure every type shares (`src/skills/projects/common/SKILL.md`),
+then each module's agent rule lines; the fold instruction (§5.5) holds
 the type's `FOLD.md`, each module's fold rule lines, and the registry lines and computed views described above. Where
 this RFC says the template's skill, fold instructions, section list or cap, it means these composed ones. Every rule
 line follows the prompt rule in `CLAUDE.md`: it says what the file is for and who reads it downstream before it says

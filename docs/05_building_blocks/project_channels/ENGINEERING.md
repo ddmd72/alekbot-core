@@ -150,8 +150,9 @@ export or a log (`decisions/project_provenance_key_per_generation.md`).
 ### 3. The project prompt
 
 `ProjectPromptService.load` returns the current key, the setting and the project block
-(`src/domain/project_prompt.py::render_project_block`): the procedure (the type's `SKILL.md`, then each module's
-`AGENT.md`, from `project_skill_source`), the owner's `rules.md`, and the generation's state snapshot in the untrusted
+(`src/domain/project_prompt.py::render_project_block`): the procedure (the type's `SKILL.md`, then the common
+`common/SKILL.md`, then each module's `AGENT.md`, from `project_skill_source`; a function of the loaded texts, so the
+block is the same text on every rebuild), the owner's `rules.md`, and the generation's state snapshot in the untrusted
 wrapper, then the newest part of `log.md` (`recent_log`, `recent_log_tail`: whole `## Session` blocks, newest kept, up to
 `LOG_TAIL_MAX_CHARS` = 3000 characters; absent or empty log: no key). The fold is the log's only writer and ends by
 starting a new generation, so the tail changes only with the generation already in the stamp. The block is rebuilt only when the generation, the snapshot's revision (`snapshot_revision`, bumped by an
@@ -285,6 +286,15 @@ project with a `materials` catalogue (`start_modules`: catalogue `kind=materials
 the specialist's catalogue names it as already attached and does not suggest it. The Area no longer suggests `sources`:
 it sits in `retired_catalogues`, which keeps its fixed prefix `SR` for the projects that have one. A project's modules
 are stored on its record, so a project created before keeps exactly the modules it has.
+
+The procedure is written in two layers. `src/skills/projects/common/SKILL.md` (`ProjectPackages.common_text`; the
+loader reads it, an unknown file beside it fails startup) holds what is the same in every type: the gates code keeps,
+the owner's word for decisions, drafting the owner-only section, the project's files, modules, looking things up and the
+batching rail, other people, requests beside the project, runs without the owner and the owner's rules. Each type's
+`SKILL.md` holds what differs by type: the room, what is said back for the fold, the ways of working, the first and
+later sessions. It comes first because it opens the room; a passage that reads differently by type stays in the type
+file. `FOLD.md` has no common layer: the two types' fold texts share sentences only inside paragraphs that name
+type-specific sections. Smart runs a project turn on its own prompt profile, `smart_project` (Smart map § Flows, 6).
 
 The type `SKILL.md` texts make the bot the project's lead (alek-ops design `project_lead_rails.md`): it holds the
 agenda, brings what this kind of work needs, explains why, and proposes concretely; the owner corrects. The gates are
