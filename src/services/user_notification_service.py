@@ -680,9 +680,9 @@ class UserNotificationService:
                 return NotifyResult(delivered=False, agent_status=AgentStatus.SUCCESS, error="project_read_failed")
             if workroom is not None:
                 channel_id_override, platform_override = workroom.channel_id, _SLACK   # `$project` is Slack-only
-                if workroom.execution is not None:
-                    # The project's tier runs the turn (its pinned setting), so it sets the clock too.
-                    tier = workroom.execution.tier
+                # The project's tier runs the turn (its pinned setting, which `workroom` always carries: a project
+                # record cannot lack it), so it sets the clock too.
+                tier = workroom.execution.tier
         # Resolve effective timeout: tier override wins if both the
         # caller passed a tier AND the SLA declares an override for it.
         if tier is not None and tier in sla.tier_overrides:
