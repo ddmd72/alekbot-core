@@ -517,6 +517,18 @@ def _role_records(template: ProjectTemplate, records: Mapping[str, Tuple[Record,
     return [r for ledger in template.ledgers_with_role(role) for r in records.get(ledger.path, ())]
 
 
+def code_views(state_text: str, template: ProjectTemplate, status: Optional[str], fold_date: date,
+               records: Mapping[str, Tuple[Record, ...]], name: str) -> Dict[str, str]:
+    """The text of every code view of the template (heading -> text) for a state and the registries' readable records,
+    exactly as `apply_fold` writes them: what the fold task shows the model before the fold."""
+    return _view_texts(state_text, template, status, fold_date, records, name)
+
+
+def item_ids(state_text: str, template: ProjectTemplate) -> Set[str]:
+    """The item ids of a state wherever they lead a line outside the regenerated sections (module docstring)."""
+    return _all_ids(state_text, template)
+
+
 def _view_texts(state_text: str, template: ProjectTemplate, status: Optional[str], fold_date: date,
                 records: Mapping[str, Tuple[Record, ...]], name: str) -> Dict[str, str]:
     """The text of every code view of the template, computed from the merged state and the new registries."""

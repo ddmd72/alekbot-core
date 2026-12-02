@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from ..services.facts_pin_service import FactsPinService
     from ..services.geo_mark_service import GeoMarkService
     from ..services.memory_fact_service import MemoryFactService
+    from ..services.project_fold_scheduler import ProjectFoldScheduler
     from ..services.project_session_service import ProjectSessionService
     from ..services.skill_service import SkillService
 
@@ -34,3 +35,5 @@ class CommandServices:
     # The Slack «Send» button on a held task's command message, the button form of `$task send`; None: the command alone.
     task_send_buttons: Optional["InteractiveMessagePort"] = None
     projects: Optional["ProjectSessionService"] = None   # project channels: the project session (PROJECT_CHANNELS_RFC §5.1)
+    # The fold's triggers (§5.5): idle and ceiling after an owner turn, `$new` in the owner's project channel.
+    project_folds: Optional["ProjectFoldScheduler"] = None

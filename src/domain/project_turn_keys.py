@@ -3,7 +3,8 @@
 `PROJECT_EXECUTION_KEY` rides the turn's context in a project channel: the project's execution setting (provider, tier,
 thinking effort as stored) as a plain dict, None when the project has none; Smart builds the pinned override from it.
 The metadata keys are read by the handler from the agent response's metadata: the rendered tool activity of this turn
-(`render_tool_activity`, set by Smart) and the prompt size of the turn's last LLM call (not produced yet: None-safe);
+(`render_tool_activity`, set by Smart) and the prompt size of the turn's last LLM call (every input leg, set by Smart from
+the delegation engine; None when that call reported no usage);
 `FALLBACK_ANSWER_METADATA_KEY` is set by the handler itself on a reply that is the fallback's.
 `REQUEST_FRAME_METADATA_KEY` carries the `RequestFrame` of a project turn (set by Smart, §5.5): the handler saves it
 after an owner turn only, stamped with the stored turn's seq.

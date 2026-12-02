@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import List, Optional, Sequence
 
 from ..domain.project import (
+    FoldBaseline,
     PendingFold,
     Project,
     ProjectExecutionSetting,
@@ -113,18 +114,43 @@ class ProjectStorePort(ABC):
 
     @abstractmethod
     async def get_pending_fold(self, user_id: str, slug: str) -> Optional[PendingFold]:
-        """The pending fold of the current generation, or None."""
+        """The pending fold of the current generation with its per-path records (`PendingFold.paths`), or None."""
+
+    @abstractmethod
+    async def record_fold_path(self, user_id: str, slug: str, fold_id: str, path: str, *,
+                               landed_generation: Optional[int] = None, skipped: bool = False,
+                               extra_log_lines: Optional[List[str]] = None,
+                               warning: Optional[str] = None) -> bool:
+        """Upsert the record of one workspace path on the pending fold `fold_id` (`FoldPathRecord`): every field given
+        (not None; `skipped` when True) replaces the stored one, the others stay. `extra_log_lines` replaces the stored
+        list, never extends it (a re-applied computation rewrites the same list). True when stored; False (nothing
+        written) when `fold_id` is not the pending fold (another fold, none, a cut since) or there is no such project."""
+
+    @abstractmethod
+    async def abandon_pending_fold(self, user_id: str, slug: str, fold_id: str) -> bool:
+        """Remove the pending fold `fold_id`, its output and its path records, when none of its paths is applied
+        (landed or skipped): the next fold of the generation makes a fresh call. False (nothing written) when another
+        or no fold is pending, a path is applied, or there is no such project."""
+
+    @abstractmethod
+    async def get_fold_baseline(self, user_id: str, slug: str) -> Optional[FoldBaseline]:
+        """The registry baseline of the current generation (what the last cut stored): `FoldBaseline(0, {})` at
+        generation 0 with none stored. None at a later generation with no complete baseline (none stored, a text of
+        another generation, a text that kept vanishing while read) or when there is no such project: the caller never
+        folds without one."""
 
     @abstractmethod
     async def commit_cut(self, user_id: str, slug: str, cut: SessionCut) -> bool:
         """When the record's generation is `cut.expected_generation`, the stored pending fold is `cut.fold_id` and the
         cut's `active_from_seq` and `kept_seqs` equal the range that fold stored:
         generation + 1, `active_from_seq`, `kept_seqs` and the state snapshot from the cut, a freshly drawn
-        provenance key for the new generation (`ProjectSessionState.generation_key`, same transaction), and the
-        pending fold removed; True. False (nothing written) on another generation, another or no pending fold, another range, or no
+        provenance key for the new generation (`ProjectSessionState.generation_key`, same transaction), the cut's
+        `registry_baseline` stored as the new generation's baseline (replacing the previous one whole, same
+        transaction), and the pending fold with its path records removed; True. False (nothing written) on another generation, another or no pending fold, another range, or no
         such project.
         A cut whose start is outside `active_from_seq`..`next_seq`, or that keeps a turn outside the current generation
-        or at or past its start, raises ValueError; a snapshot one commit cannot hold raises `ProjectContentTooLarge`."""
+        or at or past its start, raises ValueError; a snapshot and baseline one commit cannot hold (`MAX_CUT_BYTES`
+        together) raise `ProjectContentTooLarge` before anything is written."""
 
     @abstractmethod
     async def save_request_frame(self, user_id: str, slug: str, frame: RequestFrame) -> bool:

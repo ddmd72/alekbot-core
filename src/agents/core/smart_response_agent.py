@@ -68,7 +68,8 @@ from ...domain.project import (
 )
 from ...domain.project_prompt import project_turn_note_header
 from ...domain.project_turn_keys import (
-    PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY, TOOL_ACTIVITY_PROMPT_METADATA_KEY,
+    LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY,
+    TOOL_ACTIVITY_PROMPT_METADATA_KEY,
 )
 from ...domain.tool_history import sanitize_tool_history
 from ...domain.project_tool_activity import (
@@ -824,6 +825,8 @@ class SmartResponseAgent(BaseAgent):
                 # This turn's tool calls and results as text, for the project session's stored turn (§5.2).
                 this_turn = delegation_result.messages[len(clean_history):]
                 metadata["tool_activity"] = render_tool_activity(this_turn)
+                # The prompt size of the turn's last model call, every input leg: the fold's ceiling (§5.5).
+                metadata[LAST_PROMPT_TOKENS_METADATA_KEY] = delegation_result.last_input_tokens
                 if select_tool_results:
                     # The prompt text only: the full activity above is what the stored turn keeps (§5.2).
                     choices = parse_tool_result_choices(extract_envelope_field(

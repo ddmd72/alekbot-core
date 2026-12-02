@@ -100,6 +100,17 @@ class DelegationResult:
     # acknowledgement (deep_research, generate/edit_video). An empty final text after one of
     # them is not an empty answer: the result arrives separately.
     async_dispatches: List[str] = field(default_factory=list)
+    # The input size of the run's LAST model call: uncached input plus both cache legs (`prompt_tokens` alone is the
+    # uncached leg, src/adapters/CLAUDE.md "Usage legs"); None when that call reported no usage. A project turn's fold
+    # ceiling reads it (PROJECT_CHANNELS_RFC §5.5).
+    last_input_tokens: Optional[int] = None
+
+
+def _input_tokens(usage: Any) -> Optional[int]:
+    """Every input leg of one call's usage, or None without usage."""
+    if usage is None:
+        return None
+    return int(usage.prompt_tokens) + int(usage.cache_read_tokens) + int(usage.cache_creation_tokens)
 
 
 _CHILD_CANCELLED = "the specialist was cancelled"
@@ -548,6 +559,7 @@ class DelegationEngine:
         all_delivery_items: List[DeliveryItem] = []
         all_async: List[str] = []
         accumulated_structured: Any = None
+        last_input: Optional[int] = None
         remap = intent_remap or {}
         fanout = intent_fanout or {}
         local = dict(local_tools or {})
@@ -594,12 +606,13 @@ class DelegationEngine:
 
             if response.usage_metadata:
                 total_tokens += response.usage_metadata.total_tokens
+            last_input = _input_tokens(response.usage_metadata)
 
             if wrap_up:
                 return self._wrap_up_result(response, terminal_tool, total_tokens,
                                             all_delivery_items, accumulated_contexts,
                                             accumulated_structured, history,
-                                            async_dispatches=all_async)
+                                            async_dispatches=all_async, last_input_tokens=last_input)
 
             # --- Terminal tool check ---
             if terminal_tool and response.tool_calls:
@@ -678,6 +691,7 @@ class DelegationEngine:
                         structured_data=accumulated_structured,
                         messages=history,
                         async_dispatches=list(all_async),
+                        last_input_tokens=last_input,
                     )
 
             # --- No tool calls → final text response ---
@@ -694,6 +708,7 @@ class DelegationEngine:
                     structured_data=accumulated_structured,
                     messages=history,
                     async_dispatches=list(all_async),
+                    last_input_tokens=last_input,
                 )
 
             # --- Execute tool calls (one parallel batch) ---
@@ -791,6 +806,7 @@ class DelegationEngine:
             messages=history,
             failed=True,
             async_dispatches=list(all_async),
+            last_input_tokens=last_input,
         )
 
     @staticmethod
@@ -866,7 +882,7 @@ class DelegationEngine:
     @staticmethod
     def _wrap_up_result(response, terminal_tool, total_tokens, delivery_items,
                         contexts, structured, history,
-                        async_dispatches=None) -> DelegationResult:
+                        async_dispatches=None, last_input_tokens=None) -> DelegationResult:
         """The budget's last call: take the answer it gave, dispatch nothing (plan delta D3).
 
         A terminal call wins; otherwise any text is the answer, even when the model also
@@ -888,7 +904,8 @@ class DelegationEngine:
                                     delivery_items=delivery_items,
                                     history_contexts=contexts or None,
                                     structured_data=structured, messages=history,
-                                    async_dispatches=list(async_dispatches or []))
+                                    async_dispatches=list(async_dispatches or []),
+                                    last_input_tokens=last_input_tokens)
         if response.text and response.text.strip():
             if calls:
                 logger.warning(
@@ -899,7 +916,8 @@ class DelegationEngine:
                                     delivery_items=delivery_items,
                                     history_contexts=contexts or None,
                                     structured_data=structured, messages=history,
-                                    async_dispatches=list(async_dispatches or []))
+                                    async_dispatches=list(async_dispatches or []),
+                                    last_input_tokens=last_input_tokens)
         logger.warning(
             "⚠️ [DelegationEngine] wrap-up call gave no answer (no text, no %s); "
             "tool calls not dispatched: %s", terminal_tool, [tc.name for tc in calls],
@@ -908,7 +926,8 @@ class DelegationEngine:
                                 delivery_items=delivery_items,
                                 history_contexts=contexts or None,
                                 structured_data=structured, messages=history, failed=True,
-                                async_dispatches=list(async_dispatches or []))
+                                async_dispatches=list(async_dispatches or []),
+                                last_input_tokens=last_input_tokens)
 
     # ------------------------------------------------------------------ #
     # Metadata accumulation                                               #

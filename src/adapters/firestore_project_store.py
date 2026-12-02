@@ -6,8 +6,12 @@ Layout under the collection `{prefix}projects`:
   and its content (text, full tool activity, answer, prompt text — kept apart) as one JSON string;
 - `turn_ids/{sha256(turn_id)}`: create-only marker of a stored turn (`turn_id`, `seq`), so a retried append is not
   stored twice; markers are never deleted with their turn;
-- `state/snapshot` (the generation's `state.md` snapshot), `folds/pending` (the pending fold's output),
-  `frames/last_owner` (the request frame of the last owner turn).
+- `state/snapshot` (the generation's `state.md` snapshot; its `baseline` field lists the registry paths of the
+  generation's registry baseline), `state/baseline_{sha256(path)[:32]}` (one registry's baseline text, with its `path`
+  and the `generation` it belongs to), `folds/pending` (the pending fold's output and base log lines as one JSON text,
+  its `run_inputs` and `note_paths`, and `path_docs`: the paths that have a record), `folds/pending/paths/
+  {sha256(path)[:32]}` (one small record per path the fold wrote or skipped), `frames/last_owner` (the request frame of
+  the last owner turn).
 
 A text is inline in `payload` when it fits in `chunk_bytes` (UTF-8), else split into `<doc>/chunks/{version}.{n}`
 (`data`), with `version` and `chunks` = n on the document. The version is fixed for one content (a turn is never
@@ -32,6 +36,9 @@ from google.cloud.firestore import FieldFilter
 
 from ..domain.exceptions import ProjectContentTooLarge, ProjectSessionOvertaken
 from ..domain.project import (
+    MAX_CUT_BYTES,
+    FoldBaseline,
+    FoldPathRecord,
     PendingFold,
     Project,
     ProjectExecutionSetting,
@@ -49,13 +56,15 @@ from ..ports.project_store_port import ProjectStorePort
 from ..utils.logger import logger
 
 CHUNK_BYTES = 800_000                 # a document holds at most 1 MiB; the rest of a document stays small
-MAX_CONTENT_BYTES = 9 * 1024 * 1024   # one commit holds at most 10 MiB; the record, marker and metadata fit in the rest
+MAX_CONTENT_BYTES = MAX_CUT_BYTES     # one commit holds at most 10 MiB; the record, marker and metadata fit in the rest
 _TURNS = "turns"
 _TURN_IDS = "turn_ids"
 _CHUNKS = "chunks"
 _TURN_CONTENT = ("text", "tool_activity", "answer", "prompt_text")
 _FRAME_META = ("owner_seq", "saved_at")
 _FOLD_META = ("fold_id", "generation", "active_from_seq", "kept_seqs", "stored_at")
+_PATHS = "paths"
+_BASELINE_PREFIX = "baseline_"
 _TURN_VERSION = "t"                   # a turn's content is written once
 _READ_ATTEMPTS = 2                    # a read overtaken by a replace or delete is made again once
 
@@ -87,8 +96,9 @@ def _seq_id(seq: int) -> str:
     return f"{seq:09d}"
 
 
-def _check_size(what: str, payload: str) -> None:
-    size = len(payload.encode("utf-8"))
+def _check_size(what: str, payload: str, *more: str) -> None:
+    """Refuse `payload` (with `more`, stored in the same commit) past what one commit holds."""
+    size = sum(len(text.encode("utf-8")) for text in (payload, *more))
     if size > MAX_CONTENT_BYTES:
         logger.warning("[ProjectStore] %s refused: %d bytes over %d", what, size, MAX_CONTENT_BYTES)
         raise ProjectContentTooLarge(what, size, MAX_CONTENT_BYTES)
@@ -140,6 +150,14 @@ class FirestoreProjectStore(ProjectStorePort):
     @staticmethod
     def _fold_ref(record: Any) -> Any:
         return record.collection("folds").document("pending")
+
+    @staticmethod
+    def _path_ref(record: Any, path: str) -> Any:
+        return record.collection("folds").document("pending").collection(_PATHS).document(_digest(path)[:32])
+
+    @staticmethod
+    def _baseline_ref(record: Any, path: str) -> Any:
+        return record.collection("state").document(_BASELINE_PREFIX + _digest(path)[:32])
 
     @staticmethod
     def _frame_ref(record: Any) -> Any:
@@ -219,8 +237,8 @@ class FirestoreProjectStore(ProjectStorePort):
             if (await self._read_record(ref, transaction)).exists:
                 return False
             transaction.create(ref, _record_doc(project))
-            self._put_text(transaction, self._snapshot_ref(ref), {"generation": generation}, state_snapshot,
-                           str(generation), old=None)
+            self._put_text(transaction, self._snapshot_ref(ref), {"generation": generation, "baseline": []},
+                           state_snapshot, str(generation), old=None)
             return True
 
         created: bool = await _create(self._db.transaction())
@@ -386,10 +404,13 @@ class FirestoreProjectStore(ProjectStorePort):
     # ------------------------------------------------------------------------------------------------ fold
 
     async def save_pending_fold(self, user_id: str, slug: str, fold: PendingFold) -> Optional[PendingFold]:
-        output = json.dumps(fold.output, ensure_ascii=False)
-        _check_size("fold output", output)
+        content = json.dumps({"output": fold.output, "log_lines": list(fold.log_lines)}, ensure_ascii=False)
+        _check_size("fold output", content)
         ref = self._ref(user_id, slug)
         fold_ref = self._fold_ref(ref)
+        meta = {**fold.model_dump(include=set(_FOLD_META)),
+                "run_inputs": [{"path": p, "generation": g} for p, g in sorted(fold.run_inputs.items())],
+                "note_paths": sorted(set(fold.note_paths)), "path_docs": []}
 
         @firestore.async_transactional
         async def _save(transaction: Any) -> str:
@@ -404,14 +425,16 @@ class FirestoreProjectStore(ProjectStorePort):
             # An impossible range would win the generation and make every cut of it raise; refused before it is stored.
             # A range valid now stays valid for the generation: next_seq and the current turns only grow until the cut.
             _check_cut(_state(snap), fold.active_from_seq, fold.kept_seqs)
+            old_data = old.to_dict() if old.exists else None
             transaction.update(ref, {"pending_fold_id": fold.fold_id})
-            self._put_text(transaction, fold_ref, fold.model_dump(include=set(_FOLD_META)), output,
-                           _digest(fold.fold_id), old=old.to_dict() if old.exists else None)
+            self._put_text(transaction, fold_ref, meta, content, _digest(fold.fold_id), old=old_data)
+            for path in (old_data or {}).get("path_docs") or []:     # records a removed fold left behind
+                transaction.delete(self._path_ref(ref, path))
             return "stored"
 
         outcome: str = await _save(self._db.transaction())
         if outcome == "stored":
-            return fold
+            return fold.model_copy(update={"paths": {}})
         if outcome == "lost":
             stored = await self.get_pending_fold(user_id, slug)
             if stored is not None and stored.generation == fold.generation:
@@ -423,14 +446,129 @@ class FirestoreProjectStore(ProjectStorePort):
         return None
 
     async def get_pending_fold(self, user_id: str, slug: str) -> Optional[PendingFold]:
-        read = await self._read_text(self._fold_ref(self._ref(user_id, slug)))
+        ref = self._ref(user_id, slug)
+        read = await self._read_text(self._fold_ref(ref))
         if read is None or read[1] is None:     # none, or removed by a cut while it was read
             return None
         data, text = read
-        return PendingFold(**{k: data[k] for k in _FOLD_META}, output=json.loads(text))
+        body = json.loads(text)
+        paths: Dict[str, FoldPathRecord] = {}
+        listed = list(data.get("path_docs") or [])
+        if listed:
+            async for snap in self._db.get_all([self._path_ref(ref, p) for p in listed]):
+                if snap.exists:
+                    record = snap.to_dict()
+                    paths[record["path"]] = _path_record(record)
+        return PendingFold(**{k: data[k] for k in _FOLD_META}, output=body["output"],
+                           log_lines=list(body.get("log_lines") or []),
+                           run_inputs={i["path"]: int(i["generation"]) for i in data.get("run_inputs") or []},
+                           note_paths=list(data.get("note_paths") or []), paths=paths)
+
+    async def record_fold_path(self, user_id: str, slug: str, fold_id: str, path: str, *,
+                               landed_generation: Optional[int] = None, skipped: bool = False,
+                               extra_log_lines: Optional[List[str]] = None,
+                               warning: Optional[str] = None) -> bool:
+        ref = self._ref(user_id, slug)
+        fold_ref, path_ref = self._fold_ref(ref), self._path_ref(ref, path)
+        changes: Dict[str, Any] = {}
+        if landed_generation is not None:
+            changes["landed_generation"] = landed_generation
+        if skipped:
+            changes["skipped"] = True
+        if extra_log_lines is not None:
+            changes["extra_log_lines"] = list(extra_log_lines)
+        if warning is not None:
+            changes["warning"] = warning
+
+        @firestore.async_transactional
+        async def _record(transaction: Any) -> bool:
+            snap = await self._read_record(ref, transaction)
+            fold = await fold_ref.get(transaction=transaction)
+            old = await path_ref.get(transaction=transaction)
+            if not snap.exists or snap.to_dict().get("pending_fold_id") != fold_id or not fold.exists \
+                    or fold.to_dict().get("fold_id") != fold_id:
+                return False
+            stored = _path_record(old.to_dict()) if old.exists else FoldPathRecord()
+            transaction.set(path_ref, {**stored.model_dump(), **changes, "path": path})
+            listed = list(fold.to_dict().get("path_docs") or [])
+            if path not in listed:
+                transaction.update(fold_ref, {"path_docs": sorted({*listed, path})})
+            return True
+
+        recorded: bool = await _record(self._db.transaction())
+        if not recorded:
+            logger.info("[ProjectStore] %s: path record of fold %s refused (not the pending fold)", ref.id, fold_id)
+        return recorded
+
+    async def abandon_pending_fold(self, user_id: str, slug: str, fold_id: str) -> bool:
+        ref = self._ref(user_id, slug)
+        fold_ref = self._fold_ref(ref)
+
+        @firestore.async_transactional
+        async def _abandon(transaction: Any) -> bool:
+            snap = await self._read_record(ref, transaction)
+            fold = await fold_ref.get(transaction=transaction)
+            listed = list((fold.to_dict() or {}).get("path_docs") or []) if fold.exists else []
+            records = [await self._path_ref(ref, p).get(transaction=transaction) for p in listed]
+            if not snap.exists or snap.to_dict().get("pending_fold_id") != fold_id or not fold.exists:
+                return False
+            if any(r.exists and _path_record(r.to_dict()).applied for r in records):
+                return False
+            transaction.update(ref, {"pending_fold_id": None})
+            self._delete_fold(transaction, ref, fold_ref, fold.to_dict())
+            return True
+
+        abandoned: bool = await _abandon(self._db.transaction())
+        logger.info("[ProjectStore] %s: abandon of fold %s %s", ref.id, fold_id, "done" if abandoned else "refused")
+        return abandoned
+
+    def _delete_fold(self, writer: Any, ref: Any, fold_ref: Any, data: Dict[str, Any]) -> None:
+        """The pending fold's document, its chunks and its path records (by its manifest: no query in a transaction)."""
+        for path in data.get("path_docs") or []:
+            writer.delete(self._path_ref(ref, path))
+        self._delete_chunks(writer, fold_ref, data)
+        writer.delete(fold_ref)
+
+    async def get_fold_baseline(self, user_id: str, slug: str) -> Optional[FoldBaseline]:
+        ref = self._ref(user_id, slug)
+        for attempt in range(1, _READ_ATTEMPTS + 1):
+            project = await self.get_project(user_id, slug)
+            if project is None:
+                return None
+            generation = project.session.generation
+            snapshot = await self._snapshot_ref(ref).get()
+            data = snapshot.to_dict() if snapshot.exists else {}
+            if not snapshot.exists or data.get("generation") != generation:
+                logger.warning("[ProjectStore] %s: baseline read %d overtaken (snapshot of another generation)",
+                               ref.id, attempt)
+                continue
+            manifest = data.get("baseline")
+            if manifest is None:
+                if generation == 0:
+                    return FoldBaseline(generation=0)
+                logger.error("[ProjectStore] %s: generation %d has no registry baseline", ref.id, generation)
+                return None
+            texts = await self._baseline_texts(ref, manifest, generation)
+            if texts is not None:
+                return FoldBaseline(generation=generation, texts=texts)
+            logger.warning("[ProjectStore] %s: baseline read %d overtaken or partial", ref.id, attempt)
+        logger.error("[ProjectStore] %s: no complete registry baseline on any read", ref.id)
+        return None
+
+    async def _baseline_texts(self, ref: Any, manifest: Sequence[str], generation: int) -> Optional[Dict[str, str]]:
+        """Every text of the manifest, each of `generation`; None when one is missing, of another generation, or kept
+        vanishing while it was read."""
+        texts: Dict[str, str] = {}
+        for path in manifest:
+            read = await self._read_text(self._baseline_ref(ref, path))
+            if read is None or read[1] is None or read[0].get("generation") != generation \
+                    or read[0].get("path") != path:
+                return None
+            texts[path] = read[1]
+        return texts
 
     async def commit_cut(self, user_id: str, slug: str, cut: SessionCut) -> bool:
-        _check_size("state snapshot", cut.state_snapshot)
+        _check_size("state snapshot and registry baseline", cut.state_snapshot, *cut.registry_baseline.values())
         ref = self._ref(user_id, slug)
         fold_ref, snapshot_ref = self._fold_ref(ref), self._snapshot_ref(ref)
 
@@ -439,6 +577,8 @@ class FirestoreProjectStore(ProjectStorePort):
             snap = await self._read_record(ref, transaction)
             fold = await fold_ref.get(transaction=transaction)
             snapshot = await snapshot_ref.get(transaction=transaction)
+            old_manifest = list((snapshot.to_dict() or {}).get("baseline") or []) if snapshot.exists else []
+            old_baseline = {p: await self._baseline_ref(ref, p).get(transaction=transaction) for p in old_manifest}
             if not snap.exists:
                 return False
             state = _state(snap)
@@ -463,10 +603,19 @@ class FirestoreProjectStore(ProjectStorePort):
                 "pending_fold_id": None,
             })
             if fold.exists:
-                self._delete_chunks(transaction, fold_ref, fold.to_dict())
-                transaction.delete(fold_ref)
-            self._put_text(transaction, snapshot_ref, {"generation": generation}, cut.state_snapshot,
-                           str(generation), old=snapshot.to_dict() if snapshot.exists else None)
+                self._delete_fold(transaction, ref, fold_ref, stored)
+            manifest = sorted(cut.registry_baseline)
+            self._put_text(transaction, snapshot_ref, {"generation": generation, "baseline": manifest},
+                           cut.state_snapshot, str(generation), old=snapshot.to_dict() if snapshot.exists else None)
+            for path in manifest:
+                old = old_baseline.get(path)
+                self._put_text(transaction, self._baseline_ref(ref, path), {"path": path, "generation": generation},
+                               cut.registry_baseline[path], str(generation),
+                               old=old.to_dict() if old is not None and old.exists else None)
+            for path, old in old_baseline.items():      # a registry the new baseline leaves out
+                if path not in cut.registry_baseline and old.exists:
+                    self._delete_chunks(transaction, self._baseline_ref(ref, path), old.to_dict())
+                    transaction.delete(self._baseline_ref(ref, path))
             return True
 
         committed: bool = await _commit(self._db.transaction())
@@ -509,6 +658,11 @@ class FirestoreProjectStore(ProjectStorePort):
             logger.error("[ProjectStore] %s: frame replaced on every read", frame_ref.id)
             raise RuntimeError("the request frame kept changing while it was read")
         return RequestFrame(**{k: data[k] for k in _FRAME_META}, **json.loads(text))
+
+
+def _path_record(data: Dict[str, Any]) -> FoldPathRecord:
+    """A stored path record (its `path` field aside)."""
+    return FoldPathRecord(**{k: v for k, v in data.items() if k != "path"})
 
 
 def _check_cut(state: ProjectSessionState, active_from_seq: int, kept_seqs: Sequence[int]) -> None:

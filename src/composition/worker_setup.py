@@ -59,11 +59,13 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
                        workspace: Optional[WorkspaceService] = None,
                        memory_inbox: Optional[MemoryInbox] = None,
                        effective_config: Optional[EffectiveFor] = None,
+                       project_fold: Optional[WorkerTask] = None,
                        ) -> Mapping[str, WorkerTask]:
     """Task type -> runner for every task served outside `WorkerHandler`. `geo_mark_turn` is the platform's runner of
     a queued `$geo` question (the Slack adapter's entry); None: the task answers 501. `external_tasks` None (no task
     queue): the three external task types answer 501; `workspace` None: a delivered result gets no workspace copy.
-    `memory_inbox` None (no task queue) or `account_repo` None: the three memory inbox task types answer 501."""
+    `memory_inbox` None (no task queue) or `account_repo` None: the three memory inbox task types answer 501.
+    `project_fold` None (no workspace): the fold answers 501."""
     tasks: Dict[str, WorkerTask] = {}
     empty_answer_reporter = BackgroundEmptyAnswerReporter(alert_sink=alert_sink)
     if notes_port is None:
@@ -146,4 +148,6 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
         tasks["memory_inbox_sweep"] = MemoryInboxSweepTask(
             store=memory_inbox.store, task_queue=memory_inbox.task_queue, user_repo=user_repo,
             owner_zones=memory_inbox.owner_zones)
+    tasks["project_fold"] = project_fold if project_fold is not None else DisabledTask(
+        "project_fold: workspace not configured", 501, {"error": "workspace not configured"})
     return tasks

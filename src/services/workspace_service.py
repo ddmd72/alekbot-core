@@ -370,7 +370,7 @@ class WorkspaceService:
     @staticmethod
     def _text_path(raw: object, command: str) -> str:
         """create / str_replace write text, and only under projects/, references/, scratch/ (§6)."""
-        path = parse_workspace_path(raw, writable=True)
+        path = parse_workspace_path(raw, writable=True, by_model=True)
         if folder_of(path) not in TEXT_FOLDERS:
             raise WorkspaceRefused(
                 f"invalid workspace path '{path}': binary_files/ holds binary files only; use copy", reason="folder",
@@ -497,7 +497,7 @@ class WorkspaceService:
         return WorkspaceDeleteMeta(deleted_by=call.origin, deleted_fire=call.fire_key, renamed_to=renamed_to)
 
     async def _delete(self, call: WorkspaceCall, args: Mapping[str, Any], log: _LogFields) -> WorkspaceResult:
-        path = parse_workspace_path(args.get("path"), writable=True)
+        path = parse_workspace_path(args.get("path"), writable=True, by_model=True)
         log.path = path
         generation = call.known.get(path)
         if generation is None:
@@ -512,8 +512,8 @@ class WorkspaceService:
         return WorkspaceResult(text="\n".join(lines), generations={path: None})
 
     async def _rename(self, call: WorkspaceCall, args: Mapping[str, Any], log: _LogFields) -> WorkspaceResult:
-        src = parse_workspace_path(args.get("path"), writable=True)
-        dst = parse_workspace_path(args.get("new_path"), writable=True)
+        src = parse_workspace_path(args.get("path"), writable=True, by_model=True)
+        dst = parse_workspace_path(args.get("new_path"), writable=True, by_model=True)
         log.path = src
         if dst == src:
             raise WorkspaceRefused(f"new_path is the same as path ({src})", reason="path")
@@ -567,7 +567,7 @@ class WorkspaceService:
         return WorkspaceResult(text="\n".join(lines), generations={src: None, dst: created.generation})
 
     async def _restore(self, call: WorkspaceCall, args: Mapping[str, Any], log: _LogFields) -> WorkspaceResult:
-        path = parse_workspace_path(args.get("path"), writable=True)
+        path = parse_workspace_path(args.get("path"), writable=True, by_model=True)
         log.path = path
         generation = parse_generation(args.get("generation"))
         if generation is None:
@@ -599,7 +599,7 @@ class WorkspaceService:
     # -- copy ----------------------------------------------------------------------------------------------------
 
     async def _copy(self, call: WorkspaceCall, args: Mapping[str, Any], log: _LogFields) -> WorkspaceResult:
-        dst = parse_workspace_path(args.get("path"), writable=True)
+        dst = parse_workspace_path(args.get("path"), writable=True, by_model=True)
         log.path = dst
         source = str(args.get("source") or "").strip().strip('"')
         data = await self._copy_source(call, source, dst)

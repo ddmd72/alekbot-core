@@ -5,7 +5,8 @@ slug), `ProjectExecutionSetting` its fixed provider, tier and thinking effort, `
 session (generation, the turns of the current generation, seq allocation, the owner-turn marks), `PendingFold` the
 stored output of a fold that has not committed yet, `TurnKind` / `ProjectTurnDraft` / `ProjectTurn` one turn of the
 session, `ProjectSession` a project with the turns of its current generation and its state snapshot, `SessionCut` what
-a fold commits, and `RequestFrame` the request of the last owner turn the fold resends. The large texts (the state
+a fold commits (with `FoldBaseline`, the registry texts a cut left), `AttachedModule` a module attached to the project,
+and `RequestFrame` the request of the last owner turn the fold resends. The large texts (the state
 snapshot, a pending fold's output, the frame) are stored apart from the record, so the record stays small.
 
 The project history has its own id, `project:{user_id}:{slug}` (`project_session_id`), carried in the turn context
@@ -14,7 +15,7 @@ under `HISTORY_SESSION_ID_KEY`; `message.context["session_id"]` keeps naming the
 import re
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -29,6 +30,10 @@ UNANSWERED_FALLBACK = "fallback"                # an owner turn whose reply was 
 UNANSWERED_REASONS = frozenset({UNANSWERED_FALLBACK})
 
 MAX_SLUG_LENGTH = 64
+# One Firestore commit holds at most 10 MiB: a cut stores the state snapshot and the registry baseline in one
+# transaction, so together they stay under this (the record, the fold and the metadata fit in the rest). The store
+# refuses past it; the fold task checks the same number before it stores anything.
+MAX_CUT_BYTES = 9 * 1024 * 1024
 # The workspace path segment rule (`parse_workspace_path`), narrowed to lower-case letters, digits and hyphens (§5.6):
 # a slug never holds ":", so the record id and the session id split unambiguously.
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
@@ -138,6 +143,57 @@ class PendingFold(BaseModel):
     kept_seqs: List[int]
     output: Dict[str, Any]
     stored_at: datetime
+    # What the stored output was computed from and what it has done so far (the fold task's re-apply, §5.5):
+    # `run_inputs` maps every workspace path the fold read (`state.md`, `log.md`, each registry, each note it appends
+    # to) to the generation it read (0: absent); `note_paths` the note files that existed; `log_lines` the log lines of
+    # the base application (written LAST, after every other path); `paths` what each path's write came to.
+    run_inputs: Dict[str, int] = Field(default_factory=dict)
+    note_paths: List[str] = Field(default_factory=list)
+    log_lines: List[str] = Field(default_factory=list)
+    paths: Dict[str, "FoldPathRecord"] = Field(default_factory=dict)
+
+    def applied(self, path: str) -> bool:
+        """True when the path's write landed or was skipped: a re-apply leaves it alone."""
+        record = self.paths.get(path)
+        return record is not None and record.applied
+
+
+class FoldPathRecord(BaseModel):
+    """What a pending fold's write to one workspace path came to (§5.5, the re-apply). `landed_generation` is the
+    generation of the fold's own version; `skipped` a path the fold left as it was (an outside edit it could not
+    re-apply over, a file deleted during the fold); `extra_log_lines` the log lines a re-applied computation of this
+    path added to the base application's (written with `log.md`, last); `warning` the line the owner is told."""
+    model_config = ConfigDict(extra="forbid")
+    landed_generation: Optional[int] = None
+    skipped: bool = False
+    extra_log_lines: List[str] = Field(default_factory=list)
+    warning: Optional[str] = None
+
+    @property
+    def applied(self) -> bool:
+        return self.landed_generation is not None or self.skipped
+
+
+class FoldBaseline(BaseModel):
+    """The registry texts the last cut left (`seen` of the next fold): registry path -> text, for the generation it
+    was stored with. Generation 0 with no texts before any cut."""
+    model_config = ConfigDict(extra="forbid")
+    generation: int
+    texts: Dict[str, str] = Field(default_factory=dict)
+
+
+class AttachedModule(BaseModel):
+    """A module attached to a project (§5.7), with its parameters as stored (a list value for a list parameter)."""
+    model_config = ConfigDict(extra="forbid")
+    name: str
+    params: Dict[str, Union[str, List[str]]] = Field(default_factory=dict)
+
+    def composition_params(self) -> Dict[str, Union[str, Tuple[str, ...]]]:
+        """The parameters as composition takes them (a list as a tuple)."""
+        return {k: tuple(v) if isinstance(v, list) else v for k, v in self.params.items()}
+
+
+PendingFold.model_rebuild()   # `paths` names FoldPathRecord, defined after it
 
 
 class Project(BaseModel):
@@ -145,13 +201,14 @@ class Project(BaseModel):
     model_config = ConfigDict(extra="forbid")
     user_id: str
     slug: str
-    template: str
+    template: str          # the project's type (a type package's name, §5.7)
     created_at: datetime
     bound_channel: Optional[str] = None    # the channel id the project is bound to, or None
     execution: ProjectExecutionSetting
     session: ProjectSessionState = Field(default_factory=ProjectSessionState)
     provenance_key: str = Field(repr=False)  # generation 0's key, drawn at create; Smart reads `current_key` (§5.3)
     pending_fold_id: Optional[str] = None  # the fold whose output is stored for the current generation, if any
+    modules: List[AttachedModule] = Field(default_factory=list)   # attached modules, in attach order (§5.7)
 
     @field_validator("slug")
     @classmethod
@@ -234,13 +291,16 @@ class ProjectSession(BaseModel):
 class SessionCut(BaseModel):
     """What a fold commits by compare-and-set on `generation`, on the stored pending fold's id and on its range (§5.5
     step 4): the next generation starts at `active_from_seq` and keeps `kept_seqs` verbatim, with a new `state.md`
-    snapshot. The range must equal the stored pending fold's."""
+    snapshot. The range must equal the stored pending fold's. `registry_baseline` (registry path -> the text the fold
+    left it at) becomes the next generation's baseline, the `seen` of the next fold; a registry left out of it is new
+    to the next fold."""
     model_config = ConfigDict(extra="forbid")
     fold_id: str
     expected_generation: int
     active_from_seq: int
     kept_seqs: List[int] = Field(default_factory=list)
     state_snapshot: str = ""
+    registry_baseline: Dict[str, str] = Field(default_factory=dict)
 
 
 class RequestFrame(BaseModel):
