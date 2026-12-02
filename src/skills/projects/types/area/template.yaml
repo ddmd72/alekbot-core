@@ -21,7 +21,7 @@ sections:
     id_prefix: RC
     max_items: 20
     fields: [what, "cadence:cadence", "last_done:date"]
-  - heading: Ideas                 # parked ideas, capped: over the cap the fold retires the oldest; code enforces the cap
+  - heading: Ideas                 # ideas for later, capped; the owner chooses which leaves; code enforces the cap
     class: itemised
     id_prefix: ID
     max_items: 3

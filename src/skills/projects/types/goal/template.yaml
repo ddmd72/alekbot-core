@@ -25,12 +25,12 @@ sections:
     id_prefix: WF
     max_items: 15
     fields: [who, what, "since:date", "next_check:date"]
-  - heading: Parked                # ideas kept for later: capped, pruned at the weekly review; code enforces the cap
+  - heading: Parked                # ideas kept for later: capped, the owner chooses which leaves; code enforces the cap
     class: itemised
     id_prefix: PK
     max_items: 3
   - heading: Lessons               # written by any fold whose session showed what changes how the work is done;
-    class: itemised                # reviewed whole by the fold that records reached or dropped
+    class: itemised                # reviewed whole by the closing fold
     id_prefix: LS
     max_items: 15
   - heading: Notes                 # the hub of the notes: each item links one note in notes/

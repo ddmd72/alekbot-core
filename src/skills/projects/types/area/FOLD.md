@@ -2,10 +2,10 @@
 
 An Area is an ongoing zone of the owner's attention with no end: a standard kept up, or a topic of interest with no
 standard, where understanding grows over time. Its durable knowledge lives in the topic notes, one file per topic in the
-notes folder template names; state.md holds the hub that points at them (Topics), the recurring checks, a few parked
-ideas, the goals that grew out of the Area, the agent's Agenda, and short current-status text. The instruction above
-says how every fold works; this text says what an Area needs beyond it. Where the owner's own rules for this project ask
-for something else, they win, within what code checks.
+notes folder template names; state.md holds the hub that points at them (Topics), the recurring checks, a few ideas for
+later (Ideas), the goals that grew out of the Area, the agent's Agenda, and short current-status text. The instruction
+above says how every fold works; this text says what an Area needs beyond it. Where the owner's own rules for this
+project ask for something else, they win, within what code checks.
 
 The Standard section is the owner's statement of the Area: its purpose, the standard it keeps up, what is out of
 scope, the constraints. The checks and the notes are measured against it, so only the owner's own save writes it,
@@ -20,8 +20,9 @@ step carry the way of working the agent and the owner agreed, so the next sessio
   owner last agreed them; a weekly review in this session sets the next ones. Before a cycle is agreed, Focus says what
   the owner's attention is on now.
 - Next step is the agreed next action with its moment. When the Area runs on a Now list, it is the tasks in progress,
-  one per line, three at most: code refuses a longer Next step, which is why a task beyond three is parked or waits
-  for a free place.
+  one per line, three at most: code refuses a longer Next step. A new task takes a place only when the owner's turns
+  let one of the three go, and goes to Ideas only when they put it there; when he has not chosen, Handoff says the
+  task waits for his choice.
 - The way of working the owner agreed to - the cycle length, the day of the weekly review, a Now list - is a decision,
   recorded as one.
 
@@ -40,8 +41,9 @@ the session came to understand and nobody wrote into a note is left only in the 
 - A topic new in this session gets a Topics item and an append to its note in the same fold: the item links the note,
   and code accepts the link only when the note exists or this fold creates it by appending. The link, and the key of
   that note in appends, is written <notes folder>/<file>.md: the notes folder template names, a slash, then a file
-  name of lower-case letters, digits, hyphens and underscores that begins with a letter or a digit, then .md. Material that belongs to
-  an existing topic goes into that topic's note rather than a new one, so the hub stays short enough to scan.
+  name of lower-case letters, digits, hyphens and underscores that begins with a letter or a digit, then .md. Material
+  that belongs to an existing topic goes into that topic's note rather than a new one, so the hub stays short enough
+  to scan.
 - A Topics item is one line saying what its note covers; update it when the session changed what the note is about.
 
 Recurring checks keep the standard from slipping. A check's fields are what is checked, its cadence and the day it
@@ -53,11 +55,15 @@ done, so both are written in the one form code reads:
 - last done: the date as YYYY-MM-DD, or - when the check was never done.
 - When the session shows a check done - on the owner's word, or as work the agent did in the session - update its last
   done to the day it was done, which turns shows, not to today; Due then moves on by exactly one cadence.
-- A new check, or a changed cadence, comes only from the owner's turns.
+- A new check, or a changed cadence, comes only from the owner's turns: his own words, or his yes to the agent's
+  proposal.
+- A starting measurement the setup took is the first result of the check it measures: a check log line with its
+  figure, and that check's last done set to the day it was taken.
 
-Ideas are the Area's parked ideas: possibilities worth keeping that are not for now, so they do not pull the cycle off
-course; its cap of three keeps it read. When the session parks a new one and the list is full, retire the oldest, its
-reason saying a newer idea displaced it, unless the owner's turns chose another to give way. An idea the owner takes up
+Ideas holds possibilities worth keeping that are not for now, so they do not pull the cycle off course; its cap of
+three keeps it read, and which idea leaves it is the owner's choice. Add an idea the session put there. When the list
+is full, retire the one the owner's turns chose to give way, its reason saying so; when he chose none, the new idea
+stays out and Handoff says it waits for his choice. An idea the owner takes up
 is retired with a reason naming what it became: a topic, a check, or a spawned goal; an idea a weekly review dropped is
 retired saying so.
 
@@ -78,8 +84,11 @@ project and what it took over, with a spawn log line. The Area's topic stays whe
 toward its result.
 
 Status follows the owner's word: active, or dormant when the owner set the Area aside. A dormant Area's Next step says
-what would bring it back. Closed is the status of the fold that follows the owner's close of the Area, and code sets it;
-in that fold, Next step says what is left to tidy up, or that nothing is.
+what would bring it back. Closed is set only by the owner's close, on its closing fold: code refuses it in any other,
+and sets it in that one. When he said in this session that he stops keeping the Area but has not closed it, keep the
+status, and Handoff says that the close waits for him. A closed status already in state.md, on an Area still open, was
+written by a fold from before closes existed and means the same: write active, and say in Handoff that the close waits
+for him. In the closing fold, Next step says what is left to tidy up, or that nothing is.
 
 A note log line records that a topic's understanding changed in a way a later reader would want to trace; a check log
 line records a check done, with its result as a figure when the session gave one, or a check added or changed.
