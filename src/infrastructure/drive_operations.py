@@ -135,7 +135,7 @@ from ..domain.user_drive import (
 from ..domain.document_limits import (
     MAX_VIDEO_ATTACH_BYTES, OPEN_MAX_CHARS,
 )
-from ..domain.workspace import BINARY_FOLDER, WORKSPACE_REF_PREFIX, folder_of, parse_workspace_path, workspace_kind
+from ..domain.workspace import WORKSPACE_REF_PREFIX, is_binary_path, parse_workspace_path, workspace_kind
 from ..domain.drive_open_bound import bound, cut_line, path_subject, refusal_text, refuses
 from ..domain.drive_open_bound_info import OpenBoundInfo
 from ..domain.drive_text_extent import ExtentState, TextExtent
@@ -768,13 +768,13 @@ class DriveOperations:
 
     async def _fetch_workspace(self, context: Mapping[str, Any], ref: str, user_id: str,
                                deadline_at: Optional[float]) -> DriveOutcome:
-        """`workspace:` refs open only under binary_files/ (AGENT_WORKSPACE_RFC §12): a note in another folder is read with
+        """`workspace:` refs open only under binary_files/ and a project's files/ folder (AGENT_WORKSPACE_RFC §12): a note in another folder is read with
         the workspace tool, which shows it with its view header (writer, generation). One reader per kind of file."""
         try:
             path = parse_workspace_path(ref)
         except WorkspaceRefused as e:
             return _fail(DriveOp.OPEN, str(e), OutcomeClass.REFUSED)
-        if folder_of(path) != BINARY_FOLDER:
+        if not is_binary_path(path):
             return _fail(DriveOp.OPEN,
                          f"'{ref}' is a workspace note; view it with the workspace tool (command view, path {path}).",
                          OutcomeClass.REFUSED)

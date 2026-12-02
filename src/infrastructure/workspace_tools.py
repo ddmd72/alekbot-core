@@ -30,14 +30,19 @@ if TYPE_CHECKING:
 
 _DESCRIPTION = (
     "Your workspace: files you keep for your own work between conversations and runs — a knowledge base you build "
-    "and follow. Use it when the user asks you to, when an instruction you are following (a skill, a reminder) names "
-    "a workspace file or asks you to keep state, or when a firing reminder carries a workspace file; not on your own "
-    "initiative otherwise. How to use a file is up to that instruction; when it says nothing, use your judgement. "
+    "and follow. It is opened by the user's request, or by an instruction you work under: a skill, a project's skill "
+    "or a reminder that names a workspace file, asks you to keep state or asks for files to be kept (a project's "
+    "skill that says to keep a file counts as asking), or a firing reminder that carries a workspace file; without "
+    "one of these the workspace stays closed. "
+    "How to use a file is up to that instruction; when it says nothing, use your judgement. "
     '"Keep state in the workspace" means: keep one file for it, view it at the start, update it before you finish. '
-    "Folders: projects/ (one file per task or recurring job), references/ (where things live and how to find them), "
-    "scratch/ (drafts; deleted 7 days after the last write), binary_files/ (the only place for binary files — PDF, "
-    "images, scans: copy puts them there byte for byte; you cannot create or edit them and grep does not search "
-    "them; look at one with open_file and the ref workspace:binary_files/<name>); text files go to the other folders "
+    "Folders: projects/ (one file per task or recurring job; a project channel's own folder, projects/<project>/, "
+    "holds its state, notes, materials and files/), references/ (where things live and how to find them), "
+    "scratch/ (drafts; deleted 7 days after the last write), binary_files/ (binary files — PDF, "
+    "images, scans — that belong to no project) and projects/<project>/files/ (the binary files of one project, "
+    "which go with the project). Binary files live only in those two kinds of folder: copy puts them there byte for "
+    "byte; you cannot create or edit them and grep does not search them; look at one with open_file and the ref "
+    "workspace:binary_files/<name> or workspace:projects/<project>/files/<name>. Text files go to the other folders "
     "(copy accepts a text file for any of them). Files may grow: add new "
     "entries with insert at insert_line -1 (the end; no view needed), newest last, and read the latest with a negative "
     "offset (-50 = the last 50 lines); change existing text with str_replace. Write a long document by creating it "
@@ -147,8 +152,8 @@ def build_workspace_tool_declaration() -> Dict[str, Any]:
                 "new_path": {
                     "type": "string",
                     "description": (
-                        "rename: the new path; it must not exist. A file in binary_files/ stays in binary_files/; "
-                        "nothing else can move into binary_files/."
+                        "rename: the new path; it must not exist. A file in binary_files/ stays in binary_files/ and a file in "
+                        "a project's files/ folder stays among binary files; nothing else can move into either."
                     ),
                 },
                 "source": {
@@ -157,7 +162,8 @@ def build_workspace_tool_declaration() -> Dict[str, Any]:
                         "copy: a chat file name from a [File: …] label, a delivered-document key, a drive file ref "
                         "exactly as the drive tool returned it, or a workspace path. A text file may be copied into "
                         "projects/, references/ or scratch/ (into projects/ to edit it later); a binary file only "
-                        "into binary_files/, which holds binary files only."
+                        "into binary_files/, which holds binary files only, or into a project's files/ folder "
+                        "(projects/<project>/files/)."
                     ),
                 },
             },

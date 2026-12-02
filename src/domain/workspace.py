@@ -223,6 +223,16 @@ def folder_of(path: str) -> str:
     return path.split("/", 1)[0] + "/"
 
 
+_PROJECT_FILES = re.compile(r"^projects/[a-z0-9][a-z0-9-]*/files/[^/]+$")
+
+
+def is_binary_path(path: str) -> bool:
+    """True where only binary files live: the account-wide `binary_files/` and a project's own `files/` folder
+    (`projects/<slug>/files/<name>`, that folder exactly). The one predicate every command and the opener ask; a
+    project's `files/` cannot collide with the fold-owned `state.md`, `log.md` and `archive/`."""
+    return folder_of(path) == BINARY_FOLDER or _PROJECT_FILES.fullmatch(path) is not None
+
+
 def is_text(path: str, data: bytes) -> bool:
     """A text-kind extension AND valid UTF-8 (§6)."""
     if workspace_kind(path) != "text":

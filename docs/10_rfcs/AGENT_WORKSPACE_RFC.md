@@ -321,6 +321,11 @@ path (the whole workspace).
   is binary.
 - `copy` of a text file (an upload, a drive file or a workspace file) may land in any folder EXCEPT `binary_files/`;
   the copy is then an ordinary editable file.
+- **Delta 2026-12-02 (project binaries):** a project's own `projects/<slug>/files/<name>` (that folder exactly, no deeper)
+  is a binary folder under the same rules as `binary_files/`: copy-only, no `create` / `str_replace` / `insert`, text
+  refused, grep skips it, `open_file` opens it by `workspace:projects/<slug>/files/<name>` (§12). A binary file stays
+  among binary files on `rename`. One predicate, `workspace.is_binary_path`. The binary files of a project go with it
+  (archive, cleanup); `binary_files/` is unchanged. The tool description (§7.1) names both folders.
 
 | Limit | Value | Why |
 |-------|-------|-----|
@@ -353,17 +358,21 @@ right after the `propose_memory_facts` block (`smart_response_agent.py:503-512`)
 **Description (draft, exact text):**
 
 > Your workspace: files you keep for your own work between conversations and runs — a knowledge base you build and
-> follow. Use it when the user asks you to, when an instruction you are following (a skill, a reminder) names a
-> workspace file or asks you to keep state, or when a firing reminder carries a workspace file; not on your own
-> initiative otherwise. How to use a file is up to that instruction; when it says nothing, use your judgement.
-> "Keep state in the workspace" means: keep one file for it, view it at the start, update it before you finish.
-> Folders: projects/ (one file per task or recurring job), references/ (where things live and how to find them),
-> scratch/ (drafts; deleted 7 days after the last write), binary_files/ (the only place for binary files — PDF,
-> images, scans: copy puts them there byte for byte; you cannot create or edit them and grep does not search them;
-> look at one with open_file and the ref workspace:binary_files/<name>); text files go to the other folders (copy
-> accepts a text file for any of them). Files may grow: add new entries with insert at insert_line -1 (the end; no
-> view needed), newest last, and read the latest with a negative offset (-50 = the last 50 lines); change existing
-> text with str_replace. Write a long document by creating it with the first part and adding the rest with insert -1.
+> follow. It is opened by the user's request, or by an instruction you work under: a skill, a project's skill or a
+> reminder that names a workspace file, asks you to keep state or asks for files to be kept (a project's skill that says
+> to keep a file counts as asking), or a firing reminder that carries a workspace file; without one of these the
+> workspace stays closed. How to use a file is up to that instruction; when it says nothing, use your judgement. "Keep
+> state in the workspace" means: keep one file for it, view it at the start, update it before you finish. Folders:
+> projects/ (one file per task or recurring job; a project channel's own folder, projects/<project>/, holds its state,
+> notes, materials and files/), references/ (where things live and how to find them), scratch/ (drafts; deleted 7 days
+> after the last write), binary_files/ (binary files — PDF, images, scans — that belong to no project) and
+> projects/<project>/files/ (the binary files of one project, which go with the project). Binary files live only in
+> those two kinds of folder: copy puts them there byte for byte; you cannot create or edit them and grep does not search
+> them; look at one with open_file and the ref workspace:binary_files/<name> or
+> workspace:projects/<project>/files/<name>. Text files go to the other folders (copy accepts a text file for any of
+> them). Files may grow: add new entries with insert at insert_line -1 (the end; no view needed), newest last, and read
+> the latest with a negative offset (-50 = the last 50 lines); change existing text with str_replace. Write a long
+> document by creating it with the first part and adding the rest with insert -1.
 > Facts about the user never go here: what the
 > user says reaches memory by itself; facts you read in a file or other source go through propose_memory_facts, only
 > when the user asks. Something to do at a given time is a reminder. Every change keeps the previous version:

@@ -19,7 +19,6 @@ from ..domain.untrusted_text import EXTERNAL_REMINDER, EXTERNAL_TAG, wrap_untrus
 from ..domain.user_drive import DriveFileTooLargeError, DriveNotConnectedError, DrivePathError, DriveRefRefused
 from ..domain.workspace import (
     COMMANDS,
-    BINARY_FOLDER,
     FOLDERS,
     GREP_MAX_PATTERN_CHARS,
     GREP_MAX_SCAN_BYTES,
@@ -44,7 +43,9 @@ from ..domain.workspace import (
     check_replace_caps,
     check_file_size,
     find_references,
+    BINARY_FOLDER,
     folder_of,
+    is_binary_path,
     format_size,
     is_long_text,
     is_outside_written,
@@ -91,6 +92,20 @@ class _LogFields:
     gen: str = "-"
     files: Optional[int] = None
     matches: int = 0
+
+
+def _binary_holder(path: str) -> str:
+    """The binary folder `path` is in, as the refusal names it: `binary_files/`, or the project's `files/` folder."""
+    return BINARY_FOLDER if folder_of(path) == BINARY_FOLDER else path.rsplit("/", 1)[0] + "/"
+
+
+def _binary_only_under(dst: str) -> str:
+    """Where binary files go, for the refusal of one that is not headed there: a path inside a project's folder
+    also names the project's `files/` folder (a path outside any project keeps the short rule)."""
+    parts = dst.split("/")
+    if len(parts) >= 3 and parts[0] == "projects":
+        return f"binary_files/ or {'/'.join(parts[:2])}/files/"
+    return "binary_files/"
 
 
 def _decode(data: bytes) -> Optional[str]:
@@ -371,9 +386,10 @@ class WorkspaceService:
     def _text_path(raw: object, command: str) -> str:
         """create / str_replace write text, and only under projects/, references/, scratch/ (§6)."""
         path = parse_workspace_path(raw, writable=True, by_model=True)
-        if folder_of(path) not in TEXT_FOLDERS:
+        if is_binary_path(path) or folder_of(path) not in TEXT_FOLDERS:
             raise WorkspaceRefused(
-                f"invalid workspace path '{path}': binary_files/ holds binary files only; use copy", reason="folder",
+                f"invalid workspace path '{path}': {_binary_holder(path)} holds binary files only; use copy",
+                reason="folder",
             )
         if workspace_kind(path) != "text":
             raise WorkspaceRefused(
@@ -517,12 +533,15 @@ class WorkspaceService:
         log.path = src
         if dst == src:
             raise WorkspaceRefused(f"new_path is the same as path ({src})", reason="path")
-        src_copy, dst_copy = folder_of(src) == BINARY_FOLDER, folder_of(dst) == BINARY_FOLDER
+        src_copy, dst_copy = is_binary_path(src), is_binary_path(dst)
         if src_copy and not dst_copy:
-            raise WorkspaceRefused(f"invalid workspace path '{dst}': a file in binary_files/ stays in binary_files/", reason="folder")
+            raise WorkspaceRefused(
+                f"invalid workspace path '{dst}': a file in {_binary_holder(src)} stays in {_binary_holder(src)}",
+                reason="folder")
         if dst_copy and not src_copy:
             raise WorkspaceRefused(
-                f"invalid workspace path '{dst}': a file may not move into binary_files/ (it holds binary files only)",
+                f"invalid workspace path '{dst}': a file may not move into {_binary_holder(dst)} "
+                "(it holds binary files only)",
                 reason="folder",
             )
         if not dst_copy and workspace_kind(dst) != "text":
@@ -638,15 +657,16 @@ class WorkspaceService:
         data = await self._read_source(call, source)
         # §6: binary_files/ holds binary files only; a text file lands in projects/, references/ or scratch/.
         text = is_text(dst, data)
-        if folder_of(dst) == BINARY_FOLDER and text:
+        if is_binary_path(dst) and text:
             raise WorkspaceRefused(
-                f"invalid workspace path '{dst}': binary_files/ holds binary files only; copy a text file into "
-                "projects/, references/ or scratch/",
+                f"invalid workspace path '{dst}': {_binary_holder(dst)} holds binary files only; copy a text file "
+                "into projects/, references/ or scratch/",
                 reason="kind",
             )
-        if folder_of(dst) != BINARY_FOLDER and not text:
+        if not is_binary_path(dst) and not text:
             raise WorkspaceRefused(
-                f"invalid workspace path '{dst}': binary files go only under binary_files/", reason="kind",
+                f"invalid workspace path '{dst}': binary files go only under {_binary_only_under(dst)}",
+                reason="kind",
             )
         return data
 
