@@ -511,9 +511,14 @@ fresh and skips an inactive user (`tests/unit/test_locked_user_entry_points.py`)
   while nothing of it landed (200 `abandoned`; the next trigger calls afresh); after a path landed the outside edit
   wins: the path is skipped and the owner gets one warning notice after the cut. An append path appends onto the live
   version.
-- *The registry baseline.* The cut stores each registry's text as it stood after the fold (`registry_baseline`, same
-  commit as the snapshot); the next fold reads `seen` from it, never from version history (the bucket deletes
-  noncurrent versions). A registry absent from the baseline is folded as new. A later generation without a baseline
+- *The registry baseline.* The cut stores each live registry (`registry_baseline`, same commit as the snapshot): as
+  written; a skipped one with the previous baseline, so the next fold applies this session's changes to it once; an
+  untouched one as read, or, that version gone, the previous baseline or the live text. The next fold reads `seen` from
+  it, never from version history (the bucket deletes noncurrent versions). Only a deleted registry is left out, and a
+  recreated one is folded as new. A stored output that fails its checks on the inputs found now is abandoned while
+  nothing landed; after a path landed, the files whose input is gone are skipped when every violation is about them,
+  else the fold fails and the owner is told once per stored output (as when leaving turns are still missing at the
+  delivery cap). `log.md` carries no line about a skipped file and is composed from the path records as stored then. A later generation without a baseline
   fails closed (200 `failed`, owner notice). The snapshot plus the baseline must fit one commit (`MAX_CUT_BYTES`,
   9 MiB): past it the fold stores nothing and the owner is told.
 - *The archive guard.* The fold loads every leaving turn before any write; a missing one answers 503 with nothing

@@ -127,6 +127,12 @@ class ProjectStorePort(ABC):
         written) when `fold_id` is not the pending fold (another fold, none, a cut since) or there is no such project."""
 
     @abstractmethod
+    async def claim_fold_notice(self, user_id: str, slug: str, fold_id: str, kind: str) -> bool:
+        """True the first time `kind` is claimed for the pending fold `fold_id` (the owner is told once per stored
+        output, not once per trigger); False when it was claimed before, `fold_id` is not the pending fold, or there is
+        no such project. A new pending fold starts with no claims."""
+
+    @abstractmethod
     async def abandon_pending_fold(self, user_id: str, slug: str, fold_id: str) -> bool:
         """Remove the pending fold `fold_id`, its output and its path records, when none of its paths is applied
         (landed or skipped): the next fold of the generation makes a fresh call. False (nothing written) when another

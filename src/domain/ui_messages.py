@@ -221,6 +221,7 @@ class UIMessage(Enum):
     PROJECT_FOLD_BLOCKED_BASELINE = "project_fold_blocked_baseline"
     PROJECT_FOLD_BLOCKED_SIZE = "project_fold_blocked_size"
     PROJECT_FOLD_BLOCKED_WORKSPACE = "project_fold_blocked_workspace"
+    PROJECT_FOLD_STUCK = "project_fold_stuck"
     AGENT_BOUND_TURN_REFUSED = "agent_bound_turn_refused"
     GEO_DM_ONLY = "geo_dm_only"
     GEO_USE_TELEGRAM_PIN = "geo_use_telegram_pin"
