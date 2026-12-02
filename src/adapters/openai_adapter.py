@@ -230,6 +230,8 @@ class OpenAIAdapter(LLMPort):
         # production traffic 2026-08-15.
         extracted_anchor = None
         messages_for_conversion = messages
+        # Read before the anchor moves: a project turn whose only turn-local part is the anchor is still laid out as one.
+        turn_local_at = self._turn_local_message(messages)
         for idx in range(len(messages) - 1, -1, -1):
             message = messages[idx]
             if message.role != "user":
@@ -268,6 +270,7 @@ class OpenAIAdapter(LLMPort):
         input_items = await self._convert_input(
             messages_for_conversion,
             cache_breakpoints=bool(cache_config and cache_config.enabled and self._deprecates_retention(model_name)),
+            turn_local_at=turn_local_at,
         )
 
         # Convert tools to Responses API format (internally-tagged, no nested function wrapper)
@@ -546,12 +549,20 @@ class OpenAIAdapter(LLMPort):
     # Input conversion (domain Messages → Responses API input items)
     # ------------------------------------------------------------------
 
-    async def _convert_input(self, messages: List[Message], cache_breakpoints: bool = False) -> List[dict]:
+    @staticmethod
+    def _turn_local_message(messages: List[Message]) -> Optional[int]:
+        """The index of the latest user message whose own words are followed by turn-local parts (a project turn), or
+        None. A tool-result message never counts."""
+        return max((i for i, m in enumerate(messages) if m.role == "user" and own_words_end(m) is not None
+                    and not any(p.tool_call or p.tool_response for p in m.parts)), default=None)
+
+    async def _convert_input(self, messages: List[Message], cache_breakpoints: bool = False,
+                             turn_local_at: Optional[int] = None) -> List[dict]:
         """
         Convert domain Message objects to Responses API input format.
 
-        A request whose latest such user message ends in turn-local parts (a project turn, PROJECT_CHANNELS_RFC §5.3)
-        is laid out for the cache: every user item carries list content (one form in every request of the project, so
+        A request with a message at `turn_local_at` (a project turn whose user message ends in turn-local parts,
+        PROJECT_CHANNELS_RFC §5.3; read by the caller before the anchor part moved out) is laid out for the cache: every user item carries list content (one form in every request of the project, so
         the history's bytes do not change from turn to turn), the owner's own words are one item and the turn-local
         parts a separate `user` item after it, and with `cache_breakpoints` the own words and the previous user text
         item each carry `prompt_cache_breakpoint` on their last text block. The next turn re-sends the own words from
@@ -567,15 +578,14 @@ class OpenAIAdapter(LLMPort):
         System instruction is NOT included — it goes into the separate `instructions` parameter.
         """
         items: List[dict] = []
-        marked = max((i for i, m in enumerate(messages) if m.role == "user" and own_words_end(m) is not None
-                      and not any(p.tool_call or p.tool_response for p in m.parts)), default=None)
+        marked = turn_local_at
         user_text_items: Dict[int, int] = {}   # message index -> its user content item (marked requests only)
 
         for idx, msg in enumerate(messages):
             role = "assistant" if msg.role == "model" else msg.role
 
             if idx == marked:
-                own_end = own_words_end(msg) or 0
+                own_end = own_words_end(msg) or len(msg.parts)   # the anchor alone was turn-local: all own words
                 own = self._user_content_blocks(msg.parts[:own_end])
                 local = self._user_content_blocks(msg.parts[own_end:])
                 if own:

@@ -230,6 +230,16 @@ class TestOpenAI:
         assert turn_n1["instructions"] == turn_n["instructions"]
         PROJECT_TURN_OWN_WORDS_ARE_A_CACHE_BREAKPOINT.validate("openai", {**turn_n1, "own_text": OWN_N1})
 
+    async def test_a_turn_whose_only_turn_local_part_is_the_anchor_keeps_the_project_layout(self):
+        anchor_only = Message(role="user", parts=[
+            MessagePart(text=OWN_N1), MessagePart(text=USER_TURN_SYSTEM_ANCHOR, turn_local=True)])
+        kw = await _openai([*_turn_n1()[:-1], anchor_only])
+
+        assert kw["input"][-1] == {"role": "user", "content": [
+            {"type": "input_text", "text": OWN_N1, "prompt_cache_breakpoint": BREAKPOINT}]}
+        assert _breakpoints(kw) == [OWN_N, OWN_N1]
+        assert kw["input"][0] == {"role": "developer", "content": f"{USER_TURN_SYSTEM_ANCHOR}\n\n{PERSONA}"}
+
     async def test_the_cache_key_and_the_cache_options_are_those_of_the_main_chat(self):
         project = await _openai(_turn_n())
         main = await _openai([_user(FIRST), _model(FIRST_ANSWER), _user(f"{USER_TURN_SYSTEM_ANCHOR}\n\n{OWN_N}")])
