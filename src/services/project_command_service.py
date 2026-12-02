@@ -8,10 +8,12 @@ writes nothing: the channel is not a DM or a group conversation (by the event's 
 workspace or a public one (read from the platform at bind time; its member count joins the reply); the owner has a `$primary`, it is not this channel, and this channel is nobody
 else's primary (reminders and alerts must never land where members read); the channel holds no agent binding and no
 other project. The binding is written conditionally (`bind_if_absent`): one that appeared after the check wins, and
-the reply says what is there now. A move unbinds the old channel before binding the new one (a crash between leaves no
-channel, never two); the binding is written before the record (§5.6, two stores). The channel's ordinary session is
-handed to the main consolidation on every BIND (an earlier failed hand-off retries), and so is every other user's
-session `{user}:{channel}` in it (each through their own user id; a failure there is logged, never the owner's reply).
+the reply says what is there now. Every creation (the command's and a proposal's) adds the modules the type starts with
+ahead of the chosen ones (`project_files.creation_modules`: a Goal's and an Area's materials catalogue). A move unbinds
+the old channel before binding the new one (a crash between leaves no channel, never two); the binding is written before
+the record (§5.6, two stores). The channel's ordinary session is handed to the main consolidation on every BIND (an
+earlier failed hand-off retries), and so is every other user's session `{user}:{channel}` in it (each through their own
+user id; a failure there is logged, never the owner's reply).
 
 ADD validates the new composition, copies the module's skeleton, records the module on the project (refused while a
 fold's output is stored: the fold would re-apply it over the attach) and inserts the module's sections into the live
@@ -33,18 +35,36 @@ removes a module from the record (its files stay as plain files, its `state.md` 
 turn post the model it runs on, or with `fresh` records it as pending and requests the `new` fold, as `$new` does, whose
 cut applies it (a plain switch meanwhile replaces it); `unbind_here` is OFF.
 
+Closing a project (`close_project`, the owner's save of an `archive` proposal; no command) records the close on the
+record first (`archive_project`, refused while a fold's output is stored), sets the `status:` line of the Passport in
+`state.md` and in the snapshot to the close's outcome (so whoever reads the files sees it even when no fold follows),
+requests the `close` fold (the last one, which records the outcome and, for a Goal, its lessons) and releases the
+project's channel as OFF does. A closed project is refused by every BIND (`PROJECT_IS_ARCHIVED`) and by every change
+of a project; `bind_here` with `reopen` clears the close (`reopen_project`), sets the Passport's status back to the
+type's first, and binds. A repeated save finishes what a crash left: the close stands and the steps after it run again.
+LIST names the closed projects apart, after the others.
+
 ADD adopts a file the module would write that is already in the project's folder (left by a removed module of the same
 shape) when it is one of the module's registries and reads as one (`check_registry`); any other file there refuses the
 attach, naming the file and, for a registry that does not read, the first reason.
 """
 import uuid
-from typing import TYPE_CHECKING, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple, Union
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING, Awaitable, Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
 
 from ..domain.channel_binding import BINDING_KIND_PROJECT, ChannelBinding
 from ..domain.chat_channel import ChannelInfo, ChannelVisibility
 from ..domain.exceptions import WorkspaceConflict, WorkspaceRefused
 from ..domain.messaging import session_id_for
-from ..domain.project import AttachedModule, ModuleAttach, ModuleDetach, Project, ProjectExecutionSetting
+from ..domain.project import (
+    AttachedModule,
+    ModuleAttach,
+    ModuleDetach,
+    Project,
+    ProjectArchive,
+    ProjectArchiving,
+    ProjectExecutionSetting,
+)
 from ..domain.project_draft_receipt import render_model, render_module
 from ..domain.project_proposal import NewProject
 from ..domain.project_command import (
@@ -58,13 +78,16 @@ from ..domain.project_command import (
 from ..domain.project_composition import ModuleSpec
 from ..domain.project_files import (
     ATTACH_ORIGIN,
+    CLOSE_ORIGIN,
     CREATE_ORIGIN,
     creation_files,
+    creation_modules,
     insert_module_sections,
     module_skeleton_files,
     project_folder,
     with_brief,
 )
+from ..domain.project_fold import with_passport_status
 from ..domain.project_fold_task_keys import FoldTrigger
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_registry import check_registry
@@ -89,6 +112,10 @@ _DM_TYPES = ("im", "mpim")
 
 def _new_id() -> str:
     return uuid.uuid4().hex
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 class _CheckFailed(Exception):
@@ -136,6 +163,7 @@ class ProjectCommandService:
         self._channel_info = channel_info
         self._main_setting = main_setting
         self._new_id = new_id
+        self._clock: Callable[[], datetime] = _utcnow     # when a close is recorded (tests set it)
 
     def usage_fields(self) -> Dict[str, str]:
         """The `types` and `modules` fields of the usage and list texts, from the loaded packages."""
@@ -196,12 +224,14 @@ class ProjectCommandService:
                                                     template=render_template(made.template, made.modules)))
 
     async def bind_here(self, user_id: str, platform: str, channel_id: str, channel_type: str,
-                        slug: str) -> ProjectApplied:
+                        slug: str, *, reopen: bool = False) -> ProjectApplied:
         """Bind this channel to the existing project `slug` (moving it from its channel), as the command does; a
-        project that no longer exists is refused."""
+        project that no longer exists is refused. With `reopen` a closed project is reopened first; without it a
+        closed project is refused."""
         async def missing() -> Union[Project, ProjectReply]:
             return ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NO_PROJECT, slug=slug)
-        return await self._applied(self._bind_slug(user_id, platform, channel_id, channel_type, slug, create=missing))
+        return await self._applied(self._bind_slug(user_id, platform, channel_id, channel_type, slug, create=missing,
+                                                   reopen=reopen))
 
     async def add_module_here(self, user_id: str, channel_id: str, slug: str, module: AttachedModule,
                           expected: Sequence[AttachedModule]) -> ProjectApplied:
@@ -282,15 +312,97 @@ class ProjectCommandService:
             return done, reply
         return await self._applied(unbind())
 
+    async def close_project(self, user_id: str, slug: str, outcome: str, *,
+                            channel_id: Optional[str]) -> ProjectApplied:
+        """Close `slug` with `outcome` (module docstring). `channel_id` is the project's channel the close was proposed
+        in, which must still hold it; None for a close proposed in the owner's main chat."""
+        async def close() -> Tuple[bool, ProjectReply]:
+            if channel_id is not None:
+                own = await self._own_project(user_id, channel_id)
+                if isinstance(own, ProjectReply) or own.project_slug != slug:
+                    return False, ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NOT_HERE, slug=slug)
+            outcome_of = await self._store.archive_project(user_id, slug,
+                                                           ProjectArchive(outcome=outcome, archived_at=self._clock()))
+            if outcome_of is ProjectArchiving.NO_PROJECT:
+                return False, ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NO_PROJECT, slug=slug)
+            if outcome_of is ProjectArchiving.FOLD_PENDING:
+                return False, ProjectReply.of(UIMessage.PROJECT_CHANGE_FOLD_PENDING, slug=slug)
+            project = await self._store.get_project(user_id, slug)
+            if project is None or project.archived is None:     # gone, or reopened meanwhile
+                return False, ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NO_PROJECT, slug=slug)
+            closed_as = project.archived.outcome
+            await self._set_passport_status(user_id, project, closed_as)
+            queued = await self._folds.request(user_id, slug, FoldTrigger.CLOSE) if self._folds is not None else False
+            await self._release(user_id, slug, {c for c in (channel_id, project.bound_channel) if c is not None})
+            logger.info("[ProjectCommand] project %s of %s closed as %s (%s, fold queued=%s)", slug, user_id[:8],
+                        closed_as, outcome_of.value, queued)
+            message = UIMessage.PROJECT_CLOSED if queued else UIMessage.PROJECT_CLOSED_FOLD_NOT_QUEUED
+            return True, ProjectReply.of(message, slug=slug, outcome=closed_as)
+        return await self._applied(close())
+
+    async def _release(self, user_id: str, slug: str, channels: Set[str]) -> None:
+        """The project's channels made ordinary chats again (OFF's writes without its fold): each binding while it
+        still names this project, then the record's channel."""
+        for channel_id in sorted(channels):
+            await self._bindings.unbind_if(channel_id, kind=BINDING_KIND_PROJECT, owner=user_id, slug=slug)
+        if channels:
+            await self._store.set_bound_channel(user_id, slug, None)
+
+    async def _set_passport_status(self, user_id: str, project: Project, status: str) -> None:
+        """The `status:` line of the Passport in the live `state.md` and in the generation's snapshot set to `status`
+        (one retry on a conflict). Never refuses: a failure is logged, and the record holds the close either way."""
+        try:
+            template = self._packages.compose(project.slug, project.template,
+                                              [(m.name, m.composition_params()) for m in project.modules])
+        except TemplateError as e:
+            logger.warning("[ProjectCommand] %s: status not written, the template does not compose: %s", project.slug,
+                           e)
+            return
+        path = project_folder(project.slug) + STATE_FILE
+        fold_id = f"close:{self._new_id()}"
+        for attempt in range(2):
+            try:
+                blob = await self._workspace_store.read(user_id, path)
+            except FileNotFoundError:
+                break
+            new = with_passport_status(blob.data.decode("utf-8", errors="replace"), template, status)
+            if new is None:
+                break
+            try:
+                await self._workspace.replace_background(user_id, path, new, origin=CLOSE_ORIGIN, fold_id=fold_id,
+                                                         expected_generation=blob.entry.generation)
+                break
+            except WorkspaceConflict:
+                if attempt == 0:
+                    continue
+                logger.warning("[ProjectCommand] %s changed twice while its status was written", path)
+            except WorkspaceRefused as e:
+                logger.warning("[ProjectCommand] status not written into %s: %s", path, e)
+                break
+        replaced = await self._store.replace_state_snapshot(
+            user_id, project.slug, lambda snapshot: with_passport_status(snapshot, template, status))
+        logger.info("[ProjectCommand] %s: status %s; snapshot %s", project.slug, status, replaced.value)
+
     async def _project_here(self, user_id: str, channel_id: str, slug: str) -> Union[Project, ProjectReply]:
-        """The project `slug` when this channel still holds it (the owner's binding of that slug); else the refusal."""
+        """The project `slug` when this channel still holds it (the owner's binding of that slug) and it is not closed;
+        else the refusal."""
         own = await self._own_project(user_id, channel_id)
         if isinstance(own, ProjectReply) or own.project_slug != slug:
             return ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NOT_HERE, slug=slug)
         project = await self._store.get_project(user_id, slug)
         if project is None:
             return ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NO_PROJECT, slug=slug)
+        if project.archived is not None:
+            return ProjectReply.of(UIMessage.PROJECT_PROPOSAL_ARCHIVED, slug=slug)
         return project
+
+    def _first_status(self, project: Project) -> Optional[str]:
+        """The live status of the project's type (its first status value), or None when the type is not loaded."""
+        try:
+            values = self._packages.type_package(project.template).pack.status_values
+        except TemplateError:
+            return None
+        return values[0] if values else None
 
     @staticmethod
     def _fixed(setting: ProjectExecutionSetting) -> SettingSource:
@@ -385,9 +497,10 @@ class ProjectCommandService:
 
     async def _bind_slug(self, user_id: str, platform: str, channel_id: str, channel_type: str, slug: str, *,
                          create: Callable[[], Awaitable[Union[Project, ProjectReply]]], args_given: bool = False,
-                         must_create: bool = False) -> Tuple[bool, ProjectReply]:
+                         must_create: bool = False, reopen: bool = False) -> Tuple[bool, ProjectReply]:
         """The BIND of `slug` here (module docstring): `(done, reply)`. `create` makes the project when it does not
-        exist (its refusal is the reply); with `must_create` an existing project is refused instead of bound."""
+        exist (its refusal is the reply); with `must_create` an existing project is refused instead of bound. A closed
+        project is refused, or reopened first with `reopen`."""
         binding = await self._read_binding(channel_id)
         refusal, info = await self._fitness_refusal(user_id, platform, channel_id, channel_type)
         if refusal is not None:
@@ -406,6 +519,19 @@ class ProjectCommandService:
         if project is not None:
             if must_create:
                 return False, ProjectReply.of(UIMessage.PROJECT_PROPOSAL_EXISTS, slug=slug)
+            if project.archived is not None:
+                if not reopen:
+                    return False, ProjectReply.of(UIMessage.PROJECT_IS_ARCHIVED, slug=slug)
+                if await self._store.reopen_project(user_id, slug) is not None:
+                    reopened = await self._store.get_project(user_id, slug)
+                    if reopened is None:
+                        return False, ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NO_PROJECT, slug=slug)
+                    project = reopened
+                    first = self._first_status(project)
+                    if first is not None:
+                        await self._set_passport_status(user_id, project, first)
+                    extra = extra.then(UIMessage.PROJECT_REOPENED, slug=slug)
+                    logger.info("[ProjectCommand] project %s of %s reopened", slug, user_id[:8])
             if args_given:
                 extra = extra.then(UIMessage.PROJECT_ARGS_IGNORED, slug=slug,
                                    template=render_template(project.template, project.modules))
@@ -484,6 +610,7 @@ class ProjectCommandService:
         if project_type not in {t.value for t in self._packages.types}:
             return ProjectReply.of(UIMessage.PROJECT_TYPE_UNKNOWN, type=project_type, types=types)
         try:
+            attached = creation_modules(self._packages, project_type, attached)
             template = self._packages.compose(slug, project_type,
                                               [(m.name, m.composition_params()) for m in attached])
             files = creation_files(self._packages, slug, project_type, attached, template)
@@ -688,12 +815,21 @@ class ProjectCommandService:
         if (own.platform, own.channel_id) != (platform, channel_id):
             return ProjectReply.of(UIMessage.PROJECT_LIST_PRIMARY_ONLY)
         projects: List[Project] = await self._store.list_projects(user_id)
+        active = [p for p in projects if p.archived is None]
         items = ProjectReply(())
-        for project in projects:
+        for project in active:
             channel = (f"<#{project.bound_channel}>" if project.bound_channel
                        else UIMessage.PROJECT_LIST_NO_CHANNEL)
             items = items.then(UIMessage.PROJECT_LIST_ITEM, slug=project.slug,
                                template=render_template(project.template, project.modules), channel=channel)
         fields = self.usage_fields()
-        return ProjectReply.of(UIMessage.PROJECT_LIST, projects=items if projects else UIMessage.PROJECT_LIST_EMPTY,
-                               types=fields["types"], modules=fields["modules"])
+        reply = ProjectReply.of(UIMessage.PROJECT_LIST, projects=items if active else UIMessage.PROJECT_LIST_EMPTY,
+                                types=fields["types"], modules=fields["modules"])
+        closed = ProjectReply(())
+        for project in projects:
+            if project.archived is not None:
+                closed = closed.then(UIMessage.PROJECT_LIST_ARCHIVED_ITEM, slug=project.slug,
+                                     template=render_template(project.template, project.modules),
+                                     outcome=project.archived.outcome,
+                                     date=project.archived.archived_at.date().isoformat())
+        return reply.then(UIMessage.PROJECT_LIST_ARCHIVED, projects=closed) if closed.lines else reply

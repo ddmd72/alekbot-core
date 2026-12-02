@@ -5,6 +5,11 @@ Creation copies the type's skeleton into `projects/<slug>/` except the owner-onl
 create it), with the attached modules' `state.md` sections inserted before Handoff and their skeleton files added. A
 module attached later adds its skeleton files and inserts its sections into the live `state.md` the same way.
 
+A new project starts with the modules its type names (`TypePack.start_modules`: a Goal and an Area keep a materials
+catalogue from the first session), ahead of the modules the owner chose; a module of the same name and kind that the
+owner chose is not added twice (`creation_modules`). This is the one place they are added, for `$project` and for a
+proposal alike; a project created before its type named them keeps the modules it has.
+
 A project created from a proposal starts with the proposed Brief as the body of its owner-only section (`with_brief`):
 the owner saw it word for word and saved it, so it is his text, the one write of that section outside his own save.
 
@@ -38,6 +43,7 @@ from .workspace import is_owner_only_path
 
 CREATE_ORIGIN = "background:project_create"
 ATTACH_ORIGIN = "background:project_attach"
+CLOSE_ORIGIN = "background:project_close"      # the Passport's status line on a close or a reopen
 CODE_VIEW_PLACEHOLDER = "Written by code at the next fold."
 REGENERATED_PLACEHOLDER = "Not set yet."
 
@@ -125,6 +131,19 @@ def with_brief(state: str, template: ProjectTemplate, brief: str) -> str:
     if new is None:
         raise TemplateError("the type's state.md has no owner-only section for the brief")
     return new
+
+
+def creation_modules(packages: ProjectPackages, project_type: str,
+                     chosen: Sequence[AttachedModule]) -> List[AttachedModule]:
+    """The modules a new project is created with: the type's start modules, each unless `chosen` already holds one of
+    that name and kind, then `chosen` in order. TemplateError when the type is unknown."""
+    start: List[AttachedModule] = []
+    for name, params in packages.type_package(project_type).pack.start_modules:
+        module = AttachedModule(name=name, params={k: list(v) if isinstance(v, tuple) else v
+                                                   for k, v in params.items()})
+        if not any(m.name == module.name and m.params.get("kind") == module.params.get("kind") for m in chosen):
+            start.append(module)
+    return [*start, *chosen]
 
 
 def creation_files(packages: ProjectPackages, slug: str, project_type: str, modules: Sequence[AttachedModule],

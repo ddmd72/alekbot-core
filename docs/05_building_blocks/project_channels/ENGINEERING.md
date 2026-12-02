@@ -32,6 +32,8 @@ covers:
   src/services/channel_session_handoff.py
   src/services/project_text_service.py
   src/services/project_draft_service.py
+  src/services/project_close_reminders.py
+  src/domain/project_close_reminders.py
   src/services/project_draft_save_choice.py
   src/domain/project_owner_text.py
   src/domain/project_draft.py
@@ -74,13 +76,16 @@ folded turns and starts the next generation of the session.
 there is no object store for turns. The record `{user_id}:{slug}` holds no large text; turns, the state snapshot, the
 registry baseline, the pending fold and the request frame are their own documents, each text inline up to
 `CHUNK_BYTES` and chunked under a per-content version past it, and refused past `MAX_CUT_BYTES` (one commit's room)
-with `ProjectContentTooLarge` before anything is written.
+with `ProjectContentTooLarge` before anything is written. A closed project keeps its record with `archived`
+(`ProjectArchive`: the outcome and when; § 9); nothing of it is deleted.
 
 **Workspace files** (the versioned workspace bucket, `src/services/workspace_service.py`): `projects/<slug>/state.md`,
 `log.md`, `rules.md` (the owner's, never created by code), the registries and notes the type and modules declare, and
-the transcript archive `projects/<slug>/archive/<yyyy-mm>/<generation>.md` (or `<generation>/part-NNN.md`,
+a project's binary files under `projects/<slug>/files/` (binary only, copy-only, opened by `workspace:projects/<slug>/files/<name>`;
+`workspace.is_binary_path`, AGENT_WORKSPACE_RFC §6 delta 2026-12-02), and the transcript archive `projects/<slug>/archive/<yyyy-mm>/<generation>.md` (or `<generation>/part-NNN.md`,
 `src/domain/project_archive.py::archive_paths`). Every background write is stamped with its origin
-(`background:project_create`, `background:project_attach`, `background:project_fold`).
+(`background:project_create`, `background:project_attach`, `background:project_fold`, `background:project_close`
+for the Passport's status line written at a close or a reopen).
 
 **Channel binding** (`{prefix}channel_bindings`, `src/domain/channel_binding.py`): `kind = "project"`, `project_slug`,
 `created_by` = the owner. The binding is the source of truth for routing; `Project.bound_channel` follows it.
@@ -147,17 +152,24 @@ export or a log (`decisions/project_provenance_key_per_generation.md`).
 `ProjectPromptService.load` returns the current key, the setting and the project block
 (`src/domain/project_prompt.py::render_project_block`): the procedure (the type's `SKILL.md`, then each module's
 `AGENT.md`, from `project_skill_source`), the owner's `rules.md`, and the generation's state snapshot in the untrusted
-wrapper. The block is rebuilt only when the generation, the snapshot's revision (`snapshot_revision`, bumped by an
+wrapper, then the newest part of `log.md` (`recent_log`, `recent_log_tail`: whole `## Session` blocks, newest kept, up to
+`LOG_TAIL_MAX_CHARS` = 3000 characters; absent or empty log: no key). The fold is the log's only writer and ends by
+starting a new generation, so the tail changes only with the generation already in the stamp. The block is rebuilt only when the generation, the snapshot's revision (`snapshot_revision`, bumped by an
 owner's Brief save), the `rules.md` generation or the procedure text changes: one record read and one workspace listing
 per turn. The live `state.md` never reaches the prompt between folds; an owner's Brief save replaces that section in
 the snapshot too (`replace_state_snapshot`, refused while a fold's output is stored: that fold's cut carries it).
+While the record's generation is 0 (the project was never folded) the block carries one comment line saying this is
+the project's first session, nothing is set up beyond what it was created with, and the first session in
+`project_skill` applies (`render_project_block(..., generation=)`, keyword-only). The generation is part of the stamp
+the block is held by, so the line leaves with the first cut and the block stays one cached unit per generation.
 
 ### 4. The fold
 
 Triggers, the payload, the answers and the delivery cap: `docs/07_deployment/SCHEDULERS.md` (`project_fold`). The
 runner is `ProjectFoldTask`; its module docstring is the authoritative flow. In outline:
 
-1. Re-read the record; leave on a stale generation, or for an idle fold superseded by a later owner turn.
+1. Re-read the record; leave on a stale generation, for any trigger but `close` on a closed project (`archived`), or
+   for an idle fold superseded by a later owner turn.
 2. A pending fold of this generation is re-applied from its stored output, no new call.
 3. Otherwise read the inputs at known generations (`state.md`, `log.md`, each registry and note) and the registry
    baseline (and the live `rules.md`, read only, for the `rules` block the fold's `owner_drafts` start from), and
@@ -169,12 +181,33 @@ runner is `ProjectFoldTask`; its module docstring is the authoritative flow. In 
    holds, `ProjectPackages.module_headings`, so a detached module's sections leave `state.md` here and their ids are
    not counted as vanished); a failed check goes back once as a `check_failures` block, a second failure stores
    nothing.
-5. The checked output is stored as the pending fold (`save_pending_fold`, first fold of a generation wins), then the
+5. The checked output is stored as the pending fold (`save_pending_fold`, first fold of a generation wins; on a closed
+   project only an output marked `closing`, so a fold whose call began before the close stores nothing), then the
    writes: `state.md`, the registries, the notes, `log.md` last, then the archive, then `commit_cut` with the new
    snapshot and the registry baseline, then the folded turns' documents are deleted.
 
 The data-safety design (one answer per generation, recompute from the inputs read, log last, abandon only before
 anything landed, the baseline at the cut): `decisions/project_fold_data_safety.md`.
+
+**Knowledge kept across sessions** (alek-ops design `project_lead_rails.md` §6). The checks `apply_fold` runs for it:
+- *Decisions with a basis.* The core's `D` items are `decision · since:date · basis`
+  (`project_composition.DECISION_FIELDS`, all required). An added decision, or an update that changes the basis, is
+  grounded: `accepted your proposal: <wording>`, or the owner's words in quotation marks (straight, curly,
+  guillemets), each quote found in an owner turn of the folded session after NFKC, one apostrophe, casefold and
+  collapsed whitespace (`DECISION_QUOTE_NOT_OWNERS`; no quote and no accepted proposal: `DECISION_BASIS_UNGROUNDED`;
+  a session with no owner turn: `DECISION_WITHOUT_OWNER_TURN`). Every added decision has a `[decision]` log line naming
+  its id (`DECISION_NOT_LOGGED`). The fold task passes the owner turns' texts (`_owner_texts`): the session read for the
+  call, and on a re-apply the folded turns loaded for the archive; `owner_turns=None` leaves the quote check out. A
+  decision line written before the fields (one value: the decision alone) stays valid, is never reported unreadable,
+  and an update must give it all three fields. No live data is migrated.
+- *The notes hub.* In a template with a notes folder, every item of a section with a `note` field links a note that
+  exists or is appended to now (`TOPIC_NOTE_MISSING`, named by the hub's first field: Goal `subject`, Area `topic`).
+- *Dated batches.* `FoldApplication.appends` leads each note's batch with `### <fold date> (fold)` (`NOTE_BATCH_STAMP`),
+  so the writes, a conflict's re-append and a re-apply all append the same lines.
+- *Material refs.* A catalogue record with a `ref` field whose ref is `workspace:<path>`, new or changed since the
+  previous fold (`seen`), must name a live file of the project's folder (`MATERIAL_REF_MISSING`). The fold task lists
+  the folder (`ProjectFoldFiles.live_paths`) only when a catalogue has a `ref` field, at the call and again at a
+  re-apply (not stored on the pending fold): a file removed in between fails the re-apply's base check.
 
 **Owner notices.** A successful fold posts nothing into the workroom unless it has something to tell. Notices go
 through `UserNotificationService.notify_ui_notice` with the project's bound channel as the override (read with the
@@ -202,8 +235,9 @@ channel):
 ### 5. `$project`
 
 Grammar: `src/domain/project_command.py`. Flows: `ProjectCommandService` (the handler only dispatches and renders).
-- **BIND** (create, bind existing, move, already bound): the channel checks, then for a new project the files
-  (`creation_files`: the type skeleton minus `rules.md`, module sections inserted before Handoff, module skeletons with
+- **BIND** (create, bind existing, move, already bound): the channel checks, then for a new project the modules
+  (`creation_modules`: the type pack's `start_modules` ahead of the chosen ones, a chosen module of the same name and
+  kind never doubled; the one place, for the command and every proposal) and the files (`creation_files`: the type skeleton minus `rules.md`, module sections inserted before Handoff, module skeletons with
   placeholders filled, `state.md` checked against the composed template), each written with `write_background` and
   reused on a retry, then the record (setting from the user's current main-agent setting); a move unbinds the old
   channel (`unbind_if`), then `bind_if_absent`, then `set_bound_channel`; then `ChannelSessionHandoff` hands the
@@ -219,7 +253,9 @@ Grammar: `src/domain/project_command.py`. Flows: `ProjectCommandService` (the ha
   next fold re-creates missing sections).
 - **OFF**: request the unbind fold, then `unbind_if`; never refused, no channel checks. When `unbind_if` loses (the
   binding changed meanwhile) and the record still names this channel, the record's channel is cleared.
-- **LIST**: only in the owner's primary chat (it names every project and its channel). **STATUS**: the bound project.
+- **LIST**: only in the owner's primary chat (it names every project and its channel; the closed ones after the
+  others, `PROJECT_LIST_ARCHIVED`, with the outcome and the day). **STATUS**: the bound project. BIND of a closed
+  project is refused (`PROJECT_IS_ARCHIVED`): it is reopened only through the specialist's bind proposal (§ 9).
 - **SAVE** (`$project save CODE`): the owner's save of a draft of the project's Brief or `rules.md`, from any chat
   (`ConversationHandler._project_save` over `ProjectDraftService.save`; the Save button's click ends in the same call
   through `ProjectDraftSaveChoice`). See § 7.
@@ -228,7 +264,8 @@ Grammar: `src/domain/project_command.py`. Flows: `ProjectCommandService` (the ha
 - The BIND and create steps, ADD, OFF and the model switch are also public methods (`bind_refusal`, `create_here`,
   `create_unbound`, `bind_here`, `add_module_here`, `detach_here`, `switch_model`, `unbind_here`, each returning
   `ProjectApplied`) that the projects specialist's save calls, so a click writes through the same code as the command.
-  Removing a module and switching the model have no command; nothing new is added to `$project`.
+  Removing a module, switching the model and closing a project (`close_project`, § 9) have no command; nothing new is
+  added to `$project`.
 
 `$new` / `$reset` from the owner in the workroom enqueue the `new` fold instead of a topic marker. `$agent` refuses a
 project channel; `$geo` refuses it like any bound channel.
@@ -240,7 +277,64 @@ project channel; `$geo` refuses it like any bound channel.
 composed bare, with each module and with all modules: a package that does not compose fails startup. A project's
 template is `ProjectPackages.compose` (the shared core, the type pack, the modules before Handoff,
 `src/domain/project_composition.py::compose_template`); the fold's inputs and checks read the composed template.
-Built: the Goal and Area types, the Catalogue and Learning modules.
+Built: the Goal and Area types, the Catalogue and Learning modules. The Goal skeleton's Brief is `Purpose`, `Done when`,
+`Starting point`, `Resources`, `Out of scope`, `Constraints`; the Area's Standard is `Purpose`, `Standard to keep`, `Out
+of scope`, `Constraints` (the specialist's catalogue reads these starting shapes from the skeletons). The Goal keeps
+notes in `notes/` with a `Notes` hub (`N`, `subject · note`); the Area in `topics/` with `Topics`. Both start every new
+project with a `materials` catalogue (`start_modules`: catalogue `kind=materials`, own fields `ref · use`, prefix `MA`);
+the specialist's catalogue names it as already attached and does not suggest it. The Area no longer suggests `sources`:
+it sits in `retired_catalogues`, which keeps its fixed prefix `SR` for the projects that have one. A project's modules
+are stored on its record, so a project created before keeps exactly the modules it has.
+
+The type `SKILL.md` texts make the bot the project's lead (alek-ops design `project_lead_rails.md`): it holds the
+agenda, brings what this kind of work needs, explains why, and proposes concretely; the owner corrects. The gates are
+stated once as facts, since code keeps them: the Brief changes only on the owner's Save of a draft, the status only on
+his word, `state.md` and `log.md` only by the fold (`workspace.is_fold_owned_path`), the setup only through the
+projects specialist's button. A first-session section gives the ground to cover (Goal: result, Done when, dated
+milestones, where things stand, method, obstacles, resources, first step and rhythm; Area: coverage, standard,
+current state, signs of slipping, checks and cadence, first topics or spawned goals, first step) as territory, keyed on
+the block's first-session line or a state with no plan yet; the Brief/Standard is drafted whole with
+`propose_project_text`, open parts filled with proposals the reason names. The type `FOLD.md` texts match the fold
+token: the fold never writes the owner-only section and proposes an `owner_drafts` entry when the owner's turns
+settled a change no draft shown in the session carries.
+
+The knowledge rails (design §6) in the same texts: a settlement is said back so the owner can answer yes, his yes to a
+proposal is his decision and a proposal he did not answer stays one (the fold token's `whose_words` and `items`
+explain the decision fields and their checked basis); every note point dated and marked by what it rests on, a
+correction added beside what it corrects; Goal lessons at any fold that shows what changes how the work is done,
+reviewed whole when the status becomes reached or dropped; the Brief's Starting point at the first session and later
+measurements in progress log lines; a dictated text saved as a file in the project's folder and linked by the fold (a
+materials record, else a log line: the token's `keep`); the owner's own commitment with a day in Waiting for with him as
+who (the Goal Due view lists it from its chase day on, below); materials: texts under
+`materials/`, binaries under `files/`, drive files and URLs by ref, a materials row added when a material enters the
+work and grepped before asking again (catalogue `AGENT.md` / `FOLD.md`); "Looking things up" reads the log first for
+why and when.
+
+The ways of working (alek-ops design `project_ways_of_working.md`): each type `SKILL.md` names the terms a work lead
+operates with, each with what it is for and where it lives (Goal: finish line, milestone with what counts as reached,
+backward plan, pace and re-estimate, slip options, cycle and cycle goal, next step, Now list and work-in-progress
+limit, Waiting for, parked, measurement, weekly review, retrospective, timebox, fresh start, the Agenda; Area: the
+standard, cadence check, measurement and the same process terms without the milestone ones), tells the agent to name a
+term and say what it is for at its first use, chooses the way of working at setup from the shape of the work (fixed
+date, own date, a stream of tasks, a routine: the Area), and gives every later session its moves (opening, during,
+closing, weekly review, at a milestone, by way of working). No external board is replicated: the project keeps
+plan-level items; a connected board is read at reviews and never copied. What code adds for it:
+- **Next step's line cap.** A regenerated section may carry `max_lines` (template key, only on a section the fold
+  writes; `StateSection.max_lines`); the core's Next step has `NEXT_STEP_MAX_LINES` = 3 (one action, or a Now list of
+  three). A fold text with more non-blank lines is refused (`REGENERATED_SECTION_TOO_LONG`); the fold's template block
+  says "at most 3 lines". Old states are not checked (the section is rewritten at every fold).
+- **Parked** (Goal only): itemised, `PK`, cap 3, free text; the Area's `Ideas` (`ID`, cap 3) is its parked list.
+- **Agenda** (Goal and Area): itemised, `AG`, cap 5, `move! · trigger! · since:date!` — the agent's own moves to make
+  later, written by the fold from what the agent said plainly; a retire without a reason is refused
+  (`AGENDA_RETIRE_NO_REASON`, `project_fold.AGENDA_PREFIX`).
+- **Due lists waits on their day** (Goal): `due_entries(..., waits=)` adds each Waiting for item whose `next_check` is
+  today or past (no lead time; an item without a chase day never), as `WF<n> · <who>: <what> · <date> · <distance>`,
+  sorted with the milestones; the Passport's due count includes them (`project_fold._DUE_WAITS`).
+- A state written before `Parked` and `Agenda` existed gains the empty sections in template order at its next fold
+  (the merge re-creates a missing template section); no migration. Focus carries the cycle goal and its end date, and
+  a milestone's text says what counts as reached: fold texts only, no new field.
+- **A catalogue prefix colliding with `AG` or `PK`** (a catalogue kind whose derived prefix is `AG`, e.g. one starting
+  with "ag", attached without an explicit prefix) is refused at composition like any prefix collision.
 
 ### 7. Project drafts and the owner's texts (Brief, `rules.md`)
 
@@ -252,8 +346,8 @@ then the command, with the Save button on Slack; shared by the chat turn's `Deli
 command (`$project save CODE`) and one button binding (`project_draft_save`, `ProjectDraftSaveChoice`), both ending in
 `ProjectDraftService.save`, which reads the draft under the owner's id and dispatches it to the applier of its kind
 (`build_project_drafts` wires the map; a kind with no applier is refused as unavailable). Kinds built: `brief` and
-`rules`, both drafted and applied by `ProjectTextService`; `create`, `bind`, `attach`, `detach`, `model` and `unbind`,
-proposed and applied by `ProjectManagementService` (§ 8); a later kind adds an enum member, a payload and an applier.
+`rules`, both drafted and applied by `ProjectTextService`; `create`, `bind`, `attach`, `detach`, `model`, `unbind` and
+`archive` (the close, § 9), proposed and applied by `ProjectManagementService` (§ 8); a later kind adds an enum member, a payload and an applier.
 A kind may offer a second button (`SAVE_OPTIONS`: only `model`, option `fresh`): its option id is `{code}.{option}`
 (`option_id`, `split_option`), and `ProjectDraftService.save` refuses an option the kind does not take as not found.
 
@@ -286,7 +380,8 @@ primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself 
   answers only in the primary chat; in a project channel `get_project` reads only that project, with its session's
   turn count; in an unbound channel, which other people may read, it says only whether the project exists and its
   type), `propose_new_project` in `UNBOUND` and `PRIMARY`, `propose_bind` in `UNBOUND`, and in `PROJECT` the changes of
-  that project: `propose_module_attach`, `propose_module_detach`, `propose_model`, `propose_unbind`.
+  that project: `propose_module_attach`, `propose_module_detach`, `propose_model`, `propose_unbind`; `propose_close` in
+  `PROJECT` and, naming the project, in `PRIMARY` (§ 9).
 - **A proposal is a draft** of kind `create` (`NewProjectPayload`: type, modules, Brief, execution, the place's channel
   or none, the reasons, the cost class and ratio) or `bind` (`BindPayload`), stored through the one draft store and
   delivered as `PROJECT_DRAFT_DELIVERY` with a button labelled by kind ("Create project here", "Create without a
@@ -323,6 +418,46 @@ primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself 
   switch meanwhile replaces it); `unbind_here` (OFF: the session is
   folded, then the channel unbound; the project and its files stay, nothing is deleted).
 
+### 9. Closing a project, and reopening it
+
+The owner's close moves a project to the archive: it stays readable and listed apart, its files stay, its name stays
+taken, and nothing of it changes until it is reopened. Archive cleanup (deleting a closed project's data) is not built.
+- **The outcome** is one of the type's `close_statuses` (`template.yaml`, parsed by `parse_type_pack`; each must be a
+  non-first `status_values` entry): a Goal closes as `reached` or `dropped`, an Area as `closed` (its final status,
+  never `dormant`). The specialist proposes it from the owner's words and asks when they name none.
+- **The proposal** (`propose_close`, kind `archive`, `ArchivePayload`: the outcome and the project's channel, or none
+  when proposed by name in the primary chat): refused in an unbound channel, for another project than the channel's, for
+  a project closed already, for an outcome the type does not close with, and for a reason the security check flags. Not
+  refused while a fold is pending: the click is (below). Button "Close project".
+- **The click** (`ProjectCommandService.close_project`): the channel the close was proposed in must still hold the
+  project; `archive_project` records the close in a transaction (refused while a fold's output is stored:
+  `PROJECT_CHANGE_FOLD_PENDING`, the button is kept; a project closed already is `ALREADY_ARCHIVED` and the steps after
+  it run again, so a repeated press finishes what a crash left); the Passport's `status:` line in the live `state.md`
+  and in the snapshot is set to the outcome (`with_passport_status`; a project never folded has no status line yet and
+  is left alone); the `close` fold is requested; the project's channels are released as OFF does (`unbind_if`, then
+  `set_bound_channel(None)`). Reply `PROJECT_CLOSED`, or `PROJECT_CLOSED_FOLD_NOT_QUEUED`.
+- **The last fold** (`close` trigger, the only one a closed project folds on): its `session` block carries a
+  `closing: <outcome>` line; code sets the fold's status to the outcome whatever the model proposed and drops its
+  `owner_drafts` (`project_fold.as_closing`), and the stored output is marked `PendingFold.closing`. The type's fold
+  rules for that status apply (a Goal's Lessons on reached or dropped; an Area's Next step names what is left to tidy
+  up).
+- **Frozen while closed:** every change proposal (`_here`) and its click (`_project_here`: `PROJECT_PROPOSAL_ARCHIVED`),
+  a Brief or rules save (`ProjectTextService.apply`: `NO_PROJECT`), BIND by command, and every fold but the close.
+  `propose_new_project` refuses the name (in a channel: "propose_bind reopens it").
+- **Reopen** is a bind proposal of the closed project (`BindPayload.reopens`, notice `PROJECT_REOPEN_DRAFT`, button
+  "Reopen here"): `bind_here(reopen=True)` clears the close (`reopen_project`), sets the Passport's status back to the
+  type's first status, binds as BIND does and adds `PROJECT_REOPENED` to the reply.
+- **Reminders** tied to the project (`AgentNote.project_slug`) are not touched by the close: they keep firing, into the
+  primary chat once the channel is released (Flow 1, step 7). After a done close click, `ProjectCloseReminders.tell`
+  lists the open ones (`list_active_notes`, the project's own, the soonest first) and
+  `UserNotificationService.post_closed_project_reminders` posts them to the primary chat literally (`PROJECT_CLOSED_REMINDERS`:
+  each one's label, next firing in the owner's zone and repetition, then the question what to keep, move or cancel)
+  and appends the pair `[System: project <slug> closed — Alek listed its open reminders]` (user, bare, the memory-review
+  shape: `domain/project_close_reminders.py`) + the message (model) to the primary session, which Smart reads on the
+  owner's next turn there and works with its reminder tools. No open reminder: no message. The consolidator discards
+  the pair (`CONSOLIDATION_POLICIES`, `Domain_Scope.closed_project_reminders`). A failure is logged and never changes
+  the click's answer; a post that failed stores no pair. The repetition phrase is the recurrence port's, in English.
+
 ## Invariants and traps
 
 - **Two session ids.** `session_id` stays `{user}:{channel}` (a dozen consumers parse the channel out of it); the
@@ -348,15 +483,22 @@ primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself 
 - **The request frame must not leave the system:** it holds a generation key inside one JSON string that the export's
   secret stripping cannot reach (`FirestoreProjectStore.save_request_frame`), so the export leaves it out, with the pending
   fold.
-- **The record's `pending_fold_id` blocks a module attach or detach**: the fold re-applies its stored output over
-  `state.md`, computed against the modules it read.
+- **The record's `pending_fold_id` blocks a module attach or detach, and a close**: the fold re-applies its stored
+  output over `state.md`, computed against the modules it read; a close waits for it so that the last fold sees the
+  whole session.
+- **A catalogue kind's prefix is resolved at every composition**, never stored on the record (`_prefix`: the given
+  `prefix`, else the pack's fixed one, else the kind's first two letters). Removing a kind from a pack's `catalogues`
+  would renumber the ids of every project that has it: move it to `retired_catalogues` instead.
+- **A closed project takes only its closing fold's output** (`save_pending_fold` checks `archived` against
+  `PendingFold.closing` inside its transaction): `archive_project` and a fold's store are serialised on the record.
 - **A detached module's sections are dropped by heading** (`dropped_headings`): a heading the type's own template also
   holds (a goal's Due) is never dropped.
 - **Composite indexes: none.** `list_projects` and `primary_users_of` are single-field equalities; everything else is
   a document read or a transaction.
 - **Not built:** `$project model` as a command (the model is switched by the specialist's proposal, § 8; Smart reads
   the record's setting every turn and nothing defers a change to the cut), the Work and Case types, the last-resort mechanical cut, deletion of
-  a project's data (records, turns, the `turn_ids` markers, which outlive their turns on purpose).
+  a project's data (records, turns, the `turn_ids` markers, which outlive their turns on purpose), including a closed
+  project's (archive cleanup).
 ## Settings and knobs
 
 All optional, read with `os.getenv`, no deploy key; values and defaults in `docs/07_deployment/README.md` § Standing

@@ -7,7 +7,8 @@ max_chars: 12000                 # the state.md size cap
 brief_heading: Standard          # the core's Brief, titled for an Area: the standard to maintain
 has_due: true                    # the Due view: recurring checks due or overdue (code)
 notes_folder: topics             # topics/<topic>.md: append-only notes, linked from the Topics items
-status_values: [active, dormant]
+status_values: [active, dormant, closed]
+close_statuses: [closed]         # what the owner's close of an Area records (dormant stays a pause he can wake)
 log_tags: [note, check, idea, spawn]
 sections:
   - heading: Topics
@@ -20,7 +21,7 @@ sections:
     id_prefix: RC
     max_items: 20
     fields: [what, "cadence:cadence", "last_done:date"]
-  - heading: Ideas                 # capped: over the cap the fold retires the oldest itself; code enforces the cap
+  - heading: Ideas                 # ideas for later, capped; the owner chooses which leaves; code enforces the cap
     class: itemised
     id_prefix: ID
     max_items: 3
@@ -28,6 +29,16 @@ sections:
     class: itemised
     id_prefix: SG
     max_items: 20
-catalogues:                      # the catalogue instances an Area suggests at creation, with their fixed prefixes
+  - heading: Agenda                # the agent's own moves to make later; a retire carries a reason (code)
+    class: itemised
+    id_prefix: AG
+    max_items: 5
+    fields: ["move!", "trigger!", "since:date!"]
+catalogues:                      # the catalogue kinds an Area suggests, with their fixed prefixes
   glossary: GL
+  materials: MA
+retired_catalogues:              # no longer suggested (materials took its place); an Area that has one keeps its ids
   sources: SR
+start_modules:                   # every new Area keeps its materials from the first session: what each is and where
+  - name: catalogue              # it lives (a drive: ref, a URL, a workspace: path), and what it is for here
+    params: {kind: materials, fields: [ref, use]}

@@ -97,6 +97,26 @@ def test_template_block_lists_every_section_registry_status_and_log_format():
     assert "notes folder: topics" in area and "next free id" not in area
 
 
+def test_template_block_gives_the_decision_basis_its_checked_form_and_names_the_note_batch_date():
+    block = render_template_block(GOAL, {})
+    assert "item line: D<n> · decision · since · basis" in block
+    assert ("basis: the owner's own words in quotation marks, as his turn wrote them, or 'accepted your proposal: ' "
+            "followed by the wording of the proposal he said yes to; never empty") in block
+    assert "code puts the line '### <fold date> (fold)' above each note's lines" in render_template_block(AREA, {})
+    notes_goal = PACKAGES.compose("demo-project", "goal")
+    assert "notes folder: notes (one file per subject, notes/<subject>.md;" in render_template_block(notes_goal, {})
+
+
+def test_template_block_names_the_now_list_cap_and_the_agenda_and_parked_sections():
+    for template in (GOAL, AREA):
+        block = render_template_block(template, {})
+        assert "- Next step · regenerated: the fold writes its whole text every time · at most 3 lines" in block
+        assert "- Handoff · regenerated: the fold writes its whole text every time\n" in block + "\n"
+        assert "- Agenda · itemised · id prefix AG · at most 5 items" in block
+        assert "item line: AG<n> · move · trigger · since" in block
+    assert "- Parked · itemised · id prefix PK · at most 3 items" in render_template_block(GOAL, {})
+
+
 def test_fold_rules_take_each_module_once_in_attach_order():
     text = render_fold_rules("Type rules.", [("learning", "Learning rules."), ("catalogue", ""),
                                              ("learning", "Learning rules."), ("other", "Other rules.")])
@@ -169,7 +189,7 @@ def test_log_append_is_a_heading_then_one_line_each():
 
 def test_dedup_keys_differ_by_trigger_for_one_turn():
     keys = {fold_dedup_key("u1:demo-project", 2, t, 9) for t in FoldTrigger}
-    assert len(keys) == 4 and "u1:demo-project:2:idle:9" in keys
+    assert len(keys) == 5 and "u1:demo-project:2:idle:9" in keys and "u1:demo-project:2:close:9" in keys
 
 
 def test_fold_deadline_covers_the_agent_budget():
@@ -197,3 +217,10 @@ def test_lines_about_a_skipped_file_are_left_out():
              f"- 2026-11-02 [{QUARANTINED_TAG}] characters.md: another"]
     assert lines_not_naming(lines, {"review.md"}) == [lines[0], lines[2]]
     assert lines_not_naming(lines, set()) == lines
+
+
+def test_the_session_block_names_the_closes_outcome_only_on_a_closed_projects_last_fold():
+    block = render_session_block("demo-project", "goal", 3, date(2026, 11, 20), date(2026, 11, 19), [4, 5])
+    assert "closing" not in block
+    assert render_session_block("demo-project", "goal", 3, date(2026, 11, 20), date(2026, 11, 19), [4, 5],
+                                closing="reached") == block + "\nclosing: reached"

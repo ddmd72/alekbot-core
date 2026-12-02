@@ -11,6 +11,7 @@ from src.domain.project_files import (
     CODE_VIEW_PLACEHOLDER,
     REGENERATED_PLACEHOLDER,
     creation_files,
+    creation_modules,
     insert_module_sections,
     module_skeleton_files,
 )
@@ -147,3 +148,30 @@ def test_with_brief_refuses_a_state_without_the_section():
     from src.domain.project_files import with_brief
     with pytest.raises(TemplateError, match="no owner-only section"):
         with_brief("## Focus\nx\n", _template(kind="people"), "Purpose: x")
+
+
+MATERIALS = AttachedModule(name="catalogue", params={"kind": "materials", "fields": ["ref", "use"]})
+
+
+@pytest.mark.parametrize("project_type", ["goal", "area"])
+def test_a_new_goal_or_area_starts_with_its_materials_ahead_of_the_chosen_modules(project_type):
+    learning = AttachedModule(name="learning")
+    glossary = AttachedModule(name="catalogue", params={"kind": "glossary"})
+    assert creation_modules(SHIPPED, project_type, []) == [MATERIALS]
+    assert creation_modules(SHIPPED, project_type, [learning, glossary]) == [MATERIALS, learning, glossary]
+    chosen = AttachedModule(name="catalogue", params={"kind": "materials", "fields": ["ref", "use", "owner"]})
+    assert creation_modules(SHIPPED, project_type, [chosen]) == [chosen]     # the owner's own is never doubled
+
+
+def test_the_materials_registry_is_among_the_creation_files_with_its_fields():
+    modules = creation_modules(SHIPPED, "goal", [])
+    template = SHIPPED.compose("demo-project", "goal", [(m.name, m.composition_params()) for m in modules])
+    files = creation_files(SHIPPED, "demo-project", "goal", modules, template)
+    assert files["projects/demo-project/materials.md"] == (
+        "# MA<n> · name · aliases · ref · use · description · status · first_seen · last_updated · provenance\n")
+    assert "Starting point: -" in files["projects/demo-project/state.md"]
+
+
+def test_an_unknown_type_has_no_creation_modules():
+    with pytest.raises(TemplateError):
+        creation_modules(SHIPPED, "novel", [])

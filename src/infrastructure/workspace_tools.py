@@ -30,19 +30,24 @@ if TYPE_CHECKING:
 
 _DESCRIPTION = (
     "Your workspace: files you keep for your own work between conversations and runs — a knowledge base you build "
-    "and follow. Use it when the user asks you to, when an instruction you are following (a skill, a reminder) names "
-    "a workspace file or asks you to keep state, or when a firing reminder carries a workspace file; not on your own "
-    "initiative otherwise. How to use a file is up to that instruction; when it says nothing, use your judgement. "
+    "and follow. It is opened by the user's request, by an instruction you work under (a skill, a project's skill, a "
+    "reminder) that names a workspace file, asks you to keep state or asks for files to be kept, or by a firing "
+    "reminder that carries a workspace file; without one of these it stays closed. "
+    "How to use a file is up to that instruction; when it says nothing, use your judgement. "
     '"Keep state in the workspace" means: keep one file for it, view it at the start, update it before you finish. '
-    "Folders: projects/ (one file per task or recurring job), references/ (where things live and how to find them), "
-    "scratch/ (drafts; deleted 7 days after the last write), binary_files/ (the only place for binary files — PDF, "
-    "images, scans: copy puts them there byte for byte; you cannot create or edit them and grep does not search "
-    "them; look at one with open_file and the ref workspace:binary_files/<name>); text files go to the other folders "
+    "Folders: projects/ (one file per task or recurring job; a project channel's folder projects/<project>/ holds its "
+    "state, notes, materials and files/), references/ (where things live and how to find them), "
+    "scratch/ (drafts; deleted 7 days after the last write), binary_files/ (binary files — PDF, "
+    "images, scans — that belong to no project) and projects/<project>/files/ (a project's binary files, which go "
+    "with it). Binary files live only in those two: copy puts them there byte for "
+    "byte; you cannot create or edit them and grep does not search them; look at one with open_file and the ref "
+    "workspace:binary_files/<name> or workspace:projects/<project>/files/<name>. Text files go to the other folders "
     "(copy accepts a text file for any of them). Files may grow: add new "
     "entries with insert at insert_line -1 (the end; no view needed), newest last, and read the latest with a negative "
     "offset (-50 = the last 50 lines); change existing text with str_replace. Write a long document by creating it "
-    "with the first part and adding the rest with insert -1. Facts about the user never go here: what "
-    "the user says reaches memory by itself; facts you read in a file or other source go through "
+    "with the first part and adding the rest with insert -1. Facts of the user's life beyond a project's work "
+    "never go here: what the user says reaches memory by itself, and a project's files keep only what its work "
+    "needs of where the user stands in it; facts you read in a file or other source go through "
     "propose_memory_facts, only when the user asks. Something to do at a given time is a reminder. Every change "
     "keeps the previous version: history shows who wrote each one, restore brings one back. If a view header says an "
     "earlier attempt of this same reminder fire wrote the file, its result may not have reached the user: view the "
@@ -75,7 +80,7 @@ def build_workspace_tool_declaration() -> Dict[str, Any]:
                 "path": {
                     "type": "string",
                     "description": (
-                        "Workspace path, e.g. projects/garden-shed.md: lowercase letters, digits, - _ . and /, starting "
+                        "Workspace path: lowercase letters, digits, - _ . and /, starting "
                         "with projects/, references/, scratch/ or binary_files/, with a file extension, "
                         f"at most {MAX_PATH_CHARS} characters. For view, history and grep also a folder (projects/) or \"\" for the whole workspace. "
                         "For copy: the destination."
@@ -97,8 +102,8 @@ def build_workspace_tool_declaration() -> Dict[str, Any]:
                     "type": "string",
                     "description": (
                         "grep: the text to search for, matched literally unless regex is true. With regex true, ^ and $ "
-                        "match the start and end of a LINE; list markers, indentation and markup before the text count "
-                        "as part of the line, so ^T1 will not match \"- T1\"."
+                        "match the start and end of a LINE, and list markers, indentation and markup before the text "
+                        "count as part of the line."
                     ),
                 },
                 "context": {
@@ -147,8 +152,8 @@ def build_workspace_tool_declaration() -> Dict[str, Any]:
                 "new_path": {
                     "type": "string",
                     "description": (
-                        "rename: the new path; it must not exist. A file in binary_files/ stays in binary_files/; "
-                        "nothing else can move into binary_files/."
+                        "rename: the new path; it must not exist. A file in binary_files/ stays in binary_files/ and a file in "
+                        "a project's files/ folder stays among binary files; nothing else can move into either."
                     ),
                 },
                 "source": {
@@ -157,7 +162,8 @@ def build_workspace_tool_declaration() -> Dict[str, Any]:
                         "copy: a chat file name from a [File: …] label, a delivered-document key, a drive file ref "
                         "exactly as the drive tool returned it, or a workspace path. A text file may be copied into "
                         "projects/, references/ or scratch/ (into projects/ to edit it later); a binary file only "
-                        "into binary_files/, which holds binary files only."
+                        "into binary_files/, which holds binary files only, or into a project's files/ folder "
+                        "(projects/<project>/files/)."
                     ),
                 },
             },

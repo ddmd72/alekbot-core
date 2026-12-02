@@ -54,7 +54,7 @@ project instead binds it to the channel; naming it in another channel moves it, 
 channel was archived gets a new one. The project command alone shows what the channel is bound to; with the word for
 listing it shows every project, the types and the modules; with the word for attaching it adds a module to the bound
 project; with the word for leaving it folds the session and makes the channel an ordinary chat again. The project and
-its files stay: a project never closes by itself.
+its files stay: a project never closes by itself, only when the owner closes it (below).
 
 The owner can also just say what the work is, in a private channel made for it or in the main chat. A projects
 specialist then proposes the whole setup at once: a name, the type, the modules, the brief, and the model it runs on,
@@ -75,6 +75,18 @@ conversation is long, the model proposal also offers "Switch and start fresh", w
 is done; if the fold fails, the project keeps its model and the assistant says so in the channel. On
 the first message after a switch the assistant says which model it now runs on. A module is offered once, when the work
 keeps returning to something a module would keep.
+
+When the work is done, given up or no longer kept, the owner says so in the project's channel, or names the project in
+the main chat, and the specialist proposes to close it ("Close project"). A goal closes as reached or dropped, an area
+as closed; when the owner's words do not say which, the specialist asks. The click moves the project to the archive:
+its channel becomes an ordinary chat again, the conversation is folded into its files a last time (for a goal with its
+lessons reviewed as a whole; for an area with what is left to tidy up), and the status in its passport says how it ended. A closed
+project's files stay and the assistant can still read them, its name stays taken, the list of projects shows it apart
+with the day and the outcome, and nothing of it changes. Its reminders are left as they are: when it still has some,
+the assistant lists them in the main chat, with when each fires next and how it repeats, and asks which to keep, move
+or cancel, so that the owner's answer there settles them. To take it up again, the
+owner says in a channel made for it that the channel is for this project, and the specialist proposes to reopen it
+there ("Reopen here"). Deleting an archived project is not built.
 
 The project keeps the model setting the owner had for the main assistant when it was created: one provider, one tier
 and one thinking effort for the whole project. The owner's turns and every background run delivered into the channel (the
@@ -102,7 +114,8 @@ history; whether that should change is an open question for the owner.
 What a project needs from its files follows from the shape of the work, not from its subject, so a project is created
 as one of a few types, each a preset over one shared core of sections:
 
-- a **Goal** holds progress toward a result: milestones, risks, what it waits for, and lessons once it ends;
+- a **Goal** holds progress toward a result: milestones, risks, what it waits for (from others and from the owner's own
+  commitments), notes on what the work has taught, and lessons learned as the work goes;
 - an **Area** holds an ongoing zone with no end: topics with their own notes, recurring checks, ideas, and goals it
   spawned. It may also be a topic of interest with no standard to keep.
 
@@ -111,7 +124,16 @@ outside events, with a chronology), are designed on the same parts and come next
 
 The shared core is the same in every type: a passport written by code (status, last fold, counts, the nearest date),
 the owner's brief, the current focus, what is due, the decisions in force, the open questions, the next step (never
-empty) and a handoff note of what was in flight at the pause.
+empty) and a handoff note of what was in flight at the pause. A decision is recorded with the day it was taken and
+what it rests on: the owner's own words, which code finds in his messages, or his yes to the assistant's proposal. A
+proposal he did not answer stays a proposal.
+
+What the work teaches is kept as knowledge, not as a diary: each point of a note carries its day and what it rests on
+(the owner, another member, a source, or the assistant's own conclusion and what it drew it from), and a correction is
+added beside what it corrects instead of erasing it. Every new Goal and Area starts with a register of its
+materials: what each one is, where it lives (a drive file, a web page, a file in the project's folder) and what it is
+for, so the owner never hands over the same material twice. A text the owner dictated or approved word for word is
+saved as a file in the project's folder.
 
 A **module** is data attached to any type, at creation or later: its files, a few rule lines for the assistant, a few
 rule lines for the fold and the checks the fold must pass. There are two:

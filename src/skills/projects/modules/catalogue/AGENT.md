@@ -41,3 +41,16 @@ duplicates.
   lines; the fold merges them.
 - Wherever else the project's files mention a catalogued thing - a note, another record - give its id next to its
   name, so the record stays the one place its details live. In what you say to the owner, ids are not needed.
+
+## The materials catalogue
+
+A Goal or an Area may keep a catalogue of the kind materials: one record per material the work uses, with where it
+lives and what it is for in this work. It exists so the owner never has to hand over the same material twice and you
+never fetch again what the project already has: before you ask him for a material, or search for one, grep
+materials.md for it. Its own fields come after the aliases:
+- ref says where the material is: a drive file by its drive: ref, a web page by its URL, a file of the project's folder
+  by workspace: followed by its path as the workspace tool names it. Code checks at the fold that a workspace: path
+  names a file that exists in the project's folder, so write the path the tool gave when the file was saved or read.
+- use says what the material is for in this work, so a later session can tell which one to open.
+Add a record when a material enters the work: the owner uploads or links one, you open a drive file or a page for the
+project, or you save a text the owner dictated or approved word for word. The other fields follow the rules above.

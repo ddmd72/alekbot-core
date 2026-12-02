@@ -321,6 +321,11 @@ path (the whole workspace).
   is binary.
 - `copy` of a text file (an upload, a drive file or a workspace file) may land in any folder EXCEPT `binary_files/`;
   the copy is then an ordinary editable file.
+- **Delta 2026-12-02 (project binaries):** a project's own `projects/<slug>/files/<name>` (that folder exactly, no deeper)
+  is a binary folder under the same rules as `binary_files/`: copy-only, no `create` / `str_replace` / `insert`, text
+  refused, grep skips it, `open_file` opens it by `workspace:projects/<slug>/files/<name>` (§12). A binary file stays
+  among binary files on `rename`. One predicate, `workspace.is_binary_path`. The binary files of a project go with it
+  (archive, cleanup); `binary_files/` is unchanged. The tool description (§7.1) names both folders.
 
 | Limit | Value | Why |
 |-------|-------|-----|
@@ -353,19 +358,22 @@ right after the `propose_memory_facts` block (`smart_response_agent.py:503-512`)
 **Description (draft, exact text):**
 
 > Your workspace: files you keep for your own work between conversations and runs — a knowledge base you build and
-> follow. Use it when the user asks you to, when an instruction you are following (a skill, a reminder) names a
-> workspace file or asks you to keep state, or when a firing reminder carries a workspace file; not on your own
-> initiative otherwise. How to use a file is up to that instruction; when it says nothing, use your judgement.
-> "Keep state in the workspace" means: keep one file for it, view it at the start, update it before you finish.
-> Folders: projects/ (one file per task or recurring job), references/ (where things live and how to find them),
-> scratch/ (drafts; deleted 7 days after the last write), binary_files/ (the only place for binary files — PDF,
-> images, scans: copy puts them there byte for byte; you cannot create or edit them and grep does not search them;
-> look at one with open_file and the ref workspace:binary_files/<name>); text files go to the other folders (copy
-> accepts a text file for any of them). Files may grow: add new entries with insert at insert_line -1 (the end; no
-> view needed), newest last, and read the latest with a negative offset (-50 = the last 50 lines); change existing
-> text with str_replace. Write a long document by creating it with the first part and adding the rest with insert -1.
-> Facts about the user never go here: what the
-> user says reaches memory by itself; facts you read in a file or other source go through propose_memory_facts, only
+> follow. It is opened by the user's request, by an instruction you work under (a skill, a project's skill, a reminder)
+> that names a workspace file, asks you to keep state or asks for files to be kept, or by a firing reminder that carries
+> a workspace file; without one of these it stays closed. How to use a file is up to that instruction; when it says
+> nothing, use your judgement. "Keep state in the workspace" means: keep one file for it, view it at the start, update
+> it before you finish. Folders: projects/ (one file per task or recurring job; a project channel's folder
+> projects/<project>/ holds its state, notes, materials and files/), references/ (where things live and how to find
+> them), scratch/ (drafts; deleted 7 days after the last write), binary_files/ (binary files — PDF, images, scans — that
+> belong to no project) and projects/<project>/files/ (a project's binary files, which go with it). Binary files live
+> only in those two: copy puts them there byte for byte; you cannot create or edit them and grep does not search them;
+> look at one with open_file and the ref workspace:binary_files/<name> or workspace:projects/<project>/files/<name>.
+> Text files go to the other folders (copy accepts a text file for any of them). Files may grow: add new entries with
+> insert at insert_line -1 (the end; no view needed), newest last, and read the latest with a negative offset (-50 = the
+> last 50 lines); change existing text with str_replace. Write a long document by creating it with the first part and
+> adding the rest with insert -1.
+> Facts of the user's life beyond a project's work never go here: what the user says reaches memory by itself, and a
+> project's files keep only what its work needs of where the user stands in it; facts you read in a file or other source go through propose_memory_facts, only
 > when the user asks. Something to do at a given time is a reminder. Every change keeps the previous version:
 > history shows who wrote each one, restore brings one back. If a view header says an earlier attempt of this same
 > reminder fire wrote the file, its result may not have reached the user: view the generation it names and work from
@@ -385,11 +393,11 @@ Flat object; only `command` is required. Unused parameters are ignored (models f
 | Parameter | Type | Used by | Description (abridged) |
 |-----------|------|---------|------------------------|
 | `command` | enum | all | `view` `create` `str_replace` `insert` `delete` `rename` `copy` `history` `restore` `grep` |
-| `path` | string | all | Workspace path, e.g. `projects/garden-shed.md`; for `view`/`history`/`grep` also a folder (`projects/`) or `""` for everything; for `copy` the destination. |
+| `path` | string | all | Workspace path; for `view`/`history`/`grep` also a folder (`projects/`) or `""` for everything; for `copy` the destination. |
 | `offset` | integer | view | First line to show (1-based); negative counts from the end (-50 = the last 50 lines); empty or 0 → 1. |
 | `limit` | integer | view | Number of lines; empty, 0 or negative → 2,000. |
 | `depth` | integer | view (folder) | Folder levels to open; empty, 0 or negative → 3. |
-| `pattern` | string | grep | What to search for; literal unless `regex` is true. With `regex`, `^` and `$` match the start and end of a LINE; list markers, indentation and markup before the text count as part of the line, so `^T1` will not match `- T1`. |
+| `pattern` | string | grep | What to search for; literal unless `regex` is true. With `regex`, `^` and `$` match the start and end of a LINE; list markers, indentation and markup before the text count as part of the line. |
 | `context` | integer | grep | Lines before and after each match; empty or negative → 1; at most 5. |
 | `ignore_case` | boolean | grep | Ignore case. |
 | `files_only` | boolean | grep | List files with match counts instead of lines (like `git grep -l`). |
@@ -823,6 +831,11 @@ Minimal support so copied documents work with the existing readers. `FileConvers
 - `FileManagementAgent._delete` (`:354-379`): refuses `workspace:` refs with "use the workspace tool's delete" (the
   `skill:` precedent at `:370`).
 - `open_file`'s description and `file_ref` schema (`agent_manifest.py:535-541, 603-608`) name `workspace:binary_files/<name>`.
+- **Delta 2026-12-02 (project binaries):** the opener accepts a `workspace:` ref wherever binary files live, which is
+  `binary_files/` and a project's own `projects/<slug>/files/<name>` (§6 delta): one predicate,
+  `workspace.is_binary_path`, asked by the opener (`drive_operations.py::_fetch_workspace`, which refuses any other
+  folder with "a workspace note; view it with the workspace tool"). `open_file`'s description names both folders. The
+  `binary_files/`-only rule below reads as "binary folders only".
 
 A byte read of any folder stays allowed in `FileConversionService` (needed for `from_file: workspace:scratch/…`);
 the `binary_files/`-only rule is `open_file`'s. A `workspace:` ref prefetched for another specialist (`create_pdf`,

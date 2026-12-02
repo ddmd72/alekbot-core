@@ -672,6 +672,59 @@ model|brief|rules` answer "tell me in the project's channel; I'll propose it". T
 built by code (built packages only; `MODEL_TIERS` and `billing.py` prices with fixed class thresholds). Map:
 `docs/05_building_blocks/project_channels/ENGINEERING.md` § 8.
 
+**Delta as built (2026-12-02, the lead rails).** The bot leads a project instead of mirroring the owner (alek-ops
+design `project_lead_rails.md`). The type skills open with that role and state the code-kept gates once (Save on a
+draft, status on the owner's word, `state.md`/`log.md` refused to the agent's tool, setup changes through the projects
+specialist) in place of the fences that repeated them; a first-session section sets the project up from the owner's
+opening message, and a later-session section holds the plan against the milestones. The Brief (and an Area's
+Standard) is drafted whole, the owner's settled points in his words and every open part a proposal named in the
+reason; the specialist proposes the Brief the same way. The project block says when the project was never folded
+(generation 0), so the first-session setup keys on code, not on the skeleton's placeholders. The Goal Brief gains a
+`Resources` line. The type `FOLD.md` texts follow the fold token's `owner_drafts`: the fold proposes, never writes,
+the owner-only section. The rails also carry the ways of working (alek-ops design `project_ways_of_working.md`): the
+type skills name the terms of the craft (finish line, milestone with what counts as reached, backward plan, pace and
+re-estimate, slip options, cycle and cycle goal, next step, Now list with a work-in-progress limit of three, Waiting
+for, parked, measurement, weekly review, retrospective, timebox, fresh start; for an Area the standard and cadence
+checks in place of the milestone terms), choose the way of working at setup from the shape of the work, and give each
+later session its moves; no board is replicated, a connected one is read at reviews. Template and code: the core's
+Next step holds at most three lines (a regenerated section's `max_lines`, checked at the fold); a Goal gains `Parked`
+(`PK`, cap 3; the Area's `Ideas` is its parked list); Goal and Area gain the agent's own `Agenda` (`AG`, cap 5,
+`move · trigger · since`, a retire needs a reason); the Goal Due view also lists Waiting for entries from their chase
+day on, so the owner's own commitments surface on their day; Focus carries the cycle goal and its end date (fold
+text). States written before gain the new sections at their next fold. The fold token's opening says precisely what
+the next session has in view: `state.md`, the newest part of the log (`recent_log`), the kept turns.
+
+**Delta as built (2026-12-02, knowledge kept across sessions).** What the project knows outlasts the session the way a
+careful lead's notes do (alek-ops design `project_lead_rails.md` §6, holes H1, H3-H9, H13; H2 and the binary folder
+are a parallel slice). A decision item is `decision · since:date · basis`: the basis is the owner's words quoted,
+each quote found by code in an owner turn of the folded session, or `accepted your proposal: <wording>`, his yes to
+a proposal; silence or a change of topic is no agreement; every added decision has a `[decision]` log line; a
+field-less decision line from before stays valid as the decision alone (no migration). A Goal gets notes
+(`notes/<subject>.md`, a `Notes` hub, the hub-link check generalised from Area's Topics); every note point is dated
+and marked by what it rests on, a correction is added beside what it corrects, and code leads each fold's batch with a
+dated line. Goal lessons may be written at any fold and are reviewed whole when the status becomes reached or dropped.
+The Goal Brief gains `Starting point`; later measurements go into progress log lines with their number. A dictated
+or approved text is saved as a file in the project's folder and linked by the fold. The owner's own commitment with a
+day goes into Waiting for with him as who; the agreed rhythm is a decision. Every new Goal and Area starts with a
+`materials` catalogue (`ref · use`; the type pack's `start_modules`, added at creation in one place), a `workspace:`
+ref must name a file of the project's folder (fold check), texts live under `materials/` and binaries under `files/`;
+the Area's suggested `sources` gave way to `materials` and keeps its prefix for projects that have one. Existing
+projects keep their modules. Map: `docs/05_building_blocks/project_channels/ENGINEERING.md` § 4 and § 6.
+
+**Delta as built (2026-12-02, close and reopen).** The text above has no end for a project; the code is this. The
+owner closes a project through the projects specialist (draft kind `archive`, button "Close project"), in its channel
+or by name in his primary chat, with an outcome from the type's `close_statuses` (a Goal: `reached` or `dropped`; an
+Area: `closed`, a final status added for it). The click records the close on the record (`archived`; refused while a
+fold's output is stored), writes the outcome into the Passport's status line, requests the `close` fold (the last one:
+its status is the outcome, it proposes no owner text, and a fold begun before the close stores nothing) and releases
+the channel as OFF does. A closed project keeps its files and its name, is listed apart, and is changed by nothing
+until it is reopened by a bind proposal of it (`BindPayload.reopens`). `$project` gains no word: a BIND of a closed
+project is refused. Reminders tied to the project are left as they are; when it has open ones, they are listed in the
+owner's primary chat with the question what to keep, move or cancel, stored in that session as a bare `[System: …]`
+frame plus the message (the memory-review pair; the consolidator discards it by its own rule), so Smart works the
+owner's answer. Deleting a closed project's data is not built.
+Map: `docs/05_building_blocks/project_channels/ENGINEERING.md` § 9.
+
 ### 5.7 Templates: project types and modules
 
 **Why types, not topics.** A template named after a topic (an olympiad, a novel) fits one project and is rebuilt for
@@ -765,14 +818,14 @@ sections placed inside the core, its log tags, its `SKILL.md` and `FOLD.md`. The
 
 | Type | What it mainly holds | The skill's focus | The fold's focus | Status values |
 |---|---|---|---|---|
-| Goal | progress toward a result | the next step toward the result; the plan kept honest against progress | moves milestones and progress, records decisions, sets the next step; writes Lessons when the status becomes reached or dropped | active / paused / reached / dropped |
+| Goal | progress toward a result | the next step toward the result; the plan kept honest against progress | moves milestones and progress, records decisions, sets the next step; writes Lessons when the work shows one, and the closing fold reviews them whole | active / paused / reached / dropped |
 | Work | a created or produced body of work (a novel, a design) | new material consistent with the canon; the work's own text written into its files | keeps new material consistent with the canon, moves unit statuses, opens and closes threads; flags a contradiction with the canon (a warning and a log line), never edits the canon silently; never rewrites the work's own files | active / paused / done |
 | Area | an ongoing zone with no end — a standard kept, or a topic of interest with no standard | understanding built up; checks kept on cadence | distils new material into topic notes and the topic hub; never records "progress" | active / dormant |
 | Case | an open matter driven by outside events | the current status and the next deadline | adds events to the chronology, recomputes status and deadlines, keeps the missing documents; keeps contradictions, never resolves them | open / waiting / resolved; reopens to open |
 
 | Type | The pack (class; id prefix: fields) | Other files | Catalogue instances it expects | Log tags beside the core's |
 |---|---|---|---|---|
-| Goal | Milestones (itemised; `MS`: milestone · target date · status) · Progress (regenerated) · Risks (itemised; `RK`; at most 7) · Waiting for (itemised; `WF`: who · what · since · next check) · Lessons (itemised; `LS`; written by the fold when the status becomes reached or dropped — there is no close command, and the project itself never closes) | — | — | `progress`, `milestone`, `risk`, `waiting`, `lesson` |
+| Goal | Milestones (itemised; `MS`: milestone · target date · status) · Progress (regenerated) · Risks (itemised; `RK`; at most 7) · Waiting for (itemised; `WF`: who · what · since · next check) · Lessons (itemised; `LS`; written by the fold at any fold where the session shows a change to how the work is done, and reviewed whole by the closing fold — the owner's close, §5.6 delta, ends the project; it never closes by itself) | — | — | `progress`, `milestone`, `risk`, `waiting`, `lesson` |
 | Work | Voice and rules (owner-only) · Canon (itemised; `C`: fact · where it was established) · Outline (itemised; `PT`: unit · draft / revision / done) · Open threads (itemised; `TH`: thread · introduced where · intended resolution · status) | the work's own text, files the agent writes; the fold never rewrites them | characters (`CH`), places (`PL`), terms (`GL`) | `draft`, `revision`, `canon`, `thread`, `contradiction` |
 | Area | Topics (itemised; `T`: one line · link to `topics/<topic>.md` — a hub) · Recurring checks (itemised; `RC`: what · cadence · last done) · Ideas (itemised; `ID`; capped: over the cap the fold retires the oldest itself, code only enforces the cap) · Spawned goals (itemised; `SG`: pointer to a Goal project) | `topics/<topic>.md`: the agent writes it while working; the fold appends distilled points (creating it for a new topic), never rewrites it | glossary (`GL`), sources (`SR`) | `note`, `check`, `idea`, `spawn` |
 | Case | Current status (regenerated) · Deadlines (itemised; `DL`: date · what · source of the deadline · consequence · status) · Issues (itemised; `IS`) · Waiting for (itemised; `WF`) · Missing documents (itemised; `MD`: documents expected but not yet in hand, kept by the model) · Gaps (regenerated, by code: date ranges of the chronology with no events) | `chronology.md`, an append-only registry apart from `log.md`: `EV` id · event date · entry date · event · source · provenance (owner / document / member / inferred) · significance | parties (`PA`), documents (`DC`) | `event`, `deadline`, `issue`, `waiting`, `status`, `contradiction` |

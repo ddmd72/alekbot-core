@@ -9,7 +9,9 @@ from src.domain.project_template import ProjectTemplate
 GOAL: Dict[str, Any] = {
     "type": "goal",
     "max_chars": 12000,
+    "notes_folder": "notes",
     "status_values": ["active", "paused", "reached", "dropped"],
+    "close_statuses": ["reached", "dropped"],
     "log_tags": ["progress", "milestone", "risk", "waiting", "lesson"],
     "sections": [
         {"heading": "Milestones", "class": "itemised", "id_prefix": "MS", "max_items": 20,
@@ -18,8 +20,14 @@ GOAL: Dict[str, Any] = {
         {"heading": "Risks", "class": "itemised", "id_prefix": "RK", "max_items": 7},
         {"heading": "Waiting for", "class": "itemised", "id_prefix": "WF", "max_items": 15,
          "fields": ["who", "what", "since:date", "next_check:date"]},
+        {"heading": "Parked", "class": "itemised", "id_prefix": "PK", "max_items": 3},
         {"heading": "Lessons", "class": "itemised", "id_prefix": "LS", "max_items": 15},
+        {"heading": "Notes", "class": "itemised", "id_prefix": "N", "max_items": 25, "fields": ["subject", "note"]},
+        {"heading": "Agenda", "class": "itemised", "id_prefix": "AG", "max_items": 5,
+         "fields": ["move!", "trigger!", "since:date!"]},
     ],
+    "catalogues": {"materials": "MA"},
+    "start_modules": [{"name": "catalogue", "params": {"kind": "materials", "fields": ["ref", "use"]}}],
 }
 
 WORK: Dict[str, Any] = {
@@ -44,7 +52,8 @@ AREA: Dict[str, Any] = {
     "max_chars": 12000,
     "brief_heading": "Standard",
     "notes_folder": "topics",
-    "status_values": ["active", "dormant"],
+    "status_values": ["active", "dormant", "closed"],
+    "close_statuses": ["closed"],
     "log_tags": ["note", "check", "idea", "spawn"],
     "sections": [
         {"heading": "Topics", "class": "itemised", "id_prefix": "T", "max_items": 40, "fields": ["topic", "note"]},
@@ -52,8 +61,12 @@ AREA: Dict[str, Any] = {
          "fields": ["what", "cadence:cadence", "last_done:date"]},
         {"heading": "Ideas", "class": "itemised", "id_prefix": "ID", "max_items": 3},
         {"heading": "Spawned goals", "class": "itemised", "id_prefix": "SG", "max_items": 20},
+        {"heading": "Agenda", "class": "itemised", "id_prefix": "AG", "max_items": 5,
+         "fields": ["move!", "trigger!", "since:date!"]},
     ],
-    "catalogues": {"glossary": "GL", "sources": "SR"},
+    "catalogues": {"glossary": "GL", "materials": "MA"},
+    "retired_catalogues": {"sources": "SR"},
+    "start_modules": [{"name": "catalogue", "params": {"kind": "materials", "fields": ["ref", "use"]}}],
 }
 
 CASE: Dict[str, Any] = {

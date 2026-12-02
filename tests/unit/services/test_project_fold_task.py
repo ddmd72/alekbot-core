@@ -27,6 +27,7 @@ from src.domain.project import (
     ProjectTurnDraft,
     TurnKind,
 )
+from src.domain.project_catalogue import section_text
 from src.domain.project_fold import parse_fold_output
 from src.domain.project_fold_request import FoldCallResult
 from src.domain.project_fold_task_keys import FOLD_ORIGIN
@@ -57,11 +58,13 @@ SECTIONS = {"Focus": "Topic alpha.", "Progress": "Progress one.", "Next step": "
             "Handoff": "Nothing in flight."}
 AREA_SECTIONS = {k: v for k, v in SECTIONS.items() if k != "Progress"}
 Q1_ADD = {"op": "add", "id": "Q1", "fields": {"item": "Item one", "key_idea": "Idea one", "topic": "alpha"}}
+# A decision as the fold writes it: since its day, and the owner's words quoted from a turn of the folded session.
+D1_TEXT = 'the venue changed · 2026-11-02 · "Owner message"'
 
 
 def _fold(**over: Any) -> Dict[str, Any]:
     fold: Dict[str, Any] = {"sections": dict(SECTIONS), "status": "active",
-                            "items": [{"op": "add", "id": "D1", "text": "the venue changed"}], "records": [Q1_ADD],
+                            "items": [{"op": "add", "id": "D1", "text": D1_TEXT}], "records": [Q1_ADD],
                             "log": ["- 2026-11-02 [decision] D1 the venue changed"], "keep": [], "off_topic": []}
     fold.update(over)
     return fold
@@ -323,7 +326,7 @@ async def test_blocks_given_to_the_fold(kit_db):
     assert call["live_state"] == GOAL_SKELETON["state.md"]
     blocks = call["blocks"]
     assert set(blocks) == {"fold_rules", "template", "session", "registry_lines", "views"}
-    assert "next free id: MS1, RK1, WF1, LS1, D1, OQ1, Q10, M1" in blocks["template"]
+    assert "next free id: MS1, RK1, WF1, PK1, LS1, N1, AG1, D1, OQ1, Q10, M1" in blocks["template"]
     assert "type: goal" in blocks["session"] and "turns: 1–4 (4)" in blocks["session"]
     assert "fold date: 2026-11-02" in blocks["session"] and "generation: 0" in blocks["session"]
     assert "Q4 · Item four" in blocks["registry_lines"] and "Q9" not in blocks["registry_lines"]
@@ -342,7 +345,8 @@ async def test_session_start_is_the_first_folded_turns_day(kit_db):
     await world.create()
     await world.turns(1, at=T0 - timedelta(days=1))
     await world.turns(1)
-    world.answers = [_fold(log=["- 2026-11-01 [progress] began on the first day"])]
+    world.answers = [_fold(log=["- 2026-11-01 [progress] began on the first day",
+                                "- 2026-11-02 [decision] D1 the venue changed"])]
     assert (await world.deliver())[0]["status"] == "folded"
     assert "session start: 2026-11-01" in world.calls[0]["blocks"]["session"]
     assert "## Session 2026-11-01 – 2026-11-02 · turns 1–2" in world.live(LOG)
@@ -416,7 +420,7 @@ async def test_fold_writes_state_registries_notes_then_log_then_archive_then_cut
     text = world.live(archive[0])
     assert "## Turn 1 · 2026-11-02 09:01 UTC · owner" in text and "## Turn 3" not in text
     assert "Tool call: workspace({})" in text
-    assert world.live(NOTE) == "Topic alpha starts here.\n"
+    assert world.live(NOTE) == "### 2026-11-02 (fold)\nTopic alpha starts here.\n"
     project = await world.project()
     assert project.session.generation == 1 and project.session.kept_seqs == [3]
     assert project.session.active_from_seq == 4 and project.pending_fold_id is None
@@ -455,7 +459,7 @@ async def test_a_redelivery_recomputes_from_the_input_versions_not_the_live_file
     await world.create()
     world.ws.seed(U, STATE, GOAL_SKELETON["state.md"].replace("## Open questions\n", "## Open questions\nOQ1 which day\n"))
     await world.turns(2)
-    world.answers = [_fold(items=[{"op": "add", "id": "D1", "text": "the venue changed"},
+    world.answers = [_fold(items=[{"op": "add", "id": "D1", "text": D1_TEXT},
                                   {"op": "retire", "id": "OQ1"}])]
     world.before_put(REVIEW, _crash)                     # state.md landed: the live file already holds D1
     with pytest.raises(RuntimeError):
@@ -658,9 +662,10 @@ async def test_an_abandoned_fold_leaves_the_baseline_of_the_generation_unchanged
     assert (await world.deliver())[0]["status"] == "folded"
     before = await world.store.get_fold_baseline(U, SLUG)
     await world.turns(1)
-    world.answers = [_quiet(items=[{"op": "add", "id": "D2", "text": "second decision"}])]
+    world.answers = [_quiet(items=[{"op": "add", "id": "D2", "text": 'second decision · 2026-11-02 · "Owner message"'}],
+                            log=["- 2026-11-02 [decision] D2 second decision"])]
     world.before_put(STATE, lambda: world.ws.seed(U, STATE, world.live(STATE).replace(
-        "D1 the venue changed", "D1 the venue changed\nD2 an outside decision")))
+        f"D1 {D1_TEXT}", f"D1 {D1_TEXT}\nD2 an outside decision")))
     assert await world.deliver() == ({"status": "abandoned"}, 200)
     assert await world.store.get_fold_baseline(U, SLUG) == before
 
@@ -1014,7 +1019,7 @@ async def test_the_owner_texts_a_fold_proposes_are_drafted_and_posted_to_the_pro
 
 async def test_a_proposal_its_checks_refuse_becomes_a_warning_line_and_the_fold_stands(kit_db):
     world = await _draft_world(kit_db)
-    same = {"target": "brief", "text": "Purpose: -\nDone when: -\nOut of scope: -\nConstraints: -",
+    same = {"target": "brief", "text": section_text(GOAL_SKELETON["state.md"], "Brief"),
             "reason": "Nothing new."}
     world.answers = [_fold(owner_drafts=[same, RULES_PROPOSAL])]
     assert await world.deliver() == ({"status": "folded"}, 200)
@@ -1129,3 +1134,114 @@ async def test_a_fresh_switch_with_nothing_to_fold_applies_at_once(kit_db):
     project = await world.project()
     assert (project.execution, project.pending_execution, project.model_notice) == (SWITCH_TO, None, True)
     assert world.calls == [] and world.notices == []
+
+
+# ------------------------------------------------------------------------------------------------ knowledge kept
+# A decision's quoted basis is checked against the folded owner turns, at the call and at a re-apply; a material's
+# workspace ref against the live files of the project's folder.
+
+def _decision(basis: str) -> Dict[str, Any]:
+    return _fold(items=[{"op": "add", "id": "D1", "text": f"the venue changed · 2026-11-02 · {basis}"}])
+
+
+async def test_a_decision_quoting_the_owners_turn_folds_and_one_quoting_no_owner_is_refused(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_decision('"owner   MESSAGE 1"')]
+    assert (await world.deliver())[0]["status"] == "folded"
+    assert 'the venue changed · 2026-11-02 · "owner   MESSAGE 1"' in world.live(STATE)
+    other = await _world(kit_db)
+    other.answers = [_decision('"words of nobody here"'), _decision('"words of nobody here"')]
+    assert await other.deliver() == ({"status": "retry"}, 503)
+    assert "decision_quote_not_owners" in other.calls[1]["blocks"]["check_failures"]
+
+
+async def test_a_reapplied_decision_is_checked_against_the_folded_owner_turns(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_decision('"owner message 2"')]
+    world.before_put(STATE, _crash)
+    with pytest.raises(RuntimeError):
+        await world.deliver()
+    assert (await world.deliver("new"))[0]["status"] == "folded"
+    assert '"owner message 2"' in world.live(STATE)
+
+
+MATERIALS_MODULE = ("catalogue", {"kind": "materials", "fields": ["ref", "use"]})
+MATERIALS = BASE + "materials.md"
+MATERIAL_HEADING = "# MA<n> · name · aliases · ref · use · description · status · first_seen · last_updated · provenance\n"
+
+
+def _material_row(path: str) -> str:
+    return f"MA1 · Material one · - · workspace:{path} · Use one · - · active · 2026-11-02 · - · owner\n"
+
+
+async def test_a_material_ref_to_a_file_of_the_project_folds(kit_db):
+    world = await _world(kit_db, modules=(MATERIALS_MODULE,))
+    world.ws.seed(U, BASE + "materials/one.md", "Text one.\n")
+    world.ws.seed(U, MATERIALS, MATERIAL_HEADING + _material_row(BASE + "materials/one.md"))
+    world.answers = [_quiet()]
+    assert (await world.deliver())[0]["status"] == "folded"
+
+
+async def test_a_material_ref_to_no_file_fails_its_check_and_the_fold_answers_again(kit_db):
+    world = await _world(kit_db, modules=(MATERIALS_MODULE,))
+    world.ws.seed(U, MATERIALS, MATERIAL_HEADING + _material_row(BASE + "materials/gone.md"))
+    world.answers = [_quiet(), _quiet()]
+    assert await world.deliver() == ({"status": "retry"}, 503)
+    assert "material_ref_missing" in world.calls[1]["blocks"]["check_failures"]
+    assert await world.store.get_pending_fold(U, SLUG) is None
+
+
+async def test_without_a_ref_field_the_project_folder_is_not_listed(kit_db, monkeypatch):
+    world = await _world(kit_db)
+    listed: List[str] = []
+
+    async def live_paths(user_id: str, folder: str) -> List[str]:
+        listed.append(folder)
+        return []
+    monkeypatch.setattr(world.files, "live_paths", live_paths)
+    world.answers = [_decision("accepted your proposal: move the venue")]
+    assert (await world.deliver())[0]["status"] == "folded"
+    assert listed == []
+
+
+# --- the owner's close of a project: its last fold -------------------------------------------------------------------
+
+def _closed(outcome: str = "reached"):
+    from src.domain.project import ProjectArchive
+    return ProjectArchive(outcome=outcome, archived_at=NOW)
+
+
+async def test_a_closed_project_folds_on_no_trigger_but_its_close(kit_db):
+    world = await _world(kit_db)
+    await world.store.archive_project(U, SLUG, _closed())
+    for trigger in ("idle", "ceiling", "new", "unbind"):
+        assert await world.deliver(trigger) == ({"status": "archived"}, 200)
+    assert world.calls == [] and await world.store.get_pending_fold(U, SLUG) is None
+
+
+async def test_the_close_fold_is_told_the_outcome_writes_it_as_the_status_and_proposes_no_owner_text(kit_db):
+    world = await _draft_world(kit_db)
+    await world.store.archive_project(U, SLUG, _closed("dropped"))
+    world.answers = [_fold(status="active", owner_drafts=[BRIEF_PROPOSAL, RULES_PROPOSAL])]
+    assert await world.deliver("close") == ({"status": "folded"}, 200)
+    assert world.calls[0]["blocks"]["session"].endswith("\nclosing: dropped")
+    assert "\nstatus: dropped\n" in world.live(STATE)
+    assert world.posted == [] and world.db.collection("eval_project_drafts").docs == {}
+    project = await world.project()
+    assert (project.session.generation, project.archived) == (1, _closed("dropped"))
+
+
+async def test_a_fold_whose_call_spans_the_close_stores_nothing(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    call = world.task._run_fold
+
+    async def closed_meanwhile(*args):
+        answer = await call(*args)
+        await world.store.archive_project(U, SLUG, _closed())
+        return answer
+    world.task._run_fold = closed_meanwhile
+    assert await world.deliver() == ({"status": "stale"}, 200)
+    project = await world.project()
+    assert (project.pending_fold_id, project.session.generation) == (None, 0)
+    assert world.fold_versions(STATE) == []

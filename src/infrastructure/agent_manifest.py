@@ -610,7 +610,8 @@ FILE_MANAGEMENT = AgentDescriptor(
             'Requires: context={"file_ref": "<filename from file label>"} '
             "Also opens skill files listed under 'Files' in a loaded skill: pass the ref as "
             "shown, e.g. skill:<name>/<path>."
-            " Also opens copies kept in the workspace: pass workspace:binary_files/<name>."
+            " Also opens copies kept in the workspace: pass workspace:binary_files/<name> or "
+            "workspace:projects/<project>/files/<name>."
         ),
         Intent.DELETE_FILE: (
             "Delete a chat file ([File: ...] label) from storage. A drive file ([Drive: ...] label) "

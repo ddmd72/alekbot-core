@@ -38,7 +38,7 @@ async def world():
 async def test_the_context_carries_the_key_the_setting_and_the_block(world):
     ctx = await world.service.load("u1", SLUG)
     assert ctx.provenance_key == "amber-falcon-river" and ctx.execution == SETTING and ctx.slug == SLUG
-    assert ctx.block == render_project_block(SLUG, "", "", "Topic alpha: open", "n0nce1234")
+    assert ctx.block == render_project_block(SLUG, "", "", "Topic alpha: open", "n0nce1234", generation=0)
 
 
 async def test_a_missing_project_is_none(world):
@@ -50,7 +50,7 @@ async def test_rules_and_the_template_skill_are_in_the_block():
     await w.create()
     w.workspace.seed("u1", project_rules_path(SLUG), "Answer in short lines.")
     block = (await w.service.load("u1", SLUG)).block
-    assert block == render_project_block(SLUG, "Procedure: keep the log.", "Answer in short lines.", "Topic alpha: open", "n0nce1234")
+    assert block == render_project_block(SLUG, "Procedure: keep the log.", "Answer in short lines.", "Topic alpha: open", "n0nce1234", generation=0)
 
 
 async def test_the_block_is_the_same_object_while_nothing_changed(world):
@@ -200,12 +200,12 @@ async def test_the_skill_source_receives_the_project_and_an_attach_rebuilds_the_
     first = await w.service.load("u1", SLUG)
     assert seen == [SLUG] and first.has_skill
     assert first.block == render_project_block(SLUG, packages.types["goal"].skill_text, "", "Topic alpha: open",
-                                               "n0nce1234")
+                                               "n0nce1234", generation=0)
     await w.store.attach_module("u1", SLUG, AttachedModule(name="learning"), expected_count=0)
     second = await w.service.load("u1", SLUG)
     assert second.block != first.block
     assert second.block == render_project_block(SLUG, packages.skill_text("goal", ["learning"]), "",
-                                                "Topic alpha: open", "n0nce1234")
+                                                "Topic alpha: open", "n0nce1234", generation=0)
 
 
 def test_the_composed_source_is_the_type_then_the_module_texts():
@@ -239,3 +239,45 @@ def test_an_unknown_type_or_an_empty_text_gives_no_procedure(caplog):
     silent = ProjectPackages(types={ProjectType.GOAL: replace(packages.types[ProjectType.GOAL], skill_text="")},
                              modules=packages.modules)
     assert project_skill_source(silent)(project.model_copy(update={"template": "goal"})) is None
+
+
+# --- the first session (the lead rails): the block carries the record's generation -----------------------------------
+
+async def test_the_block_says_first_session_until_the_first_cut_and_not_after():
+    w = World(skill=("v1", "Procedure: keep the log."))
+    await w.create()
+    before = (await w.service.load("u1", SLUG)).block
+    assert "This is the project's first session" in before
+    assert before == render_project_block(SLUG, "Procedure: keep the log.", "", "Topic alpha: open", "n0nce1234",
+                                          generation=0)
+    await _cut(w)
+    after = await w.service.load("u1", SLUG)
+    assert after.generation == 1
+    assert "This is the project's first session" not in after.block
+    assert after.block == render_project_block(SLUG, "Procedure: keep the log.", "", "Topic beta: done", "n0nce1234",
+                                               generation=1)
+
+
+# --- the log's recent tail (design H2) ------------------------------------------------------------------------------
+
+LOG_PATH = "projects/demo-project/log.md"
+LOG_TEXT = "# Log\n\n## Session 2026-11-01 – 2026-11-02 · turns 1–9\n\n- 2026-11-02 [decision] Chose the cedar boards.\n"
+
+
+async def test_the_block_holds_the_logs_tail(world):
+    world.workspace.seed("u1", LOG_PATH, LOG_TEXT)
+    block = (await world.service.load("u1", SLUG)).block
+    assert "recent_log:" in block and "Chose the cedar boards." in block
+
+
+async def test_no_log_means_no_log_key(world):
+    assert "recent_log" not in (await world.service.load("u1", SLUG)).block
+
+
+async def test_the_log_tail_is_rebuilt_on_a_new_generation_only(world):
+    first = (await world.service.load("u1", SLUG)).block
+    world.workspace.seed("u1", LOG_PATH, LOG_TEXT)
+    assert (await world.service.load("u1", SLUG)).block is first    # the log alone does not change the stamp
+    await _cut(world)
+    second = (await world.service.load("u1", SLUG)).block
+    assert "recent_log" not in first and "Chose the cedar boards." in second

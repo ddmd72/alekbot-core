@@ -4,10 +4,11 @@
 The owner describes the work; the specialist proposes a type and modules with a reason for each. It can only propose
 what is built, and it must not invent a module's purpose or parameters, so code writes the catalogue from the loaded
 packages: each type with its purpose (the `description` of its `SKILL.md` front matter), the heading of its owner-only
-section and how that section starts in the skeleton (the Brief the specialist drafts fills it), and the catalogues it
-expects; each module with its purpose (the first paragraph of its `AGENT.md`) and its parameters (`module.yaml`). A type
-of the vocabulary with no package (Work, Case) is named as not built, so the specialist says so and proposes the nearest
-built one instead of a type that cannot be created.
+section and how that section starts in the skeleton (the Brief the specialist drafts fills it), the modules a new
+project of it is created with (never proposed again) and the catalogue kinds it suggests; each module with its purpose
+(the first paragraph of its `AGENT.md`) and its parameters (`module.yaml`). A type of the vocabulary with no package
+(Work, Case) is named as not built, so the specialist says so and proposes the nearest built one instead of a type that
+cannot be created.
 
 Public interface:
     package_purpose(text) -> str                 a package text's purpose line
@@ -16,13 +17,14 @@ Public interface:
 """
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import List, Mapping, Optional
 
-from .project_composition import ModuleSpec
+from .project_composition import ModuleSpec, ParamValue
 from .project_packages import ProjectPackages, TypePackage
 from .project_template import ProjectType
 
 _STATE_FILE = "state.md"
+_KIND_PARAM = "kind"
 
 
 def package_purpose(text: str) -> str:
@@ -75,11 +77,22 @@ def _type_lines(name: str, package: TypePackage) -> List[str]:
     start = section_text(package.skeleton.get(_STATE_FILE, ""), pack.brief_heading)
     shape = f", which starts as: {' | '.join(start.splitlines())}" if start else ""
     lines.append(f"  Its owner-only section is '{pack.brief_heading}'{shape}.")
-    if pack.catalogues:
-        kinds = ", ".join(f"{kind}: {prefix}" for kind, prefix in sorted(pack.catalogues.items()))
+    started = {params.get(_KIND_PARAM) for _, params in pack.start_modules}
+    if pack.start_modules:
+        modules = "; ".join(_start_module(name, params) for name, params in pack.start_modules)
+        lines.append(f"  A new project of this type is created with these modules already attached, so a proposal of "
+                     f"a new one leaves them out: {modules}.")
+    suggested = {kind: prefix for kind, prefix in pack.catalogues.items() if kind not in started}
+    if suggested:
+        kinds = ", ".join(f"{kind}: {prefix}" for kind, prefix in sorted(suggested.items()))
         lines.append(f"  When the work needs a catalogue of one of these kinds, give the catalogue module that kind; its "
                      f"ids then take the fixed prefix: {kinds}.")
     return lines
+
+
+def _start_module(name: str, params: Mapping[str, ParamValue]) -> str:
+    values = [f"{key} {value if isinstance(value, str) else ', '.join(value)}" for key, value in params.items()]
+    return f"{name} ({'; '.join(values)})" if values else name
 
 
 def _parameters(spec: ModuleSpec) -> str:

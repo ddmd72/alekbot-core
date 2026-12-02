@@ -379,13 +379,16 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   3300 s), and the `ceiling` fold at once when the prompt of the turn's last model call (every input leg) was above
   `PROJECT_FOLD_CEILING_TOKENS` (default 150000); the owner's `$new` / `$reset` in the workroom, and his "Switch and start
   fresh" click on a model proposal, enqueue `new` at once (and acknowledge it); `unbind` is reserved for `$project off`
-  and the "Unbind" click on the projects specialist's proposal, which runs the same OFF. A fold drops the `state.md`
+  and the "Unbind" click on the projects specialist's proposal, which runs the same OFF; `close` is enqueued by the
+  owner's "Close project" click (the project's last fold, the only trigger a closed project folds on: its status is
+  the close's outcome). A fold drops the `state.md`
   sections of a module detached since the last cut (`dropped_headings`). A `new` fold settles a fresh model switch
   waiting for it (`pending_execution`): its cut applies it, `empty` applies it at once, a final `failed` or
   `stale_frame` drops it with an owner notice in the project's channel (`PROJECT_MODEL_NOT_SWITCHED`). Body `{user_id, slug, generation, trigger, seq}`;
   dedup key `<user>:<slug>:<generation>:<trigger>:<seq>` (`fold_dedup_key`), so one turn's triggers never merge and a
   redelivered owner turn enqueues each once. A failed enqueue is logged at error level and the turn goes on. The
   runner answers 400 on a malformed body; 200 `skipped` (an inactive or unknown user, no fold agent), `no_project`,
+  `archived` (a closed project and a trigger other than `close`; nothing is called),
   `stale` (the session was cut since the enqueue), `superseded` (an `idle` fold with a later owner turn, stored or
   under way for less than 30 minutes), `empty` (no turn since the last cut), `stale_frame` (no usable request frame),
   `folded`, `done` (another delivery finished the same fold), `abandoned` (an outside edit made the stored output

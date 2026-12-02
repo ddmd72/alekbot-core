@@ -127,7 +127,7 @@ class ProjectTextService:
         """Write the `brief` or `rules` draft `code` (module docstring); `ProjectDraftRefused` otherwise. Backend errors
         propagate."""
         project = await self._store.get_project(draft.user_id, draft.slug)
-        if project is None or project.bound_channel is None:
+        if project is None or project.bound_channel is None or project.archived is not None:
             raise ProjectDraftRefused(SaveRefusal.NO_PROJECT, draft)
         await self._check(draft.user_id, draft.slug, draft.payload.text, draft.reason, None, draft)
         if draft.kind is ProjectDraftKind.RULES:

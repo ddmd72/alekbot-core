@@ -23,11 +23,13 @@ MAX_PATH_EXTRA_LOG_BYTES: Final[int] = 256 * 1024
 
 
 class FoldTrigger(str, Enum):
-    """What raised the fold (§5.5 Triggers): the owner's quiet, the prompt size, `$new`, `$project off`."""
+    """What raised the fold (§5.5 Triggers): the owner's quiet, the prompt size, `$new`, `$project off`, the owner's
+    close of the project (its last fold, which records the close's outcome)."""
     IDLE = "idle"
     CEILING = "ceiling"
     NEW = "new"
     UNBIND = "unbind"
+    CLOSE = "close"
 
 
 def fold_dedup_key(record_id: str, generation: int, trigger: FoldTrigger, seq: int) -> str:

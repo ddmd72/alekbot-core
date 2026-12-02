@@ -81,6 +81,17 @@ class FoldCheck(str, Enum):
     # --- C1 review round 3: a defect of the old state never blocks (code repairs it, with a warning)
     REGISTRY_LINE_QUARANTINED = "registry_line_quarantined"
     REGISTRY_ID_CANONICALISED = "registry_id_canonicalised"
+    # --- knowledge kept across sessions: decisions with a basis, materials by reference
+    DECISION_BASIS_UNGROUNDED = "decision_basis_ungrounded"
+    DECISION_QUOTE_NOT_OWNERS = "decision_quote_not_owners"
+    DECISION_WITHOUT_OWNER_TURN = "decision_without_owner_turn"
+    DECISION_NOT_LOGGED = "decision_not_logged"
+    MATERIAL_REF_MISSING = "material_ref_missing"
+    # --- ways of working: the Now list's limit, the agent's own Agenda
+    REGENERATED_SECTION_TOO_LONG = "regenerated_section_too_long"
+    AGENDA_RETIRE_NO_REASON = "agenda_retire_no_reason"
+    # --- a final status comes only from the owner's close
+    STATUS_SET_BY_CLOSE_ONLY = "status_set_by_close_only"
 
 
 @dataclass(frozen=True)

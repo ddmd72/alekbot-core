@@ -193,6 +193,8 @@ notes:update_self_reminder.text  # stored tests/unit/agents/test_notes_agent_too
 projects:get_project.slug  # read-only reading tool, changes nothing
 projects:propose_bind.reason  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_bind_proposal_is_stored_in_its_draft
 projects:propose_bind.slug  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_bind_proposal_is_stored_in_its_draft
+projects:propose_close.outcome  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_close_proposal_is_stored_in_its_draft
+projects:propose_close.reason  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_close_proposal_is_stored_in_its_draft
 projects:propose_model.offer_fresh_start  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_model_and_an_unbind_proposal_is_stored_in_its_draft
 projects:propose_model.provider  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_model_and_an_unbind_proposal_is_stored_in_its_draft
 projects:propose_model.reason  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_model_and_an_unbind_proposal_is_stored_in_its_draft

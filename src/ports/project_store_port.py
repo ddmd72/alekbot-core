@@ -10,6 +10,8 @@ from ..domain.project import (
     ModuleDetach,
     PendingFold,
     Project,
+    ProjectArchive,
+    ProjectArchiving,
     ProjectExecutionSetting,
     ProjectSession,
     ProjectTurn,
@@ -80,6 +82,18 @@ class ProjectStorePort(ABC):
         read: `NO_PROJECT` when there is no such project; `FOLD_PENDING` when a pending fold is stored (it was computed
         with the module); `CHANGED` when the record's modules are not `expected` (the list the caller read and checked),
         or `module` is not among them; else `DETACHED`. Nothing is written on any other outcome."""
+
+    @abstractmethod
+    async def archive_project(self, user_id: str, slug: str, archive: ProjectArchive) -> ProjectArchiving:
+        """Close the project (`Project.archived` = `archive`), in one transaction with the record read: `NO_PROJECT`
+        when there is no such project; `FOLD_PENDING` when a pending fold is stored (computed without the close, it
+        would take the generation from the close's own fold); `ALREADY_ARCHIVED` when it is closed already (the stored
+        close stands, nothing is written); else `ARCHIVED`. The bound channel is not touched here."""
+
+    @abstractmethod
+    async def reopen_project(self, user_id: str, slug: str) -> Optional[ProjectArchive]:
+        """Clear `Project.archived` in one transaction with its read and return the close it cleared; None (nothing
+        written) when the project is not closed or there is no such project."""
 
     @abstractmethod
     async def set_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting, *,
@@ -159,7 +173,8 @@ class ProjectStorePort(ABC):
         """Store the fold's output and its range for its generation unless one is stored already, and return the stored
         pending fold:
         `fold` itself when it was stored, the earlier fold of the same generation otherwise (the caller re-applies that
-        one). None (nothing written) when the record's generation is not `fold.generation` or there is no such project.
+        one). None (nothing written) when the record's generation is not `fold.generation`, when the project is closed
+        (`archived`) and `fold` is not its closing fold (`fold.closing`), or there is no such project.
         A fold whose range is impossible for the generation (the same check `commit_cut` makes) raises ValueError and
         stores nothing; a range valid when stored stays valid for its generation, since `next_seq` and the current
         turns only grow until the cut.

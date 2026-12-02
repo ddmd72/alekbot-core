@@ -41,10 +41,12 @@ class TestDeclaration:
 
     def test_the_description_names_the_folder_rule(self):
         d = build_workspace_tool_declaration()["description"]
-        assert ("binary_files/ (the only place for binary files — PDF, images, scans: copy puts them there byte for "
-                "byte; you cannot create or edit them and grep does not search them; look at one with open_file and "
-                "the ref workspace:binary_files/<name>); text files go to the other folders (copy accepts a text file "
-                "for any of them).") in d
+        assert ("binary_files/ (binary files — PDF, images, scans — that belong to no project) and "
+                "projects/<project>/files/ (a project's binary files, which go with it). Binary files live only in "
+                "those two: copy puts them there byte for byte; you cannot create or edit them and grep does not "
+                "search them; look at one with open_file and the ref workspace:binary_files/<name> or "
+                "workspace:projects/<project>/files/<name>. Text files go to the other folders (copy accepts a text "
+                "file for any of them).") in d
         assert " files/ " not in d and "workspace:files" not in d
 
     def test_the_parameter_texts(self):
@@ -57,7 +59,9 @@ class TestDeclaration:
 
     def test_the_pattern_text_explains_line_anchors(self):
         text = self._props()["pattern"]["description"]
-        assert "start and end of a LINE" in text and "^T1" in text
+        # no example (house rule for model-facing text): the rule itself says what a line anchor does not skip
+        assert "start and end of a LINE" in text
+        assert "list markers, indentation and markup before the text count as part of the line" in text
 
 
 def test_the_open_file_manifest_names_the_new_ref():

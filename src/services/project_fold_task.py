@@ -47,9 +47,21 @@ files whose input version is gone are skipped when every violation is about them
 cannot finish (that failure, or leaving turns still missing at the delivery cap) tells the owner once per stored
 output. `log.md` is composed from the path records as stored at that moment, without a line about a skipped file.
 
+A closed project (`Project.archived`) folds once more, on its `close` trigger only; every other trigger answers
+`archived` before any call. The close's fold is told the outcome (the `session` block's `closing:` line), its status is
+set to it by code whatever the model proposed, and it proposes no owner text (`project_fold.as_closing`); its stored
+output is marked `closing`, the only kind the store keeps for a closed project, so a fold whose call began before the
+close never takes the generation.
+
 A fresh model switch (`Project.pending_execution`) waits for a `new` fold: the cut applies it (`commit_cut`); a `new`
 fold with nothing to fold applies it at once; a `new` fold that ends `failed` or `stale_frame` drops it and tells the
 owner, in the project's channel, that the model did not switch (`_settle_switch`).
+
+What the checks read besides the files. A decision's quoted basis is checked against the owner turns of the folded
+session (the session read for the call; on a re-apply, the folded turns loaded for the archive). A `workspace:` ref of
+a catalogue record is checked against the live files of the project's folder, listed when the template holds a
+catalogue with a `ref` field (the materials catalogue) - at the call and again at a re-apply, so a file removed in
+between fails the re-apply's base check like any other changed input.
 
 One `[ProjectFold]` line per delivery (ids and counts, never file text).
 """
@@ -61,7 +73,7 @@ import re
 import secrets
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, FrozenSet, List, Mapping, NoReturn, Optional, Sequence, Set, Tuple
 
@@ -81,12 +93,22 @@ from ..domain.project import (
     Project,
     ProjectTurn,
     SessionCut,
+    TurnKind,
 )
 from ..domain.project_archive import archive_base, render_archive
 from ..domain.project_checks import FoldViolation
 from ..domain.project_draft import DraftOrigin
 from ..domain.project_draft_receipt import draft_data, render_model
-from ..domain.project_fold import FoldApplication, FoldOutput, apply_fold, check_state, code_views, parse_fold_output
+from ..domain.project_fold import (
+    REF_FIELD,
+    FoldApplication,
+    FoldOutput,
+    apply_fold,
+    as_closing,
+    check_state,
+    code_views,
+    parse_fold_output,
+)
 from ..domain.project_fold_inputs import (
     archive_turns,
     extra_log_lines,
@@ -126,7 +148,7 @@ from ..domain.project_owner_text import OwnerTextProposal, OwnerTextTarget
 from ..domain.project_prompt import project_rules_path
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_registry import RegistryInput, check_registry, read_registry
-from ..domain.project_template import LOG_FILE, STATE_FILE, ProjectTemplate, SectionClass, TemplateError
+from ..domain.project_template import LOG_FILE, STATE_FILE, ProjectTemplate, RegistryRole, SectionClass, TemplateError
 from ..domain.ui_messages import UIMessage
 from ..domain.workspace import BackgroundWrite
 from ..ports.project_store_port import ProjectStorePort
@@ -142,6 +164,7 @@ RunFold = Callable[[str, Optional[str], str, Sequence[int], Mapping[str, str], O
 
 # Answers (the `status` of the 200 body; RETRY is the 503 that asks Cloud Tasks for another delivery).
 SKIPPED, NO_PROJECT, STALE, SUPERSEDED, EMPTY = "skipped", "no_project", "stale", "superseded", "empty"
+ARCHIVED = "archived"     # a closed project: only its `close` fold folds
 STALE_FRAME, FAILED, FOLDED, DONE, ABANDONED, RETRY = "stale_frame", "failed", "folded", "done", "abandoned", "retry"
 # Kept free of the dispatch deadline for what follows the call (the writes, the archive, the cut).
 DEADLINE_RESERVE_S = 120
@@ -205,6 +228,9 @@ class _Fold:
     session_start: date
     note_paths: List[str]          # relative to the project folder
     dropped: FrozenSet[str] = frozenset()   # the headings modules bring (a detached module's sections leave the state)
+    owner_turns: Tuple[str, ...] = ()       # the texts of the folded owner turns (a decision's quoted basis)
+    project_paths: Optional[List[str]] = None   # the live files of the project folder; None: no ref is checked
+    closing: bool = False                   # the fold that follows the owner's close: its status is the outcome
 
     @property
     def slug(self) -> str:
@@ -225,7 +251,14 @@ class _Fold:
         return apply_fold(texts.get(self.path(STATE_FILE), ""), fold, self.template, self.seqs, self.fold_date,
                           session_start=self.session_start, retired_ids=retired_ids_from_log(log, self.template),
                           registries=registries, note_paths=self.note_paths, project_name=self.slug,
-                          dropped_headings=self.dropped)
+                          dropped_headings=self.dropped, owner_turns=self.owner_turns,
+                          project_paths=self.project_paths, closing=self.closing)
+
+
+def _owner_texts(turns: Sequence[ProjectTurn], seqs: Sequence[int]) -> Tuple[str, ...]:
+    """The texts of the owner turns among the folded ones."""
+    folded = set(seqs)
+    return tuple(t.text for t in turns if t.kind is TurnKind.OWNER and t.seq in folded)
 
 
 def _one_line(violations: Sequence[FoldViolation]) -> str:
@@ -328,6 +361,8 @@ class ProjectFoldTask:
         state = project.session
         if state.generation != run.generation:
             return STALE
+        if project.archived is not None and run.trigger is not FoldTrigger.CLOSE:
+            return ARCHIVED
         if run.trigger is FoldTrigger.IDLE and (
                 state.last_owner_seq != run.seq or state.owner_turn_in_progress(self._clock(), OWNER_TURN_STALE)):
             return SUPERSEDED
@@ -351,16 +386,18 @@ class ProjectFoldTask:
         now = self._clock()
         fold_ctx = _Fold(project=project, template=template, baseline=baseline, seqs=seqs, fold_date=_utc_day(now),
                          session_start=_utc_day(session.turns[0].created_at), note_paths=[],
-                         dropped=self._packages.module_headings())
+                         dropped=self._packages.module_headings(), owner_turns=_owner_texts(session.turns, seqs),
+                         closing=project.archived is not None)
         live = await self._read_inputs(run, fold_ctx)
         rules = await self._files.live(run.user_id, project_rules_path(run.slug))   # read only: the fold never writes it
         blocks = self._blocks(fold_ctx, live.texts, session.turns, rules[0] if rules is not None else "")
         live_state = live.texts[fold_ctx.path(STATE_FILE)]
-        result = await self._call(run, seqs, blocks, live_state)
+        closing = project.archived.outcome if project.archived is not None else None
+        result = self._closing(run, await self._call(run, seqs, blocks, live_state), closing)
         application = fold_ctx.compute(result.fold, live.texts)
         if not application.ok:
             retry_blocks = {**blocks, "check_failures": render_check_failures(application.violations, self._nonce())}
-            result = await self._call(run, seqs, retry_blocks, live_state)
+            result = self._closing(run, await self._call(run, seqs, retry_blocks, live_state), closing)
             application = fold_ctx.compute(result.fold, live.texts)
             if not application.ok:
                 self._log_by_cap(run, "[ProjectFold] %s: second answer failed %d checks; nothing written", run.slug,
@@ -376,7 +413,7 @@ class ProjectFoldTask:
             fold_id=uuid.uuid4().hex, generation=state.generation, active_from_seq=max(seqs) + 1,
             kept_seqs=sorted(set(result.fold.keep)), output=result.output, stored_at=now,
             run_inputs=dict(live.generations), note_paths=list(fold_ctx.note_paths),
-            log_lines=list(application.log_lines))
+            log_lines=list(application.log_lines), closing=closing is not None)
         try:
             stored = await self._store.save_pending_fold(run.user_id, run.slug, pending)
         except (ValueError, ProjectContentTooLarge) as e:
@@ -385,6 +422,17 @@ class ProjectFoldTask:
         if stored is None:
             return STALE
         return await self._apply(run, project, template, stored)
+
+    @staticmethod
+    def _closing(run: _Run, result: FoldCallResult, outcome: Optional[str]) -> FoldCallResult:
+        """The last fold of a closed project: the outcome is its status, and it proposes no owner text."""
+        if outcome is None:
+            return result
+        if result.fold.status != outcome:
+            logger.info("[ProjectFold] %s: closing fold proposed status %s; %s is written", run.slug,
+                        result.fold.status, outcome)
+        fold, output = as_closing(result.fold, result.output, outcome)
+        return replace(result, fold=fold, output=output)
 
     def _template(self, project: Project) -> ProjectTemplate:
         try:
@@ -407,8 +455,17 @@ class ProjectFoldTask:
         if fold.template.notes_folder is not None:
             notes = await self._files.note_paths(run.user_id, fold.path(f"{fold.template.notes_folder}/"))
         fold.note_paths = [fold.relative(p) for p in notes]
+        fold.project_paths = await self._project_paths(run, fold)
         paths = [fold.path(STATE_FILE), fold.path(LOG_FILE)] + [fold.path(r.path) for r in fold.template.registries()]
         return await self._files.read_live(run.user_id, paths)
+
+    async def _project_paths(self, run: _Run, fold: _Fold) -> Optional[List[str]]:
+        """The live files of the project's folder when a catalogue of the template refers to files (`ref`); else
+        None."""
+        catalogues = fold.template.ledgers_with_role(RegistryRole.CATALOGUE)
+        if not any(ledger.field(REF_FIELD) is not None for ledger in catalogues):
+            return None
+        return await self._files.live_paths(run.user_id, fold.path(""))
 
     def _blocks(self, fold: _Fold, texts: Mapping[str, str], turns: Sequence[ProjectTurn],
                 rules_text: str) -> Dict[str, str]:
@@ -434,7 +491,9 @@ class ProjectFoldTask:
             "fold_rules": render_fold_rules(type_package.fold_text, module_texts),
             "template": render_template_block(template, next_free_ids(template, state_text, log_text, registry_texts)),
             "session": render_session_block(fold.slug, fold.project.template, fold.project.session.generation,
-                                            fold.fold_date, fold.session_start, fold.seqs),
+                                            fold.fold_date, fold.session_start, fold.seqs,
+                                            closing=(fold.project.archived.outcome
+                                                     if fold.project.archived is not None else None)),
             "registry_lines": render_registry_lines(template, fold.slug, registry_texts, session_text,
                                                     registry_defects, nonce),
             "views": render_pre_fold_views(views, defects + registry_defects, fold.slug, nonce,
@@ -705,7 +764,9 @@ class _Applier:
         self.turns = turns
         self.ctx = _Fold(project=self.project, template=self.template, baseline=baseline, seqs=seqs,
                          fold_date=_utc_day(pending.stored_at), session_start=_utc_day(turns[0].created_at),
-                         note_paths=list(pending.note_paths), dropped=t._packages.module_headings())
+                         note_paths=list(pending.note_paths), dropped=t._packages.module_headings(),
+                         owner_turns=_owner_texts(turns, seqs), closing=pending.closing)
+        self.ctx.project_paths = await t._project_paths(self.run_, self.ctx)
         for path, generation in pending.run_inputs.items():
             text = await t._files.read_at(self.user_id, path, generation)
             if text is None:        # U5: the version the fold read is gone; the path is a conflict

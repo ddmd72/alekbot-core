@@ -3,7 +3,7 @@ and the post-fold checks. Every check has a row in the table below where it FIRE
 nothing is the defect this file exists to catch."""
 import json
 from datetime import date
-from typing import Any, Callable, Dict, List, Optional, Set
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set
 
 import pytest
 
@@ -25,9 +25,11 @@ from src.domain.project_template import ProjectTemplate, parse_project_template
 from tests.unit.domain.project_type_fixtures import (
     AREA_TEMPLATE,
     CASE_TEMPLATE,
+    GOAL,
     GOAL_TEMPLATE,
     WORK_TEMPLATE,
     character,
+    compose,
     event,
     mistake,
     review,
@@ -537,7 +539,7 @@ CHECK_CASES += [
     ("decision_superseder_unknown", _typed_case(
         "goal", items=[{"op": "retire", "id": "D1", "reason": "superseded by D9"}]),
      {FoldCheck.DECISION_SUPERSEDER_UNKNOWN}, "decision D1 is superseded by D9, which is not a decision in force"),
-    ("append_outside_notes_no_notes", _typed_case("goal", appends={"topics/topic-alpha.md": ["Point one."]}),
+    ("append_outside_notes_no_notes", _typed_case("case", appends={"topics/topic-alpha.md": ["Point one."]}),
      {FoldCheck.APPEND_OUTSIDE_NOTES}, "the fold appends to no file in this template"),
     ("append_outside_notes_other_folder", _typed_case("area", appends={"chapters/one.md": ["Point one."]}),
      {FoldCheck.APPEND_OUTSIDE_NOTES}, "appends['chapters/one.md']: the fold appends to 'topics/<topic>.md'"),
@@ -638,7 +640,9 @@ CHECK_CASES += [
         "MS1 · Milestone one · 2026-11-20 · open",
         "MS1 · Milestone one · 2026-11-20 · open\nMS01 · Milestone copy · 2026-11-21 · open")),
      {FoldCheck.ITEM_ID_DUPLICATE}, "item MS1 leads 2 lines of state.md (['MS1', 'MS01'])"),
-    ("item_id_not_canonical", _typed_case("goal", items=[{"op": "add", "id": "D03", "text": "· decision three"}]),
+    ("item_id_not_canonical", _typed_case("goal", items=[{"op": "add", "id": "D03", "text": '· decision three · '
+                                                          '2026-11-02 · "decision three"'}],
+                                          log=[C1_LOG, "- 2026-11-02 [decision] D03 decision three"]),
      {FoldCheck.ITEM_ID_NOT_CANONICAL}, "item D03: write it D3 (no leading zero)"),
     ("record_review_by_fold", _typed_case("goal", records=[
         {"op": "update", "id": "Q1", "fields": {"last_result": "fail"}}]),
@@ -666,6 +670,77 @@ CHECK_CASES += [
      {FoldCheck.REGISTRY_ID_CANONICALISED}, "characters.md: CH03 was written with a leading zero; renamed CH3"),
     ("log_quarantined_by_model", _typed_case("goal", log=[C1_LOG, "- 2026-11-02 [quarantined] characters.md: x"]),
      {FoldCheck.LOG_RETIRED_BY_MODEL}, "[quarantined] lines are written by code"),
+]
+
+
+# --- knowledge kept across sessions: a decision's basis, a material's ref ---------------------------------------------
+
+OWNER_SAID = ("From now on decision three holds.",)
+_D3_LOG = "- 2026-11-02 [decision] D3 taken on the owner's word"
+MATERIALS_TEMPLATE = compose(GOAL, ("catalogue", {"kind": "materials", "fields": ("ref", "use")}))
+_MA1 = ("MA1 · Material one · - · workspace:projects/demo-project/materials/one.md · Use one · - · active · "
+        "2026-11-01 · - · owner")
+
+
+def _decision_case(text: str, *, log: Any = (C1_LOG, _D3_LOG), owner_turns: Any = OWNER_SAID) -> Case:
+    def run() -> List[FoldViolation]:
+        fold = _typed_fold("goal", items=[{"op": "add", "id": "D3", "text": text}], log=list(log))
+        result = apply_fold(GOAL_STATE, parse_fold_output(json.dumps(fold)), GOAL_TEMPLATE, SESSION, C1_DAY,
+                            registries=_goal_registries(), project_name="Demo project", owner_turns=owner_turns)
+        return list(result.violations) + list(result.warnings)
+    return run
+
+
+def _material_case(paths: Any) -> Case:
+    def run() -> List[FoldViolation]:
+        state = _state_of(MATERIALS_TEMPLATE, GOAL_BODIES)
+        result = apply_fold(state, parse_fold_output(json.dumps(_typed_fold("goal"))), MATERIALS_TEMPLATE, SESSION,
+                            C1_DAY, registries={"materials.md": RegistryInput(_MA1, seen="")},
+                            project_name="Demo project", project_paths=paths)
+        return list(result.violations) + list(result.warnings)
+    return run
+
+
+CHECK_CASES += [
+    ("decision_basis_ungrounded", _decision_case("Decision three · 2026-11-02 · the owner wants it"),
+     {FoldCheck.DECISION_BASIS_UNGROUNDED}, "decision D3: basis 'the owner wants it' is neither the owner's words"),
+    ("decision_quote_not_owners", _decision_case('Decision three · 2026-11-02 · "decision four holds"'),
+     {FoldCheck.DECISION_QUOTE_NOT_OWNERS}, "decision D3: the quote 'decision four holds' is not in any owner turn"),
+    ("decision_without_owner_turn", _decision_case('Decision three · 2026-11-02 · "decision three holds"',
+                                                   owner_turns=()),
+     {FoldCheck.DECISION_WITHOUT_OWNER_TURN}, "decision D3: this session holds no owner turn"),
+    ("decision_not_logged", _decision_case('Decision three · 2026-11-02 · "decision three holds"', log=(C1_LOG,)),
+     {FoldCheck.DECISION_NOT_LOGGED}, "decision D3 is added without a [decision] log line naming D3"),
+    ("material_ref_missing", _material_case(()),
+     {FoldCheck.MATERIAL_REF_MISSING}, "materials.md: MA1: workspace:projects/demo-project/materials/one.md names no "
+     "file of this project's folder"),
+]
+
+
+# --- ways of working: the Now list's cap, the agent's own Agenda ------------------------------------------------------
+
+W_AGENDA_TEMPLATE = compose(GOAL)     # the Goal fixture holds the Agenda: move! · trigger! · since:date!, cap 5
+W_AGENDA_STATE = _state_of(W_AGENDA_TEMPLATE, {**GOAL_BODIES, "Agenda": "AG1 · Move one · Trigger one · 2026-11-01"})
+
+
+def _agenda_case(retire: Dict[str, Any]) -> Case:
+    fold = _typed_fold("goal", items=[retire])
+    return lambda: list(apply_fold(W_AGENDA_STATE, parse_fold_output(json.dumps(fold)), W_AGENDA_TEMPLATE, SESSION,
+                                   C1_DAY, registries={}, project_name="Demo project").violations)
+
+
+CHECK_CASES += [
+    ("regenerated_section_too_long", _typed_case("goal", sections={
+        **_TYPED["goal"][2], "Next step": "Task one.\nTask two.\nTask three.\nTask four."}),
+     {FoldCheck.REGENERATED_SECTION_TOO_LONG}, "sections['Next step'] holds 4 lines, over its cap of 3"),
+    ("agenda_retire_no_reason", _agenda_case({"op": "retire", "id": "AG1"}),
+     {FoldCheck.AGENDA_RETIRE_NO_REASON}, "retiring agenda item AG1 needs a reason"),
+]
+
+
+CHECK_CASES += [
+    ("status_set_by_close_only", _typed_case("goal", status="reached"),
+     {FoldCheck.STATUS_SET_BY_CLOSE_ONLY}, "status 'reached' is set only by the owner's close"),
 ]
 
 
@@ -908,7 +983,7 @@ def test_an_append_creates_the_note_a_new_topic_links():
                        appends={"topics/topic-beta.md": ["Point one."]})
     result = _typed_apply("area", fold)
     assert result.ok, result.violations
-    assert result.appends == {"topics/topic-beta.md": ("Point one.",)}
+    assert result.appends == {"topics/topic-beta.md": ("### 2026-11-02 (fold)", "Point one.")}
 
 
 def test_a_logged_contradiction_passes_and_stays_flagged():
@@ -978,7 +1053,8 @@ def test_the_superseder_must_be_a_decision_in_force_not_an_id_elsewhere():
 
 def test_a_padded_id_is_the_same_id_as_its_number():
     typed = apply_fold(GOAL_STATE, parse_fold_output(json.dumps(_typed_fold("goal", items=[
-        {"op": "add", "id": "D01", "text": "· decision one again"}]))), GOAL_TEMPLATE, SESSION, C1_DAY,
+        {"op": "add", "id": "D01", "text": '· decision one again · 2026-11-02 · "decision one again"'}],
+        log=[C1_LOG, "- 2026-11-02 [decision] D01 decision one again"]))), GOAL_TEMPLATE, SESSION, C1_DAY,
         registries=_goal_registries(), retired_ids=("D1",))
     assert _checks(typed) == {FoldCheck.ITEM_ADD_EXISTS, FoldCheck.ITEM_ID_REUSED, FoldCheck.ITEM_ID_NOT_CANONICAL}
     b1 = _apply(_fold_today(items=[{"op": "add", "id": "T1", "text": "· Topic alpha again"}]))
@@ -1060,8 +1136,9 @@ def test_owner_text_and_the_text_before_the_first_heading_are_not_read_for_ids()
     work = _typed_apply("work", _typed_fold("work"), state=brief)
     assert (work.violations, work.warnings) == ((), ())
     preamble = GOAL_STATE.replace("# Project state\n", "# Project state\nD7 draft owner note\n")
-    goal = _typed_apply("goal", _typed_fold("goal", items=[{"op": "add", "id": "D7", "text": "· decision seven"}]),
-                        state=preamble)
+    goal = _typed_apply("goal", _typed_fold("goal", items=[
+        {"op": "add", "id": "D7", "text": '· decision seven · 2026-11-02 · "decision seven"'}],
+        log=[C1_LOG, "- 2026-11-02 [decision] D7 decision seven"]), state=preamble)
     assert (goal.violations, goal.warnings) == ((), ())
     assert "D7 draft owner note" in goal.state_text
 
@@ -1151,3 +1228,391 @@ def test_a_section_a_module_brings_that_the_template_no_longer_holds_is_dropped_
 def test_the_module_headings_are_every_modules_sections_and_due():
     from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
     assert load_project_packages(PROJECT_PACKAGES_ROOT).module_headings() == {"Recurring mistakes", "Due"}
+
+
+# --- knowledge kept across sessions (alek-ops design project_lead_rails.md §6): a decision dated and grounded in the
+# owner's word, the notes hub of a type with notes, every note batch dated, a material's workspace ref. The firing case
+# of each new check is in CHECK_CASES above; these are the behaviour around them.
+
+K_DAY = date(2026, 11, 2)
+K_SESSION = (1, 2, 3, 4)
+K_SECTIONS = {"Focus": "Focus one.", "Progress": "Progress two.", "Next step": "Step two.", "Handoff": "Nothing."}
+K_LOG = "- 2026-11-02 [progress] Milestone one moved"
+K_OWNER_SAID = ("From now on   Decision Three holds.", "And the weekly review stays as it is.")
+K_NOTES_GOAL = GOAL     # the Goal fixture has the notes folder notes/ and its hub, Notes (subject · note)
+K_NOTES_TEMPLATE = compose(K_NOTES_GOAL)
+K_REF_ONE = "workspace:projects/demo-project/materials/one.md"
+
+
+def _k_state(template: ProjectTemplate, bodies: Dict[str, str]) -> str:
+    return "".join(f"## {h}\n{bodies.get(h, '')}\n\n" for h in template.headings())
+
+
+K_GOAL_BODIES = {"Focus": "Focus one.", "Milestones": "MS1 · Milestone one · 2026-11-20 · open",
+               "Progress": "Progress one.", "Next step": "Step one.", "Handoff": "Nothing.",
+               "Decisions in force": ('D1 · Decision one · 2026-10-01 · "decision one holds"\n'
+                                      "D2 · decision two written before decisions had fields")}
+
+
+def _k_material(number: int, ref: str) -> str:
+    return f"MA{number} · Material {number} · - · {ref} · Use {number} · - · active · 2026-11-01 · - · owner"
+
+
+def _k_apply(template: ProjectTemplate, *, items: Sequence[Dict[str, Any]] = (), log: Sequence[str] = (K_LOG,),
+           state: Optional[str] = None, owner_turns: Any = K_OWNER_SAID, registries: Any = None,
+           appends: Optional[Dict[str, List[str]]] = None, note_paths: Sequence[str] = (),
+           project_paths: Any = None) -> FoldApplication:
+    fold: Dict[str, Any] = {"sections": K_SECTIONS, "items": list(items), "log": list(log), "keep": [],
+                            "off_topic": [], "status": "active"}
+    if appends is not None:
+        fold["appends"] = appends
+    if registries is None:
+        registries = {ledger.path: RegistryInput("", seen="") for ledger in template.registries()}
+    return apply_fold(state if state is not None else _k_state(template, K_GOAL_BODIES),
+                      parse_fold_output(json.dumps(fold)), template, K_SESSION, K_DAY, registries=registries,
+                      note_paths=note_paths, project_name="Demo project", owner_turns=owner_turns,
+                      project_paths=project_paths)
+
+
+def _k_checks(result: FoldApplication) -> set:
+    return {v.check for v in (*result.violations, *result.warnings)}
+
+
+def _k_add(text: str, item_id: str = "D3") -> Dict[str, Any]:
+    return {"op": "add", "id": item_id, "text": text}
+
+
+K_D3_LOG = "- 2026-11-02 [decision] D3 taken on the owner's word"
+K_BARE = compose(GOAL)
+
+
+# --- a decision dated and grounded -----------------------------------------------------------------------------------
+
+def test_a_quote_found_in_an_owner_turn_passes_whatever_its_spacing_case_and_quote_marks():
+    for basis in ('"decision three holds"', "“From now on Decision   Three holds.”",
+                  "«decision three holds»", '"from now on" and "the weekly review stays"'):
+        result = _k_apply(K_BARE, items=[_k_add(f"Decision three · 2026-11-02 · {basis}")], log=(K_LOG, K_D3_LOG))
+        assert result.ok, (basis, result.violations)
+    assert "Decision three · 2026-11-02 · \"decision three holds\"" in _k_apply(
+        K_BARE, items=[_k_add('Decision three · 2026-11-02 · "decision three holds"')], log=(K_LOG, K_D3_LOG)).state_text
+
+
+def test_a_basis_with_one_quote_not_the_owners_is_refused_even_beside_a_found_one():
+    result = _k_apply(K_BARE, items=[_k_add('Decision three · 2026-11-02 · "decision three holds", "and a member line"')],
+                    log=(K_LOG, K_D3_LOG))
+    assert [v.check for v in result.violations] == [FoldCheck.DECISION_QUOTE_NOT_OWNERS]
+    assert "'and a member line'" in result.violations[0].detail
+
+
+def test_the_owners_yes_to_a_proposal_is_a_grounded_basis():
+    result = _k_apply(K_BARE, items=[_k_add("Decision three · 2026-11-02 · Accepted your proposal: review every Monday")],
+                    log=(K_LOG, K_D3_LOG))
+    assert result.ok, result.violations
+
+
+def test_an_accepted_proposal_with_no_wording_is_ungrounded():
+    result = _k_apply(K_BARE, items=[_k_add("Decision three · 2026-11-02 · accepted your proposal:")], log=(K_LOG, K_D3_LOG))
+    assert _k_checks(result) == {FoldCheck.DECISION_BASIS_UNGROUNDED}
+
+
+def test_a_decision_needs_its_date_and_basis():
+    for text in ("Decision three", "Decision three · someday · \"decision three holds\"",
+                 "Decision three · 2026-11-02 · -"):
+        result = _k_apply(K_BARE, items=[_k_add(text)], log=(K_LOG, K_D3_LOG))
+        assert FoldCheck.ITEM_FIELDS_INVALID in _k_checks(result), text
+
+
+def test_without_the_owner_turns_the_form_is_checked_but_not_the_quote():
+    quoted = _k_apply(K_BARE, items=[_k_add('Decision three · 2026-11-02 · "words nobody wrote"')], log=(K_LOG, K_D3_LOG),
+                    owner_turns=None)
+    assert quoted.ok, quoted.violations
+    bare = _k_apply(K_BARE, items=[_k_add("Decision three · 2026-11-02 · words nobody wrote")], log=(K_LOG, K_D3_LOG),
+                  owner_turns=None)
+    assert _k_checks(bare) == {FoldCheck.DECISION_BASIS_UNGROUNDED}
+
+
+def test_an_update_that_keeps_the_basis_is_not_checked_again():
+    update = {"op": "update", "id": "D1", "text": 'Decision one, worded better · 2026-10-01 · "decision one holds"'}
+    result = _k_apply(K_BARE, items=[update], owner_turns=("A turn about something else.",))
+    assert result.ok, result.violations
+    assert 'Decision one, worded better · 2026-10-01 · "decision one holds"' in result.state_text
+
+
+def test_an_update_with_a_new_basis_is_grounded_again_and_needs_no_log_line():
+    update = {"op": "update", "id": "D1", "text": 'Decision one · 2026-11-02 · "decision one moves"'}
+    assert _k_checks(_k_apply(K_BARE, items=[update])) == {FoldCheck.DECISION_QUOTE_NOT_OWNERS}
+    grounded = {"op": "update", "id": "D1", "text": 'Decision one · 2026-11-02 · "decision three holds"'}
+    assert _k_apply(K_BARE, items=[grounded]).ok
+
+
+def test_a_decision_log_line_must_name_the_added_id():
+    text = 'Decision three · 2026-11-02 · "decision three holds"'
+    other = _k_apply(K_BARE, items=[_k_add(text)], log=(K_LOG, "- 2026-11-02 [decision] D33 is another one"))
+    assert _k_checks(other) == {FoldCheck.DECISION_NOT_LOGGED}
+    wrong_tag = _k_apply(K_BARE, items=[_k_add(text)], log=(K_LOG, "- 2026-11-02 [progress] D3 taken"))
+    assert _k_checks(wrong_tag) == {FoldCheck.DECISION_NOT_LOGGED}
+
+
+def test_a_session_with_no_owner_turn_adds_no_decision_but_may_retire_one():
+    added = _k_apply(K_BARE, items=[_k_add("Decision three · 2026-11-02 · accepted your proposal: x")], log=(K_LOG, K_D3_LOG),
+                   owner_turns=())
+    assert _k_checks(added) == {FoldCheck.DECISION_WITHOUT_OWNER_TURN}
+    retired = _k_apply(K_BARE, items=[{"op": "retire", "id": "D2", "reason": "dropped"}], owner_turns=())
+    assert retired.ok, retired.violations
+
+
+def test_a_decision_line_written_before_decisions_had_fields_stays_valid_and_unreported():
+    result = _k_apply(K_BARE)
+    assert result.ok and not result.warnings, (result.violations, result.warnings)
+    assert "D2 · decision two written before decisions had fields" in result.state_text
+
+
+def test_an_older_decision_line_is_given_its_fields_by_an_update():
+    alone = _k_apply(K_BARE, items=[{"op": "update", "id": "D2", "text": "decision two, still in force"}])
+    assert _k_checks(alone) == {FoldCheck.ITEM_FIELDS_INVALID}
+    fielded = _k_apply(K_BARE, items=[{"op": "update", "id": "D2",
+                                   "text": "Decision two · 2026-11-02 · \"the weekly review stays\""}])
+    assert fielded.ok, fielded.violations
+
+
+def test_a_decision_line_of_two_fields_is_still_reported_unreadable():
+    state = _k_state(K_BARE, {**K_GOAL_BODIES, "Decisions in force": "D1 · decision one · 2026-10-01"})
+    assert FoldCheck.ITEM_FIELDS_INVALID in {w.check for w in _k_apply(K_BARE, state=state).warnings}
+
+
+# --- the notes of a type with notes, every batch dated -----------------------------------------------------------------
+
+def test_a_goal_notes_item_links_a_note_that_exists_or_is_created_now():
+    item = {"op": "add", "id": "N1", "text": "Subject one · notes/subject-one.md"}
+    missing = _k_apply(K_NOTES_TEMPLATE, items=[item])
+    assert [(v.check, v.detail) for v in missing.violations] == [
+        (FoldCheck.TOPIC_NOTE_MISSING, "subject N1: notes/subject-one.md is not an existing note; link "
+         "'notes/<subject>.md' and append to it to create it")]
+    assert _k_apply(K_NOTES_TEMPLATE, items=[item], note_paths=("notes/subject-one.md",)).ok
+    created = _k_apply(K_NOTES_TEMPLATE, items=[item], appends={"notes/subject-one.md": ["Point one."]})
+    assert created.ok, created.violations
+
+
+def test_a_template_without_notes_has_no_hub_check():
+    state = _k_state(K_BARE, {**K_GOAL_BODIES, "Risks": "RK1 · risk one · topics/nowhere.md"})
+    assert _k_apply(K_BARE, state=state).ok
+
+
+def test_each_note_batch_is_led_by_a_line_with_the_fold_date():
+    result = _k_apply(K_NOTES_TEMPLATE, appends={"notes/subject-one.md": ["Point one.", "Point two."],
+                                             "notes/subject-two.md": ["Point three."]})
+    assert result.ok, result.violations
+    assert result.appends == {"notes/subject-one.md": ("### 2026-11-02 (fold)", "Point one.", "Point two."),
+                              "notes/subject-two.md": ("### 2026-11-02 (fold)", "Point three.")}
+
+
+# --- a material's ref ------------------------------------------------------------------------------------------------
+
+def _k_materials(current: str, seen: Optional[str]) -> Dict[str, RegistryInput]:
+    return {"materials.md": RegistryInput(current, seen=seen)}
+
+
+def test_a_workspace_ref_to_a_file_of_the_project_passes():
+    result = _k_apply(MATERIALS_TEMPLATE, registries=_k_materials(_k_material(1, K_REF_ONE), ""),
+                    project_paths=("projects/demo-project/materials/one.md",))
+    assert result.ok, result.violations
+
+
+def test_a_ref_outside_the_project_folder_or_to_nothing_is_refused():
+    for ref in ("workspace:references/one.md", "workspace:projects/demo-project/materials/two.md"):
+        result = _k_apply(MATERIALS_TEMPLATE, registries=_k_materials(_k_material(1, ref), ""),
+                        project_paths=("projects/demo-project/materials/one.md",))
+        assert _k_checks(result) == {FoldCheck.MATERIAL_REF_MISSING}, ref
+
+
+def test_drive_refs_urls_and_an_empty_ref_are_not_workspace_refs():
+    lines = "\n".join([_k_material(1, "drive:abc:123"), _k_material(2, "https://example.com/one"), _k_material(3, "-")])
+    assert _k_apply(MATERIALS_TEMPLATE, registries=_k_materials(lines, ""), project_paths=()).ok
+
+
+def test_a_ref_unchanged_since_the_previous_fold_is_left_alone_and_a_changed_one_is_checked():
+    seen = _k_material(1, K_REF_ONE)
+    assert _k_apply(MATERIALS_TEMPLATE, registries=_k_materials(seen, seen), project_paths=()).ok
+    changed = _k_material(1, "workspace:projects/demo-project/materials/two.md")
+    assert _k_checks(_k_apply(MATERIALS_TEMPLATE, registries=_k_materials(changed, seen), project_paths=())) == {
+        FoldCheck.MATERIAL_REF_MISSING}
+
+
+def test_a_ref_the_fold_writes_is_checked_too():
+    update = {"op": "add", "id": "MA1", "fields": {"name": "Material one", "ref": K_REF_ONE}}
+    fold: Dict[str, Any] = {"sections": K_SECTIONS, "items": [], "log": [K_LOG], "keep": [], "off_topic": [],
+                            "status": "active", "records": [update]}
+    result = apply_fold(_k_state(MATERIALS_TEMPLATE, K_GOAL_BODIES), parse_fold_output(json.dumps(fold)),
+                        MATERIALS_TEMPLATE, K_SESSION, K_DAY, registries=_k_materials("", ""), project_name="Demo project",
+                        project_paths=())
+    assert {v.check for v in result.violations} == {FoldCheck.MATERIAL_REF_MISSING}
+
+
+def test_without_a_listing_no_ref_is_checked():
+    assert _k_apply(MATERIALS_TEMPLATE, registries=_k_materials(_k_material(1, K_REF_ONE), ""), project_paths=None).ok
+
+
+def test_the_decision_fields_are_the_core_for_every_composed_type():
+    decisions = GOAL_TEMPLATE.section_with_prefix("D")
+    assert decisions is not None
+    assert [spec.spec_text() for spec in decisions.fields] == ["decision!", "since:date!", "basis!"]
+
+
+# --- ways of working on the shipped Goal and Area: the Now list, Parked, the Agenda, waits in Due, a legacy state ------
+
+def _w_shipped(project_type: str) -> ProjectTemplate:
+    from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
+    return load_project_packages(PROJECT_PACKAGES_ROOT).compose("demo-project", project_type)
+
+
+W_GOAL = _w_shipped("goal")
+W_AREA = _w_shipped("area")
+W_BODIES = {
+    "goal": {"Focus": "Cycle goal one, until 2026-11-08.", "Milestones": "MS1 · Milestone one · 2026-11-30 · open",
+             "Progress": "Progress one.", "Next step": "Step one.", "Handoff": "Nothing."},
+    "area": {"Focus": "Cycle goal one, until 2026-11-08.", "Topics": "T1 · Topic one · topics/topic-one.md",
+             "Recurring checks": "RC1 · Check one · 1w · 2026-10-30", "Next step": "Step one.", "Handoff": "Nothing."},
+}
+W_SECTIONS = {"goal": {"Focus": "Cycle goal one, until 2026-11-08.", "Progress": "Progress two.",
+                       "Next step": "Step two.", "Handoff": "Nothing."},
+              "area": {"Focus": "Cycle goal one, until 2026-11-08.", "Next step": "Step two.", "Handoff": "Nothing."}}
+W_LOG = {"goal": "- 2026-11-02 [progress] Milestone one moved", "area": "- 2026-11-02 [check] Check one done"}
+
+
+def _w_apply(kind: str, *, bodies: Optional[Dict[str, str]] = None, state: Optional[str] = None,
+             **fold_changes: Any) -> FoldApplication:
+    template = W_GOAL if kind == "goal" else W_AREA
+    fold: Dict[str, Any] = {"sections": dict(W_SECTIONS[kind]), "items": [], "log": [W_LOG[kind]], "keep": [],
+                            "off_topic": [], "status": "active"}
+    fold.update(fold_changes)
+    text = state if state is not None else _state_of(template, {**W_BODIES[kind], **(bodies or {})})
+    return apply_fold(text, parse_fold_output(json.dumps(fold)), template, SESSION, C1_DAY, registries={},
+                      note_paths=("topics/topic-one.md",), project_name="Demo project")
+
+
+def _w_checks(result: FoldApplication) -> Set[FoldCheck]:
+    return {v.check for v in (*result.violations, *result.warnings)}
+
+
+@pytest.mark.parametrize("kind", ["goal", "area"])
+def test_next_step_takes_a_now_list_of_three_lines_and_blank_lines_do_not_count(kind):
+    now_list = "Task one, today.\n\nTask two, tomorrow.\nTask three, on 2026-11-04.\n"
+    result = _w_apply(kind, sections={**W_SECTIONS[kind], "Next step": now_list})
+    assert result.ok, result.violations
+    assert section_body(result.state_text, W_GOAL if kind == "goal" else W_AREA, "Next step") == now_list.strip()
+    longer = _w_apply(kind, sections={**W_SECTIONS[kind], "Next step": now_list + "Task four."})
+    assert _w_checks(longer) == {FoldCheck.REGENERATED_SECTION_TOO_LONG}
+
+
+@pytest.mark.parametrize("kind", ["goal", "area"])
+def test_the_agenda_holds_five_moves_with_a_trigger_and_a_day_and_retires_each_with_its_reason(kind):
+    moves = "\n".join(f"AG{n} · Move {n} · Trigger {n} · 2026-11-01" for n in range(1, 6))
+    added = _w_apply(kind, bodies={"Agenda": moves}, items=[
+        {"op": "add", "id": "AG6", "text": "· Move six · Trigger six · 2026-11-02"}])
+    assert FoldCheck.ITEM_CAP_EXCEEDED in _w_checks(added)
+    unreadable = _w_apply(kind, items=[{"op": "add", "id": "AG1", "text": "· Move one · - · 2026-11-02"}])
+    assert _w_checks(unreadable) == {FoldCheck.ITEM_FIELDS_INVALID}
+    retired = _w_apply(kind, bodies={"Agenda": moves}, items=[
+        {"op": "retire", "id": "AG2", "reason": "the move was made"}])
+    assert retired.ok, retired.violations
+    assert "- 2026-11-02 [retired] AG2 · Move 2 · Trigger 2 · 2026-11-01 (reason: the move was made)" in retired.log_lines
+    assert _w_checks(_w_apply(kind, bodies={"Agenda": moves}, items=[{"op": "retire", "id": "AG2"}])) == {
+        FoldCheck.AGENDA_RETIRE_NO_REASON}
+
+
+def test_a_goal_parks_at_most_three_ideas_and_an_area_keeps_its_ideas_as_its_parked_list():
+    parked = "PK1 · Idea one\nPK2 · Idea two\nPK3 · Idea three"
+    full = _w_apply("goal", bodies={"Parked": parked}, items=[{"op": "add", "id": "PK4", "text": "Idea four"}])
+    assert _w_checks(full) == {FoldCheck.ITEM_CAP_EXCEEDED}
+    displaced = _w_apply("goal", bodies={"Parked": parked}, items=[
+        {"op": "retire", "id": "PK1", "reason": "a newer idea displaced it"},
+        {"op": "add", "id": "PK4", "text": "Idea four"}])
+    assert displaced.ok, displaced.violations
+    ideas = W_AREA.section_with_prefix("ID")
+    assert W_GOAL.section_with_prefix("PK").max_items == 3 and ideas is not None and ideas.max_items == 3
+
+
+def test_the_goal_due_view_lists_a_wait_on_its_chase_day_and_the_passport_counts_it():
+    waits = ("WF1 · owner · Send draft one · 2026-10-20 · 2026-11-02\n"
+             "WF2 · Person one · Reply one · 2026-10-25 · 2026-11-09")
+    result = _w_apply("goal", bodies={"Waiting for": waits})
+    assert result.ok, result.violations
+    assert section_body(result.state_text, W_GOAL, "Due") == "WF1 · owner: Send draft one · 2026-11-02 · today"
+    assert "due: 1, nearest 2026-11-02 (today)" in (section_body(result.state_text, W_GOAL, "Passport") or "")
+
+
+@pytest.mark.parametrize("kind, missing", [("goal", ("Parked", "Agenda")), ("area", ("Agenda",))])
+def test_a_state_written_before_parked_and_the_agenda_folds_and_gains_them_in_order(kind, missing):
+    template = W_GOAL if kind == "goal" else W_AREA
+    legacy = _state_of(template, W_BODIES[kind])
+    for heading in missing:
+        legacy = legacy.replace(f"## {heading}\n\n\n", "")
+    assert all(f"## {h}\n" not in legacy for h in missing)
+    result = _w_apply(kind, state=legacy, items=[{"op": "add", "id": "AG1",
+                                                 "text": "· Move one · Trigger one · 2026-11-02"}])
+    assert result.ok, result.violations
+    assert check_state(result.state_text, template) == []
+    assert section_body(result.state_text, template, "Agenda") == "AG1 · Move one · Trigger one · 2026-11-02"
+
+
+# --------------------------------------------------------------------------------------- the owner's close of a project
+
+def _goal_state_with_status(status: str) -> str:
+    from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
+    skeleton = load_project_packages(PROJECT_PACKAGES_ROOT).types["goal"].skeleton["state.md"]
+    head = "## Passport\nWritten by code at the first fold."
+    assert head in skeleton
+    return skeleton.replace(head, f"## Passport\nname: herb-bed\ntype: goal\nstatus: {status}\nlast fold: 2026-11-10")
+
+
+def test_the_passport_status_line_is_set_and_every_other_line_kept():
+    from src.domain.project_fold import with_passport_status
+    state = _goal_state_with_status("active")
+    new = with_passport_status(state, GOAL_TEMPLATE, "reached")
+    assert new is not None and new == state.replace("status: active", "status: reached")
+
+
+def test_a_passport_without_a_status_line_or_with_the_same_status_is_left_alone():
+    from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
+    from src.domain.project_fold import with_passport_status
+    skeleton = load_project_packages(PROJECT_PACKAGES_ROOT).types["goal"].skeleton["state.md"]
+    assert with_passport_status(skeleton, GOAL_TEMPLATE, "reached") is None     # never folded: no status line yet
+    assert with_passport_status(_goal_state_with_status("reached"), GOAL_TEMPLATE, "reached") is None
+
+
+def test_the_last_fold_takes_the_outcome_as_its_status_and_proposes_no_owner_text():
+    from src.domain.project_fold import as_closing
+    output = {"sections": {}, "items": [], "log": [], "keep": [], "off_topic": [], "status": "active",
+              "owner_drafts": [{"target": "brief", "text": "Purpose: a new aim.", "reason": "The owner said so."}]}
+    fold = parse_fold_output(json.dumps(output))
+    assert fold.owner_drafts
+    closed, stored = as_closing(fold, output, "dropped")
+    assert (closed.status, closed.owner_drafts, closed.sections, closed.log) == ("dropped", (), fold.sections, fold.log)
+    assert stored == {k: v for k, v in output.items() if k != "owner_drafts"} | {"status": "dropped"}
+    assert parse_fold_output(json.dumps(stored)) == closed        # what is stored re-applies as the same fold
+    assert output["status"] == "active" and "owner_drafts" in output       # the call's own output is untouched
+
+
+# --- a final status comes only from the owner's close ------------------------------------------------------------------
+
+@pytest.mark.parametrize("kind, final", [("goal", "reached"), ("goal", "dropped"), ("area", "closed")])
+def test_an_ordinary_fold_may_not_set_a_final_status(kind: str, final: str):
+    result = _typed_apply(kind, _typed_fold(kind, status=final))
+    assert [v.check for v in result.violations] == [FoldCheck.STATUS_SET_BY_CLOSE_ONLY]
+
+
+@pytest.mark.parametrize("kind, live", [("goal", "active"), ("goal", "paused"), ("area", "active"), ("area", "dormant")])
+def test_an_ordinary_fold_keeping_a_live_status_passes(kind: str, live: str):
+    assert _typed_apply(kind, _typed_fold(kind, status=live)).violations == ()
+
+
+@pytest.mark.parametrize("kind, final", [("goal", "reached"), ("goal", "dropped"), ("area", "closed")])
+def test_the_closing_fold_still_sets_the_outcome(kind: str, final: str):
+    template, state, _, _, _ = _TYPED[kind]
+    fold = parse_fold_output(json.dumps(_typed_fold(kind, status="active")))
+    from src.domain.project_fold import as_closing
+    closed, _stored = as_closing(fold, {}, final)
+    registries = {"goal": _goal_registries(), "area": {"sources.md": RegistryInput("", seen="")}}[kind]
+    result = apply_fold(state, closed, template, SESSION, C1_DAY, registries=registries,
+                        note_paths=("topics/topic-alpha.md",), project_name="Demo project", closing=True)
+    assert result.violations == () and result.status == final

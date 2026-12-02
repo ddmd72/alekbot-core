@@ -50,6 +50,22 @@ def test_goal_due_lists_open_milestones_near_or_past_their_target_by_date():
         DueEntry("MS3", "Milestone three", date(2026, 10, 30)), DueEntry("MS2", "Milestone two", date(2026, 11, 16))]
 
 
+def test_goal_due_lists_waits_from_their_chase_day_on_beside_the_milestones():
+    milestones = [("MS1", {"milestone": "Milestone one", "target": "2026-11-10", "status": "open"})]
+    waits = [
+        ("WF1", {"who": "owner", "what": "Send draft one", "since": "2026-10-20", "next_check": "2026-11-02"}),   # today
+        ("WF2", {"who": "Person one", "what": "Reply one", "since": "2026-10-01", "next_check": "2026-10-28"}),  # passed
+        ("WF3", {"who": "Person two", "what": "Reply two", "since": "2026-10-30", "next_check": "2026-11-03"}),  # tomorrow
+        ("WF4", {"who": "Person three", "what": "Reply three", "since": "2026-10-30", "next_check": ""}),       # no day
+    ]
+    assert due_entries(ProjectType.GOAL, milestones, [], ON, waits=waits) == [
+        DueEntry("WF2", "Person one: Reply one", date(2026, 10, 28)),
+        DueEntry("WF1", "owner: Send draft one", date(2026, 11, 2)),
+        DueEntry("MS1", "Milestone one", date(2026, 11, 10))]
+    assert render_due(due_entries(ProjectType.GOAL, [], [], ON, waits=waits[:1]), ON) == \
+        "WF1 · owner: Send draft one · 2026-11-02 · today"
+
+
 def test_case_due_lists_open_deadlines_within_the_window():
     deadlines = [("DL1", {"date": "2026-11-10", "what": "Deadline one", "status": "open"}),
                  ("DL2", {"date": "2026-12-30", "what": "Deadline two", "status": "open"}),

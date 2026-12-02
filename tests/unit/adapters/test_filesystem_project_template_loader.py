@@ -206,6 +206,14 @@ def test_dot_entries_and_plain_files_beside_packages_are_skipped(tmp_path):
 def test_a_module_needs_no_skeleton_and_no_module_is_needed(tmp_path):
     root = _copy(tmp_path)
     shutil.rmtree(root / "modules/catalogue")
+    # The shipped types start every project with a materials catalogue: without that module they fail, naming it.
+    with pytest.raises(TemplateError, match="no module 'catalogue'"):
+        load_project_packages(root)
+    for project_type in TYPES:                     # a type that starts with no module needs none
+        template = root / "types" / project_type.value / "template.yaml"
+        text = template.read_text(encoding="utf-8")
+        assert "\nstart_modules:" in text
+        template.write_text(text[:text.index("\nstart_modules:") + 1], encoding="utf-8")
     shutil.rmtree(root / "modules/learning/skeleton")
     assert load_project_packages(root).modules["learning"].skeleton == {}
     shutil.rmtree(root / "modules/learning")
@@ -272,6 +280,9 @@ BROKEN: Dict[str, Callable[[Path], List[str]]] = {
     "types folder missing": _remove("types"),
     "modules folder missing": _remove("modules"),
     "no type package": _empty_types,
+    "start module unknown": _edit("types/goal/template.yaml", "  - name: catalogue", "  - name: catalog"),
+    "start module parameter unknown": _edit("types/area/template.yaml", "params: {kind: materials,",
+                                            "params: {genre: x, kind: materials,"),
     # A module whose prefix collides with a pack's: both files are named.
     "composition refused": lambda root: [*_edit("modules/learning/module.yaml", "id_prefix: M\n",
                                                 "id_prefix: MS\n")(root), "types/goal/template.yaml"],
@@ -329,3 +340,11 @@ def test_every_shipped_module_brings_at_least_one_skeleton_file(module: str):
 def test_a_catalogue_of_kind_rules_is_refused_by_the_composition():
     with pytest.raises(TemplateError, match="rules.md"):
         SHIPPED.compose("demo-project", ProjectType.GOAL, [("catalogue", {"kind": "rules"})])
+
+
+def test_a_goal_closes_as_reached_or_dropped_and_an_area_as_closed():
+    # The owner's close records where the work ended; an Area's `dormant` stays a pause he can wake (owner decision).
+    assert SHIPPED.types[ProjectType.GOAL].pack.close_statuses == ("reached", "dropped")
+    area = SHIPPED.types[ProjectType.AREA].pack
+    assert (area.status_values, area.close_statuses) == (("active", "dormant", "closed"), ("closed",))
+    assert "closed" in SHIPPED.compose("demo-project", "area", []).status_values

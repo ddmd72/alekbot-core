@@ -173,6 +173,17 @@ FIELDS = {
     "TEXT_SAVED": {"slug": "garden-plan", "part": "rules (rules.md)"},
     "TEXT_SAVED_NEXT_FOLD": {"slug": "garden-plan", "part": "rules (rules.md)"},
     "TEXT_STALE": {"slug": "garden-plan", "part": "section Brief"}, "TEXT_NO_PROJECT": {"slug": "garden-plan"},
+    "LIST_ARCHIVED": {"projects": "- `garden-plan`"},
+    "LIST_ARCHIVED_ITEM": {"slug": "garden-plan", "template": "goal", "date": "2026-11-30", "outcome": "reached"},
+    "CLOSE_DRAFT": {"slug": "garden-plan", "outcome": "reached", "reason": "you said the beds are planted"},
+    "CLOSED": {"slug": "garden-plan", "outcome": "reached"},
+    "CLOSED_FOLD_NOT_QUEUED": {"slug": "garden-plan", "outcome": "dropped"},
+    "IS_ARCHIVED": {"slug": "garden-plan"}, "PROPOSAL_ARCHIVED": {"slug": "garden-plan"},
+    "REOPEN_DRAFT": {"slug": "garden-plan", "reason": "you said this channel is for the garden again"},
+    "REOPENED": {"slug": "garden-plan"},
+    "CLOSED_REMINDERS": {"slug": "garden-plan", "reminders": "- water the seedlings: 2026-12-03 08:00, once"},
+    "CLOSED_REMINDER_ONCE": {"text": "water the seedlings", "when": "2026-12-03 08:00"},
+    "CLOSED_REMINDER_REPEATS": {"text": "check the frost cover", "when": "2026-12-04 07:00", "recurrence": "daily"},
 }
 NEW_KEYS = [m for m in UIMessage if m.name.startswith("PROJECT_") and not m.name.startswith("PROJECT_FOLD_")
             and m is not M.PROJECT_CHANNEL_BINDING_LOCKED]
@@ -214,20 +225,32 @@ PROJECT_CHANGE_KEY_NAMES = {
     # switch applied at once when no fold could be queued, and the price-ratio clause left out when unknown.
     "PROJECT_MODEL_NOT_SWITCHED", "PROJECT_MODEL_SWITCHED_NOT_FRESH", "PROJECT_RATIO_CLAUSE",
 }
+# A project's close and reopen (ENGINEERING.md § 9, RFC §5.6): the close notice, its button and the save's answers, the
+# refusals of a closed project, the reopen notice, its button and answer, the closed projects of `$project list`, and
+# the closed project's open reminders listed in the primary chat.
+PROJECT_CLOSE_KEY_NAMES = {
+    "PROJECT_LIST_ARCHIVED", "PROJECT_LIST_ARCHIVED_ITEM", "PROJECT_CLOSE_DRAFT", "PROJECT_CLOSE_BUTTON",
+    "PROJECT_CLOSED", "PROJECT_CLOSED_FOLD_NOT_QUEUED", "PROJECT_IS_ARCHIVED", "PROJECT_PROPOSAL_ARCHIVED",
+    "PROJECT_REOPEN_DRAFT", "PROJECT_REOPEN_BUTTON", "PROJECT_REOPENED", "PROJECT_CLOSED_REMINDERS",
+    "PROJECT_CLOSED_REMINDER_ONCE", "PROJECT_CLOSED_REMINDER_REPEATS",
+}
 
 
 def test_the_new_keys_are_the_documented_ones():
     # 82 = the 62 below, less PROJECT_NOT_AVAILABLE_YET (replaced by PROJECT_TALK_INSTEAD: `$project model|brief|rules`
     # now tell the owner to say what he wants, alek-ops design project_conversational_management.md), plus the 21 keys of
     # the projects specialist's proposals, pinned by name; 101 = those 82 plus the 19 keys of a project's changes
-    # (S2-S5) and the 3 of the fresh-start fix and the ratio clause: 104, the 22 change keys pinned by name.
-    assert len(NEW_KEYS) == 104
+    # (S2-S5) and the 3 of the fresh-start fix and the ratio clause: 104, the 22 change keys pinned by name; 118 = those
+    # 104 plus the 14 keys of a project's close and reopen, pinned by name.
+    assert len(NEW_KEYS) == 118
     assert "PROJECT_NOT_AVAILABLE_YET" not in UIMessage.__members__
     new_names = {m.name for m in NEW_KEYS}
     assert len(PROJECT_PROPOSAL_KEY_NAMES) == 21 and PROJECT_PROPOSAL_KEY_NAMES <= new_names
     assert len(PROJECT_CHANGE_KEY_NAMES) == 22 and PROJECT_CHANGE_KEY_NAMES <= new_names
+    assert len(PROJECT_CLOSE_KEY_NAMES) == 14 and PROJECT_CLOSE_KEY_NAMES <= new_names
     assert not PROJECT_CHANGE_KEY_NAMES & PROJECT_PROPOSAL_KEY_NAMES
-    assert len(new_names - PROJECT_PROPOSAL_KEY_NAMES - PROJECT_CHANGE_KEY_NAMES) == 61
+    assert not PROJECT_CLOSE_KEY_NAMES & (PROJECT_PROPOSAL_KEY_NAMES | PROJECT_CHANGE_KEY_NAMES)
+    assert len(new_names - PROJECT_PROPOSAL_KEY_NAMES - PROJECT_CHANGE_KEY_NAMES - PROJECT_CLOSE_KEY_NAMES) == 61
     # The 48th: the notice of an owner turn whose project record could not be read (no model runs). Each locale has its
     # own text, read from the locale module itself so a fallback to English cannot stand in for a missing one.
     from src.locales import en, es, fr, uk
@@ -242,9 +265,9 @@ def test_the_new_keys_are_the_documented_ones():
     assert all(mod.UI_STRINGS.get(UIMessage[name].value) for name in PROJECT_PROPOSAL_KEY_NAMES
                for mod in (en, uk, fr, es))
     assert {m.name for m in PROPOSAL_KEYS} == PROJECT_PROPOSAL_KEY_NAMES
-    # The 22 change keys: each present in every locale module itself, and each formats there with its documented
-    # fields (FIELDS) leaving no placeholder.
-    for name in sorted(PROJECT_CHANGE_KEY_NAMES):
+    # The 22 change keys and the 14 close keys: each present in every locale module itself, and each formats there with
+    # its documented fields (FIELDS) leaving no placeholder.
+    for name in sorted(PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES):
         for mod in (en, uk, fr, es):
             raw = mod.UI_STRINGS.get(UIMessage[name].value)
             assert raw, (name, mod.__name__)

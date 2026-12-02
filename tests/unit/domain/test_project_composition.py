@@ -7,6 +7,7 @@ import pytest
 
 from src.domain.project_composition import (
     CORE_LOG_TAGS,
+    NEXT_STEP_MAX_LINES,
     ModuleAttachment,
     ModuleParameter,
     TypePack,
@@ -44,8 +45,9 @@ _CORE_TAIL = ("Decisions in force", "Open questions", "Next step")
 
 
 @pytest.mark.parametrize("template, pack, after_due", [
-    (GOAL_TEMPLATE, ("Milestones", "Progress", "Risks", "Waiting for", "Lessons"), ("Recurring mistakes",)),
-    (AREA_TEMPLATE, ("Topics", "Recurring checks", "Ideas", "Spawned goals"), ()),
+    (GOAL_TEMPLATE, ("Milestones", "Progress", "Risks", "Waiting for", "Parked", "Lessons", "Notes", "Agenda"),
+     ("Recurring mistakes",)),
+    (AREA_TEMPLATE, ("Topics", "Recurring checks", "Ideas", "Spawned goals", "Agenda"), ()),
     (CASE_TEMPLATE, ("Current status", "Deadlines", "Issues", "Waiting for", "Missing documents", "Gaps"), ()),
 ])
 def test_the_core_wraps_the_pack_and_the_modules_sections_go_before_handoff(template, pack, after_due):
@@ -125,7 +127,7 @@ def test_a_colliding_prefix_is_refused_with_the_reason(pack, params, message):
      "ledgers[1].id_prefix:"),
     ([("catalogue", {"kind": "people"}), ("catalogue", {"kind": "people", "prefix": "PX"})],
      "ledgers[1].path: 'people.md' is listed twice"),
-    ([("learning", {}), ("learning", {})], "state.sections[13].heading: 'Recurring mistakes' is already a section"),
+    ([("learning", {}), ("learning", {})], "state.sections[16].heading: 'Recurring mistakes' is already a section"),
 ])
 def test_a_bad_attachment_is_refused_with_the_reason(modules, message):
     with pytest.raises(TemplateError) as caught:
@@ -163,6 +165,12 @@ def test_a_module_brings_its_own_tags_once_and_keeps_non_text_entries():
     assert [f.name for f in template.ledgers[0].fields] == ["what"]  # an absent list parameter splices nothing
 
 
+@pytest.mark.parametrize("template", [GOAL_TEMPLATE, AREA_TEMPLATE, CASE_TEMPLATE, WORK_TEMPLATE])
+def test_the_cores_next_step_holds_a_now_list_of_three_lines_and_no_other_section_is_capped(template):
+    capped = {s.heading: s.max_lines for s in template.sections if s.max_lines is not None}
+    assert capped == {"Next step": NEXT_STEP_MAX_LINES} and NEXT_STEP_MAX_LINES == 3
+
+
 def test_sections_and_ledgers_map_back_to_what_the_parser_reads():
     ledgers = [ledger_mapping(ledger) for ledger in GOAL_TEMPLATE.ledgers]
     for section in GOAL_TEMPLATE.sections:
@@ -181,7 +189,9 @@ def test_sections_and_ledgers_map_back_to_what_the_parser_reads():
 def test_packs_and_modules_parse_into_their_fields():
     goal = parse_type_pack(GOAL)
     assert isinstance(goal, TypePack) and goal.project_type is ProjectType.GOAL and goal.has_due
-    assert goal.brief_heading == "Brief" and goal.catalogues == {} and goal.notes_folder is None
+    assert goal.brief_heading == "Brief" and goal.catalogues == {"materials": "MA"} and goal.notes_folder == "notes"
+    bare = parse_type_pack({k: v for k, v in GOAL.items() if k not in ("catalogues", "notes_folder", "start_modules")})
+    assert bare.catalogues == {} and bare.notes_folder is None and bare.start_modules == ()
     work = parse_type_pack(WORK)
     assert not work.has_due and work.catalogues == {"characters": "CH", "places": "PL", "terms": "GL"}
     assert parse_type_pack(AREA).brief_heading == "Standard"
@@ -214,6 +224,15 @@ def _pack(**changes: Any) -> Dict[str, Any]:
     (_pack(brief_heading=""), "pack.brief_heading: must be one line of ASCII"),
     (_pack(notes_folder="Topics"), "pack.notes_folder: must be lower-case"),
     (_pack(has_due="yes"), "pack.has_due: must be true or false"),
+    (_pack(retired_catalogues={"sources": "S"}), "pack.retired_catalogues.sources: a catalogue's prefix is two"),
+    (_pack(catalogues={"sources": "SR"}, retired_catalogues={"sources": "SR"}),
+     "pack.retired_catalogues.sources: the kind is also suggested in pack.catalogues"),
+    (_pack(start_modules={"name": "catalogue"}), "pack.start_modules: must be a list"),
+    (_pack(start_modules=[{"params": {}}]), "pack.start_modules[0].name: required"),
+    (_pack(start_modules=[{"name": "Catalogue"}]), "pack.start_modules[0].name: must be lower-case"),
+    (_pack(start_modules=[{"name": "catalogue", "kind": "x"}]), "pack.start_modules[0].kind: unknown field"),
+    (_pack(start_modules=[{"name": "catalogue", "params": {"fields": [1]}}]),
+     "pack.start_modules[0].params.fields: must be text or a list of text values"),
 ])
 def test_a_malformed_pack_is_refused_by_field(raw, message):
     with pytest.raises(TemplateError) as caught:
@@ -244,3 +263,33 @@ def test_a_module_setting_is_checked_against_the_template_at_composition():
     module = parse_module_spec({"name": "drill", "settings": {"leech_lapses": 0}})
     with pytest.raises(TemplateError, match="^settings.leech_lapses: must be an integer of at least 1"):
         compose_template("demo", parse_type_pack(GOAL), [ModuleAttachment(module)])
+
+
+def test_a_retired_catalogue_kind_keeps_its_prefix_and_start_modules_parse_with_their_parameters():
+    pack = parse_type_pack(_pack(catalogues={"materials": "MA"}, retired_catalogues={"sources": "SR"},
+                                 start_modules=[{"name": "catalogue",
+                                                 "params": {"kind": "materials", "fields": ["ref", "use"]}}]))
+    assert pack.start_modules == (("catalogue", {"kind": "materials", "fields": ("ref", "use")}),)
+    assert pack.fixed_prefix("sources") == "SR" and pack.fixed_prefix("materials") == "MA"
+    assert pack.fixed_prefix("glossary") is None
+    catalogue = parse_module_spec(CATALOGUE)
+    template = compose_template("demo", pack, [ModuleAttachment(catalogue, {"kind": "sources"}),
+                                               ModuleAttachment(catalogue, {"kind": "materials"})])
+    assert [(ledger.path, ledger.id_prefix) for ledger in template.registries()] == [("sources.md", "SR"),
+                                                                                     ("materials.md", "MA")]
+
+
+# --- the closing statuses (the owner's close of a project) -----------------------------------------------------------
+
+def test_a_pack_lists_the_statuses_a_close_records_after_its_live_one():
+    pack = parse_type_pack({**copy.deepcopy(GOAL), "close_statuses": ["reached", "dropped"]})
+    assert pack.close_statuses == ("reached", "dropped")
+    without = {k: v for k, v in copy.deepcopy(GOAL).items() if k != "close_statuses"}
+    assert parse_type_pack(without).close_statuses == ()      # a type without them is never closed
+
+
+@pytest.mark.parametrize("close", [["finished"], ["active"], "reached"],
+                         ids=["not-a-status", "the-live-status", "not-a-list"])
+def test_a_closing_status_outside_the_types_own_words_after_the_first_is_refused(close):
+    with pytest.raises(TemplateError, match="pack.close_statuses"):
+        parse_type_pack({**copy.deepcopy(GOAL), "close_statuses": close})

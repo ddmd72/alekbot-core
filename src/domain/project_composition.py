@@ -8,10 +8,12 @@ a module (Catalogue, Learning) is data attached to any type, with parameters. Th
 loader (composition layer) reads a type's `template.yaml` and a module's `module.yaml` and hands the loaded mappings to
 `parse_type_pack` and `parse_module_spec`; this module never touches a file.
 
-The core, in order (§5.7): Passport (code view) · Brief, titled by the pack (Standard in an Area; owner-only) · Focus
-· Due (code view; absent in a pack without one unless a module brings it, as Learning does in a Work) · the pack ·
-Decisions in force (`D`) · Open questions (`OQ`) · Next step · the modules' sections in attach order · Handoff (always
-last). Log tags: the core's (`decision`, `question`, `proposal`, `retired`), the pack's, the modules', once each.
+The core, in order (§5.7): Passport (code view) · Brief, titled by the pack (Standard in an Area; owner-only) · Focus ·
+Due (code view; absent in a pack without one unless a module brings it, as Learning does in a Work) · the pack ·
+Decisions in force (`D`, each item `decision · since:date · basis`) · Open questions (`OQ`) · Next step (at most
+`NEXT_STEP_MAX_LINES` non-blank lines: one next action, or a Now list of that many tasks in progress) · the modules'
+sections in attach order · Handoff (always last). Log tags: the core's (`decision`, `question`, `proposal`, `retired`),
+the pack's, the modules', once each.
 
 `compose_template` builds the mapping `project_template.parse_project_template` reads and parses it, so a composed
 template meets every rule of a hand-written one: an id prefix used twice (a catalogue colliding with a pack, two
@@ -31,10 +33,15 @@ Pack shape (unknown keys refused)::
     has_due: <bool>                    # optional, default true (Work: false)
     sections: [<section>, ...]         # the pack, placed after Due; optional
     status_values: [<word>, ...]
+    close_statuses: [<word>, ...]      # optional: what the owner's close records (never the first, the live status)
     log_tags: [<tag>, ...]             # optional
     ledgers: [<ledger>, ...]           # optional: the type's own registries (Case's chronology)
-    catalogues: {<kind>: <prefix>}     # optional: the catalogue instances it expects, with fixed prefixes
-    notes_folder: <slug>               # optional: the append-only notes (Area: topics)
+    catalogues: {<kind>: <prefix>}     # optional: the catalogue kinds it suggests, with fixed prefixes
+    retired_catalogues: {<kind>: <prefix>}   # optional: kinds no longer suggested whose fixed prefix existing
+                                       # projects still read their ids by (a prefix is resolved at every composition)
+    start_modules: [{name: <module>, params: {<parameter>: <value or list>}}, ...]
+                                       # optional: the modules every new project of the type is created with
+    notes_folder: <slug>               # optional: the append-only notes (Goal: notes, Area: topics)
 
 Module shape::
 
@@ -62,6 +69,7 @@ from .project_template import (
     SectionClass,
     StateSection,
     TemplateError,
+    parse_field_spec,
     parse_ledger,
     parse_project_template,
     parse_state_section,
@@ -77,10 +85,17 @@ NEXT_STEP_HEADING = "Next step"
 HANDOFF_HEADING = "Handoff"
 DECISIONS_MAX_ITEMS = 30
 QUESTIONS_MAX_ITEMS = 20
+# The Now list's work-in-progress limit: switching between unfinished things costs attention, so Next step holds at
+# most this many lines (alek-ops design `project_ways_of_working.md`).
+NEXT_STEP_MAX_LINES = 3
 CORE_LOG_TAGS: Tuple[str, ...] = ("decision", "question", "proposal", RETIRED_TAG)
 LOG_LINE_FORMAT = "- {date} [{tag}] {text}"
 
 ParamValue = Union[str, Tuple[str, ...]]
+# The fields of a decision item (`D1 · <decision> · <since> · <basis>`): what was decided, the day it took effect and
+# what it rests on (the owner's words quoted, or his yes to a proposal of the agent's). A line written before decisions
+# had fields holds the decision alone and stays readable as such (`project_fold`).
+DECISION_FIELDS: Tuple[str, ...] = ("decision!", "since:date!", "basis!")
 
 _PLACEHOLDER = re.compile(r"\{([a-z][a-z0-9_]*)\}")
 _PREFIX_PARAM = "prefix"
@@ -90,8 +105,10 @@ _KIND = re.compile(r"[a-z][a-z0-9-]*")
 
 @dataclass(frozen=True)
 class TypePack:
-    """A project type: its sections inside the core, its status values, log tags, own registries, the catalogue
-    instances it expects (kind -> fixed prefix) and its notes folder."""
+    """A project type: its sections inside the core, its status values (`close_statuses`: those the owner's close of a
+    project records; a type without them cannot be closed), log tags, own registries, the catalogue kinds it suggests
+    (kind -> fixed prefix), the retired kinds whose prefix still holds, the modules a new project of it starts with
+    (module name and parameters, in attach order) and its notes folder."""
 
     project_type: ProjectType
     max_chars: int
@@ -103,6 +120,13 @@ class TypePack:
     ledgers: Tuple[LedgerFile, ...] = ()
     catalogues: Mapping[str, str] = dataclass_field(default_factory=dict)
     notes_folder: Optional[str] = None
+    retired_catalogues: Mapping[str, str] = dataclass_field(default_factory=dict)
+    start_modules: Tuple[Tuple[str, Mapping[str, ParamValue]], ...] = ()
+    close_statuses: Tuple[str, ...] = ()
+
+    def fixed_prefix(self, kind: str) -> Optional[str]:
+        """The fixed prefix of a catalogue kind, suggested or retired; None for any other kind."""
+        return self.catalogues.get(kind) or self.retired_catalogues.get(kind)
 
 
 @dataclass(frozen=True)
@@ -147,9 +171,10 @@ def core_before_pack(pack: TypePack, *, with_due: bool) -> Tuple[StateSection, .
 
 
 CORE_AFTER_PACK: Tuple[StateSection, ...] = (
-    StateSection(DECISIONS_HEADING, SectionClass.ITEMISED, id_prefix="D", max_items=DECISIONS_MAX_ITEMS),
+    StateSection(DECISIONS_HEADING, SectionClass.ITEMISED, id_prefix="D", max_items=DECISIONS_MAX_ITEMS,
+                 fields=tuple(parse_field_spec(spec, "core.decisions") for spec in DECISION_FIELDS)),
     StateSection(QUESTIONS_HEADING, SectionClass.ITEMISED, id_prefix="OQ", max_items=QUESTIONS_MAX_ITEMS),
-    StateSection(NEXT_STEP_HEADING, SectionClass.REGENERATED),
+    StateSection(NEXT_STEP_HEADING, SectionClass.REGENERATED, max_lines=NEXT_STEP_MAX_LINES),
 )
 CORE_LAST = StateSection(HANDOFF_HEADING, SectionClass.REGENERATED)
 
@@ -158,34 +183,75 @@ def parse_type_pack(raw: Any) -> TypePack:
     """A type's `template.yaml` (already loaded) as a pack; raises TemplateError naming the first bad field."""
     top = _mapping(raw, "pack")
     _known(top, "pack", required=("type", "max_chars", "status_values"),
-           optional=("brief_heading", "has_due", "sections", "log_tags", "ledgers", "catalogues", "notes_folder"))
+           optional=("brief_heading", "has_due", "sections", "log_tags", "ledgers", "catalogues", "notes_folder",
+                     "retired_catalogues", "start_modules", "close_statuses"))
     try:
         project_type = ProjectType(top["type"])
     except ValueError:
         raise TemplateError(f"pack.type: must be one of {[t.value for t in ProjectType]}") from None
-    catalogues: Dict[str, str] = {}
-    for kind, prefix in _mapping(top.get("catalogues", {}), "pack.catalogues").items():
-        if not isinstance(kind, str) or not _KIND.fullmatch(kind):
-            raise TemplateError(f"pack.catalogues: {kind!r} is not a kind (lower-case letters, digits, '-')")
-        if not isinstance(prefix, str) or not re.fullmatch(r"[A-Z]{2,3}", prefix):
-            raise TemplateError(f"pack.catalogues.{kind}: a catalogue's prefix is two or three upper-case letters")
-        catalogues[kind] = prefix
+    catalogues = _catalogue_prefixes(top.get("catalogues", {}), "pack.catalogues")
+    retired = _catalogue_prefixes(top.get("retired_catalogues", {}), "pack.retired_catalogues")
+    for kind in retired:
+        if kind in catalogues:
+            raise TemplateError(f"pack.retired_catalogues.{kind}: the kind is also suggested in pack.catalogues")
     brief = top.get("brief_heading", BRIEF_HEADING)
     if not isinstance(brief, str) or not brief.strip() or not brief.isascii() or "\n" in brief:
         raise TemplateError("pack.brief_heading: must be one line of ASCII")
     notes = top.get("notes_folder")
     if notes is not None and (not isinstance(notes, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", notes)):
         raise TemplateError("pack.notes_folder: must be lower-case letters, digits and hyphens")
+    status_values = tuple(_strings(top["status_values"], "pack.status_values"))
+    close_statuses = tuple(_strings(top.get("close_statuses", []), "pack.close_statuses"))
+    for word in close_statuses:
+        # A close records where the work ended: one of the type's own words, never its first (the live one).
+        if word not in status_values[1:]:
+            raise TemplateError(f"pack.close_statuses: {word!r} is not one of the status values after the first "
+                                f"({list(status_values[1:])})")
     return TypePack(
         project_type=project_type, max_chars=_positive(top["max_chars"], "pack.max_chars"),
-        status_values=tuple(_strings(top["status_values"], "pack.status_values")),
+        status_values=status_values, close_statuses=close_statuses,
         sections=tuple(parse_state_section(s, f"pack.sections[{i}]")
                        for i, s in enumerate(_list(top.get("sections", []), "pack.sections"))),
         log_tags=tuple(_strings(top.get("log_tags", []), "pack.log_tags")), brief_heading=brief.strip(),
         has_due=_bool(top.get("has_due", True), "pack.has_due"),
         ledgers=tuple(parse_ledger(entry, f"pack.ledgers[{i}]")
                       for i, entry in enumerate(_list(top.get("ledgers", []), "pack.ledgers"))),
-        catalogues=catalogues, notes_folder=notes)
+        catalogues=catalogues, notes_folder=notes, retired_catalogues=retired,
+        start_modules=_start_modules(top.get("start_modules", []), "pack.start_modules"))
+
+
+def _catalogue_prefixes(raw: Any, where: str) -> Dict[str, str]:
+    prefixes: Dict[str, str] = {}
+    for kind, prefix in _mapping(raw, where).items():
+        if not isinstance(kind, str) or not _KIND.fullmatch(kind):
+            raise TemplateError(f"{where}: {kind!r} is not a kind (lower-case letters, digits, '-')")
+        if not isinstance(prefix, str) or not re.fullmatch(r"[A-Z]{2,3}", prefix):
+            raise TemplateError(f"{where}.{kind}: a catalogue's prefix is two or three upper-case letters")
+        prefixes[kind] = prefix
+    return prefixes
+
+
+def _start_modules(raw: Any, where: str) -> Tuple[Tuple[str, Mapping[str, ParamValue]], ...]:
+    """The modules a new project starts with, by name with their parameters (a list value as a tuple). Whether each
+    module exists and its parameters compose is checked where the packages are loaded."""
+    modules: List[Tuple[str, Mapping[str, ParamValue]]] = []
+    for index, entry in enumerate(_list(raw, where)):
+        item_where = f"{where}[{index}]"
+        item = _mapping(entry, item_where)
+        _known(item, item_where, required=("name",), optional=("params",))
+        name = item["name"]
+        if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9-]*", name):
+            raise TemplateError(f"{item_where}.name: must be lower-case letters, digits and hyphens")
+        params: Dict[str, ParamValue] = {}
+        for key, value in _mapping(item.get("params", {}), f"{item_where}.params").items():
+            if isinstance(value, str):
+                params[str(key)] = value
+            elif isinstance(value, list) and all(isinstance(v, str) for v in value):
+                params[str(key)] = tuple(value)
+            else:
+                raise TemplateError(f"{item_where}.params.{key}: must be text or a list of text values")
+        modules.append((name, params))
+    return tuple(modules)
 
 
 def parse_module_spec(raw: Any) -> ModuleSpec:
@@ -250,6 +316,8 @@ def compose_template(name: str, pack: TypePack, modules: Sequence[ModuleAttachme
         "ledgers": [ledger_mapping(ledger) for ledger in pack.ledgers] + [entry for group in resolved
                                                                            for entry in group],
     }
+    if pack.close_statuses:
+        mapping["close_statuses"] = list(pack.close_statuses)
     if pack.notes_folder is not None:
         mapping["notes_folder"] = pack.notes_folder
     if settings:
@@ -267,6 +335,8 @@ def section_mapping(section: StateSection) -> Dict[str, Any]:
         entry["fields"] = [spec.spec_text() for spec in section.fields]
     if section.view is not None:
         entry["view"] = section.view.value
+    if section.max_lines is not None:
+        entry["max_lines"] = section.max_lines
     return entry
 
 
@@ -309,7 +379,7 @@ def _prefix(params: Mapping[str, ParamValue], pack: TypePack) -> Optional[str]:
     kind = params.get(_KIND_PARAM)
     if not isinstance(kind, str):
         return None
-    return pack.catalogues.get(kind, kind[:2].upper())
+    return pack.fixed_prefix(kind) or kind[:2].upper()
 
 
 def _substitute(text: str, params: Mapping[str, ParamValue], pack: TypePack, where: str) -> str:

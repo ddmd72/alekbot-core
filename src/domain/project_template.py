@@ -16,7 +16,8 @@ Shape of the mapping (unknown keys are refused, so a typo never passes silently)
     name: <slug>
     type: goal | work | area | case     # optional; a composed template carries it (project_composition)
     status_values: [<word>, ...]        # optional; required with `type`: the values the fold may propose
-    notes_folder: <slug>                # optional: the folder of the type's append-only notes (Area: topics)
+    close_statuses: [<word>, ...]       # optional: statuses of `status_values` only the owner's close sets
+    notes_folder: <slug>                # optional: the type's append-only notes folder (Goal: notes, Area: topics)
     settings: {<key>: <int>, ...}       # optional; keys in TEMPLATE_SETTINGS (a module's numbers, e.g. Learning's)
     state:
       max_chars: <positive int>
@@ -27,6 +28,7 @@ Shape of the mapping (unknown keys are refused, so a typo never passes silently)
           max_items: <positive int>      # itemised only
           fields: [<field spec>, ...]    # itemised only, optional: the item line's fields after the id
           view: passport | due | gaps | recurring_mistakes   # regenerated only, optional: written by code
+          max_lines: <positive int>      # regenerated and model-written only, optional: the most non-blank lines
     log:
       tags: [<tag>, ...]              # must hold `retired` when a section is itemised
       line_format: "<text with {date}, {tag} and {text} once each>"
@@ -230,7 +232,8 @@ def read_fields(rest: str, specs: Tuple[FieldSpec, ...]) -> Optional[Dict[str, s
 @dataclass(frozen=True)
 class StateSection:
     """One `## heading` section of `state.md`; `id_prefix`, `max_items` and `fields` are set for an itemised section
-    only, `view` for a regenerated section that code writes."""
+    only, `view` for a regenerated section that code writes, `max_lines` for a regenerated section the fold writes
+    whose text holds at most that many non-blank lines (the core's Next step: a Now list of three)."""
 
     heading: str
     section_class: SectionClass
@@ -238,6 +241,7 @@ class StateSection:
     max_items: Optional[int] = None
     fields: Tuple[FieldSpec, ...] = ()
     view: Optional[CodeView] = None
+    max_lines: Optional[int] = None
 
     def item_id_pattern(self) -> "re.Pattern[str]":
         """An item line of this section: the id first (`T07 ...`), after an optional `- ` or `* ` bullet; group 1 is
@@ -329,6 +333,7 @@ class ProjectTemplate:
     ledgers: Tuple[LedgerFile, ...] = ()
     project_type: Optional[ProjectType] = None
     status_values: Tuple[str, ...] = ()
+    close_statuses: Tuple[str, ...] = ()   # the statuses only the owner's close sets (a subset of `status_values`)
     notes_folder: Optional[str] = None
     settings: Mapping[str, int] = dataclass_field(default_factory=dict)
 
@@ -368,7 +373,7 @@ def parse_project_template(raw: Any) -> ProjectTemplate:
     """`raw` (the loaded YAML mapping) as a template; raises TemplateError naming the first bad field."""
     top = _mapping(raw, "template")
     _known_keys(top, "template", required=("name", "state", "log"),
-                optional=("ledgers", "type", "status_values", "notes_folder", "settings"))
+                optional=("ledgers", "type", "status_values", "close_statuses", "notes_folder", "settings"))
     name = _slug(top["name"], "name")
     state = _mapping(top["state"], "state")
     _known_keys(state, "state", required=("max_chars", "sections"))
@@ -384,11 +389,16 @@ def parse_project_template(raw: Any) -> ProjectTemplate:
     status_values = _words(top["status_values"], "status_values") if "status_values" in top else ()
     if project_type is not None and not status_values:
         raise TemplateError("status_values: required with a type (the fold proposes one of them)")
+    close_statuses = _words(top["close_statuses"], "close_statuses") if "close_statuses" in top else ()
+    for word in close_statuses:
+        if word not in status_values:
+            raise TemplateError(f"close_statuses: {word!r} is not one of the status_values")
     notes_folder = _slug(top["notes_folder"], "notes_folder") if "notes_folder" in top else None
     settings = _settings(top.get("settings"), "settings")
     template = ProjectTemplate(name=name, sections=sections, state_max_chars=max_chars, log_tags=tags,
                                log_line_format=line_format, ledgers=ledgers, project_type=project_type,
-                               status_values=status_values, notes_folder=notes_folder, settings=settings)
+                               status_values=status_values, close_statuses=close_statuses, notes_folder=notes_folder,
+                               settings=settings)
     _check_views(template)
     return _check_type(template)
 
@@ -578,13 +588,16 @@ def _field_specs(raw: Any, field_path: str) -> Tuple[FieldSpec, ...]:
 def parse_state_section(raw: Any, field_path: str) -> StateSection:
     """One section entry of `state.sections` (also a type pack's or a module's); raises TemplateError."""
     entry = _mapping(raw, field_path)
-    _known_keys(entry, field_path, required=("heading", "class"), optional=("id_prefix", "max_items", "fields", "view"))
+    _known_keys(entry, field_path, required=("heading", "class"),
+                optional=("id_prefix", "max_items", "fields", "view", "max_lines"))
     heading = _text(entry["heading"], f"{field_path}.heading").strip()
     if heading.startswith("#"):
         raise TemplateError(f"{field_path}.heading: the text only, without '#'")
     section_class = _enum(SectionClass, entry["class"], f"{field_path}.class")
     if section_class is not SectionClass.REGENERATED and "view" in entry:
         raise TemplateError(f"{field_path}.view: only a regenerated section is a code view")
+    if "max_lines" in entry and (section_class is not SectionClass.REGENERATED or "view" in entry):
+        raise TemplateError(f"{field_path}.max_lines: only a regenerated section the fold writes has one")
     view = _enum(CodeView, entry["view"], f"{field_path}.view") if "view" in entry else None
     if section_class is SectionClass.ITEMISED:
         for key in ("id_prefix", "max_items"):
@@ -597,7 +610,8 @@ def parse_state_section(raw: Any, field_path: str) -> StateSection:
     for key in ("id_prefix", "max_items", "fields"):
         if key in entry:
             raise TemplateError(f"{field_path}.{key}: only an itemised section has one")
-    return StateSection(heading=heading, section_class=section_class, view=view)
+    max_lines = _positive_int(entry["max_lines"], f"{field_path}.max_lines") if "max_lines" in entry else None
+    return StateSection(heading=heading, section_class=section_class, view=view, max_lines=max_lines)
 
 
 def _sections(raw: Any) -> Tuple[StateSection, ...]:
