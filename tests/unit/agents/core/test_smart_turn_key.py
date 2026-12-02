@@ -1,6 +1,7 @@
 """Smart's turn key (SYSTEM_TURN_FINGERPRINT_RFC §4.3, §4.8, card (d)): drawn per attempt, carried to the prompt, the
 request and the engine; history hygiene; keyed running-jobs header; reply scrub; never on the commission context."""
 import logging
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -8,9 +9,11 @@ import pytest
 from src.adapters.firestore_project_store import FirestoreProjectStore
 from src.adapters.in_memory_provider_resilience import InMemoryProviderResilience
 from src.domain.llm import CacheLifetime
-from src.domain.project import HISTORY_SESSION_ID_KEY, ProjectExecutionSetting, project_session_id
+from src.domain.project import (
+    HISTORY_SESSION_ID_KEY, PendingFold, ProjectExecutionSetting, SessionCut, project_session_id,
+)
 from src.domain.project_prompt import project_turn_note_header
-from src.domain.project_turn_keys import PROJECT_EXECUTION_KEY
+from src.domain.project_turn_keys import PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY
 from src.domain.user import PerformanceTier
 from src.ports.llm_port import AgentExecutionContext, ProviderCapabilities
 from src.services.project_prompt_service import ProjectPromptService
@@ -311,3 +314,37 @@ async def test_a_skill_alone_still_gets_the_turn_note(project):
     _, request, _, _ = await project.turn([])
     header = wrap_system(project_turn_note_header(PROJECT_SLUG, has_skill=True, parts=[]), KEY)
     assert last_user_parts(request)[-1] == header
+
+
+# --- the request frame (PROJECT_CHANNELS_RFC §5.5) ---------------------------------------------------------------
+
+
+async def test_a_project_turn_returns_the_request_it_sent_as_its_frame(project):
+    response, request, _, _ = await project.turn(["active_reminders { r }"])
+    frame = response.metadata[REQUEST_FRAME_METADATA_KEY]
+    assert (frame.system_prompt, frame.tools, frame.response_schema) == (
+        request.system_instruction, request.tools, request.response_schema)
+    assert (frame.model, frame.thinking_effort, frame.generation_key, frame.generation) == (
+        request.model_name, request.thinking, KEY, 0)
+    assert frame.provider == "" and frame.owner_seq == 0      # the rig's context has no provider name; seq: the handler's
+    assert frame.tools is not request.tools                   # a copy: the turn's objects never reach the stored frame
+
+
+async def test_the_frame_names_the_generation_the_key_belongs_to(project):
+    project.store._draw_key = lambda: KEY2            # the key the cut draws for generation 1
+    seqs_before = (await project.sessions.load_session("u1", PROJECT_SLUG)).project.session.next_seq
+    await project.store.save_pending_fold("u1", PROJECT_SLUG, PendingFold(
+        fold_id="f1", generation=0, active_from_seq=seqs_before, kept_seqs=[], output={},
+        stored_at=datetime(2026, 11, 2, tzinfo=timezone.utc)))
+    assert await project.store.commit_cut("u1", PROJECT_SLUG, SessionCut(
+        fold_id="f1", expected_generation=0, active_from_seq=seqs_before, state_snapshot="Topic beta"))
+    response, request, _, _ = await project.turn([])
+    frame = response.metadata[REQUEST_FRAME_METADATA_KEY]
+    assert (frame.generation, frame.generation_key, request.turn_key) == (1, KEY2, KEY2)
+
+
+async def test_an_ordinary_turn_returns_no_frame():
+    llm = ScriptedLLM([_answer()])
+    agent = smart_rig(llm, prompt_builder=KeyedPromptBuilder())
+    response = await agent.execute(smart_message("hi"))
+    assert response.status == AgentStatus.SUCCESS and REQUEST_FRAME_METADATA_KEY not in response.metadata

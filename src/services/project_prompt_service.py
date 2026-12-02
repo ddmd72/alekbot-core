@@ -35,12 +35,14 @@ def _nonce() -> str:
 @dataclass(frozen=True)
 class ProjectPromptContext:
     """One project's turn inputs: the current generation's provenance key (never in a repr or a log) and the setting
-    from the record, the block for `extra_static_blocks`, and whether the block holds the template skill."""
+    from the record, the block for `extra_static_blocks`, whether the block holds the template skill, and the generation
+    the key belongs to (read from the same record; the turn's request frame records it, §5.5)."""
     slug: str
     provenance_key: str = field(repr=False)
     execution: ProjectExecutionSetting
     block: str
     has_skill: bool
+    generation: int = 0
 
 
 class ProjectPromptService:
@@ -68,7 +70,8 @@ class ProjectPromptService:
         async with self._lock:
             held = self._built.get((user_id, slug))
             if held is not None and held[0] == stamp:
-                return ProjectPromptContext(slug, project.current_key, project.execution, held[1], held[2])
+                return ProjectPromptContext(slug, project.current_key, project.execution, held[1], held[2],
+                                            project.session.generation)
             rules = await self._read_rules(user_id, rules_path) if rules_generation else ""
             snapshot = await self._store.get_state_snapshot(user_id, slug) or ""
             skill_text = skill[1] if skill else ""
@@ -77,7 +80,8 @@ class ProjectPromptService:
             self._built[(user_id, slug)] = (stamp, block, has_skill)
             logger.info("[ProjectPrompt] block rebuilt project=%s generation=%s rules_generation=%s",
                         project.record_id, stamp[0], rules_generation)
-        return ProjectPromptContext(slug, project.current_key, project.execution, block, has_skill)
+        return ProjectPromptContext(slug, project.current_key, project.execution, block, has_skill,
+                                    project.session.generation)
 
     async def _read_rules(self, user_id: str, path: str) -> str:
         try:

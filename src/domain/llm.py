@@ -308,8 +308,8 @@ class LLMRequest(BaseModel):
     # All paths translate to LLMTimeoutError on expiry.
     timeout: Optional[int] = None
     # The orchestrator's key for this execution attempt (SYSTEM_TURN_FINGERPRINT_RFC §4.8): the Claude and Gemini
-    # adapters key the turn anchor with it. None (specialists, consolidation, Lelik) = no keying.
-    turn_key: Optional[str] = None
+    # adapters key the turn anchor with it. None (specialists, consolidation, Lelik) = no keying. Never in a repr.
+    turn_key: Optional[str] = Field(default=None, repr=False)
 
 
 class FinishReason(str, Enum):

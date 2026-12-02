@@ -1,5 +1,6 @@
-"""The project session (docs/10_rfcs/PROJECT_CHANNELS_RFC.md §4, §5.2, §5.3): create a project, load the current
-generation, append owner, member and background turns, mark an owner turn's start, read the project's provenance key.
+"""The project session (docs/10_rfcs/PROJECT_CHANNELS_RFC.md §4, §5.2, §5.3, §5.5): create a project, load the current
+generation, append owner, member and background turns, mark an owner turn's start, read the project's provenance key,
+keep and read the request frame of the last owner turn.
 
 The provenance key is drawn when the project is created and again at every cut (§5.3, one key per generation); the
 drawing function is injected
@@ -16,6 +17,7 @@ from ..domain.project import (
     ProjectSessionState,
     ProjectTurn,
     ProjectTurnDraft,
+    RequestFrame,
     TurnKind,
     parse_project_session_id,
     turns_to_history,
@@ -125,6 +127,15 @@ class ProjectSessionService:
             kind=TurnKind.BACKGROUND, created_at=_now(), text=text, tool_activity=tool_activity, answer=answer,
             prompt_tokens=prompt_tokens,
             prompt_text=build_turn_prompt_text(tool_activity, answer) if prompt_text is None else prompt_text))
+
+    async def save_request_frame(self, user_id: str, slug: str, frame: RequestFrame) -> bool:
+        """Keep the request frame of an owner turn (§5.5); `frame.owner_seq` is the stored turn's seq. A frame of an
+        earlier owner turn than the one kept is not stored (False), nor is one for a missing project."""
+        return await self._store.save_request_frame(user_id, slug, frame)
+
+    async def get_request_frame(self, user_id: str, slug: str) -> Optional[RequestFrame]:
+        """The request frame of the project's last owner turn, or None."""
+        return await self._store.get_request_frame(user_id, slug)
 
     async def _append(self, user_id: str, slug: str, turn_id: str, draft: ProjectTurnDraft) -> Optional[ProjectTurn]:
         turn = await self._store.append_turn(user_id, slug, draft, turn_id)
