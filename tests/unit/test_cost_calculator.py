@@ -165,3 +165,10 @@ def test_calculate_cost_fable_5_1_and_gemini_3_8_pin():
     # The explicit BALANCED pin is priced like the alias that resolved to it (post-promo hold).
     assert calculate_cost("gemini-3.8-flash", 1_000_000, 1_000_000) == calculate_cost(
         "gemini-flash-latest", 1_000_000, 1_000_000)
+
+
+def test_calculate_cost_gemini3_pro_and_deep_research_cache_read_is_ten_percent():
+    # 3.1 Pro lists cached input at $0.20 on $2.00 input (10%); the legacy 0.25 multiplier is gone.
+    # 1M cache-read tokens: models/gemini-3-pro-preview = $0.20, deep-research = $0.125.
+    assert calculate_cost("models/gemini-3-pro-preview", 0, 0, cache_read_tokens=1_000_000) == pytest.approx(0.20)
+    assert calculate_cost("deep-research-pro-preview-12-2025", 0, 0, cache_read_tokens=1_000_000) == pytest.approx(0.125)
