@@ -209,7 +209,7 @@ class UserNotificationService:
         Resolve notification destination. Fallback chain:
         1. Explicit override (origin_channel_id from async task)
         2. Primary channel ($primary command)
-        3. Last active channel (legacy fallback)
+        3. Last active channel (legacy fallback), unless it is a project's workroom (then None)
 
         None, whatever is stored or overridden, for an inactive user (the account lock, CABINET_DEVICE_SESSIONS_RFC
         §7.8), read fresh at each call; a failed read of the user also answers None (nothing is posted, logged).
@@ -242,10 +242,17 @@ class UserNotificationService:
 
         # Fallback to last active
         try:
-            return await self._state_repo.get(user_id)
+            last = await self._state_repo.get(user_id)
         except Exception as exc:
             logger.warning(f"[Notification] Failed to load channel for {user_id[:8]}: {exc}")
             return None
+        # A project's workroom is never a fallback target (PROJECT_CHANNELS_RFC §5.8): its members read it. `$project`
+        # refuses to bind without a primary, so this is reached only when a stored primary is gone.
+        if last is not None and self._project_target is not None \
+                and await self._project_target.is_workroom(last.channel_id):
+            logger.info("[Notification] last active channel of %s is a project's workroom; skipped", user_id[:8])
+            return None
+        return last
 
     async def notify_raw(
         self,

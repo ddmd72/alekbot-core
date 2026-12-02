@@ -6,25 +6,27 @@ rebuilt only when one of them changes: a turn costs one project record read and 
 generation of `rules.md`), and the file texts are read again only on a change. A change to `state.md` by the agent never
 reaches the block (the snapshot is a copy, refreshed at the next fold).
 
-The template skill text is an optional input: `skill_source(template)` returns `(version, body)` or None. Until a template
-ships (slice C) it is not given and the block holds the rules and the snapshot.
+The template skill text is an optional input: `skill_source(project)` returns `(version, body)` or None. Composition
+passes the project's type `SKILL.md` followed by its attached modules' `AGENT.md` (PROJECT_CHANNELS_RFC §5.7
+"Composition"); the version is the text itself, so attaching a module rebuilds the block at the next turn. Without a
+source the block holds the rules and the snapshot.
 """
 import asyncio
 import secrets
 from dataclasses import dataclass, field
 from typing import Callable, Dict, Optional, Tuple
 
-from ..domain.project import ProjectExecutionSetting
+from ..domain.project import Project, ProjectExecutionSetting
 from ..domain.project_prompt import project_rules_path, render_project_block
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..utils.logger import logger
 
-SkillSource = Callable[[str], Optional[Tuple[str, str]]]
+SkillSource = Callable[[Project], Optional[Tuple[str, str]]]
 
 
-def no_template_skill(template: str) -> Optional[Tuple[str, str]]:
-    """The skill source until a template ships: no skill text."""
+def no_template_skill(project: Project) -> Optional[Tuple[str, str]]:
+    """The skill source when none is wired: no skill text."""
     return None
 
 
@@ -65,7 +67,7 @@ class ProjectPromptService:
         rules_path = project_rules_path(slug)
         entries = await self._workspace.list(user_id, rules_path)
         rules_generation = max((e.generation for e in entries if e.live), default=0)
-        skill = self._skill_source(project.template)
+        skill = self._skill_source(project)
         stamp = (project.session.generation, rules_generation, skill[0] if skill else "")
         async with self._lock:
             held = self._built.get((user_id, slug))
