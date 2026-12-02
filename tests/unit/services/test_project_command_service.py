@@ -675,10 +675,10 @@ async def test_list_without_a_primary_says_so(world):
 
 @pytest.mark.parametrize("command, word", [("project model", "model"), ("project brief topic alpha", "brief"),
                                            ("project rules", "rules")])
-async def test_a_reserved_word_answers_not_available_and_reads_nothing(world, command, word):
+async def test_a_reserved_word_answers_talk_instead_and_reads_nothing(world, command, word):
     reply = await world.run(command, channel="777", platform="telegram")
-    assert reply.messages() == (M.PROJECT_NOT_AVAILABLE_YET,)
-    assert fields(reply, M.PROJECT_NOT_AVAILABLE_YET) == {"word": word}
+    assert reply.messages() == (M.PROJECT_TALK_INSTEAD,)
+    assert fields(reply, M.PROJECT_TALK_INSTEAD) == {"word": word}
 
 
 # ------------------------------------------------------------------------------------------------ workspace refusals
