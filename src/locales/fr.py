@@ -453,6 +453,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
     UIMessage.PROJECT_DRAFT_REJECTED.value: "Non enregistré : le brouillon n'a pas passé le contrôle de sécurité.",
     UIMessage.PROJECT_DRAFT_UNAVAILABLE.value: "Le brouillon n'a pas pu être enregistré pour l'instant. Réessaie dans un moment.",
     UIMessage.PROJECT_DRAFT_DELIVERY_FAILED.value: "Le brouillon n'a pas pu t'être montré en entier ; il ne peut donc pas être enregistré. Redemande-le-moi.",
+    UIMessage.PROJECT_DRAFT_FILE_FALLBACK.value: "Le fichier du brouillon n'a pas pu être envoyé ; son texte suit ci-dessous.",
     UIMessage.PROJECT_FOLD_WARN_DRAFT_DROPPED.value: "le texte proposé ({part}) ne t'a pas été envoyé : {reason}",
     UIMessage.PROJECT_SETTINGS_UNREADABLE.value: "Les paramètres de ce projet n'ont pas pu être lus, votre message est donc resté sans réponse. Réessayez dans un instant.",
     UIMessage.AGENT_BOUND_TURN_REFUSED.value: "L'agent de ce canal n'est plus disponible sur votre profil. Envoyez `$agent off` pour rendre le canal à l'assistant principal.",

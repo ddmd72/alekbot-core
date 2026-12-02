@@ -453,6 +453,7 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.PROJECT_DRAFT_REJECTED.value: 'No guardado: el borrador no pasó el control de seguridad.',
     UIMessage.PROJECT_DRAFT_UNAVAILABLE.value: 'No se pudo guardar el borrador ahora mismo. Inténtalo de nuevo en un rato.',
     UIMessage.PROJECT_DRAFT_DELIVERY_FAILED.value: 'No se te pudo mostrar el borrador completo, así que no se puede guardar. Pídemelo otra vez.',
+    UIMessage.PROJECT_DRAFT_FILE_FALLBACK.value: 'El archivo del borrador no se pudo subir, así que su texto sigue a continuación.',
     UIMessage.PROJECT_FOLD_WARN_DRAFT_DROPPED.value: 'el texto propuesto ({part}) no se te envió: {reason}',
     UIMessage.PROJECT_SETTINGS_UNREADABLE.value: 'No se pudo leer la configuración de este proyecto, así que tu mensaje no tuvo respuesta. Inténtalo de nuevo en un momento.',
     UIMessage.AGENT_BOUND_TURN_REFUSED.value: "El agente de este canal ya no está disponible en tu perfil. Envía `$agent off` para devolver el canal al asistente principal.",

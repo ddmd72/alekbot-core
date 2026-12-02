@@ -481,6 +481,7 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.PROJECT_DRAFT_REJECTED.value: 'Не збережено: чернетка не пройшла перевірку безпеки.',
     UIMessage.PROJECT_DRAFT_UNAVAILABLE.value: 'Зараз не вдалося зберегти чернетку. Спробуй трохи згодом.',
     UIMessage.PROJECT_DRAFT_DELIVERY_FAILED.value: 'Чернетку не вдалося показати тобі повністю, тож її не можна зберегти. Попроси мене про неї знову.',
+    UIMessage.PROJECT_DRAFT_FILE_FALLBACK.value: 'Файл із чернеткою не завантажився, тож її текст нижче.',
     UIMessage.PROJECT_FOLD_WARN_DRAFT_DROPPED.value: 'запропонований текст ({part}) тобі не надіслано: {reason}',
     UIMessage.PROJECT_SETTINGS_UNREADABLE.value: 'Не вдалося прочитати налаштування цього проєкту, тому на ваше повідомлення немає відповіді. Спробуйте ще раз трохи згодом.',
     UIMessage.AGENT_BOUND_TURN_REFUSED.value: "Агент цього каналу більше недоступний у вашому профілі. Надішліть `$agent off`, щоб повернути канал основному асистенту.",

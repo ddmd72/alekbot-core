@@ -379,6 +379,7 @@ class UIMessage(Enum):
     PROJECT_DRAFT_REJECTED = "project_draft_rejected"
     PROJECT_DRAFT_UNAVAILABLE = "project_draft_unavailable"
     PROJECT_DRAFT_DELIVERY_FAILED = "project_draft_delivery_failed"
+    PROJECT_DRAFT_FILE_FALLBACK = "project_draft_file_fallback"
     PROJECT_FOLD_WARN_DRAFT_DROPPED = "project_fold_warn_draft_dropped"
     # An owner turn in a project channel whose project record could not be read: no model runs (the project may pin
     # its execution), the owner is told and his message is kept unanswered.

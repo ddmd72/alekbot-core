@@ -356,6 +356,12 @@ class ProjectDraftRefused(Exception):
         self.reply = reply
 
 
+class ChannelFileUploadTransient(Exception):
+    """A channel's file upload failed in a way worth retrying (the platform answered 5xx, or the call timed out or lost its
+    connection). The adapter raises it from `ResponseChannel.send_file` with the SDK error as `__cause__`; a caller that
+    retries catches this type and never an SDK type. Any other error from `send_file` is permanent for the caller."""
+
+
 class WorkspaceConflict(Exception):
     """A generation precondition failed (HTTP 412): another run wrote or deleted the object since it was read."""
 

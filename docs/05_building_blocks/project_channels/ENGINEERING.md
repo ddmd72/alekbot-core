@@ -342,7 +342,7 @@ plan-level items; a connected board is read at reviews and never copied. What co
 (`src/domain/project_draft.py`): one store (`ProjectDraftRepository`, `{prefix}project_drafts`, id `{user_id}:{code}`,
 7-day `expires_at`, TTL registry; a draft is a `ProjectDraft` with a `kind` and the kind's `payload`; codes are drawn by
 the port's `store_draft`), one delivery (`PROJECT_DRAFT_DELIVERY`, `post_project_draft_to`: the kind's literal notice,
-then the command, with the Save button on Slack; shared by the chat turn's `DeliveryItem` and the fold's post), one
+then the command, with the Save button on Slack; shared by the chat turn's `DeliveryItem` and the fold's post; the notice's file upload is retried twice on a transient failure — `ChannelFileUploadTransient`, which the Slack adapter raises for a 5xx, timeout or lost connection — after 1 s and 3 s, and when it still fails the same text goes inline, literally, split in order by the channel, one WARNING logged, then the command as usual), one
 command (`$project save CODE`) and one button binding (`project_draft_save`, `ProjectDraftSaveChoice`), both ending in
 `ProjectDraftService.save`, which reads the draft under the owner's id and dispatches it to the applier of its kind
 (`build_project_drafts` wires the map; a kind with no applier is refused as unavailable). Kinds built: `brief` and

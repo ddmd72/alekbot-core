@@ -361,6 +361,10 @@ class ResponseChannel(Protocol):
             filename:  Filename with extension (e.g. "report.pdf").
             title:     Human-readable title shown in the platform UI.
             thread_id: Optional thread identifier.
+
+        Raises:
+            ChannelFileUploadTransient: the upload failed in a way worth retrying (adapters that can tell raise it;
+                every other error is permanent for the caller).
         """
         ...
 

@@ -2,12 +2,14 @@
 Slack-specific implementation of ResponseChannel protocol.
 Translates platform-agnostic operations into Slack API calls.
 """
+import asyncio
 import re
 import random
 import tempfile
 import aiohttp
 from typing import Any, Callable, Optional, Dict, List, Tuple
-from slack_sdk.errors import SlackApiError
+from slack_sdk.errors import SlackApiError, SlackRequestError
+from ...domain.exceptions import ChannelFileUploadTransient
 from ...domain.messaging import ResponseChannel, RichContent
 from ...domain.ui_messages import StatusType, UIMessage
 from ...domain.language import LanguageCode
@@ -21,6 +23,22 @@ from .mrkdwn_text import escape_literal
 # Slack-specific constraints
 SLACK_MAX_MESSAGE_LENGTH = 2500
 SLACK_CHUNK_SIZE = 2000
+
+_STATUS_IN_MESSAGE = re.compile(r"\bstatus: (\d{3})\b")
+
+
+def is_transient_upload_error(error: BaseException) -> bool:
+    """Whether a failed `files_upload_v2` is worth retrying: Slack answered 5xx (an upload's `SlackRequestError` carries
+    the status only in its message, `SlackApiError` in its response), or the call timed out or lost its connection."""
+    if isinstance(error, (asyncio.TimeoutError, ConnectionError, aiohttp.ClientConnectionError)):
+        return True
+    status: Optional[int] = None
+    if isinstance(error, SlackApiError):
+        status = getattr(error.response, "status_code", None)
+    elif isinstance(error, SlackRequestError):
+        found = _STATUS_IN_MESSAGE.search(str(error))
+        status = int(found.group(1)) if found else None
+    return isinstance(status, int) and 500 <= status <= 599
 SLACK_CHUNK_SEPARATOR = "\n\n"
 # Slack rejects an empty raw_text cell (invalid_blocks: "must be more than 0 characters").
 SLACK_EMPTY_CELL = "—"
@@ -630,7 +648,8 @@ class SlackResponseChannel(ResponseChannel):
         title: str,
         thread_id: Optional[str] = None,
     ) -> None:
-        """Upload a binary file to the Slack channel via files_upload_v2."""
+        """Upload a binary file to the Slack channel via files_upload_v2. A transient failure (5xx, timeout, lost
+        connection) is raised as `ChannelFileUploadTransient`; any other error is raised as it came."""
         try:
             await self.client.files_upload_v2(
                 channel=self.channel_id,
@@ -641,6 +660,8 @@ class SlackResponseChannel(ResponseChannel):
             )
         except Exception as e:
             logger.error("❌ [SlackResponseChannel] send_file failed: %s", e)
+            if is_transient_upload_error(e):
+                raise ChannelFileUploadTransient(str(e)) from e
             raise
 
     async def download_file(self, url: str, mime_type: str) -> Optional[str]:
