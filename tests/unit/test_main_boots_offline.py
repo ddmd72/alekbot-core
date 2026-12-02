@@ -121,6 +121,8 @@ ENQUEUE_PAYLOADS: Dict[str, dict] = {
     # The account comes from the user's profile, never from the payload (MCP_MEMORY_SUBMISSIONS_RFC §10.2).
     "memory_inbox_triage": {"user_id": "u1"},
     "memory_inbox_final": {"user_id": "u1"},
+    # The fold's payload as `ProjectFoldScheduler` enqueues it (PROJECT_CHANNELS_RFC §5.5).
+    "project_fold": {"user_id": "u1", "slug": "demo-project", "generation": 0, "trigger": "idle", "seq": 1},
 }
 
 # The pinned answer of every task type, from the boot with the deploy's environment, an empty database and the rows' seed
@@ -191,6 +193,9 @@ MATRIX: Dict[str, Expect] = {
     # received, the final run finds no `final_due_at`.
     "memory_inbox_triage": Expect(200, {"status": "empty"}),
     "memory_inbox_final": Expect(200, {"status": "not_due"}),
+    # The fold runner (PROJECT_CHANNELS_RFC §5.5) passes the user check (u1 is seeded) and finds no stored project.
+    "project_fold": Expect(200, {"status": "no_project"},
+                           log="[ProjectFold] user=u1 slug=demo-project trigger=idle gen=0 status=no_project calls=0"),
 }
 
 
