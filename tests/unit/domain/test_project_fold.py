@@ -539,7 +539,7 @@ CHECK_CASES += [
     ("decision_superseder_unknown", _typed_case(
         "goal", items=[{"op": "retire", "id": "D1", "reason": "superseded by D9"}]),
      {FoldCheck.DECISION_SUPERSEDER_UNKNOWN}, "decision D1 is superseded by D9, which is not a decision in force"),
-    ("append_outside_notes_no_notes", _typed_case("goal", appends={"topics/topic-alpha.md": ["Point one."]}),
+    ("append_outside_notes_no_notes", _typed_case("case", appends={"topics/topic-alpha.md": ["Point one."]}),
      {FoldCheck.APPEND_OUTSIDE_NOTES}, "the fold appends to no file in this template"),
     ("append_outside_notes_other_folder", _typed_case("area", appends={"chapters/one.md": ["Point one."]}),
      {FoldCheck.APPEND_OUTSIDE_NOTES}, "appends['chapters/one.md']: the fold appends to 'topics/<topic>.md'"),
@@ -719,9 +719,7 @@ CHECK_CASES += [
 
 # --- ways of working: the Now list's cap, the agent's own Agenda ------------------------------------------------------
 
-W_AGENDA_TEMPLATE = compose({**GOAL, "sections": [*GOAL["sections"], {
-    "heading": "Agenda", "class": "itemised", "id_prefix": "AG", "max_items": 5,
-    "fields": ["move!", "trigger!", "since:date!"]}]})
+W_AGENDA_TEMPLATE = compose(GOAL)     # the Goal fixture holds the Agenda: move! · trigger! · since:date!, cap 5
 W_AGENDA_STATE = _state_of(W_AGENDA_TEMPLATE, {**GOAL_BODIES, "Agenda": "AG1 · Move one · Trigger one · 2026-11-01"})
 
 
@@ -1241,9 +1239,7 @@ K_SESSION = (1, 2, 3, 4)
 K_SECTIONS = {"Focus": "Focus one.", "Progress": "Progress two.", "Next step": "Step two.", "Handoff": "Nothing."}
 K_LOG = "- 2026-11-02 [progress] Milestone one moved"
 K_OWNER_SAID = ("From now on   Decision Three holds.", "And the weekly review stays as it is.")
-K_NOTES_GOAL = {**GOAL, "notes_folder": "notes",
-              "sections": [*GOAL["sections"], {"heading": "Notes", "class": "itemised", "id_prefix": "N",
-                                               "max_items": 25, "fields": ["subject", "note"]}]}
+K_NOTES_GOAL = GOAL     # the Goal fixture has the notes folder notes/ and its hub, Notes (subject · note)
 K_NOTES_TEMPLATE = compose(K_NOTES_GOAL)
 K_REF_ONE = "workspace:projects/demo-project/materials/one.md"
 

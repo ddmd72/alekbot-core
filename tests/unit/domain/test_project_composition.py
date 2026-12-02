@@ -45,8 +45,9 @@ _CORE_TAIL = ("Decisions in force", "Open questions", "Next step")
 
 
 @pytest.mark.parametrize("template, pack, after_due", [
-    (GOAL_TEMPLATE, ("Milestones", "Progress", "Risks", "Waiting for", "Lessons"), ("Recurring mistakes",)),
-    (AREA_TEMPLATE, ("Topics", "Recurring checks", "Ideas", "Spawned goals"), ()),
+    (GOAL_TEMPLATE, ("Milestones", "Progress", "Risks", "Waiting for", "Parked", "Lessons", "Notes", "Agenda"),
+     ("Recurring mistakes",)),
+    (AREA_TEMPLATE, ("Topics", "Recurring checks", "Ideas", "Spawned goals", "Agenda"), ()),
     (CASE_TEMPLATE, ("Current status", "Deadlines", "Issues", "Waiting for", "Missing documents", "Gaps"), ()),
 ])
 def test_the_core_wraps_the_pack_and_the_modules_sections_go_before_handoff(template, pack, after_due):
@@ -126,7 +127,7 @@ def test_a_colliding_prefix_is_refused_with_the_reason(pack, params, message):
      "ledgers[1].id_prefix:"),
     ([("catalogue", {"kind": "people"}), ("catalogue", {"kind": "people", "prefix": "PX"})],
      "ledgers[1].path: 'people.md' is listed twice"),
-    ([("learning", {}), ("learning", {})], "state.sections[13].heading: 'Recurring mistakes' is already a section"),
+    ([("learning", {}), ("learning", {})], "state.sections[16].heading: 'Recurring mistakes' is already a section"),
 ])
 def test_a_bad_attachment_is_refused_with_the_reason(modules, message):
     with pytest.raises(TemplateError) as caught:
@@ -188,7 +189,9 @@ def test_sections_and_ledgers_map_back_to_what_the_parser_reads():
 def test_packs_and_modules_parse_into_their_fields():
     goal = parse_type_pack(GOAL)
     assert isinstance(goal, TypePack) and goal.project_type is ProjectType.GOAL and goal.has_due
-    assert goal.brief_heading == "Brief" and goal.catalogues == {} and goal.notes_folder is None
+    assert goal.brief_heading == "Brief" and goal.catalogues == {"materials": "MA"} and goal.notes_folder == "notes"
+    bare = parse_type_pack({k: v for k, v in GOAL.items() if k not in ("catalogues", "notes_folder", "start_modules")})
+    assert bare.catalogues == {} and bare.notes_folder is None and bare.start_modules == ()
     work = parse_type_pack(WORK)
     assert not work.has_due and work.catalogues == {"characters": "CH", "places": "PL", "terms": "GL"}
     assert parse_type_pack(AREA).brief_heading == "Standard"

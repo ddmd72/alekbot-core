@@ -206,6 +206,14 @@ def test_dot_entries_and_plain_files_beside_packages_are_skipped(tmp_path):
 def test_a_module_needs_no_skeleton_and_no_module_is_needed(tmp_path):
     root = _copy(tmp_path)
     shutil.rmtree(root / "modules/catalogue")
+    # The shipped types start every project with a materials catalogue: without that module they fail, naming it.
+    with pytest.raises(TemplateError, match="no module 'catalogue'"):
+        load_project_packages(root)
+    for project_type in TYPES:                     # a type that starts with no module needs none
+        template = root / "types" / project_type.value / "template.yaml"
+        text = template.read_text(encoding="utf-8")
+        assert "\nstart_modules:" in text
+        template.write_text(text[:text.index("\nstart_modules:") + 1], encoding="utf-8")
     shutil.rmtree(root / "modules/learning/skeleton")
     assert load_project_packages(root).modules["learning"].skeleton == {}
     shutil.rmtree(root / "modules/learning")

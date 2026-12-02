@@ -12,8 +12,8 @@ def test_the_shipped_catalogue_lists_every_built_type_and_module_with_its_purpos
     text = render_catalogue(PACKAGES)
     assert ("- type goal: How to work in a Goal project channel - work toward one result, with the plan kept honest "
             "against progress.") in text
-    assert "Its owner-only section is 'Brief', which starts as: Purpose: - | Done when: - | Resources: - | " \
-           "Out of scope: - | Constraints: -." in text
+    assert "Its owner-only section is 'Brief', which starts as: Purpose: - | Done when: - | Starting point: - | " \
+           "Resources: - | Out of scope: - | Constraints: -." in text
     assert "- module catalogue: A catalogue is a registry file of this project" in text
     assert "It takes parameters: kind (required), fields (a list of values), prefix." in text
     assert "- module learning: Learning is attached to this project because" in text
