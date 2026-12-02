@@ -103,8 +103,9 @@ def make_propose_project_text_handler(draft: DraftCall) -> LocalToolHandler:
             result_str=(
                 f"Tool note: Done. The draft of the project's {label} is stored and is posted to the owner right "
                 "after your answer, as a file with your reason and a Save button. Nothing has changed yet: it takes "
-                "effect once the owner saves it. Do not call propose_project_text again for this draft unless the "
-                "owner asks for changes. Tell the owner in one sentence what it changes."
+                "effect once the owner saves it. Call propose_project_text again when a later turn settles more of "
+                "this text or the owner asks for changes; not again in this answer. Tell the owner in one sentence "
+                "what it changes."
             ),
             delivery_items=[DeliveryItem(type=PROJECT_DRAFT_DELIVERY,
                                          data=draft_data(result.draft, result.code))],

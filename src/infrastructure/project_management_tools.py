@@ -318,8 +318,8 @@ def build_propose_close_declaration(place_kind: ProjectPlaceKind) -> Dict[str, A
             "one last time with the outcome as its status (for a Goal, with its lessons), and it leaves the list of "
             "open projects. Binding it to a channel later reopens it. It changes nothing by itself: code checks the "
             "outcome against the project's type and stores the proposal, posted to the owner after your answer with "
-            "what stays, what changes, and a button. " + which + " When the owner's words leave the outcome open, ask "
-            "him which it is before proposing."
+            "what stays, what changes, and a button. " + which + " When the owner's words leave the outcome open, your "
+            "note asks him which it is, and you propose once he has answered."
         ),
         "parameters": {"type": "object", "properties": properties, "required": required},
     }
