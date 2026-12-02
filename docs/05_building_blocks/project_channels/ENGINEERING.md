@@ -263,13 +263,15 @@ the owner's interactive Slack turn, no call chain, and a place from `ProjectMana
 channel (`PROJECT`), an unbound channel that passes every BIND check (`UNBOUND`, `bind_refusal` is None), or his
 primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself before any model call.
 
-- **What the model reads** (after `PROMPT_CACHE_BOUNDARY`): the place, the catalogue (`render_catalogue`: built types and
+- **What the model reads** (after `PROMPT_CACHE_BOUNDARY`): the place with its open proposal, if any
+  (`open_proposal`, `render_open_proposal`: the place's current proposal, so a correction is built on it), the catalogue (`render_catalogue`: built types and
   modules only, purpose from `SKILL.md`/`AGENT.md`, parameters from `module.yaml`; Work and Case are named as not built),
   and the cost table (`build_cost_table`: Smart's providers × ECO..ULTRA from `ProviderCatalogue`, output price from
   `billing.output_price`, a class by fixed thresholds ≤3 / ≤12 / ≤30 / above, USD per million output tokens, and the
   ratio to the owner's main Smart setting; an unpriced model is "unknown", never free).
 - **Tools** (`project_management_tools.declarations`): `get_project` and `list_projects` everywhere (`list_projects`
-  answers only in the primary chat; in a project channel `get_project` reads only that project), `propose_new_project`
+  answers only in the primary chat; in a project channel `get_project` reads only that project; in an unbound channel,
+  which other people may read, it says only whether the project exists and its type), `propose_new_project`
   in `UNBOUND` and `PRIMARY`, `propose_bind` in `UNBOUND`.
 - **A proposal is a draft** of kind `create` (`NewProjectPayload`: type, modules, Brief, execution, the place's channel
   or none, the reasons, the cost class and ratio) or `bind` (`BindPayload`), stored through the one draft store and
