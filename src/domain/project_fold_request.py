@@ -12,8 +12,8 @@ Blocks, in this order (`FOLD_BLOCK_ORDER`); a block with no body is left out:
   ` · kept` on a turn kept from an earlier session. The conversation shows no numbers or dates, and `keep`,
   `off_topic` and the log's date range need them.
 - `state`: the live `state.md`, only when it differs from the snapshot the frame's system prompt carries
-  (`state_block_needed`); its text is data the owner, the agent and the fold write, so it sits in the untrusted
-  wrapper.
+  (`state_block_needed`); its text is data (the fold writes it, a module attach inserts sections; a model command is
+  refused), so it sits in the untrusted wrapper.
 - `check_failures`: rendered by the fold task on its one retry after a check refused the first answer: what each
   failed check found. Last, after everything it refers to.
 

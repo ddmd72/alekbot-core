@@ -43,8 +43,9 @@ def _own_text(text: str) -> str:
 
 
 def _file_body(path: str, text: str, nonce: str) -> str:
-    """A workspace file's text inside the block, in the untrusted wrapper (the owner, the agent and the fold write the
-    state file; nothing in it can end the key's value or open a block of the prompt)."""
+    """A workspace file's text inside the block, in the untrusted wrapper (the fold writes the state file and a module
+    attach inserts its sections; a model command is refused, `workspace.is_fold_owned_path`. Nothing in it can end the
+    key's value or open a block of the prompt)."""
     return _indented(wrap_untrusted(text.strip(), nonce=nonce, store="workspace", ref=f"workspace:{path}",
                                     label=path.rsplit("/", 1)[-1]))
 
