@@ -6,6 +6,7 @@
 # A loop that start() creates (_flush_task, _sweep_task) is never listed: the test requires it to be running.
 
 # ---- off in production
+app.slack_adapter.conversation_handler._project_commands._channel_info  # off-in-prod PROJECT_CHANNEL_VISIBILITY_CHECK is unset: the $project channel-visibility check is built but off (project_setup.py build_project_commands)
 
 # ---- optional settings production leaves unset
 AuthConfig.firebase_service_account  # optional-knob GOOGLE_APPLICATION_CREDENTIALS is not in the deploy (config/auth.py:62, Cloud Run uses ADC)

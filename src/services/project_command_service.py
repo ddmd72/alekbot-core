@@ -3,8 +3,9 @@ it, bind or move an existing one, attach a module, unbind, show the state. The h
 (`domain/project_command.py`) and renders the reply; this service decides and writes.
 
 Every BIND (create, bind existing, move, already bound) runs the same checks before anything is written, and a refusal
-writes nothing: the channel is not a DM, a group conversation, a channel shared outside the workspace or a public one
-(read from the platform at bind time); the owner has a `$primary`, it is not this channel, and this channel is nobody
+writes nothing: the channel is not a DM or a group conversation (by the event's channel type) and, when the optional
+`channel_info` port is wired (off by default, `PROJECT_CHANNEL_VISIBILITY_CHECK`), not a channel shared outside the
+workspace or a public one (read from the platform at bind time; its member count joins the reply); the owner has a `$primary`, it is not this channel, and this channel is nobody
 else's primary (reminders and alerts must never land where members read); the channel holds no agent binding and no
 other project. The binding is written conditionally (`bind_if_absent`): one that appeared after the check wins, and
 the reply says what is there now. A move unbinds the old channel before binding the new one (a crash between leaves no
@@ -109,7 +110,7 @@ class ProjectCommandService:
                  bindings: "ChannelBindingService", workspace: "WorkspaceService",
                  workspace_store: WorkspaceStorePort, folds: Optional["ProjectFoldScheduler"],
                  handoff: "ChannelSessionHandoff", notification_state: NotificationStatePort,
-                 channel_info: ChatChannelInfoPort,
+                 channel_info: Optional[ChatChannelInfoPort],
                  main_setting: Callable[[str], Awaitable[ProjectExecutionSetting]],
                  new_id: Callable[[], str] = _new_id) -> None:
         self._store = store
@@ -184,19 +185,21 @@ class ProjectCommandService:
         """Steps 1-3 of a BIND: `(refusal or None, ChannelInfo or None)`."""
         if channel_type in _DM_TYPES:
             return ProjectReply.of(UIMessage.PROJECT_DM_REFUSED), None
-        try:
-            info: ChannelInfo = await self._channel_info.describe(channel_id)
-        except Exception:
-            logger.error("[ProjectCommand] channel lookup for %s failed; bind refused", channel_id, exc_info=True)
-            raise _CheckFailed() from None
-        if info.visibility is ChannelVisibility.DM:
-            return ProjectReply.of(UIMessage.PROJECT_DM_REFUSED), info
-        if info.visibility is ChannelVisibility.GROUP_DM:
-            return ProjectReply.of(UIMessage.PROJECT_GROUP_DM_REFUSED), info
-        if info.shared_outside:
-            return ProjectReply.of(UIMessage.PROJECT_SHARED_REFUSED), info
-        if info.visibility is ChannelVisibility.PUBLIC:
-            return ProjectReply.of(UIMessage.PROJECT_PUBLIC_REFUSED), info
+        info: Optional[ChannelInfo] = None
+        if self._channel_info is not None:      # the visibility check is off unless a port is wired (owner decision)
+            try:
+                info = await self._channel_info.describe(channel_id)
+            except Exception:
+                logger.error("[ProjectCommand] channel lookup for %s failed; bind refused", channel_id, exc_info=True)
+                raise _CheckFailed() from None
+            if info.visibility is ChannelVisibility.DM:
+                return ProjectReply.of(UIMessage.PROJECT_DM_REFUSED), info
+            if info.visibility is ChannelVisibility.GROUP_DM:
+                return ProjectReply.of(UIMessage.PROJECT_GROUP_DM_REFUSED), info
+            if info.shared_outside:
+                return ProjectReply.of(UIMessage.PROJECT_SHARED_REFUSED), info
+            if info.visibility is ChannelVisibility.PUBLIC:
+                return ProjectReply.of(UIMessage.PROJECT_PUBLIC_REFUSED), info
         try:
             own = await self._notification_state.get_primary(user_id)
             others = [u for u in await self._notification_state.primary_users_of(platform, channel_id)
@@ -324,7 +327,9 @@ class ProjectCommandService:
 
     @staticmethod
     def _members(info: Optional[ChannelInfo]) -> ProjectReply:
-        others = info.others() if info is not None else 0
+        if info is None:        # no visibility check ran: nothing is claimed about who reads the channel
+            return ProjectReply(())
+        others = info.others()
         if others == 0:
             return ProjectReply.of(UIMessage.PROJECT_MEMBERS_NONE)
         return ProjectReply.of(UIMessage.PROJECT_MEMBERS, count=str(others))
