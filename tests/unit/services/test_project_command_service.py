@@ -760,3 +760,49 @@ async def test_status_without_a_thinking_effort_shows_provider_and_tier(world):
                                         ProjectExecutionSetting(provider="gemini", tier=PerformanceTier.ECO))
     await world.adapter.save(project_binding())
     assert fields(await world.run("project"), M.PROJECT_STATUS)["model"] == "gemini · eco"
+
+
+# ------------------------------------------------------------------------------------------------ other users, off race
+
+class _Users:
+    def __init__(self, *ids: str) -> None:
+        self.ids = ids
+
+    async def list_users(self):
+        return [SimpleNamespace(user_id=i) for i in self.ids]
+
+
+async def _seed(world: World, user: str, channel: str, texts: List[str]) -> None:
+    messages = [Message(role="user", parts=[MessagePart(text=t)], created_at=1_790_000_000.0 + i)
+                for i, t in enumerate(texts)]
+    await world.chat_sessions.append_messages_batch(f"{user}:{channel}", messages, owner_id=user, raise_on_error=True)
+
+
+async def test_a_bind_hands_off_every_other_users_session_in_the_channel(world):
+    world.service._users = _Users("u1", "u2", "u3")
+    await _seed(world, "u2", P1, ["x0", "x1"])
+    await _seed(world, "u2", P2, ["elsewhere"])
+    await world.run(f"project {SLUG} goal")
+    assert world.routed == [["x0", "x1"]]
+    assert (await world.chat_sessions.load_session(f"u2:{P1}")).history == []
+    assert len((await world.chat_sessions.load_session(f"u2:{P2}")).history) == 1
+
+
+async def test_a_failing_hand_off_of_another_user_never_changes_the_owners_reply(world):
+    world.service._users = _Users("u2")
+    await _seed(world, "u2", P1, ["x0"])
+    world.route_fails = True
+    reply = await world.run(f"project {SLUG} goal")
+    assert reply.messages()[:2] == (M.PROJECT_CREATED, M.PROJECT_MEMBERS)
+    assert len((await world.chat_sessions.load_session(f"u2:{P1}")).history) == 1
+
+
+async def test_off_that_loses_the_race_clears_the_channel_the_record_still_names(world):
+    await _created(world)
+
+    async def before(adapter, channel_id):
+        await adapter.delete(channel_id)
+        await adapter.save(project_binding(slug="demo-project"))
+    world.adapter.before_unbind = before
+    assert (await world.run("project off")).messages() == (M.PROJECT_NOT_BOUND,)
+    assert (await world.store.get_project("u1", SLUG)).bound_channel is None

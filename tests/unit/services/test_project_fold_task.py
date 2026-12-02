@@ -367,6 +367,24 @@ async def test_two_check_failures_write_and_store_nothing(kit_db):
     assert all(world.fold_versions(p) == [] for p in (STATE, LOG, REVIEW))
 
 
+async def test_two_check_failures_are_logged_at_error_level(kit_db, caplog):
+    world = await _world(kit_db)
+    world.answers = [_fold(status="won"), _fold(status="won")]
+    await world.deliver()
+    assert any(r.levelname == "ERROR" and "second answer failed" in r.getMessage() for r in caplog.records)
+
+
+async def test_a_raising_agent_call_is_logged_at_error_level(kit_db, caplog):
+    world = await _world(kit_db)
+
+    async def boom(*args, **kwargs):
+        raise RuntimeError("provider down")
+    world._run_fold = boom
+    world.task._run_fold = boom
+    assert (await world.deliver())[1] == 503
+    assert any(r.levelname == "ERROR" and "the call raised" in r.getMessage() for r in caplog.records)
+
+
 async def test_a_template_that_does_not_compose_fails(kit_db):
     world = await _world(kit_db, modules=(("no-such-module", {}),))
     assert await world.deliver() == ({"status": "failed"}, 200)
