@@ -107,6 +107,16 @@ def test_template_block_gives_the_decision_basis_its_checked_form_and_names_the_
     assert "notes folder: notes (one file per subject, notes/<subject>.md;" in render_template_block(notes_goal, {})
 
 
+def test_template_block_names_the_now_list_cap_and_the_agenda_and_parked_sections():
+    for template in (GOAL, AREA):
+        block = render_template_block(template, {})
+        assert "- Next step · regenerated: the fold writes its whole text every time · at most 3 lines" in block
+        assert "- Handoff · regenerated: the fold writes its whole text every time\n" in block + "\n"
+        assert "- Agenda · itemised · id prefix AG · at most 5 items" in block
+        assert "item line: AG<n> · move · trigger · since" in block
+    assert "- Parked · itemised · id prefix PK · at most 3 items" in render_template_block(GOAL, {})
+
+
 def test_fold_rules_take_each_module_once_in_attach_order():
     text = render_fold_rules("Type rules.", [("learning", "Learning rules."), ("catalogue", ""),
                                              ("learning", "Learning rules."), ("other", "Other rules.")])

@@ -7,6 +7,7 @@ import pytest
 
 from src.domain.project_composition import (
     CORE_LOG_TAGS,
+    NEXT_STEP_MAX_LINES,
     ModuleAttachment,
     ModuleParameter,
     TypePack,
@@ -161,6 +162,12 @@ def test_a_module_brings_its_own_tags_once_and_keeps_non_text_entries():
     template = compose_template("demo", parse_type_pack(GOAL), [ModuleAttachment(module)])
     assert template.log_tags.count("progress") == 1 and template.log_tags[-1] == "drill"
     assert [f.name for f in template.ledgers[0].fields] == ["what"]  # an absent list parameter splices nothing
+
+
+@pytest.mark.parametrize("template", [GOAL_TEMPLATE, AREA_TEMPLATE, CASE_TEMPLATE, WORK_TEMPLATE])
+def test_the_cores_next_step_holds_a_now_list_of_three_lines_and_no_other_section_is_capped(template):
+    capped = {s.heading: s.max_lines for s in template.sections if s.max_lines is not None}
+    assert capped == {"Next step": NEXT_STEP_MAX_LINES} and NEXT_STEP_MAX_LINES == 3
 
 
 def test_sections_and_ledgers_map_back_to_what_the_parser_reads():

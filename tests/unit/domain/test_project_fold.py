@@ -715,6 +715,29 @@ CHECK_CASES += [
 ]
 
 
+# --- ways of working: the Now list's cap, the agent's own Agenda ------------------------------------------------------
+
+W_AGENDA_TEMPLATE = compose({**GOAL, "sections": [*GOAL["sections"], {
+    "heading": "Agenda", "class": "itemised", "id_prefix": "AG", "max_items": 5,
+    "fields": ["move!", "trigger!", "since:date!"]}]})
+W_AGENDA_STATE = _state_of(W_AGENDA_TEMPLATE, {**GOAL_BODIES, "Agenda": "AG1 · Move one · Trigger one · 2026-11-01"})
+
+
+def _agenda_case(retire: Dict[str, Any]) -> Case:
+    fold = _typed_fold("goal", items=[retire])
+    return lambda: list(apply_fold(W_AGENDA_STATE, parse_fold_output(json.dumps(fold)), W_AGENDA_TEMPLATE, SESSION,
+                                   C1_DAY, registries={}, project_name="Demo project").violations)
+
+
+CHECK_CASES += [
+    ("regenerated_section_too_long", _typed_case("goal", sections={
+        **_TYPED["goal"][2], "Next step": "Task one.\nTask two.\nTask three.\nTask four."}),
+     {FoldCheck.REGENERATED_SECTION_TOO_LONG}, "sections['Next step'] holds 4 lines, over its cap of 3"),
+    ("agenda_retire_no_reason", _agenda_case({"op": "retire", "id": "AG1"}),
+     {FoldCheck.AGENDA_RETIRE_NO_REASON}, "retiring agenda item AG1 needs a reason"),
+]
+
+
 @pytest.mark.parametrize("case, expected, fragment", [c[1:] for c in CHECK_CASES], ids=[c[0] for c in CHECK_CASES])
 def test_each_check_fires(case: Case, expected: Set[FoldCheck], fragment: str):
     violations = case()
@@ -1427,3 +1450,100 @@ def test_the_decision_fields_are_the_core_for_every_composed_type():
     decisions = GOAL_TEMPLATE.section_with_prefix("D")
     assert decisions is not None
     assert [spec.spec_text() for spec in decisions.fields] == ["decision!", "since:date!", "basis!"]
+
+
+# --- ways of working on the shipped Goal and Area: the Now list, Parked, the Agenda, waits in Due, a legacy state ------
+
+def _w_shipped(project_type: str) -> ProjectTemplate:
+    from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
+    return load_project_packages(PROJECT_PACKAGES_ROOT).compose("demo-project", project_type)
+
+
+W_GOAL = _w_shipped("goal")
+W_AREA = _w_shipped("area")
+W_BODIES = {
+    "goal": {"Focus": "Cycle goal one, until 2026-11-08.", "Milestones": "MS1 · Milestone one · 2026-11-30 · open",
+             "Progress": "Progress one.", "Next step": "Step one.", "Handoff": "Nothing."},
+    "area": {"Focus": "Cycle goal one, until 2026-11-08.", "Topics": "T1 · Topic one · topics/topic-one.md",
+             "Recurring checks": "RC1 · Check one · 1w · 2026-10-30", "Next step": "Step one.", "Handoff": "Nothing."},
+}
+W_SECTIONS = {"goal": {"Focus": "Cycle goal one, until 2026-11-08.", "Progress": "Progress two.",
+                       "Next step": "Step two.", "Handoff": "Nothing."},
+              "area": {"Focus": "Cycle goal one, until 2026-11-08.", "Next step": "Step two.", "Handoff": "Nothing."}}
+W_LOG = {"goal": "- 2026-11-02 [progress] Milestone one moved", "area": "- 2026-11-02 [check] Check one done"}
+
+
+def _w_apply(kind: str, *, bodies: Optional[Dict[str, str]] = None, state: Optional[str] = None,
+             **fold_changes: Any) -> FoldApplication:
+    template = W_GOAL if kind == "goal" else W_AREA
+    fold: Dict[str, Any] = {"sections": dict(W_SECTIONS[kind]), "items": [], "log": [W_LOG[kind]], "keep": [],
+                            "off_topic": [], "status": "active"}
+    fold.update(fold_changes)
+    text = state if state is not None else _state_of(template, {**W_BODIES[kind], **(bodies or {})})
+    return apply_fold(text, parse_fold_output(json.dumps(fold)), template, SESSION, C1_DAY, registries={},
+                      note_paths=("topics/topic-one.md",), project_name="Demo project")
+
+
+def _w_checks(result: FoldApplication) -> Set[FoldCheck]:
+    return {v.check for v in (*result.violations, *result.warnings)}
+
+
+@pytest.mark.parametrize("kind", ["goal", "area"])
+def test_next_step_takes_a_now_list_of_three_lines_and_blank_lines_do_not_count(kind):
+    now_list = "Task one, today.\n\nTask two, tomorrow.\nTask three, on 2026-11-04.\n"
+    result = _w_apply(kind, sections={**W_SECTIONS[kind], "Next step": now_list})
+    assert result.ok, result.violations
+    assert section_body(result.state_text, W_GOAL if kind == "goal" else W_AREA, "Next step") == now_list.strip()
+    longer = _w_apply(kind, sections={**W_SECTIONS[kind], "Next step": now_list + "Task four."})
+    assert _w_checks(longer) == {FoldCheck.REGENERATED_SECTION_TOO_LONG}
+
+
+@pytest.mark.parametrize("kind", ["goal", "area"])
+def test_the_agenda_holds_five_moves_with_a_trigger_and_a_day_and_retires_each_with_its_reason(kind):
+    moves = "\n".join(f"AG{n} · Move {n} · Trigger {n} · 2026-11-01" for n in range(1, 6))
+    added = _w_apply(kind, bodies={"Agenda": moves}, items=[
+        {"op": "add", "id": "AG6", "text": "· Move six · Trigger six · 2026-11-02"}])
+    assert FoldCheck.ITEM_CAP_EXCEEDED in _w_checks(added)
+    unreadable = _w_apply(kind, items=[{"op": "add", "id": "AG1", "text": "· Move one · - · 2026-11-02"}])
+    assert _w_checks(unreadable) == {FoldCheck.ITEM_FIELDS_INVALID}
+    retired = _w_apply(kind, bodies={"Agenda": moves}, items=[
+        {"op": "retire", "id": "AG2", "reason": "the move was made"}])
+    assert retired.ok, retired.violations
+    assert "- 2026-11-02 [retired] AG2 · Move 2 · Trigger 2 · 2026-11-01 (reason: the move was made)" in retired.log_lines
+    assert _w_checks(_w_apply(kind, bodies={"Agenda": moves}, items=[{"op": "retire", "id": "AG2"}])) == {
+        FoldCheck.AGENDA_RETIRE_NO_REASON}
+
+
+def test_a_goal_parks_at_most_three_ideas_and_an_area_keeps_its_ideas_as_its_parked_list():
+    parked = "PK1 · Idea one\nPK2 · Idea two\nPK3 · Idea three"
+    full = _w_apply("goal", bodies={"Parked": parked}, items=[{"op": "add", "id": "PK4", "text": "Idea four"}])
+    assert _w_checks(full) == {FoldCheck.ITEM_CAP_EXCEEDED}
+    displaced = _w_apply("goal", bodies={"Parked": parked}, items=[
+        {"op": "retire", "id": "PK1", "reason": "a newer idea displaced it"},
+        {"op": "add", "id": "PK4", "text": "Idea four"}])
+    assert displaced.ok, displaced.violations
+    ideas = W_AREA.section_with_prefix("ID")
+    assert W_GOAL.section_with_prefix("PK").max_items == 3 and ideas is not None and ideas.max_items == 3
+
+
+def test_the_goal_due_view_lists_a_wait_on_its_chase_day_and_the_passport_counts_it():
+    waits = ("WF1 · owner · Send draft one · 2026-10-20 · 2026-11-02\n"
+             "WF2 · Person one · Reply one · 2026-10-25 · 2026-11-09")
+    result = _w_apply("goal", bodies={"Waiting for": waits})
+    assert result.ok, result.violations
+    assert section_body(result.state_text, W_GOAL, "Due") == "WF1 · owner: Send draft one · 2026-11-02 · today"
+    assert "due: 1, nearest 2026-11-02 (today)" in (section_body(result.state_text, W_GOAL, "Passport") or "")
+
+
+@pytest.mark.parametrize("kind, missing", [("goal", ("Parked", "Agenda")), ("area", ("Agenda",))])
+def test_a_state_written_before_parked_and_the_agenda_folds_and_gains_them_in_order(kind, missing):
+    template = W_GOAL if kind == "goal" else W_AREA
+    legacy = _state_of(template, W_BODIES[kind])
+    for heading in missing:
+        legacy = legacy.replace(f"## {heading}\n\n\n", "")
+    assert all(f"## {h}\n" not in legacy for h in missing)
+    result = _w_apply(kind, state=legacy, items=[{"op": "add", "id": "AG1",
+                                                 "text": "· Move one · Trigger one · 2026-11-02"}])
+    assert result.ok, result.violations
+    assert check_state(result.state_text, template) == []
+    assert section_body(result.state_text, template, "Agenda") == "AG1 · Move one · Trigger one · 2026-11-02"
