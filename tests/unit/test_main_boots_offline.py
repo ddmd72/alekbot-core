@@ -96,7 +96,7 @@ class Expect(NamedTuple):
 # The payload of every enqueue-site type: the fields its handler reads. Scheduler types post their literal script body.
 ENQUEUE_PAYLOADS: Dict[str, dict] = {
     "consolidation": {"user_id": "u1"},
-    "companion_consolidation": {"session_id": "u1:C1"},
+    "companion_consolidation": {"session_id": "u1:C1"},   # retired: the body a task queued before the deploy carries
     "renew_task_subscriptions": {"user_id": "u1"},
     "execute_reminder": {"note_id": "n1", "user_id": "u1", "due_at": "2026-10-23T08:00:00+00:00"},
     "agent_execution": {"agent_id": "no_such_agent", "intent": "nothing", "query": "", "context": {"user_id": "u1", "account_id": "a1"}},
@@ -149,11 +149,14 @@ MATRIX: Dict[str, Expect] = {
     "start_drive_sync": Expect(200, {"alerts": 0, "candidates": 0, "continuing": 0, "enqueued": 0, "errors": 0, "notices": 0, "skipped": 0}),
     "start_email_indexing": Expect(200, {"skipped": 1, "started": 0},
                                    log="[EmailIndexing] start_indexing_for_eligible_users: started=0, skipped=1"),
-    "sweep_companion_consolidation": Expect(200, {"swept": 0}),
+    # Retired with the text tutor (PROJECT_CHANNELS_RFC §8): the live hourly job still posts it; nothing is done.
+    "sweep_companion_consolidation": Expect(200, {"status": "retired"}, log="[Worker] retired task type (companion extraction), nothing to do"),
     "sweep_consolidation": Expect(200, {"swept": 0}),
     # enqueue sites
     "consolidation": Expect(200, {"status": "ok"}),
-    "companion_consolidation": Expect(200, {"status": "ok"}),
+    # Retired with the text tutor (PROJECT_CHANNELS_RFC §8): no site enqueues it, a task queued before the deploy may
+    # still arrive; nothing is done.
+    "companion_consolidation": Expect(200, {"status": "retired"}, log="[Worker] retired task type (companion extraction), nothing to do"),
     "renew_task_subscriptions": Expect(200, {"status": "ok"}),
     "execute_reminder": Expect(200, {"status": "note_gone"}),
     "telegram_update": Expect(200, {"ok": True}),

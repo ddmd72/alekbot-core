@@ -3,7 +3,8 @@
 Triggers: the Cloud Scheduler jobs the deploy creates and the enqueue sites in `src/`. Branches: the keys of the
 `self._tasks` registry `_dispatch` looks task types up in: the handler's own entries and the runners `build_worker_tasks`
 registers. A trigger with no branch answers 400 `unknown task_type` in
-production; a branch with no trigger is dead or manual-only, and is named in `MANUAL_ONLY` with a reason (empty today).
+production; a branch with no trigger is dead or manual-only, and is named in `MANUAL_ONLY` with a reason (empty today),
+or retired (`RETIRED`: its work was removed, a queued task or a live scheduler job may still send it).
 """
 import json
 
@@ -47,7 +48,7 @@ def test_every_trigger_has_a_branch_and_every_branch_a_trigger():
     triggers = wt.trigger_types()
     branches = wt.dispatch_branches()
     missing_branch = triggers - set(wt.OTHER_SERVICE) - branches
-    missing_trigger = branches - triggers - set(wt.MANUAL_ONLY)
+    missing_trigger = branches - triggers - set(wt.MANUAL_ONLY) - set(wt.RETIRED)
     assert not missing_branch, f"sent but not dispatched: {sorted(missing_branch)}"
     assert not missing_trigger, f"dispatched but never sent: {sorted(missing_trigger)}"
 
@@ -58,6 +59,18 @@ def test_the_exemption_tables_are_not_stale():
     assert not set(wt.OTHER_SERVICE) & wt.dispatch_branches()
     assert set(wt.MANUAL_ONLY) <= wt.dispatch_branches()
     assert wt.MANUAL_ONLY == {}
+    assert set(wt.RETIRED) <= wt.dispatch_branches()
+    assert not set(wt.RETIRED) & set(wt.MANUAL_ONLY)
+
+
+@pytest.mark.slow
+def test_a_retired_task_type_runs_a_retired_handler_and_no_enqueue_site_sends_it():
+    """PROJECT_CHANNELS_RFC §8: a retired type is still registered (an unknown type is a 400, which Cloud Tasks and the
+    scheduler would retry), its entry is a `_handle_retired_*` method, and nothing in `src/` enqueues it any more."""
+    own, _ = wt.registry_parts(wt.WORKER_HANDLER.read_text())
+    assert {t: own[t].method.startswith("_handle_retired_") for t in wt.RETIRED} == {t: True for t in wt.RETIRED}
+    assert not {s.task_type for s in wt.enqueue_sites()} & set(wt.RETIRED)
+    assert not {t for t, e in own.items() if e.method.startswith("_handle_retired_")} - set(wt.RETIRED)
 
 
 @pytest.mark.slow
