@@ -433,8 +433,9 @@ def _change_handler(propose: ProposeChange) -> LocalToolHandler:
             result_str=(
                 f"Tool note: Done. The proposal to {_CHANGE_DONE[tool_call.name]} of project {stored.draft.slug} is "
                 "stored and is posted to the owner right after the answer, with what it changes and a button. "
-                "Nothing has changed yet: the owner's click does it. Tell the owner in one sentence what you "
-                "proposed."),
+                "Nothing has changed yet: the owner's click does it. The orchestrator tells the owner in one or two "
+                "sentences what is proposed and why; a correction from the owner goes back to the projects specialist, "
+                "whose new proposal replaces this one."),
             delivery_items=[DeliveryItem(type=PROJECT_DRAFT_DELIVERY, data=draft_data(stored.draft, stored.code))],
         )
     return handle

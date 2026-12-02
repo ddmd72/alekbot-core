@@ -612,3 +612,21 @@ async def test_the_fresh_button_saves_with_its_option_and_a_kept_message_shows_b
     room.commands.switch_model = real
     done = await choice.handle(_press_option(f"{stored.code}.fresh"), U, "a1")
     assert done.note.startswith(f"Project `{SLUG}` runs on openai · eco from your next message")
+
+
+async def test_each_change_is_the_project_channels_open_proposal_with_what_it_changes(room):
+    head = "The current proposal here, posted to the owner and not taken yet: "
+    await room.service.propose_module_attach(U, here(), module={"name": "learning", "params": []}, reason="r1")
+    assert await room.service.open_proposal(U, here()) == f"{head}add module learning to project {SLUG} (why: r1)."
+    await room.saves.save(U, "ab12")
+    await room.service.propose_module_detach(U, here(), module="learning", reason="r2")
+    assert await room.service.open_proposal(U, here()) == (
+        f"{head}remove module learning from project {SLUG}; its files stay as plain files: mistakes.md, review.md; "
+        "the state.md sections that leave at the next fold: Recurring mistakes (why: r2).")
+    await room.service.propose_model(U, here(), **model_args(offer_fresh_start=True))
+    shown = await room.service.open_proposal(U, here())
+    assert shown.startswith(f"{head}switch project {SLUG} from claude · balanced · medium to openai · eco")
+    assert "x0.05 the main setting's price; a second button also starts fresh)" in shown
+    assert shown.endswith("trade-off: Plainer answers, a twentieth of the price.).")
+    await room.service.propose_unbind(U, here(), reason="r3")
+    assert await room.service.open_proposal(U, here()) == f"{head}unbind this channel from project {SLUG} (why: r3)."

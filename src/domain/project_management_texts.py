@@ -17,9 +17,18 @@ from __future__ import annotations
 from typing import Optional, Sequence, Tuple
 
 from .project import Project
-from .project_draft import ProjectDraft
+from .project_cost_table import render_ratio
+from .project_draft import ProjectDraft, ProjectDraftKind
 from .project_draft_receipt import render_model, render_module
-from .project_proposal import BindPayload, NewProjectPayload, ProjectPlace, ProjectPlaceKind
+from .project_proposal import (
+    BindPayload,
+    ModelPayload,
+    ModulePayload,
+    NewProjectPayload,
+    ProjectPlace,
+    ProjectPlaceKind,
+    UnbindPayload,
+)
 
 GET_PROJECT_TOOL = "get_project"
 LIST_PROJECTS_TOOL = "list_projects"
@@ -123,4 +132,18 @@ def render_open_proposal(draft: ProjectDraft) -> str:
                 f"{payload.model_reason}). Its Brief:\n{payload.brief}")
     if isinstance(payload, BindPayload):
         return f"{head} bind this channel to project {draft.slug} (why: {draft.reason})."
+    if isinstance(payload, ModulePayload) and draft.kind is ProjectDraftKind.ATTACH:
+        return f"{head} add module {render_module(payload.module)} to project {draft.slug} (why: {draft.reason})."
+    if isinstance(payload, ModulePayload):
+        return (f"{head} remove module {render_module(payload.module)} from project {draft.slug}; its files stay as "
+                f"plain files: {', '.join(payload.files) or 'none'}; the state.md sections that leave at the next "
+                f"fold: {', '.join(payload.sections) or 'none'} (why: {draft.reason}).")
+    if isinstance(payload, ModelPayload):
+        ratio = f", {render_ratio(payload.ratio)} the main setting's price" if payload.ratio is not None else ""
+        fresh = "a second button also starts fresh" if payload.fresh_offered else "no fresh start offered"
+        return (f"{head} switch project {draft.slug} from {render_model(payload.previous)} to "
+                f"{render_model(payload.execution)} (cost {payload.cost_class or 'unknown'}{ratio}; {fresh}) (why: "
+                f"{draft.reason}; trade-off: {payload.trade_off}).")
+    if isinstance(payload, UnbindPayload):
+        return f"{head} unbind this channel from project {draft.slug} (why: {draft.reason})."
     return f"{head} a {draft.kind.value} of project {draft.slug} (why: {draft.reason})."
