@@ -260,9 +260,10 @@ def validate_workspace_file(raw: str) -> str:
     if len(segments) == 3 and segments[0] == _PROJECTS_FOLDER and segments[2] == PROJECT_LOG_FILE:
         # PROJECT_CHANNELS_RFC §5.8: a project's log is the fold's record; no reminder is pointed at it.
         raise WorkspaceRefused(
-            f"workspace_file: {path} is the project's log, which only the fold appends to after a session; a "
-            "reminder's run pointed at it would write into the record of what was decided and done. Attach the "
-            "project's state.md or one of its registry files instead.",
+            f"workspace_file: {path} is refused: under projects/, a folder's log.md is a project's log, which only "
+            "the fold appends to after a session, and a reminder's run pointed at it could write into the record of "
+            "what was decided and done. Point the reminder at another file of that folder, such as a project's "
+            "state.md or one of its registry files.",
             reason="workspace_file",
         )
     return path

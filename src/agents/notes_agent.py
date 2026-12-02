@@ -288,7 +288,7 @@ class _ProjectRun:
     def summary(self, text: str) -> str:
         lines = list(self.notes)
         if self.stored and self.create_slug:
-            lines.append(f"Tool note: the reminder created here belongs to project {self.create_slug} and fires in "
+            lines.append(f"Tool note: every reminder created here belongs to project {self.create_slug} and fires in "
                          "its workroom.")
         return "\n".join([text, *lines]) if lines else text
 
@@ -303,8 +303,8 @@ class _ProjectRun:
             return None
         reason = (f"Tool note: reminder {note_id} belongs to project {note_slug}, and this conversation is the workroom "
                   f"of project {self.turn_slug}. A reminder's runs continue its own project's conversation, so it is "
-                  f"changed only from project {note_slug}'s workroom or the owner's main channel; it was left as it "
-                  "was.")
+                  f"changed only from project {note_slug}'s workroom or from a channel that is no project's workroom; "
+                  "it was left as it was.")
         self.notes.append(reason)
         return reason
 

@@ -36,7 +36,8 @@ def build_reminder_alert(note: AgentNote) -> str:
     # its channel, in the main channel (no project block there).
     project_line = (
         f"Project: this reminder belongs to project {note.project_slug}; its files are under "
-        f"workspace:projects/{note.project_slug}/.\n"
+        f"workspace:projects/{note.project_slug}/. Without a project block in your instructions, the project has no "
+        f"workroom now and this run is in the owner's main channel.\n"
         if note.project_slug else ""
     )
 
