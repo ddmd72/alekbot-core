@@ -31,6 +31,7 @@ Pack shape (unknown keys refused)::
     has_due: <bool>                    # optional, default true (Work: false)
     sections: [<section>, ...]         # the pack, placed after Due; optional
     status_values: [<word>, ...]
+    close_statuses: [<word>, ...]      # optional: what the owner's close records (never the first, the live status)
     log_tags: [<tag>, ...]             # optional
     ledgers: [<ledger>, ...]           # optional: the type's own registries (Case's chronology)
     catalogues: {<kind>: <prefix>}     # optional: the catalogue instances it expects, with fixed prefixes
@@ -90,8 +91,9 @@ _KIND = re.compile(r"[a-z][a-z0-9-]*")
 
 @dataclass(frozen=True)
 class TypePack:
-    """A project type: its sections inside the core, its status values, log tags, own registries, the catalogue
-    instances it expects (kind -> fixed prefix) and its notes folder."""
+    """A project type: its sections inside the core, its status values (`close_statuses`: those the owner's close of a
+    project records; a type without them cannot be closed), log tags, own registries, the catalogue instances it
+    expects (kind -> fixed prefix) and its notes folder."""
 
     project_type: ProjectType
     max_chars: int
@@ -103,6 +105,7 @@ class TypePack:
     ledgers: Tuple[LedgerFile, ...] = ()
     catalogues: Mapping[str, str] = dataclass_field(default_factory=dict)
     notes_folder: Optional[str] = None
+    close_statuses: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -158,7 +161,8 @@ def parse_type_pack(raw: Any) -> TypePack:
     """A type's `template.yaml` (already loaded) as a pack; raises TemplateError naming the first bad field."""
     top = _mapping(raw, "pack")
     _known(top, "pack", required=("type", "max_chars", "status_values"),
-           optional=("brief_heading", "has_due", "sections", "log_tags", "ledgers", "catalogues", "notes_folder"))
+           optional=("brief_heading", "has_due", "sections", "log_tags", "ledgers", "catalogues", "notes_folder",
+                     "close_statuses"))
     try:
         project_type = ProjectType(top["type"])
     except ValueError:
@@ -176,9 +180,16 @@ def parse_type_pack(raw: Any) -> TypePack:
     notes = top.get("notes_folder")
     if notes is not None and (not isinstance(notes, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", notes)):
         raise TemplateError("pack.notes_folder: must be lower-case letters, digits and hyphens")
+    status_values = tuple(_strings(top["status_values"], "pack.status_values"))
+    close_statuses = tuple(_strings(top.get("close_statuses", []), "pack.close_statuses"))
+    for word in close_statuses:
+        # A close records where the work ended: one of the type's own words, never its first (the live one).
+        if word not in status_values[1:]:
+            raise TemplateError(f"pack.close_statuses: {word!r} is not one of the status values after the first "
+                                f"({list(status_values[1:])})")
     return TypePack(
         project_type=project_type, max_chars=_positive(top["max_chars"], "pack.max_chars"),
-        status_values=tuple(_strings(top["status_values"], "pack.status_values")),
+        status_values=status_values, close_statuses=close_statuses,
         sections=tuple(parse_state_section(s, f"pack.sections[{i}]")
                        for i, s in enumerate(_list(top.get("sections", []), "pack.sections"))),
         log_tags=tuple(_strings(top.get("log_tags", []), "pack.log_tags")), brief_heading=brief.strip(),

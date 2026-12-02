@@ -5,6 +5,7 @@ type: goal
 max_chars: 12000                 # the state.md size cap
 has_due: true                    # the Due view: milestones near or past their target date (code)
 status_values: [active, paused, reached, dropped]
+close_statuses: [reached, dropped]   # what the owner's close of a Goal records
 log_tags: [progress, milestone, risk, waiting, lesson]
 sections:
   - heading: Milestones

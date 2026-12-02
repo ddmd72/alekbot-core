@@ -78,7 +78,7 @@ The module holds several small types of one concept (the fold) on purpose, waivi
 import json
 import re
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from enum import Enum
 from typing import Any, Callable, Collection, Dict, List, Mapping, Optional, Sequence, Set, Tuple
@@ -754,6 +754,34 @@ def replace_section_body(state_text: str, template: ProjectTemplate, heading: st
         return None
     block.lines = body.strip("\n").split("\n") + [""]
     return _render(blocks)
+
+
+_STATUS_LINE = "status: "
+
+
+def with_passport_status(state_text: str, template: ProjectTemplate, status: str) -> Optional[str]:
+    """`state_text` with the `status:` line of its Passport (the view code writes at every fold) saying `status`; every
+    other line kept. None when there is nothing to change: no Passport, a Passport with no status line yet (a project
+    never folded shows the skeleton's line), or one that already says it."""
+    heading = next((s.heading for s in template.sections if s.view is CodeView.PASSPORT), None)
+    body = section_body(state_text, template, heading) if heading is not None else None
+    if heading is None or body is None:
+        return None
+    lines = body.split("\n")
+    at = next((i for i, line in enumerate(lines) if line.startswith(_STATUS_LINE)), None)
+    if at is None or lines[at] == _STATUS_LINE + status:
+        return None
+    lines[at] = _STATUS_LINE + status
+    return replace_section_body(state_text, template, heading, "\n".join(lines))
+
+
+def as_closing(fold: FoldOutput, output: Mapping[str, Any], outcome: str) -> Tuple[FoldOutput, Dict[str, Any]]:
+    """The last fold of a project the owner closed: its status is the close's outcome, whatever the model proposed
+    (code writes it into the Passport), and it proposes no owner text (a closed project's Brief and rules bind no later
+    session). Returns the fold and the output object as the pending fold stores them."""
+    kept = {key: value for key, value in output.items() if key != "owner_drafts"}
+    kept["status"] = outcome
+    return replace(fold, status=outcome, owner_drafts=()), kept
 
 
 def _render(blocks: Sequence[_Block]) -> str:

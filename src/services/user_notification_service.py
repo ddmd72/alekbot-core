@@ -122,11 +122,11 @@ async def post_project_draft_to(channel: Any, data: Mapping[str, Any], strings: 
     `project_owner_texts_by_draft.md`): the literal notice of its kind (for an owner text: the exact new text as its
     file, then the project, the part and the reason in a literal message; for a new project its Brief as the file; a
     bind has no file), then the `$project save` command alone. On a platform with buttons and with `buttons` wired,
-    the command message carries one button labelled for its kind («Save», «Create project here», «Create without a
-    channel», «Bind here», «Add module», «Remove module», «Switch», «Unbind»; a model switch that offers it also
-    «Switch and start fresh») whose press saves as the pasted command does; when that post fails (logged) the command is
-    sent alone. A failure of the notice is raised and no command is sent: the owner never saves text they were not
-    shown."""
+    the command message carries one button labelled for its kind («Save», «Create project here», «Create without
+    a channel», «Bind here» or «Reopen here», «Add module», «Remove module», «Switch», «Unbind», «Close project»;
+    a model switch that offers it also «Switch and start fresh») whose press saves as the pasted command does; when
+    that post fails (logged) the command is sent alone. A failure of the notice is raised and no command is sent: the
+    owner never saves text they were not shown."""
     notice, command = render_project_draft(data, strings)
     if notice.text:
         await channel.send_file(content=notice.content, filename=notice.filename, title=notice.title,
@@ -135,7 +135,8 @@ async def post_project_draft_to(channel: Any, data: Mapping[str, Any], strings: 
     platform = getattr(channel, "platform", None)
     if buttons is not None and platform in PROJECT_SAVE_BUTTON_PLATFORMS:
         try:
-            label = project_button_label(str(data.get("kind") or ""), bool(data.get("channel", True)))
+            label = project_button_label(str(data.get("kind") or ""), bool(data.get("channel", True)),
+                                         bool(data.get("reopens", False)))
             fresh = strings(UIMessage.PROJECT_SWITCH_FRESH_BUTTON) if data.get("fresh") else None
             message = project_save_button(str(data.get("slug") or ""), str(data.get("code") or ""), strings(label),
                                           fresh)

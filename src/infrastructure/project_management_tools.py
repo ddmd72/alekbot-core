@@ -2,8 +2,8 @@
 proposals, served by the DelegationEngine of `ProjectsAgent`, built per execution with the owner and the place bound
 by the caller (`ProjectManagementService.place`), never taken from the model. Which proposals a place offers
 (`declarations`): a new project in a channel bound to nothing and in the main chat, a bind in a channel bound to
-nothing, and the changes of a project (a module attached or removed, another model, the channel unbound) in that
-project's own channel.
+nothing (which reopens a closed project), the changes of a project (a module attached or removed, another model, the
+channel unbound) in that project's own channel, and its close in its own channel or in the main chat.
 
 The reads change nothing. A proposal changes nothing either: it is checked and stored as a project draft, and the tool
 returns the delivery item the chat handler posts after the answer (the notice with the Brief as a file, the reasons and
@@ -20,6 +20,7 @@ Public interface:
     build_propose_model_declaration(providers, efforts) / build_propose_unbind_declaration()
     make_propose_module_attach_handler(propose) / make_propose_module_detach_handler(propose)
     make_propose_model_handler(propose) / make_propose_unbind_handler(propose)
+    build_propose_close_declaration(place_kind) / make_propose_close_handler(propose)
 """
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -33,6 +34,7 @@ from ..domain.project_management_texts import (
     GET_PROJECT_TOOL,
     LIST_PROJECTS_TOOL,
     PROPOSE_BIND_TOOL,
+    PROPOSE_CLOSE_TOOL,
     PROPOSE_MODEL_TOOL,
     PROPOSE_MODULE_ATTACH_TOOL,
     PROPOSE_MODULE_DETACH_TOOL,
@@ -275,8 +277,8 @@ def build_propose_unbind_declaration() -> Dict[str, Any]:
             "to a channel again. On the owner's click the conversation held here is folded into the project's files "
             "first; the project and all its files stay. A project is never deleted. It changes nothing by itself: "
             "code stores the proposal, posted to the owner after your answer with a button. Propose it only when "
-            "the owner wants this channel back for other talk or to move the work elsewhere; a finished piece of "
-            "work is recorded by its status in the conversation, not by unbinding."
+            "the owner wants this channel back for other talk or to move the work elsewhere. Work the owner has "
+            "finished or given up is closed with propose_close, which also frees the channel."
         ),
         "parameters": {
             "type": "object",
@@ -289,6 +291,39 @@ def build_propose_unbind_declaration() -> Dict[str, Any]:
     }
 
 
+def build_propose_close_declaration(place_kind: ProjectPlaceKind) -> Dict[str, Any]:
+    """In the main chat the project is named; in a project's channel it is that channel's project."""
+    which = ("This channel's project is the one closed." if place_kind is ProjectPlaceKind.PROJECT else
+             "Name the project with slug, exactly as get_project or list_projects shows it.")
+    properties: Dict[str, Any] = {
+        "outcome": {"type": "string", "description": (
+            "How the project ended, in the owner's own words mapped to one of its type's closing statuses: for a Goal "
+            "reached (its done criteria are met) or dropped (he gave the result up); for an Area closed (he stops "
+            "keeping it for good; an Area he only sets aside for a while stays open as dormant through the "
+            "conversation). Code records it as the project's final status and its last fold writes from it.")},
+        "reason": {"type": "string", "description": (
+            "Which of the owner's words this follows from, in one sentence. " + _REASON)},
+    }
+    required = ["outcome", "reason"]
+    if place_kind is ProjectPlaceKind.PRIMARY:
+        properties["slug"] = {"type": "string", "description": "The project's name, exactly as stored."}
+        required.append("slug")
+    return {
+        "name": PROPOSE_CLOSE_TOOL,
+        "description": (
+            "Proposes closing one of the owner's projects for good, when he says the work is done, given up or no "
+            "longer kept. A closed project keeps its files, which stay readable from any chat, and its name, which no "
+            "new project takes; its channel, if any, becomes an ordinary chat, its session is folded into its files "
+            "one last time with the outcome as its status (for a Goal, with its lessons), and it leaves the list of "
+            "open projects. Binding it to a channel later reopens it. It changes nothing by itself: code checks the "
+            "outcome against the project's type and stores the proposal, posted to the owner after your answer with "
+            "what stays, what changes, and a button. " + which + " When the owner's words leave the outcome open, ask "
+            "him which it is before proposing."
+        ),
+        "parameters": {"type": "object", "properties": properties, "required": required},
+    }
+
+
 def build_propose_bind_declaration() -> Dict[str, Any]:
     return {
         "name": PROPOSE_BIND_TOOL,
@@ -296,8 +331,8 @@ def build_propose_bind_declaration() -> Dict[str, Any]:
             "Proposes making this channel the workroom of one of the owner's existing projects (moving it here if it "
             "has another channel; the conversation there continues here). It changes nothing by itself: code checks "
             "that the project exists and stores the proposal, posted to the owner after your answer with a button. "
-            "Use it when the owner says this channel is for one of his projects. The same proposal made twice is "
-            "refused."
+            "Use it when the owner says this channel is for one of his projects. A closed project is reopened by "
+            "this bind, and the owner is shown it as a reopen. The same proposal made twice is refused."
         ),
         "parameters": {
             "type": "object",
@@ -398,10 +433,12 @@ _CHANGE_DONE = {
     PROPOSE_MODULE_DETACH_TOOL: "remove the module",
     PROPOSE_MODEL_TOOL: "switch the model",
     PROPOSE_UNBIND_TOOL: "unbind this channel",
+    PROPOSE_CLOSE_TOOL: "close the project",
 }
 _CHANGE_TEXTS: Dict[str, Tuple[str, ...]] = {
     PROPOSE_MODULE_ATTACH_TOOL: ("reason",), PROPOSE_MODULE_DETACH_TOOL: ("module", "reason"),
     PROPOSE_MODEL_TOOL: ("provider", "tier", "reason", "trade_off"), PROPOSE_UNBIND_TOOL: ("reason",),
+    PROPOSE_CLOSE_TOOL: ("outcome", "reason"),
 }
 
 
@@ -412,6 +449,8 @@ def _change_handler(propose: ProposeChange) -> LocalToolHandler:
         texts = _CHANGE_TEXTS[tool_call.name]
         if not all(isinstance(args.get(k), str) for k in texts):
             return _rejected(tool_call, f"{', '.join(texts)} must be text")
+        if tool_call.name == PROPOSE_CLOSE_TOOL and args.get("slug") is not None and not isinstance(args["slug"], str):
+            return _rejected(tool_call, "slug must be text")
         if tool_call.name == PROPOSE_MODULE_ATTACH_TOOL and not isinstance(args.get("module"), dict):
             return _rejected(tool_call, "module must be an object with a name and its parameters")
         if tool_call.name == PROPOSE_MODEL_TOOL:
@@ -458,6 +497,10 @@ def make_propose_unbind_handler(propose: ProposeChange) -> LocalToolHandler:
     return _change_handler(propose)
 
 
+def make_propose_close_handler(propose: ProposeChange) -> LocalToolHandler:
+    return _change_handler(propose)
+
+
 def _rejected(tool_call: ToolCall, line: str) -> ToolResult:
     return ToolResult(name=tool_call.name,
                       result_str=f"Tool note: proposal refused — {line}. Nothing was stored.", failed=True)
@@ -466,7 +509,8 @@ def _rejected(tool_call: ToolCall, line: str) -> ToolResult:
 def declarations(place_kind: ProjectPlaceKind, types: Sequence[str], modules: Sequence[str],
                  providers: Sequence[str], efforts: Sequence[str]) -> List[Dict[str, Any]]:
     """The tools of a place: both reads everywhere; a new project in an unbound channel and the main chat; a bind in an
-    unbound channel only; the changes of a project in its own channel only."""
+    unbound channel only; the changes of a project in its own channel only; a close in a project's channel and in the
+    main chat."""
     tools = [build_get_project_declaration(place_kind), build_list_projects_declaration()]
     if place_kind in (ProjectPlaceKind.UNBOUND, ProjectPlaceKind.PRIMARY):
         tools.append(build_propose_new_project_declaration(place_kind, types, modules, providers, efforts))
@@ -475,4 +519,6 @@ def declarations(place_kind: ProjectPlaceKind, types: Sequence[str], modules: Se
     if place_kind is ProjectPlaceKind.PROJECT:
         tools.extend([build_propose_module_attach_declaration(modules), build_propose_module_detach_declaration(),
                       build_propose_model_declaration(providers, efforts), build_propose_unbind_declaration()])
+    if place_kind in (ProjectPlaceKind.PROJECT, ProjectPlaceKind.PRIMARY):
+        tools.append(build_propose_close_declaration(place_kind))
     return tools

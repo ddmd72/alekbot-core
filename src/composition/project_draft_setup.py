@@ -66,6 +66,6 @@ def build_project_drafts(db_client: Any, env_config: EnvironmentConfig, projects
             bindings=management.bindings, notification_state=management.notification_state, security=security,
             catalogue=management.catalogue, main_setting=management.main_setting)
         for kind in (ProjectDraftKind.CREATE, ProjectDraftKind.BIND, ProjectDraftKind.ATTACH, ProjectDraftKind.DETACH,
-                     ProjectDraftKind.MODEL, ProjectDraftKind.UNBIND):
+                     ProjectDraftKind.MODEL, ProjectDraftKind.UNBIND, ProjectDraftKind.ARCHIVE):
             appliers[kind] = manager
     return ProjectDrafts(texts=texts, service=ProjectDraftService(drafts, appliers=appliers), management=manager)

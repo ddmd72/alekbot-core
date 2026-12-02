@@ -1,5 +1,5 @@
 """A proposal of the projects specialist (alek-ops design `project_conversational_management.md`; the draft kinds
-`create`, `bind`, `attach`, `detach`, `model` and `unbind` of `domain.project_draft`).
+`create`, `bind`, `attach`, `detach`, `model`, `unbind` and `archive` of `domain.project_draft`).
 
 Where the owner talks decides what may be proposed (`ProjectPlace`): in his project's channel a change of that project
 (a module attached or removed, another model, the channel unbound), in an unbound channel that passes every BIND check
@@ -12,8 +12,11 @@ the save writes: for a new project its name, type, modules with their parameters
 setting, the channel it binds (none: created without a channel), and the reasons and cost shown to the owner; for a bind
 the channel and the reason; for a module change the module and the module list it was checked against (the save is
 refused when the list changed), and for a removal what stays and what goes; for a model the new and the current setting,
-the cost and the trade-off, and whether a fresh start is offered with it; for an unbind only the channel. Every draft also carries the place it was proposed in (`origin`): the latest proposal of a
-place is the only one its save accepts, so a corrected proposal makes the earlier one stale.
+the cost and the trade-off, and whether a fresh start is offered with it; for an unbind only the channel; for a close
+(`archive`, proposed in the project's channel or in the main chat) the outcome and the channel it was proposed in, if
+any; a bind of a closed project reopens it (`BindPayload.reopens`). Every draft also carries the place it was proposed
+in (`origin`): the latest proposal of a place is the only one its save accepts, so a corrected proposal makes the
+earlier one stale.
 
 An identical proposal is refused when it was already made in the same place (`proposal_key`): the owner ignoring a
 proposal is a "no", and asking again would be pressure. The key covers what the save would write (not the reasons'
@@ -24,6 +27,7 @@ Public interface:
     ProposalChannel                       a channel a proposal binds
     NewProjectPayload, BindPayload        the payloads of the `create` and `bind` drafts
     ModulePayload, ModelPayload, UnbindPayload   the payloads of `attach`/`detach`, `model` and `unbind`
+    ArchivePayload                        the payload of `archive` (the owner's close of a project)
     NewProject                            what the save of a `create` draft hands `$project`'s creation
     SMART_PROVIDERS_FROM                  the agent type whose allowed providers a project may run on
     new_project_problem(...) -> str?      the shape refusal of a new-project proposal, or None
@@ -105,10 +109,12 @@ class NewProjectPayload(BaseModel):
 
 
 class BindPayload(BaseModel):
-    """What a `bind` draft writes: the channel `ProjectDraft.slug` is bound to; the place (the same channel)."""
+    """What a `bind` draft writes: the channel `ProjectDraft.slug` is bound to; the place (the same channel); whether
+    the project was closed when proposed (`reopens`: the save reopens it, and the owner is shown a reopen)."""
     model_config = ConfigDict(extra="forbid")
     channel: ProposalChannel
     origin: str
+    reopens: bool = False
 
 
 class ModulePayload(BaseModel):
@@ -145,6 +151,16 @@ class UnbindPayload(BaseModel):
     """What an `unbind` draft writes: nothing but the channel the project leaves, and the place (the same channel)."""
     model_config = ConfigDict(extra="forbid")
     channel_id: str
+    origin: str
+
+
+class ArchivePayload(BaseModel):
+    """What an `archive` draft writes: the owner's close of `ProjectDraft.slug` with `outcome` (one of its type's
+    `close_statuses`); the project's channel the close was proposed in (None: proposed in the owner's main chat, where
+    the project's own channel, if any, is released at the save); the place."""
+    model_config = ConfigDict(extra="forbid")
+    outcome: str
+    channel_id: Optional[str] = None
     origin: str
 
 

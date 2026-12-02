@@ -6,8 +6,8 @@ The projects specialist behind `manage_project` (alek-ops design `project_conver
 the owner's projects, reached by Smart with a natural-language instruction (the owner's own description of the work, or
 his question about a project). It runs its own DelegationEngine loop over its local tools
 (`infrastructure/project_management_tools.py`): two reads and the proposals the place offers (a new project or a bind
-outside a project's channel; a module attached or removed, another model or the channel unbound inside it), and
-delegates nothing.
+outside a project's channel; a module attached or removed, another model or the channel unbound inside it; the
+project's close inside it or in the main chat), and delegates nothing.
 
 The principle it serves: the owner describes the work; the specialist proposes the whole setup (name, type, modules,
 Brief, model) with a reason for each part; the owner confirms with one click. Nobody remembers a module name or a tier.
@@ -52,6 +52,7 @@ from ..domain.project_management_texts import (
     GET_PROJECT_TOOL,
     LIST_PROJECTS_TOOL,
     PROPOSE_BIND_TOOL,
+    PROPOSE_CLOSE_TOOL,
     PROPOSE_MODEL_TOOL,
     PROPOSE_MODULE_ATTACH_TOOL,
     PROPOSE_MODULE_DETACH_TOOL,
@@ -74,6 +75,7 @@ from ..infrastructure.project_management_tools import (
     make_get_project_handler,
     make_list_projects_handler,
     make_propose_bind_handler,
+    make_propose_close_handler,
     make_propose_model_handler,
     make_propose_module_attach_handler,
     make_propose_module_detach_handler,
@@ -284,6 +286,10 @@ class ProjectsAgent(BaseAgent):
         async def unbind(args: Mapping[str, Any]) -> Any:
             return await service.propose_unbind(user_id, place, reason=args["reason"])
 
+        async def close(args: Mapping[str, Any]) -> Any:
+            return await service.propose_close(user_id, place, outcome=args["outcome"], reason=args["reason"],
+                                               slug=args.get("slug"))
+
         async def read_one(slug: Optional[str]) -> str:
             return await service.project_view(user_id, place, slug)
 
@@ -299,6 +305,7 @@ class ProjectsAgent(BaseAgent):
             PROPOSE_MODULE_DETACH_TOOL: make_propose_module_detach_handler(detach),
             PROPOSE_MODEL_TOOL: make_propose_model_handler(model),
             PROPOSE_UNBIND_TOOL: make_propose_unbind_handler(unbind),
+            PROPOSE_CLOSE_TOOL: make_propose_close_handler(close),
         }
 
     async def _run(self, engine_run: Any, deadline: float, user_id: str) -> Tuple[Optional[DelegationResult], bool]:

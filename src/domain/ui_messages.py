@@ -345,6 +345,20 @@ class UIMessage(Enum):
     PROJECT_PROPOSAL_NOT_HERE = "project_proposal_not_here"
     PROJECT_CHANGE_FOLD_PENDING = "project_change_fold_pending"
     PROJECT_ADD_FILE_UNREADABLE = "project_add_file_unreadable"
+    # A project's close (draft kind `archive`; {reason} is model text, sent literally; {outcome} is the type's status
+    # word) and its reopen (a `bind` draft of a closed project): the notices, the buttons, the answers of the save, the
+    # refusals of a closed project, and the closed projects of `$project list`.
+    PROJECT_LIST_ARCHIVED = "project_list_archived"
+    PROJECT_LIST_ARCHIVED_ITEM = "project_list_archived_item"
+    PROJECT_CLOSE_DRAFT = "project_close_draft"
+    PROJECT_CLOSE_BUTTON = "project_close_button"
+    PROJECT_CLOSED = "project_closed"
+    PROJECT_CLOSED_FOLD_NOT_QUEUED = "project_closed_fold_not_queued"
+    PROJECT_IS_ARCHIVED = "project_is_archived"
+    PROJECT_PROPOSAL_ARCHIVED = "project_proposal_archived"
+    PROJECT_REOPEN_DRAFT = "project_reopen_draft"
+    PROJECT_REOPEN_BUTTON = "project_reopen_button"
+    PROJECT_REOPENED = "project_reopened"
     # A draft of a project's owner text (decision `project_owner_texts_by_draft.md`): the header of the literal notice
     # (by who drafted it), the reason line ({reason} is model text, sent literally), the part named ({heading} is the
     # template's Brief heading), the Save button, and every outcome of the save, by click or by `$project save`.

@@ -9,8 +9,10 @@ class and its ratio to the owner's main setting, and «Create project here» or 
 attached (`attach`, «Add module»), a module removed with what stays and what goes (`detach`, «Remove module»), another
 model with its cost, the trade-off and the one-time cost of the switch (`model`, «Switch», and «Switch and start fresh»
 when the proposal offers it: a second option on the same message, `option_id`), the channel unbound (`unbind`,
-«Unbind»). Every kind but the owner texts answers its own save (the `$project` replies of what it did) and carries
-that answer on the save's result or on its refusal (`saved_answer`, `refusal_answer`).
+«Unbind»), the project closed with its outcome and what stays and what changes (`archive`, «Close project»); a bind
+of a closed project is shown as its reopen («Reopen here»). Every kind but the owner texts answers its own save (the
+`$project` replies of what it did) and carries that answer on the save's result or on its refusal (`saved_answer`,
+`refusal_answer`).
 
 The draft is shown the way an external task's held text is (`external_task_receipt`): a literal notice whose FILE is
 the exact new text, byte for byte (`domain.literal_notice`), with a message naming the project, the part and the
@@ -60,7 +62,14 @@ from .project_draft import (
     SaveRefusal,
 )
 from .project_owner_text import OwnerTextPayload
-from .project_proposal import BindPayload, ModelPayload, ModulePayload, NewProjectPayload, UnbindPayload
+from .project_proposal import (
+    ArchivePayload,
+    BindPayload,
+    ModelPayload,
+    ModulePayload,
+    NewProjectPayload,
+    UnbindPayload,
+)
 from .ui_messages import UIMessage
 
 PROJECT_DRAFT_DELIVERY: Final[str] = "project_draft"
@@ -109,8 +118,12 @@ def draft_data(draft: ProjectDraft, code: str, heading: str = "") -> Dict[str, A
         data.update(text="", model=render_model(payload.execution), current=render_model(payload.previous),
                     cost_class=payload.cost_class, ratio=payload.ratio, trade_off=payload.trade_off,
                     fresh=payload.fresh_offered)
-    elif isinstance(payload, (BindPayload, UnbindPayload)):
+    elif isinstance(payload, BindPayload):
+        data.update(text="", channel=True, reopens=payload.reopens)
+    elif isinstance(payload, UnbindPayload):
         data.update(text="", channel=True)
+    elif isinstance(payload, ArchivePayload):
+        data.update(text="", channel=True, outcome=payload.outcome)
     return data
 
 
@@ -154,7 +167,8 @@ def _render_create(data: Mapping[str, Any], strings: Strings) -> LiteralNotice:
 
 
 def _render_bind(data: Mapping[str, Any], strings: Strings) -> LiteralNotice:
-    header = strings(UIMessage.PROJECT_BIND_DRAFT).format(slug=str(data.get("slug") or ""),
+    message = UIMessage.PROJECT_REOPEN_DRAFT if data.get("reopens") else UIMessage.PROJECT_BIND_DRAFT
+    header = strings(message).format(slug=str(data.get("slug") or ""),
                                                           reason=str(data.get("reason") or ""))
     return render_literal_notice(header, "", filename="", title="")
 
@@ -174,7 +188,7 @@ def _listed(items: Any, strings: Strings) -> str:
 def _render_change(data: Mapping[str, Any], strings: Strings) -> LiteralNotice:
     kind = data.get("kind")
     fields = {"slug": str(data.get("slug") or ""), "reason": str(data.get("reason") or ""),
-              "module": str(data.get("module") or "")}
+              "module": str(data.get("module") or ""), "outcome": str(data.get("outcome") or "")}
     if kind == ProjectDraftKind.ATTACH.value:
         return _no_file(strings(UIMessage.PROJECT_ATTACH_DRAFT), **fields)
     if kind == ProjectDraftKind.DETACH.value:
@@ -189,11 +203,14 @@ def _render_change(data: Mapping[str, Any], strings: Strings) -> LiteralNotice:
                         ratio=(strings(UIMessage.PROJECT_RATIO_CLAUSE).format(ratio=render_ratio(float(ratio)))
                                if isinstance(ratio, (int, float)) else ""),     # an unknown ratio: no clause
                         trade_off=str(data.get("trade_off") or ""), **fields)
+    if kind == ProjectDraftKind.ARCHIVE.value:
+        return _no_file(strings(UIMessage.PROJECT_CLOSE_DRAFT), **fields)
     return _no_file(strings(UIMessage.PROJECT_UNBIND_DRAFT), **fields)
 
 
 _CHANGES: FrozenSet[str] = frozenset(k.value for k in (ProjectDraftKind.ATTACH, ProjectDraftKind.DETACH,
-                                                        ProjectDraftKind.MODEL, ProjectDraftKind.UNBIND))
+                                                        ProjectDraftKind.MODEL, ProjectDraftKind.UNBIND,
+                                                        ProjectDraftKind.ARCHIVE))
 
 
 def render(data: Mapping[str, Any], strings: Strings) -> Tuple[LiteralNotice, str]:
@@ -225,15 +242,18 @@ _LABELS: Mapping[str, UIMessage] = {
     ProjectDraftKind.DETACH.value: UIMessage.PROJECT_DETACH_BUTTON,
     ProjectDraftKind.MODEL.value: UIMessage.PROJECT_SWITCH_BUTTON,
     ProjectDraftKind.UNBIND.value: UIMessage.PROJECT_UNBIND_BUTTON,
+    ProjectDraftKind.ARCHIVE.value: UIMessage.PROJECT_CLOSE_BUTTON,
 }
 
 
-def button_label(kind: Optional[str], has_channel: bool = True) -> UIMessage:
-    """The label of a draft's button: «Create project here» / «Create without a channel» for a new project, «Bind
-    here», «Add module», «Remove module», «Switch», «Unbind» by kind, «Save» for an owner text (and for a draft no
-    longer found)."""
+def button_label(kind: Optional[str], has_channel: bool = True, reopens: bool = False) -> UIMessage:
+    """The label of a draft's button: «Create project here» / «Create without a channel» for a new project,
+    «Bind here» («Reopen here» for a closed project), «Add module», «Remove module», «Switch», «Unbind»,
+    «Close project» by kind, «Save» for an owner text (and for a draft no longer found)."""
     if kind == ProjectDraftKind.CREATE.value:
         return UIMessage.PROJECT_CREATE_HERE_BUTTON if has_channel else UIMessage.PROJECT_CREATE_NO_CHANNEL_BUTTON
+    if kind == ProjectDraftKind.BIND.value and reopens:
+        return UIMessage.PROJECT_REOPEN_BUTTON
     return _LABELS.get(kind or "", UIMessage.PROJECT_DRAFT_SAVE_BUTTON)
 
 
@@ -266,7 +286,8 @@ def draft_button_label(draft: Optional[ProjectDraft]) -> UIMessage:
     if draft is None:
         return UIMessage.PROJECT_DRAFT_SAVE_BUTTON
     payload = draft.payload
-    return button_label(draft.kind.value, not isinstance(payload, NewProjectPayload) or payload.channel is not None)
+    return button_label(draft.kind.value, not isinstance(payload, NewProjectPayload) or payload.channel is not None,
+                        isinstance(payload, BindPayload) and payload.reopens)
 
 
 def save_button_message(slug: str, code: str, label: str, fresh_label: Optional[str] = None) -> InteractiveMessage:

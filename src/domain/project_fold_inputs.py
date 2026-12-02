@@ -221,13 +221,17 @@ def render_fold_rules(type_text: str, module_texts: Sequence[Tuple[str, str]]) -
 
 
 def render_session_block(slug: str, type_name: str, generation: int, fold_date: date, session_start: date,
-                         seqs: Sequence[int]) -> str:
-    """The `session` body: what is folded and when."""
-    return "\n".join([
+                         seqs: Sequence[int], closing: Optional[str] = None) -> str:
+    """The `session` body: what is folded and when; on the last fold of a project the owner closed, the line
+    `closing: <outcome>` (the status code writes for this fold)."""
+    lines = [
         f"project: {slug}", f"type: {type_name}", f"generation: {generation}",
         f"fold date: {fold_date.isoformat()}", f"session start: {session_start.isoformat()}",
         f"turns: {_turn_range(seqs)}",
-    ])
+    ]
+    if closing is not None:
+        lines.append(f"closing: {closing}")
+    return "\n".join(lines)
 
 
 def _turn_range(seqs: Sequence[int]) -> str:
