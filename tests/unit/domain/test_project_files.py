@@ -175,3 +175,17 @@ def test_the_materials_registry_is_among_the_creation_files_with_its_fields():
 def test_an_unknown_type_has_no_creation_modules():
     with pytest.raises(TemplateError):
         creation_modules(SHIPPED, "novel", [])
+
+
+def test_registry_paths_are_the_types_own_then_each_modules_in_attach_order():
+    from src.domain.project_template import LedgerFile
+    goal = SHIPPED.types[ProjectType.GOAL]
+    with_own = replace(goal, pack=replace(goal.pack, ledgers=(LedgerFile(path="timeline.md", id_prefix="TL"),)))
+    packages = ProjectPackages(types={**SHIPPED.types, ProjectType.GOAL: with_own}, modules=SHIPPED.modules)
+    own, per_module = packages.registry_paths("goal", [("catalogue", {"kind": "bugs"}), ("learning", {}),
+                                                       ("catalogue", {"kind": "parts", "prefix": "PT"})])
+    assert own == ("timeline.md",)
+    assert per_module == (("bugs.md",), ("review.md", "mistakes.md"), ("parts.md",))
+    assert SHIPPED.registry_paths("goal") == ((), ())
+    with pytest.raises(TemplateError):
+        SHIPPED.registry_paths("goal", [("no-such-module", {})])

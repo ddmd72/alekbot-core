@@ -9,6 +9,7 @@ Public interface:
     ANSWER_CUT_BEFORE_ANY_TOOL, ANSWER_RESULTS_HEAD, ANSWER_NOTE_HEAD, ERROR_FAILED
     render_place(place) -> str                       the state block's line on where the turn is
     render_project(project, view) -> str             one project as get_project returns it
+    render_project_files(project, ...) -> str        where its registries and notes live, for that view
     render_project_list(projects) -> str             the owner's projects as list_projects returns them
     render_open_proposal(draft) -> str               the place's open proposal, in the state block
 """
@@ -20,6 +21,7 @@ from .project import Project
 from .project_cost_table import render_ratio
 from .project_draft import ProjectDraft, ProjectDraftKind
 from .project_draft_receipt import render_model, render_module
+from .project_files import project_folder
 from .project_proposal import (
     ArchivePayload,
     BindPayload,
@@ -91,11 +93,27 @@ def _channel(project: Project, show_channel: bool, here: Optional[str]) -> str:
     return f"<#{project.bound_channel}>" if show_channel else "another channel"
 
 
+def render_project_files(project: Project, own: Sequence[str], per_module: Sequence[Sequence[str]],
+                         notes_folder: Optional[str]) -> str:
+    """Where the project's records live: its folder, each registry with its full path and the module that keeps it (the
+    type's own registries first; `per_module` follows `project.modules`), and its notes folder. The reader answers about
+    the project's contents from these files: the state's sections are a summary as of the session's start, and a search
+    for the project's name misses a registry that never names it."""
+    folder = project_folder(project.slug)
+    entries = [f"{folder}{path} (the type's)" for path in own]
+    entries += [f"{folder}{path} ({render_module(module)})"
+                for module, paths in zip(project.modules, per_module) for path in paths]
+    notes = f" Notes: {folder}{notes_folder}/." if notes_folder else ""
+    return (f"Files: under {folder} (view that folder for every file). Registries: {'; '.join(entries) or 'none'}."
+            f"{notes} A count, a list or a record of the project's work is exact only from its registry file as it "
+            f"is now: open it by that path; when it cannot be read, say so instead of giving a precise figure.")
+
+
 def render_project(project: Project, *, snapshot_sections: Sequence[Tuple[str, str]], model_cost: str, show_channel: bool,
-                   here: Optional[str] = None) -> str:
+                   here: Optional[str] = None, files: str = "") -> str:
     """One project: type, modules, model with its cost, channel (named only where `show_channel`), folds so far, the
-    turns of the current session, whether a fold is running, then the named sections of the state as the current
-    session started from it."""
+    turns of the current session, whether a fold is running, then `files` (`render_project_files`) when given, then the
+    named sections of the state as the current session started from it."""
     modules = ", ".join(render_module(m) for m in project.modules) or "none"
     lines = [
         f"Project {project.slug}{_closed(project)}: type {project.template}; modules: {modules}; model: "
@@ -105,6 +123,8 @@ def render_project(project: Project, *, snapshot_sections: Sequence[Tuple[str, s
         f"{'yes' if project.pending_fold_id is not None else 'no'}. Turns in the current session: "
         f"{_session_turns(project)}.",
     ]
+    if files:
+        lines.append(files)
     for heading, body in snapshot_sections:
         lines.append(f"{heading} (as this session started):\n{body if body else '-'}")
     return "\n".join(lines)

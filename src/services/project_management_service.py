@@ -63,7 +63,12 @@ from ..domain.project_draft import (
 )
 from ..domain.project_draft_receipt import render_module
 from ..domain.project_files import creation_files, module_skeleton_files, project_folder, with_brief
-from ..domain.project_management_texts import render_open_proposal, render_project, render_project_list
+from ..domain.project_management_texts import (
+    render_open_proposal,
+    render_project,
+    render_project_files,
+    render_project_list,
+)
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_proposal import (
     SMART_PROVIDERS_FROM,
@@ -193,7 +198,21 @@ class ProjectManagementService:
         cost = (f"cost {row.cost_class.value.replace('_', ' ')}, {render_ratio(row.ratio)} the main setting's price"
                 if row is not None and row.cost_class is not None and row.ratio is not None else "cost unknown")
         return render_project(project, snapshot_sections=sections, model_cost=cost,
-                              show_channel=place.kind is ProjectPlaceKind.PRIMARY, here=place.channel_id)
+                              show_channel=place.kind is ProjectPlaceKind.PRIMARY, here=place.channel_id,
+                              files=self._files(project))
+
+    def _files(self, project: Project) -> str:
+        """Where the project's registries and notes live (`render_project_files`), from its composed template; a line
+        saying they cannot be named when its type or a module no longer composes."""
+        try:
+            own, per_module = self._packages.registry_paths(
+                project.template, [(m.name, m.composition_params()) for m in project.modules])
+            notes = self._packages.type_package(project.template).pack.notes_folder
+        except TemplateError as e:
+            logger.warning("[ProjectManage] registries of %s not named: %s", project.slug, e)
+            return (f"Files: under {project_folder(project.slug)}; its registries cannot be named now ({e}): view "
+                    f"that folder to find them.")
+        return render_project_files(project, own, per_module, notes)
 
     async def open_proposal(self, user_id: str, place: ProjectPlace) -> Optional[str]:
         """The place's current proposal the owner has not taken yet, as the specialist reads it (a correction builds on

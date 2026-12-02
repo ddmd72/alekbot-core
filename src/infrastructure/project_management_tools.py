@@ -66,7 +66,8 @@ def build_get_project_declaration(place_kind: ProjectPlaceKind) -> Dict[str, Any
         "name": GET_PROJECT_TOOL,
         "description": (
             "Reads one of the owner's projects and changes nothing: its type, its modules, the model it runs on with "
-            "that model's cost, its channel, how many times its session has been folded into its files, and, from "
+            "that model's cost, its channel, how many times its session has been folded into its files, the path of "
+            "each of its registry files and its notes folder, and, from "
             "its state as the current session started, the Passport (status and dates), the owner's Brief and the "
             "next step. Use it to answer the owner about a project, and before proposing anything that depends on "
             "one." + here

@@ -82,6 +82,23 @@ class ProjectPackages:
         attachments = [ModuleAttachment(self.module_package(module).spec, dict(params)) for module, params in modules]
         return compose_template(name, pack, attachments)
 
+    def registry_paths(self, project_type: Union[ProjectType, str],
+                       modules: Sequence[Tuple[str, Mapping[str, ParamValue]]] = ()
+                       ) -> Tuple[Tuple[str, ...], Tuple[Tuple[str, ...], ...]]:
+        """The registry files of a project, relative to its folder, as its composed template resolves them: the type's
+        own, then each module's in attach order (a catalogue's `{kind}.md` filled from its parameters). The template
+        lists the type's registries first and each module's after them in attach order, so the split follows the
+        count each package declares. TemplateError as `compose`."""
+        ledgers = self.compose("registries", project_type, modules).ledgers
+        at = len(self.type_package(project_type).pack.ledgers)
+        own = tuple(ledger.path for ledger in ledgers[:at])
+        per_module: List[Tuple[str, ...]] = []
+        for module, _params in modules:
+            count = len(self.module_package(module).spec.ledgers)
+            per_module.append(tuple(ledger.path for ledger in ledgers[at:at + count]))
+            at += count
+        return own, tuple(per_module)
+
     def module_headings(self) -> FrozenSet[str]:
         """Every `state.md` heading a module brings: its own sections, and Due when it brings that. A section of one of
         these headings that a project's template does not hold is left over from a detached module, and the next fold

@@ -257,6 +257,13 @@ kind of thing or such material and no attached module keeps it, say so once, in 
 it would help. When the owner wants it, or asks what else the project could keep, hand it to the projects specialist.
 An offer the owner lets pass is his answer, so it is not raised again.
 
+Before a registry is attached, the work may already keep its list in a file of its own - a material, a note. Once the
+registry is attached it is the list's one live copy: the owner's main chat and later sessions answer from it, and a
+second copy left beside it falls behind and gets read as current. So when a new registry takes over a list kept
+elsewhere, move each of the list's entries into the registry as a record, then mark the old file as historical in a
+line at its top that names the registry's path, keeping the file where it is, and update any materials record that
+still describes the old file as the live list so it points to the registry.
+
 ## Looking things up
 
 The project's past is kept in four places, each for its own question. log.md is the dated record of what was decided,

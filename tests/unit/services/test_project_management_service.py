@@ -9,7 +9,7 @@ from src.domain.interactive_binding import InteractiveBinding
 from src.domain.interactive_choice import InteractiveChoice
 from src.domain.messaging import MessageRef
 from src.domain.project_catalogue import section_text
-from src.domain.project import ProjectExecutionSetting
+from src.domain.project import AttachedModule, ProjectExecutionSetting
 from src.domain.project_command import ProjectReply
 from src.domain.project_draft import DraftOrigin, ProjectDraft, ProjectDraftKind, SaveOutcome, SaveRefusal
 from src.domain.project_draft_receipt import PROJECT_DRAFT_SAVE_KIND
@@ -91,6 +91,33 @@ async def test_the_state_sections_come_from_the_snapshot(world):
     view = await world.service.project_view(U, primary(), SLUG)
     assert f"Brief (as this session started):\n{BRIEF}" in view
     assert "model: openai · eco · low (cost low, x0.05 the main setting's price); channel: no channel" in view
+
+
+async def test_the_view_names_every_registry_by_the_path_of_the_file_that_holds_it(world):
+    """Smart answers a count or a list of the project's work from the registry file; the view names each one by the
+    path its template resolves, and that path is the live file the project was created with."""
+    await world.service.propose_new_project(U, primary(), **new_args())
+    await world.saves.save(U, "ab12")
+    await world.store.attach_module(U, SLUG, AttachedModule(name="catalogue", params={"kind": "bugs"}),
+                                    expected_count=2)
+    view = await world.service.project_view(U, primary(), SLUG)
+    folder = f"projects/{SLUG}/"
+    files_line = next(line for line in view.split("\n") if line.startswith("Files: "))
+    assert files_line.startswith(
+        f"Files: under {folder} (view that folder for every file). Registries: "
+        f"{folder}materials.md (catalogue:kind=materials,fields=ref,use); {folder}review.md (learning); "
+        f"{folder}mistakes.md (learning); {folder}bugs.md (catalogue:kind=bugs). Notes: {folder}notes/. ")
+    created = world.files()
+    assert all(f"{folder}{name}" in created for name in ("materials.md", "review.md", "mistakes.md"))
+    assert view.index("Files: ") < view.index("Passport (as this session started)")
+
+
+async def test_a_project_whose_modules_no_longer_compose_points_to_its_folder(world):
+    await world.existing()
+    await world.store.attach_module(U, SLUG, AttachedModule(name="retired-module", params={}), expected_count=0)
+    view = await world.service.project_view(U, primary(), SLUG)
+    assert f"Files: under projects/{SLUG}/; its registries cannot be named now (" in view
+    assert "view that folder to find them." in view
 
 
 @pytest.mark.parametrize("place, slug, line", [
