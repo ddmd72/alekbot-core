@@ -26,7 +26,8 @@ The rows you may touch are exactly the rows a failing check names, and nothing e
   instead, naming the row and what looks wrong, so that the next session can settle it with the owner.
 - A repaired value takes the form code reads: dates YYYY-MM-DD; a result the word pass, partial or fail; a cause the
   word concept, method, careless, misread or time; a status the word open or fixed - each lower-case and alone; times
-  seen a whole number in digits. Box, due and lapses are code's: never write them.
+  seen a whole number in digits. Box, due and lapses are code's: it computes them, and refuses an edit that writes
+  them.
 - When the session shows a review the owner answered, or a mistake the owner made, that the agent's tool activity did
   not record, the fold cannot record it either. Say so in Handoff, naming the item or the mistake, so that the next
   session can record it with the owner.

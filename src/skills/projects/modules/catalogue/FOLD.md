@@ -6,7 +6,8 @@ everything below applies to each alike. The agent keeps them while it works, und
 record only for a named thing of the catalogue's kind that the work is likely to come back to, found by name and
 aliases before it is created. The fold completes what the agent left: it adds records the session shows and the agent
 missed, under the same rules, merges records that turned out to be one thing, and repairs rows written since the last
-fold that a check names. It never deletes a record and never renumbers one.
+fold that a check names. A record keeps its id for good: the edits have no delete, and code restores a record that went
+missing.
 
 You see a catalogue only through registry_lines: the records whose ids came up in this session. That is enough to
 update, merge and repair them, but not to know every record a catalogue holds.
