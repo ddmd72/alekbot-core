@@ -100,7 +100,16 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
    is the fallback's is stored as an unanswered owner turn (the owner's message alone).
 6. Background writers aimed at the channel (`UserNotificationService.notify`, `notify_document_link`) store a
    background turn through `ProjectSessionTarget` when the channel is the caller's workroom. The last-active fallback
-   of `UserNotificationService.resolve_channel` skips any workroom.
+   of `UserNotificationService.resolve_channel` skips any workroom, and a failed read of the primary or of the last
+   active channel's binding posts nothing (fail closed: `is_workroom` raises on a read error).
+7. A project's own reminder (`AgentNote.project_slug`, set by `NotesAgent` on create from the `about_this_project`
+   flag in the owner's project turn, never by its model, never by an update) fires through
+   `UserNotificationService.notify(project_slug=...)`: `ProjectSessionTarget.workroom` finds the bound channel at fire
+   time (only while its binding still names the project), the run is pinned to the project's setting and stored as a
+   background turn, and `holds` re-checks the channel just before the post (moved: the post goes to the primary, the
+   turn stays in the project session). No workroom: the main channel, with a line in the alert saying why. A failed
+   read runs nothing and retries. In a workroom a change to another project's reminder is refused with a `Tool note:`;
+   a `workspace_file` naming a project's `log.md` is refused at set time (RFC §5.8, delta C3).
 
 ### 2. Generations and the provenance key
 
@@ -193,8 +202,8 @@ Built: the Goal and Area types, the Catalogue and Learning modules.
   are refused for every model command (`is_fold_owned_path`), each with a `Tool note:` saying why. Only the fold writes
   `state.md` (the create copies the skeleton, a module attach inserts empty sections) and appends to `log.md`; the
   archive is written once per part (`decisions/project_owner_only_files.md`).
-- **The pinned execution covers Smart only.** Every project turn that reaches Smart (owner turns, background runs into
-  the session) runs on the project's setting with the long cache lifetime. The ordinary Quick fallback of a failed
+- **The pinned execution covers Smart only.** Every project turn that reaches Smart (owner turns, a project's own
+  reminder runs) runs on the project's setting with the long cache lifetime. The ordinary Quick fallback of a failed
   project turn runs on Quick's own model and over the project history cut to Quick's window (open, for the owner);
   only an unreadable project record stops the fallback too (Flow 1, step 3).
 - **The request frame must not leave the system:** it holds a generation key inside one JSON string that the export's
@@ -204,7 +213,7 @@ Built: the Goal and Area types, the Catalogue and Learning modules.
 - **Composite indexes: none.** `list_projects` and `primary_users_of` are single-field equalities; everything else is
   a document read or a transaction.
 - **Not built:** `$project model` (Smart reads the record's setting every turn and nothing defers a change to the cut),
-  reminders that fire into the workroom (RFC §5.8), the Work and Case types, the last-resort mechanical cut, deletion of
+  the Work and Case types, the last-resort mechanical cut, deletion of
   a project's data (records, turns, the `turn_ids` markers, which outlive their turns on purpose).
 ## Settings and knobs
 

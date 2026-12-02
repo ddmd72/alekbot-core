@@ -41,6 +41,8 @@ project's files carry authority the others do not:
   one edits `state.md` directly, how the owner writes the Brief is an open owner decision, like `rules.md`.
 - All of these rules live in one function, `parse_workspace_path`, which every workspace write path goes through; the
   regular expressions match only those names directly under a project folder (and the archive folder below it).
+- A reminder's `workspace_file` may not name a project's `log.md` either (refused at set time, RFC §5.8 delta C3): a
+  run pointed at the log could write into the record of what was decided and done.
 - Reading stays open: the agent views every one of these files, and from any channel.
 
 ## Alternatives rejected

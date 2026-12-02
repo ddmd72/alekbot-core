@@ -61,6 +61,12 @@ answers stay predictable. A command to change a project's model is reserved but 
 
 Asking for a new topic in a project channel folds the session at once instead of starting a fresh history.
 
+A reminder the owner sets in the workroom about the project's work belongs to the project: it fires in the project's
+channel, looked up when it fires, and its run continues the project's conversation on the project's model. Any other
+reminder fires in the owner's main chat. A project's reminder whose project has no channel when it fires goes to the
+main chat too, and says so. A workroom cannot change another project's reminders, and a project's log can never be the
+file a reminder works from.
+
 If the project's own record cannot be read when the owner writes, no model answers at all, because the turn might
 otherwise run on a model other than the one the project fixes. The owner gets a short fixed notice to try again, and
 the session keeps the message, unanswered. When a turn fails for any other reason, the ordinary emergency answer of
@@ -151,8 +157,8 @@ Such messages are kept only while the project's owner is active and allowed in.
 - A sharing of the owner's position is refused in a project channel, as in any bound channel.
 - The assistant in any other channel can read a project's files when asked, and the archive too; nothing is pushed
   from one channel into another.
-- Not built yet: changing a project's model, the owner writing the rules or the brief from chat, reminders that fire
-  into the project's channel, the Work and Case types, a mechanical cut if folds keep failing, removing a project's
+- Not built yet: changing a project's model, the owner writing the rules or the brief from chat, the Work and Case
+  types, a mechanical cut if folds keep failing, removing a project's
   data on account deletion.
 
 ## Where to start reading

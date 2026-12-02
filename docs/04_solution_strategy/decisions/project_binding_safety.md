@@ -50,7 +50,9 @@ Writes, in order, each conditional:
 binding), and `$agent` refuses a project channel. `$project off` never runs the checks: leaving is never refused.
 
 Safety net: `UserNotificationService.resolve_channel`'s last-active fallback skips any project's workroom (any owner's),
-reachable only when a stored primary is gone. The bind reply tells the owner how many others are in the channel and
+reachable only when a stored primary is gone, and it fails closed: a failed read of the primary or of the last active
+channel's binding posts nothing. Only a project's own reminder fires into its workroom (RFC §5.8 delta C3), and only
+while the channel's binding still names that project. The bind reply tells the owner how many others are in the channel and
 that the assistant answers only the owner; `$project list` answers only in the owner's primary chat, since it names
 every project and its channel.
 

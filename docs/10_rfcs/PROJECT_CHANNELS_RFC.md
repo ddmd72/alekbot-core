@@ -1,9 +1,10 @@
 # RFC: Project channels — a chat channel as the workroom of a long piece of work
 
-**Status:** Accepted (2026-12-01); phases A, B and C1–C2 built (project mode, Firestore storage, the prompt layout and
-cache lifetime, the fold, the Goal and Area types with the Catalogue and Learning modules, `$project`); reminders into a
-project (§5.8), `$project model`, the Work and Case types, the last-resort cut, project data deletion, phases D and E
-not built. Where the text and the code differ, the code wins: see the "Delta as built" notes in §5.2, §5.3, §5.5, §5.6.
+**Status:** Accepted (2026-12-01); phases A, B and C1–C3 built (project mode, Firestore storage, the prompt layout and
+cache lifetime, the fold, the Goal and Area types with the Catalogue and Learning modules, `$project`, a project's own
+reminders); `$project model`, the Work and Case types, the last-resort cut, project data deletion, phases D and E
+not built. Where the text and the code differ, the code wins: see the "Delta as built" notes in §5.2, §5.3, §5.5, §5.6,
+§5.8.
 Current shape: `docs/05_building_blocks/project_channels/README.md` and `ENGINEERING.md` next to it.
 **History:** a point-in-time design record. Product decisions are the owner's and binding (§2); this RFC turns them
 into a design. Open questions: one, switching a project's type (§11). Slices, file anchors and tests: the private delivery plan.
@@ -860,6 +861,31 @@ Structure is ASCII English (headings, ids, tags, keys, dates); content is in the
   (memory-review questions, call summaries, reminder notices, daily reviews). Writers that use the platform session id
   of the current channel (skill-save notes, long-turn notices) are switched to the mode's session in the delivery
   plan. `$geo` stays refused in a project channel (pending the owner's confirmation).
+
+**Delta as built (2026-12-02, slice C3).** Where the text above and the code differ, the code is this:
+- *The flag.* The reminders intent's delegation context declares `about_this_project` (boolean). `NotesAgent` reads it
+  by code, never through its model, and only on create: true in a project turn of the user's own project (its
+  `history_session_id`) stores that project's slug on every reminder the commission creates
+  (`reminder_project_slug`); the receipt adds "fires in project <slug>". Outside a project turn the flag changes
+  nothing (logged). An update never changes `project_slug`.
+- *Cross-project changes refused.* In a project's workroom an update or delete of a reminder of ANOTHER project is
+  refused with a `Tool note:` (its runs continue that project's conversation, which this room's members do not read);
+  the request's other changes stand. Ordinary reminders and this project's own stay changeable.
+- *Firing.* `execute_reminder` passes the note's `project_slug` to `UserNotificationService.notify`, which looks the
+  workroom up at fire time (`ProjectSessionTarget.workroom`: the record's bound channel, only while that channel's
+  binding still names this owner and project). There the run goes on the project session, pinned to the project's
+  setting (whose tier also sets its clock), and is stored as a background turn. The channel is checked again just
+  before the post (`holds`); one that stopped being the project's gets the post in the owner's primary, the turn still
+  stored in the project's session. A failed read of the project or its binding runs nothing (`project_read_failed`,
+  500, Cloud Tasks retries).
+- *Unbound project.* With no workroom the reminder fires in the owner's main channel; the alert carries a line saying
+  whose reminder it is, where the project's files are, and that without a project block the project has no workroom
+  now and the run is in the main channel.
+- *`log.md` refused.* A `workspace_file` of `projects/<folder>/log.md` is refused at set time with the reason (only the
+  fold appends to a project's log).
+- *Fail closed.* `resolve_channel` answers None (nothing posted, logged at ERROR) when the primary or the last active
+  channel's binding cannot be read, and `is_workroom` raises on a failed read, so no read error turns into a post in a
+  channel members read. The set, updated and deleted notices stay in the main channel.
 
 ### 5.9 Memory and visibility
 
