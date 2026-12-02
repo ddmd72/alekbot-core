@@ -4,6 +4,7 @@ Written by code at the first fold.
 ## Brief
 Purpose: -
 Done when: -
+Resources: -
 Out of scope: -
 Constraints: -
 
