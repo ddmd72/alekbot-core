@@ -12,7 +12,7 @@ Public interface:
     project_turn_note_header(slug, *, has_skill, parts, tool_result_choices=False) -> str     # the text the provenance key wraps
 """
 import re
-from typing import Sequence
+from typing import List, Sequence
 
 from .project_tool_activity import TOOL_RESULT_CHOICES_NOTE
 from .untrusted_text import neutralize_system_tag, wrap_untrusted
@@ -47,7 +47,7 @@ def recent_log_tail(log_text: str, max_chars: int = LOG_TAIL_MAX_CHARS) -> str:
     heading when that fits too). A line is never cut. Text before the first session heading (the log's title) is not
     part of the tail; a log without session headings counts as one block. Empty when there is nothing to show."""
     lines = log_text.strip().split("\n")
-    blocks: list = []
+    blocks: List[List[str]] = []
     for line in lines:
         if line.startswith(_SESSION_HEADING):
             blocks.append([line])
@@ -56,7 +56,7 @@ def recent_log_tail(log_text: str, max_chars: int = LOG_TAIL_MAX_CHARS) -> str:
     if not blocks:
         body = [ln for ln in lines if not ln.startswith("# ")]
         blocks = [body] if any(ln.strip() for ln in body) else []
-    kept: list = []
+    kept: List[str] = []
     used = 0
     for block in reversed(blocks):
         text = "\n".join(block).strip()
@@ -67,7 +67,7 @@ def recent_log_tail(log_text: str, max_chars: int = LOG_TAIL_MAX_CHARS) -> str:
         used += size
     if not kept and blocks:
         newest = blocks[-1]
-        body_lines: list = []
+        body_lines: List[str] = []
         used = 0
         for line in reversed(newest[1:] if newest[0].startswith(_SESSION_HEADING) else newest):
             if used + len(line) + 1 > max_chars:
