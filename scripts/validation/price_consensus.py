@@ -241,3 +241,28 @@ def _quoted(covered: Dict[str, Price]) -> str:
 
 def _fmt(p: Price) -> str:
     return f"${p[0]:g}/${p[1]:g}"
+
+
+CACHE_FALLBACK = "generic multiplier (no catalog has a cache-read price)"
+
+
+def resolve_cache_read(
+    billed: float,
+    catalog_multipliers: Dict[str, Optional[float]],
+    generic: float,
+    tolerance: float = 0.001,
+) -> Tuple[float, str, bool]:
+    """Judge billing.py's cache-read multiplier: (expected, source, matches).
+
+    A catalog that quotes a cache-read price for the model decides (its cache_read / input);
+    billing.py matches when ANY quoting catalog agrees with it. Only when no catalog quotes
+    one does the generic per-provider multiplier apply, and the source says it fell back.
+    """
+    quoted = {s: m for s, m in catalog_multipliers.items() if m is not None}
+    if not quoted:
+        return generic, CACHE_FALLBACK, abs(billed - generic) < tolerance
+    for source, mult in sorted(quoted.items()):
+        if abs(billed - mult) < tolerance:
+            return mult, source, True
+    source, mult = sorted(quoted.items())[0]
+    return mult, ", ".join(f"{s}={m:g}" for s, m in sorted(quoted.items())), False

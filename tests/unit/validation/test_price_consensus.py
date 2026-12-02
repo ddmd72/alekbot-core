@@ -251,3 +251,28 @@ class TestLivePromos20261003:
     def test_promos_end_on_the_published_dates(self):
         assert pc.next_scheduled_change("gpt-5.6-sol", self.TODAY) == (date(2026, 11, 22), (5.0, 30.0))
         assert pc.next_scheduled_change("gemini-3.8-flash", self.TODAY) == (date(2027, 1, 1), (1.5, 7.5))
+
+
+class TestResolveCacheRead:
+    """The audit compares cache_read against a catalog's own cache price when one exists."""
+
+    def test_catalog_value_overrides_the_generic_multiplier(self):
+        expected, source, ok = pc.resolve_cache_read(0.025, {LITE: 0.025, MDEV: None}, generic=0.10)
+        assert (expected, source, ok) == (0.025, LITE, True)
+
+    def test_mismatch_against_catalog_reports_the_catalog_values(self):
+        expected, source, ok = pc.resolve_cache_read(0.10, {LITE: 0.05, MDEV: 0.05}, generic=0.10)
+        assert not ok and expected == 0.05
+        assert "LiteLLM=0.05" in source and "models.dev=0.05" in source
+
+    def test_any_agreeing_catalog_is_enough(self):
+        _, source, ok = pc.resolve_cache_read(0.05, {LITE: 0.10, MDEV: 0.05}, generic=0.10)
+        assert ok and source == MDEV
+
+    def test_generic_used_only_without_catalog_quote_and_says_so(self):
+        expected, source, ok = pc.resolve_cache_read(0.10, {LITE: None, MDEV: None}, generic=0.10)
+        assert (expected, ok) == (0.10, True) and source == pc.CACHE_FALLBACK
+
+    def test_generic_fallback_still_flags_a_wrong_value(self):
+        _, source, ok = pc.resolve_cache_read(0.05, {}, generic=0.10)
+        assert not ok and source == pc.CACHE_FALLBACK
