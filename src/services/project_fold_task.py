@@ -597,9 +597,13 @@ class _Applier:
                 await self._skip(path, f"{relative} was deleted during the fold; not recreated")
                 return
             current, generation = live if live is not None else ("", 0)
-            if append:
+            if append:      # appends commute: the same lines go onto the live version
                 assert self.base is not None
                 text = self._text(self.base, path, current)
+            elif path in self.missing:      # U5: no input to re-apply over; never re-applied blind
+                await self._recheck_failed(path, f"the version of {relative} the fold read is gone and the file "
+                                                 "changed since; the fold's changes to it were not written")
+                return
             else:
                 recomputed = self._recompute(path, current)
                 text = self._text(recomputed, path, current)
@@ -607,13 +611,8 @@ class _Applier:
                 too_long = len("\n".join(extras).encode("utf-8")) > MAX_PATH_EXTRA_LOG_BYTES
                 if not recomputed.ok or too_long:
                     why = _one_line(recomputed.violations) if not too_long else "its log lines are too long"
-                    if await self._nothing_landed() and await t._store.abandon_pending_fold(
-                            self.user_id, self.project.slug, self.pending.fold_id):
-                        logger.warning("[ProjectFold] %s: %s changed and the fold no longer checks; abandoned",
-                                       self.project.slug, relative)
-                        raise _Answer(ABANDONED)
-                    await self._skip(path, f"the outside edit of {relative} was kept; the fold's changes to it "
-                                           f"were not written ({why})")
+                    await self._recheck_failed(path, f"the outside edit of {relative} was kept; the fold's changes "
+                                                     f"to it were not written ({why})")
                     return
                 if text is None:        # the outside edit already holds what the fold would write
                     await self._landed(path, generation)
@@ -633,6 +632,15 @@ class _Applier:
             return
         logger.warning("[ProjectFold] %s: %s kept changing under the fold", self.project.slug, relative)
         raise _Answer(RETRY, 503)
+
+    async def _recheck_failed(self, path: str, warning: str) -> None:
+        """U3/U5: while nothing of the fold landed, the fold is abandoned (the next trigger calls afresh); after that
+        the outside edit wins: the path is skipped with the warning."""
+        if await self._nothing_landed() and await self.t._store.abandon_pending_fold(
+                self.user_id, self.project.slug, self.pending.fold_id):
+            logger.warning("[ProjectFold] %s: %s; abandoned", self.project.slug, warning)
+            raise _Answer(ABANDONED)
+        await self._skip(path, warning)
 
     def _recompute(self, path: str, live_text: str) -> FoldApplication:
         assert self.ctx is not None and self.fold is not None

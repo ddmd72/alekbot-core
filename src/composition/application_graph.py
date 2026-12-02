@@ -47,9 +47,8 @@ from src.composition.memory_search_setup import build_memory_search
 from src.composition.memory_setup import Memory, build_memory
 from src.composition.notification_setup import Notifications, build_notifications
 from src.composition.operations_setup import Operations, build_billing_agent, build_operations
-from src.composition.project_fold_setup import build_project_fold_task
+from src.composition.project_fold_setup import ProjectFold, build_project_fold
 from src.composition.project_setup import Projects, build_projects
-from src.domain.worker_task import WorkerTask
 from src.services.project_fold_scheduler import ProjectFoldScheduler
 from src.services.project_prompt_service import ProjectPromptService
 from src.services.project_session_service import ProjectSessionService
@@ -296,8 +295,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         db_client, env_config, container=container, identity=identity, ops=ops, delivery=delivery,
         notifications=notifications, jobs=jobs, companions=companions, agents=agents, integrations=integrations,
         memory=memory, video_registry=video_registry, languages=languages, slack_adapter=slack_adapter,
-        external_tasks=external_tasks, project_fold=_project_fold_task(container, projects, agents, identity,
-                                                                       notifications))
+        external_tasks=external_tasks, project_fold=_project_fold_task(container, projects, agents))
     telegram_adapter = _build_telegram(db_client, env_config, chat=chat, container=container, identity=identity,
                                        ops=ops, languages=languages, notifications=notifications,
                                        worker_handler=worker_handler)
@@ -454,7 +452,7 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
                           memory: Memory, video_registry: ProviderRegistry, languages: Languages,
                           slack_adapter: HTTPModeAdapter,
                           external_tasks: Optional[ExternalTaskService],
-                          project_fold: Optional[WorkerTask] = None) -> WorkerHandler:
+                          project_fold: Optional[ProjectFold] = None) -> WorkerHandler:
     """`/worker`: Cloud Tasks is at-least-once, so claims keyed by task name stop a redelivered task from running twice
     (a claim whose attempt died is taken over by the retry; the 1 h TTL is garbage collection and the done-window, not
     the liveness rule). Built after the Slack adapter, whose queued-event entry it takes."""
@@ -503,14 +501,12 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
     )
 
 
-def _project_fold_task(container: ServiceContainer, projects: Projects, agents: Agents, identity: Identity,
-                       notifications: Notifications) -> Optional[WorkerTask]:
-    """The `project_fold` runner; None without a workspace (the task then answers 501)."""
+def _project_fold_task(container: ServiceContainer, projects: Projects, agents: Agents) -> Optional[ProjectFold]:
+    """The `project_fold` runner's parts; None without a workspace (the task then answers 501)."""
     if container.workspace_service is None or container.workspace_store is None:
         return None
-    return build_project_fold_task(projects=projects, workspace=container.workspace_service,
-                                   workspace_store=container.workspace_store, factory=agents.factory,
-                                   user_repo=identity.user_repo, notifications=notifications.service)
+    return build_project_fold(projects=projects, workspace=container.workspace_service,
+                              workspace_store=container.workspace_store, factory=agents.factory)
 
 
 def _build_telegram(db_client: Any, env_config: EnvironmentConfig, *, chat: ChatServices, container: ServiceContainer,

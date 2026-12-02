@@ -12,7 +12,7 @@ deadline and a dedup key per record, generation, trigger and seq. Nothing here r
 ERROR and the turn goes on (a fold that never runs loses nothing: the session keeps growing).
 """
 import os
-from ..domain.project_fold_task_keys import FOLD_DEADLINE_S, FOLD_TASK, FoldTrigger, fold_dedup_key, fold_payload
+from ..domain.project_fold_task_keys import FOLD_DEADLINE_S, FOLD_TASK, FoldTrigger, fold_dedup_key
 from ..domain.project import ProjectTurn, project_record_id
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.task_queue import TaskQueue
@@ -74,7 +74,9 @@ class ProjectFoldScheduler:
                        delay_s: int) -> bool:
         try:
             await self._queue.enqueue_worker_task(
-                FOLD_TASK, fold_payload(user_id, slug, generation, trigger, seq), delay_seconds=delay_s,
+                FOLD_TASK, {"user_id": user_id, "slug": slug, "generation": generation, "trigger": trigger.value,
+                            "seq": seq},
+                delay_seconds=delay_s,
                 deadline_seconds=FOLD_DEADLINE_S,
                 dedup_key=fold_dedup_key(project_record_id(user_id, slug), generation, trigger, seq))
         except Exception:

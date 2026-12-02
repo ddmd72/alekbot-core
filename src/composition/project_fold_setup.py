@@ -1,17 +1,17 @@
-"""The `project_fold` worker task (docs/10_rfcs/PROJECT_CHANNELS_RFC.md §5.5): the runner with its file helper and the
-fold call. Composition builds the call because only it may import `agents/`: one `ProjectFoldAgent` per fold from the
+"""The `project_fold` worker task's parts (docs/10_rfcs/PROJECT_CHANNELS_RFC.md §5.5): the file helper and the fold
+call; `build_worker_tasks` builds the runner from them. Composition builds the call because only it may import `agents/`: one `ProjectFoldAgent` per fold from the
 user's cached context (`UserAgentFactory.build_project_fold_agent`), then `process(fold_message(...))`."""
+from dataclasses import dataclass
 from typing import Any, Mapping, Optional, Sequence
 
 from ..agents.project_fold_agent import fold_message
 from ..domain.agent import AgentResponse
-from ..domain.worker_task import WorkerTask
+from ..domain.project_packages import ProjectPackages
 from ..infrastructure.agent_config import PROJECT_FOLD
-from ..ports.user_repository import UserRepository
+from ..ports.project_store_port import ProjectStorePort
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..services.project_fold_files import ProjectFoldFiles
-from ..services.project_fold_task import FoldAgentUnavailable, ProjectFoldTask, RunFold
-from ..services.user_notification_service import UserNotificationService
+from ..services.project_fold_task import FoldAgentUnavailable, RunFold
 from ..services.workspace_service import WorkspaceService
 from .project_setup import Projects
 
@@ -33,11 +33,20 @@ def make_run_fold(factory: Any, projects: Projects) -> RunFold:
     return run_fold
 
 
-def build_project_fold_task(*, projects: Projects, workspace: WorkspaceService, workspace_store: WorkspaceStorePort,
-                            factory: Any, user_repo: UserRepository,
-                            notifications: UserNotificationService) -> WorkerTask:
-    """The fold runner over the graph's project store, the workspace and the agent factory."""
-    return ProjectFoldTask(
-        store=projects.store, files=ProjectFoldFiles(workspace, workspace_store), packages=projects.packages,
-        run_fold=make_run_fold(factory, projects), user_repo=user_repo, notifications=notifications,
-        agent_budget_s=PROJECT_FOLD.timeout_ms / 1000)
+@dataclass(frozen=True)
+class ProjectFold:
+    """What the `project_fold` runner needs beyond the worker's shared services; `build_worker_tasks` builds the
+    `ProjectFoldTask` from it with the user repository and the notification service."""
+    store: ProjectStorePort
+    files: ProjectFoldFiles
+    packages: ProjectPackages
+    run_fold: RunFold
+    agent_budget_s: float
+
+
+def build_project_fold(*, projects: Projects, workspace: WorkspaceService, workspace_store: WorkspaceStorePort,
+                       factory: Any) -> ProjectFold:
+    """The fold runner's own parts over the graph's project store, the workspace and the agent factory."""
+    return ProjectFold(store=projects.store, files=ProjectFoldFiles(workspace, workspace_store),
+                       packages=projects.packages, run_fold=make_run_fold(factory, projects),
+                       agent_budget_s=PROJECT_FOLD.timeout_ms / 1000)

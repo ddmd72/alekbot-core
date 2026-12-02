@@ -8,7 +8,7 @@ one turn is one task. A key dedupes only while its task is queued or running and
 """
 from datetime import timedelta
 from enum import Enum
-from typing import Any, Dict, Final
+from typing import Final
 
 FOLD_TASK: Final[str] = "project_fold"
 # The Cloud Tasks maximum and the main service's Cloud Run `--timeout`: a fold may run two agent calls.
@@ -28,11 +28,6 @@ class FoldTrigger(str, Enum):
     CEILING = "ceiling"
     NEW = "new"
     UNBIND = "unbind"
-
-
-def fold_payload(user_id: str, slug: str, generation: int, trigger: FoldTrigger, seq: int) -> Dict[str, Any]:
-    """The body of a fold task besides its type."""
-    return {"user_id": user_id, "slug": slug, "generation": generation, "trigger": trigger.value, "seq": seq}
 
 
 def fold_dedup_key(record_id: str, generation: int, trigger: FoldTrigger, seq: int) -> str:
