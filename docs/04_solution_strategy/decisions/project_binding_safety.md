@@ -23,9 +23,13 @@ one channel must not leave routing wrong.
 
 Every BIND (create, bind an existing project, move one, already bound; typed or as a mention) runs these checks before
 anything is written, and a refusal writes nothing:
-1. **Visibility.** Not a direct message, not a group conversation, not a channel shared outside the workspace, not a
-   public channel; read from Slack at bind time through `ChatChannelInfoPort` (`conversations.info`). A failed lookup
-   refuses (fail closed).
+1. **Visibility — built but OFF by default.** Owner decision 2026-12-02: the channel-visibility check is out of
+   project scope; a general channel-visibility feature for the bot in every channel will be designed separately. The
+   code stays: with `PROJECT_CHANNEL_VISIBILITY_CHECK=1` the composition wires `ChatChannelInfoPort`
+   (`conversations.info`) into `ProjectCommandService`, which then refuses a group conversation, a channel shared
+   outside the workspace and a public channel (a failed lookup refuses, fail closed) and the reply states the member
+   count. Without the knob the port is `None`: no lookup, no refusal, no member count, and the reply claims nothing
+   about who reads the channel. What stays always on: a DM or group DM by the event's channel type, and rules 2-5.
 2. **`$primary` required.** The owner must have chosen a primary chat, so reminders and alerts have a home outside the
    workroom; without it the bind is refused with how to set one.
 3. **Not the owner's primary.** The reverse of `$primary`'s refusal of a bound channel.
@@ -52,7 +56,7 @@ binding), and `$agent` refuses a project channel. `$project off` never runs the 
 Safety net: `UserNotificationService.resolve_channel`'s last-active fallback skips any project's workroom (any owner's),
 reachable only when a stored primary is gone, and it fails closed: a failed read of the primary or of the last active
 channel's binding posts nothing. Only a project's own reminder fires into its workroom (RFC §5.8 delta C3), and only
-while the channel's binding still names that project. The bind reply tells the owner how many others are in the channel and
+while the channel's binding still names that project. With the visibility check on, the bind reply tells the owner how many others are in the channel and
 that the assistant answers only the owner; `$project list` answers only in the owner's primary chat, since it names
 every project and its channel.
 

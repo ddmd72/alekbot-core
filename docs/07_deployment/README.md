@@ -787,6 +787,12 @@ deploy key unless stated; set one by hand only for a test, a lasting value goes 
   (`src/composition/project_setup.py::fold_knob`, passed into `ProjectFoldScheduler`, so a change needs a new revision;
   an unparsable or negative value is the default with one WARNING; no deploy key). The fold itself:
   `docs/07_deployment/SCHEDULERS.md` § Tasks without a Scheduler job.
+- **Project channel visibility check.** `PROJECT_CHANNEL_VISIBILITY_CHECK` (main service; **off** unless exactly `1`):
+  when `1`, `$project` binding reads the channel from Slack (`conversations.info`; scopes `channels:read`,
+  `groups:read`, `mpim:read`, `im:read`), refuses a public, group or outside-shared channel (and a failed lookup) and
+  the reply states the member count. Read with `os.getenv` in `src/composition/project_setup.py::build_project_commands`
+  when the graph is built (a change needs a new revision; no deploy key). Decision record:
+  `decisions/project_binding_safety.md`.
 - **Memory telemetry.** `MEMORY_TELEMETRY=off` and `MEMORY_SAMPLE_INTERVAL_S` (§ Memory telemetry sink above).
 
 **Drive indexing.**

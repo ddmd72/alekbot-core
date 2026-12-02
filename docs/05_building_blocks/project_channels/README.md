@@ -144,10 +144,13 @@ computed by code, never left to the model's text.
 ## What other people in the channel see
 
 Other people may be members of a project channel: a tutor, a colleague, a family member. Everyone in the channel reads
-what the assistant writes there, so the bind refuses any channel where that would leak: a direct message, a group
-conversation, a public channel, a channel shared outside the owner's workspace, the owner's main chat, or a channel
-that anyone else uses as their main chat. The owner must have chosen a main chat first, so reminders, daily reviews
-and alerts always land outside the workroom. The bind reply says how many others are in the channel.
+what the assistant writes there, so the bind refuses a direct message, a group conversation, the owner's main chat
+and a channel that anyone else uses as their main chat. The owner must have chosen a main chat first, so reminders,
+daily reviews and alerts always land outside the workroom. A check of the channel itself (public, shared outside the
+owner's workspace; the bind reply then says how many others are in it) is built but off by default: the owner ruled it
+out of project scope, and a general channel-visibility feature for every channel will be designed separately. The
+owner switches it on with a deploy setting (see the deployment guide); until then the assistant makes no claim about who
+reads the channel, so choose a private one.
 
 A message from another member who may use the assistant is kept in the project's session as context, labelled with
 the author's name, and is never answered. The fold reads it as another person's words, never as the owner's decision.

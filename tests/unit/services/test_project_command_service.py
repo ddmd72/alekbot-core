@@ -760,3 +760,23 @@ async def test_status_without_a_thinking_effort_shows_provider_and_tier(world):
                                         ProjectExecutionSetting(provider="gemini", tier=PerformanceTier.ECO))
     await world.adapter.save(project_binding())
     assert fields(await world.run("project"), M.PROJECT_STATUS)["model"] == "gemini · eco"
+
+
+# ------------------------------------------------------------------------------------------------ visibility check off
+
+async def test_without_a_channel_info_port_no_lookup_runs_and_the_reply_has_no_member_count(world):
+    """The visibility check is off by default: a channel the lookup would refuse binds, and nothing about its readers
+    is claimed."""
+    await world.existing()
+    world.lookup.channels[P1] = info(P1, ChannelVisibility.PUBLIC, shared=True)
+    world.service._channel_info = None
+    reply = await world.run(f"project {SLUG}")
+    assert reply.messages() == (M.PROJECT_BOUND,)
+    assert await world.binding() == project_binding()
+
+
+async def test_without_a_channel_info_port_the_other_bind_rules_still_hold(world):
+    await _primary_here(world)
+    world.service._channel_info = None
+    assert (await world.run(f"project {SLUG} goal")).messages() == (M.PROJECT_PRIMARY_REFUSED,)
+    assert (await world.run(f"project {SLUG} goal", channel_type="mpim")).messages() == (M.PROJECT_DM_REFUSED,)

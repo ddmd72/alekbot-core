@@ -63,3 +63,28 @@ async def test_the_knobs_reach_the_scheduler(monkeypatch):
 
 def test_without_a_task_queue_there_is_no_scheduler():
     assert build_projects(EvalDb(), EnvironmentConfig(), session_store=object()).fold_scheduler is None
+
+
+def _commands(monkeypatch, knob):
+    from src.composition.project_setup import VISIBILITY_CHECK_KNOB, build_project_commands
+    if knob is None:
+        monkeypatch.delenv(VISIBILITY_CHECK_KNOB, raising=False)
+    else:
+        monkeypatch.setenv(VISIBILITY_CHECK_KNOB, knob)
+    projects = build_projects(EvalDb(), EnvironmentConfig(), session_store=object(), task_queue=make_task_queue()[0])
+
+    async def _noop(*_a, **_k):
+        return None
+    return build_project_commands(
+        projects, workspace=object(), workspace_store=object(), bindings=object(), session_store=object(),
+        route=_noop, batch_size=_noop, notification_state=object(), slack_client=object(), main_setting=_noop)
+
+
+@pytest.mark.parametrize("knob", [None, "", "0", "true"])
+def test_the_channel_visibility_check_is_off_unless_the_knob_is_1(monkeypatch, knob):
+    assert _commands(monkeypatch, knob)._channel_info is None
+
+
+def test_the_knob_1_wires_the_slack_channel_info_adapter(monkeypatch):
+    from src.adapters.slack.channel_info_adapter import SlackChannelInfoAdapter
+    assert isinstance(_commands(monkeypatch, "1")._channel_info, SlackChannelInfoAdapter)
