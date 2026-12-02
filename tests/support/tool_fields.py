@@ -6,7 +6,8 @@ A surface is a list of tool declarations, built by the production builder each t
   three pass kinds (the triage's writing tools, `record_candidate` and `discard_submissions`, write the memory inbox
   through the triage pass service, MCP_MEMORY_SUBMISSIONS_RFC §7.4);
 - `notes`, `tasks`: the agents' `_TOOL_DECLARATIONS`;
-- `smart_local`: Smart's three local writing tools (`propose_memory_facts`, `draft_skill`, `workspace`);
+- `smart_local`: Smart's four local writing tools (`propose_memory_facts`, `draft_skill`, `workspace`, and on a project
+  owner's turn `propose_project_text`, built for the Brief heading);
 - `external_tasks`: the task specialist's five external task tools (EXTERNAL_TASK_QUEUE_RFC §5.3), built for one
   registered worker; the writing ones are `create_external_task` and `cancel_external_task`, the three readers are in
   `READ_ONLY`
@@ -41,6 +42,7 @@ from src.domain.drive_note_tool_texts import drive_note_tool_declarations
 from src.domain.drive_tool_texts import drive_tool_declarations
 from src.infrastructure.agent_manifest import DRIVE_SPECIALIST, NOTES, TASKS, AgentDescriptor, Intent
 from src.infrastructure.memory_fact_tools import build_propose_memory_facts_tool_declaration
+from src.infrastructure.project_text_tools import build_propose_project_text_declaration
 from src.infrastructure.external_task_tools import (
     build_cancel_external_task_declaration,
     build_create_external_task_declaration,
@@ -84,7 +86,7 @@ SURFACES: Dict[str, Callable[[], List[Dict[str, Any]]]] = {
     "notes": lambda: copy.deepcopy(notes_agent._TOOL_DECLARATIONS),
     "tasks": lambda: copy.deepcopy(tasks_agent._TOOL_DECLARATIONS),
     "smart_local": lambda: [build_propose_memory_facts_tool_declaration(), build_draft_skill_tool_declaration(),
-                            build_workspace_tool_declaration()],
+                            build_workspace_tool_declaration(), build_propose_project_text_declaration("Brief")],
     "external_tasks": _external_tasks,
     "drive": drive_tool_declarations,
     "drive_notes": lambda: drive_note_tool_declarations(writes=True),
