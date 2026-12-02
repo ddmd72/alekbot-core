@@ -57,6 +57,7 @@ from ..domain.memory_fact import (
     render_preview_notice,
 )
 from ..domain.literal_notice import LiteralNotice
+from ..domain.project_command import ProjectCommandError, ProjectCommandKind, ProjectReply, parse_project_command
 from ..domain.skill import (
     SKILL_CONTEXT_KEY,
     SKILL_PREVIEW_DELIVERY,
@@ -225,6 +226,7 @@ class ConversationHandler(ConversationHandlerPort):
         self._long_turns = long_turn_service
         self._projects = commands.projects   # project channels (PROJECT_CHANNELS_RFC §5.1)
         self._project_folds = commands.project_folds   # the fold's triggers (§5.5)
+        self._project_commands = commands.project_commands   # `$project` (§5.6)
         self._memory_facts = commands.memory_facts
         self._external_tasks = commands.external_tasks   # `$task send` (EXTERNAL_TASK_QUEUE_RFC §5.3)
         self._task_send_buttons = commands.task_send_buttons   # the Slack Send button on a held task's command message
@@ -1943,6 +1945,9 @@ class ConversationHandler(ConversationHandlerPort):
             elif command.split()[:1] == ["pin"]:
                 await self._handle_pin_command(command, context, response_channel)
 
+            elif command.split()[:1] == ["project"]:
+                await self._handle_project_command(command, context, response_channel)
+
             elif command in ("new", "reset") and await self._request_project_fold(context, response_channel):
                 pass    # the owner's project channel: the session is folded instead (PROJECT_CHANNELS_RFC §5.5)
 
@@ -2002,6 +2007,37 @@ class ConversationHandler(ConversationHandlerPort):
         if not self._guide_page_base:
             return None
         return f"{self._guide_page_base}?lang={context.language}"
+
+    async def _handle_project_command(self, command: str, context: MessageContext,
+                                      response_channel: ResponseChannel) -> None:
+        """`$project` (PROJECT_CHANNELS_RFC §5.6): parse, check the platform, hand the parsed command to the service,
+        render its reply lines as one message. Every form but `list` and the reserved words needs a Slack channel."""
+        reply = await self._project_reply(command, context)
+        text = reply.render(lambda message, fields: self._ui_string(context, message, **fields))
+        await response_channel.send_message(text, thread_id=context.thread_id)
+
+    async def _project_reply(self, command: str, context: MessageContext) -> ProjectReply:
+        if self._project_commands is None:
+            return ProjectReply.of(UIMessage.PROJECT_UNAVAILABLE)
+        channel_id = context.metadata.get("channel")
+        if not channel_id:
+            return ProjectReply.of(UIMessage.PROJECT_CHECK_FAILED)
+        try:
+            parsed = parse_project_command(command)
+        except ProjectCommandError as e:
+            if e.reason == "slug":
+                return ProjectReply.of(UIMessage.PROJECT_SLUG_INVALID, slug=e.value)
+            return ProjectReply.of(UIMessage.PROJECT_USAGE, **self._project_commands.usage_fields())
+        platform = context.metadata.get("platform", "")
+        if parsed.kind not in (ProjectCommandKind.LIST, ProjectCommandKind.NOT_YET) and (
+                platform != "slack" or self._channel_binding is None):
+            return ProjectReply.of(UIMessage.PROJECT_SLACK_ONLY)
+        try:
+            return await self._project_commands.run(context.user_id, platform, channel_id,
+                                                    context.metadata.get("channel_type", ""), parsed)
+        except Exception:
+            logger.error("[ProjectCommand] %s by %s failed", parsed.kind.value, context.user_id[:8], exc_info=True)
+            return ProjectReply.of(UIMessage.PROJECT_FAILED)
 
     async def _request_project_fold(self, context: MessageContext, response_channel: ResponseChannel) -> bool:
         """`$new`/`$reset` by the owner in a project's workroom: the fold is enqueued now (trigger `new`) and

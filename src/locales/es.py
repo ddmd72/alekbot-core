@@ -110,11 +110,20 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
 - `$drive-notes erase-all` — borra para siempre todo lo que me contaste sobre tus archivos, con su historial. Primero respondo con un comando de confirmación; envíalo de vuelta para borrar. Para que olvide lo que dijiste de un solo archivo, simplemente pídemelo: envío el comando de confirmación de ese archivo de la misma manera.
 
 ## Chats y notificaciones
-- `$primary` — hace de este chat el lugar donde llegan los recordatorios, las revisiones diarias y las alertas. Úsalo cuando lleguen al sitio equivocado. Un chat vinculado a un agente no puede ser el principal.
+- `$primary` — hace de este chat el lugar donde llegan los recordatorios, las revisiones diarias y las alertas. Úsalo cuando lleguen al sitio equivocado. Un chat vinculado a un agente o a un proyecto no puede ser el principal.
 - `$agent list` — los agentes a los que se puede vincular un chat.
 - `$agent NAME` — vincula este chat a un agente: cada mensaje va directo a él en vez de a mí. Úsalo para un chat dedicado: un tutor, un investigador, un acompañante. Lo que escribas en un chat vinculado no pasa a tu memoria; un acompañante guarda la suya.
 - `$agent` — muestra si este chat está vinculado; `$agent off` lo desvincula.
 - `$new` (o `$reset`) — en un canal de Slack vinculado a un agente que no es un acompañante, empieza un tema nuevo: el agente ya no ve los mensajes de arriba. Donde no cambia nada, te lo digo.
+
+## Proyectos
+- `$project NAME TYPE` — convierte este canal de Slack en el espacio de trabajo de un trabajo largo: `goal` para un trabajo hacia un resultado que termina, `area` para algo que mantienes sin fin. Primero crea un canal privado nuevo para él e invítame (no un canal público ni compartido, no una conversación de grupo). Nada de lo que se dice allí pasa a tu memoria: se queda en el proyecto, y yo guardo los archivos del proyecto — en qué punto está el trabajo, su registro y todas las conversaciones anteriores — en `projects/NAME/` de tus archivos de trabajo. NAME: letras latinas minúsculas, dígitos y guiones.
+- Módulos, al crear (`$project NAME TYPE MODULE ...`) o más tarde (`$project add MODULE`): `catalogue:kind=people,fields=role,contact` lleva una ficha por cada cosa con nombre de un mismo tipo (personas, fuentes, términos) con los campos que elijas; `learning` lleva el material para repasar y los errores que dejar de cometer.
+- `$project` — qué proyecto tiene este canal; `$project list` (en tu chat principal) — tus proyectos, los tipos y los módulos.
+- `$project NAME` en otro canal — mueve allí un proyecto; la conversación continúa.
+- `$project off` — el canal vuelve a ser un chat normal; el proyecto y sus archivos se quedan. En un canal de proyecto, `$new` pasa la conversación hasta ahora a los archivos del proyecto y empieza un tramo nuevo.
+- Un proyecto necesita primero tu chat principal: envía allí `$primary` (tus mensajes directos conmigo, por ejemplo). Los recordatorios, las revisiones diarias y las alertas van allí, nunca a un canal de proyecto, que leen las personas que invitas.
+- Otras personas: todos en el canal leen lo que escribo allí. Quienes invites y puedan usarme también pueden escribir allí: guardo sus mensajes como contexto y solo te respondo a ti. Para detener a alguien, sácalo del canal.
 
 ## Ubicación
 - `$geo` — en Slack, en tus mensajes directos conmigo: un enlace de un solo uso (válido 10 minutos) que comparte dónde estás. `$geo PREGUNTA` hace la pregunta junto con el lugar. En Telegram, envía tu ubicación con el botón de adjuntos.
@@ -299,12 +308,59 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.GEO_UNAVAILABLE.value: "Compartir la ubicación no está disponible ahora mismo.",
     UIMessage.GEO_BOUND_CHANNEL.value: "Las ubicaciones solo se guardan en un canal normal; este está vinculado a un agente.",
     UIMessage.AGENT_BIND_REFUSED.value: "Este agente no está disponible en tu perfil. El canal se queda como estaba.",
-    UIMessage.PROJECT_CHANNEL_BINDING_LOCKED.value: "Este canal es el espacio de trabajo de un proyecto; su vínculo solo cambia con el comando del proyecto.",
+    UIMessage.PROJECT_CHANNEL_BINDING_LOCKED.value: 'Este canal es el espacio de trabajo de un proyecto; su vínculo solo cambia con `$project` (`$project off` lo vuelve un chat normal).',
     UIMessage.PROJECT_FOLD_REQUESTED.value: 'La sesión del proyecto {slug} se está resumiendo: se actualizan su estado y su registro, y la conversación hasta ahora pasa al archivo del proyecto. Mientras tanto el canal sigue como siempre.',
     UIMessage.PROJECT_FOLD_WARNINGS.value: 'La sesión del proyecto {slug} se resumió con {count} observaciones (defectos reparados, o cambios hechos en otro lugar que se conservaron):\n{lines}',
     UIMessage.PROJECT_FOLD_BLOCKED_BASELINE.value: 'La sesión del proyecto {slug} no se puede resumir: falta el estado de sus registros del último resumen, así que no se sabe qué cambió desde entonces. La sesión sigue funcionando y no se pierde nada; el resumen queda detenido hasta que se repare.',
     UIMessage.PROJECT_FOLD_BLOCKED_SIZE.value: 'La sesión del proyecto {slug} no se puede resumir: su archivo de estado y sus registros juntos superan lo que un resumen puede guardar. La sesión sigue y no se pierde nada; acorte los registros más grandes y el resumen volverá a funcionar.',
     UIMessage.PROJECT_FOLD_BLOCKED_WORKSPACE.value: 'La sesión del proyecto {slug} no se pudo resumir: el espacio de trabajo está lleno, o un archivo del proyecto superaría su tamaño máximo. No se pierde nada; el resumen lo intentará de nuevo en la próxima pausa.',
+    UIMessage.PROJECT_SLACK_ONLY.value: 'Los proyectos viven en canales de Slack. Crea un canal para el proyecto en Slack, invítame y envía el comando allí.',
+    UIMessage.PROJECT_UNAVAILABLE.value: 'Los proyectos no están disponibles aquí ahora mismo: los archivos de trabajo no están configurados.',
+    UIMessage.PROJECT_CHECK_FAILED.value: 'No pude comprobar este canal ahora mismo. Envía el comando otra vez en un minuto.',
+    UIMessage.PROJECT_FAILED.value: 'Algo salió mal y puede que el comando haya quedado a medias. Envía el mismo comando otra vez: completa lo que falta.',
+    UIMessage.PROJECT_USAGE.value: 'Cómo usar `$project`:\n- `$project NAME TYPE [MODULE ...]` — crea un proyecto y hace de este canal su espacio de trabajo; TYPE es uno de {types}\n- `$project NAME` — hace de este canal el espacio de trabajo de un proyecto que ya tienes\n- `$project add MODULE` — añade un módulo; MODULE es uno de {modules}\n- `$project` — el proyecto de este canal; `$project list` — todos tus proyectos\n- `$project off` — vuelve a hacer de este canal un chat normal',
+    UIMessage.PROJECT_SLUG_INVALID.value: '`{slug}` no puede nombrar un proyecto. Un nombre son letras latinas minúsculas, dígitos y guiones, empieza por una letra o un dígito y tiene como mucho 64 caracteres, por ejemplo `garden-plan`.',
+    UIMessage.PROJECT_DM_REFUSED.value: 'Un proyecto necesita un canal propio, no un mensaje directo. Crea un canal de Slack para él, invítame y envía el comando allí.',
+    UIMessage.PROJECT_GROUP_DM_REFUSED.value: 'Un proyecto necesita un canal propio, no una conversación de grupo. Crea un canal privado de Slack para él, invítame a mí y a las personas que quieras, y envía el comando allí.',
+    UIMessage.PROJECT_PUBLIC_REFUSED.value: 'Este canal es público: cualquiera en el espacio de trabajo puede encontrarlo y leerlo, y el espacio de trabajo de un proyecto contiene los archivos y la conversación de tu proyecto. Crea un canal privado para el proyecto, invítame y envía el comando allí.',
+    UIMessage.PROJECT_SHARED_REFUSED.value: 'Este canal está compartido con otra organización, así que lo leen personas de fuera de tu espacio de trabajo. El espacio de trabajo de un proyecto debe quedarse dentro de tu espacio: crea un canal privado que no esté compartido, invítame y envía el comando allí.',
+    UIMessage.PROJECT_PRIMARY_REFUSED.value: 'Este es tu chat principal: aquí llegan tus recordatorios, revisiones diarias y alertas, así que no puede convertirse en el espacio de trabajo de un proyecto. Crea un canal para el proyecto, o envía primero `$primary` en el chat donde deban llegar en su lugar.',
+    UIMessage.PROJECT_NO_PRIMARY_REFUSED.value: 'Primero elige tu chat principal. Los recordatorios, las revisiones diarias y las alertas necesitan un chat fuera del canal del proyecto: otras personas que invites leen el canal del proyecto, y sin un chat principal llegarían allí. Envía `$primary` en tu chat principal (tus mensajes directos conmigo, por ejemplo) y luego envía este comando aquí otra vez.',
+    UIMessage.PROJECT_OTHERS_PRIMARY_REFUSED.value: 'Alguien en este canal lo ha elegido como su chat principal: aquí llegan sus recordatorios y alertas. No puede convertirse en el espacio de trabajo de un proyecto. Crea un canal privado nuevo para el proyecto, invítame y envía el comando allí.',
+    UIMessage.PROJECT_STILL_BOUND.value: 'Este canal sigue siendo el espacio de trabajo del proyecto `{slug}`: no se ha cambiado nada. Envía aquí `$project off` para volver a hacerlo un chat normal.',
+    UIMessage.PROJECT_LEFT_UNBOUND.value: 'El proyecto `{slug}` se conserva, pero ahora ningún canal es su espacio de trabajo. Envía `$project {slug}` en un canal privado creado para él.',
+    UIMessage.PROJECT_AGENT_CHANNEL_REFUSED.value: 'Este canal está vinculado a un agente. Envía primero `$agent off` y luego otra vez el comando `$project`.',
+    UIMessage.PROJECT_NOT_OWNER.value: 'Este canal es el espacio de trabajo del proyecto de otra persona: solo su dueño puede cambiarlo.',
+    UIMessage.PROJECT_CHANNEL_TAKEN.value: 'Este canal ya es el espacio de trabajo del proyecto `{slug}`, y un canal mantiene su único proyecto. Crea otro canal para `{other}`.',
+    UIMessage.PROJECT_TYPE_REQUIRED.value: 'Todavía no hay ningún proyecto `{slug}`. Para crearlo, añade su tipo: `$project {slug} TYPE`, donde TYPE es uno de {types}. `$help` los explica.',
+    UIMessage.PROJECT_TYPE_UNKNOWN.value: '`{type}` no es un tipo de proyecto. Usa uno de {types}.',
+    UIMessage.PROJECT_CREATE_REFUSED.value: 'El proyecto no se ha creado: {reason}',
+    UIMessage.PROJECT_FOLDER_TAKEN.value: 'El proyecto no se ha creado: tus archivos de trabajo ya tienen una carpeta `projects/{slug}/` que no pertenece a ningún proyecto. Elige otro nombre, o pídeme primero que mueva esos archivos.',
+    UIMessage.PROJECT_CREATED.value: 'El proyecto `{slug}` (`{template}`) está creado, y este canal es su espacio de trabajo a partir de ahora. Lo que se dice aquí se queda en el proyecto y no pasa a tu memoria; guardo los archivos del proyecto en `projects/{slug}/` de tus archivos de trabajo.',
+    UIMessage.PROJECT_BOUND.value: 'Este canal es ahora el espacio de trabajo del proyecto `{slug}` (`{template}`). La conversación sigue donde se quedó.',
+    UIMessage.PROJECT_MOVED.value: 'El proyecto `{slug}` (`{template}`) se ha movido aquí desde <#{old_channel}>, que vuelve a ser un chat normal. La conversación sigue donde se quedó.',
+    UIMessage.PROJECT_ALREADY_BOUND.value: 'Este canal ya es el espacio de trabajo del proyecto `{slug}`.',
+    UIMessage.PROJECT_MEMBERS.value: 'Además de ti y de mí, hay {count} miembros en este canal (personas y aplicaciones), y cada uno de ellos lee lo que escribo aquí. Los mensajes de quienes pueden usarme se guardan como contexto del proyecto; solo te respondo a ti.',
+    UIMessage.PROJECT_MEMBERS_NONE.value: 'Ahora mismo solo estamos tú y yo en este canal. Quien invites más tarde leerá lo que escribo aquí; los mensajes de quienes pueden usarme se guardan como contexto del proyecto, y solo te respondo a ti.',
+    UIMessage.PROJECT_ARGS_IGNORED.value: 'El proyecto `{slug}` ya existe como `{template}`, así que el tipo y los módulos que diste no se han aplicado. Añade un módulo con `$project add MODULE`.',
+    UIMessage.PROJECT_HISTORY_HANDED_OFF.value: 'Los {count} mensajes anteriores de este canal han pasado a tu memoria, como desde cualquier chat.',
+    UIMessage.PROJECT_HISTORY_HANDOFF_FAILED.value: 'Los mensajes anteriores de este canal no se han podido pasar a tu memoria ahora mismo; se conservan. Envía aquí el mismo comando `$project` otra vez para reintentarlo.',
+    UIMessage.PROJECT_NOT_BOUND.value: 'Este canal no es el espacio de trabajo de un proyecto. `$project list` muestra tus proyectos; `$project NAME` hace de este canal el espacio de trabajo de uno de ellos.',
+    UIMessage.PROJECT_STATUS.value: 'Este canal es el espacio de trabajo del proyecto `{slug}` (`{template}`). Sus archivos están en `projects/{slug}/` de tus archivos de trabajo. Funciona con `{model}`.',
+    UIMessage.PROJECT_LIST.value: 'Tus proyectos:\n{projects}\n\nTipos para un proyecto nuevo: {types}. Módulos: {modules}. Crea uno en un canal hecho para él: `$project NAME TYPE [MODULE ...]`.',
+    UIMessage.PROJECT_LIST_ITEM.value: '- `{slug}` (`{template}`) — {channel}',
+    UIMessage.PROJECT_LIST_NO_CHANNEL.value: 'sin canal',
+    UIMessage.PROJECT_LIST_EMPTY.value: 'ninguno todavía',
+    UIMessage.PROJECT_LIST_PRIMARY_ONLY.value: '`$project list` nombra todos tus proyectos y sus canales, así que solo responde en tu chat principal. Envíalo allí.',
+    UIMessage.PROJECT_LIST_NO_PRIMARY.value: '`$project list` solo responde en tu chat principal, y todavía no has elegido uno. Envía `$primary` en tu chat principal (tus mensajes directos conmigo, por ejemplo) y luego `$project list` allí.',
+    UIMessage.PROJECT_ADD_FOLD_PENDING.value: 'La sesión del proyecto `{slug}` se está resumiendo ahora mismo. Envía el mismo comando otra vez en unos minutos, cuando haya terminado.',
+    UIMessage.PROJECT_ADD_REFUSED.value: 'El módulo no se ha añadido: {reason}',
+    UIMessage.PROJECT_ADD_FILE_EXISTS.value: 'El módulo no se ha añadido: el proyecto ya tiene un archivo `{path}`. Primero cambia el nombre de ese archivo o quítalo (puedes pedírmelo) y luego envía el comando otra vez.',
+    UIMessage.PROJECT_ADD_CHANGED.value: 'El proyecto cambió mientras se añadía el módulo. Envía el mismo comando otra vez.',
+    UIMessage.PROJECT_MODULE_ADDED.value: 'El módulo `{module}` se ha añadido al proyecto `{slug}`; sus archivos: {files}. Sigo sus reglas desde tu próximo mensaje, y el próximo resumen del proyecto las lee.',
+    UIMessage.PROJECT_UNBOUND.value: 'Este canal vuelve a ser un chat normal. El proyecto `{slug}` y sus archivos se quedan; la conversación mantenida aquí se está resumiendo en ellos ahora. `$project {slug}` en cualquier canal lo vuelve a abrir.',
+    UIMessage.PROJECT_UNBOUND_FOLD_NOT_QUEUED.value: 'Este canal vuelve a ser un chat normal. El proyecto `{slug}` y sus archivos se quedan, y también la conversación mantenida aquí: no se ha podido resumir en los archivos ahora mismo, no se pierde nada, y el próximo resumen del proyecto la recoge. `$project {slug}` en cualquier canal lo vuelve a abrir.',
+    UIMessage.PROJECT_NOT_AVAILABLE_YET.value: '`$project {word}` todavía no está disponible.',
     UIMessage.AGENT_BOUND_TURN_REFUSED.value: "El agente de este canal ya no está disponible en tu perfil. Envía `$agent off` para devolver el canal al asistente principal.",
     UIMessage.GEO_DM_ONLY.value: "Las ubicaciones solo se pueden compartir en tus mensajes directos conmigo. Envía $geo allí.",
     UIMessage.GEO_USE_TELEGRAM_PIN.value: "En Telegram, comparte tu ubicación desde el menú 📎: Ubicación, y luego envía tu ubicación actual.",

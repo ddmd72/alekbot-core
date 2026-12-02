@@ -134,11 +134,20 @@ Send a command yourself, as its own message starting with `$`: it runs at once, 
 - `$drive-notes erase-all` — erases everything you told me about your files, with its history, for good. I first reply with a confirming command; send it back to erase. To forget what you said about one file, just ask me: I send the confirming command for that file the same way.
 
 ## Chats and notifications
-- `$primary` — makes this chat the one where reminders, daily reviews and alerts arrive. Use it when they come to the wrong place. A chat bound to an agent cannot be primary.
+- `$primary` — makes this chat the one where reminders, daily reviews and alerts arrive. Use it when they come to the wrong place. A chat bound to an agent or a project cannot be primary.
 - `$agent list` — the agents a chat can be bound to.
 - `$agent NAME` — binds this chat to one agent: every message goes straight to it instead of to me. Use it for a dedicated chat — a tutor, a researcher, a companion. What you write in a bound chat does not go into your memory; a companion keeps its own.
 - `$agent` — shows whether this chat is bound; `$agent off` unbinds it.
 - `$new` (or `$reset`) — in a Slack channel bound to an agent that is not a companion, starts a new topic: the agent no longer sees the messages above it. Where it changes nothing, I tell you so.
+
+## Projects
+- `$project NAME TYPE` — turns this Slack channel into the workroom of one long piece of work: `goal` for work toward a result that ends, `area` for something you keep up with no end. Make a new private channel for it and invite me first (not a public or shared channel, not a group conversation). Nothing said there goes into your memory: it stays in the project, and I keep the project's files — where the work stands, its log and every earlier conversation — under `projects/NAME/` in your working files. NAME: lower-case Latin letters, digits and hyphens.
+- Modules, at creation (`$project NAME TYPE MODULE ...`) or later (`$project add MODULE`): `catalogue:kind=people,fields=role,contact` keeps one record per named thing of one kind (people, sources, terms) with the fields you choose; `learning` keeps material to review and mistakes to stop making.
+- `$project` — which project this channel holds; `$project list` (in your main chat) — your projects, the types and the modules.
+- `$project NAME` in another channel — moves a project there; the conversation continues.
+- `$project off` — the channel becomes an ordinary chat again; the project and its files stay. In a project channel, `$new` puts the conversation so far into the project's files and starts a fresh stretch.
+- A project needs your main chat first: send `$primary` there (your direct messages with me, for example). Reminders, daily reviews and alerts go to it, never to a project channel, where the people you invite read.
+- Other people: everyone in the channel reads what I write there. Whoever you invite and who may use me can write there too: I keep their messages as context and answer only you. To stop someone, remove them from the channel.
 
 ## Location
 - `$geo` — in Slack, in your direct messages with me: a one-time link (valid 10 minutes) that shares where you are. `$geo QUESTION` asks the question together with the place. In Telegram, send your location with the attachment button instead.
@@ -321,12 +330,59 @@ Send a command yourself, as its own message starting with `$`: it runs at once, 
     UIMessage.GEO_UNAVAILABLE.value: "Location sharing is not available right now.",
     UIMessage.GEO_BOUND_CHANNEL.value: "Locations are saved only in a regular channel; this one is bound to an agent.",
     UIMessage.AGENT_BIND_REFUSED.value: "This agent is not available on your profile. The channel stays as it was.",
-    UIMessage.PROJECT_CHANNEL_BINDING_LOCKED.value: "This channel is a project's workroom; its binding changes only with the project command.",
+    UIMessage.PROJECT_CHANNEL_BINDING_LOCKED.value: "This channel is a project's workroom; its binding changes only with `$project` (`$project off` makes it an ordinary chat again).",
     UIMessage.PROJECT_FOLD_REQUESTED.value: "The session of project {slug} is being folded: its state and log are updated and the conversation so far goes to the project's archive. This channel goes on as usual meanwhile.",
     UIMessage.PROJECT_FOLD_WARNINGS.value: 'Project {slug} was folded with {count} remarks (defects repaired, or edits made elsewhere that were kept):\n{lines}',
     UIMessage.PROJECT_FOLD_BLOCKED_BASELINE.value: 'Project {slug} cannot be folded: the record of its registries from the last fold is missing, so the fold could not tell what changed since. The session keeps working and nothing is lost; the fold stays off until this is repaired.',
     UIMessage.PROJECT_FOLD_BLOCKED_SIZE.value: 'Project {slug} cannot be folded: its state file and registries together are larger than one fold can store. The session keeps working and nothing is lost; shorten the largest registries and the fold runs again.',
     UIMessage.PROJECT_FOLD_BLOCKED_WORKSPACE.value: "Project {slug} could not be folded: the workspace is full, or one of the project's files would grow past its size limit. Nothing is lost; the fold tries again at the next pause.",
+    UIMessage.PROJECT_SLACK_ONLY.value: 'Projects live in Slack channels. Create a channel for the project in Slack, invite me, and send the command there.',
+    UIMessage.PROJECT_UNAVAILABLE.value: 'Projects are not available here right now: working files are not set up.',
+    UIMessage.PROJECT_CHECK_FAILED.value: 'I could not check this channel just now. Send the command again in a minute.',
+    UIMessage.PROJECT_FAILED.value: 'Something went wrong and the command may be half done. Send the same command again: it completes what is missing.',
+    UIMessage.PROJECT_USAGE.value: "How to use `$project`:\n- `$project NAME TYPE [MODULE ...]` — create a project and make this channel its workroom; TYPE is one of {types}\n- `$project NAME` — make this channel the workroom of a project you already have\n- `$project add MODULE` — attach a module; MODULE is one of {modules}\n- `$project` — this channel's project; `$project list` — all your projects\n- `$project off` — make this channel an ordinary chat again",
+    UIMessage.PROJECT_SLUG_INVALID.value: '`{slug}` cannot name a project. A name is lower-case Latin letters, digits and hyphens, starts with a letter or a digit and is at most 64 characters long, for example `garden-plan`.',
+    UIMessage.PROJECT_DM_REFUSED.value: 'A project needs a channel of its own, not a direct message. Create a Slack channel for it, invite me, and send the command there.',
+    UIMessage.PROJECT_GROUP_DM_REFUSED.value: 'A project needs a channel of its own, not a group conversation. Create a private Slack channel for it, invite me and the people you want, and send the command there.',
+    UIMessage.PROJECT_PUBLIC_REFUSED.value: "This channel is public: anyone in the workspace can find it and read it, and a project's workroom holds your project's files and conversation. Make a private channel for the project, invite me, and send the command there.",
+    UIMessage.PROJECT_SHARED_REFUSED.value: "This channel is shared with another organisation, so people outside your workspace read it. A project's workroom must stay inside your workspace: make a private channel that is not shared, invite me, and send the command there.",
+    UIMessage.PROJECT_PRIMARY_REFUSED.value: "This is your primary chat: your reminders, daily reviews and alerts arrive here, so it cannot become a project's workroom. Create a channel for the project, or first send `$primary` in the chat where they should arrive instead.",
+    UIMessage.PROJECT_NO_PRIMARY_REFUSED.value: 'First choose your main chat. Reminders, daily reviews and alerts need a chat outside the project channel: other people you invite read the project channel, and without a main chat they would land there. Send `$primary` in your main chat (your direct messages with me, for example), then send this command here again.',
+    UIMessage.PROJECT_OTHERS_PRIMARY_REFUSED.value: "Someone in this channel has chosen it as their main chat: their reminders and alerts arrive here. It cannot become a project's workroom. Make a new private channel for the project, invite me, and send the command there.",
+    UIMessage.PROJECT_STILL_BOUND.value: 'This channel is still the workroom of project `{slug}`: nothing was changed. Send `$project off` here to make it an ordinary chat again.',
+    UIMessage.PROJECT_LEFT_UNBOUND.value: 'Project `{slug}` is kept, but no channel is its workroom now. Send `$project {slug}` in a private channel made for it.',
+    UIMessage.PROJECT_AGENT_CHANNEL_REFUSED.value: 'This channel is bound to an agent. Send `$agent off` first, then the `$project` command again.',
+    UIMessage.PROJECT_NOT_OWNER.value: "This channel is the workroom of someone else's project: only its owner can change it.",
+    UIMessage.PROJECT_CHANNEL_TAKEN.value: 'This channel is already the workroom of project `{slug}`, and a channel keeps its one project. Create another channel for `{other}`.',
+    UIMessage.PROJECT_TYPE_REQUIRED.value: 'There is no project `{slug}` yet. To create it, add its type: `$project {slug} TYPE`, where TYPE is one of {types}. `$help` explains them.',
+    UIMessage.PROJECT_TYPE_UNKNOWN.value: '`{type}` is not a project type. Use one of {types}.',
+    UIMessage.PROJECT_CREATE_REFUSED.value: 'The project was not created: {reason}',
+    UIMessage.PROJECT_FOLDER_TAKEN.value: 'The project was not created: your working files already have a folder `projects/{slug}/` that does not belong to a project. Choose another name, or ask me to move those files first.',
+    UIMessage.PROJECT_CREATED.value: "Project `{slug}` (`{template}`) is created, and this channel is its workroom from now on. What is said here stays in the project and does not go into your memory; I keep the project's files under `projects/{slug}/` in your working files.",
+    UIMessage.PROJECT_BOUND.value: 'This channel is now the workroom of project `{slug}` (`{template}`). The conversation continues where it stopped.',
+    UIMessage.PROJECT_MOVED.value: 'Project `{slug}` (`{template}`) moved here from <#{old_channel}>, which is an ordinary chat again. The conversation continues where it stopped.',
+    UIMessage.PROJECT_ALREADY_BOUND.value: 'This channel is already the workroom of project `{slug}`.',
+    UIMessage.PROJECT_MEMBERS.value: "Besides you and me, {count} members are in this channel (people and apps), and every one of them reads what I write here. Messages from those who may use me are kept as the project's context; I answer only you.",
+    UIMessage.PROJECT_MEMBERS_NONE.value: "Only you and I are in this channel now. Whoever you invite later reads what I write here; messages from those who may use me are kept as the project's context, and I answer only you.",
+    UIMessage.PROJECT_ARGS_IGNORED.value: 'Project `{slug}` already exists as `{template}`, so the type and modules you gave were not applied. Attach a module with `$project add MODULE`.',
+    UIMessage.PROJECT_HISTORY_HANDED_OFF.value: 'The {count} earlier messages of this channel went to your memory, as from any chat.',
+    UIMessage.PROJECT_HISTORY_HANDOFF_FAILED.value: 'The earlier messages of this channel could not be passed to your memory just now; they are kept. Send the same `$project` command here again to retry.',
+    UIMessage.PROJECT_NOT_BOUND.value: "This channel is not a project's workroom. `$project list` shows your projects; `$project NAME` makes this channel the workroom of one.",
+    UIMessage.PROJECT_STATUS.value: 'This channel is the workroom of project `{slug}` (`{template}`). Its files are under `projects/{slug}/` in your working files. It runs on `{model}`.',
+    UIMessage.PROJECT_LIST.value: 'Your projects:\n{projects}\n\nTypes for a new project: {types}. Modules: {modules}. Create one in a channel made for it: `$project NAME TYPE [MODULE ...]`.',
+    UIMessage.PROJECT_LIST_ITEM.value: '- `{slug}` (`{template}`) — {channel}',
+    UIMessage.PROJECT_LIST_NO_CHANNEL.value: 'no channel',
+    UIMessage.PROJECT_LIST_EMPTY.value: 'none yet',
+    UIMessage.PROJECT_LIST_PRIMARY_ONLY.value: '`$project list` names all your projects and their channels, so it answers only in your main chat. Send it there.',
+    UIMessage.PROJECT_LIST_NO_PRIMARY.value: '`$project list` answers only in your main chat, and you have not chosen one yet. Send `$primary` in your main chat (your direct messages with me, for example), then `$project list` there.',
+    UIMessage.PROJECT_ADD_FOLD_PENDING.value: 'Project `{slug}` is being folded right now. Send the same command again in a few minutes, once that is done.',
+    UIMessage.PROJECT_ADD_REFUSED.value: 'The module was not attached: {reason}',
+    UIMessage.PROJECT_ADD_FILE_EXISTS.value: 'The module was not attached: the project already has a file `{path}`. Rename or remove that file first (you can ask me), then send the command again.',
+    UIMessage.PROJECT_ADD_CHANGED.value: 'The project changed while the module was being attached. Send the same command again.',
+    UIMessage.PROJECT_MODULE_ADDED.value: "Module `{module}` is attached to project `{slug}`; its files: {files}. I follow its rules from your next message, and the project's next fold reads them.",
+    UIMessage.PROJECT_UNBOUND.value: 'This channel is an ordinary chat again. Project `{slug}` and its files stay; the conversation held here is being folded into them now. `$project {slug}` in any channel opens it again.',
+    UIMessage.PROJECT_UNBOUND_FOLD_NOT_QUEUED.value: "This channel is an ordinary chat again. Project `{slug}` and its files stay, and so does the conversation held here: it could not be folded into the files just now, nothing is lost, and the project's next fold takes it. `$project {slug}` in any channel opens it again.",
+    UIMessage.PROJECT_NOT_AVAILABLE_YET.value: '`$project {word}` is not available yet.',
     UIMessage.AGENT_BOUND_TURN_REFUSED.value: "This channel's agent is not available on your profile any more. Send `$agent off` to return the channel to the main assistant.",
     UIMessage.GEO_DM_ONLY.value: "Locations can be shared only in your direct messages with me. Send $geo there.",
     UIMessage.GEO_USE_TELEGRAM_PIN.value: "In Telegram, share your location from the 📎 attachment menu: Location, then send your current location.",
