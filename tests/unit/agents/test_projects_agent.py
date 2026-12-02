@@ -21,7 +21,7 @@ from src.domain.project_management_texts import (
 )
 from src.infrastructure.agent_coordinator import AgentCoordinator
 from src.infrastructure.agent_manifest import PROJECTS
-from tests.support.project_management_world import DM, P1, P2, SLUG, U, ManagementWorld, new_args
+from tests.support.project_management_world import DM, P1, P2, SLUG, U, ManagementWorld, new_args, unbound
 from tests.support.scripted_llm import RoutedLLM, ScriptedLLM, execution_context, text, tool_results, tools
 from tests.support.tool_e2e import StubPromptBuilder
 from tests.support.tool_fields import unused
@@ -139,6 +139,16 @@ async def test_the_model_reads_the_place_the_catalogue_and_the_cost_table_after_
     assert "The owner's main Smart setting: provider claude, tier balanced" in state
     assert builder.calls[0]["include_biographical"] is False and builder.calls[0]["include_directives"] is False
     assert llm.requests[0].messages[0].parts[0].text == INSTRUCTION
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+async def test_a_correction_reads_the_places_open_proposal_where_the_turn_is(world):
+    await world.service.propose_new_project(U, unbound(), **new_args())
+    llm = ScriptedLLM([text("ok")])
+    await rig(llm, world).execute(message("Call it pond-plan instead."))
+    state = llm.requests[0].system_instruction.split(PROMPT_CACHE_BOUNDARY)[1]
+    where = state.split("WHAT CAN BE BUILT")[0]
+    assert f"posted to the owner and not taken yet: a new project {SLUG}" in where and new_args()["brief"] in where
     assert llm.unanswered == 0 and llm.pending() == 0
 
 

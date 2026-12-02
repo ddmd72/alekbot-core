@@ -767,7 +767,8 @@ PROJECTS = AgentDescriptor(
             "project or says this channel is for one of his projects, proposes the whole setup or the binding; the "
             "owner confirms the proposal with one click, and nothing changes before. It sees none of this "
             "conversation: write the owner's own description of the work, what it is for, when it is done and how he "
-            "wants it run, in full, and any correction he made to an earlier proposal."
+            "wants it run, in full, and any correction he made to an earlier proposal. It cannot change an existing "
+            "project yet (its modules, model or channel); in a project's channel it only reads that project."
         ),
     },
 )

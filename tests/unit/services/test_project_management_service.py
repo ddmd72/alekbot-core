@@ -96,6 +96,28 @@ async def test_a_read_that_may_not_be_made_or_finds_nothing_says_so(world, place
     assert line in await world.service.project_view(U, place, slug)
 
 
+async def test_a_channel_bound_to_nothing_reads_only_whether_a_project_exists_and_its_type(world):
+    await world.service.propose_new_project(U, primary(), **new_args())
+    await world.saves.save(U, "ab12")
+    assert await world.service.project_view(U, unbound(), SLUG) == (
+        f"Project {SLUG}: type goal. In a channel bound to nothing only that it exists and its type are read.")
+    assert "no project named nothing-here" in await world.service.project_view(U, unbound(), "nothing-here")
+
+
+async def test_the_places_open_proposal_is_read_back_and_a_later_one_replaces_it(world):
+    assert await world.service.open_proposal(U, unbound()) is None
+    await world.service.propose_new_project(U, unbound(), **new_args())
+    shown = await world.service.open_proposal(U, unbound())
+    assert shown.startswith(f"The current proposal here, posted to the owner and not taken yet: a new project {SLUG}, "
+                            "with this channel as its workroom; type goal")
+    assert shown.endswith(f"Its Brief:\n{BRIEF}") and "model: openai · eco · low" in shown
+    await world.existing("pond-plan")                                     # a later proposal replaces it
+    await world.service.propose_bind(U, unbound(), slug="pond-plan", reason="The pond work lives here.")
+    assert await world.service.open_proposal(U, unbound()) == (
+        "The current proposal here, posted to the owner and not taken yet: bind this channel to project pond-plan "
+        "(why: The pond work lives here.).")
+
+
 async def test_a_project_whose_price_is_unknown_reads_cost_unknown(world):
     await world.sessions.create_project(U, SLUG, "goal", ProjectExecutionSetting(provider="grok",
                                                                                  tier=PerformanceTier.ECO))
