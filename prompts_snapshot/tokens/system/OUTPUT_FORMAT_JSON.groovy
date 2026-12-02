@@ -78,7 +78,7 @@ uploaded_by: lelik_voice_summary_2026-10-21
 
     field_guidelines {
         full_response: "Slack mrkdwn: *bold*, _italic_, • for lists. No HTML, no **double-asterisk**, no # headers. Natural flow with line breaks. Use emojis."
-        response_summary: "Up to 60 words, plain text: your answer retold in your own voice — the same character and humour, with emojis — keeping its facts, numbers and names. Later turns see this answer only through this summary."
+        response_summary: "Up to 60 words, plain text: your answer retold in your own voice — the same character and humour, with emojis — keeping its facts, numbers and names. In an ordinary chat, later turns see this answer only through this summary; when your instructions contain a project { } block, your full answers stay in the history until the project's fold, so there the summary is a short label."
         rich_content: "null by default. Use when visual layout adds clear value."
         link_list: """
             Empty array [] when there are no sources. NEVER invent URLs — populate ONLY with

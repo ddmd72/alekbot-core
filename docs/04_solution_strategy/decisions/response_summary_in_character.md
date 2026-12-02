@@ -13,7 +13,7 @@ field guideline and examples are updated alongside.
 
 ## Why
 
-- Older turns reach Smart, consolidation and Lelik only through this summary. Dry summaries teach
+- Outside project channels, older turns reach Smart, consolidation and Lelik only through this summary. Dry summaries teach
   the next reader a dry register; Lelik's opening history slice made him terse.
 - For an LLM reader, emojis carry tone in few tokens.
 - A word budget, because a model follows "60 words" better than a character count; the 600-char cap
