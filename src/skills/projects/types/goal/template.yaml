@@ -1,0 +1,29 @@
+# The Goal type (PROJECT_CHANNELS_RFC 5.7): work toward a result that ends. Its pack sits inside the shared core
+# (Passport, Brief, Focus, Due, the pack, Decisions in force, Open questions, Next step, the modules, Handoff); code
+# composes it (src/domain/project_composition.py) and refuses a composition that does not parse.
+type: goal
+max_chars: 12000                 # the state.md size cap
+has_due: true                    # the Due view: milestones near or past their target date (code)
+status_values: [active, paused, reached, dropped]
+log_tags: [progress, milestone, risk, waiting, lesson]
+sections:
+  - heading: Milestones
+    class: itemised
+    id_prefix: MS
+    max_items: 20
+    fields: [milestone, "target:date", status]
+  - heading: Progress
+    class: regenerated
+  - heading: Risks
+    class: itemised
+    id_prefix: RK
+    max_items: 7
+  - heading: Waiting for
+    class: itemised
+    id_prefix: WF
+    max_items: 15
+    fields: [who, what, "since:date", "next_check:date"]
+  - heading: Lessons               # written by the fold when the status becomes reached or dropped
+    class: itemised
+    id_prefix: LS
+    max_items: 15

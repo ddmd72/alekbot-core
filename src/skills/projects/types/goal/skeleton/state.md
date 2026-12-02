@@ -1,0 +1,35 @@
+## Passport
+Written by code at the first fold.
+
+## Brief
+Purpose: -
+Done when: -
+Out of scope: -
+Constraints: -
+
+## Focus
+Not set yet.
+
+## Due
+Written by code at the first fold.
+
+## Milestones
+
+## Progress
+Not set yet.
+
+## Risks
+
+## Waiting for
+
+## Lessons
+
+## Decisions in force
+
+## Open questions
+
+## Next step
+Not set yet.
+
+## Handoff
+Nothing in flight yet.
