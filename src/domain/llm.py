@@ -193,6 +193,11 @@ class MessagePart(BaseModel):
     tool_call: Optional[ToolCall] = None
     tool_response: Optional[Dict[str, Any]] = None  # {name: str, response: Any}
     file_data: Optional[Dict[str, Any]] = None  # {uri: str, mime_type: str}
+    # A part of THIS turn only (the turn anchor and the per-turn notes of a project turn): it follows the user's own
+    # words, which come first and are the bytes the next turn re-sends from storage. Adapters keep the own words as the
+    # cacheable prefix and send these parts after it (PROJECT_CHANNELS_RFC §5.3). In memory only: never dumped, so it
+    # never reaches a stored document; set on project turns only, so every other request is unchanged.
+    turn_local: bool = Field(default=False, exclude=True)
 
 
 class Message(BaseModel):
@@ -200,6 +205,13 @@ class Message(BaseModel):
     parts: List[MessagePart]
     raw_content: Any = None
     created_at: float = Field(default_factory=time.time)
+
+
+def own_words_end(message: Message) -> Optional[int]:
+    """The index of the first turn-local part of `message` (the user's own words are the parts before it); None when
+    the message has no turn-local part or nothing comes before the first one."""
+    first = next((i for i, part in enumerate(message.parts) if part.turn_local), None)
+    return first if first else None
 
 
 class UsageMetadata(BaseModel):

@@ -32,7 +32,7 @@ from ...domain.external_task_entry import TaskEntry, task_entry
 from ...domain.messaging import SmartResponse
 from ...domain.notify_result import EMPTY_ANSWER_ERROR, TURN_CAP_ERROR, is_empty_turn
 from ...domain.exceptions import TranscriptLockedError
-from ...domain.llm import CacheLifetime
+from ...domain.llm import USER_TURN_SYSTEM_ANCHOR, CacheLifetime
 from ...domain.turn_clock import CURRENT_TURN_CLOCK, RUNNING_JOBS_HEADER
 from ...domain.untrusted_text import EXTERNAL_REMINDER, wrap_untrusted
 from ...domain.native_format import NATIVE_FORMATS_KEY, to_plain
@@ -68,7 +68,7 @@ from ...domain.project import (
 )
 from ...domain.project_prompt import project_turn_note_header
 from ...domain.project_turn_keys import (
-    LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY,
+    LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY,
     TOOL_ACTIVITY_PROMPT_METADATA_KEY,
 )
 from ...domain.tool_history import sanitize_tool_history
@@ -660,14 +660,30 @@ class SmartResponseAgent(BaseAgent):
                 context_window=self.CONTEXT_WINDOW,
                 history_window=history_window,
             )
+            # The instant the live user message is stamped with: a project turn stores it, so the next turn's history
+            # renders the same stamp and re-sends this message's bytes (PROJECT_CHANNELS_RFC §5.3).
+            live_message_at = conversation_history[-1].created_at if conversation_history else None
             conversation_history, neutralised = neutralize_history(conversation_history)
             if neutralised:
                 logger.warning("[SmartResponseAgent] neutralised %d system-tag look-alikes in history", neutralised)
-            # Inject behavioral anchor (information-gap + posture rules) into the
-            # latest user message — in-memory only, never persisted to history.
-            conversation_history = self._inject_user_turn_anchor(conversation_history)
+            if not project_mode:
+                # Inject behavioral anchor (information-gap + posture rules) into the
+                # latest user message — in-memory only, never persisted to history.
+                conversation_history = self._inject_user_turn_anchor(conversation_history)
 
             clean_history = self._sanitize_tool_history(conversation_history)
+
+            def end_last_user_message(text: str) -> None:
+                # This turn's parts end the last user message, in memory only. In project mode they are marked
+                # turn-local and follow the owner's own words, which stay exactly as the next turn re-sends them from
+                # storage (§5.3): the adapters keep the own words as the cacheable prefix.
+                last = clean_history[-1]
+                part = MessagePart(text=text, turn_local=project_mode)
+                clean_history[-1] = last.model_copy(update={"parts": [*last.parts, part]})
+
+            if project_mode and clean_history and clean_history[-1].role == "user":
+                # The same anchor the main chat prepends, as this turn's first part after the owner's words.
+                end_last_user_message(USER_TURN_SYSTEM_ANCHOR)
 
             # The external task queue (EXTERNAL_TASK_QUEUE_RFC §5.3, E2, D11): offered as the task specialist's intent on
             # the owner's own chat turn, on the owner's request in a voice call (`ask_alek`, `send_to_chat`) or while one
@@ -745,16 +761,12 @@ class SmartResponseAgent(BaseAgent):
                 # stay the same between turns (PROJECT_CHANNELS_RFC §5.3). In memory only, never stored.
                 header = project_turn_note_header(project.slug, has_skill=project.has_skill, parts=turn_parts,
                                                   tool_result_choices=choice_note)
-                turn_note = MessagePart(text=keyed_header(header, turn_parts, turn_key))
-                last = clean_history[-1]
-                clean_history[-1] = last.model_copy(update={"parts": [*last.parts, turn_note]})
+                end_last_user_message(keyed_header(header, turn_parts, turn_key))
 
             running = await self._load_running_jobs(prompt_user_id, message)
             if running:
-                note = MessagePart(text=keyed_header(
+                end_last_user_message(keyed_header(
                     RUNNING_JOBS_HEADER, running_job_lines(running, time.time()), turn_key))
-                last = clean_history[-1]
-                clean_history[-1] = last.model_copy(update={"parts": [*last.parts, note]})
                 tools.append(build_cancel_long_turn_tool_declaration())
                 local_tools = dict(local_tools or {})
                 local_tools[CANCEL_LONG_TURN_TOOL] = make_cancel_long_turn_handler(
@@ -762,9 +774,7 @@ class SmartResponseAgent(BaseAgent):
 
             if not choice_note_in_turn_note and choice_note:
                 # No project block to carry it (a project turn without a project prompt): the same note, standalone.
-                note = MessagePart(text=wrap_system(TOOL_RESULT_CHOICES_NOTE, turn_key))
-                last = clean_history[-1]
-                clean_history[-1] = last.model_copy(update={"parts": [*last.parts, note]})
+                end_last_user_message(wrap_system(TOOL_RESULT_CHOICES_NOTE, turn_key))
 
             engine = DelegationEngine(self.coordinator)
             base_request = LLMRequest(
@@ -875,6 +885,8 @@ class SmartResponseAgent(BaseAgent):
                 metadata["tool_activity"] = render_tool_activity(this_turn)
                 # The prompt size of the turn's last model call, every input leg: the fold's ceiling (§5.5).
                 metadata[LAST_PROMPT_TOKENS_METADATA_KEY] = delegation_result.last_input_tokens
+                # The stamp of the live user message, for the stored owner turn (§5.3).
+                metadata[USER_MESSAGE_AT_METADATA_KEY] = live_message_at
                 if select_tool_results:
                     # The prompt text only: the full activity above is what the stored turn keeps (§5.2).
                     choices = parse_tool_result_choices(extract_envelope_field(
