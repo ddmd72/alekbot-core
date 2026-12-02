@@ -100,7 +100,8 @@ async def test_the_project_drafts_are_one_store_one_save_and_one_drafter_over_th
     assert drafts._appliers == {ProjectDraftKind.BRIEF: texts, ProjectDraftKind.RULES: texts,
                                 ProjectDraftKind.CREATE: manager, ProjectDraftKind.BIND: manager,
                                 ProjectDraftKind.ATTACH: manager, ProjectDraftKind.DETACH: manager,
-                                ProjectDraftKind.MODEL: manager, ProjectDraftKind.UNBIND: manager}
+                                ProjectDraftKind.MODEL: manager, ProjectDraftKind.UNBIND: manager,
+                                ProjectDraftKind.ARCHIVE: manager}
     assert set(drafts._appliers) == set(ProjectDraftKind)          # every kind a draft can carry has its applier
     save = app.worker_handler._interactive_choice._handlers["project_draft_save"]
     assert save._drafts is drafts and save._store is app.projects.store

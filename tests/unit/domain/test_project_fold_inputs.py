@@ -169,7 +169,7 @@ def test_log_append_is_a_heading_then_one_line_each():
 
 def test_dedup_keys_differ_by_trigger_for_one_turn():
     keys = {fold_dedup_key("u1:demo-project", 2, t, 9) for t in FoldTrigger}
-    assert len(keys) == 4 and "u1:demo-project:2:idle:9" in keys
+    assert len(keys) == 5 and "u1:demo-project:2:idle:9" in keys and "u1:demo-project:2:close:9" in keys
 
 
 def test_fold_deadline_covers_the_agent_budget():

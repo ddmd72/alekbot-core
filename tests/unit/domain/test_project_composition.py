@@ -251,7 +251,8 @@ def test_a_module_setting_is_checked_against_the_template_at_composition():
 def test_a_pack_lists_the_statuses_a_close_records_after_its_live_one():
     pack = parse_type_pack({**copy.deepcopy(GOAL), "close_statuses": ["reached", "dropped"]})
     assert pack.close_statuses == ("reached", "dropped")
-    assert parse_type_pack(copy.deepcopy(GOAL)).close_statuses == ()      # a type without them is never closed
+    without = {k: v for k, v in copy.deepcopy(GOAL).items() if k != "close_statuses"}
+    assert parse_type_pack(without).close_statuses == ()      # a type without them is never closed
 
 
 @pytest.mark.parametrize("close", [["finished"], ["active"], "reached"],

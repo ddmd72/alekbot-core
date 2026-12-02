@@ -19,8 +19,9 @@ A surface is a list of tool declarations, built by the production builder each t
 - `projects`: the projects specialist's tools in an unbound channel plus the change tools of a project's own channel
   (alek-ops design project_conversational_management.md, slices S1-S5; `project_management_tools.declarations`, built
   over the shipped types and modules): the writing ones are `propose_new_project`, `propose_bind`,
-  `propose_module_attach`, `propose_module_detach`, `propose_model` and `propose_unbind` (each stores a project draft
-  that the owner's click applies), the reader `get_project` is in `READ_ONLY`
+  `propose_module_attach`, `propose_module_detach`, `propose_model`, `propose_unbind` and `propose_close` (each stores
+  a project draft that the owner's click applies; `propose_close` as declared in a project's channel, without the
+  main chat's `slug`), the reader `get_project` is in `READ_ONLY`
   (`list_projects` declares no field, so it appears in no key and no `READ_ONLY` line);
 - `delegate`: the `context` schema Smart's `delegate_to_specialist` declares for one intent, built through the real
   `BaseAgent._build_delegate_tool_declaration`, for `work_with_drive_files` (its one field `file_contents`, the text a
