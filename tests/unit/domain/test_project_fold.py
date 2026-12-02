@@ -640,7 +640,9 @@ CHECK_CASES += [
         "MS1 · Milestone one · 2026-11-20 · open",
         "MS1 · Milestone one · 2026-11-20 · open\nMS01 · Milestone copy · 2026-11-21 · open")),
      {FoldCheck.ITEM_ID_DUPLICATE}, "item MS1 leads 2 lines of state.md (['MS1', 'MS01'])"),
-    ("item_id_not_canonical", _typed_case("goal", items=[{"op": "add", "id": "D03", "text": "· decision three"}]),
+    ("item_id_not_canonical", _typed_case("goal", items=[{"op": "add", "id": "D03", "text": '· decision three · '
+                                                          '2026-11-02 · "decision three"'}],
+                                          log=[C1_LOG, "- 2026-11-02 [decision] D03 decision three"]),
      {FoldCheck.ITEM_ID_NOT_CANONICAL}, "item D03: write it D3 (no leading zero)"),
     ("record_review_by_fold", _typed_case("goal", records=[
         {"op": "update", "id": "Q1", "fields": {"last_result": "fail"}}]),
@@ -983,7 +985,7 @@ def test_an_append_creates_the_note_a_new_topic_links():
                        appends={"topics/topic-beta.md": ["Point one."]})
     result = _typed_apply("area", fold)
     assert result.ok, result.violations
-    assert result.appends == {"topics/topic-beta.md": ("Point one.",)}
+    assert result.appends == {"topics/topic-beta.md": ("### 2026-11-02 (fold)", "Point one.")}
 
 
 def test_a_logged_contradiction_passes_and_stays_flagged():
@@ -1053,7 +1055,8 @@ def test_the_superseder_must_be_a_decision_in_force_not_an_id_elsewhere():
 
 def test_a_padded_id_is_the_same_id_as_its_number():
     typed = apply_fold(GOAL_STATE, parse_fold_output(json.dumps(_typed_fold("goal", items=[
-        {"op": "add", "id": "D01", "text": "· decision one again"}]))), GOAL_TEMPLATE, SESSION, C1_DAY,
+        {"op": "add", "id": "D01", "text": '· decision one again · 2026-11-02 · "decision one again"'}],
+        log=[C1_LOG, "- 2026-11-02 [decision] D01 decision one again"]))), GOAL_TEMPLATE, SESSION, C1_DAY,
         registries=_goal_registries(), retired_ids=("D1",))
     assert _checks(typed) == {FoldCheck.ITEM_ADD_EXISTS, FoldCheck.ITEM_ID_REUSED, FoldCheck.ITEM_ID_NOT_CANONICAL}
     b1 = _apply(_fold_today(items=[{"op": "add", "id": "T1", "text": "· Topic alpha again"}]))
@@ -1135,8 +1138,9 @@ def test_owner_text_and_the_text_before_the_first_heading_are_not_read_for_ids()
     work = _typed_apply("work", _typed_fold("work"), state=brief)
     assert (work.violations, work.warnings) == ((), ())
     preamble = GOAL_STATE.replace("# Project state\n", "# Project state\nD7 draft owner note\n")
-    goal = _typed_apply("goal", _typed_fold("goal", items=[{"op": "add", "id": "D7", "text": "· decision seven"}]),
-                        state=preamble)
+    goal = _typed_apply("goal", _typed_fold("goal", items=[
+        {"op": "add", "id": "D7", "text": '· decision seven · 2026-11-02 · "decision seven"'}],
+        log=[C1_LOG, "- 2026-11-02 [decision] D7 decision seven"]), state=preamble)
     assert (goal.violations, goal.warnings) == ((), ())
     assert "D7 draft owner note" in goal.state_text
 
