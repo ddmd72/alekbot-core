@@ -72,6 +72,8 @@ async def test_a_turn_event_reaches_the_run_context_and_is_absent_otherwise():
                          turn_event=event)
     context = _context(coordinator)
     assert TurnEvent.from_context(context) == event
+    assert not context.get("interactive_delivery")       # the owner-only gates (proposals, skills) stay shut
+    assert context["run_origin"] == "background:project_draft_event"
     assert context["current_message_parts"][0].text == (
         "[System: project garden-shed — the owner pressed Save on proposal ab12 (attach): done]")
     await service.notify("usr-1", "acc-1", "alert", kind=NotificationKind.REMINDER)
