@@ -23,7 +23,8 @@ item placed before the history, so without it the prefix would differ there).
 The provider is resolved like Smart's project turn: the project's setting as a pinned override with the long cache
 lifetime, through the "smart" strategy entry, so the provider wrapper is the one the turn used. A frame whose provider
 or model is not what that resolves to now (the setting or a pin changed) cannot hit the cache: the call is refused
-(`FOLD_STALE_FRAME`) and the fold task decides (it rebuilds the frame from the setting, §5.5). The response keeps
+(`FOLD_STALE_FRAME`); the fold task answers `stale_frame` and does not rebuild the frame: the next owner turn saves a
+fresh one, and a later trigger folds on it (§5.5). The response keeps
 Smart's envelope: the fold object is JSON text inside `full_response`; a reply that calls a working tool instead of
 answering, or whose fold object does not parse, is retried once with the same request (no correction text: the
 check-failure feedback of §5.5 is the fold task's), then the call fails. The parsed object is scrubbed of the key.

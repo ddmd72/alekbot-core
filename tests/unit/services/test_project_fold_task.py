@@ -588,6 +588,42 @@ async def test_state_and_registries_past_the_cut_cap_fail_before_anything_is_sto
     assert await world.store.get_pending_fold(U, SLUG) is None and world.fold_versions(STATE) == []
 
 
+async def test_a_missing_baseline_is_told_once_per_generation_whatever_the_triggers(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    assert (await world.deliver())[0]["status"] == "folded"
+    docs = world.db.collection(f"{PROJECTS}/{REC}/state").docs
+    docs["snapshot"] = {k: v for k, v in docs["snapshot"].items() if k != "baseline"}
+    await world.turns(1)
+    assert await world.deliver() == ({"status": "failed"}, 200)
+    await world.turns(1)
+    assert await world.deliver("new") == ({"status": "failed"}, 200)
+    assert world.notice_kinds() == [UIMessage.PROJECT_FOLD_BLOCKED_BASELINE]
+
+
+async def test_the_size_pre_check_is_told_once_per_generation_whatever_the_triggers(kit_db, monkeypatch):
+    world = await _world(kit_db)
+    monkeypatch.setattr(task_module, "MAX_CUT_BYTES", 100)
+    world.answers = [_fold(), _fold()]
+    assert await world.deliver() == ({"status": "failed"}, 200)
+    await world.turns(1)
+    assert await world.deliver("new") == ({"status": "failed"}, 200)
+    assert len(world.calls) == 2 and world.notice_kinds() == [UIMessage.PROJECT_FOLD_BLOCKED_SIZE]
+
+
+async def test_a_failed_blocked_notice_claim_sends_no_notice_and_the_fold_still_fails(kit_db, monkeypatch):
+    world = await _world(kit_db)
+    monkeypatch.setattr(task_module, "MAX_CUT_BYTES", 100)
+
+    async def down(*args: Any) -> bool:
+        raise RuntimeError("the store is down")
+
+    monkeypatch.setattr(world.store, "claim_blocked_notice", down)
+    world.answers = [_fold()]
+    assert await world.deliver() == ({"status": "failed"}, 200)
+    assert world.notices == []
+
+
 async def test_an_abandoned_fold_leaves_the_baseline_of_the_generation_unchanged(kit_db):
     world = await _world(kit_db)
     world.answers = [_fold()]

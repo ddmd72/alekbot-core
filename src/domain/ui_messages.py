@@ -274,6 +274,9 @@ class UIMessage(Enum):
     PROJECT_UNBOUND = "project_unbound"
     PROJECT_UNBOUND_FOLD_NOT_QUEUED = "project_unbound_fold_not_queued"
     PROJECT_NOT_AVAILABLE_YET = "project_not_available_yet"
+    # An owner turn in a project channel whose project record could not be read: no model runs (the project may pin
+    # its execution), the owner is told and his message is kept unanswered.
+    PROJECT_SETTINGS_UNREADABLE = "project_settings_unreadable"
     AGENT_BOUND_TURN_REFUSED = "agent_bound_turn_refused"
     GEO_DM_ONLY = "geo_dm_only"
     GEO_USE_TELEGRAM_PIN = "geo_use_telegram_pin"
