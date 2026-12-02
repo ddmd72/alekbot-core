@@ -300,17 +300,25 @@ _PRICING_PER_MILLION_TOKENS: Dict[str, Dict[str, float]] = {
 }
 
 
+# Anthropic bills a 1-hour cache write at 2x the base input price (5-minute writes: 1.25x, the rows' cache_write).
+CACHE_WRITE_1H_MULT = 2.0
+
+
 def calculate_cost(
     model: str,
     prompt_tokens: int,
     completion_tokens: int,
     cache_read_tokens: int = 0,
     cache_creation_tokens: int = 0,
+    cache_creation_1h_tokens: int = 0,
 ) -> float:
     """Calculate request cost in USD based on token counts.
 
     cache_read_tokens:     tokens served from cache — multiplier per provider in pricing dict.
-    cache_creation_tokens: tokens written to cache — Claude only (1.25× input).
+    cache_creation_tokens: tokens written to cache — Claude only (1.25× input for 5-minute writes).
+    cache_creation_1h_tokens: the part of cache_creation_tokens written with the 1-hour lifetime, billed at
+        CACHE_WRITE_1H_MULT x input. A subset of cache_creation_tokens (clamped to it). When the caller knows only
+        the total (0 here) every written token is priced at the row's 5-minute multiplier, the pre-split behaviour.
     """
     pricing = _PRICING_PER_MILLION_TOKENS.get(model)
     if not pricing:
@@ -318,11 +326,16 @@ def calculate_cost(
     input_price = pricing["input"]
     cache_read_mult = pricing.get("cache_read", 0)
     cache_write_mult = pricing.get("cache_write", 0)
+    long_writes = min(max(cache_creation_1h_tokens, 0), max(cache_creation_tokens, 0))
+    short_writes = cache_creation_tokens - long_writes
+    # Only Claude reports a 1-hour split, and only Claude rows carry a cache_write multiplier worth doubling.
+    long_write_mult = CACHE_WRITE_1H_MULT if cache_write_mult else 0
     cost = (
         (prompt_tokens / 1_000_000) * input_price
         + (completion_tokens / 1_000_000) * pricing["output"]
         + (cache_read_tokens / 1_000_000) * input_price * cache_read_mult
-        + (cache_creation_tokens / 1_000_000) * input_price * cache_write_mult
+        + (short_writes / 1_000_000) * input_price * cache_write_mult
+        + (long_writes / 1_000_000) * input_price * long_write_mult
     )
     return round(cost, 6)
 
@@ -594,6 +607,7 @@ class ModelUsage:
     completion_tokens: int = 0
     cache_read_tokens: int = 0
     cache_creation_tokens: int = 0
+    cache_creation_1h_tokens: int = 0  # subset of cache_creation_tokens written with the 1-hour lifetime
 
     @property
     def total_tokens(self) -> int:
@@ -618,6 +632,7 @@ class ModelUsage:
             completion_tokens=self.completion_tokens,
             cache_read_tokens=self.cache_read_tokens,
             cache_creation_tokens=self.cache_creation_tokens,
+            cache_creation_1h_tokens=self.cache_creation_1h_tokens,
         )
 
 
@@ -652,6 +667,7 @@ class TokenLedger:
         completion_tokens: int = 0,
         cache_read_tokens: int = 0,
         cache_creation_tokens: int = 0,
+        cache_creation_1h_tokens: int = 0,
     ) -> None:
         """Add one LLM turn's usage under the model that actually served it."""
         leg = self.by_model.setdefault(model, ModelUsage())
@@ -659,6 +675,7 @@ class TokenLedger:
         leg.completion_tokens += completion_tokens
         leg.cache_read_tokens += cache_read_tokens
         leg.cache_creation_tokens += cache_creation_tokens
+        leg.cache_creation_1h_tokens += cache_creation_1h_tokens
 
     @property
     def total_tokens(self) -> int:
