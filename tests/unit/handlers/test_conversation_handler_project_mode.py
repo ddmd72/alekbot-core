@@ -225,6 +225,28 @@ class TestOwnerTurn:
         assert turn.prompt_text == (
             f"Tool call: workspace({{}})\n\nTool result (short form): the state file\n\n{ANSWER}")
 
+    async def test_the_owner_turn_keeps_the_instant_smart_stamped_the_live_message_with(self, world):
+        from src.domain.project import message_instant
+        from src.domain.project_turn_keys import USER_MESSAGE_AT_METADATA_KEY
+
+        await world.bind()
+        live = datetime(2026, 11, 2, 9, 59, 59, 600000, tzinfo=timezone.utc).timestamp()
+        world.response.metadata[USER_MESSAGE_AT_METADATA_KEY] = live
+        await world.handler.handle_message(turn_context("Alex wants the shed roof fixed before the rain"), Channel())
+        [turn] = await world.turns()
+        assert turn.message_at == message_instant(live)
+
+    @pytest.mark.parametrize("value", [None, "09:59", True])
+    async def test_an_absent_or_malformed_instant_stores_none(self, world, value):
+        from src.domain.project_turn_keys import USER_MESSAGE_AT_METADATA_KEY
+
+        await world.bind()
+        if value is not None:
+            world.response.metadata[USER_MESSAGE_AT_METADATA_KEY] = value
+        await world.handler.handle_message(turn_context("plan the week"), Channel())
+        [turn] = await world.turns()
+        assert turn.message_at is None
+
     async def test_a_redelivered_turn_id_is_stored_once(self, world):
         await world.bind()
         for _ in range(2):

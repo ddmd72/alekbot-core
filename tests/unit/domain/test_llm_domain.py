@@ -302,3 +302,29 @@ def test_an_llm_requests_repr_and_str_never_show_its_turn_key():
     request = _Request(model_name="model-x", messages=[], turn_key="lamp-orbit-fern")
     assert "lamp-orbit-fern" not in repr(request) and "lamp-orbit-fern" not in str(request)
     assert request.turn_key == "lamp-orbit-fern"
+
+
+class TestTurnLocalParts:
+    """A turn-local part (PROJECT_CHANNELS_RFC §5.3) is in memory only and follows the user's own words."""
+
+    def test_the_mark_never_reaches_a_dump_and_survives_a_copy(self):
+        part = MessagePart(text="Turn note: open items of the garden shed.", turn_local=True)
+        message = Message(role="user", parts=[MessagePart(text="Alex wants the shed roof fixed before the rain"), part])
+
+        assert "turn_local" not in part.model_dump() and "turn_local" not in part.model_dump(mode="json")
+        assert "turn_local" not in message.model_dump_json()
+        assert message.model_copy(deep=True).parts[1].turn_local is True
+        assert part.model_copy(update={"text": "keyed"}).turn_local is True
+        assert MessagePart(text="Alex wants the shed roof fixed before the rain").turn_local is False
+
+    @pytest.mark.parametrize("marks, expected", [
+        ([False], None),                    # the main chat: no turn-local part
+        ([False, True, True], 1),           # own words, then this turn's parts
+        ([False, False, True], 2),          # own words in two parts
+        ([True], None),                     # nothing before the first turn-local part
+    ])
+    def test_own_words_end_is_the_first_turn_local_part(self, marks, expected):
+        from src.domain.llm import own_words_end
+
+        message = Message(role="user", parts=[MessagePart(text=f"part {i}", turn_local=m) for i, m in enumerate(marks)])
+        assert own_words_end(message) == expected
