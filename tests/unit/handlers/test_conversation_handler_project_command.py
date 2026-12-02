@@ -1,0 +1,161 @@
+"""`$project` in ConversationHandler (PROJECT_CHANNELS_RFC §5.6): the platform gate, parse errors, the service's reply
+lines rendered in one message, and every `PROJECT_*` text formatting with its documented fields in four languages."""
+from typing import Any, List, Optional, Tuple
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from src.adapters.file_localization_adapter import FileLocalizationAdapter
+from src.domain.language import LanguageCode
+from src.domain.messaging import MessageContext
+from src.domain.project_command import ProjectCommand, ProjectCommandKind, ProjectReply
+from src.domain.ui_messages import UIMessage
+from src.handlers.command_services import CommandServices
+from src.handlers.conversation_handler import ConversationHandler
+from src.services.channel_binding_service import ChannelBindingService
+from src.services.localization_service import LocalizationService
+from src.services.project_command_service import ProjectCommandService
+from tests.support.fact_review_world import FakeChannelBindings
+
+_LOC = LocalizationService(FileLocalizationAdapter())
+M = UIMessage
+
+
+def _text(lang: str, message: UIMessage, **fmt: str) -> str:
+    template = _LOC.get_ui_string(LanguageCode.from_str(lang), message)
+    return template.format(**fmt) if fmt else template
+
+
+class Commands:
+    """A stand-in `$project` service: records each call and answers a fixed reply."""
+
+    def __init__(self, reply: Optional[ProjectReply] = None, fails: bool = False) -> None:
+        self.calls: List[Tuple[str, str, str, str, ProjectCommand]] = []
+        self.reply = reply or ProjectReply.of(M.PROJECT_ALREADY_BOUND, slug="garden-plan") \
+            .then(M.PROJECT_MEMBERS_NONE)
+        self.fails = fails
+
+    def usage_fields(self) -> dict:
+        return {"types": "`goal`", "modules": "`learning`"}
+
+    async def run(self, user_id: str, platform: str, channel_id: str, channel_type: str,
+                  command: ProjectCommand) -> ProjectReply:
+        self.calls.append((user_id, platform, channel_id, channel_type, command))
+        if self.fails:
+            raise RuntimeError("store down")
+        return self.reply
+
+
+def _handler(commands: Any, binding: Any = "default") -> ConversationHandler:
+    if binding == "default":
+        binding = ChannelBindingService(FakeChannelBindings())
+    return ConversationHandler(coordinator=MagicMock(), agent_factory=MagicMock(), localization=_LOC,
+                               commands=CommandServices(project_commands=commands), channel_binding_service=binding)
+
+
+async def _reply(handler: ConversationHandler, command: str, *, platform="slack", channel: Optional[str] = "C0PROJ1",
+                 channel_type="channel", lang="en") -> str:
+    response = MagicMock()
+    response.send_message = AsyncMock()
+    metadata = {"platform": platform, "channel_type": channel_type}
+    if channel is not None:
+        metadata["channel"] = channel
+    context = MessageContext(text=f"${command}", session_id=f"u1:{channel}", user_id="u1", account_id="a1",
+                             language=lang, attachments=[], metadata=metadata)
+    await handler.handle_command(command, context, response)
+    assert response.send_message.await_count == 1
+    return response.send_message.await_args_list[0].args[0]
+
+
+async def test_reply_lines_are_rendered_and_joined_in_one_message():
+    assert await _reply(_handler(Commands()), "project garden-plan") == (
+        _text("en", M.PROJECT_ALREADY_BOUND, slug="garden-plan") + "\n\n" + _text("en", M.PROJECT_MEMBERS_NONE))
+
+
+@pytest.mark.parametrize("command", ["project", "project off", "project add learning", "project garden-plan goal"])
+@pytest.mark.parametrize("platform, binding", [("telegram", "default"), ("slack", None)], ids=["telegram", "no-bindings"])
+async def test_every_form_but_list_and_the_reserved_words_needs_slack(command, platform, binding):
+    commands = Commands()
+    assert await _reply(_handler(commands, binding), command, platform=platform) == _text("en", M.PROJECT_SLACK_ONLY)
+    assert commands.calls == []
+
+
+async def test_list_and_a_reserved_word_reach_the_service_from_telegram():
+    commands = Commands()
+    handler = _handler(commands, binding=None)
+    await _reply(handler, "project list", platform="telegram", channel="777")
+    await _reply(handler, "project model", platform="telegram", channel="777")
+    assert [(c[1], c[2], c[4].kind) for c in commands.calls] == [
+        ("telegram", "777", ProjectCommandKind.LIST), ("telegram", "777", ProjectCommandKind.NOT_YET)]
+
+
+async def test_a_mention_shaped_context_reaches_the_service_unchanged():
+    commands = Commands()
+    await _reply(_handler(commands), "project garden-plan goal", channel_type="channel")
+    assert commands.calls[0][:4] == ("u1", "slack", "C0PROJ1", "channel")
+
+
+async def test_without_the_service_the_command_is_unavailable():
+    assert await _reply(_handler(None), "project list") == _text("en", M.PROJECT_UNAVAILABLE)
+
+
+async def test_without_a_channel_id_the_check_fails():
+    assert await _reply(_handler(Commands()), "project list", channel=None) == _text("en", M.PROJECT_CHECK_FAILED)
+
+
+async def test_parse_errors_answer_usage_or_the_slug_rule():
+    commands = Commands()
+    handler = _handler(commands)
+    assert await _reply(handler, "project off now") == _text("en", M.PROJECT_USAGE, types="`goal`",
+                                                             modules="`learning`")
+    assert await _reply(handler, "project my_proj goal") == _text("en", M.PROJECT_SLUG_INVALID, slug="my_proj")
+    assert commands.calls == []
+
+
+async def test_a_raising_service_answers_failed():
+    assert await _reply(_handler(Commands(fails=True)), "project off") == _text("en", M.PROJECT_FAILED)
+
+
+async def test_a_bind_typed_in_a_dm_is_refused():
+    bindings = ChannelBindingService(FakeChannelBindings())
+    service = ProjectCommandService(
+        store=MagicMock(), sessions=MagicMock(), packages=MagicMock(), bindings=bindings, workspace=MagicMock(),
+        workspace_store=MagicMock(), folds=None, handoff=MagicMock(), notification_state=MagicMock(),
+        channel_info=MagicMock(), main_setting=AsyncMock())
+    reply = await _reply(_handler(service, bindings), "project garden-plan goal", channel="D0DM1", channel_type="im")
+    assert reply == _text("en", M.PROJECT_DM_REFUSED)
+
+
+FIELDS = {
+    "USAGE": {"types": "`area`, `goal`", "modules": "`learning`"}, "SLUG_INVALID": {"slug": "my_proj"},
+    "STILL_BOUND": {"slug": "garden-plan"}, "LEFT_UNBOUND": {"slug": "garden-plan"},
+    "CHANNEL_TAKEN": {"slug": "garden-plan", "other": "demo-project"},
+    "TYPE_REQUIRED": {"slug": "garden-plan", "types": "`goal`"}, "TYPE_UNKNOWN": {"type": "work", "types": "`goal`"},
+    "CREATE_REFUSED": {"reason": "modules: no module 'x'"}, "FOLDER_TAKEN": {"slug": "garden-plan"},
+    "CREATED": {"slug": "garden-plan", "template": "goal + learning"},
+    "BOUND": {"slug": "garden-plan", "template": "goal"},
+    "MOVED": {"slug": "garden-plan", "template": "goal", "old_channel": "C0PROJ2"},
+    "ALREADY_BOUND": {"slug": "garden-plan"}, "MEMBERS": {"count": "2"},
+    "ARGS_IGNORED": {"slug": "garden-plan", "template": "goal"}, "HISTORY_HANDED_OFF": {"count": "4"},
+    "STATUS": {"slug": "garden-plan", "template": "goal", "model": "claude · balanced"},
+    "LIST": {"projects": "- `garden-plan`", "types": "`goal`", "modules": "`learning`"},
+    "LIST_ITEM": {"slug": "garden-plan", "template": "goal", "channel": "<#C0PROJ1>"},
+    "ADD_FOLD_PENDING": {"slug": "garden-plan"}, "ADD_REFUSED": {"reason": "prefix clash"},
+    "ADD_FILE_EXISTS": {"path": "review.md"},
+    "MODULE_ADDED": {"module": "learning", "slug": "garden-plan", "files": "`review.md`"},
+    "UNBOUND": {"slug": "garden-plan"}, "UNBOUND_FOLD_NOT_QUEUED": {"slug": "garden-plan"},
+    "NOT_AVAILABLE_YET": {"word": "model"},
+}
+NEW_KEYS = [m for m in UIMessage if m.name.startswith("PROJECT_") and not m.name.startswith("PROJECT_FOLD_")
+            and m is not M.PROJECT_CHANNEL_BINDING_LOCKED]
+
+
+@pytest.mark.parametrize("lang", ["en", "uk", "fr", "es"])
+@pytest.mark.parametrize("message", NEW_KEYS, ids=[m.name for m in NEW_KEYS])
+def test_every_project_text_formats_with_its_documented_fields(lang, message):
+    text = _text(lang, message, **FIELDS.get(message.name[len("PROJECT_"):], {}))
+    assert text and "{" not in text and "}" not in text
+
+
+def test_the_new_keys_are_the_documented_ones():
+    assert len(NEW_KEYS) == 47

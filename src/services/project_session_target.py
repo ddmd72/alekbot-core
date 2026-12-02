@@ -1,5 +1,6 @@
 """Where a background write for a channel lands when the channel is a project's workroom (PROJECT_CHANNELS_RFC §5.2
 table: `notify`, `notify_document_link`). `resolve` reads the channel's binding through `ChannelBindingPort`;
+`is_workroom` tells the notification resolver to skip a project channel as a last-active fallback (§5.8);
 `append_background` stores the pair as a background turn of the project session, which is not owner activity.
 """
 from dataclasses import dataclass
@@ -41,6 +42,16 @@ class ProjectSessionTarget:
         if binding is None or not binding.is_project or binding.created_by != user_id:
             return None
         return ProjectTarget(owner_id=binding.created_by, slug=binding.project_slug or "")
+
+    async def is_workroom(self, channel_id: str) -> bool:
+        """True when the channel is a project's workroom, whoever owns the project (the binding read from the port,
+        uncached). A failed read is False, logged at ERROR: the caller then writes as it would to any channel."""
+        try:
+            binding = await self._bindings.get(channel_id)
+        except Exception:
+            logger.error("[ProjectTarget] binding lookup for %s failed", channel_id, exc_info=True)
+            return False
+        return binding is not None and binding.is_project
 
     async def append_background(self, target: ProjectTarget, *, turn_id: str, text: str, answer: str,
                                 tool_activity: str = "", prompt_tokens: Optional[int] = None,

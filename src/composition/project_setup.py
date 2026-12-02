@@ -2,23 +2,36 @@
 the history reader that serves `project:` ids from it and every other id from the session store, and the project type
 and module packages (§5.7), read from `src/skills/projects/` once at startup and never added to the skills catalog
 (a package that does not compose fails startup), and the fold's trigger scheduler (§5.5; None without a task queue).
-Built after the `ServiceContainer` (the reader takes its session store)."""
+Built after the `ServiceContainer` (the reader takes its session store). `build_project_commands` builds the `$project`
+service (§5.6) once the notifications exist (it reads their state store and posts nothing); `project_skill_source` is
+what the project block's procedure is read from (the type's `SKILL.md` and the modules' `AGENT.md`, §5.7)."""
 import os
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Awaitable, Callable, List, Optional, Tuple
 
 from ..adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
 from ..adapters.firestore_project_store import FirestoreProjectStore
+from ..adapters.slack.channel_info_adapter import SlackChannelInfoAdapter
 from ..config.environment import EnvironmentConfig
+from ..domain.llm import Message
+from ..domain.project import Project, ProjectExecutionSetting
 from ..domain.project_packages import ProjectPackages
+from ..domain.project_template import TemplateError
 from ..infrastructure.turn_key import draw_turn_key
+from ..ports.notification_state_port import NotificationStatePort
 from ..ports.session_store import SessionStore
 from ..ports.task_queue import TaskQueue
 from ..ports.user_repository import UserRepository
 from ..ports.whitelist_repository import WhitelistRepository
+from ..ports.workspace_store_port import WorkspaceStorePort
+from ..services.channel_binding_service import ChannelBindingService
+from ..services.channel_session_handoff import ChannelSessionHandoff
+from ..services.project_command_service import ProjectCommandService
 from ..services.project_fold_scheduler import DEFAULT_CEILING_TOKENS, DEFAULT_IDLE_S, ProjectFoldScheduler
 from ..services.project_owner_access import ProjectOwnerAccess
+from ..services.project_prompt_service import SkillSource
 from ..services.project_session_service import ProjectSessionService
+from ..services.workspace_service import WorkspaceService
 from ..utils.logger import logger
 from .project_history_reader import ProjectHistoryReader
 
@@ -68,3 +81,51 @@ def build_projects(db_client: Any, env_config: EnvironmentConfig, *, session_sto
                         task_queue, store, idle_s=fold_knob(FOLD_IDLE_ENV, DEFAULT_IDLE_S),
                         ceiling_tokens=fold_knob(FOLD_CEILING_ENV, DEFAULT_CEILING_TOKENS))
                     if task_queue is not None else None)
+
+
+def project_skill_source(packages: ProjectPackages) -> SkillSource:
+    """The project block's procedure for a project: its type's skill text and its modules' agent texts (the text is its
+    own version, so an attach rebuilds the block). None when there is no text, or when the record names a type or
+    module no package holds (logged at ERROR: the block then carries no procedure)."""
+    def source(project: Project) -> Optional[Tuple[str, str]]:
+        try:
+            text = packages.skill_text(project.template, [m.name for m in project.modules])
+        except TemplateError as e:
+            logger.error("[ProjectPrompt] no procedure for %s: %s", project.record_id, e)
+            return None
+        return (text, text) if text.strip() else None
+    return source
+
+
+def main_setting_source(config_service: Any, context_builder: Any) -> Callable[[str], Awaitable[ProjectExecutionSetting]]:
+    """The user's current main-agent setting (Smart's provider, tier and thinking effort): a new project's setting."""
+    async def main_setting(user_id: str) -> ProjectExecutionSetting:
+        effective = await config_service.effective_for(user_id)
+        return ProjectExecutionSetting(provider=context_builder.resolve_provider_name("smart", effective),
+                                       tier=effective.agent_tier("smart"),
+                                       thinking_effort=effective.agent_thinking("smart"))
+    return main_setting
+
+
+def batch_size_source(config_service: Any) -> Callable[[], Awaitable[int]]:
+    """The consolidation batch size, read at each hand-off (the chunk of a bound channel's session)."""
+    async def batch_size() -> int:
+        return int((await config_service.effective_for_system()).consolidation_batch_size)
+    return batch_size
+
+
+def build_project_commands(projects: Projects, *, workspace: Optional[WorkspaceService],
+                           workspace_store: Optional[WorkspaceStorePort], bindings: ChannelBindingService,
+                           session_store: SessionStore, route: Callable[[str, str, List[Message]], Awaitable[None]],
+                           batch_size: Callable[[], Awaitable[int]], notification_state: NotificationStatePort,
+                           slack_client: Any,
+                           main_setting: Callable[[str], Awaitable[ProjectExecutionSetting]],
+                           ) -> Optional[ProjectCommandService]:
+    """The `$project` service; None without working files (a project's files live there)."""
+    if workspace is None or workspace_store is None:
+        return None
+    return ProjectCommandService(
+        store=projects.store, sessions=projects.sessions, packages=projects.packages, bindings=bindings,
+        workspace=workspace, workspace_store=workspace_store, folds=projects.fold_scheduler,
+        handoff=ChannelSessionHandoff(session_store, route, batch_size), notification_state=notification_state,
+        channel_info=SlackChannelInfoAdapter(slack_client), main_setting=main_setting)

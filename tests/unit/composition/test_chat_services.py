@@ -35,6 +35,7 @@ HELD_AS = {
     "guide_page_url": "_guide_page_base",
     "projects": "_projects",
     "project_folds": "_project_folds",   # the fold's trigger scheduler (PROJECT_CHANNELS_RFC §5.5)
+    "project_commands": "_project_commands",   # `$project` (PROJECT_CHANNELS_RFC §5.6)
 }
 
 

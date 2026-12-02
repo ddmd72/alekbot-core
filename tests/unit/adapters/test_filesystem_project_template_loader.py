@@ -16,6 +16,8 @@ from src.domain.project_composition import (
     parse_module_spec,
     parse_type_pack,
 )
+from src.domain.project import AttachedModule
+from src.domain.project_files import creation_files
 from src.domain.project_fold import check_state
 from src.domain.project_registry import RecordEdit, RecordOp, RegistryInput, apply_registries, check_registry
 from src.domain.project_template import FieldKind, ProjectTemplate, ProjectType, RegistryRole, TemplateError
@@ -294,3 +296,36 @@ def test_an_expected_kind_is_composed_at_load(tmp_path):
     _edit("modules/learning/module.yaml", "id_prefix: Q\n", "id_prefix: QQ\n")(root)
     with pytest.raises(TemplateError, match="'kind': 'sources'"):
         load_project_packages(root)
+
+
+# --- C2: the files a project starts with, over the shipped packages -------------------------------------------------
+
+_C2_MODULES = {
+    "none": [],
+    "catalogue": [AttachedModule(name="catalogue", params={"kind": "people", "fields": ["role"]})],
+    "learning": [AttachedModule(name="learning")],
+    "both": [AttachedModule(name="catalogue", params={"kind": "people", "fields": ["role"]}),
+             AttachedModule(name="learning")],
+}
+
+
+@pytest.mark.parametrize("modules", list(_C2_MODULES), ids=list(_C2_MODULES))
+@pytest.mark.parametrize("project_type", TYPES, ids=[t.value for t in TYPES])
+def test_the_creation_files_pass_the_state_and_registry_checks(project_type: ProjectType, modules: str):
+    attached = _C2_MODULES[modules]
+    template = SHIPPED.compose("demo-project", project_type, [(m.name, m.composition_params()) for m in attached])
+    files = creation_files(SHIPPED, "demo-project", project_type.value, attached, template)
+    assert check_state(files["projects/demo-project/state.md"], template) == []
+    assert "projects/demo-project/rules.md" not in files
+    for ledger in template.registries():
+        assert check_registry(files[f"projects/demo-project/{ledger.path}"], ledger) == [], ledger.path
+
+
+@pytest.mark.parametrize("module", sorted(SHIPPED.modules))
+def test_every_shipped_module_brings_at_least_one_skeleton_file(module: str):
+    assert SHIPPED.modules[module].skeleton
+
+
+def test_a_catalogue_of_kind_rules_is_refused_by_the_composition():
+    with pytest.raises(TemplateError, match="rules.md"):
+        SHIPPED.compose("demo-project", ProjectType.GOAL, [("catalogue", {"kind": "rules"})])

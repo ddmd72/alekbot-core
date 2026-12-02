@@ -66,6 +66,32 @@ class ChannelBindingService:
         self._set(channel_id, None)
         logger.info("🔓 Channel %s unbound", channel_id)
 
+    async def bind_if_absent(self, binding: ChannelBinding, *, replaceable_kind: Optional[str] = None) -> bool:
+        """Bind the channel only when it has no binding, or one of `replaceable_kind` (the port's conditional write);
+        False when another binding is stored, and the cached entry is dropped (it may hold the state that lost)."""
+        if await self._port.bind_if_absent(binding, replaceable_kind=replaceable_kind):
+            self._set(binding.channel_id, binding)
+            logger.info(
+                "🔗 Channel %s bound to agent_type=%s (by %s)",
+                binding.channel_id, binding.agent_type, binding.created_by[:8],
+            )
+            return True
+        self.invalidate(binding.channel_id)
+        logger.info("🔗 Channel %s binding changed meanwhile; not written", binding.channel_id)
+        return False
+
+    async def unbind_if(self, channel_id: str, *, kind: str, owner: Optional[str] = None,
+                        slug: Optional[str] = None) -> bool:
+        """Unbind the channel only when its binding is of `kind` (and `owner`'s, of `slug`, when given); False when it
+        is not, and the cached entry is dropped."""
+        if await self._port.unbind_if(channel_id, kind=kind, owner=owner, slug=slug):
+            self._set(channel_id, None)
+            logger.info("🔓 Channel %s unbound", channel_id)
+            return True
+        self.invalidate(channel_id)
+        logger.info("🔗 Channel %s binding changed meanwhile; not written", channel_id)
+        return False
+
     def invalidate(self, channel_id: str) -> None:
         """Remove a single entry from cache."""
         self._versions[channel_id] = self._versions.get(channel_id, 0) + 1

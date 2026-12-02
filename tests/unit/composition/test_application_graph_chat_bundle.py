@@ -15,7 +15,7 @@ SHARED = (
     "_localization", "_file_conversion_service", "_fallback_service", "_short_link_service", "_skill_service",
     "_memory_facts", "_fact_answers", "_drive_notes", "_long_turns", "_doc_delivery_service",
     "_geo_marks", "_device_sessions", "_facts_pin", "_external_tasks", "_task_send_buttons", "_guide_page_base",
-    "_projects", "_project_folds",
+    "_projects", "_project_folds", "_project_commands",
 )
 
 
@@ -35,6 +35,13 @@ async def test_both_handlers_share_every_bundle_dependency(prod_graph: ProdGraph
     # the fold's trigger scheduler (PROJECT_CHANNELS_RFC §5.5): the one of the Projects bundle, over the graph's queue
     assert app.projects.fold_scheduler is not None and slack._project_folds is app.projects.fold_scheduler
     assert app.projects.fold_scheduler._store is app.projects.store
+    # `$project` (PROJECT_CHANNELS_RFC §5.6): built over the graph's own project store, sessions and fold scheduler, the
+    # one channel binding service the Slack handler holds, and the notification state the notifier reads
+    commands = slack._project_commands
+    assert commands is not None and commands._store is app.projects.store
+    assert commands._sessions is app.projects.sessions and commands._folds is app.projects.fold_scheduler
+    assert commands._bindings is slack._channel_binding
+    assert commands._notification_state is app.notification_service._state_repo
 
 
 async def test_the_platform_inputs_differ_as_declared(prod_graph: ProdGraph):

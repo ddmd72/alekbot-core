@@ -173,3 +173,69 @@ async def test_no_key_shows_in_a_repr(world):
     project = await world.store.get_project("u1", SLUG)
     for obj in (ctx, project, project.session, await world.store.load_session("u1", SLUG)):
         assert "amber-falcon-river" not in repr(obj)
+
+
+# --- the composed procedure (C2): the type's SKILL.md and the modules' AGENT.md ---------------------------------------
+
+def _shipped():
+    from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
+    return load_project_packages(PROJECT_PACKAGES_ROOT)
+
+
+async def test_the_skill_source_receives_the_project_and_an_attach_rebuilds_the_block():
+    from src.composition.project_setup import project_skill_source
+    from src.domain.project import AttachedModule
+
+    packages = _shipped()
+    seen = []
+    source = project_skill_source(packages)
+
+    def recording(project):
+        seen.append(project.slug)
+        return source(project)
+
+    w = World()
+    w.service = ProjectPromptService(w.store, w.workspace, skill_source=recording, nonce_source=lambda: "n0nce1234")
+    await w.sessions.create_project("u1", SLUG, "goal", SETTING, state_snapshot="Topic alpha: open")
+    first = await w.service.load("u1", SLUG)
+    assert seen == [SLUG] and first.has_skill
+    assert first.block == render_project_block(SLUG, packages.types["goal"].skill_text, "", "Topic alpha: open",
+                                               "n0nce1234")
+    await w.store.attach_module("u1", SLUG, AttachedModule(name="learning"), expected_count=0)
+    second = await w.service.load("u1", SLUG)
+    assert second.block != first.block
+    assert second.block == render_project_block(SLUG, packages.skill_text("goal", ["learning"]), "",
+                                                "Topic alpha: open", "n0nce1234")
+
+
+def test_the_composed_source_is_the_type_then_the_module_texts():
+    from src.composition.project_setup import project_skill_source
+    from src.domain.project import AttachedModule, Project
+
+    packages = _shipped()
+    project = Project(user_id="u1", slug=SLUG, template="area", created_at="2026-11-02T00:00:00Z", execution=SETTING,
+                      provenance_key="k", modules=[AttachedModule(name="catalogue", params={"kind": "sources"}),
+                                                   AttachedModule(name="learning")])
+    text = packages.skill_text("area", ["catalogue", "learning"])
+    assert project_skill_source(packages)(project) == (text, text)
+    assert text.startswith(packages.types["area"].skill_text.strip()[:40])
+
+
+def test_an_unknown_type_or_an_empty_text_gives_no_procedure(caplog):
+    import logging
+    from dataclasses import replace
+
+    from src.composition.project_setup import project_skill_source
+    from src.domain.project import Project
+    from src.domain.project_packages import ProjectPackages
+    from src.domain.project_template import ProjectType
+
+    packages = _shipped()
+    project = Project(user_id="u1", slug=SLUG, template="work", created_at="2026-11-02T00:00:00Z", execution=SETTING,
+                      provenance_key="k")
+    with caplog.at_level(logging.ERROR):
+        assert project_skill_source(packages)(project) is None
+    assert "no procedure for u1:demo-project" in caplog.text
+    silent = ProjectPackages(types={ProjectType.GOAL: replace(packages.types[ProjectType.GOAL], skill_text="")},
+                             modules=packages.modules)
+    assert project_skill_source(silent)(project.model_copy(update={"template": "goal"})) is None

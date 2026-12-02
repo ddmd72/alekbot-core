@@ -41,6 +41,22 @@ class _GatedPort(ChannelBindingPort):
     async def delete(self, channel_id: str) -> None:
         self.stored.pop(channel_id, None)
 
+    async def bind_if_absent(self, binding: ChannelBinding, *, replaceable_kind: Optional[str] = None) -> bool:
+        stored = self.stored.get(binding.channel_id)
+        if stored is not None and (replaceable_kind is None or stored.kind != replaceable_kind):
+            return False
+        self.stored[binding.channel_id] = binding
+        return True
+
+    async def unbind_if(self, channel_id: str, *, kind: str, owner: Optional[str] = None,
+                        slug: Optional[str] = None) -> bool:
+        stored = self.stored.get(channel_id)
+        if stored is None or stored.kind != kind or (owner is not None and stored.created_by != owner) \
+                or (slug is not None and stored.project_slug != slug):
+            return False
+        del self.stored[channel_id]
+        return True
+
 
 def _binding(agent_type: str) -> ChannelBinding:
     return ChannelBinding(channel_id="C1", agent_type=agent_type, intent="chat", created_by="u1")

@@ -4,7 +4,9 @@ from datetime import datetime
 from typing import List, Optional, Sequence
 
 from ..domain.project import (
+    AttachedModule,
     FoldBaseline,
+    ModuleAttach,
     PendingFold,
     Project,
     ProjectExecutionSetting,
@@ -59,6 +61,15 @@ class ProjectStorePort(ABC):
     @abstractmethod
     async def set_bound_channel(self, user_id: str, slug: str, channel_id: Optional[str]) -> bool:
         """Set (or clear, with None) the bound channel; False when there is no such project."""
+
+    @abstractmethod
+    async def attach_module(self, user_id: str, slug: str, module: AttachedModule, *,
+                            expected_count: int) -> ModuleAttach:
+        """Append `module` to the record's `modules`, in one transaction with the record read: `NO_PROJECT` when there
+        is no such project; `FOLD_PENDING` when a pending fold is stored (`pending_fold_id` set: the fold re-applies
+        its stored output over the attach's `state.md`); `CHANGED` when the record holds a number of modules other
+        than `expected_count` (another attach landed since the caller read it, so the composition it validated is
+        stale); else `modules` becomes `modules + [module]` and `ATTACHED`. Nothing is written on any other outcome."""
 
     @abstractmethod
     async def set_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting) -> bool:

@@ -211,6 +211,11 @@ learning plan).
 
 ---
 
+*Project channels*
+For long work — preparing for an exam, a research topic, an area you keep up — make a private Slack channel, invite me and send `$project NAME goal` (or `area`). There I keep the whole conversation, everything we did included, and between sessions I fold it into the project's files: where the work stands, the decisions, the next step and the full transcript. Nothing from that channel goes into your memory. `$help` lists the project commands.
+
+---
+
 *Working files*
 For a long task or a recurring job I can keep my own working files — a plan, a running record, a long instruction a reminder follows — and show them to you when you ask: "keep a file for the garden shed", "where are we with the summer trip?", "show me your workspace". Every change keeps the previous version, so anything can be brought back.
 

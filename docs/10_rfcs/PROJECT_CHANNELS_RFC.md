@@ -554,6 +554,47 @@ fresh and skips an inactive user (`tests/unit/test_locked_user_entry_points.py`)
   the main consolidation like an unbound channel.
 - The slug follows the workspace path rules (`parse_workspace_path`): lower-case letters, digits and hyphens.
 
+**Delta as built (2026-12-02, slice C2).** Where the text above and the code differ, the code is this:
+- *Grammar* (`src/domain/project_command.py`): `$project` (status), `$project list`, `$project off`, `$project add
+  <module>`, `$project <slug> [<type> [<module> ...]]`; a module is `name` or `name:k=v,v2,k2=v3` (split at the first
+  `:`; a bare item adds a value to the current key; `prefix` is upper-cased). `add`, `list`, `off`, `brief`, `rules`
+  and `model` are reserved and never name a project; `brief`, `rules` and `model` answer "not available yet".
+- *Placement:* parsing is pure domain, the flows are `ProjectCommandService` (`src/services/`), the handler only
+  dispatches and renders (it gets the service through `CommandServices.project_commands`, no new constructor argument).
+- *Not built:* `$project model` (Smart reads the record's setting on every turn and nothing applies a pending one at
+  the cut: it needs a record field and a `commit_cut` change); how the owner writes `rules.md` and the Brief (parked by
+  the owner). Creation never creates `rules.md` (no background write may: `is_owner_only_path`); a missing `rules.md`
+  reads as no rules. A catalogue of kind `rules` is refused by the composition (`parse_ledger`).
+- *Every BIND* (create, bind existing, move, already bound; typed or as a mention) is checked before anything is
+  written, and a refusal writes nothing: not a DM or group conversation, not public, not shared outside the workspace
+  (Slack `conversations.info` through the new `ChatChannelInfoPort`; a failed lookup refuses, fail closed); the owner
+  has a `$primary`, it is not this channel, and this channel is no other user's primary
+  (`NotificationStatePort.primary_users_of`, the one cross-tenant read, never named in a reply); the channel holds no
+  agent binding and no other project. A channel already bound that fails the checks stays bound and the reply says so.
+  The reply names the members besides the owner and the bot, read at bind time.
+- *Order:* a move unbinds the old channel (`unbind_if`, only while it still holds this project) before the new binding
+  is written; the binding (`bind_if_absent`, conditional and transactional) is written before the record. A binding
+  that appeared after the check wins; the reply names it, and when the command created the project or unbound the old
+  channel it adds that the project is left with no channel (the record's channel cleared). `$agent`'s two writes are
+  conditional too (`bind_if_absent` replacing only an agent binding, `unbind_if` on an agent binding).
+- *Files:* creation copies the type skeleton (minus `rules.md`), inserts the modules' `state.md` sections before
+  Handoff, adds the module skeletons (placeholders filled), checks `state.md` against the composed template, then
+  writes every file stamped `background:project_create` (an earlier attempt's files are reused) and only then the
+  record. ADD writes the module's files (`background:project_attach`), records the module (`attach_module`, refused
+  while a fold's output is stored or when another attach landed), then inserts its sections into the live `state.md`
+  under the generation read (a failure is logged; the next fold re-creates missing sections). The project block's
+  procedure is the type's `SKILL.md` followed by each distinct module's `AGENT.md`; an attach rebuilds it at the next
+  turn.
+- *Hand-off:* every BIND hands the channel's ordinary session to the main consolidation through the overflow route in
+  chunks of the consolidation batch size, each cut only after its hand-off; a failure keeps the rest and the same
+  command retries it.
+- *OFF* requests the unbind fold, then unbinds conditionally; it runs no visibility or primary check. *LIST* answers
+  only in the owner's primary chat (any platform), since it names every project and its channel.
+- *Safety net:* the last-active fallback of `UserNotificationService.resolve_channel` skips a project's workroom (any
+  owner's); reachable only when a stored primary is gone. The lock notice to every stored channel is unchanged.
+- *No index:* `primary_users_of` and `list_projects` are one-field equalities on Firestore's automatic indexes; the
+  attach and the conditional binding writes are document transactions.
+
 ### 5.7 Templates: project types and modules
 
 **Why types, not topics.** A template named after a topic (an olympiad, a novel) fits one project and is rebuilt for

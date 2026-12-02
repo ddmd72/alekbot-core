@@ -177,6 +177,7 @@ _DROP = object()
     (_set("log.line_format", _DROP), "log.line_format: required"),
     (_set("ledgers", {"path": "records.md"}), "ledgers: must be a list"),
     (_set("ledgers.0.path", "state.md"), "ledgers[0].path:"),
+    (_set("ledgers.0.path", "rules.md"), "ledgers[0].path:"),
     (_set("ledgers.0.path", "../records.md"), "ledgers[0].path:"),
     (_set("ledgers.0.path", "records.txt"), "ledgers[0].path:"),
     (_set("ledgers.1.path", "records.md"), "ledgers[1].path: 'records.md' is listed twice"),
