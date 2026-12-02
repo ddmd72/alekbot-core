@@ -165,6 +165,8 @@ FIELDS = {
     "PROPOSAL_MODULES_CHANGED": {"slug": "garden-plan"}, "PROPOSAL_MODEL_CHANGED": {"slug": "garden-plan"},
     "PROPOSAL_NOT_HERE": {"slug": "garden-plan"}, "CHANGE_FOLD_PENDING": {"slug": "garden-plan"},
     "ADD_FILE_UNREADABLE": {"path": "mistakes.md", "reason": "line 1 does not parse"},
+    "MODEL_NOT_SWITCHED": {"slug": "garden-plan", "model": "openai · eco"},
+    "MODEL_SWITCHED_NOT_FRESH": {"slug": "garden-plan", "model": "openai · eco"}, "RATIO_CLAUSE": {"ratio": "x0.05"},
     "TEXT_DRAFT_TURN": {"slug": "garden-plan", "part": "section Brief"},
     "TEXT_DRAFT_FOLD": {"slug": "garden-plan", "part": "section Brief"},
     "TEXT_REASON_LINE": {"reason": "the goal moved to spring"}, "TEXT_PART_BRIEF": {"heading": "Brief"},
@@ -208,6 +210,9 @@ PROJECT_CHANGE_KEY_NAMES = {
     "PROJECT_MODEL_SWITCHED_FRESH", "PROJECT_MODEL_FROM_NOW", "PROJECT_PROPOSAL_MODULES_CHANGED",
     "PROJECT_PROPOSAL_MODEL_CHANGED", "PROJECT_PROPOSAL_NOT_HERE", "PROJECT_CHANGE_FOLD_PENDING",
     "PROJECT_ADD_FILE_UNREADABLE",
+    # The fresh-start fix (a0b170d70) and the text review (1bba71518): a fresh switch whose fold failed, a fresh
+    # switch applied at once when no fold could be queued, and the price-ratio clause left out when unknown.
+    "PROJECT_MODEL_NOT_SWITCHED", "PROJECT_MODEL_SWITCHED_NOT_FRESH", "PROJECT_RATIO_CLAUSE",
 }
 
 
@@ -215,12 +220,12 @@ def test_the_new_keys_are_the_documented_ones():
     # 82 = the 62 below, less PROJECT_NOT_AVAILABLE_YET (replaced by PROJECT_TALK_INSTEAD: `$project model|brief|rules`
     # now tell the owner to say what he wants, alek-ops design project_conversational_management.md), plus the 21 keys of
     # the projects specialist's proposals, pinned by name; 101 = those 82 plus the 19 keys of a project's changes
-    # (S2-S5), pinned by name.
-    assert len(NEW_KEYS) == 101
+    # (S2-S5) and the 3 of the fresh-start fix and the ratio clause: 104, the 22 change keys pinned by name.
+    assert len(NEW_KEYS) == 104
     assert "PROJECT_NOT_AVAILABLE_YET" not in UIMessage.__members__
     new_names = {m.name for m in NEW_KEYS}
     assert len(PROJECT_PROPOSAL_KEY_NAMES) == 21 and PROJECT_PROPOSAL_KEY_NAMES <= new_names
-    assert len(PROJECT_CHANGE_KEY_NAMES) == 19 and PROJECT_CHANGE_KEY_NAMES <= new_names
+    assert len(PROJECT_CHANGE_KEY_NAMES) == 22 and PROJECT_CHANGE_KEY_NAMES <= new_names
     assert not PROJECT_CHANGE_KEY_NAMES & PROJECT_PROPOSAL_KEY_NAMES
     assert len(new_names - PROJECT_PROPOSAL_KEY_NAMES - PROJECT_CHANGE_KEY_NAMES) == 61
     # The 48th: the notice of an owner turn whose project record could not be read (no model runs). Each locale has its
@@ -237,7 +242,7 @@ def test_the_new_keys_are_the_documented_ones():
     assert all(mod.UI_STRINGS.get(UIMessage[name].value) for name in PROJECT_PROPOSAL_KEY_NAMES
                for mod in (en, uk, fr, es))
     assert {m.name for m in PROPOSAL_KEYS} == PROJECT_PROPOSAL_KEY_NAMES
-    # The 19 change keys: each present in every locale module itself, and each formats there with its documented
+    # The 22 change keys: each present in every locale module itself, and each formats there with its documented
     # fields (FIELDS) leaving no placeholder.
     for name in sorted(PROJECT_CHANGE_KEY_NAMES):
         for mod in (en, uk, fr, es):
