@@ -433,8 +433,8 @@ def _check_status(fold: FoldOutput, template: ProjectTemplate, closing: bool = F
     if not closing and fold.status in template.close_statuses:
         return [FoldViolation(
             FoldCheck.STATUS_SET_BY_CLOSE_ONLY,
-            f"status {fold.status!r} is set only by the owner's close of the project; keep the status as it stands "
-            f"(one of {[v for v in values if v not in template.close_statuses]})")]
+            f"status {fold.status!r} is set only by the owner's close of the project; propose one of "
+            f"{[v for v in values if v not in template.close_statuses]}")]
     return []
 
 
