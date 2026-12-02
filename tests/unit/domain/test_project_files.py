@@ -124,6 +124,20 @@ def test_skill_text_is_the_type_then_each_distinct_module_in_first_attach_order(
     assert _packages(skill="").skill_text("goal") == ""
 
 
+def test_skill_text_puts_the_common_text_after_the_type_and_before_the_modules():
+    packages = replace(_packages(agents={"learning": "Learning rules."}), common_text="Common rules.")
+    assert packages.skill_text("goal", ["learning"]) == "Skill text.\n\nCommon rules.\n\nLearning rules."
+    assert packages.skill_text("goal") == "Skill text.\n\nCommon rules."
+    assert replace(packages, common_text=" \n").skill_text("goal") == "Skill text."
+
+
+def test_the_shipped_procedure_is_the_same_text_on_every_load():
+    again = load_project_packages(PROJECT_PACKAGES_ROOT)
+    for project_type in ("goal", "area"):
+        modules = ["catalogue", "learning"]
+        assert again.skill_text(project_type, modules) == SHIPPED.skill_text(project_type, modules)
+
+
 @pytest.mark.parametrize("project_type, modules", [("work", []), ("goal", ["missing"])])
 def test_skill_text_refuses_an_unknown_type_or_module(project_type, modules):
     with pytest.raises(TemplateError):

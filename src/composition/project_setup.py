@@ -84,8 +84,8 @@ def build_projects(db_client: Any, env_config: EnvironmentConfig, *, session_sto
 
 
 def project_skill_source(packages: ProjectPackages) -> SkillSource:
-    """The project block's procedure for a project: its type's skill text and its modules' agent texts (the text is its
-    own version, so an attach rebuilds the block). None when there is no text, or when the record names a type or
+    """The project block's procedure for a project: its type's skill text, the common text and its modules' agent texts
+    (the text is its own version, so an attach rebuilds the block). None when there is no text, or when the record names a type or
     module no package holds (logged at ERROR: the block then carries no procedure)."""
     def source(project: Project) -> Optional[Tuple[str, str]]:
         try:

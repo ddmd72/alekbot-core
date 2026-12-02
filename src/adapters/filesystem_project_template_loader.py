@@ -5,6 +5,7 @@ Layout::
 
     types/<type>/      template.yaml (required), SKILL.md, FOLD.md, skeleton/ (holding state.md, required)
     modules/<module>/  module.yaml (required), AGENT.md, FOLD.md, skeleton/
+    common/            SKILL.md: the procedure every type carries after its own SKILL.md
 
 A package that cannot be used fails startup, naming the file and the reason (`TemplateError`): a YAML file that does
 not parse (a key written twice included) or does not describe a pack or module, a folder whose name differs from the
@@ -30,6 +31,7 @@ from ..domain.project_template import STATE_FILE, TemplateError
 PROJECT_PACKAGES_ROOT = Path(__file__).resolve().parent.parent / "skills" / "projects"
 TYPES_FOLDER = "types"
 MODULES_FOLDER = "modules"
+COMMON_FOLDER = "common"
 TEMPLATE_FILE = "template.yaml"
 MODULE_FILE = "module.yaml"
 SKILL_FILE = "SKILL.md"
@@ -84,7 +86,10 @@ def load_project_packages(root: Path) -> ProjectPackages:
         modules[spec.name] = ModulePackage(spec=spec, agent_text=_text(folder / AGENT_FILE),
                                            fold_text=_text(folder / FOLD_FILE), skeleton=_skeleton(folder / SKELETON_FOLDER))
         module_files[spec.name] = module_file
-    packages = ProjectPackages(types=types, modules=modules)
+    common = root / COMMON_FOLDER
+    if common.is_dir():
+        _only_known(common, (SKILL_FILE,))
+    packages = ProjectPackages(types=types, modules=modules, common_text=_text(common / SKILL_FILE))
     for project_type, template_file in type_files.items():
         _validate_type(packages, project_type, template_file, module_files)
     return packages

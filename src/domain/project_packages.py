@@ -7,7 +7,9 @@ its `FOLD.md` (what this kind of work must keep through a fold) and its `skeleto
 `projects/<slug>/` at creation). A module package is `src/skills/projects/modules/<module>/`: its spec
 (`module.yaml`, parsed by `parse_module_spec`), its `AGENT.md` (rule lines for the agent while working), its
 `FOLD.md` (rule lines for the fold) and its `skeleton/`. A text file the package does not ship is carried as empty
-text; nothing here supplies a text of its own. A module's registry file in its skeleton starts with one `#` heading
+text; nothing here supplies a text of its own. The common part is `src/skills/projects/common/SKILL.md`: how to work in
+any project room whatever its type (the gates code keeps, the project's files, modules, looking things up, other people,
+the owner's rules), written once instead of in every type's `SKILL.md`. A module's registry file in its skeleton starts with one `#` heading
 line naming the record's fields in order (the registry code reads a `#` line as no record), so the agent learns them
 from the file. A skeleton path or text may hold a module's placeholders (`{kind}.md`; `{prefix}` and `{fields}` in
 the catalogue's heading line), filled from the attach parameters by whoever copies it (`{fields}` joined with ` · `,
@@ -15,8 +17,8 @@ dropped with its separator when no own field is given).
 
 The loader (`src/adapters/filesystem_project_template_loader.py`) builds a `ProjectPackages`; `compose` is how a
 project's template is built from it (by the project's type and its attached modules with their parameters), and
-`skill_text` the procedure the project block carries (the type's `SKILL.md`, then each module's `AGENT.md`, §5.7
-"Composition").
+`skill_text` the procedure the project block carries (the type's `SKILL.md`, then the common `SKILL.md`, then each
+module's `AGENT.md`, §5.7 "Composition").
 
 The module holds several small types of one concept (the loaded packages) on purpose, waiving the one-public-class
 rule.
@@ -51,10 +53,12 @@ class ModulePackage:
 
 @dataclass(frozen=True)
 class ProjectPackages:
-    """Every type and module package loaded at startup, by type and by module name."""
+    """Every type and module package loaded at startup, by type and by module name, and the common skill text every
+    type's procedure carries after its own."""
 
     types: Mapping[ProjectType, TypePackage]
     modules: Mapping[str, ModulePackage]
+    common_text: str = ""
 
     def type_package(self, project_type: Union[ProjectType, str]) -> TypePackage:
         """The package of a type; TemplateError naming the known types when there is none."""
@@ -109,10 +113,12 @@ class ProjectPackages:
         return frozenset(headings)
 
     def skill_text(self, project_type: Union[ProjectType, str], module_names: Sequence[str] = ()) -> str:
-        """The project block's procedure: the type's skill text, then the agent text of each distinct module in the
-        order it was first attached (a catalogue attached twice has one text: it covers one catalogue or several);
-        empty texts are skipped, the rest joined by a blank line. TemplateError when the type or a module is unknown."""
-        texts = [self.type_package(project_type).skill_text]
+        """The project block's procedure: the type's skill text (it opens the room, so it comes first), then the
+        common text, then the agent text of each distinct module in the order it was first attached (a catalogue
+        attached twice has one text: it covers one catalogue or several); empty texts are skipped, the rest joined by a
+        blank line. A function of the loaded texts alone, so the block is the same on every rebuild. TemplateError when
+        the type or a module is unknown."""
+        texts = [self.type_package(project_type).skill_text, self.common_text]
         seen: List[str] = []
         for name in module_names:
             if name not in seen:
