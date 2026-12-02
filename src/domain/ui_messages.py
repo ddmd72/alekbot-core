@@ -320,6 +320,28 @@ class UIMessage(Enum):
     PROJECT_PROPOSAL_EXISTS = "project_proposal_exists"
     PROJECT_PROPOSAL_NO_PROJECT = "project_proposal_no_project"
     PROJECT_PROPOSAL_CHANGED = "project_proposal_changed"
+    # The projects specialist's changes of a project (draft kinds `attach`, `detach`, `model`, `unbind`): the notices
+    # ({reason} and {trade_off} are model text, sent literally), the buttons, the answers of the save, the line the
+    # next owner turn posts after a model switch, and the refusals of a re-attach and of a stale proposal.
+    PROJECT_ATTACH_DRAFT = "project_attach_draft"
+    PROJECT_DETACH_DRAFT = "project_detach_draft"
+    PROJECT_MODEL_DRAFT = "project_model_draft"
+    PROJECT_MODEL_FRESH_LINE = "project_model_fresh_line"
+    PROJECT_UNBIND_DRAFT = "project_unbind_draft"
+    PROJECT_ATTACH_BUTTON = "project_attach_button"
+    PROJECT_DETACH_BUTTON = "project_detach_button"
+    PROJECT_SWITCH_BUTTON = "project_switch_button"
+    PROJECT_SWITCH_FRESH_BUTTON = "project_switch_fresh_button"
+    PROJECT_UNBIND_BUTTON = "project_unbind_button"
+    PROJECT_MODULE_REMOVED = "project_module_removed"
+    PROJECT_MODEL_SWITCHED = "project_model_switched"
+    PROJECT_MODEL_SWITCHED_FRESH = "project_model_switched_fresh"
+    PROJECT_MODEL_FROM_NOW = "project_model_from_now"
+    PROJECT_PROPOSAL_MODULES_CHANGED = "project_proposal_modules_changed"
+    PROJECT_PROPOSAL_MODEL_CHANGED = "project_proposal_model_changed"
+    PROJECT_PROPOSAL_NOT_HERE = "project_proposal_not_here"
+    PROJECT_CHANGE_FOLD_PENDING = "project_change_fold_pending"
+    PROJECT_ADD_FILE_UNREADABLE = "project_add_file_unreadable"
     # A draft of a project's owner text (decision `project_owner_texts_by_draft.md`): the header of the literal notice
     # (by who drafted it), the reason line ({reason} is model text, sent literally), the part named ({heading} is the
     # template's Brief heading), the Save button, and every outcome of the save, by click or by `$project save`.

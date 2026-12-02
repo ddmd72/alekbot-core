@@ -118,7 +118,7 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
 
 ## Proyectos
 - `$project NAME TYPE` — convierte este canal de Slack en el espacio de trabajo de un trabajo largo: `goal` para un trabajo hacia un resultado que termina, `area` para algo que mantienes sin fin. Primero crea un canal privado nuevo para él e invítame (no un canal público ni compartido, no una conversación de grupo). Nada de lo que se dice allí pasa a tu memoria: se queda en el proyecto, y yo guardo los archivos del proyecto — en qué punto está el trabajo, su registro y todas las conversaciones anteriores — en `projects/NAME/` de tus archivos de trabajo. NAME: letras latinas minúsculas, dígitos y guiones.
-- O simplemente cuéntamelo: en un canal privado creado para el trabajo, o en tu chat principal, describe lo que quieres hacer y te propongo el proyecto entero (nombre, tipo, módulos, brief y modelo, con lo que cuesta el modelo), que creas con un solo botón. En el canal de un proyecto, dime qué cambiar en él.
+- O simplemente cuéntamelo: en un canal privado creado para el trabajo, o en tu chat principal, describe lo que quieres hacer y te propongo el proyecto entero (nombre, tipo, módulos, brief y modelo, con lo que cuesta el modelo), que creas con un solo botón. En el canal de un proyecto, dime qué cambiar: te propongo añadir o quitar un módulo, otro modelo (con su coste junto a tu ajuste habitual y lo que cuesta el primer mensaje con él) o liberar el canal; no cambia nada hasta que pulses el botón de la propuesta.
 - Módulos, al crear (`$project NAME TYPE MODULE ...`) o más tarde (`$project add MODULE`): `catalogue:kind=people,fields=role,contact` lleva una ficha por cada cosa con nombre de un mismo tipo (personas, fuentes, términos) con los campos que elijas; `learning` lleva el material para repasar y los errores que dejar de cometer.
 - `$project` — qué proyecto tiene este canal; `$project list` (en tu chat principal) — tus proyectos, los tipos y los módulos.
 - `$project NAME` en otro canal — mueve allí un proyecto; la conversación continúa.
@@ -403,6 +403,25 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.PROJECT_PROPOSAL_EXISTS.value: "No se ha creado: ya tienes un proyecto `{slug}`. Pídeme que convierta este canal en su sala de trabajo, o que proponga otro nombre.",
     UIMessage.PROJECT_PROPOSAL_NO_PROJECT.value: "No se ha hecho: ya no tienes ningún proyecto `{slug}`.",
     UIMessage.PROJECT_PROPOSAL_CHANGED.value: "No se ha hecho, algo cambió desde la propuesta: {reason}. Pídeme una nueva.",
+    UIMessage.PROJECT_ATTACH_DRAFT.value: "Propuesta para el proyecto `{slug}`: añadir el módulo `{module}`. Por qué: {reason} No cambia nada hasta que pulses «Añadir módulo» o pegues el comando que sigue.",
+    UIMessage.PROJECT_DETACH_DRAFT.value: "Propuesta para el proyecto `{slug}`: quitar el módulo `{module}`. Por qué: {reason}\nLo que se queda: sus archivos ({files}), como archivos normales que ya no mantengo.\nLo que se va: sus secciones del estado del proyecto ({sections}), en el próximo resumen.\nSi lo añades otra vez más adelante, recupero sus archivos si todavía se leen correctamente. No cambia nada hasta que pulses «Quitar módulo» o pegues el comando que sigue.",
+    UIMessage.PROJECT_MODEL_DRAFT.value: "Propuesta para el proyecto `{slug}`: usar {model} en lugar de {current}; coste {cost}, {ratio} el precio de tu ajuste principal. Por qué: {reason}\nLo que cambias: {trade_off}\nCoste único: el primer mensaje con el nuevo modelo vuelve a leer toda la conversación del proyecto sin la caché, así que ese mensaje cuesta más de lo habitual. El cambio se aplica desde tu próximo mensaje. No cambia nada hasta que pulses «Cambiar» o pegues el comando que sigue.",
+    UIMessage.PROJECT_MODEL_FRESH_LINE.value: "«Cambiar y empezar de nuevo» además resume la conversación hasta ahora en los archivos del proyecto, como `$new`, para que el nuevo modelo trabaje desde los archivos y no desde toda la conversación.",
+    UIMessage.PROJECT_UNBIND_DRAFT.value: "Propuesta: que este canal vuelva a ser un chat normal. El proyecto `{slug}` y sus archivos se quedan, y la conversación mantenida aquí se resume primero en ellos. Para abrirlo otra vez, envía `$project {slug}` en otro canal, o dime allí que el canal es para él. Por qué: {reason} No cambia nada hasta que pulses «Desvincular» o pegues el comando que sigue.",
+    UIMessage.PROJECT_ATTACH_BUTTON.value: "Añadir módulo",
+    UIMessage.PROJECT_DETACH_BUTTON.value: "Quitar módulo",
+    UIMessage.PROJECT_SWITCH_BUTTON.value: "Cambiar",
+    UIMessage.PROJECT_SWITCH_FRESH_BUTTON.value: "Cambiar y empezar de nuevo",
+    UIMessage.PROJECT_UNBIND_BUTTON.value: "Desvincular",
+    UIMessage.PROJECT_MODULE_REMOVED.value: "El módulo `{module}` se ha quitado del proyecto `{slug}`. Sus archivos se quedan como archivos normales; sus secciones salen del estado del proyecto en el próximo resumen. Dejo de seguir sus reglas desde tu próximo mensaje.",
+    UIMessage.PROJECT_MODEL_SWITCHED.value: "El proyecto `{slug}` usa {model} desde tu próximo mensaje.",
+    UIMessage.PROJECT_MODEL_SWITCHED_FRESH.value: "El proyecto `{slug}` usa {model} desde tu próximo mensaje, y la conversación hasta ahora se está resumiendo en sus archivos.",
+    UIMessage.PROJECT_MODEL_FROM_NOW.value: "Desde este mensaje: {model}.",
+    UIMessage.PROJECT_PROPOSAL_MODULES_CHANGED.value: "No se ha hecho: los módulos del proyecto `{slug}` cambiaron desde esta propuesta. Pídemelo otra vez si todavía lo quieres.",
+    UIMessage.PROJECT_PROPOSAL_MODEL_CHANGED.value: "No se ha hecho: el modelo del proyecto `{slug}` cambió desde esta propuesta. Pídemelo otra vez si todavía lo quieres.",
+    UIMessage.PROJECT_PROPOSAL_NOT_HERE.value: "No se ha hecho: este canal ya no es la sala de trabajo del proyecto `{slug}`.",
+    UIMessage.PROJECT_CHANGE_FOLD_PENDING.value: "La sesión del proyecto `{slug}` se está resumiendo ahora mismo. Pulsa el botón otra vez en unos minutos, cuando haya terminado.",
+    UIMessage.PROJECT_ADD_FILE_UNREADABLE.value: "El módulo no se ha añadido: el proyecto ya tiene un archivo `{path}`, y no se lee como un archivo de este módulo ({reason}). Primero corrige o mueve ese archivo (puedes pedírmelo) y luego inténtalo otra vez.",
     UIMessage.PROJECT_TEXT_DRAFT_TURN.value: 'Borrador: {part} del proyecto {slug}. El texto nuevo completo está en el archivo de arriba. Aún no ha cambiado nada: solo se guarda si pulsas Guardar o pegas el comando que sigue.',
     UIMessage.PROJECT_TEXT_DRAFT_FOLD.value: 'El resumen del proyecto {slug} propone un texto nuevo: {part}. El texto completo está en el archivo de arriba. No ha cambiado nada: solo se guarda si pulsas Guardar o pegas el comando que sigue.',
     UIMessage.PROJECT_TEXT_REASON_LINE.value: 'Por qué: {reason}',

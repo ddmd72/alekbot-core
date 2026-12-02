@@ -123,7 +123,8 @@ async def post_project_draft_to(channel: Any, data: Mapping[str, Any], strings: 
     file, then the project, the part and the reason in a literal message; for a new project its Brief as the file; a
     bind has no file), then the `$project save` command alone. On a platform with buttons and with `buttons` wired,
     the command message carries one button labelled for its kind («Save», «Create project here», «Create without a
-    channel», «Bind here») whose press saves as the pasted command does; when that post fails (logged) the command is
+    channel», «Bind here», «Add module», «Remove module», «Switch», «Unbind»; a model switch that offers it also
+    «Switch and start fresh») whose press saves as the pasted command does; when that post fails (logged) the command is
     sent alone. A failure of the notice is raised and no command is sent: the owner never saves text they were not
     shown."""
     notice, command = render_project_draft(data, strings)
@@ -135,7 +136,9 @@ async def post_project_draft_to(channel: Any, data: Mapping[str, Any], strings: 
     if buttons is not None and platform in PROJECT_SAVE_BUTTON_PLATFORMS:
         try:
             label = project_button_label(str(data.get("kind") or ""), bool(data.get("channel", True)))
-            message = project_save_button(str(data.get("slug") or ""), str(data.get("code") or ""), strings(label))
+            fresh = strings(UIMessage.PROJECT_SWITCH_FRESH_BUTTON) if data.get("fresh") else None
+            message = project_save_button(str(data.get("slug") or ""), str(data.get("code") or ""), strings(label),
+                                          fresh)
             if thread_id:
                 await buttons.post_reply(platform, channel.channel_id, message, thread_id)
             else:

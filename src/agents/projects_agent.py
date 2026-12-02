@@ -4,8 +4,10 @@ Projects Agent
 
 The projects specialist behind `manage_project` (alek-ops design `project_conversational_management.md`, slice S1):
 the owner's projects, reached by Smart with a natural-language instruction (the owner's own description of the work, or
-his question about a project). It runs its own DelegationEngine loop over four local tools
-(`infrastructure/project_management_tools.py`): two reads and two proposals, and delegates nothing.
+his question about a project). It runs its own DelegationEngine loop over its local tools
+(`infrastructure/project_management_tools.py`): two reads and the proposals the place offers (a new project or a bind
+outside a project's channel; a module attached or removed, another model or the channel unbound inside it), and
+delegates nothing.
 
 The principle it serves: the owner describes the work; the specialist proposes the whole setup (name, type, modules,
 Brief, model) with a reason for each part; the owner confirms with one click. Nobody remembers a module name or a tier.
@@ -50,7 +52,11 @@ from ..domain.project_management_texts import (
     GET_PROJECT_TOOL,
     LIST_PROJECTS_TOOL,
     PROPOSE_BIND_TOOL,
+    PROPOSE_MODEL_TOOL,
+    PROPOSE_MODULE_ATTACH_TOOL,
+    PROPOSE_MODULE_DETACH_TOOL,
     PROPOSE_NEW_PROJECT_TOOL,
+    PROPOSE_UNBIND_TOOL,
     render_place,
 )
 from ..domain.project_proposal import ProjectPlace
@@ -68,7 +74,11 @@ from ..infrastructure.project_management_tools import (
     make_get_project_handler,
     make_list_projects_handler,
     make_propose_bind_handler,
+    make_propose_model_handler,
+    make_propose_module_attach_handler,
+    make_propose_module_detach_handler,
     make_propose_new_project_handler,
+    make_propose_unbind_handler,
 )
 from ..ports.llm_port import AgentExecutionContext
 from ..utils.logger import logger
@@ -257,6 +267,21 @@ class ProjectsAgent(BaseAgent):
         async def propose_bind(slug: str, reason: str) -> Any:
             return await service.propose_bind(user_id, place, slug=slug, reason=reason)
 
+        async def attach(args: Mapping[str, Any]) -> Any:
+            return await service.propose_module_attach(user_id, place, module=args["module"], reason=args["reason"])
+
+        async def detach(args: Mapping[str, Any]) -> Any:
+            return await service.propose_module_detach(user_id, place, module=args["module"], reason=args["reason"])
+
+        async def model(args: Mapping[str, Any]) -> Any:
+            return await service.propose_model(
+                user_id, place, provider=args["provider"], tier=args["tier"],
+                thinking_effort=args.get("thinking_effort"), reason=args["reason"], trade_off=args["trade_off"],
+                offer_fresh_start=args["offer_fresh_start"])
+
+        async def unbind(args: Mapping[str, Any]) -> Any:
+            return await service.propose_unbind(user_id, place, reason=args["reason"])
+
         async def read_one(slug: Optional[str]) -> str:
             return await service.project_view(user_id, place, slug)
 
@@ -268,6 +293,10 @@ class ProjectsAgent(BaseAgent):
             LIST_PROJECTS_TOOL: make_list_projects_handler(read_all),
             PROPOSE_NEW_PROJECT_TOOL: make_propose_new_project_handler(propose_new),
             PROPOSE_BIND_TOOL: make_propose_bind_handler(propose_bind),
+            PROPOSE_MODULE_ATTACH_TOOL: make_propose_module_attach_handler(attach),
+            PROPOSE_MODULE_DETACH_TOOL: make_propose_module_detach_handler(detach),
+            PROPOSE_MODEL_TOOL: make_propose_model_handler(model),
+            PROPOSE_UNBIND_TOOL: make_propose_unbind_handler(unbind),
         }
 
     async def _run(self, engine_run: Any, deadline: float, user_id: str) -> Tuple[Optional[DelegationResult], bool]:

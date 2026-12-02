@@ -1,7 +1,7 @@
 """Project drafts (decision project_owner_texts_by_draft.md; alek-ops design project_conversational_management.md): the one
 draft store, the drafter and applier of the owner texts (`ProjectTextService`, the `brief` and `rules` kinds), the
-projects specialist's service, which reads projects and drafts and applies new projects and bindings
-(`ProjectManagementService`, the `create` and `bind` kinds), and the one save (`ProjectDraftService`), which dispatches a
+projects specialist's service, which reads projects and drafts and applies new projects, bindings and the changes of a
+project (`ProjectManagementService`, the `create`, `bind`, `attach`, `detach`, `model` and `unbind` kinds), and the one save (`ProjectDraftService`), which dispatches a
 draft to the applier of its kind. Built after the `$project` service (the management service writes through it) and
 the container (the workspace and its store, the shared security port). Without working files (a project's files live
 there) none is built; without the `$project` service the management service is not built and its kinds have no
@@ -65,6 +65,7 @@ def build_project_drafts(db_client: Any, env_config: EnvironmentConfig, projects
             store=projects.store, packages=projects.packages, drafts=drafts, commands=management.commands,
             bindings=management.bindings, notification_state=management.notification_state, security=security,
             catalogue=management.catalogue, main_setting=management.main_setting)
-        appliers[ProjectDraftKind.CREATE] = manager
-        appliers[ProjectDraftKind.BIND] = manager
+        for kind in (ProjectDraftKind.CREATE, ProjectDraftKind.BIND, ProjectDraftKind.ATTACH, ProjectDraftKind.DETACH,
+                     ProjectDraftKind.MODEL, ProjectDraftKind.UNBIND):
+            appliers[kind] = manager
     return ProjectDrafts(texts=texts, service=ProjectDraftService(drafts, appliers=appliers), management=manager)

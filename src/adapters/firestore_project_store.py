@@ -42,6 +42,7 @@ from ..domain.project import (
     AttachedModule,
     FoldBaseline,
     ModuleAttach,
+    ModuleDetach,
     FoldPathRecord,
     PendingFold,
     Project,
@@ -296,8 +297,51 @@ class FirestoreProjectStore(ProjectStorePort):
     async def set_bound_channel(self, user_id: str, slug: str, channel_id: Optional[str]) -> bool:
         return await self._update(user_id, slug, {"bound_channel": channel_id})
 
-    async def set_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting) -> bool:
-        return await self._update(user_id, slug, {"execution": {**setting.model_dump(), "tier": setting.tier.value}})
+    async def detach_module(self, user_id: str, slug: str, module: AttachedModule, *,
+                            expected: Sequence[AttachedModule]) -> ModuleDetach:
+        ref = self._ref(user_id, slug)
+        wanted = [m.model_dump() for m in expected]
+        target = module.model_dump()
+
+        @firestore.async_transactional
+        async def _detach(transaction: Any) -> ModuleDetach:
+            snap = await self._read_record(ref, transaction)
+            if not snap.exists:
+                return ModuleDetach.NO_PROJECT
+            data = snap.to_dict()
+            if data.get("pending_fold_id") is not None:
+                return ModuleDetach.FOLD_PENDING
+            modules = [AttachedModule(**m).model_dump() for m in data.get("modules") or []]
+            if modules != wanted or target not in modules:
+                return ModuleDetach.CHANGED
+            modules.remove(target)
+            transaction.update(ref, {"modules": modules})
+            return ModuleDetach.DETACHED
+
+        outcome: ModuleDetach = await _detach(self._db.transaction())
+        logger.info("[ProjectStore] %s detach %s: %s", project_record_id(user_id, slug), module.name, outcome.value)
+        return outcome
+
+    async def set_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting, *,
+                            announce: bool = False) -> bool:
+        changes: Dict[str, Any] = {"execution": {**setting.model_dump(), "tier": setting.tier.value}}
+        if announce:
+            changes["model_notice"] = True
+        return await self._update(user_id, slug, changes)
+
+    async def claim_model_notice(self, user_id: str, slug: str) -> bool:
+        ref = self._ref(user_id, slug)
+
+        @firestore.async_transactional
+        async def _claim(transaction: Any) -> bool:
+            snap = await self._read_record(ref, transaction)
+            if not snap.exists or not snap.to_dict().get("model_notice"):
+                return False
+            transaction.update(ref, {"model_notice": False})
+            return True
+
+        claimed: bool = await _claim(self._db.transaction())
+        return claimed
 
     async def mark_owner_turn_started(self, user_id: str, slug: str, started_at: datetime) -> bool:
         ref = self._ref(user_id, slug)

@@ -59,7 +59,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping, NoReturn, Optional, Sequence, Set, Tuple
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, FrozenSet, List, Mapping, NoReturn, Optional, Sequence, Set, Tuple
 
 from ..domain.agent import AgentResponse, AgentStatus
 from ..domain.cloud_task_delivery import CloudTaskDelivery
@@ -200,6 +200,7 @@ class _Fold:
     fold_date: date
     session_start: date
     note_paths: List[str]          # relative to the project folder
+    dropped: FrozenSet[str] = frozenset()   # the headings modules bring (a detached module's sections leave the state)
 
     @property
     def slug(self) -> str:
@@ -219,7 +220,8 @@ class _Fold:
                       for ledger in self.template.registries()}
         return apply_fold(texts.get(self.path(STATE_FILE), ""), fold, self.template, self.seqs, self.fold_date,
                           session_start=self.session_start, retired_ids=retired_ids_from_log(log, self.template),
-                          registries=registries, note_paths=self.note_paths, project_name=self.slug)
+                          registries=registries, note_paths=self.note_paths, project_name=self.slug,
+                          dropped_headings=self.dropped)
 
 
 def _one_line(violations: Sequence[FoldViolation]) -> str:
@@ -342,7 +344,8 @@ class ProjectFoldTask:
         baseline = await self._baseline(run)
         now = self._clock()
         fold_ctx = _Fold(project=project, template=template, baseline=baseline, seqs=seqs, fold_date=_utc_day(now),
-                         session_start=_utc_day(session.turns[0].created_at), note_paths=[])
+                         session_start=_utc_day(session.turns[0].created_at), note_paths=[],
+                         dropped=self._packages.module_headings())
         live = await self._read_inputs(run, fold_ctx)
         rules = await self._files.live(run.user_id, project_rules_path(run.slug))   # read only: the fold never writes it
         blocks = self._blocks(fold_ctx, live.texts, session.turns, rules[0] if rules is not None else "")
@@ -673,7 +676,7 @@ class _Applier:
         self.turns = turns
         self.ctx = _Fold(project=self.project, template=self.template, baseline=baseline, seqs=seqs,
                          fold_date=_utc_day(pending.stored_at), session_start=_utc_day(turns[0].created_at),
-                         note_paths=list(pending.note_paths))
+                         note_paths=list(pending.note_paths), dropped=t._packages.module_headings())
         for path, generation in pending.run_inputs.items():
             text = await t._files.read_at(self.user_id, path, generation)
             if text is None:        # U5: the version the fold read is gone; the path is a conflict

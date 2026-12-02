@@ -3,7 +3,8 @@ names, the lines it answers with when it may not run, what it is told about wher
 read tools return. English: the orchestrator and the specialist read them, never the owner directly.
 
 Public interface:
-    GET_PROJECT_TOOL, LIST_PROJECTS_TOOL, PROPOSE_NEW_PROJECT_TOOL, PROPOSE_BIND_TOOL
+    GET_PROJECT_TOOL, LIST_PROJECTS_TOOL, PROPOSE_NEW_PROJECT_TOOL, PROPOSE_BIND_TOOL, PROPOSE_MODULE_ATTACH_TOOL,
+    PROPOSE_MODULE_DETACH_TOOL, PROPOSE_MODEL_TOOL, PROPOSE_UNBIND_TOOL
     ANSWER_UNAVAILABLE_TURN, ANSWER_UNAVAILABLE_PLACE, ANSWER_UNAVAILABLE_SYSTEM, ANSWER_EMPTY, ANSWER_CUT,
     ANSWER_CUT_BEFORE_ANY_TOOL, ANSWER_RESULTS_HEAD, ANSWER_NOTE_HEAD, ERROR_FAILED
     render_place(place) -> str                       the state block's line on where the turn is
@@ -22,6 +23,10 @@ GET_PROJECT_TOOL = "get_project"
 LIST_PROJECTS_TOOL = "list_projects"
 PROPOSE_NEW_PROJECT_TOOL = "propose_new_project"
 PROPOSE_BIND_TOOL = "propose_bind"
+PROPOSE_MODULE_ATTACH_TOOL = "propose_module_attach"
+PROPOSE_MODULE_DETACH_TOOL = "propose_module_detach"
+PROPOSE_MODEL_TOOL = "propose_model"
+PROPOSE_UNBIND_TOOL = "propose_unbind"
 
 ANSWER_UNAVAILABLE_TURN = (
     "Tool note: project management runs only on the owner's own message in Slack, reached straight from that turn. "
@@ -41,8 +46,9 @@ ERROR_FAILED = "Tool error: the projects could not be read just now. Nothing was
 _PLACES = {
     ProjectPlaceKind.PROJECT: (
         "This turn is in the channel of the owner's project {slug}: its workroom. Read that project when asked about "
-        "it. Nothing else is proposed here: the channel already holds this project, so a new project starts in a new "
-        "channel or in the owner's main chat, and the list of all projects answers only in the main chat."),
+        "it, and propose its changes here: a module attached or removed, another model, or this channel unbound. A "
+        "new project starts in a new channel or in the owner's main chat, and the list of all projects answers only "
+        "in the main chat."),
     ProjectPlaceKind.UNBOUND: (
         "This turn is in a channel bound to nothing, which passed every check a project's workroom needs. Here you can "
         "propose a new project with this channel as its workroom, or propose binding one of the owner's existing "
@@ -69,18 +75,26 @@ def _channel(project: Project, show_channel: bool, here: Optional[str]) -> str:
 
 def render_project(project: Project, *, snapshot_sections: Sequence[Tuple[str, str]], model_cost: str, show_channel: bool,
                    here: Optional[str] = None) -> str:
-    """One project: type, modules, model with its cost, channel (named only where `show_channel`), folds so far,
-    whether a fold is running, then the named sections of the state as the current session started from it."""
+    """One project: type, modules, model with its cost, channel (named only where `show_channel`), folds so far, the
+    turns of the current session, whether a fold is running, then the named sections of the state as the current
+    session started from it."""
     modules = ", ".join(render_module(m) for m in project.modules) or "none"
     lines = [
         f"Project {project.slug}: type {project.template}; modules: {modules}; model: {render_model(project.execution)}"
         f" ({model_cost}); channel: {_channel(project, show_channel, here)}; folds so far: "
         f"{project.session.generation}; a fold is being written now: "
-        f"{'yes' if project.pending_fold_id is not None else 'no'}.",
+        f"{'yes' if project.pending_fold_id is not None else 'no'}. Turns in the current session: "
+        f"{_session_turns(project)}.",
     ]
     for heading, body in snapshot_sections:
         lines.append(f"{heading} (as this session started):\n{body if body else '-'}")
     return "\n".join(lines)
+
+
+def _session_turns(project: Project) -> int:
+    """The turns of the current generation: the kept ones and every one from `active_from_seq`."""
+    state = project.session
+    return len(state.kept_seqs) + max(state.next_seq - state.active_from_seq, 0)
 
 
 def render_project_list(projects: Sequence[Project]) -> str:

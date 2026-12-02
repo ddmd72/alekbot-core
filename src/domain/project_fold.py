@@ -37,7 +37,9 @@ The state merge, by section class (`project_template.SectionClass`):
   removed item (`T07 rest`); other lines of the section are kept and count for nothing;
 - owner-only: untouched.
 Text before the first heading and sections the template does not name are kept, each after the template section it
-followed. A template section missing from the old state is re-created (empty unless the fold fills it).
+followed, except a section a module brings that the template no longer holds (`dropped_headings`: left over from a
+detached module), which is dropped and whose lines count for nothing. A template section missing from the old state is
+re-created (empty unless the fold fills it).
 
 The id set. An item id counts wherever it leads a line outside the regenerated sections (itemised, owner-only, unnamed
 sections, the text before the first heading), so text moved out of an itemised section by a broken heading is still
@@ -221,24 +223,26 @@ def parse_fold_output(raw: str) -> FoldOutput:
 def apply_fold(previous_state: str, fold: FoldOutput, template: ProjectTemplate, session_seqs: Collection[int],
                fold_date: date, *, session_start: Optional[date] = None, retired_ids: Collection[str] = (),
                registries: Optional[Mapping[str, RegistryInput]] = None, note_paths: Collection[str] = (),
-               project_name: Optional[str] = None) -> FoldApplication:
+               project_name: Optional[str] = None, dropped_headings: Collection[str] = ()) -> FoldApplication:
     """Merge the fold into `previous_state` and run every check (merge violations first, then the post-fold checks).
     A model log line must be dated from `session_start` (default: `fold_date`) to `fold_date`; `retired_ids` are the
     ids retired by earlier folds, which an `add` may not reuse. `registries` holds every registry of the template by
     path (ValueError when one is missing), `note_paths` the note files that exist now (`topics/<topic>.md`), and
-    `project_name` the name the Passport shows (default: the template's name)."""
+    `project_name` the name the Passport shows (default: the template's name), and `dropped_headings` the headings a
+    module brings (`ProjectPackages.module_headings`): a section of one the template does not hold is dropped."""
     registry = apply_registries(template, registries or {}, fold.records, fold_date)
 
     def views(state_text: str) -> Dict[str, str]:
         return _view_texts(state_text, template, fold.status, fold_date, registry.records,
                            project_name or template.name)
 
+    dropped = frozenset(dropped_headings) - set(template.headings())
     state_text, retired_lines, merge_violations, warnings = _merge(
-        previous_state, fold, template, fold_date, session_turns=len(session_seqs), views=views)
+        previous_state, fold, template, fold_date, session_turns=len(session_seqs), views=views, dropped=dropped)
     model_log = _check_model_log(fold, template, session_start or fold_date, fold_date)
     log_lines = tuple(fold.log) + tuple(retired_lines) + registry.log_lines
     checks = check_fold(previous_state, state_text, log_lines, fold, template, session_seqs, retired_ids=retired_ids,
-                        note_paths=note_paths)
+                        note_paths=note_paths, dropped=dropped)
     contradictions, flagged = _check_contradictions(fold, template, registries or {}, registry.records)
     warnings.extend(_old_items_unreadable(state_text, fold, template))
     return FoldApplication(state_text=state_text, log_lines=log_lines,
@@ -309,13 +313,15 @@ def _check_id_homes(blocks: Sequence["_Block"], template: ProjectTemplate) -> Li
 
 def check_fold(previous_state: str, new_state: str, log_lines: Sequence[str], fold: FoldOutput,
                template: ProjectTemplate, session_seqs: Collection[int], *,
-               retired_ids: Collection[str] = (), note_paths: Collection[str] = ()) -> List[FoldViolation]:
+               retired_ids: Collection[str] = (), note_paths: Collection[str] = (),
+               dropped: Collection[str] = ()) -> List[FoldViolation]:
     """The post-fold checks: `check_state` on the new state; no item id of the old state gone unless a `[retired]`
     line of `log_lines` names it, and no retired id still present; no `add` of an id in `retired_ids`; every log line
     in the template's format with a known tag and a real date; every `keep` and `off_topic` number a turn of the session
     being folded, listed once in one of the two. Then the typed rules (module docstring): the status, the decision
     rules, the fields of added and updated items, the appends' paths and the Area's topic links (`note_paths`: the
-    note files that exist)."""
+    note files that exist). Lines of the old state's `dropped` sections (left over from a detached module, dropped by
+    the merge) count for nothing."""
     violations = check_state(new_state, template)
     log_format = template.log_line_format
     retired_now: Set[str] = set()
@@ -333,7 +339,7 @@ def check_fold(previous_state: str, new_state: str, log_lines: Sequence[str], fo
             violations.append(FoldViolation(FoldCheck.LOG_DATE_INVALID, f"log line {line!r}: {day!r} is not a date"))
         if tag == RETIRED_TAG:
             retired_now.add(text.split()[0])
-    before = _all_ids(previous_state, template)
+    before = _all_ids(previous_state, template, skip=dropped)
     after = _all_ids(new_state, template)
     for item_id in sorted(before - after - retired_now):
         violations.append(FoldViolation(
@@ -805,16 +811,18 @@ def _holds_items(heading: Optional[str], template: ProjectTemplate) -> bool:
     return section is None or section.section_class is SectionClass.ITEMISED
 
 
-def _all_ids(state_text: str, template: ProjectTemplate) -> Set[str]:
-    """The id set of a state: ids leading a line of a block that holds items (`_holds_items`)."""
+def _all_ids(state_text: str, template: ProjectTemplate, skip: Collection[str] = ()) -> Set[str]:
+    """The id set of a state: ids leading a line of a block that holds items (`_holds_items`), outside `skip`."""
     blocks, _ = _split(state_text, template)
-    return _loose_ids([line for b in blocks if _holds_items(b.heading, template) for line in b.lines], template)
+    return _loose_ids([line for b in blocks if b.heading not in skip and _holds_items(b.heading, template)
+                       for line in b.lines], template)
 
 
 # --- the merge -------------------------------------------------------------------------------------------------------
 
 def _merge(previous_state: str, fold: FoldOutput, template: ProjectTemplate, fold_date: date, *,
            session_turns: int = 0, views: Optional[Callable[[str], Mapping[str, str]]] = None,
+           dropped: Collection[str] = (),
            ) -> Tuple[str, List[str], List[FoldViolation], List[FoldViolation]]:
     violations: List[FoldViolation] = []
     warnings: List[FoldViolation] = []
@@ -833,6 +841,8 @@ def _merge(previous_state: str, fold: FoldOutput, template: ProjectTemplate, fol
     carried: Dict[Optional[str], List[_Block]] = {None: []}
     anchor: Optional[str] = None
     for block in blocks[1:]:
+        if block.heading in dropped:     # a detached module's section: it leaves the state
+            continue
         if block.heading not in known:  # a section the template does not name: kept after the one it followed
             carried[anchor].append(block)
         elif block.heading not in bodies:

@@ -5,17 +5,20 @@ The owner saves a draft by the Save click (`ProjectDraftSaveChoice`) or by `$pro
 reads the draft under the owner's own id (another user's code is never found), hands it to the applier of its kind and,
 once the applier wrote, deletes it. The applier re-runs every check of its kind before it writes and refuses with
 `ProjectDraftRefused`; a refusal leaves the draft in place. Today's appliers: `ProjectTextService` for `brief` and
-`rules`, `ProjectManagementService` for `create` and `bind` (those answer with the `$project` reply of what they did,
-carried on the result as `reply`). A kind with no applier (the composition left it out) is refused as unavailable and
-logged at ERROR.
+`rules`, `ProjectManagementService` for the projects specialist's kinds (`create`, `bind`, `attach`, `detach`, `model`,
+`unbind`; those answer with the `$project` reply of what they did, carried on the result as `reply`). A save may carry
+an option the kind offers as a second button (`SAVE_OPTIONS`: a `model` switch that also starts fresh); an option the
+kind does not offer is refused as no such draft, and only a save with an option hands it to the applier. A kind with
+no applier (the composition left it out) is refused as unavailable and logged at ERROR.
 
 Drafts are written by the drafters themselves through the one store (`ProjectDraftRepository.store_draft`).
 """
-from typing import Mapping, Optional, Protocol, Union
+from typing import Mapping, Optional, Protocol, Union, cast
 
 from ..domain.exceptions import ProjectDraftRefused
 from ..domain.project_command import ProjectReply
 from ..domain.project_draft import ProjectDraft, ProjectDraftKind, ProjectDraftSaved, SaveOutcome, SaveRefusal
+from ..domain.project_draft_receipt import option_allowed
 from ..ports.project_draft_repository import ProjectDraftRepository
 from ..utils.logger import logger
 
@@ -27,6 +30,13 @@ class ProjectDraftApplier(Protocol):
     async def apply(self, draft: ProjectDraft, code: str) -> Union[SaveOutcome, ProjectReply]: ...
 
 
+class ProjectDraftOptionApplier(Protocol):
+    """An applier whose kinds take a save option (`SAVE_OPTIONS`)."""
+
+    async def apply(self, draft: ProjectDraft, code: str,
+                    option: Optional[str] = None) -> Union[SaveOutcome, ProjectReply]: ...
+
+
 class ProjectDraftService:
     """See the module docstring."""
 
@@ -34,18 +44,20 @@ class ProjectDraftService:
         self._drafts = drafts
         self._appliers = dict(appliers)
 
-    async def save(self, user_id: str, code: str) -> ProjectDraftSaved:
-        """Apply the draft `code` of `user_id`; `ProjectDraftRefused` when there is none, when its kind has no
-        applier, or when the applier refused. Backend errors propagate."""
+    async def save(self, user_id: str, code: str, option: Optional[str] = None) -> ProjectDraftSaved:
+        """Apply the draft `code` of `user_id` (with `option`, a second button's save); `ProjectDraftRefused` when there
+        is none, when its kind takes no such option, when its kind has no applier, or when the applier refused.
+        Backend errors propagate."""
         draft = await self._drafts.get_draft(user_id, code)
-        if draft is None:
+        if draft is None or not option_allowed(draft.kind, option):
             raise ProjectDraftRefused(SaveRefusal.NOT_FOUND)
         applier = self._appliers.get(draft.kind)
         if applier is None:
             logger.error("[ProjectDraft] draft %s of %s has kind %s, which no applier serves", code, user_id[:8],
                          draft.kind.value)
             raise ProjectDraftRefused(SaveRefusal.UNAVAILABLE, draft)
-        applied = await applier.apply(draft, code)
+        applied = (await applier.apply(draft, code) if option is None
+                   else await cast(ProjectDraftOptionApplier, applier).apply(draft, code, option))
         reply: Optional[ProjectReply] = applied if isinstance(applied, ProjectReply) else None
         outcome = SaveOutcome.APPLIED if reply is not None else applied
         try:

@@ -7,6 +7,7 @@ from ..domain.project import (
     AttachedModule,
     FoldBaseline,
     ModuleAttach,
+    ModuleDetach,
     PendingFold,
     Project,
     ProjectExecutionSetting,
@@ -73,8 +74,23 @@ class ProjectStorePort(ABC):
         stale); else `modules` becomes `modules + [module]` and `ATTACHED`. Nothing is written on any other outcome."""
 
     @abstractmethod
-    async def set_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting) -> bool:
-        """Replace the execution setting; False when there is no such project."""
+    async def detach_module(self, user_id: str, slug: str, module: AttachedModule, *,
+                            expected: Sequence[AttachedModule]) -> ModuleDetach:
+        """Remove `module` (its first equal entry) from the record's `modules`, in one transaction with the record
+        read: `NO_PROJECT` when there is no such project; `FOLD_PENDING` when a pending fold is stored (it was computed
+        with the module); `CHANGED` when the record's modules are not `expected` (the list the caller read and checked),
+        or `module` is not among them; else `DETACHED`. Nothing is written on any other outcome."""
+
+    @abstractmethod
+    async def set_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting, *,
+                            announce: bool = False) -> bool:
+        """Replace the execution setting; with `announce`, also set `model_notice` (the next owner turn tells the
+        owner the model it now runs on). False when there is no such project."""
+
+    @abstractmethod
+    async def claim_model_notice(self, user_id: str, slug: str) -> bool:
+        """Clear `model_notice` in one transaction with its read: True when it was set (the caller posts the notice,
+        once); False when it was not, or there is no such project."""
 
     @abstractmethod
     async def mark_owner_turn_started(self, user_id: str, slug: str, started_at: datetime) -> bool:

@@ -142,7 +142,7 @@ Send a command yourself, as its own message starting with `$`: it runs at once, 
 
 ## Projects
 - `$project NAME TYPE` — turns this Slack channel into the workroom of one long piece of work: `goal` for work toward a result that ends, `area` for something you keep up with no end. Make a new private channel for it and invite me first (not a public or shared channel, not a group conversation). Nothing said there goes into your memory: it stays in the project, and I keep the project's files — where the work stands, its log and every earlier conversation — under `projects/NAME/` in your working files. NAME: lower-case Latin letters, digits and hyphens.
-- Or just tell me: in a private channel made for the work, or in your main chat, describe what you want to do, and I'll propose the whole project (name, type, modules, brief and model, with what the model costs) for you to create with one button. In a project's channel, tell me what to change in it.
+- Or just tell me: in a private channel made for the work, or in your main chat, describe what you want to do, and I'll propose the whole project (name, type, modules, brief and model, with what the model costs) for you to create with one button. In a project's channel, tell me what to change: I propose adding or removing a module, another model (with what it costs next to your usual one, and what the first message on it costs), or freeing the channel; nothing changes until you press the proposal's button.
 - Modules, at creation (`$project NAME TYPE MODULE ...`) or later (`$project add MODULE`): `catalogue:kind=people,fields=role,contact` keeps one record per named thing of one kind (people, sources, terms) with the fields you choose; `learning` keeps material to review and mistakes to stop making.
 - `$project` — which project this channel holds; `$project list` (in your main chat) — your projects, the types and the modules.
 - `$project NAME` in another channel — moves a project there; the conversation continues.
@@ -425,6 +425,25 @@ Send a command yourself, as its own message starting with `$`: it runs at once, 
     UIMessage.PROJECT_PROPOSAL_EXISTS.value: "Not created: you already have a project `{slug}`. Ask me to make this channel its workroom, or for another name.",
     UIMessage.PROJECT_PROPOSAL_NO_PROJECT.value: "Not done: you have no project `{slug}` any more.",
     UIMessage.PROJECT_PROPOSAL_CHANGED.value: "Not done, something changed since the proposal: {reason}. Ask me for a new one.",
+    UIMessage.PROJECT_ATTACH_DRAFT.value: "Proposal for project `{slug}`: attach the module `{module}`. Why: {reason} Nothing changes until you press «Add module» or paste the command that follows.",
+    UIMessage.PROJECT_DETACH_DRAFT.value: "Proposal for project `{slug}`: remove the module `{module}`. Why: {reason}\nWhat stays: its files ({files}), as plain files I no longer keep up.\nWhat goes: its sections of the project's state ({sections}), at the next fold.\nIf you attach it again later, I take its files back when they still read correctly. Nothing changes until you press «Remove module» or paste the command that follows.",
+    UIMessage.PROJECT_MODEL_DRAFT.value: "Proposal for project `{slug}`: run it on {model} instead of {current}; cost {cost}, {ratio} the price of your main setting. Why: {reason}\nWhat you trade: {trade_off}\nOne-time cost: the first message on the new model reads the project's whole conversation again without the cache, so that one message costs more than usual. The switch applies from your next message. Nothing changes until you press «Switch» or paste the command that follows.",
+    UIMessage.PROJECT_MODEL_FRESH_LINE.value: "«Switch and start fresh» also folds the conversation so far into the project's files, as `$new` does, so the new model works from the files rather than from the whole conversation.",
+    UIMessage.PROJECT_UNBIND_DRAFT.value: "Proposal: make this channel an ordinary chat again. Project `{slug}` and its files stay, and the conversation held here is folded into them first. To open it again, send `$project {slug}` in another channel, or tell me there that the channel is for it. Why: {reason} Nothing changes until you press «Unbind» or paste the command that follows.",
+    UIMessage.PROJECT_ATTACH_BUTTON.value: "Add module",
+    UIMessage.PROJECT_DETACH_BUTTON.value: "Remove module",
+    UIMessage.PROJECT_SWITCH_BUTTON.value: "Switch",
+    UIMessage.PROJECT_SWITCH_FRESH_BUTTON.value: "Switch and start fresh",
+    UIMessage.PROJECT_UNBIND_BUTTON.value: "Unbind",
+    UIMessage.PROJECT_MODULE_REMOVED.value: "Module `{module}` is removed from project `{slug}`. Its files stay as plain files; its sections leave the project's state at the next fold. I stop following its rules from your next message.",
+    UIMessage.PROJECT_MODEL_SWITCHED.value: "Project `{slug}` runs on {model} from your next message.",
+    UIMessage.PROJECT_MODEL_SWITCHED_FRESH.value: "Project `{slug}` runs on {model} from your next message, and the conversation so far is being folded into its files now.",
+    UIMessage.PROJECT_MODEL_FROM_NOW.value: "From this message: {model}.",
+    UIMessage.PROJECT_PROPOSAL_MODULES_CHANGED.value: "Not done: the modules of project `{slug}` changed since this proposal. Ask me again if you still want it.",
+    UIMessage.PROJECT_PROPOSAL_MODEL_CHANGED.value: "Not done: the model of project `{slug}` changed since this proposal. Ask me again if you still want it.",
+    UIMessage.PROJECT_PROPOSAL_NOT_HERE.value: "Not done: this channel is no longer the workroom of project `{slug}`.",
+    UIMessage.PROJECT_CHANGE_FOLD_PENDING.value: "Project `{slug}` is being folded right now. Press the button again in a few minutes, once that is done.",
+    UIMessage.PROJECT_ADD_FILE_UNREADABLE.value: "The module was not attached: the project already has a file `{path}`, and it does not read as this module's file ({reason}). Fix or move that file first (you can ask me), then try again.",
     UIMessage.PROJECT_TEXT_DRAFT_TURN.value: 'Draft of the {part} of project {slug}: the whole new text is in the file above. Nothing has changed yet: it is saved only when you press Save or paste the command that follows.',
     UIMessage.PROJECT_TEXT_DRAFT_FOLD.value: 'The fold of project {slug} proposes a new {part}: the whole new text is in the file above. Nothing has changed: it is saved only when you press Save or paste the command that follows.',
     UIMessage.PROJECT_TEXT_REASON_LINE.value: 'Why: {reason}',
