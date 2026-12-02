@@ -21,6 +21,9 @@ covers:
   src/services/memory_inbox_triage_task.py
   src/services/memory_inbox_final_task.py
   src/domain/memory_inbox_task_keys.py
+  src/services/project_fold_task.py
+  src/services/project_fold_scheduler.py
+  src/domain/project_fold_task_keys.py
   scripts/infrastructure/cloudbuild_scheduler_jobs.sh
   scripts/infrastructure/setup-daily-email-review-scheduler.sh
   src/services/background_empty_answer_reporter.py
@@ -87,6 +90,7 @@ All Scheduler jobs POST to the main service, with OIDC (`/health` keep-alive exc
 | `fact_review`, `interactive_choice` | Cloud Task | `WorkerHandler._handle_fact_review`, `_handle_interactive_choice` | See § Fact Lifecycle Sweep |
 | `memory_inbox_sweep` | Scheduler | `MemoryInboxSweepTask` | Daily 08:30 Europe/Madrid: expires unanswered inbox candidates, enqueues `memory_inbox_triage` per user with new submissions (interval in owner-local days) and the final backstop (`MCP_MEMORY_SUBMISSIONS_RFC.md` §10.1); 501 without the inbox |
 | `memory_inbox_triage`, `memory_inbox_final` | Cloud Task | `MemoryInboxTriageTask`, `MemoryInboxFinalTask` | Triage under the account's memory-write lease (busy: one deferral task per account and 120 s bucket); the final pass one hour after the last "True", `not_due` when a later confirmation moved it (RFC §10.2, §10.3); 501 without the inbox |
+| `project_fold` | Cloud Task | `ProjectFoldTask` | Folds a project's session into its files and cuts the session (`PROJECT_CHANNELS_RFC.md` §5.5); see § Tasks without a Scheduler job; 501 without a workspace |
 | `billing_daily_summary` | Scheduler | `BillingDailySummaryTask` | Daily per-account usage report; 501 without the alert sink or account repo |
 | `deep_research_failed`, `geo_mark_turn` | Cloud Task | `DeepResearchFailedTask`, `GeoMarkTurnTask` | See below |
 | `external_task_timer` | Cloud Task | `ExternalTaskTimerTask` → `ExternalTaskService.on_timer` | Lease, deadline and hold timers of the external task queue; no Scheduler job; 501 without a task queue |
@@ -110,6 +114,7 @@ A task type whose budget can exceed 10 minutes must pass `deadline_seconds` to `
 | `external_task_deliver` | `src/domain/external_task_jobs.py::DELIVER_DEADLINE_S`, pinned by a test to `dispatch_deadline_s(EXTERNAL_TASK)` |
 | `drive_sync` (every enqueue) | `src/domain/drive_index_params.py::TICK_DEADLINE_S` |
 | `memory_inbox_triage`, `memory_inbox_final` (the sweep's enqueue, a deferral, a retry, the confirmation's own task) | `src/domain/memory_inbox_task_keys.py::INBOX_DEADLINE_S` (1800 s, the review's value); a deferral is delayed by `LEASE_BUSY_RETRY_DELAY_S` |
+| `project_fold` (every trigger) | `src/domain/project_fold_task_keys.py::FOLD_DEADLINE_S` (1800 s); one fold call is made only while its agent budget plus `DEADLINE_RESERVE_S` (120 s) is left |
 | `fact_review` (janitor enqueue, the review's own deferral) | `src/domain/fact_review_task_keys.py::REVIEW_DEADLINE_S`; the `next` send released by an answer sets none (it takes no lease and makes no model call); the review's own deferral is delayed by `LEASE_BUSY_RETRY_DELAY_S` |
 | `consolidation` deferral, `geo_mark_turn` | `src/services/consolidation_service.py::_DEFERRAL_DEADLINE_S`, `src/services/geo_mark_service.py::TURN_DEADLINE_S` |
 | anything else | what its enqueue method sets (`GcpTaskQueue`), else 600 s |
@@ -368,6 +373,24 @@ takes no memory-write lease.
   counted from `X-CloudTasks-TaskRetryCount`, after which it answers 200 `gave_up`; 200 `refused` when the guard refuses
   the target or it answers 3xx/4xx: final, logged once, and one literal notice naming the worker's label and the closed
   code goes to the origin channel of its oldest queued task. The task stays queued in every case.
+- **`project_fold`** is enqueued by `ProjectFoldScheduler` (`docs/10_rfcs/PROJECT_CHANNELS_RFC.md` §5.5, Triggers):
+  after every stored owner turn of a project's workroom the `idle` fold, delayed by `PROJECT_FOLD_IDLE_S` (default
+  3300 s), and the `ceiling` fold at once when the prompt of the turn's last model call (every input leg) was above
+  `PROJECT_FOLD_CEILING_TOKENS` (default 150000); the owner's `$new` / `$reset` in the workroom enqueues `new` at once
+  (and acknowledges it); `unbind` is reserved for `$project off`. Body `{user_id, slug, generation, trigger, seq}`;
+  dedup key `<user>:<slug>:<generation>:<trigger>:<seq>` (`fold_dedup_key`), so one turn's triggers never merge and a
+  redelivered owner turn enqueues each once. A failed enqueue is logged at error level and the turn goes on. The
+  runner answers 400 on a malformed body; 200 `skipped` (an inactive or unknown user, no fold agent), `no_project`,
+  `stale` (the session was cut since the enqueue), `superseded` (an `idle` fold with a later owner turn, stored or
+  under way for less than 30 minutes), `empty` (no turn since the last cut), `stale_frame` (no usable request frame),
+  `folded`, `done` (another delivery finished the same fold), `abandoned` (an outside edit made the stored output
+  unappliable before anything of it landed: the next trigger folds afresh) or `failed` (final: the template does not
+  compose, the inputs or the output are refused, the registry baseline is missing, the files are past the cut cap, the
+  workspace refuses a write; the owner gets a notice for the last three). 503 `retry` asks for another delivery (a
+  failed call or an output that failed the checks twice, a session overtaken while read, an archive that would miss
+  turns) up to `MAX_FOLD_DELIVERIES` (3) counted from `X-CloudTasks-TaskRetryCount`, then 200 `failed`. The output is
+  stored as the pending fold before the first file write; a redelivery re-applies it from the stored input versions
+  without a new call, writes each path once and `log.md` last, then the archive, then the cut.
 - **`geo_mark_turn`** is enqueued by `GeoMarkService.redeem_link` (`POST /geo/<link_id>`) when the owner wrote text after
   `$geo`; a failed enqueue appends the question and the mark to the session instead. `GeoMarkTurnTask` hands the payload
   to the Slack adapter's turn runner, which re-authorizes the user and runs the turn: 400 on a missing key or another

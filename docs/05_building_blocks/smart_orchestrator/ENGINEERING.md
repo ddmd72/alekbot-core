@@ -146,6 +146,10 @@ Smart agent directly (`src/services/execute_reminder_task.py`).
    `DelegationResult(failed=True)`; both agents turn that into `TURN_CAP_ERROR`.
 5. A turn that calls `deliver_response` ends the loop. Calls emitted beside it are still dispatched, their results are
    not read (`decisions/terminal_tool_co_emitted_calls.md`).
+6. `DelegationResult.last_input_tokens` is the input size of the loop's last model call, every input leg (uncached
+   input plus cache read plus cache creation), on every way the loop ends; None when that call reported no usage. In a
+   project turn Smart puts it on the response metadata (`LAST_PROMPT_TOKENS_METADATA_KEY`), the stored turn keeps it,
+   and the fold's ceiling trigger compares it with `PROJECT_FOLD_CEILING_TOKENS` (`PROJECT_CHANNELS_RFC.md` §5.5).
 
 ### 4. Quick: fallback and notifications
 
