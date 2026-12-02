@@ -37,3 +37,12 @@ def test_a_section_is_read_up_to_the_next_heading_and_a_missing_one_is_none():
     assert section_text(text, "Brief") == "Purpose: -"
     assert section_text(text, "Focus") == "x"
     assert section_text(text, "Due") is None
+
+
+def test_the_catalogue_names_the_modules_a_new_project_starts_with_and_suggests_only_the_other_kinds():
+    text = render_catalogue(PACKAGES)
+    started = ("  A new project of this type is created with these modules already attached, so a proposal of a new "
+               "one leaves them out: catalogue (kind materials; fields ref, use).")
+    assert text.count(started) == 2          # Goal and Area
+    assert ("its ids then take the fixed prefix: glossary: GL.") in text
+    assert "sources: SR" not in text and "materials: MA" not in text

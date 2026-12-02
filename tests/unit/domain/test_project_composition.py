@@ -214,6 +214,15 @@ def _pack(**changes: Any) -> Dict[str, Any]:
     (_pack(brief_heading=""), "pack.brief_heading: must be one line of ASCII"),
     (_pack(notes_folder="Topics"), "pack.notes_folder: must be lower-case"),
     (_pack(has_due="yes"), "pack.has_due: must be true or false"),
+    (_pack(retired_catalogues={"sources": "S"}), "pack.retired_catalogues.sources: a catalogue's prefix is two"),
+    (_pack(catalogues={"sources": "SR"}, retired_catalogues={"sources": "SR"}),
+     "pack.retired_catalogues.sources: the kind is also suggested in pack.catalogues"),
+    (_pack(start_modules={"name": "catalogue"}), "pack.start_modules: must be a list"),
+    (_pack(start_modules=[{"params": {}}]), "pack.start_modules[0].name: required"),
+    (_pack(start_modules=[{"name": "Catalogue"}]), "pack.start_modules[0].name: must be lower-case"),
+    (_pack(start_modules=[{"name": "catalogue", "kind": "x"}]), "pack.start_modules[0].kind: unknown field"),
+    (_pack(start_modules=[{"name": "catalogue", "params": {"fields": [1]}}]),
+     "pack.start_modules[0].params.fields: must be text or a list of text values"),
 ])
 def test_a_malformed_pack_is_refused_by_field(raw, message):
     with pytest.raises(TemplateError) as caught:
@@ -244,3 +253,17 @@ def test_a_module_setting_is_checked_against_the_template_at_composition():
     module = parse_module_spec({"name": "drill", "settings": {"leech_lapses": 0}})
     with pytest.raises(TemplateError, match="^settings.leech_lapses: must be an integer of at least 1"):
         compose_template("demo", parse_type_pack(GOAL), [ModuleAttachment(module)])
+
+
+def test_a_retired_catalogue_kind_keeps_its_prefix_and_start_modules_parse_with_their_parameters():
+    pack = parse_type_pack(_pack(catalogues={"materials": "MA"}, retired_catalogues={"sources": "SR"},
+                                 start_modules=[{"name": "catalogue",
+                                                 "params": {"kind": "materials", "fields": ["ref", "use"]}}]))
+    assert pack.start_modules == (("catalogue", {"kind": "materials", "fields": ("ref", "use")}),)
+    assert pack.fixed_prefix("sources") == "SR" and pack.fixed_prefix("materials") == "MA"
+    assert pack.fixed_prefix("glossary") is None
+    catalogue = parse_module_spec(CATALOGUE)
+    template = compose_template("demo", pack, [ModuleAttachment(catalogue, {"kind": "sources"}),
+                                               ModuleAttachment(catalogue, {"kind": "materials"})])
+    assert [(ledger.path, ledger.id_prefix) for ledger in template.registries()] == [("sources.md", "SR"),
+                                                                                     ("materials.md", "MA")]

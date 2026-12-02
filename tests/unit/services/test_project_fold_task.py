@@ -1130,3 +1130,71 @@ async def test_a_fresh_switch_with_nothing_to_fold_applies_at_once(kit_db):
     project = await world.project()
     assert (project.execution, project.pending_execution, project.model_notice) == (SWITCH_TO, None, True)
     assert world.calls == [] and world.notices == []
+
+
+# ------------------------------------------------------------------------------------------------ knowledge kept
+# A decision's quoted basis is checked against the folded owner turns, at the call and at a re-apply; a material's
+# workspace ref against the live files of the project's folder.
+
+def _decision(basis: str) -> Dict[str, Any]:
+    return _fold(items=[{"op": "add", "id": "D1", "text": f"the venue changed · 2026-11-02 · {basis}"}])
+
+
+async def test_a_decision_quoting_the_owners_turn_folds_and_one_quoting_no_owner_is_refused(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_decision('"owner   MESSAGE 1"')]
+    assert (await world.deliver())[0]["status"] == "folded"
+    assert 'the venue changed · 2026-11-02 · "owner   MESSAGE 1"' in world.live(STATE)
+    other = await _world(kit_db)
+    other.answers = [_decision('"words of nobody here"'), _decision('"words of nobody here"')]
+    assert await other.deliver() == ({"status": "retry"}, 503)
+    assert "decision_quote_not_owners" in other.calls[1]["blocks"]["check_failures"]
+
+
+async def test_a_reapplied_decision_is_checked_against_the_folded_owner_turns(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_decision('"owner message 2"')]
+    world.before_put(STATE, _crash)
+    with pytest.raises(RuntimeError):
+        await world.deliver()
+    assert (await world.deliver("new"))[0]["status"] == "folded"
+    assert '"owner message 2"' in world.live(STATE)
+
+
+MATERIALS_MODULE = ("catalogue", {"kind": "materials", "fields": ["ref", "use"]})
+MATERIALS = BASE + "materials.md"
+MATERIAL_HEADING = "# MA<n> · name · aliases · ref · use · description · status · first_seen · last_updated · provenance\n"
+
+
+def _material_row(path: str) -> str:
+    return f"MA1 · Material one · - · workspace:{path} · Use one · - · active · 2026-11-02 · - · owner\n"
+
+
+async def test_a_material_ref_to_a_file_of_the_project_folds(kit_db):
+    world = await _world(kit_db, modules=(MATERIALS_MODULE,))
+    world.ws.seed(U, BASE + "materials/one.md", "Text one.\n")
+    world.ws.seed(U, MATERIALS, MATERIAL_HEADING + _material_row(BASE + "materials/one.md"))
+    world.answers = [_quiet()]
+    assert (await world.deliver())[0]["status"] == "folded"
+
+
+async def test_a_material_ref_to_no_file_fails_its_check_and_the_fold_answers_again(kit_db):
+    world = await _world(kit_db, modules=(MATERIALS_MODULE,))
+    world.ws.seed(U, MATERIALS, MATERIAL_HEADING + _material_row(BASE + "materials/gone.md"))
+    world.answers = [_quiet(), _quiet()]
+    assert await world.deliver() == ({"status": "retry"}, 503)
+    assert "material_ref_missing" in world.calls[1]["blocks"]["check_failures"]
+    assert await world.store.get_pending_fold(U, SLUG) is None
+
+
+async def test_without_a_ref_field_the_project_folder_is_not_listed(kit_db, monkeypatch):
+    world = await _world(kit_db)
+    listed: List[str] = []
+
+    async def live_paths(user_id: str, folder: str) -> List[str]:
+        listed.append(folder)
+        return []
+    monkeypatch.setattr(world.files, "live_paths", live_paths)
+    world.answers = [_decision("accepted your proposal: move the venue")]
+    assert (await world.deliver())[0]["status"] == "folded"
+    assert listed == []

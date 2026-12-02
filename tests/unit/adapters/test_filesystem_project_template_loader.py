@@ -272,6 +272,9 @@ BROKEN: Dict[str, Callable[[Path], List[str]]] = {
     "types folder missing": _remove("types"),
     "modules folder missing": _remove("modules"),
     "no type package": _empty_types,
+    "start module unknown": _edit("types/goal/template.yaml", "  - name: catalogue", "  - name: catalog"),
+    "start module parameter unknown": _edit("types/area/template.yaml", "params: {kind: materials,",
+                                            "params: {genre: x, kind: materials,"),
     # A module whose prefix collides with a pack's: both files are named.
     "composition refused": lambda root: [*_edit("modules/learning/module.yaml", "id_prefix: M\n",
                                                 "id_prefix: MS\n")(root), "types/goal/template.yaml"],

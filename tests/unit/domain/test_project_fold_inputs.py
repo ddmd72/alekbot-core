@@ -97,6 +97,14 @@ def test_template_block_lists_every_section_registry_status_and_log_format():
     assert "notes folder: topics" in area and "next free id" not in area
 
 
+def test_template_block_gives_the_decision_basis_its_checked_form_and_names_the_note_batch_date():
+    block = render_template_block(GOAL, {})
+    assert "item line: D<n> · decision · since · basis" in block
+    assert ("basis: the owner's own words in quotation marks, as his turn wrote them, or 'accepted your proposal: ' "
+            "followed by the wording of the proposal he said yes to; never empty") in block
+    assert "code puts the line '### <fold date> (fold)' above each note's lines" in render_template_block(AREA, {})
+
+
 def test_fold_rules_take_each_module_once_in_attach_order():
     text = render_fold_rules("Type rules.", [("learning", "Learning rules."), ("catalogue", ""),
                                              ("learning", "Learning rules."), ("other", "Other rules.")])

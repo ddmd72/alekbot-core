@@ -1129,3 +1129,23 @@ async def test_a_fresh_switch_whose_fold_cannot_be_queued_switches_now_and_says_
     assert applied.done and applied.reply.messages() == (UIMessage.PROJECT_MODEL_SWITCHED_NOT_FRESH,)
     project = await world.store.get_project("u1", SLUG)
     assert (project.execution, project.pending_execution, project.model_notice) == (eco, None, True)
+
+
+MATERIALS = AttachedModule(name="catalogue", params={"kind": "materials", "fields": ["ref", "use"]})
+
+
+@pytest.mark.parametrize("project_type, other", [("goal", "learning"), ("area", "catalogue:kind=glossary")])
+async def test_every_new_goal_and_area_starts_with_its_materials_catalogue(world, project_type, other):
+    reply = await world.run(f"project {SLUG} {project_type} {other}")
+    assert reply.messages()[0] is M.PROJECT_CREATED
+    project = await world.store.get_project("u1", SLUG)
+    assert project.modules[0] == MATERIALS and len(project.modules) == 2
+    materials = world.files()[f"projects/{SLUG}/materials.md"]
+    assert materials.startswith("# MA<n> · name · aliases · ref · use · description")
+
+
+async def test_a_proposal_naming_the_materials_catalogue_itself_is_not_doubled(world):
+    own = AttachedModule(name="catalogue", params={"kind": "materials", "fields": ["ref", "use", "owner"]})
+    applied = await world.service.create_unbound("u1", SLUG, new_project("goal", modules=(own,)))
+    assert applied.done
+    assert (await world.store.get_project("u1", SLUG)).modules == [own]
