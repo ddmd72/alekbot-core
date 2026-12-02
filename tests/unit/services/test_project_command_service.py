@@ -1082,7 +1082,11 @@ async def test_switch_model_without_a_fold_scheduler_switches_without_folding(ki
     await _created(world)
     eco = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.ECO)
     applied = await world.service.switch_model("u1", P1, SLUG, eco, SETTING, fresh=True)
-    assert applied.reply.messages() == (M.PROJECT_MODEL_SWITCHED,)
+    # No fold can be queued: the switch applies at once and the owner is told the fresh start did not happen.
+    assert applied.done and applied.reply == ProjectReply.of(M.PROJECT_MODEL_SWITCHED_NOT_FRESH, slug=SLUG,
+                                                            model="openai · eco")
+    project = await world.store.get_project("u1", SLUG)
+    assert (project.execution, project.pending_execution, project.model_notice) == (eco, None, True)
 
 
 async def test_unbind_here_folds_then_unbinds_and_keeps_the_project(world):
