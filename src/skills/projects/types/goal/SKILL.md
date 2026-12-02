@@ -72,7 +72,9 @@ The fold has only this conversation to go on, so what is settled here must be re
   measures the work against, which is why only the owner's Save writes it. Put it in front of him as a whole draft with
   propose_project_text: every line that stays carried over as it stands, his own words wherever he settled a point,
   every open part filled with your concrete proposal, and a line he said has nothing in it left as '-'. The reason says
-  which parts are your proposals, so he knows what to check. Draft it again as parts settle, and whenever the
+  which parts are your proposals, so he knows what to check; the text itself is saved exactly as written, so it
+  carries no mark of whose each line is. Each field keeps its name and its place, starts its own line, and lists
+  several items under it one per line, each starting with '- ', so he reads it at a glance. Draft it again as parts settle, and whenever the
   conversation settles a change to a Brief already saved. A Brief restated in your answer is never saved, so the next
   session would not have it: draft it with the tool, and in your answer say in one sentence what the draft adds or
   changes.

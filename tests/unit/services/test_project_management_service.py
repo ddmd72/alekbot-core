@@ -8,6 +8,7 @@ from src.domain.exceptions import ProjectDraftRefused, ProjectDraftRejected
 from src.domain.interactive_binding import InteractiveBinding
 from src.domain.interactive_choice import InteractiveChoice
 from src.domain.messaging import MessageRef
+from src.domain.project_catalogue import section_text
 from src.domain.project import ProjectExecutionSetting
 from src.domain.project_command import ProjectReply
 from src.domain.project_draft import DraftOrigin, ProjectDraft, ProjectDraftKind, SaveOutcome, SaveRefusal
@@ -249,6 +250,22 @@ async def test_saving_a_new_project_here_creates_it_with_its_brief_and_model_and
     assert f"## Brief\n{BRIEF}\n" in world.files()[f"projects/{SLUG}/state.md"]
     assert await world.adapter.get(P1) == project_binding()
     assert world.stored_drafts() == {}                                   # the save deleted the draft
+
+
+async def test_a_new_projects_listed_multi_line_brief_is_shown_and_created_exactly_as_proposed(world):
+    """The owner's acceptance: the Brief he sees (the draft's text, the file) and the one the project keeps after the
+    click are the same text, its language, line breaks and lists included, and the specialist reads it back so."""
+    brief = ("Purpose: грядка трав до травня\n"
+             "Done when:\n- грядку засаджено\n- полив налагоджено\n\n"
+             "Out of scope: -\nConstraints:\n- без нових інструментів")
+    stored, _ = await world.service.propose_new_project(U, unbound(), **new_args(brief=brief))
+    assert stored.draft.payload.brief == brief
+    assert (await world.saves.save(U, "ab12")).outcome is SaveOutcome.APPLIED
+    state = world.files()[f"projects/{SLUG}/state.md"]
+    assert section_text(state, "Brief") == brief
+    assert f"## Brief\n{brief}\n" in state
+    view = await world.service.project_view(U, in_project(), SLUG)
+    assert all(line in view for line in brief.split("\n") if line)
 
 
 async def test_saving_a_new_project_from_the_main_chat_creates_it_without_a_channel(world):

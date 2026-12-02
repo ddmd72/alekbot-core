@@ -52,7 +52,8 @@ ProposeNew = Callable[[Mapping[str, Any]], Awaitable[Tuple[ProjectDraftStored, s
 ProposeBind = Callable[[str, str], Awaitable[ProjectDraftStored]]
 ProposeChange = Callable[[Mapping[str, Any]], Awaitable[ProjectDraftStored]]
 
-_REASON = f"At most {REASON_MAX_CHARS} characters, in the owner's language."
+_REASON = (f"At most {REASON_MAX_CHARS} characters, in the owner's response language (the output-language rule of your "
+           "instructions), whatever language the instruction came in: he reads it next to the proposal.")
 
 
 def build_get_project_declaration(place_kind: ProjectPlaceKind) -> Dict[str, Any]:
@@ -129,12 +130,15 @@ def build_propose_new_project_declaration(place_kind: ProjectPlaceKind, types: S
                 },
                 "brief": {"type": "string", "description": (
                     "The body of the type's owner-only section (its heading is in the catalogue; leave the heading "
-                    "out), in the shape the catalogue shows: what the project is for, when it is done (for an Area, "
-                    "the standard kept), and the other lines that shape lists. The owner's words where he said "
-                    "something; your concrete proposal for this work in every other line, named in your note so he "
-                    "knows which parts to check before he creates the project; '-' only where he said there is "
-                    "nothing. No line may start with '## '. At most "
-                    f"{BRIEF_MAX_CHARS} characters.")},
+                    "out). It is shown to the owner as a file and saved into the project exactly as written, so it "
+                    "holds the Brief alone, written in the owner's response language: the fields of the starting "
+                    "shape the catalogue shows, with their names and in that order (what the project is for, when it "
+                    "is done; for an Area, the standard kept; and the other fields that shape lists). Each field "
+                    "starts its own line with its name; a field with several items lists them under it, one per "
+                    "line starting with '- '. Each field holds the owner's wording where he said something, your "
+                    "concrete proposal for this work otherwise, and '-' only where he said there is nothing. Which "
+                    "fields are your proposals goes into your note, and the text carries no mark of it. No line may "
+                    f"start with '## '. At most {BRIEF_MAX_CHARS} characters.")},
                 "provider": {"type": "string", "enum": list(providers), "description": (
                     "The provider of the model the project runs on, from the cost table.")},
                 "tier": {"type": "string", "enum": [t.value for t in SMART_TIERS], "description": (
