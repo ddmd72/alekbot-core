@@ -605,11 +605,11 @@ class TestFoldTriggers:
     world's store and the real `GcpTaskQueue` on the dedup Cloud Tasks client; assertions are on the tasks created."""
 
     @staticmethod
-    def _folds(world: World):
+    def _folds(world: World, **knobs: int):
         from src.services.project_fold_scheduler import ProjectFoldScheduler
         from tests.support.recording_task_queue import make_task_queue
         queue, client = make_task_queue()
-        world.handler._project_folds = ProjectFoldScheduler(queue, world.store)
+        world.handler._project_folds = ProjectFoldScheduler(queue, world.store, **knobs)
         return client
 
     @staticmethod
@@ -623,10 +623,9 @@ class TestFoldTriggers:
         await world.handler.handle_message(turn_context("plan the week"), Channel())
         assert self._triggers(client) == [("idle", 1)]
 
-    async def test_a_turn_past_the_ceiling_also_enqueues_the_ceiling_fold(self, world, monkeypatch):
-        monkeypatch.setenv("PROJECT_FOLD_CEILING_TOKENS", "40000")       # the world's turn reports 41000
+    async def test_a_turn_past_the_ceiling_also_enqueues_the_ceiling_fold(self, world):
         await world.bind()
-        client = self._folds(world)
+        client = self._folds(world, ceiling_tokens=40000)       # the world's turn reports 41000
         await world.handler.handle_message(turn_context("plan the week"), Channel())
         assert self._triggers(client) == [("idle", 1), ("ceiling", 1)]
 

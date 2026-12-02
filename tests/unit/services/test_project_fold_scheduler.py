@@ -59,24 +59,24 @@ async def test_an_owner_turn_enqueues_the_idle_fold_after_the_default_delay(worl
     assert 3290 < task["delay"] <= 3300 and task["deadline"] == FOLD_DEADLINE_S
 
 
-async def test_the_idle_delay_is_read_from_the_environment_at_the_call(world, monkeypatch):
-    store, scheduler, client = world
-    monkeypatch.setenv("PROJECT_FOLD_IDLE_S", "600")
-    await scheduler.after_owner_turn("u1", "demo-project", await _turn(store))
-    monkeypatch.setenv("PROJECT_FOLD_IDLE_S", "soon")
-    await scheduler.after_owner_turn("u1", "demo-project", await _turn(store))
+async def test_the_idle_delay_is_the_one_the_scheduler_was_built_with(world):
+    # The knob is read in composition (REQ-ARCH-17); an unparsable value is its default there (test_project_setup.py).
+    store, default, client = world
+    built = ProjectFoldScheduler(default._queue, store, idle_s=600)
+    await built.after_owner_turn("u1", "demo-project", await _turn(store))
+    await default.after_owner_turn("u1", "demo-project", await _turn(store))
     first, second = _tasks(client)
     assert 590 < first["delay"] <= 600 and 3290 < second["delay"] <= 3300
 
 
-@pytest.mark.parametrize("tokens,ceiling_env,ceiling", [(150_001, None, True), (150_000, None, False),
-                                                        (None, None, False), (5_001, "5000", True),
-                                                        (4_000, "5000", False)])
-async def test_a_prompt_over_the_ceiling_also_enqueues_the_ceiling_fold_at_once(world, monkeypatch, tokens,
-                                                                                ceiling_env, ceiling):
+@pytest.mark.parametrize("tokens,ceiling_tokens,ceiling", [(150_001, None, True), (150_000, None, False),
+                                                           (None, None, False), (5_001, 5000, True),
+                                                           (4_000, 5000, False)])
+async def test_a_prompt_over_the_ceiling_also_enqueues_the_ceiling_fold_at_once(world, tokens, ceiling_tokens,
+                                                                                ceiling):
     store, scheduler, client = world
-    if ceiling_env:
-        monkeypatch.setenv("PROJECT_FOLD_CEILING_TOKENS", ceiling_env)
+    if ceiling_tokens is not None:   # the ceiling the scheduler was built with (composition reads the knob)
+        scheduler = ProjectFoldScheduler(scheduler._queue, store, ceiling_tokens=ceiling_tokens)
     await scheduler.after_owner_turn("u1", "demo-project", await _turn(store, prompt_tokens=tokens))
     triggers = [t["body"]["trigger"] for t in _tasks(client)]
     assert triggers == (["idle", "ceiling"] if ceiling else ["idle"])
