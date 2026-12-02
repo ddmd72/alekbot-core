@@ -681,7 +681,18 @@ Standard) is drafted whole, the owner's settled points in his words and every op
 reason; the specialist proposes the Brief the same way. The project block says when the project was never folded
 (generation 0), so the first-session setup keys on code, not on the skeleton's placeholders. The Goal Brief gains a
 `Resources` line. The type `FOLD.md` texts follow the fold token's `owner_drafts`: the fold proposes, never writes,
-the owner-only section.
+the owner-only section. The rails also carry the ways of working (alek-ops design `project_ways_of_working.md`): the
+type skills name the terms of the craft (finish line, milestone with what counts as reached, backward plan, pace and
+re-estimate, slip options, cycle and cycle goal, next step, Now list with a work-in-progress limit of three, Waiting
+for, parked, measurement, weekly review, retrospective, timebox, fresh start; for an Area the standard and cadence
+checks in place of the milestone terms), choose the way of working at setup from the shape of the work, and give each
+later session its moves; no board is replicated, a connected one is read at reviews. Template and code: the core's
+Next step holds at most three lines (a regenerated section's `max_lines`, checked at the fold); a Goal gains `Parked`
+(`PK`, cap 3; the Area's `Ideas` is its parked list); Goal and Area gain the agent's own `Agenda` (`AG`, cap 5,
+`move · trigger · since`, a retire needs a reason); the Goal Due view also lists Waiting for entries from their chase
+day on, so the owner's own commitments surface on their day; Focus carries the cycle goal and its end date (fold
+text). States written before gain the new sections at their next fold. The fold token's opening says precisely what
+the next session has in view: `state.md`, the newest part of the log (`recent_log`), the kept turns.
 
 **Delta as built (2026-12-02, knowledge kept across sessions).** What the project knows outlasts the session the way a
 careful lead's notes do (alek-ops design `project_lead_rails.md` §6, holes H1, H3-H9, H13; H2 and the binary folder

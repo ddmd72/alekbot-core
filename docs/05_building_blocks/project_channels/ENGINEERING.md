@@ -296,10 +296,36 @@ correction added beside what it corrects; Goal lessons at any fold that shows wh
 reviewed whole when the status becomes reached or dropped; the Brief's Starting point at the first session and later
 measurements in progress log lines; a dictated text saved as a file in the project's folder and linked by the fold (a
 materials record, else a log line: the token's `keep`); the owner's own commitment with a day in Waiting for with him as
-who (the Goal Due view lists milestones only, so the agent's rail raises a passed chase day); materials: texts under
+who (the Goal Due view lists it from its chase day on, below); materials: texts under
 `materials/`, binaries under `files/`, drive files and URLs by ref, a materials row added when a material enters the
 work and grepped before asking again (catalogue `AGENT.md` / `FOLD.md`); "Looking things up" reads the log first for
 why and when.
+
+The ways of working (alek-ops design `project_ways_of_working.md`): each type `SKILL.md` names the terms a work lead
+operates with, each with what it is for and where it lives (Goal: finish line, milestone with what counts as reached,
+backward plan, pace and re-estimate, slip options, cycle and cycle goal, next step, Now list and work-in-progress
+limit, Waiting for, parked, measurement, weekly review, retrospective, timebox, fresh start, the Agenda; Area: the
+standard, cadence check, measurement and the same process terms without the milestone ones), tells the agent to name a
+term and say what it is for at its first use, chooses the way of working at setup from the shape of the work (fixed
+date, own date, a stream of tasks, a routine: the Area), and gives every later session its moves (opening, during,
+closing, weekly review, at a milestone, by way of working). No external board is replicated: the project keeps
+plan-level items; a connected board is read at reviews and never copied. What code adds for it:
+- **Next step's line cap.** A regenerated section may carry `max_lines` (template key, only on a section the fold
+  writes; `StateSection.max_lines`); the core's Next step has `NEXT_STEP_MAX_LINES` = 3 (one action, or a Now list of
+  three). A fold text with more non-blank lines is refused (`REGENERATED_SECTION_TOO_LONG`); the fold's template block
+  says "at most 3 lines". Old states are not checked (the section is rewritten at every fold).
+- **Parked** (Goal only): itemised, `PK`, cap 3, free text; the Area's `Ideas` (`ID`, cap 3) is its parked list.
+- **Agenda** (Goal and Area): itemised, `AG`, cap 5, `move! · trigger! · since:date!` — the agent's own moves to make
+  later, written by the fold from what the agent said plainly; a retire without a reason is refused
+  (`AGENDA_RETIRE_NO_REASON`, `project_fold.AGENDA_PREFIX`).
+- **Due lists waits on their day** (Goal): `due_entries(..., waits=)` adds each Waiting for item whose `next_check` is
+  today or past (no lead time; an item without a chase day never), as `WF<n> · <who>: <what> · <date> · <distance>`,
+  sorted with the milestones; the Passport's due count includes them (`project_fold._DUE_WAITS`).
+- A state written before `Parked` and `Agenda` existed gains the empty sections in template order at its next fold
+  (the merge re-creates a missing template section); no migration. Focus carries the cycle goal and its end date, and
+  a milestone's text says what counts as reached: fold texts only, no new field.
+- **A catalogue prefix colliding with `AG` or `PK`** (a catalogue kind whose derived prefix is `AG`, e.g. one starting
+  with "ag", attached without an explicit prefix) is refused at composition like any prefix collision.
 
 ### 7. Project drafts and the owner's texts (Brief, `rules.md`)
 

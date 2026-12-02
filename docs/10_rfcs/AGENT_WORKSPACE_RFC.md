@@ -831,6 +831,11 @@ Minimal support so copied documents work with the existing readers. `FileConvers
 - `FileManagementAgent._delete` (`:354-379`): refuses `workspace:` refs with "use the workspace tool's delete" (the
   `skill:` precedent at `:370`).
 - `open_file`'s description and `file_ref` schema (`agent_manifest.py:535-541, 603-608`) name `workspace:binary_files/<name>`.
+- **Delta 2026-12-02 (project binaries):** the opener accepts a `workspace:` ref wherever binary files live, which is
+  `binary_files/` and a project's own `projects/<slug>/files/<name>` (§6 delta): one predicate,
+  `workspace.is_binary_path`, asked by the opener (`drive_operations.py::_fetch_workspace`, which refuses any other
+  folder with "a workspace note; view it with the workspace tool"). `open_file`'s description names both folders. The
+  `binary_files/`-only rule below reads as "binary folders only".
 
 A byte read of any folder stays allowed in `FileConversionService` (needed for `from_file: workspace:scratch/…`);
 the `binary_files/`-only rule is `open_file`'s. A `workspace:` ref prefetched for another specialist (`create_pdf`,
