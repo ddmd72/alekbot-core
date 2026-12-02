@@ -15,7 +15,7 @@ from src.services.agent_context_builder import AgentContextBuilder, AgentProvide
 from src.services.provider_registry import ProviderRegistry
 from tests.support.model_settings import resolved
 
-MEMORY_WRITERS = ("consolidation", "tutor_extractor")
+MEMORY_WRITERS = ("consolidation",)   # tutor_extractor went with the text tutor (PROJECT_CHANNELS_RFC §8)
 
 
 def _provider(name: str) -> MagicMock:
@@ -53,6 +53,6 @@ def test_an_agent_that_does_declare_a_fallback_still_resolves_one():
         registry.register(name, llm)
     builder = AgentContextBuilder(registry, InMemoryProviderResilience())
 
-    context = builder.build("tutor", resolved(UserBotConfig()))
+    context = builder.build("domain_researcher", resolved(UserBotConfig()))
 
     assert context.provider_name == "openai" and context.fallback_provider_name == "gemini"
