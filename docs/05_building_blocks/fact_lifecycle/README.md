@@ -130,7 +130,7 @@ facts are bounded together, and that bound is what the janitor's cap protects.
 
 There is at most one open question per owner. The next goes out only when the current one is closed or, if the owner
 does not answer, on the next local day. There is a daily maximum, and none on a day a delivery failed. Questions go
-only to the owner's main chat. If there is none, or it is bound to a companion, the queue waits, and the Cabinet can
+only to the owner's main chat. If there is none, the queue waits, and the Cabinet can
 still answer it.
 
 A question has a kind that decides its options:

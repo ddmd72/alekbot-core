@@ -333,7 +333,7 @@ _COMMANDS = GuideSection(id="commands", emoji="⌨️", title="Command cheat she
             Command("$task send CODE", "Send a task to an external worker"),
             Command("$primary", "Make this chat the main one: reminders and notifications arrive here"),
             Command("$agent list / $agent NAME / $agent off", "Bind the chat to one agent and unbind it"),
-            Command("$new", "A new topic in a Slack channel bound to an agent (not a companion)"),
+            Command("$new", "A new topic in a Slack channel bound to an agent"),
             Command("$geo", "In a direct message with the bot in Slack: share your location"),
             Command("$devices off", "Sign out of the Cabinet on all devices (if you lost your phone)"),
         ),

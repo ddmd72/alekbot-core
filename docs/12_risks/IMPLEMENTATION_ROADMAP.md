@@ -153,12 +153,10 @@ item is fixed, delete it; a new item takes the next free id.
 ### TD-16: Archived or deleted Slack channels leave their channel binding behind [P3]
 
 - Nothing in `src/` handles `channel_archive` or `channel_deleted`, so a `ChannelBinding` document (id = channel id,
-  made by `$agent <type>`) outlives its channel. `FirestoreChannelBindingAdapter._deserialize_companion_config`
-  (`src/adapters/firestore_channel_binding_adapter.py`) raises `KeyError` on a stored `companion_config` that lacks
-  `window_threshold` or `batch_size` (the other fields fall back to defaults), a trap for anything that iterates the
-  collection.
+  made by `$agent <type>`) outlives its channel. An old binding may still carry a stored `companion_config`; the adapter
+  (`src/adapters/firestore_channel_binding_adapter.py`) ignores the field on read.
 - Open before building: whether the Slack app receives these events with its current manifest and scopes; delete or
-  soft-delete the binding, and whether its companion records stay. A one-time cleanup of existing orphans is a
+  soft-delete the binding, A one-time cleanup of existing orphans is a
   separate, smaller task.
 
 ### TD-20: `_migrate_ownership_fields` can overwrite `account_id`; `write_superseding` has no tenancy check [P3]

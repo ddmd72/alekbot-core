@@ -953,11 +953,11 @@ Removed: `TutorAgent`, `TutorExtractorAgent`, their configs and manifest entries
 descriptor), `CompanionRecord` and its memory and cache repositories (ports and adapters), the companion extraction
 queue, batch and service, the companion context assembler, `CompanionConfig` and `ChannelBinding.companion_config`,
 the companion branch of `OverflowRoutingService`, the companion window resolver, the two worker task types and the
-hourly sweep job, three collections and their indexes, the tutor prompt profiles and tokens, and their tests. The
+hourly sweep job, three collections and the two companion indexes of the index config, the tutor prompt profiles and tokens, and their tests. The
 `companion_channel` refusal in the fact-review rules goes with the field.
 
 Built as described, with one deviation: the two worker task types are retired, not removed (they answer 200 and do
-nothing while the live scheduler job exists). What is left for the owner, and why: `decisions/text_tutor_removed.md`.
+nothing while the live scheduler job exists; its lines are removed from the scheduler script). What is left for the owner, and why: `decisions/text_tutor_removed.md`.
 
 Stays (shared with the voice companion): `CompanionExtractorRunner` minus its tutor entries, `CompanionExtractorPort`,
 `EXTRACTION_TASK`, `LelikSummarizerAgent`, `CallTextFileService`, `CompanionTextMode` (used by consolidation

@@ -22,7 +22,7 @@ The owner is never left guessing. After a fixed moment the chat shows a notice t
 on the owner may keep writing, ask what is running, or cancel the job.
 
 What it is not for:
-- Channels bound to a companion agent and background turns. They keep their ordinary timeouts.
+- Channels bound to an agent and background turns. They keep their ordinary timeouts.
 - The voice companion's hand-offs to Alek and background notifications. The owner decided not to put those on a clock.
 - Detecting a hung model call. A provider call that hangs can use up the whole budget before the failure is reported.
   That cost is accepted until a real hang is seen.

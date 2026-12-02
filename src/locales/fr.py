@@ -114,7 +114,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
 - `$agent list` — les agents auxquels un chat peut être lié.
 - `$agent NAME` — lie ce chat à un agent : chaque message lui va directement, sans passer par moi. Pratique pour un chat dédié — un chercheur, par exemple. Ce que tu écris dans un chat lié n'entre pas dans ta mémoire.
 - `$agent` — indique si ce chat est lié ; `$agent off` supprime le lien.
-- `$new` (ou `$reset`) — dans un canal Slack lié à un agent qui n'est pas un compagnon, ouvre un nouveau sujet : l'agent ne voit plus les messages au-dessus. Là où cela ne change rien, je te le dis.
+- `$new` (ou `$reset`) — dans un canal Slack lié à un agent, ouvre un nouveau sujet : l'agent ne voit plus les messages au-dessus. Là où cela ne change rien, je te le dis.
 
 ## Projets
 - `$project NAME TYPE` — fait de ce canal Slack l'espace de travail d'un travail de longue haleine : `goal` pour un travail vers un résultat qui a une fin, `area` pour quelque chose que tu entretiens sans fin. Crée d'abord un nouveau canal privé pour lui et invite-moi (pas un canal public ni partagé, pas une conversation de groupe). Rien de ce qui s'y dit n'entre dans ta mémoire : cela reste dans le projet, et je garde les fichiers du projet — où en est le travail, son journal et toutes les conversations précédentes — dans `projects/NAME/` de tes fichiers de travail. NAME : lettres latines minuscules, chiffres et tirets.

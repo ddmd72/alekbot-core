@@ -335,9 +335,9 @@ lease) counts the lost run as an attempt, so a batch that kills its worker ends 
 
 `sweep_companion_consolidation` and `companion_consolidation` are **retired** (`decisions/text_tutor_removed.md`): the
 text tutor's extraction is gone, and the worker answers both with 200 `{"status": "retired"}` and does nothing. They stay
-registered because the hourly Cloud Scheduler job for the sweep still exists (its lines remain in the deploy's scheduler
-script) and a queued task may still arrive; an error status would be retried for nothing. Deleting the job, then its
-lines and the two retired task types, is the owner's action.
+registered because the hourly Cloud Scheduler job for the sweep still exists (its lines are gone from the deploy's scheduler
+script, so a deploy no longer recreates it) and a queued task may still arrive; an error status would be retried for
+nothing. Deleting the live job, then, in a later change, the two retired task types, is the owner's action.
 
 ## Tasks without a Scheduler job
 

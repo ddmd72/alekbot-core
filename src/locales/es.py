@@ -114,7 +114,7 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
 - `$agent list` — los agentes a los que se puede vincular un chat.
 - `$agent NAME` — vincula este chat a un agente: cada mensaje va directo a él en vez de a mí. Úsalo para un chat dedicado: un investigador, por ejemplo. Lo que escribas en un chat vinculado no pasa a tu memoria.
 - `$agent` — muestra si este chat está vinculado; `$agent off` lo desvincula.
-- `$new` (o `$reset`) — en un canal de Slack vinculado a un agente que no es un acompañante, empieza un tema nuevo: el agente ya no ve los mensajes de arriba. Donde no cambia nada, te lo digo.
+- `$new` (o `$reset`) — en un canal de Slack vinculado a un agente, empieza un tema nuevo: el agente ya no ve los mensajes de arriba. Donde no cambia nada, te lo digo.
 
 ## Proyectos
 - `$project NAME TYPE` — convierte este canal de Slack en el espacio de trabajo de un trabajo largo: `goal` para un trabajo hacia un resultado que termina, `area` para algo que mantienes sin fin. Primero crea un canal privado nuevo para él e invítame (no un canal público ni compartido, no una conversación de grupo). Nada de lo que se dice allí pasa a tu memoria: se queda en el proyecto, y yo guardo los archivos del proyecto — en qué punto está el trabajo, su registro y todas las conversaciones anteriores — en `projects/NAME/` de tus archivos de trabajo. NAME: letras latinas minúsculas, dígitos y guiones.

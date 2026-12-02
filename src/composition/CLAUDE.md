@@ -26,7 +26,7 @@
   there, so a missing one stays registered after a cache reset and serves the old config.
 - **Language readers never depend on the writer:** `language_setup.Languages` (UI strings, resolver) is built before the
   agents; `LanguagePreferenceService` (the writer) is built with them. A reader takes `Languages`, never the writer.
-- **A new companion type** needs a lazy builder, two tier entries, and rows in `_EXTRACTORS` and `_TIMEOUTS_MS`
+- **A new companion type** needs a tier entry and rows in `_EXTRACTORS` and `_TIMEOUTS_MS`
   (`companion_extractor_runner.py`); a missing row fails at the first extraction.
 - **Long-turn collaborators default to `None` and a missing one silently turns the feature off:**
   `ConversationHandler(long_turn_service=...)` and `UserAgentFactory(long_turn_registry=...)` are passed from

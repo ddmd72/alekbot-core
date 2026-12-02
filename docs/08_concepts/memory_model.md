@@ -120,7 +120,6 @@ tutor. That tutor and its store were removed: [decision](../04_solution_strategy
 - **When unsure, keep and ask.** No automatic step deletes a fact.
 - **One writer per account at a time.** A new writer takes the lease or writes one fact under a version check.
 - **The account comes from the stored profile.** A guessed account would file personal facts under the wrong key.
-- **Companion memory and the biography never mix.**
 - **Memory writes do not move to another provider during an outage.** A different model deciding what to remember is
   worse than waiting (see [providers and tiers](providers_and_tiers.md)).
 

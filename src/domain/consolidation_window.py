@@ -3,7 +3,7 @@
 A batch is cut from the session only after its hand-off (owner decision O2), so a batch can be formed again by a later
 append: its cut failed, or the append ran while its hand-off was still in flight. Its queue record is keyed by its exact
 messages (`handoff_key`) and the queue keeps the first record, so the repeat must be the same run of messages. The
-window values can change in between (a companion's window edited in the Cabinet, `ConsolidationSettings` on a deploy),
+window values can change in between (`ConsolidationSettings` on a deploy, the SYSTEM consolidation settings edited in the Cabinet),
 so each batch's boundaries are fixed when it is first formed: the session stores a plan, one `(size, handoff_key)` per
 batch still at its head, and the next append forms those batches first, as planned, and only then applies the current
 window to the rest. A planned batch no longer found at its place (the history was replaced or cut another way) ends the

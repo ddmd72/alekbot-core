@@ -37,20 +37,20 @@ The voice companion shares part of the machinery, so these stay:
 ## The retired task types
 
 `companion_consolidation` and `sweep_companion_consolidation` are not deleted from `/worker`: they answer 200
-`{"status": "retired"}` and do nothing. Reason: the hourly Cloud Scheduler job for the sweep still exists, and its
-lines remain in the scheduler script the deploy runs. A route that returned 400/501 would make the scheduler and
+`{"status": "retired"}` and do nothing. Reason: the hourly Cloud Scheduler job for the sweep still exists (its lines are
+gone from the scheduler script, which updates or creates every job on each deploy, so the script no longer recreates it). A route that returned 400/501 would make the scheduler and
 Cloud Tasks retry a call that can never succeed, and fill the logs with errors; a 404 for an unknown task type is the
-same. Once the job is deleted and its lines removed, the two entries and their handlers can go.
+same. Once the live job is deleted, the two entries and their handlers can go.
 
 ## What waits for the owner
 
 Nothing below is done by code or by this change; all of it is a manual action on live resources:
-1. Delete the hourly Cloud Scheduler job for the companion sweep, then remove its lines from the scheduler script and
-   the two retired task types from the worker.
+1. Delete the hourly Cloud Scheduler job for the companion sweep (the scheduler script no longer recreates it), then,
+   in a later change, remove the two retired task types from the worker.
 2. Delete the three Firestore collections (`companion_extraction_queue`, `companion_records`,
    `companion_context_cache`, each under the environment prefix). No code reads or writes them; no live tutor channel
    held data worth migrating.
-3. Delete their live composite indexes (the config no longer lists them; the deploy script never removes indexes).
+3. Delete the two live companion indexes (the extraction queue's composite and the records' vector index). The index config no longer lists them; the index deploy script never deletes an index, so the live ones stay until deleted by hand.
 4. Delete the tutor prompt documents (tokens, profiles, blueprints) in Firestore; the snapshot files are gone, the
    stored documents are not.
 5. Drop old tutor channel bindings if any remain: a binding to the removed agent refers to an agent that is no longer
