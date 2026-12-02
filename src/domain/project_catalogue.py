@@ -76,8 +76,9 @@ def _type_lines(name: str, package: TypePackage) -> List[str]:
     shape = f", which starts as: {' | '.join(start.splitlines())}" if start else ""
     lines.append(f"  Its owner-only section is '{pack.brief_heading}'{shape}.")
     if pack.catalogues:
-        kinds = ", ".join(f"{kind} (id prefix {prefix})" for kind, prefix in sorted(pack.catalogues.items()))
-        lines.append(f"  It expects catalogues of these kinds: {kinds}.")
+        kinds = ", ".join(f"{kind}: {prefix}" for kind, prefix in sorted(pack.catalogues.items()))
+        lines.append(f"  When the work needs a catalogue of one of these kinds, give the catalogue module that kind; its "
+                     f"ids then take the fixed prefix: {kinds}.")
     return lines
 
 

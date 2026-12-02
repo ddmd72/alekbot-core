@@ -61,6 +61,7 @@ SMART_FILE = "tests/unit/agents/core/test_smart_local_tools_e2e.py"
 EXTERNAL_TASKS_FILE = "tests/unit/agents/test_external_task_agent_e2e.py"
 DRIVE_FILE = "tests/unit/agents/test_drive_agent_tool_fields_e2e.py"
 DRIVE_NOTES_FILE = "tests/unit/agents/test_drive_agent_note_tool_fields_e2e.py"
+PROJECTS_FILE = "tests/unit/agents/test_projects_agent.py"
 # Keyed by `<surface>:<tool>` first, then by `<surface>`.
 SURFACE_FILES: Dict[str, str] = {
     "consolidation": CONSOLIDATION_FILE,
@@ -75,6 +76,7 @@ SURFACE_FILES: Dict[str, str] = {
     "drive": DRIVE_FILE,
     "drive_notes": DRIVE_NOTES_FILE,
     "delegate:work_with_drive_files": DRIVE_FILE,
+    "projects": PROJECTS_FILE,
 }
 
 READ_ONLY_CLASS = "read-only"

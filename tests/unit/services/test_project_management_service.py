@@ -74,8 +74,13 @@ async def test_a_project_reads_with_its_cost_and_its_state_and_names_its_channel
                            f"x1 the main setting's price); channel: <#{P2}>; folds so far: 0; a fold is being written "
                            "now: no.")
     assert "Passport (as this session started):\n-" in view
-    assert "here" not in (await world.service.project_view(U, unbound(), SLUG)).split("channel: ")[1][:20]
-    assert "channel: another channel;" in await world.service.project_view(U, unbound(), SLUG)
+    # A channel bound to nothing may be read by other people: only that the project exists and its type, never its
+    # channel, model, Brief, Passport or next step.
+    elsewhere = await world.service.project_view(U, unbound(), SLUG)
+    assert elsewhere == (f"Project {SLUG}: type goal. In a channel bound to nothing only that it exists and its type "
+                         "are read.")
+    assert [part in elsewhere for part in (P2, "channel:", "model:", "Brief", "Passport", "Next step", "next step")] == [
+        False] * 7
     assert "channel: this channel;" in await world.service.project_view(U, in_project(channel=P2), None)
 
 
@@ -94,6 +99,28 @@ async def test_the_state_sections_come_from_the_snapshot(world):
 ])
 async def test_a_read_that_may_not_be_made_or_finds_nothing_says_so(world, place, slug, line):
     assert line in await world.service.project_view(U, place, slug)
+
+
+async def test_a_channel_bound_to_nothing_reads_only_whether_a_project_exists_and_its_type(world):
+    await world.service.propose_new_project(U, primary(), **new_args())
+    await world.saves.save(U, "ab12")
+    assert await world.service.project_view(U, unbound(), SLUG) == (
+        f"Project {SLUG}: type goal. In a channel bound to nothing only that it exists and its type are read.")
+    assert "no project named nothing-here" in await world.service.project_view(U, unbound(), "nothing-here")
+
+
+async def test_the_places_open_proposal_is_read_back_and_a_later_one_replaces_it(world):
+    assert await world.service.open_proposal(U, unbound()) is None
+    await world.service.propose_new_project(U, unbound(), **new_args())
+    shown = await world.service.open_proposal(U, unbound())
+    assert shown.startswith(f"The current proposal here, posted to the owner and not taken yet: a new project {SLUG}, "
+                            "with this channel as its workroom; type goal")
+    assert shown.endswith(f"Its Brief:\n{BRIEF}") and "model: openai · eco · low" in shown
+    await world.existing("pond-plan")                                     # a later proposal replaces it
+    await world.service.propose_bind(U, unbound(), slug="pond-plan", reason="The pond work lives here.")
+    assert await world.service.open_proposal(U, unbound()) == (
+        "The current proposal here, posted to the owner and not taken yet: bind this channel to project pond-plan "
+        "(why: The pond work lives here.).")
 
 
 async def test_a_project_whose_price_is_unknown_reads_cost_unknown(world):

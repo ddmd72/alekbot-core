@@ -9,8 +9,10 @@ around the model on both ends:
   every BIND check (`ProjectCommandService.bind_refusal`); anywhere else nothing is offered. Smart reads it to offer the
   specialist at all, the specialist reads it again before it runs.
 - Reads: one project (`project_view`: its record, its cost, the Passport, the Brief and the next step of its state
-  snapshot; another project's channel is named only in the primary chat, and in a project's channel only that project is
-  read) and the list of all projects (`projects_view`, the primary chat only: it names every project and its channel).
+  snapshot; another project's channel is named only in the primary chat, in a project's channel only that project is
+  read, and in a channel bound to nothing, which other people may read, only whether it exists and its type), the list
+  of all projects (`projects_view`, the primary chat only: it names every project and its channel), and the place's
+  open proposal (`open_proposal`: the one the owner has not taken yet, which a correction builds on).
 - Proposals (`propose_new_project`, `propose_bind`): code checks the proposal (module docstring of
   `domain.project_proposal`; the type is built and the modules compose with the Brief in the skeleton; the execution is
   one Smart runs on; the name is free, else the specialist is told to propose a bind; the project to bind exists; the
@@ -54,7 +56,7 @@ from ..domain.project_draft import (
 )
 from ..domain.project_draft_receipt import render_module
 from ..domain.project_files import creation_files, module_skeleton_files, project_folder, with_brief
-from ..domain.project_management_texts import render_project, render_project_list
+from ..domain.project_management_texts import render_open_proposal, render_project, render_project_list
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_proposal import (
     SMART_PROVIDERS_FROM,
@@ -167,6 +169,10 @@ class ProjectManagementService:
         project = await self._store.get_project(user_id, slug)
         if project is None:
             return f"Tool note: the owner has no project named {slug}."
+        if place.kind is ProjectPlaceKind.UNBOUND:
+            # Other people may read this channel: no Brief, Passport, next step, model or channel of a project here.
+            return (f"Project {slug}: type {project.template}. In a channel bound to nothing only that it exists and "
+                    "its type are read.")
         snapshot = await self._store.get_state_snapshot(user_id, slug) or ""
         brief_heading = self._brief_heading(project.template)
         sections = [(h, section_text(snapshot, h) or "") for h in (PASSPORT_HEADING, brief_heading, NEXT_STEP_HEADING)]
@@ -176,6 +182,13 @@ class ProjectManagementService:
                 if row is not None and row.cost_class is not None and row.ratio is not None else "cost unknown")
         return render_project(project, snapshot_sections=sections, model_cost=cost,
                               show_channel=place.kind is ProjectPlaceKind.PRIMARY, here=place.channel_id)
+
+    async def open_proposal(self, user_id: str, place: ProjectPlace) -> Optional[str]:
+        """The place's current proposal the owner has not taken yet, as the specialist reads it (a correction builds on
+        it); None when there is none."""
+        code = await self._drafts.current_proposal(user_id, place.origin)
+        draft = await self._drafts.get_draft(user_id, code) if code is not None else None
+        return render_open_proposal(draft) if draft is not None else None
 
     async def projects_view(self, user_id: str, place: ProjectPlace) -> str:
         """Every project of the owner; refused outside the primary chat."""
@@ -485,5 +498,6 @@ class ProjectManagementService:
             if flagged:
                 logger.warning("[ProjectManage] %s of a proposal for %s flagged: %s", name, user_id[:8], detail)
                 if rejected is not None:
-                    raise rejected(f"the {name} was flagged by the security check")
+                    raise rejected(f"the {name} was flagged by the security check; do not reword it; tell the owner "
+                                   "what was flagged")
                 raise ProjectDraftRefused(SaveRefusal.REJECTED, draft)

@@ -18,8 +18,8 @@ and a place where projects are managed (`ProjectManagementService.place`: his pr
 passes every BIND check, or his primary chat), read fresh here whatever Smart read. A refusal is a success carrying one
 code-written line (`ANSWER_UNAVAILABLE_*`).
 
-The model sees its prompt (profile `projects`), then a state block after the cache boundary: where the turn is, the
-built types and modules (`render_catalogue`), and the cost table against the owner's main Smart setting
+The model sees its prompt (profile `projects`), then a state block after the cache boundary: where the turn is (with the
+place's open proposal, which a correction builds on), the built types and modules (`render_catalogue`), and the cost table against the owner's main Smart setting
 (`CostTable.render`). No memory facts, no directives, no other project's files.
 
 The answer is composed by code from the pass-through record of every tool call: every result verbatim and in order, then
@@ -248,8 +248,10 @@ class ProjectsAgent(BaseAgent):
     async def _state(service: "ProjectManagementService", user_id: str, place: ProjectPlace) -> str:
         """The block after the cache boundary: where the turn is, the catalogue, the cost table."""
         table = await service.cost_table(user_id)
+        proposal = await service.open_proposal(user_id, place)
+        where = render_place(place) + (f"\n{proposal}" if proposal is not None else "")
         return "\n\n".join([
-            f"WHERE THIS TURN IS\n{render_place(place)}",
+            f"WHERE THIS TURN IS\n{where}",
             f"WHAT CAN BE BUILT\n{service.catalogue_text()}",
             f"MODELS AND THEIR COST\n{table.render()}",
         ])

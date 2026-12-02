@@ -54,8 +54,11 @@ _REASON = f"At most {REASON_MAX_CHARS} characters, in the owner's language."
 
 
 def build_get_project_declaration(place_kind: ProjectPlaceKind) -> Dict[str, Any]:
-    here = (" In this channel only its own project can be read, and the name may be left out."
-            if place_kind is ProjectPlaceKind.PROJECT else "")
+    here = {
+        ProjectPlaceKind.PROJECT: " In this channel only its own project can be read, and the name may be left out.",
+        ProjectPlaceKind.UNBOUND: (" In a channel bound to nothing, which other people may read, it says only whether "
+                                   "the owner has a project of that name and its type."),
+    }.get(place_kind, "")
     return {
         "name": GET_PROJECT_TOOL,
         "description": (
@@ -134,8 +137,9 @@ def build_propose_new_project_declaration(place_kind: ProjectPlaceKind, types: S
                 "tier": {"type": "string", "enum": [t.value for t in SMART_TIERS], "description": (
                     "The tier of that provider, from the cost table.")},
                 "thinking_effort": {"type": "string", "enum": list(efforts), "description": (
-                    "How hard the model thinks before answering: more effort is slower and costs more output. Leave "
-                    "it out to keep the provider's default.")},
+                    "How hard the model thinks before answering: more effort is slower and costs more output. The "
+                    "main setting's effort (in the cost table) is the starting point; left out, the provider's "
+                    "default applies.")},
                 "type_reason": {"type": "string", "description": "Why this type fits the work. " + _REASON},
                 "modules_reason": {"type": "string", "description": (
                     "Why these modules, or why none is needed yet. " + _REASON)},
@@ -351,9 +355,9 @@ def make_propose_new_project_handler(propose: ProposeNew) -> LocalToolHandler:
             result_str=(
                 f"Tool note: Done. The proposal of project {stored.draft.slug} is stored and is posted to the owner "
                 "right after the answer: its Brief as a file, each choice with your reason, the model's cost, and a "
-                "button. Nothing exists yet: the owner's click creates it. If the owner corrects it, propose again "
-                "with the correction; the new proposal replaces this one. Tell the owner in one or two sentences what "
-                "you proposed and why."),
+                "button. Nothing exists yet: the owner's click creates it. The orchestrator tells the owner in one or "
+                "two sentences what is proposed and why; a correction from the owner goes back to the projects "
+                "specialist, whose new proposal replaces this one."),
             delivery_items=[DeliveryItem(type=PROJECT_DRAFT_DELIVERY,
                                          data=draft_data(stored.draft, stored.code, heading))],
         )
@@ -380,7 +384,9 @@ def make_propose_bind_handler(propose: ProposeBind) -> LocalToolHandler:
             result_str=(
                 f"Tool note: Done. The proposal to bind this channel to project {stored.draft.slug} is stored and is "
                 "posted to the owner right after the answer, with a button. Nothing has changed yet: the owner's "
-                "click binds it. Tell the owner in one sentence what you proposed."),
+                "click binds it. The orchestrator tells the owner in one or two sentences what is proposed and why; a "
+                "correction from the owner goes back to the projects specialist, whose new proposal replaces this "
+                "one."),
             delivery_items=[DeliveryItem(type=PROJECT_DRAFT_DELIVERY, data=draft_data(stored.draft, stored.code))],
         )
     return handle

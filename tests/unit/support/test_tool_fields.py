@@ -54,11 +54,13 @@ def test_declared_contains_the_fields_of_every_surface():
         "drive:search_drive.query",
         "drive_notes:create_note.life_areas",
         "drive_notes:get_note.item_ref",
+        "projects:propose_new_project.modules[].params[].values",
+        "projects:propose_bind.reason",
     ):
         assert key in keys, key
     assert "smart_local:draft_skill.files[]" not in keys            # an array of objects has no path of its own
     assert IN_SCOPE == ("consolidation", "consolidation_review", "consolidation_triage", "notes", "tasks", "smart_local",
-                        "external_tasks", "drive", "drive_notes", "delegate")
+                        "external_tasks", "drive", "drive_notes", "projects", "delegate")
 
 
 def test_every_read_only_tool_and_field_is_declared():

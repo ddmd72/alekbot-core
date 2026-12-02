@@ -10,14 +10,16 @@ Public interface:
     render_place(place) -> str                       the state block's line on where the turn is
     render_project(project, view) -> str             one project as get_project returns it
     render_project_list(projects) -> str             the owner's projects as list_projects returns them
+    render_open_proposal(draft) -> str               the place's open proposal, in the state block
 """
 from __future__ import annotations
 
 from typing import Optional, Sequence, Tuple
 
 from .project import Project
+from .project_draft import ProjectDraft
 from .project_draft_receipt import render_model, render_module
-from .project_proposal import ProjectPlace, ProjectPlaceKind
+from .project_proposal import BindPayload, NewProjectPayload, ProjectPlace, ProjectPlaceKind
 
 GET_PROJECT_TOOL = "get_project"
 LIST_PROJECTS_TOOL = "list_projects"
@@ -107,3 +109,18 @@ def render_project_list(projects: Sequence[Project]) -> str:
         channel = f"<#{p.bound_channel}>" if p.bound_channel else "no channel"
         lines.append(f"- {p.slug}: type {p.template}; modules: {modules}; channel: {channel}")
     return "\n".join(lines)
+
+
+def render_open_proposal(draft: ProjectDraft) -> str:
+    """The place's open proposal: what its save would write, and the reasons shown with it."""
+    head = "The current proposal here, posted to the owner and not taken yet:"
+    payload = draft.payload
+    if isinstance(payload, NewProjectPayload):
+        modules = ", ".join(render_module(m) for m in payload.modules) or "none"
+        where = "with this channel as its workroom" if payload.channel is not None else "without a channel"
+        return (f"{head} a new project {draft.slug}, {where}; type {payload.project_type} (why: {payload.type_reason}); "
+                f"modules: {modules} (why: {payload.modules_reason}); model: {render_model(payload.execution)} (why: "
+                f"{payload.model_reason}). Its Brief:\n{payload.brief}")
+    if isinstance(payload, BindPayload):
+        return f"{head} bind this channel to project {draft.slug} (why: {draft.reason})."
+    return f"{head} a {draft.kind.value} of project {draft.slug} (why: {draft.reason})."
