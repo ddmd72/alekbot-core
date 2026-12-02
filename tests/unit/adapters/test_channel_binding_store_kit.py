@@ -42,10 +42,26 @@ def binding(channel_id="C1", created_by="u1") -> ChannelBinding:
     return ChannelBinding(channel_id=channel_id, agent_type="tutor", intent="tutor_chat", created_by=created_by)
 
 
-async def test_save_overwrites_the_whole_binding_and_a_repeat_stores_the_same_document(store):
+async def test_save_then_get_round_trips_every_field(store):
     await store.adapter.save(binding())
+    assert await store.adapter.get("C1") == binding()
+    assert store.docs["C1"] == {"channel_id": "C1", "agent_type": "tutor", "intent": "tutor_chat", "created_by": "u1",
+                                "kind": "agent", "project_slug": None}
+
+
+async def test_a_stored_companion_config_is_ignored_on_read_and_dropped_by_the_next_save(store):
+    # PROJECT_CHANNELS_RFC §8: the text tutor's per-channel policy is gone; a document written before still loads
+    raw_binding(store, {"window_threshold": 30, "batch_size": 20, "session_domains": ["biographical"]})
+    got = await store.adapter.get("C1")
+    assert got == binding() and got.kind == BINDING_KIND_AGENT
+    await store.adapter.save(got)
+    assert "companion_config" not in store.docs["C1"]
+
+
+async def test_save_overwrites_the_whole_binding_and_a_repeat_stores_the_same_document(store):
+    raw_binding(store, {"window_threshold": 30, "batch_size": 20})
     await store.adapter.save(binding(created_by="u2"))
-    assert store.docs["C1"]["created_by"] == "u2" and store.docs["C1"]["companion_config"] is None
+    assert store.docs["C1"]["created_by"] == "u2" and "companion_config" not in store.docs["C1"]
     first = dict(store.docs["C1"])
     await store.adapter.save(binding(created_by="u2"))
     assert store.docs["C1"] == first and list(store.docs) == ["C1"]
