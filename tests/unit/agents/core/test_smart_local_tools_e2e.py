@@ -344,6 +344,22 @@ async def test_an_ordinary_turn_returns_no_tool_activity():
     assert "tool_activity" not in response.metadata
 
 
+async def test_a_project_turn_reports_the_last_calls_whole_prompt_size():
+    from src.domain.llm import UsageMetadata
+    from src.domain.project_turn_keys import LAST_PROMPT_TOKENS_METADATA_KEY
+    first = tools(("use_skill", {"name": "demo-skill"})).model_copy(update={"usage_metadata": UsageMetadata(
+        prompt_tokens=500, cache_read_tokens=90_000, cache_creation_tokens=4000)})
+    last = text("done").model_copy(update={"usage_metadata": UsageMetadata(
+        prompt_tokens=700, cache_read_tokens=150_000, cache_creation_tokens=300)})
+    llm = ScriptedLLM([first, last])
+
+    response = await smart_rig(llm, skill_service=_OneSkill(), project_prompts=FixedProjectPrompts()).execute(
+        smart_message("go on", history_session_id="project:u1:demo-project", history_window="full"))
+
+    assert response.metadata[LAST_PROMPT_TOKENS_METADATA_KEY] == 151_000
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
 # --- project mode: the per-result keep/drop choice, behind PROJECT_TOOL_RESULT_SELECTION ---------------------------
 
 CHOICE_FIELD = "tool_result_choices"

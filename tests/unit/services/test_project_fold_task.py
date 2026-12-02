@@ -1,0 +1,749 @@
+"""`ProjectFoldTask` (PROJECT_CHANNELS_RFC §5.5; card B4 §4): the real `FirestoreProjectStore` on `kit_db`, the in-memory
+workspace store under the real `WorkspaceService`, the shipped type and module packages, and a scripted fold call
+(`run_fold`). Assertions are on what ends up stored: workspace versions, the project record, the pending fold, the
+baseline, the owner notices.
+
+Outside writers are simulated at the workspace boundary: a hook runs right before the fold's write to one path (the
+store's `put`), as a concurrent writer or a crash would."""
+import inspect
+import json
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, Callable, Dict, List, Optional
+
+import pytest
+
+from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
+from src.adapters.firestore_project_store import FirestoreProjectStore
+from src.domain.agent import AgentResponse
+from src.domain.exceptions import WorkspaceRefused
+from src.domain.llm import UsageMetadata
+from src.domain.project import (
+    AttachedModule,
+    FoldBaseline,
+    Project,
+    ProjectExecutionSetting,
+    ProjectTurnDraft,
+    TurnKind,
+)
+from src.domain.project_fold import parse_fold_output
+from src.domain.project_fold_request import FoldCallResult
+from src.domain.project_fold_task_keys import FOLD_ORIGIN
+from src.domain.project_template import ProjectType
+from src.domain.ui_messages import UIMessage
+from src.domain.user import PerformanceTier
+from src.domain.workspace import WorkspaceEntry
+from src.services import project_fold_task as task_module
+from src.services.project_fold_files import ProjectFoldFiles
+from src.services.project_fold_task import ProjectFoldTask
+from src.services.workspace_service import WorkspaceService
+from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
+
+INDEXES_FILE = Path(__file__).resolve().parents[3] / "config" / "firestore.indexes.json"
+PROJECTS = "eval_projects"
+U, SLUG = "u1", "demo-project"
+REC = f"{U}:{SLUG}"
+BASE = f"projects/{SLUG}/"
+STATE, LOG, REVIEW, MISTAKES = BASE + "state.md", BASE + "log.md", BASE + "review.md", BASE + "mistakes.md"
+NOTE = BASE + "topics/topic-alpha.md"
+T0 = datetime(2026, 11, 2, 9, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 2, 10, 0, tzinfo=timezone.utc)
+PACKAGES = load_project_packages(PROJECT_PACKAGES_ROOT)
+GOAL_SKELETON = PACKAGES.types[ProjectType.GOAL].skeleton
+AREA_SKELETON = PACKAGES.types[ProjectType.AREA].skeleton
+LEARNING = PACKAGES.modules["learning"].skeleton
+SECTIONS = {"Focus": "Topic alpha.", "Progress": "Progress one.", "Next step": "Step one.",
+            "Handoff": "Nothing in flight."}
+AREA_SECTIONS = {k: v for k, v in SECTIONS.items() if k != "Progress"}
+Q1_ADD = {"op": "add", "id": "Q1", "fields": {"item": "Item one", "key_idea": "Idea one", "topic": "alpha"}}
+
+
+def _fold(**over: Any) -> Dict[str, Any]:
+    fold: Dict[str, Any] = {"sections": dict(SECTIONS), "status": "active",
+                            "items": [{"op": "add", "id": "D1", "text": "the venue changed"}], "records": [Q1_ADD],
+                            "log": ["- 2026-11-02 [decision] D1 the venue changed"], "keep": [], "off_topic": []}
+    fold.update(over)
+    return fold
+
+
+def _quiet(**over: Any) -> Dict[str, Any]:
+    """A later fold that edits nothing by id."""
+    fields: Dict[str, Any] = {"items": [], "records": [], "log": ["- 2026-11-02 [progress] Topic alpha went on"]}
+    fields.update(over)
+    return _fold(**fields)
+
+
+def _success(fold: Dict[str, Any]) -> AgentResponse:
+    result = FoldCallResult(fold=parse_fold_output(json.dumps(fold)), output=fold, frame_owner_seq=1,
+                            frame_generation=0, usage=UsageMetadata(), calls=1)
+    return AgentResponse.success(task_id="t", agent_id="project_fold_agent_u1", result=result)
+
+
+def _failure(code: str) -> AgentResponse:
+    return AgentResponse.failure(task_id="t", agent_id="project_fold_agent_u1",
+                                 error=f"Agent failed. Last error: {code}: detail")
+
+
+class HookedWorkspaceStore(InMemoryWorkspaceStore):
+    """The fake with hooks that run right before a put to one path (an outside writer, a crash)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.hooks: Dict[str, List[Callable[[], Any]]] = {}
+
+    async def put(self, user_id, path, data, meta, if_generation_match):
+        hooks = self.hooks.get(path)
+        if hooks:
+            outcome = hooks.pop(0)()
+            if inspect.isawaitable(outcome):
+                await outcome
+        return await super().put(user_id, path, data, meta, if_generation_match)
+
+    def erase(self, path: str, generation: int) -> None:
+        """The bucket's lifecycle deleted that version (noncurrent, past 50 newer or 90 days)."""
+        self.objects[(U, path)] = [item for item in self.objects[(U, path)] if item[0].generation != generation]
+
+    def drop_live(self, path: str) -> None:
+        live = self._live(U, path)
+        live[0] = live[0].model_copy(update={"live": False, "deleted_at": self._tick()})
+
+
+def _crash() -> None:
+    raise RuntimeError("the instance died")
+
+
+class World:
+    def __init__(self, kit_db, *, project_type: str = "goal", modules=(("learning", {}),)) -> None:
+        self.db = kit_db(indexes=INDEXES_FILE, groups={PROJECTS: "development_projects"})
+        self.store = FirestoreProjectStore(self.db, PROJECTS)
+        self.ws = HookedWorkspaceStore()
+        self.files = ProjectFoldFiles(WorkspaceService(self.ws), self.ws)
+        self.project_type, self.modules = project_type, list(modules)
+        self.answers: List[Any] = []
+        self.calls: List[Dict[str, Any]] = []
+        self.notices: List[tuple] = []
+        self.now = NOW
+        self.mono = 0.0
+        self.call_seconds = 0.0
+        self.users = SimpleNamespace(get_user=self._get_user)
+        self.task = ProjectFoldTask(
+            store=self.store, files=self.files, packages=PACKAGES, run_fold=self._run_fold, user_repo=self.users,
+            notifications=self, agent_budget_s=1320, clock=lambda: self.now, monotonic=lambda: self.mono,
+            nonce=lambda: "n0nce0001")
+        self.next_turn = 1
+
+    async def _get_user(self, user_id: str):
+        return SimpleNamespace(is_active=True, account_id="a1") if user_id == U else None
+
+    async def notify_ui_notice(self, user_id: str, account_id: str, message: UIMessage, **fields: str) -> bool:
+        self.notices.append((message, fields))
+        return True
+
+    async def _run_fold(self, user_id, account_id, slug, seqs, blocks, live_state) -> AgentResponse:
+        self.calls.append({"seqs": list(seqs), "blocks": dict(blocks), "live_state": live_state,
+                           "account_id": account_id})
+        self.mono += self.call_seconds
+        if not self.answers:
+            raise AssertionError("an unscripted fold call")
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer if isinstance(answer, AgentResponse) else _success(answer)
+
+    async def create(self) -> None:
+        skeleton = GOAL_SKELETON if self.project_type == "goal" else AREA_SKELETON
+        project = Project(user_id=U, slug=SLUG, template=self.project_type, created_at=T0,
+                          execution=ProjectExecutionSetting(provider="claude", tier=PerformanceTier.PERFORMANCE),
+                          provenance_key="amber-falcon-river",
+                          modules=[AttachedModule(name=n, params=dict(p)) for n, p in self.modules])
+        assert await self.store.create_project(project, state_snapshot=skeleton["state.md"])
+        self.ws.seed(U, STATE, skeleton["state.md"], origin="project_create")
+        self.ws.seed(U, LOG, skeleton["log.md"], origin="project_create")
+        if any(n == "learning" for n, _ in self.modules):
+            self.ws.seed(U, REVIEW, LEARNING["review.md"], origin="project_create")
+            self.ws.seed(U, MISTAKES, LEARNING["mistakes.md"], origin="project_create")
+
+    async def turns(self, count: int = 2, at: datetime = T0) -> None:
+        for _ in range(count):
+            n = self.next_turn
+            self.next_turn += 1
+            await self.store.append_turn(U, SLUG, ProjectTurnDraft(
+                kind=TurnKind.OWNER, created_at=at + timedelta(minutes=n), started_at=at + timedelta(minutes=n),
+                text=f"Owner message {n} about Q1", tool_activity="Tool call: workspace({})\n\nTool result: ok",
+                answer=f"Answer {n}", prompt_text=f"Answer {n}"), f"turn-{n}")
+
+    async def project(self) -> Project:
+        project = await self.store.get_project(U, SLUG)
+        assert project is not None
+        return project
+
+    async def deliver(self, trigger: str = "idle", *, seq: Optional[int] = None, generation: Optional[int] = None,
+                      retry: int = 0):
+        state = (await self.project()).session
+        payload = {"user_id": U, "slug": SLUG, "trigger": trigger,
+                   "generation": state.generation if generation is None else generation,
+                   "seq": (state.last_owner_seq or 0) if seq is None else seq}
+        headers = {"X-CloudTasks-TaskName": "projects/p/tasks/t", "X-CloudTasks-TaskRetryCount": str(retry)}
+        return await self.task(payload, headers)
+
+    def before_put(self, path: str, hook: Callable[[], Any]) -> None:
+        self.ws.hooks.setdefault(path, []).append(hook)
+
+    def live(self, path: str) -> Optional[str]:
+        return self.ws.live_text(U, path)
+
+    def versions(self, path: str) -> List[WorkspaceEntry]:
+        return self.ws.versions_of(U, path)
+
+    def fold_versions(self, path: str, fold_id: Optional[str] = None) -> List[WorkspaceEntry]:
+        return [v for v in self.versions(path) if v.origin == FOLD_ORIGIN and (fold_id is None or v.fire == fold_id)]
+
+    def archive_paths(self) -> List[str]:
+        return [p for (_, p) in self.ws.objects if p.startswith(BASE + "archive/")]
+
+    def notice_kinds(self) -> List[UIMessage]:
+        return [m for m, _ in self.notices]
+
+
+async def _world(kit_db, turns: int = 2, **kw: Any) -> World:
+    world = World(kit_db, **kw)
+    await world.create()
+    await world.turns(turns)
+    return world
+
+
+# ------------------------------------------------------------------------------------------------ flow
+
+async def test_idle_fold_is_superseded_by_a_later_owner_turn(kit_db):
+    world = await _world(kit_db)
+    assert await world.deliver(seq=1) == ({"status": "superseded"}, 200)
+    assert world.calls == [] and await world.store.get_pending_fold(U, SLUG) is None
+
+
+async def test_idle_fold_is_superseded_by_an_owner_turn_in_progress(kit_db):
+    world = await _world(kit_db)
+    await world.store.mark_owner_turn_started(U, SLUG, NOW - timedelta(minutes=2))
+    assert await world.deliver() == ({"status": "superseded"}, 200)
+    world.now = NOW + timedelta(minutes=31)      # that turn died without being stored: it stops counting
+    world.answers = [_fold()]
+    assert await world.deliver() == ({"status": "folded"}, 200)
+
+
+async def test_ceiling_fold_runs_although_a_later_owner_turn_exists(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    assert await world.deliver("ceiling", seq=1) == ({"status": "folded"}, 200)
+    assert (await world.project()).session.generation == 1
+
+
+async def test_a_fold_enqueued_before_a_cut_answers_stale(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    assert (await world.deliver())[0]["status"] == "folded"
+    assert await world.deliver("new", generation=0, seq=2) == ({"status": "stale"}, 200)
+    assert len(world.calls) == 1
+
+
+async def test_session_without_new_turns_answers_empty(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold(keep=[2])]
+    assert (await world.deliver())[0]["status"] == "folded"
+    assert await world.deliver("new", seq=2) == ({"status": "empty"}, 200)
+    assert len(world.calls) == 1
+
+
+async def test_payload_user_and_project_are_checked_first(kit_db):
+    world = await _world(kit_db)
+    assert (await world.task({"user_id": U, "slug": SLUG, "trigger": "soon"}, {}))[1] == 400
+    assert (await world.task({"user_id": U, "slug": SLUG, "trigger": "idle", "generation": True, "seq": 1}, {}))[1] \
+        == 400
+    assert await world.task({"user_id": "u9", "slug": SLUG, "trigger": "new", "generation": 0, "seq": 1}, {}) == (
+        {"status": "skipped"}, 200)
+    assert await world.task({"user_id": U, "slug": "other", "trigger": "new", "generation": 0, "seq": 1}, {}) == (
+        {"status": "no_project"}, 200)
+
+
+@pytest.mark.parametrize("code", ["fold_stale_frame", "fold_no_frame"])
+async def test_stale_or_missing_frame_answers_200_and_stores_nothing(kit_db, code):
+    world = await _world(kit_db)
+    world.answers = [_failure(code)]
+    assert await world.deliver() == ({"status": "stale_frame"}, 200)
+    assert await world.store.get_pending_fold(U, SLUG) is None
+    assert world.fold_versions(STATE) == [] and (await world.project()).session.generation == 0
+
+
+@pytest.mark.parametrize("code,status", [("fold_no_project", "no_project"), ("fold_turns_missing", "stale"),
+                                         ("fold_bad_input", "failed")])
+async def test_refusals_that_a_retry_cannot_change_answer_200(kit_db, code, status):
+    world = await _world(kit_db)
+    world.answers = [_failure(code)]
+    assert await world.deliver() == ({"status": status}, 200)
+    assert await world.store.get_pending_fold(U, SLUG) is None
+
+
+async def test_paid_retries_stop_at_the_delivery_cap(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_failure("fold_invalid_output"), RuntimeError("provider down"), _failure("fold_invalid_output")]
+    assert await world.deliver(retry=0) == ({"status": "retry"}, 503)
+    assert await world.deliver(retry=1) == ({"status": "retry"}, 503)
+    assert await world.deliver(retry=2) == ({"status": "failed"}, 200)
+    assert len(world.calls) == 3 and await world.store.get_pending_fold(U, SLUG) is None
+
+
+async def test_an_agent_that_cannot_be_built_answers_skipped(kit_db):
+    world = await _world(kit_db)
+    world.answers = [task_module.FoldAgentUnavailable("user gone")]
+    assert await world.deliver() == ({"status": "skipped"}, 200)
+
+
+async def test_no_second_call_without_budget_for_it(kit_db):
+    world = await _world(kit_db)
+    world.call_seconds = 500       # 1800 - 500 - 120 leaves less than one call's 1320 s
+    world.answers = [_fold(sections={})]
+    assert await world.deliver() == ({"status": "retry"}, 503)
+    assert len(world.calls) == 1 and await world.store.get_pending_fold(U, SLUG) is None
+
+
+async def test_blocks_given_to_the_fold(kit_db):
+    world = await _world(kit_db)
+    world.ws.seed(U, REVIEW, LEARNING["review.md"] + "Q4 · Item four · Idea · alpha · 1 · 2026-11-02 · - · - · 0\n"
+                  "Q9 · Item nine · Idea · beta · 1 · 2026-11-02 · - · - · 0\n")
+    await world.turns(1)                            # "Owner message 3 about Q1": names no Q4, no Q9
+    await world.store.append_turn(U, SLUG, ProjectTurnDraft(
+        kind=TurnKind.MEMBER, created_at=T0, text="look at Q4", prompt_text="Member: look at Q4",
+        author_user_id="u2", author_display_name="Member"), "member-1")
+    world.answers = [_fold()]
+    assert (await world.deliver("new", seq=4))[0]["status"] == "folded"
+    call = world.calls[0]
+    assert call["seqs"] == [1, 2, 3, 4] and call["account_id"] == "a1"
+    assert call["live_state"] == GOAL_SKELETON["state.md"]
+    blocks = call["blocks"]
+    assert set(blocks) == {"fold_rules", "template", "session", "registry_lines", "views"}
+    assert "next free id: MS1, RK1, WF1, LS1, D1, OQ1, Q10, M1" in blocks["template"]
+    assert "type: goal" in blocks["session"] and "turns: 1–4 (4)" in blocks["session"]
+    assert "fold date: 2026-11-02" in blocks["session"] and "generation: 0" in blocks["session"]
+    assert "Q4 · Item four" in blocks["registry_lines"] and "Q9" not in blocks["registry_lines"]
+    assert 'nonce="n0nce0001"' in blocks["registry_lines"]
+    assert "defects found now:" in blocks["views"] and "heading_missing" in blocks["views"]   # Recurring mistakes
+    assert "Passport" not in blocks["views"] and blocks["fold_rules"] == ""
+
+
+async def test_session_start_is_the_first_folded_turns_day(kit_db):
+    world = World(kit_db)
+    await world.create()
+    await world.turns(1, at=T0 - timedelta(days=1))
+    await world.turns(1)
+    world.answers = [_fold(log=["- 2026-11-01 [progress] began on the first day"])]
+    assert (await world.deliver())[0]["status"] == "folded"
+    assert "session start: 2026-11-01" in world.calls[0]["blocks"]["session"]
+    assert "## Session 2026-11-01 – 2026-11-02 · turns 1–2" in world.live(LOG)
+    assert "- 2026-11-01 [progress] began on the first day" in world.live(LOG)
+
+
+async def test_a_check_failure_retries_once_with_the_failures_block(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold(sections={k: v for k, v in SECTIONS.items() if k != "Handoff"}), _fold()]
+    assert (await world.deliver())[0]["status"] == "folded"
+    assert "check_failures" not in world.calls[0]["blocks"]
+    retry = world.calls[1]["blocks"]["check_failures"]
+    assert "regenerated_section_missing" in retry and "Handoff" in retry
+    assert "## Handoff\nNothing in flight." in world.live(STATE)
+
+
+async def test_two_check_failures_write_and_store_nothing(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold(status="won"), _fold(status="won")]
+    assert await world.deliver() == ({"status": "retry"}, 503)
+    assert len(world.calls) == 2 and await world.store.get_pending_fold(U, SLUG) is None
+    assert all(world.fold_versions(p) == [] for p in (STATE, LOG, REVIEW))
+
+
+async def test_a_template_that_does_not_compose_fails(kit_db):
+    world = await _world(kit_db, modules=(("no-such-module", {}),))
+    assert await world.deliver() == ({"status": "failed"}, 200)
+    assert world.calls == []
+
+
+# ------------------------------------------------------------------------------------------------ writes
+
+async def test_fold_writes_state_registries_notes_then_log_then_archive_then_cuts(kit_db):
+    world = await _world(kit_db, project_type="area", modules=(("learning", {}),), turns=3)
+    world.answers = [_fold(sections=AREA_SECTIONS,
+                           items=[{"op": "add", "id": "T1", "text": "· Topic alpha · topics/topic-alpha.md"}],
+                           appends={"topics/topic-alpha.md": ["Topic alpha starts here."]},
+                           log=["- 2026-11-02 [note] Topic alpha opened"], keep=[3])]
+    assert await world.deliver() == ({"status": "folded"}, 200)
+    fold_id = world.fold_versions(STATE)[0].fire
+    order = [STATE, REVIEW, NOTE, LOG]
+    generations = [world.fold_versions(p, fold_id)[0].generation for p in order]
+    assert generations == sorted(generations)
+    archive = world.archive_paths()
+    assert archive == [BASE + "archive/2026-11/0.md"]
+    archived = world.ws.versions_of(U, archive[0])[0]
+    assert archived.origin == FOLD_ORIGIN and archived.generation > generations[-1]
+    text = world.live(archive[0])
+    assert "## Turn 1 · 2026-11-02 09:01 UTC · owner" in text and "## Turn 3" not in text
+    assert "Tool call: workspace({})" in text
+    assert world.live(NOTE) == "Topic alpha starts here.\n"
+    project = await world.project()
+    assert project.session.generation == 1 and project.session.kept_seqs == [3]
+    assert project.session.active_from_seq == 4 and project.pending_fold_id is None
+    assert [t.seq for t in await world.store.load_turns(U, SLUG, [1, 2, 3])] == [3]       # 1 and 2 deleted
+    assert (await world.store.get_state_snapshot(U, SLUG)) == world.live(STATE)
+    assert "T1 · Topic alpha · topics/topic-alpha.md" in world.live(STATE)
+
+
+async def test_each_path_is_written_once_per_fold(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    world.before_put(LOG, _crash)
+    with pytest.raises(RuntimeError):
+        await world.deliver()
+    assert (await world.deliver("ceiling"))[0]["status"] == "folded"
+    for path in (STATE, REVIEW, LOG):
+        assert len(world.fold_versions(path)) == 1, path
+    assert world.fold_versions(MISTAKES) == []          # no edit: never written
+    assert len(world.calls) == 1
+
+
+async def test_the_output_is_stored_before_the_first_write(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    world.before_put(STATE, _crash)
+    with pytest.raises(RuntimeError):
+        await world.deliver()
+    pending = await world.store.get_pending_fold(U, SLUG)
+    assert pending is not None and pending.output == _fold() and pending.paths == {}
+    assert pending.run_inputs[STATE] == world.versions(STATE)[0].generation and pending.run_inputs[REVIEW] > 0
+    assert world.fold_versions(STATE) == []
+
+
+async def test_a_redelivery_recomputes_from_the_input_versions_not_the_live_files(kit_db):
+    world = World(kit_db)
+    await world.create()
+    world.ws.seed(U, STATE, GOAL_SKELETON["state.md"].replace("## Open questions\n", "## Open questions\nOQ1 which day\n"))
+    await world.turns(2)
+    world.answers = [_fold(items=[{"op": "add", "id": "D1", "text": "the venue changed"},
+                                  {"op": "retire", "id": "OQ1"}])]
+    world.before_put(REVIEW, _crash)                     # state.md landed: the live file already holds D1
+    with pytest.raises(RuntimeError):
+        await world.deliver()
+    assert "D1 the venue changed" in world.live(STATE)
+    assert await world.deliver("new") == ({"status": "folded"}, 200)
+    assert len(world.calls) == 1 and len(world.fold_versions(STATE)) == 1
+    assert world.live(STATE).count("D1 the venue changed") == 1
+    assert "- 2026-11-02 [retired] OQ1 which day" in world.live(LOG)
+
+
+async def test_own_write_found_in_history_after_a_foreign_append_is_not_repeated(kit_db, monkeypatch):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    real = world.store.record_fold_path
+
+    async def lost_record(user_id, slug, fold_id, path, **fields):
+        if path == REVIEW and fields.get("landed_generation"):
+            raise RuntimeError("the instance died after the write")
+        return await real(user_id, slug, fold_id, path, **fields)
+
+    monkeypatch.setattr(world.store, "record_fold_path", lost_record)
+    with pytest.raises(RuntimeError):
+        await world.deliver()
+    monkeypatch.setattr(world.store, "record_fold_path", real)
+    foreign = world.live(REVIEW) + "Q2 · Item two · Idea two · beta · 1 · 2026-11-02 · - · - · 0\n"
+    world.ws.seed(U, REVIEW, foreign)                     # the agent appended a record after the fold's write
+    assert (await world.deliver("new"))[0]["status"] == "folded"
+    assert len(world.fold_versions(REVIEW)) == 1 and world.live(REVIEW) == foreign
+
+
+async def test_a_foreign_registry_edit_is_reapplied_by_id(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    world.before_put(REVIEW, lambda: world.ws.seed(
+        U, REVIEW, LEARNING["review.md"] + "Q5 · Item five · Idea five · beta · 1 · 2026-11-02 · - · - · 0\n"))
+    assert (await world.deliver())[0]["status"] == "folded"
+    text = world.live(REVIEW)
+    assert "Q1 · Item one · Idea one · alpha · 1 · 2026-11-02 · - · - · 0" in text and "Q5 · Item five" in text
+    assert world.notices == []
+
+
+async def test_archive_path_taken_by_another_origin_fails_without_a_cut(kit_db):
+    world = await _world(kit_db)
+    world.ws.seed(U, BASE + "archive/2026-11/0.md", "someone else's file", origin="chat")
+    world.answers = [_fold()]
+    assert await world.deliver() == ({"status": "failed"}, 200)
+    project = await world.project()
+    assert project.session.generation == 0 and project.pending_fold_id is not None
+
+
+async def test_workspace_refusal_keeps_the_pending_fold_and_tells_the_owner(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    world.ws.fail_next["put"] = [WorkspaceRefused("the workspace is full", reason="caps")]
+    assert await world.deliver() == ({"status": "failed"}, 200)
+    assert world.notice_kinds() == [UIMessage.PROJECT_FOLD_BLOCKED_WORKSPACE]
+    assert world.notices[0][1] == {"slug": SLUG}
+    assert (await world.project()).pending_fold_id is not None
+    assert await world.deliver("new") == ({"status": "folded"}, 200)      # re-applied without a call
+    assert len(world.calls) == 1
+
+
+async def test_fold_warnings_reach_the_owner_once_after_the_cut(kit_db):
+    world = World(kit_db)
+    await world.create()
+    world.ws.seed(U, STATE, GOAL_SKELETON["state.md"].replace("## Focus\n", "### Focus\n"))
+    await world.turns(2)
+    world.answers = [_fold()]
+    assert (await world.deliver())[0]["status"] == "folded"
+    assert world.notice_kinds() == [UIMessage.PROJECT_FOLD_WARNINGS]
+    fields = world.notices[0][1]
+    assert fields["slug"] == SLUG and int(fields["count"]) >= 1 and "heading_malformed" in fields["lines"]
+    assert await world.deliver("new", generation=0) == ({"status": "stale"}, 200)
+    assert len(world.notices) == 1
+
+
+# ------------------------------------------------------------------------------------------------ U1: the baseline
+
+async def test_the_cut_stores_the_registry_baseline_with_the_snapshot(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    assert (await world.deliver())[0]["status"] == "folded"
+    baseline = await world.store.get_fold_baseline(U, SLUG)
+    assert baseline == FoldBaseline(generation=1, texts={"review.md": world.live(REVIEW),
+                                                         "mistakes.md": LEARNING["mistakes.md"]})
+    assert "Q1 · Item one" in baseline.texts["review.md"]
+
+
+def _q1(text: str) -> str:
+    return next(line for line in text.split("\n") if line.startswith("Q1 "))
+
+
+async def test_the_next_fold_reads_seen_only_from_the_baseline(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    assert (await world.deliver())[0]["status"] == "folded"
+    assert _q1(world.live(REVIEW)).endswith("· 1 · 2026-11-02 · - · - · 0")
+    # The agent records a review in the session; the next fold moves the box once.
+    world.ws.seed(U, REVIEW, world.live(REVIEW).replace("· 1 · 2026-11-02 · - · - · 0",
+                                                        "· 1 · 2026-11-02 · 2026-11-02 · pass · 0"))
+    await world.turns(1)
+    world.answers = [_quiet()]
+    assert (await world.deliver())[0]["status"] == "folded"
+    after_review = _q1(world.live(REVIEW))
+    assert " · 2 · " in after_review
+    # No review in between, and the old versions erased: the box stays.
+    for entry in world.versions(REVIEW)[:-1]:
+        world.ws.erase(REVIEW, entry.generation)
+    await world.turns(1)
+    world.answers = [_quiet()]
+    assert (await world.deliver())[0]["status"] == "folded"
+    assert _q1(world.live(REVIEW)) == after_review
+    # A review recorded in between moves it once more.
+    world.ws.seed(U, REVIEW, world.live(REVIEW).replace("2026-11-02 · pass", "2026-11-02 · partial"))
+    await world.turns(1)
+    world.answers = [_quiet()]
+    assert (await world.deliver())[0]["status"] == "folded"
+    assert _q1(world.live(REVIEW)) != after_review
+
+
+async def test_a_fold_at_a_later_generation_without_a_baseline_fails_closed(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    assert (await world.deliver())[0]["status"] == "folded"
+    docs = world.db.collection(f"{PROJECTS}/{REC}/state").docs
+    docs["snapshot"] = {k: v for k, v in docs["snapshot"].items() if k != "baseline"}
+    await world.turns(1)
+    assert await world.deliver() == ({"status": "failed"}, 200)
+    assert world.notice_kinds() == [UIMessage.PROJECT_FOLD_BLOCKED_BASELINE]
+    assert len(world.calls) == 1 and await world.store.get_pending_fold(U, SLUG) is None
+
+
+async def test_a_registry_added_after_the_last_fold_is_folded_as_new(kit_db):
+    world = await _world(kit_db, modules=())
+    world.answers = [_fold(records=[])]
+    assert (await world.deliver())[0]["status"] == "folded"
+    assert (await world.store.get_fold_baseline(U, SLUG)).texts == {}
+    records = world.db.collection(PROJECTS).docs
+    records[REC] = {**records[REC], "modules": [{"name": "learning", "params": {}}]}
+    world.ws.seed(U, REVIEW, LEARNING["review.md"] + "Q1 · Item one · Idea · alpha · 3 · 2026-12-01 · - · - · 0\n")
+    world.ws.seed(U, MISTAKES, LEARNING["mistakes.md"])
+    await world.turns(1)
+    world.answers = [_quiet()]
+    assert (await world.deliver())[0]["status"] == "folded"
+    # New since the previous fold: it starts in box 1, due on the fold day, whatever the agent wrote.
+    assert _q1(world.live(REVIEW)) == "Q1 · Item one · Idea · alpha · 1 · 2026-11-02 · - · - · 0"
+
+
+async def test_state_and_registries_past_the_cut_cap_fail_before_anything_is_stored(kit_db, monkeypatch):
+    world = await _world(kit_db)
+    monkeypatch.setattr(task_module, "MAX_CUT_BYTES", 100)
+    world.answers = [_fold()]
+    assert await world.deliver() == ({"status": "failed"}, 200)
+    assert world.notice_kinds() == [UIMessage.PROJECT_FOLD_BLOCKED_SIZE]
+    assert await world.store.get_pending_fold(U, SLUG) is None and world.fold_versions(STATE) == []
+
+
+async def test_an_abandoned_fold_leaves_the_baseline_of_the_generation_unchanged(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    assert (await world.deliver())[0]["status"] == "folded"
+    before = await world.store.get_fold_baseline(U, SLUG)
+    await world.turns(1)
+    world.answers = [_quiet(items=[{"op": "add", "id": "D2", "text": "second decision"}])]
+    world.before_put(STATE, lambda: world.ws.seed(U, STATE, world.live(STATE).replace(
+        "D1 the venue changed", "D1 the venue changed\nD2 an outside decision")))
+    assert await world.deliver() == ({"status": "abandoned"}, 200)
+    assert await world.store.get_fold_baseline(U, SLUG) == before
+
+
+# ------------------------------------------------------------------------------------------------ U2: log.md last
+
+async def test_log_is_written_after_every_other_path(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    world.before_put(LOG, _crash)
+    with pytest.raises(RuntimeError):
+        await world.deliver()
+    assert world.fold_versions(STATE) and world.fold_versions(REVIEW) and world.fold_versions(LOG) == []
+    assert (await world.deliver("new"))[0]["status"] == "folded"
+    assert world.live(LOG).count("[decision] D1 the venue changed") == 1
+
+
+async def test_a_quarantine_found_by_a_conflict_recompute_reaches_the_log_once(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    world.before_put(REVIEW, lambda: world.ws.seed(U, REVIEW, LEARNING["review.md"] + "a loose line\n"))
+    world.before_put(LOG, _crash)
+    with pytest.raises(RuntimeError):
+        await world.deliver()
+    pending = await world.store.get_pending_fold(U, SLUG)
+    assert pending.paths[REVIEW].extra_log_lines == ["- 2026-11-02 [quarantined] review.md: a loose line"]
+    assert (await world.deliver("new"))[0]["status"] == "folded"
+    log = world.live(LOG)
+    assert log.count("[quarantined] review.md: a loose line") == 1
+    assert log.index("[decision] D1") < log.index("[quarantined]")
+    assert "a loose line" not in world.live(REVIEW)
+
+
+# ------------------------------------------------------------------------------------------------ U3: re-check fails
+
+async def test_a_failed_recheck_with_nothing_landed_abandons_the_fold(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    world.before_put(STATE, lambda: world.ws.seed(U, STATE, GOAL_SKELETON["state.md"].replace(
+        "## Decisions in force\n", "## Decisions in force\nD1 an outside decision\n")))
+    assert await world.deliver() == ({"status": "abandoned"}, 200)
+    project = await world.project()
+    assert project.pending_fold_id is None and project.session.generation == 0
+    assert all(world.fold_versions(p) == [] for p in (STATE, REVIEW, LOG))
+    world.answers = [_fold(items=[])]
+    assert (await world.deliver("new"))[0]["status"] == "folded"
+    assert len(world.calls) == 2
+
+
+async def test_a_failed_recheck_after_a_landed_path_keeps_the_outside_edit(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    outside = LEARNING["review.md"] + "Q1 · Outside item · Idea · gamma · 1 · 2026-11-02 · - · - · 0\n"
+    world.before_put(REVIEW, lambda: world.ws.seed(U, REVIEW, outside))
+    assert (await world.deliver())[0]["status"] == "folded"
+    assert world.live(REVIEW) == outside and world.fold_versions(REVIEW) == []
+    assert world.fold_versions(STATE) and world.archive_paths()
+    assert (await world.project()).session.generation == 1
+    assert world.live(LOG).count("[decision] D1 the venue changed") == 1
+    assert world.notice_kinds() == [UIMessage.PROJECT_FOLD_WARNINGS]
+    assert "the outside edit of review.md was kept" in world.notices[0][1]["lines"]
+
+
+# ------------------------------------------------------------------------------------------------ U4: state.md
+
+async def test_a_foreign_state_edit_is_reapplied_without_a_three_way_merge(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    foreign = GOAL_SKELETON["state.md"].replace("Purpose: -", "Purpose: the venue").replace(
+        "## Open questions\n", "## Open questions\nOQ2 which room\n")
+    world.before_put(STATE, lambda: world.ws.seed(U, STATE, foreign))
+    assert (await world.deliver())[0]["status"] == "folded"
+    state = world.live(STATE)
+    assert "D1 the venue changed" in state and "Purpose: the venue" in state and "OQ2 which room" in state
+    assert len(world.fold_versions(STATE)) == 1
+
+
+# ------------------------------------------------------------------------------------------------ U5: input gone
+
+async def test_a_missing_input_version_with_nothing_landed_abandons(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    world.before_put(STATE, _crash)
+    with pytest.raises(RuntimeError):
+        await world.deliver()
+    read = (await world.store.get_pending_fold(U, SLUG)).run_inputs[STATE]
+    world.ws.seed(U, STATE, GOAL_SKELETON["state.md"] + "\nan owner note\n")
+    world.ws.erase(STATE, read)
+    assert await world.deliver("new") == ({"status": "abandoned"}, 200)
+    assert await world.store.get_pending_fold(U, SLUG) is None
+    assert all(world.fold_versions(p) == [] for p in (STATE, REVIEW, LOG))
+
+
+async def test_a_missing_input_version_after_a_landed_path_skips_and_warns(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    world.before_put(REVIEW, _crash)
+    with pytest.raises(RuntimeError):
+        await world.deliver()
+    read = (await world.store.get_pending_fold(U, SLUG)).run_inputs[REVIEW]
+    outside = LEARNING["review.md"] + "Q7 · Item seven · Idea · beta · 1 · 2026-11-02 · - · - · 0\n"
+    world.ws.seed(U, REVIEW, outside)
+    world.ws.erase(REVIEW, read)
+    assert (await world.deliver("new"))[0]["status"] == "folded"
+    assert world.live(REVIEW) == outside and world.fold_versions(REVIEW) == []
+    assert "the version of review.md the fold read is gone" in world.notices[0][1]["lines"]
+    assert "review.md" not in (await world.store.get_fold_baseline(U, SLUG)).texts      # its input is unreadable
+
+
+# ------------------------------------------------------------------------------------------------ U6: deleted
+
+async def test_a_registry_deleted_mid_fold_is_skipped_not_recreated(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    world.before_put(REVIEW, lambda: world.ws.drop_live(REVIEW))
+    assert (await world.deliver())[0]["status"] == "folded"
+    assert world.live(REVIEW) is None and world.fold_versions(REVIEW) == []
+    assert "review.md was deleted during the fold; not recreated" in world.notices[0][1]["lines"]
+    assert "review.md" not in (await world.store.get_fold_baseline(U, SLUG)).texts
+
+
+async def test_a_note_deleted_mid_fold_is_not_recreated(kit_db):
+    world = World(kit_db, project_type="area", modules=())
+    await world.create()
+    world.ws.seed(U, NOTE, "Topic alpha notes.\n")
+    await world.turns(2)
+    world.answers = [_fold(sections=AREA_SECTIONS, records=[], items=[{"op": "add", "id": "T1", "text": "· Topic alpha · topics/topic-alpha.md"}],
+                           appends={"topics/topic-alpha.md": ["More on topic alpha."]},
+                           log=["- 2026-11-02 [note] Topic alpha extended"])]
+    world.before_put(NOTE, lambda: world.ws.drop_live(NOTE))
+    assert (await world.deliver())[0]["status"] == "folded"
+    assert world.live(NOTE) is None and world.fold_versions(NOTE) == []
+    assert "topics/topic-alpha.md was deleted during the fold" in world.notices[0][1]["lines"]
+
+
+async def test_log_deleted_mid_fold_is_not_recreated(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    world.before_put(LOG, lambda: world.ws.drop_live(LOG))
+    assert (await world.deliver())[0]["status"] == "folded"
+    assert world.live(LOG) is None and world.fold_versions(LOG) == []
+    assert "log.md was deleted during the fold" in world.notices[0][1]["lines"]
+
+
+# ------------------------------------------------------------------------------------------------ AG: the archive
+
+async def test_missing_leaving_turns_answer_503_without_archive_or_cut(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    world.before_put(STATE, _crash)
+    with pytest.raises(RuntimeError):
+        await world.deliver()
+    del world.db.collection(f"{PROJECTS}/{REC}/turns").docs["000000001"]
+    assert await world.deliver("new") == ({"status": "retry"}, 503)
+    assert world.archive_paths() == [] and (await world.project()).session.generation == 0

@@ -509,7 +509,10 @@ class RedeliveryWorld:
     keywords of `WorkerHandler` that replace or add to the defaults (`email_review=`, `daily_review_marks=` and the
     `_RUNNER_DEPS` go to the runners instead; `companion_extraction=`, `interactive_choice=`, ...). `languages=` (a
     `LanguageServicePort`) gives `UserNotificationService` the real localization and that resolver, as production
-    wires it (`notification_setup.py`), so its UI-string notices post; without it they are not posted (logged)."""
+    wires it (`notification_setup.py`), so its UI-string notices post; without it they are not posted (logged).
+    `project_fold=` is a builder `(db) -> ProjectFold` of the project fold task's parts, called with this world's `EvalDb`
+    so the fold's store shares it (the runner gets the world's users and notifier, as production's gets the graph's);
+    without it the fold task answers 501, as production without a workspace."""
 
     def __init__(self, **handler_overrides: Any) -> None:
         self.db = EvalDb()
@@ -547,6 +550,7 @@ class RedeliveryWorld:
             if name in handler_overrides:
                 moved[name] = handler_overrides.pop(name)
         email_review = handler_overrides.pop("email_review", None)
+        project_fold = handler_overrides.pop("project_fold", None)
         daily_review_marks = handler_overrides.pop("daily_review_marks", self.marks)
         keywords.update(handler_overrides)
         keywords["tasks"] = build_worker_tasks(
@@ -557,7 +561,7 @@ class RedeliveryWorld:
             gmail_reconnect_flag=GmailReconnectFlag(
                 oauth_credentials=None, mail_connector=None, ensure_agents=self.factory.ensure_agents_for_user,
                 notification_service=self.notifier),
-            account_repo=None,
+            account_repo=None, project_fold=project_fold(self.db) if project_fold is not None else None,
             **{name: moved.get(name) for name in _RUNNER_DEPS})
         self.handler = WorkerHandler(**keywords)
 

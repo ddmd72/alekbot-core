@@ -15,6 +15,8 @@ import src.adapters.firestore_project_store as store_module
 from src.adapters.firestore_project_store import FirestoreProjectStore, split_utf8
 from src.domain.exceptions import ProjectContentTooLarge, ProjectSessionOvertaken
 from src.domain.project import (
+    FoldBaseline,
+    FoldPathRecord,
     PendingFold,
     Project,
     ProjectExecutionSetting,
@@ -702,3 +704,141 @@ async def test_an_unanswered_owner_turn_round_trips_and_ends_the_start_mark(kit)
     assert (session["last_finished_owner_turn_started_at"], session["last_owner_seq"]) == (started, 1)
     project = await kit.store.get_project("u1", "demo-project")
     assert not project.session.owner_turn_in_progress(started + timedelta(minutes=1), timedelta(minutes=30))
+
+
+# ------------------------------------------------------------------------------------------------ B4: the fold task's
+# per-path records, abandon and the registry baseline committed with the cut
+
+STATE_PATH, REVIEW_PATH = "projects/demo-project/state.md", "projects/demo-project/review.md"
+
+
+def _full_fold(fold_id: str = "fold-a", **over) -> PendingFold:
+    fields = dict(fold_id=fold_id, generation=0, active_from_seq=3, kept_seqs=[1], output={"keep": [1], "log": ["x"]},
+                  stored_at=T0, run_inputs={STATE_PATH: 4, REVIEW_PATH: 0}, note_paths=["topics/topic-alpha.md"],
+                  log_lines=["- 2026-11-02 [decision] D1 one", "- 2026-11-02 [retired] OQ1 gone"])
+    fields.update(over)
+    return PendingFold(**fields)
+
+
+def _state_docs(kit: Kit) -> dict:
+    return kit.db.collection(f"{PROJECTS}/{REC}/state").docs
+
+
+def _baseline_chunks(kit: Kit) -> int:
+    return sum(len(kit.db.collection(f"{PROJECTS}/{REC}/state/{d}/chunks").docs) for d in _state_docs(kit)
+               if d.startswith("baseline_"))
+
+
+async def test_pending_fold_round_trips_every_field_and_its_path_records(kit):
+    await _session_of_three(kit)
+    stored = await kit.store.save_pending_fold("u1", "demo-project", _full_fold())
+    assert stored == _full_fold()
+    assert await kit.store.record_fold_path("u1", "demo-project", "fold-a", STATE_PATH, landed_generation=7) is True
+    assert await kit.store.record_fold_path("u1", "demo-project", "fold-a", REVIEW_PATH,
+                                            extra_log_lines=["- 2026-11-02 [quarantined] review.md: a"]) is True
+    assert await kit.store.record_fold_path("u1", "demo-project", "fold-a", REVIEW_PATH, skipped=True,
+                                            warning="the outside edit was kept") is True
+    read = await kit.store.get_pending_fold("u1", "demo-project")
+    assert read == _full_fold(paths={
+        STATE_PATH: FoldPathRecord(landed_generation=7),
+        REVIEW_PATH: FoldPathRecord(skipped=True, extra_log_lines=["- 2026-11-02 [quarantined] review.md: a"],
+                                    warning="the outside edit was kept")})
+    assert read.applied(STATE_PATH) and read.applied(REVIEW_PATH) and not read.applied("projects/demo-project/log.md")
+
+
+async def test_record_fold_path_replaces_extra_lines_and_refuses_another_fold(kit):
+    await _session_of_three(kit)
+    await kit.store.save_pending_fold("u1", "demo-project", _full_fold())
+    await kit.store.record_fold_path("u1", "demo-project", "fold-a", REVIEW_PATH, extra_log_lines=["a", "b"])
+    await kit.store.record_fold_path("u1", "demo-project", "fold-a", REVIEW_PATH, extra_log_lines=["c"])
+    assert (await kit.store.get_pending_fold("u1", "demo-project")).paths[REVIEW_PATH].extra_log_lines == ["c"]
+    assert await kit.store.record_fold_path("u1", "demo-project", "fold-b", REVIEW_PATH, skipped=True) is False
+    assert await kit.store.record_fold_path("u1", "missing", "fold-a", REVIEW_PATH, skipped=True) is False
+    assert not (await kit.store.get_pending_fold("u1", "demo-project")).paths[REVIEW_PATH].skipped
+
+    assert await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id="fold-a", expected_generation=0, active_from_seq=3, kept_seqs=[1])) is True
+    assert await kit.store.record_fold_path("u1", "demo-project", "fold-a", STATE_PATH, landed_generation=1) is False
+    assert kit.db.collection(f"{PROJECTS}/{REC}/folds/pending/paths").docs == {}
+
+
+async def test_abandon_is_refused_once_a_path_record_is_applied(kit):
+    await _session_of_three(kit)
+    await kit.store.save_pending_fold("u1", "demo-project", _full_fold())
+    await kit.store.record_fold_path("u1", "demo-project", "fold-a", REVIEW_PATH, extra_log_lines=["a"])
+    assert await kit.store.abandon_pending_fold("u1", "demo-project", "fold-b") is False
+    await kit.store.record_fold_path("u1", "demo-project", "fold-a", STATE_PATH, landed_generation=7)
+    assert await kit.store.abandon_pending_fold("u1", "demo-project", "fold-a") is False
+    assert kit.records[REC]["pending_fold_id"] == "fold-a"
+
+
+async def test_abandon_removes_a_fold_nothing_of_which_landed_with_its_records_and_chunks(kit_db):
+    kit = Kit(kit_db, chunk_bytes=40)
+    await _session_of_three(kit)
+    await kit.store.save_pending_fold("u1", "demo-project", _full_fold(output={"log": [WIDE * 3]}))
+    await kit.store.record_fold_path("u1", "demo-project", "fold-a", REVIEW_PATH, extra_log_lines=["a"])
+    require(len(kit.chunks("folds/pending")) > 1, "the output is chunked")
+    assert await kit.store.abandon_pending_fold("u1", "demo-project", "fold-a") is True
+    assert kit.records[REC]["pending_fold_id"] is None
+    assert await kit.store.get_pending_fold("u1", "demo-project") is None
+    assert kit.chunks("folds/pending") == {} and kit.db.collection(f"{PROJECTS}/{REC}/folds/pending/paths").docs == {}
+    again = await kit.store.save_pending_fold("u1", "demo-project", _full_fold("fold-b"))
+    assert again is not None and again.fold_id == "fold-b" and again.paths == {}
+
+
+async def test_the_cut_stores_the_registry_baseline_per_path_chunked_and_replaces_it_whole(kit_db):
+    kit = Kit(kit_db, chunk_bytes=40)
+    await _session_of_three(kit)
+    assert await kit.store.get_fold_baseline("u1", "demo-project") == FoldBaseline(generation=0, texts={})
+    await kit.store.save_pending_fold("u1", "demo-project", _full_fold())
+    baseline = {"review.md": WIDE * 3, "characters.md": "CH1 · Name one"}
+    assert await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id="fold-a", expected_generation=0, active_from_seq=3, kept_seqs=[1], state_snapshot="# S1",
+        registry_baseline=baseline)) is True
+    assert await kit.store.get_fold_baseline("u1", "demo-project") == FoldBaseline(generation=1, texts=baseline)
+    assert len([d for d in _state_docs(kit) if d.startswith("baseline_")]) == 2 and _baseline_chunks(kit) > 1
+
+    await kit.store.append_turn("u1", "demo-project", _owner("next"), "turn-4")
+    await kit.store.save_pending_fold("u1", "demo-project", _full_fold("fold-b", generation=1, active_from_seq=4,
+                                                                          kept_seqs=[]))
+    assert await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id="fold-b", expected_generation=1, active_from_seq=4, state_snapshot="# S2",
+        registry_baseline={"review.md": "Q1 short"})) is True
+    assert await kit.store.get_fold_baseline("u1", "demo-project") == FoldBaseline(generation=2,
+                                                                                   texts={"review.md": "Q1 short"})
+    assert len([d for d in _state_docs(kit) if d.startswith("baseline_")]) == 1   # the dropped path's doc is deleted
+    assert _baseline_chunks(kit) == 0                                               # and the replaced chunks
+
+
+async def test_a_baseline_past_one_commit_is_refused_with_nothing_written(kit, monkeypatch):
+    await _session_of_three(kit)
+    await kit.store.save_pending_fold("u1", "demo-project", _full_fold())
+    before = dict(kit.records[REC])
+    monkeypatch.setattr(store_module, "MAX_CONTENT_BYTES", 64)
+    with pytest.raises(ProjectContentTooLarge):
+        await kit.store.commit_cut("u1", "demo-project", SessionCut(
+            fold_id="fold-a", expected_generation=0, active_from_seq=3, kept_seqs=[1], state_snapshot="x" * 40,
+            registry_baseline={"review.md": "y" * 30}))
+    assert dict(kit.records[REC]) == before
+    assert await kit.store.get_fold_baseline("u1", "demo-project") == FoldBaseline(generation=0, texts={})
+
+
+async def test_a_later_generation_without_a_complete_baseline_has_none(kit):
+    await _session_of_three(kit)
+    await _fold_and_cut(kit, 3, (1,))
+    # A cut stores a manifest (empty here): generation 1 has an empty baseline.
+    assert await kit.store.get_fold_baseline("u1", "demo-project") == FoldBaseline(generation=1, texts={})
+    snapshot = _state_docs(kit)["snapshot"]
+    _state_docs(kit)["snapshot"] = {k: v for k, v in snapshot.items() if k != "baseline"}
+    assert await kit.store.get_fold_baseline("u1", "demo-project") is None
+    assert await kit.store.get_fold_baseline("u1", "missing") is None
+
+
+async def test_a_baseline_text_of_another_generation_reads_as_none(kit):
+    await _session_of_three(kit)
+    await kit.store.save_pending_fold("u1", "demo-project", _full_fold())
+    await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id="fold-a", expected_generation=0, active_from_seq=3, kept_seqs=[1], registry_baseline={"review.md": "Q"}))
+    name = next(d for d in _state_docs(kit) if d.startswith("baseline_"))
+    _state_docs(kit)[name] = {**_state_docs(kit)[name], "generation": 0}
+    assert await kit.store.get_fold_baseline("u1", "demo-project") is None

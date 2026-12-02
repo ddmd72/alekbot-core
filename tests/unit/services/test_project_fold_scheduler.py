@@ -1,0 +1,133 @@
+"""`ProjectFoldScheduler` (PROJECT_CHANNELS_RFC §5.5, Triggers): the real `FirestoreProjectStore` on `kit_db` and the real
+`GcpTaskQueue` over the dedup Cloud Tasks client; assertions are on the tasks created."""
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List
+
+import pytest
+
+from src.adapters.firestore_project_store import FirestoreProjectStore
+from src.domain.project import Project, ProjectExecutionSetting, ProjectTurnDraft, TurnKind
+from src.domain.project_fold_task_keys import FOLD_DEADLINE_S, FOLD_TASK, FoldTrigger
+from src.domain.user import PerformanceTier
+from src.services.project_fold_scheduler import ProjectFoldScheduler
+from tests.support.recording_task_queue import make_task_queue
+
+INDEXES_FILE = Path(__file__).resolve().parents[3] / "config" / "firestore.indexes.json"
+T0 = datetime(2026, 11, 2, 9, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture
+async def world(kit_db, monkeypatch):
+    monkeypatch.delenv("PROJECT_FOLD_IDLE_S", raising=False)
+    monkeypatch.delenv("PROJECT_FOLD_CEILING_TOKENS", raising=False)
+    store = FirestoreProjectStore(kit_db(indexes=INDEXES_FILE, groups={"eval_projects": "development_projects"}),
+                                  "eval_projects")
+    await store.create_project(Project(
+        user_id="u1", slug="demo-project", template="goal", created_at=T0, provenance_key="amber-falcon-river",
+        execution=ProjectExecutionSetting(provider="claude", tier=PerformanceTier.PERFORMANCE)), state_snapshot="# S")
+    queue, client = make_task_queue()
+    return store, ProjectFoldScheduler(queue, store), client
+
+
+async def _turn(store, prompt_tokens=None, kind=TurnKind.OWNER):
+    n = (await store.get_project("u1", "demo-project")).session.next_seq
+    draft = ProjectTurnDraft(kind=kind, created_at=T0, started_at=T0, text=f"Owner message {n}", answer="ok",
+                             prompt_text="ok", prompt_tokens=prompt_tokens)
+    return await store.append_turn("u1", "demo-project", draft, f"turn-{n}")
+
+
+def _tasks(client) -> List[Dict[str, Any]]:
+    out = []
+    for request in client.create_task_requests:
+        task = request["task"]
+        out.append({"body": client.created_bodies()[len(out)], "deadline": task["dispatch_deadline"].seconds,
+                    "delay": task["schedule_time"].seconds - time.time() if "schedule_time" in task else 0,
+                    "name": task["name"]})
+    return out
+
+
+async def test_an_owner_turn_enqueues_the_idle_fold_after_the_default_delay(world):
+    store, scheduler, client = world
+    turn = await _turn(store, prompt_tokens=1000)
+    await scheduler.after_owner_turn("u1", "demo-project", turn)
+    [task] = _tasks(client)
+    assert task["body"]["task_type"] == FOLD_TASK
+    assert {k: task["body"][k] for k in ("user_id", "slug", "generation", "trigger", "seq")} == {
+        "user_id": "u1", "slug": "demo-project", "generation": 0, "trigger": "idle", "seq": turn.seq}
+    assert 3290 < task["delay"] <= 3300 and task["deadline"] == FOLD_DEADLINE_S
+
+
+async def test_the_idle_delay_is_read_from_the_environment_at_the_call(world, monkeypatch):
+    store, scheduler, client = world
+    monkeypatch.setenv("PROJECT_FOLD_IDLE_S", "600")
+    await scheduler.after_owner_turn("u1", "demo-project", await _turn(store))
+    monkeypatch.setenv("PROJECT_FOLD_IDLE_S", "soon")
+    await scheduler.after_owner_turn("u1", "demo-project", await _turn(store))
+    first, second = _tasks(client)
+    assert 590 < first["delay"] <= 600 and 3290 < second["delay"] <= 3300
+
+
+@pytest.mark.parametrize("tokens,ceiling_env,ceiling", [(150_001, None, True), (150_000, None, False),
+                                                        (None, None, False), (5_001, "5000", True),
+                                                        (4_000, "5000", False)])
+async def test_a_prompt_over_the_ceiling_also_enqueues_the_ceiling_fold_at_once(world, monkeypatch, tokens,
+                                                                                ceiling_env, ceiling):
+    store, scheduler, client = world
+    if ceiling_env:
+        monkeypatch.setenv("PROJECT_FOLD_CEILING_TOKENS", ceiling_env)
+    await scheduler.after_owner_turn("u1", "demo-project", await _turn(store, prompt_tokens=tokens))
+    triggers = [t["body"]["trigger"] for t in _tasks(client)]
+    assert triggers == (["idle", "ceiling"] if ceiling else ["idle"])
+    if ceiling:
+        assert _tasks(client)[1]["delay"] == 0 and _tasks(client)[1]["deadline"] == FOLD_DEADLINE_S
+
+
+async def test_a_redelivered_turn_enqueues_its_folds_once(world):
+    store, scheduler, client = world
+    turn = await _turn(store, prompt_tokens=200_000)
+    await scheduler.after_owner_turn("u1", "demo-project", turn)
+    await scheduler.after_owner_turn("u1", "demo-project", turn)
+    assert [body["trigger"] for _, body in client.worker_tasks()] == ["idle", "ceiling"]
+
+
+@pytest.mark.parametrize("trigger", [FoldTrigger.NEW, FoldTrigger.UNBIND])
+async def test_a_requested_fold_runs_at_once_keyed_by_the_last_seq(world, trigger):
+    store, scheduler, client = world
+    await _turn(store)
+    await _turn(store, kind=TurnKind.BACKGROUND)
+    assert await scheduler.request("u1", "demo-project", trigger) is True
+    [task] = _tasks(client)
+    assert task["body"]["trigger"] == trigger.value and task["body"]["seq"] == 2 and task["delay"] == 0
+    assert task["deadline"] == FOLD_DEADLINE_S
+    assert await scheduler.request("u1", "demo-project", trigger) is True        # already queued: one task
+    assert len(_tasks(client)) == 1
+
+
+async def test_triggers_of_one_turn_get_distinct_task_names(world):
+    store, scheduler, client = world
+    turn = await _turn(store, prompt_tokens=200_000)
+    await scheduler.after_owner_turn("u1", "demo-project", turn)
+    await scheduler.request("u1", "demo-project", FoldTrigger.NEW)
+    assert len({t["name"] for t in _tasks(client)}) == 3
+
+
+async def test_no_project_enqueues_nothing(world):
+    store, scheduler, client = world
+    turn = await _turn(store)
+    await scheduler.after_owner_turn("u1", "other", turn)
+    assert await scheduler.request("u1", "other", FoldTrigger.NEW) is False
+    assert client.create_task_requests == []
+
+
+async def test_a_failed_enqueue_is_logged_and_never_raised(world, monkeypatch, caplog):
+    store, scheduler, client = world
+
+    def refuse(request, **kwargs):
+        raise RuntimeError("queue unavailable")
+
+    monkeypatch.setattr(client, "create_task", refuse)
+    await scheduler.after_owner_turn("u1", "demo-project", await _turn(store))
+    assert await scheduler.request("u1", "demo-project", FoldTrigger.NEW) is False
+    assert sum("fold not enqueued" in r.getMessage() and r.levelname == "ERROR" for r in caplog.records) == 2
