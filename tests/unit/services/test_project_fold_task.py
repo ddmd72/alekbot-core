@@ -700,10 +700,12 @@ async def test_a_missing_input_version_after_a_landed_path_skips_and_warns(kit_d
     outside = LEARNING["review.md"] + "Q7 · Item seven · Idea · beta · 1 · 2026-11-02 · - · - · 0\n"
     world.ws.seed(U, REVIEW, outside)
     world.ws.erase(REVIEW, read)
+    assert (await world.store.get_fold_baseline(U, SLUG)).texts == {}     # the first fold: no previous baseline
     assert (await world.deliver("new"))[0]["status"] == "folded"
     assert world.live(REVIEW) == outside and world.fold_versions(REVIEW) == []
     assert "the version of review.md the fold read is gone" in world.notices[0][1]["lines"]
-    assert "review.md" not in (await world.store.get_fold_baseline(U, SLUG)).texts      # its input is unreadable
+    # skipped, its input unreadable and no previous baseline: the live text, never left out (H1)
+    assert (await world.store.get_fold_baseline(U, SLUG)).texts["review.md"] == outside
 
 
 # ------------------------------------------------------------------------------------------------ U6: deleted
