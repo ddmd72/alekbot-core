@@ -9,7 +9,12 @@ check is fed back to the model once, then the fold fails and nothing is written.
 Flow: `parse_fold_output` (the fold JSON, `json.loads`, ValueError on bad JSON or shape — no regex fallback) ->
 `apply_fold` (merge + every check) -> `FoldApplication` (the new `state.md`, the log lines to append, the violations,
 the warnings; empty violations = pass). `check_state` is the structural part alone (headings, size, item caps, item
-homes), usable on any `state.md`, e.g. a template's skeleton.
+homes), usable on any `state.md`, e.g. a template's skeleton. `section_body` and `replace_section_body` read and
+replace one section's body by the same reading of the document (the owner's save of the Brief).
+
+The owner texts. The fold never writes the Brief or `rules.md`; `owner_drafts` (`project_owner_text`) carries what it
+proposes for them, parsed here with the rest of the output and left out of the merge: code sends each to the owner after
+the cut (`project_fold_task`).
 
 Violations versus warnings. A violation blocks the fold: it is something the fold output did, or a structure the new
 `state.md` must not have. A defect already in the OLD `state.md` (someone edited the file) never blocks: the fold could
@@ -79,6 +84,7 @@ from typing import Any, Callable, Collection, Dict, List, Mapping, Optional, Seq
 from .project_checks import FoldCheck as FoldCheck
 from .project_checks import FoldViolation as FoldViolation
 from .project_checks import warning
+from .project_owner_text import OwnerTextProposal, parse_owner_drafts
 from .ui_messages import UIMessage
 from .project_registry import (
     RecordEdit,
@@ -117,7 +123,7 @@ from .project_views import (
 
 _ITEM_ID = re.compile(r"[A-Z]{1,3}\d+")
 _FOLD_KEYS = ("sections", "items", "log", "keep", "off_topic")
-_OPTIONAL_FOLD_KEYS = ("status", "records", "appends")
+_OPTIONAL_FOLD_KEYS = ("status", "records", "appends", "owner_drafts")
 _HEADING_LIKE = re.compile(r"\s*#+\s*(.*?)[\s#]*")
 # Every line boundary str.splitlines knows except "\n": a model text with one would split differently in a reader.
 _OTHER_LINE_BREAKS = re.compile("[\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]")
@@ -155,7 +161,8 @@ class ItemEdit:
 @dataclass(frozen=True)
 class FoldOutput:
     """The fold JSON: regenerated section texts by heading, item edits, log lines, kept and off-topic turn numbers;
-    and for a typed template the proposed status, the registry edits and the lines appended to notes by path."""
+    and for a typed template the proposed status, the registry edits and the lines appended to notes by path; and the
+    owner texts it proposes (`owner_drafts`), which the merge never applies."""
 
     sections: Mapping[str, str]
     items: Tuple[ItemEdit, ...]
@@ -165,6 +172,7 @@ class FoldOutput:
     status: Optional[str] = None
     records: Tuple[RecordEdit, ...] = ()
     appends: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
+    owner_drafts: Tuple[OwnerTextProposal, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -206,7 +214,8 @@ def parse_fold_output(raw: str) -> FoldOutput:
                       off_topic=_parse_turns(data["off_topic"], "off_topic"),
                       status=_parse_status(data["status"]) if "status" in data else None,
                       records=parse_record_edits(data["records"]) if "records" in data else (),
-                      appends=_parse_appends(data["appends"]) if "appends" in data else {})
+                      appends=_parse_appends(data["appends"]) if "appends" in data else {},
+                      owner_drafts=parse_owner_drafts(data["owner_drafts"]) if "owner_drafts" in data else ())
 
 
 def apply_fold(previous_state: str, fold: FoldOutput, template: ProjectTemplate, session_seqs: Collection[int],
@@ -719,6 +728,26 @@ def _split(text: str, template: ProjectTemplate) -> Tuple[List[_Block], List[Tup
         else:
             blocks[-1].lines.append(line)
     return blocks, malformed
+
+
+def section_body(state_text: str, template: ProjectTemplate, heading: str) -> Optional[str]:
+    """The body of the first section titled `heading` (the lines under it, without the blank lines around them), as the
+    fold reads the document; None when the document has no such section."""
+    blocks, _ = _split(state_text, template)
+    block = next((b for b in blocks if b.heading == heading), None)
+    return None if block is None else "\n".join(block.lines).strip("\n")
+
+
+def replace_section_body(state_text: str, template: ProjectTemplate, heading: str, body: str) -> Optional[str]:
+    """`state_text` with the body of the first section titled `heading` replaced by `body`, followed by one blank
+    line; every other line is kept as it is (a malformed heading is written back exact, as the fold does). None when the
+    document has no such section."""
+    blocks, _ = _split(state_text, template)
+    block = next((b for b in blocks if b.heading == heading), None)
+    if block is None:
+        return None
+    block.lines = body.strip("\n").split("\n") + [""]
+    return _render(blocks)
 
 
 def _render(blocks: Sequence[_Block]) -> str:

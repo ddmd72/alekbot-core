@@ -212,7 +212,7 @@ learning plan).
 ---
 
 *Project channels*
-For long work — preparing for an exam, a research topic, an area you keep up — make a private Slack channel, invite me and send `$project NAME goal` (or `area`). There I keep the whole conversation, everything we did included, and between sessions I fold it into the project's files: where the work stands, the decisions, the next step and the full transcript. Nothing from that channel goes into your memory. `$help` lists the project commands.
+For long work — preparing for an exam, a research topic, an area you keep up — make a private Slack channel, invite me and send `$project NAME goal` (or `area`). There I keep the whole conversation, everything we did included, and between sessions I fold it into the project's files: where the work stands, the decisions, the next step and the full transcript. Nothing from that channel goes into your memory. The project's brief and rules are yours: I only draft them, and a draft changes nothing until you press Save or send the `$project save` command that comes with it. `$help` lists the project commands.
 
 ---
 

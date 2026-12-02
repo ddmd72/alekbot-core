@@ -39,6 +39,7 @@ _CONTAINER_ATTRIBUTE = {
     "drive_notes_enabled": "drive_notes_enabled",
     "history_reader": "history_reader",
     "project_prompts": "project_prompts",
+    "project_texts": "project_texts",
 }
 
 

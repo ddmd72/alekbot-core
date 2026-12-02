@@ -29,16 +29,20 @@ project's files carry authority the others do not:
 - **`rules.md` (`projects/<slug>/rules.md`) is owner-only.** `parse_workspace_path` refuses it for every write: every
   model command and every background write, including create, move and delete. Project creation copies the type's
   skeleton without it, so no code path ever creates it; a missing `rules.md` reads as no rules. A catalogue whose kind
-  is `rules` is refused at composition. How the owner writes it from chat is parked by the owner (the `$project rules`
-  word is reserved and answers "not available yet").
+  is `rules` is refused at composition. The owner writes it by saving a draft the bot made
+  (`project_owner_texts_by_draft.md`): `WorkspaceService.replace_owner_file`, reached only from
+  the owner's save of a draft (`ProjectTextService.apply`), is the one write path, and `parse_workspace_path(by_owner=True)` admits only an
+  owner-only path there.
 - **`state.md`, `log.md` and every file under `archive/` are fold-owned** (`is_fold_owned_path`). Every model command
   is refused, each with its own `Tool note:` saying why (for `state.md`: the fold rebuilds it from this session, so keep
   what matters in the conversation and the registry files). Only the fold writes `state.md`: creation copies the type's
   skeleton as its starting text, and the module attach only inserts a new module's empty sections, refusing while a
-  fold's output is stored (the fold would re-apply over it). Only the fold appends to `log.md` and writes the archive.
-  Neither the owner nor the model edits these files directly.
-- **The Brief stays the owner's text.** It is an owner-only section of `state.md` that the fold never writes; since no
-  one edits `state.md` directly, how the owner writes the Brief is an open owner decision, like `rules.md`.
+  fold's output is stored (the fold would re-apply over it); the owner's Brief save (below) replaces only the
+  owner-only section. Only the fold appends to `log.md` and writes the archive. Neither the owner nor the model edits
+  these files directly.
+- **The Brief stays the owner's text.** It is an owner-only section of `state.md` that the fold never writes. The owner
+  changes it the same way as `rules.md`, by saving a draft (`project_owner_texts_by_draft.md`); that save is the one
+  writer of `state.md` besides the fold, and it replaces only that section.
 - All of these rules live in one function, `parse_workspace_path`, which every workspace write path goes through; the
   regular expressions match only those names directly under a project folder (and the archive folder below it).
 - A reminder's `workspace_file` may not name a project's `log.md` either (refused at set time, RFC §5.8 delta C3): a
@@ -58,7 +62,7 @@ project's files carry authority the others do not:
 
 ## Triggers to revisit
 
-- The owner's way to write `rules.md` or the Brief is designed: it must be a code path the owner alone reaches, never
-  a model command, and the Brief's path must not collide with the fold's writes of `state.md`.
+- The owner's way to write `rules.md` or the Brief: designed and built in `project_owner_texts_by_draft.md` (a code
+  path the owner alone reaches; the Brief save replaces only its section and commutes with the fold).
 - A third writer of `state.md` is proposed (the voice entry point writes the log, never the state, RFC §9).
 - A project file needs the same protection: add it to the same function, not to a second place.

@@ -178,3 +178,19 @@ def test_the_triage_scope_a_pass_builds_validates_fact_ids_against_the_fact_repo
 
 def test_without_a_task_queue_there_is_no_memory_inbox(build):
     assert build(queue=None).memory.memory_inbox is None
+
+
+@pytest.mark.parametrize("queue", ["QUEUE", None])
+def test_the_save_button_of_a_project_draft_joins_the_click_path_and_brings_the_buttons(build, monkeypatch, queue):
+    build()     # the knobs the fixture clears
+    save = SimpleNamespace(kind="project_draft_save")
+    memory = build_memory(EvalDb(), EnvironmentConfig(), container=_container(), coordinator=COORDINATOR,  # type: ignore[arg-type]
+                          agent_factory=FACTORY, identity=IDENTITY, ops=SimpleNamespace(task_queue=queue, alert_sink="ALERT"),
+                          routing=ROUTING, memory_search=SEARCH, notifications=NOTIFICATIONS, languages=LANGUAGES,
+                          cabinet_memory_url=URL, project_save_choice=save)  # type: ignore[arg-type]
+    if queue is None:
+        assert (memory.interactive_choice, memory.task_send_buttons) == (None, None)
+        return
+    assert memory.interactive_choice._handlers["project_draft_save"] is save
+    assert memory.task_send_buttons is memory.interactive_choice._interactive
+    assert build().memory.task_send_buttons is None      # neither the external tasks nor the drafts: no buttons

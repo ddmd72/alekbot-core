@@ -105,6 +105,8 @@ KITS: Dict[str, Tuple[str, ...]] = {
     _STORE + "firestore_long_turn_registry.FirestoreLongTurnRegistry": (_A + "test_long_turn_store_kit.py",),
     _STORE + "firestore_memory_fact_draft_repository.FirestoreMemoryFactDraftRepository": (
         _A + "test_memory_fact_draft_store_kit.py",),
+    _STORE + "firestore_project_draft_repository.FirestoreProjectDraftRepository": (
+        _A + "test_project_draft_store_kit.py",),
     # MCP memory submissions RFC §6: the memory inbox
     _STORE + "firestore_memory_inbox_repository.FirestoreMemoryInboxRepository": (_A + "test_memory_inbox_store_kit.py",),
     _STORE + "firestore_notification_state_adapter.FirestoreNotificationStateAdapter": (

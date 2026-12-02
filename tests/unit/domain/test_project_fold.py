@@ -17,6 +17,8 @@ from src.domain.project_fold import (
     check_fold,
     check_state,
     parse_fold_output,
+    replace_section_body,
+    section_body,
 )
 from src.domain.project_registry import RegistryInput, check_registry
 from src.domain.project_template import ProjectTemplate, parse_project_template
@@ -1074,3 +1076,61 @@ def test_an_old_item_under_an_unknown_heading_moves_home_where_the_fold_can_edit
         "line 'MS1 · Milestone one · 2026-11-20 · open' of the old state stood under 'Milestones (Q4)'; moved to "
         "'Milestones'"]
     assert "## Milestones (Q4)" in result.state_text
+
+
+# --- the owner texts (decision project_owner_texts_by_draft.md): the fold proposes them in owner_drafts, never writes
+# them; the owner's save replaces one section's body by the fold's own reading of the document.
+
+def test_owner_drafts_are_parsed_and_never_merged_into_the_state():
+    drafts = [{"target": "brief", "text": "Goal: ship the demo.", "reason": "The owner set the goal today."},
+              {"target": "rules", "text": "Answer in short lines.\n", "reason": "The owner asked for it."}]
+    fold = parse_fold_output(json.dumps(_fold(owner_drafts=drafts)))
+    assert [(d.target.value, d.text, d.reason) for d in fold.owner_drafts] == [
+        ("brief", "Goal: ship the demo.", "The owner set the goal today."),
+        ("rules", "Answer in short lines.\n", "The owner asked for it.")]
+    result = apply_fold(STATE, fold, TEMPLATE, SESSION, FOLD_DAY)
+    assert result.ok, result.violations
+    assert "Goal: ship the demo." not in result.state_text and "Answer in short lines." not in result.state_text
+    assert parse_fold_output(json.dumps(_fold())).owner_drafts == ()
+
+
+@pytest.mark.parametrize("drafts,error", [
+    ({"target": "brief"}, "must be a list"),
+    ([{"target": "brief", "text": "x"}], "exactly target, text and reason"),
+    ([{"target": "log", "text": "x", "reason": "y"}], "'brief' or 'rules'"),
+    ([{"target": "brief", "text": 1, "reason": "y"}], "must be strings"),
+    ([{"target": "rules", "text": "a", "reason": "y"}, {"target": "rules", "text": "b", "reason": "y"}],
+     "at most one per target"),
+    ([{"target": "brief", "text": "Goal.\n## Focus\nx", "reason": "y"}], "starts with '## '"),
+    ([{"target": "brief", "text": " ", "reason": "y"}], "text is empty"),
+    ([{"target": "brief", "text": "x" * 4001, "reason": "y"}], "over the cap of 4000"),
+    ([{"target": "rules", "text": "x" * 8001, "reason": "y"}], "over the cap of 8000"),
+    ([{"target": "rules", "text": "x", "reason": ""}], "reason is empty"),
+    ([{"target": "rules", "text": "x", "reason": "y" * 401}], "over the cap of 400"),
+])
+def test_a_malformed_owner_draft_fails_the_parse_naming_the_entry(drafts, error):
+    with pytest.raises(ValueError, match="owner_drafts") as raised:
+        parse_fold_output(json.dumps(_fold(owner_drafts=drafts)))
+    assert error in str(raised.value)
+
+
+def test_a_section_body_is_read_and_replaced_alone():
+    assert section_body(STATE, TEMPLATE, "Open questions") == "Open question one?"
+    new = replace_section_body(STATE, TEMPLATE, "Open questions", "\nFirst question?\nSecond question?\n")
+    assert new == STATE.replace("## Open questions\nOpen question one?\n",
+                                "## Open questions\nFirst question?\nSecond question?\n")
+    assert section_body(new, TEMPLATE, "Open questions") == "First question?\nSecond question?"
+    assert check_state(new, TEMPLATE) == check_state(STATE, TEMPLATE)
+
+
+def test_a_missing_section_reads_none_and_is_not_replaced():
+    without = STATE.replace("## Open questions\nOpen question one?\n\n", "")
+    assert section_body(without, TEMPLATE, "Open questions") is None
+    assert replace_section_body(without, TEMPLATE, "Open questions", "x") is None
+
+
+def test_the_replace_reads_a_malformed_heading_as_the_fold_does_and_writes_it_back_exact():
+    malformed = STATE.replace("## Open questions", "### open questions")
+    assert section_body(malformed, TEMPLATE, "Open questions") == "Open question one?"
+    new = replace_section_body(malformed, TEMPLATE, "Open questions", "Changed?")
+    assert "## Open questions\nChanged?\n" in new and "### open questions" not in new

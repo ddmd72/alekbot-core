@@ -4,7 +4,9 @@ provenance key, its execution setting and the project block.
 The block holds the template skill, the owner's `rules.md` and the state snapshot of the current generation. It is
 rebuilt only when one of them changes: a turn costs one project record read and one workspace metadata read (the
 generation of `rules.md`), and the file texts are read again only on a change. A change to `state.md` between folds
-(a module attach) never reaches the block (the snapshot is a copy, refreshed at the next fold).
+(a module attach) never reaches the block (the snapshot is a copy, refreshed at the next fold), except the owner's save
+of the Brief, which replaces the snapshot's Brief too and bumps the record's `snapshot_revision`, part of the key the
+block is held by; so a saved Brief or rules text is in the block from the next message.
 
 The template skill text is an optional input: `skill_source(project)` returns `(version, body)` or None. Composition
 passes the project's type `SKILL.md` followed by its attached modules' `AGENT.md` (PROJECT_CHANNELS_RFC §5.7
@@ -45,6 +47,7 @@ class ProjectPromptContext:
     block: str
     has_skill: bool
     generation: int = 0
+    project_type: str = ""     # the project's type (a type package's name): its owner-only heading for the tools
 
 
 class ProjectPromptService:
@@ -68,12 +71,13 @@ class ProjectPromptService:
         entries = await self._workspace.list(user_id, rules_path)
         rules_generation = max((e.generation for e in entries if e.live), default=0)
         skill = self._skill_source(project)
-        stamp = (project.session.generation, rules_generation, skill[0] if skill else "")
+        stamp = (project.session.generation, project.session.snapshot_revision, rules_generation,
+                 skill[0] if skill else "")
         async with self._lock:
             held = self._built.get((user_id, slug))
             if held is not None and held[0] == stamp:
                 return ProjectPromptContext(slug, project.current_key, project.execution, held[1], held[2],
-                                            project.session.generation)
+                                            project.session.generation, project.template)
             rules = await self._read_rules(user_id, rules_path) if rules_generation else ""
             snapshot = await self._store.get_state_snapshot(user_id, slug) or ""
             skill_text = skill[1] if skill else ""
@@ -83,7 +87,7 @@ class ProjectPromptService:
             logger.info("[ProjectPrompt] block rebuilt project=%s generation=%s rules_generation=%s",
                         project.record_id, stamp[0], rules_generation)
         return ProjectPromptContext(slug, project.current_key, project.execution, block, has_skill,
-                                    project.session.generation)
+                                    project.session.generation, project.template)
 
     async def _read_rules(self, user_id: str, path: str) -> str:
         try:

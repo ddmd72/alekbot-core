@@ -386,6 +386,14 @@ class EnvironmentConfig:
         return f"{self.firestore_collection_prefix}memory_fact_drafts"
 
     @property
+    def project_drafts_collection(self) -> str:
+        """
+        Project drafts awaiting the owner's Save or `$project save` (one store for every kind: today the Brief and
+        `rules.md`). Dev: development_project_drafts
+        """
+        return f"{self.firestore_collection_prefix}project_drafts"
+
+    @property
     def drive_index_records_collection(self) -> str:
         """
         User-drive index records, one per drive item (USER_DRIVE_INDEXING_RFC §3.2).

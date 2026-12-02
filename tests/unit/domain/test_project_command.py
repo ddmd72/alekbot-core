@@ -115,3 +115,17 @@ def test_a_reply_renders_nested_fields_and_joins_its_lines():
                                   "PROJECT_LIST_ITEM(channel=PROJECT_LIST_NO_CHANNEL(),slug=b))\n\n"
                                   "PROJECT_MEMBERS_NONE()")
     assert reply.messages() == (UIMessage.PROJECT_LIST, UIMessage.PROJECT_MEMBERS_NONE)
+
+
+@pytest.mark.parametrize("command, expected", [
+    ("project save ab12", ProjectCommand(K.SAVE, code="ab12")),
+    ("project save", None), ("project save ab12 cd34", None),
+])
+def test_save_takes_exactly_one_code(command, expected):
+    if expected is None:
+        with pytest.raises(ProjectCommandError) as e:
+            parse_project_command(command)
+        assert e.value.reason == "usage"
+    else:
+        assert parse_project_command(command) == expected
+    assert "save" in RESERVED_WORDS

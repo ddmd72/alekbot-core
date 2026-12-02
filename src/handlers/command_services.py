@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from ..services.project_command_service import ProjectCommandService
     from ..services.project_fold_scheduler import ProjectFoldScheduler
     from ..services.project_session_service import ProjectSessionService
+    from ..services.project_draft_service import ProjectDraftService
     from ..services.skill_service import SkillService
 
 
@@ -33,9 +34,12 @@ class CommandServices:
     guide_page_url: Optional[str] = None   # `$guide`: the guide page's base address (Cabinet); None sends no link line
     facts_pin: Optional["FactsPinService"] = None   # `$<digits>` (the duress code / PIN), `$pin cancel` (§7.9, §7.7)
     external_tasks: Optional["ExternalTaskService"] = None   # `$task send` (EXTERNAL_TASK_QUEUE_RFC §5.3)
-    # The Slack «Send» button on a held task's command message, the button form of `$task send`; None: the command alone.
+    # The Slack buttons on a command message: «Send» of a held task (`$task send`), «Save» of a project text draft
+    # (`$project save`); None: the command alone.
     task_send_buttons: Optional["InteractiveMessagePort"] = None
     projects: Optional["ProjectSessionService"] = None   # project channels: the project session (PROJECT_CHANNELS_RFC §5.1)
     # The fold's triggers (§5.5): idle and ceiling after an owner turn, `$new` in the owner's project channel.
     project_folds: Optional["ProjectFoldScheduler"] = None
     project_commands: Optional["ProjectCommandService"] = None   # `$project` (§5.6); None without working files
+    # `$project save CODE`, the owner's save of a project draft of any kind (decision project_owner_texts_by_draft.md).
+    project_drafts: Optional["ProjectDraftService"] = None
