@@ -111,6 +111,14 @@ def _build() -> list[Shape]:
                                          system_instruction="Static head only."))
     add("cache/retention-24h", _req(old, cache_config=PromptCacheConfig(enabled=True), system_instruction="Head."))
     add("cache/disabled", _req(sol, cache_config=PromptCacheConfig(enabled=False), system_instruction="Head."))
+    # a project turn: own words then turn-local parts; explicit breakpoints on the own words and the previous user item
+    add("cache/turn-local-breakpoints", _req(sol, cache_config=PromptCacheConfig(enabled=True),
+                                             system_instruction=f"Static head.{PROMPT_CACHE_BOUNDARY}Dynamic tail.",
+                                             messages=[_user("First."), Message(role="model", parts=[
+                                                 MessagePart(text="Reply.")]), Message(role="user", parts=[
+                                                 MessagePart(text="Second."),
+                                                 MessagePart(text=USER_TURN_SYSTEM_ANCHOR, turn_local=True),
+                                                 MessagePart(text="Turn note.", turn_local=True)])]))
     add("store/false", _req(sol, allow_provider_storage=False))
     add("limits/timeout-and-max-tokens", _req(sol, timeout=120, max_tokens=4096, system_instruction="Be brief."))
     # history
