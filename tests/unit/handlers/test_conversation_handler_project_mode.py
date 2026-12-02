@@ -207,11 +207,22 @@ class TestOwnerTurn:
         await world.handler.handle_message(turn_context("plan the week"), Channel())
         assert world.contexts[0][PROJECT_EXECUTION_KEY] is None
 
-    async def test_an_unreadable_project_record_puts_no_execution_on_the_context(self, world, monkeypatch):
+    async def test_an_unreadable_project_record_routes_no_execution_and_the_owner_is_told(self, world, monkeypatch):
+        from src.services.agent_fallback_service import AgentFallbackService
+
         await world.bind()
         monkeypatch.setattr(world.projects, "get_project", AsyncMock(side_effect=RuntimeError("down")))
-        await world.handler.handle_message(turn_context("plan the week"), Channel())
-        assert world.contexts[0][PROJECT_EXECUTION_KEY] is None
+        notice = "Sorry, that did not work this time."
+        world.response = AgentResponse.success(task_id="t1", agent_id="quick", result=SmartResponse(text=notice))
+        world.handler._fallback_service = AgentFallbackService(coordinator=world.coordinator)
+        channel = Channel()
+        await world.handler.handle_message(turn_context("plan the week"), channel)
+        # The one routed message is the fallback's apology request: the turn itself never reaches the Router or Smart,
+        # neither on the ordinary resolution nor on a project execution.
+        [context] = world.contexts
+        assert context["fallback_note"] == AgentFallbackService._FAILURE_NOTE
+        assert PROJECT_EXECUTION_KEY not in context
+        assert channel.sent == [notice]
 
     async def test_the_owner_turn_is_stored_with_activity_answer_and_prompt_size(self, world):
         await world.bind()
