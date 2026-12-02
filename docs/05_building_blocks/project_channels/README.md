@@ -1,0 +1,154 @@
+<!-- human-doc
+about:
+  src/domain/project.py
+  src/domain/project_command.py
+  src/domain/project_composition.py
+  src/domain/project_fold.py
+  src/domain/project_packages.py
+  src/domain/project_template.py
+  src/domain/chat_channel.py
+  src/ports/project_store_port.py
+  src/ports/chat_channel_info_port.py
+  src/adapters/firestore_project_store.py
+  src/adapters/filesystem_project_template_loader.py
+  src/adapters/slack/channel_info_adapter.py
+  src/agents/project_fold_agent.py
+  src/services/project_command_service.py
+  src/services/project_session_service.py
+  src/services/project_prompt_service.py
+  src/services/project_fold_task.py
+  src/services/channel_session_handoff.py
+  src/composition/project_setup.py
+  src/skills/projects/
+-->
+# Project channels
+
+Engineering reference: [project channels](ENGINEERING.md).
+
+## What it is for
+
+An ordinary chat is a short working memory. The assistant sees the last few dozen messages, older answers shrink to a
+one-line retelling, what a turn did with its tools is not kept, and what leaves the window goes to the memory as
+short facts about the owner's life. That is right for everyday talk and wrong for work that lasts weeks: a course of
+study, a preparation for an exam, a renovation, a research topic. Plans, decisions, explanations and the material
+worked through are neither kept in the conversation nor turned into facts.
+
+A project channel is a chat channel bound to one long piece of work. The same assistant answers there, with its whole
+persona, tools, skills and specialists; what changes is how the conversation is kept. While the owner works nothing is
+cut: every message, every tool call and every tool result stays in view. After a quiet spell, or on the owner's
+command, a separate step called the fold condenses the session into the project's own files and starts the next
+session short and in context. Nothing folded away is lost: it moves whole into the project's transcript archive, which
+the assistant can search.
+
+What it is not. It is not a second agent with a second memory: the text tutor that tried that is being retired in its
+favour. It is not a place where life facts are learned: a project channel never feeds the memory of facts about the
+owner. And it is not a shared assistant: other people may sit in the channel, but the assistant answers the owner only.
+
+## How the owner uses it
+
+The owner makes a private channel for the work, invites the assistant and names the project there with the project
+command: a short name for the project, its type, and optionally modules. That one command creates the project (its
+folder of files in the assistant's workspace and its record) and makes the channel its workroom. Naming an existing
+project instead binds it to the channel; naming it in another channel moves it, which is also how a project whose
+channel was archived gets a new one. The project command alone shows what the channel is bound to; with the word for
+listing it shows every project, the types and the modules; with the word for attaching it adds a module to the bound
+project; with the word for leaving it folds the session and makes the channel an ordinary chat again. The project and
+its files stay: a project never closes by itself.
+
+The project keeps the model setting the owner had for the main assistant when it was created: one provider, one tier
+and one thinking effort for the whole project. A project does not switch models by the difficulty of a message, so its
+answers stay predictable. A command to change a project's model is reserved but not built yet.
+
+Asking for a new topic in a project channel folds the session at once instead of starting a fresh history.
+
+## Types and modules
+
+What a project needs from its files follows from the shape of the work, not from its subject, so a project is created
+as one of a few types, each a preset over one shared core of sections:
+
+- a **Goal** holds progress toward a result: milestones, risks, what it waits for, and lessons once it ends;
+- an **Area** holds an ongoing zone with no end: topics with their own notes, recurring checks, ideas, and goals it
+  spawned. It may also be a topic of interest with no standard to keep.
+
+Two more types, Work (a body of created work kept consistent with its own canon) and Case (an open matter driven by
+outside events, with a chronology), are designed on the same parts and come next.
+
+The shared core is the same in every type: a passport written by code (status, last fold, counts, the nearest date),
+the owner's brief, the current focus, what is due, the decisions in force, the open questions, the next step (never
+empty) and a handoff note of what was in flight at the pause.
+
+A **module** is data attached to any type, at creation or later: its files, a few rule lines for the assistant, a few
+rule lines for the fold and the checks the fold must pass. There are two:
+
+- **Catalogue**: a register of named things that recur (people, places, sources, terms), one record per line with a
+  stable number, aliases and a status; duplicates are merged, never deleted. A project may hold several catalogues.
+- **Learning**: material to commit to memory and mistakes to learn from. The assistant records each review's result;
+  code moves the item between review boxes, sets its next date and counts lapses, and an item that keeps failing is
+  set aside for rework.
+
+Types and modules are not built ahead of use; a further one is added only when a real project needs it.
+
+## The fold
+
+The fold runs after about an hour of the owner's silence, when the owner asks for a new topic, when the owner leaves
+the channel, or at once when the session grows close to the size where long prompts get expensive. It is one call to
+the same model that ran the session, over the same prompt, so the provider's cache from the last turn is read instead
+of paid again. The model proposes edits: new short text for the sections that are rewritten each time, additions,
+changes and retirements of numbered items, new records for the registers, log lines, and which few turns to keep
+word for word into the next session. Code applies the edits, rebuilds the state file from the template's section
+list and checks the result before anything is written: every heading present in order, nothing lost by accident, the
+size within its cap, every item number accounted for.
+
+A fold is silent. Nothing is posted when it runs, and the next session simply continues in context. A fold that fails
+is the system's problem, not a flow the owner sees: it is retried, the previous files stay, and the session keeps
+growing until a fold succeeds. Only a fold that cannot finish safely tells the owner once.
+
+Why it is built this way. A model asked to rewrite a whole document shrinks it and loses detail; edits by stable
+number, checked by code, do not. Anything derived from dates or counts (the passport, what is due, review dates) is
+computed by code, never left to the model's text.
+
+## Who writes which file
+
+- **The state file** is written by the fold only (and, structurally, when a module is attached). The assistant reads
+  it but never writes it: whatever it would write there is carried into it by the next fold from the conversation.
+- **The owner's rules file** holds the owner's own lines for the project, and only the owner changes it: no model and
+  no background step writes it. How the owner writes it from chat is not built yet; a project without it simply has
+  no rules of its own.
+- **The registers and notes** are written by the assistant while it works; the fold adds what was missed and repairs
+  what a check flagged, by record number, never deleting.
+- **The log** only grows: the fold appends dated, tagged lines to it.
+- **The transcript archive** is written once per fold and never edited.
+
+## What other people in the channel see
+
+Other people may be members of a project channel: a tutor, a colleague, a family member. Everyone in the channel reads
+what the assistant writes there, so the bind refuses any channel where that would leak: a direct message, a group
+conversation, a public channel, a channel shared outside the owner's workspace, the owner's main chat, or a channel
+that anyone else uses as their main chat. The owner must have chosen a main chat first, so reminders, daily reviews
+and alerts always land outside the workroom. The bind reply says how many others are in the channel.
+
+A message from another member who may use the assistant is kept in the project's session as context, labelled with
+the author's name, and is never answered. The fold reads it as another person's words, never as the owner's decision.
+Such messages are kept only while the project's owner is active and allowed in.
+
+## Limits
+
+- Slack only; a project channel is bound by a command in a channel that is not the owner's main chat.
+- No life facts are learned in a project channel, and the assistant does not offer to save memories there.
+- A sharing of the owner's position is refused in a project channel, as in any bound channel.
+- The assistant in any other channel can read a project's files when asked, and the archive too; nothing is pushed
+  from one channel into another.
+- Not built yet: changing a project's model, the owner writing the rules or the brief from chat, reminders that fire
+  into the project's channel, the Work and Case types, a mechanical cut if folds keep failing, removing a project's
+  data on account deletion.
+
+## Where to start reading
+
+- The design and its deltas as built: `docs/10_rfcs/PROJECT_CHANNELS_RFC.md`.
+- The record, the session and its generations: `src/domain/project.py`; the store: `src/adapters/firestore_project_store.py`.
+- The command: `src/domain/project_command.py`, `src/services/project_command_service.py`.
+- The fold: `src/services/project_fold_task.py`, `src/agents/project_fold_agent.py`, `src/domain/project_fold.py`.
+- Types and modules: `src/skills/projects/`, `src/domain/project_composition.py`.
+- Decisions: `docs/04_solution_strategy/decisions/project_provenance_key_per_generation.md`,
+  `prompt_cache_lifetime_class.md`, `project_fold_data_safety.md`, `project_owner_only_files.md`,
+  `project_binding_safety.md`.

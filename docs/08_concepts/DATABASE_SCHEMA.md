@@ -80,7 +80,7 @@ and most adapters state the document layout in their module docstring.
 | `{p}credentials` | `{user_id}:{credential_id}` | `OAuthCredential`, `src/domain/oauth_credential.py`; `FirestoreCredentialStore` |
 | `{p}oauth_flows` | `oauth_flow:<keyed digest of the state>`; single use | `src/services/oauth_connect_service.py` |
 | `{p}auth_device_sessions_v1` (a Cabinet device session; expires on `purge_after`; stores the SHA-256 of the refresh secret, never the secret) | the random `sid` | `DeviceSession`, `src/domain/device_session.py`; `src/adapters/firestore_device_session_repo.py`; `../10_rfcs/CABINET_DEVICE_SESSIONS_RFC.md` §7.1 |
-| `{p}channel_bindings` | `channel_id` | `ChannelBinding`, `src/domain/channel_binding.py` |
+| `{p}channel_bindings` (`kind` agent or project; a project binding names `project_slug`, § 3.8) | `channel_id` | `ChannelBinding`, `src/domain/channel_binding.py` |
 | `{p}auth_passkeys_v1` | SHA-256 hex of the credential id | `Passkey`, `src/domain/passkey.py`; same adapter (its `revoke_all` covers sessions and passkeys in one transaction); RFC §7.3 |
 | `{p}auth_passkey_challenges` | `passkey_challenge:<SHA-256 of the nonce>`; single use, 5 minutes | `src/services/passkey_service.py` |
 | `{p}facts_pin_v1` (an opt-in facts PIN; keyed digests of the PIN and the duress code, never a code; no TTL) | `user_id` | `FactsPin`, `src/domain/facts_pin.py`; `src/adapters/firestore_facts_pin_repo.py` (its attempt transaction also writes `is_active` and `inactive_reason` on the user's `{p}domain_users_v2` document); RFC §7.7, §7.8 |
@@ -200,6 +200,32 @@ drive-scoped on purpose (drive map, "Keys by scope").
 | `{p}drive_notes` (`versions` below each) | `{user_id}:{note_id}` | durable: no purge deletes it, an account deletion must |
 | `{p}drive_note_erase_requests` | `{user_id}:{code}` | short-lived |
 | `{p}drive_links` | keyed digest of the link id | one-time download links, short-lived; `src/adapters/firestore_drive_link_store.py` |
+
+### 3.8 Project channels
+
+Meaning, flows and invariants: `../05_building_blocks/project_channels/ENGINEERING.md`. One collection,
+`{p}projects` (`EnvironmentConfig.projects_collection`), written only by `FirestoreProjectStore`
+(`src/adapters/firestore_project_store.py`, whose module docstring is the layout's definition). No TTL policy, no
+composite index (the user listing is one equality on `user_id`, sorted in code). The project's files live in the
+workspace bucket, not here; the channel binding lives in `{p}channel_bindings` (`kind: "project"`, `project_slug`,
+`created_by` = the owner).
+
+| Document | Id | What it holds |
+| :--- | :--- | :--- |
+| the record | `{user_id}:{slug}` | `Project` (`src/domain/project.py`): `user_id`, `slug`, `template` (the type), `modules` (`{name, params}` in attach order), `created_at`, `bound_channel`, `execution` (`provider`, `tier`, `thinking_effort`), `provenance_key` (generation 0's key), `pending_fold_id`, and the map `session` (`ProjectSessionState`: `generation`, `generation_key`, `active_from_seq`, `kept_seqs`, `next_seq`, `last_owner_turn_started_at`, `last_finished_owner_turn_started_at`, `last_owner_seq`). No large text. |
+| `turns/{seq:09d}` | the seq, zero-padded | the turn's metadata as fields (`seq`, `kind` owner / member / background, `created_at`, `started_at`, `prompt_tokens`, `author_user_id`, `author_display_name`, `unanswered`, `turn_id`) and its content (`text`, `tool_activity`, `answer`, `prompt_text`) as one JSON string; written once, deleted after the fold that archived it |
+| `turn_ids/{sha256(turn_id)}` | digest of the caller's turn id | `{turn_id, seq}`: create-only marker that makes a retried append idempotent; outlives its turn on purpose |
+| `state/snapshot` | fixed | the generation's `state.md` snapshot, with `generation` and `baseline` (the registry paths of the generation's registry baseline) |
+| `state/baseline_{sha256(path)[:32]}` | digest of the registry path | one registry's baseline text, with its `path` and `generation` |
+| `folds/pending` | fixed | the pending fold: `fold_id`, `generation`, `active_from_seq`, `kept_seqs`, `stored_at`, `run_inputs` (`{path, generation}` list), `note_paths`, `path_docs`, `notices`, and the output with its base log lines as one JSON string |
+| `folds/pending/paths/{sha256(path)[:32]}` | digest of the workspace path | `FoldPathRecord`: `path`, `landed_generation`, `skipped`, `extra_log_lines`, `warning` |
+| `frames/last_owner` | fixed | the request frame of the last owner turn by seq: `owner_seq`, `saved_at`, and the rest of `RequestFrame` (provider, model, thinking effort, system prompt, tools, response schema, generation, generation key) as one JSON string; never exported |
+
+**Text documents** (a turn, the snapshot, a baseline, the pending fold, the frame) carry `version`, `chunks` and
+`payload`: the text is inline in `payload` up to `CHUNK_BYTES`, else split into `<doc>/chunks/{version}.{n}` (`data`).
+The version is fixed per content, and the replaced version's chunks are deleted in the replacing commit. A text past
+`MAX_CUT_BYTES` is refused before any write. The subcollection names (`turns`, `turn_ids`, `state`, `folds`, `paths`,
+`frames`, `chunks`) are unprefixed literals: never put a TTL policy or a collection-group query on one of them.
 
 ## 4. Adding a collection
 

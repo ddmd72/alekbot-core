@@ -1,0 +1,209 @@
+<!-- living-doc
+covers:
+  src/domain/project.py
+  src/domain/project_archive.py
+  src/domain/project_checks.py
+  src/domain/project_command.py
+  src/domain/project_composition.py
+  src/domain/project_files.py
+  src/domain/project_fold.py
+  src/domain/project_fold_inputs.py
+  src/domain/project_fold_request.py
+  src/domain/project_packages.py
+  src/domain/project_prompt.py
+  src/domain/project_registry.py
+  src/domain/project_template.py
+  src/domain/project_tool_activity.py
+  src/domain/project_turn_keys.py
+  src/domain/project_views.py
+  src/domain/chat_channel.py
+  src/ports/project_store_port.py
+  src/ports/chat_channel_info_port.py
+  src/adapters/firestore_project_store.py
+  src/adapters/filesystem_project_template_loader.py
+  src/adapters/slack/channel_info_adapter.py
+  src/agents/project_fold_agent.py
+  src/services/project_command_service.py
+  src/services/project_fold_files.py
+  src/services/project_owner_access.py
+  src/services/project_prompt_service.py
+  src/services/project_session_service.py
+  src/services/project_session_target.py
+  src/services/channel_session_handoff.py
+  src/composition/project_*.py
+  src/infrastructure/project_flags.py
+  src/skills/projects/
+-->
+# Project channels: engineering map
+
+The human page for this block is [README.md](README.md) next to this file. The design and its deltas as built:
+[`PROJECT_CHANNELS_RFC.md`](../../10_rfcs/PROJECT_CHANNELS_RFC.md). The fold's worker task (answers, retries,
+deadline, dedup key) is documented where every `/worker` task is: `docs/07_deployment/SCHEDULERS.md`, which owns
+`src/services/project_fold_task.py`, `src/services/project_fold_scheduler.py` and `src/domain/project_fold_task_keys.py`.
+Smart's side of a project turn (the pinned execution, the prompt layout) is in
+[Smart orchestrator](../smart_orchestrator/ENGINEERING.md) § Flows, 6.
+
+## Purpose
+
+A Slack channel bound by `$project` to one project of its owner. The turn runs the ordinary way (Router, then Smart),
+but its history is the project's session, read and written under its own id and sent whole; the project's provider,
+tier and thinking effort are pinned; the project block (procedure, owner's rules, state snapshot) sits in the cached
+static prompt. A fold condenses the session into the project's workspace files under `projects/<slug>/`, archives the
+folded turns and starts the next generation of the session.
+
+## Owned data
+
+**Firestore, collection `{prefix}projects`** (`EnvironmentConfig.projects_collection`; layout in the module docstring of
+`src/adapters/firestore_project_store.py`, the table in `docs/08_concepts/DATABASE_SCHEMA.md` § 3.8). Firestore only:
+there is no object store for turns. The record `{user_id}:{slug}` holds no large text; turns, the state snapshot, the
+registry baseline, the pending fold and the request frame are their own documents, each text inline up to
+`CHUNK_BYTES` and chunked under a per-content version past it, and refused past `MAX_CUT_BYTES` (one commit's room)
+with `ProjectContentTooLarge` before anything is written.
+
+**Workspace files** (the versioned workspace bucket, `src/services/workspace_service.py`): `projects/<slug>/state.md`,
+`log.md`, `rules.md` (the owner's, never created by code), the registries and notes the type and modules declare, and
+the transcript archive `projects/<slug>/archive/<yyyy-mm>/<generation>.md` (or `<generation>/part-NNN.md`,
+`src/domain/project_archive.py::archive_paths`). Every background write is stamped with its origin
+(`background:project_create`, `background:project_attach`, `background:project_fold`).
+
+**Channel binding** (`{prefix}channel_bindings`, `src/domain/channel_binding.py`): `kind = "project"`, `project_slug`,
+`created_by` = the owner. The binding is the source of truth for routing; `Project.bound_channel` follows it.
+
+**Turn context keys** (`src/domain/project.py`, `src/domain/project_turn_keys.py`): `history_session_id`
+(`project:{user_id}:{slug}`, `project_session_id`), `history_window = "full"`, `project_execution` (the stored setting
+as a dict); response metadata `tool_activity`, the last call's prompt size, `request_frame`.
+`message.context["session_id"]` keeps naming the channel's own session.
+
+## Flows
+
+### 1. A turn in a project channel
+
+1. `ConversationHandler._binding_for_turn` reads the binding fresh (never the five-minute cache);
+   `ConversationHandler._resolve_session_mode` checks a project binding before any other binding kind.
+2. A sender other than the binding's creator: `ConversationHandler._store_member_turn` stores a member turn on the
+   owner's project session (labelled with the display name; no Router, no Smart) when `ProjectOwnerAccess.allowed`
+   finds the stored owner active and whitelisted; otherwise it is dropped. An `app_mention` in a project channel is
+   dropped: the same text arrives as a plain message event.
+3. The owner's turn: the handler puts the history keys and the setting on the context, marks the owner turn's start
+   (`ProjectSessionService.mark_owner_turn_start`) and routes as usual. Router, Quick and the fallback read
+   `history_session_id or session_id` through `ProjectHistoryReader` (a `project:` id goes to the project session,
+   any other to the session store; an unreadable project session fails the turn).
+4. Smart (see the Smart map, Flow 6) returns the answer, this turn's tool activity as text
+   (`src/domain/project_tool_activity.py`), the prompt size of its last call and the request frame.
+5. `ConversationHandler._save_project_owner_turn` appends the owner turn (text, tool activity, answer, the prompt text
+   built from them) under the chat turn id, then saves the request frame stamped with the turn's seq, then
+   `ProjectFoldScheduler.after_owner_turn` enqueues the idle fold and, over the ceiling, the ceiling fold. A reply that
+   is the fallback's is stored as an unanswered owner turn (the owner's message alone).
+6. Background writers aimed at the channel (`UserNotificationService.notify`, `notify_document_link`) store a
+   background turn through `ProjectSessionTarget` when the channel is the caller's workroom. The last-active fallback
+   of `UserNotificationService.resolve_channel` skips any workroom.
+
+### 2. Generations and the provenance key
+
+`ProjectSessionState`: the current generation is `kept_seqs` (verbatim turns from earlier generations) plus every seq
+from `active_from_seq` to `next_seq - 1`. Seqs are allocated by the store in the transaction that stores the turn, and a
+caller turn id (`turn_ids/{sha256}` marker) makes an append idempotent. `generation_key` is drawn at create and again
+inside `commit_cut`'s transaction; `Project.current_key` is what Smart and the fold key code-written text with. The
+request frame records the generation and key of the turn it came from, and the fold keys its final message with the
+frame's key, never the record's (a cut may have rotated it). The key never reaches a stored turn, the archive, the
+export or a log (`decisions/project_provenance_key_per_generation.md`).
+
+### 3. The project prompt
+
+`ProjectPromptService.load` returns the current key, the setting and the project block
+(`src/domain/project_prompt.py::render_project_block`): the procedure (the type's `SKILL.md`, then each module's
+`AGENT.md`, from `project_skill_source`), the owner's `rules.md`, and the generation's state snapshot in the untrusted
+wrapper. The block is rebuilt only when the generation, the `rules.md` generation or the procedure text changes: one
+record read and one workspace listing per turn. The live `state.md` never reaches the prompt between folds.
+
+### 4. The fold
+
+Triggers, the payload, the answers and the delivery cap: `docs/07_deployment/SCHEDULERS.md` (`project_fold`). The
+runner is `ProjectFoldTask`; its module docstring is the authoritative flow. In outline:
+
+1. Re-read the record; leave on a stale generation, or for an idle fold superseded by a later owner turn.
+2. A pending fold of this generation is re-applied from its stored output, no new call.
+3. Otherwise read the inputs at known generations (`state.md`, `log.md`, each registry and note) and the registry
+   baseline, and make the call: `ProjectFoldAgent` resends the stored request frame with the session's history
+   rendered as Smart reads it and appends one keyed user message (`render_fold_message`: the `OUTPUT_FORMAT_PROJECT_FOLD`
+   token and the blocks code builds). The fold object travels as JSON text inside Smart's `full_response`. A frame whose
+   provider or model no longer matches the project's setting is refused (`stale_frame`); nothing is called.
+4. `apply_fold` merges and checks; a failed check goes back once as a `check_failures` block, a second failure stores
+   nothing.
+5. The checked output is stored as the pending fold (`save_pending_fold`, first fold of a generation wins), then the
+   writes: `state.md`, the registries, the notes, `log.md` last, then the archive, then `commit_cut` with the new
+   snapshot and the registry baseline, then the folded turns' documents are deleted.
+
+The data-safety design (one answer per generation, recompute from the inputs read, log last, abandon only before
+anything landed, the baseline at the cut): `decisions/project_fold_data_safety.md`.
+
+### 5. `$project`
+
+Grammar: `src/domain/project_command.py`. Flows: `ProjectCommandService` (the handler only dispatches and renders).
+- **BIND** (create, bind existing, move, already bound): the channel checks, then for a new project the files
+  (`creation_files`: the type skeleton minus `rules.md`, module sections inserted before Handoff, module skeletons with
+  placeholders filled, `state.md` checked against the composed template), each written with `write_background` and
+  reused on a retry, then the record (setting from the user's current main-agent setting); a move unbinds the old
+  channel (`unbind_if`), then `bind_if_absent`, then `set_bound_channel`; then `ChannelSessionHandoff` hands the
+  channel's ordinary session to the main consolidation in batch-sized chunks, each cut only after its hand-off.
+  Checks and order: `decisions/project_binding_safety.md`.
+- **ADD**: compose and validate, write the module's skeleton files, `attach_module` (refused while a fold is pending
+  or when another attach landed), then insert the module's sections into the live `state.md` (a failure is logged; the
+  next fold re-creates missing sections).
+- **OFF**: request the unbind fold, then `unbind_if`; never refused, no channel checks.
+- **LIST**: only in the owner's primary chat (it names every project and its channel). **STATUS**: the bound project.
+- `model`, `brief`, `rules` are reserved words that answer "not available yet".
+
+`$new` / `$reset` from the owner in the workroom enqueue the `new` fold instead of a topic marker. `$agent` refuses a
+project channel; `$geo` refuses it like any bound channel.
+
+### 6. Packages
+
+`load_project_packages` (`src/adapters/filesystem_project_template_loader.py`) reads `src/skills/projects/types/*` and
+`modules/*` once at startup into `ProjectPackages`; the packages never enter the skills catalog. Every type is
+composed bare, with each module and with all modules: a package that does not compose fails startup. A project's
+template is `ProjectPackages.compose` (the shared core, the type pack, the modules before Handoff,
+`src/domain/project_composition.py::compose_template`); the fold's inputs and checks read the composed template.
+Built: the Goal and Area types, the Catalogue and Learning modules.
+
+## Invariants and traps
+
+- **Two session ids.** `session_id` stays `{user}:{channel}` (a dozen consumers parse the channel out of it); the
+  project history is `history_session_id`. Never put a `project:` id into `session_id`.
+- **The project session belongs to the binding's creator**, never to the sender. A member turn is not owner activity.
+- **No consolidation from a project channel.** No window, no overflow, never the last-active channel;
+  `propose_memory_facts` is not offered in project mode.
+- **Owner-only and fold-owned files** are enforced in one place, `src/domain/workspace.py::parse_workspace_path`:
+  `rules.md` is refused for every write (model and background), `state.md` for every model command
+  (`decisions/project_owner_only_files.md`).
+- **The request frame must not leave the system:** it holds a generation key inside one JSON string that the export's
+  secret stripping cannot reach (`FirestoreProjectStore.save_request_frame`), so the export leaves it out, with the pending
+  fold.
+- **The record's `pending_fold_id` blocks a module attach**: the fold re-applies its stored output over `state.md`.
+- **Composite indexes: none.** `list_projects` and `primary_users_of` are single-field equalities; everything else is
+  a document read or a transaction.
+- **Not built:** `$project model` (Smart reads the record's setting every turn and nothing defers a change to the cut),
+  reminders that fire into the workroom (RFC §5.8), the Work and Case types, the last-resort mechanical cut, deletion of
+  a project's data (records, turns, the `turn_ids` markers, which outlive their turns on purpose).
+- **The fold agent's docstring still says the task rebuilds a stale frame;** it does not (RFC §5.5, delta D10).
+
+## Settings and knobs
+
+All optional, read with `os.getenv`, no deploy key; values and defaults in `docs/07_deployment/README.md` § Standing
+levers.
+- `PROJECT_FOLD_IDLE_S`, `PROJECT_FOLD_CEILING_TOKENS`: read once when the graph is built
+  (`src/composition/project_setup.py::fold_knob`) and passed into `ProjectFoldScheduler`.
+- `PROJECT_TOOL_RESULT_SELECTION`: read per turn (`src/infrastructure/project_flags.py::tool_result_selection_enabled`);
+  on, Smart's project reply carries a keep-or-short-form choice per tool result and the stored prompt text is built
+  from it (the full result stays in the turn). Off at launch.
+- The cache lifetime class `long` of a project execution is not a knob (`decisions/prompt_cache_lifetime_class.md`).
+
+## Where to start reading
+
+- `src/domain/project.py` — the record, the session state, the pending fold, the frame, `turns_to_history`.
+- `src/adapters/firestore_project_store.py::FirestoreProjectStore` — storage, seq allocation, the cut.
+- `src/handlers/conversation_handler.py::ConversationHandler._resolve_session_mode` — where a channel becomes a workroom.
+- `src/services/project_prompt_service.py::ProjectPromptService` — the project block and the key.
+- `src/agents/project_fold_agent.py::ProjectFoldAgent` and `src/services/project_fold_task.py::ProjectFoldTask` — the fold.
+- `src/services/project_command_service.py::ProjectCommandService` — `$project`.
+- `src/domain/project_composition.py::compose_template` — types and modules into a template.
