@@ -92,7 +92,7 @@ from ..services.rich_content_service import RichContentService
 from ..services.user_notification_service import UserNotificationService, post_task_receipt_to
 from ..services.document_delivery_service import DocumentDeliveryService
 from ..services.channel_binding_service import ChannelBindingService
-from ..domain.channel_binding import ChannelBinding
+from ..domain.channel_binding import BINDING_KIND_AGENT, ChannelBinding
 from ..domain.session_mode import SessionMode
 from ..domain.project import (
     UNANSWERED_FALLBACK, HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, ProjectTurn, RequestFrame,
@@ -2308,7 +2308,12 @@ class ConversationHandler(ConversationHandlerPort):
             return
 
         if arg == "off":
-            await self._channel_binding.unbind(channel_id)
+            if not await self._channel_binding.unbind_if(channel_id, kind=BINDING_KIND_AGENT):
+                now = await self._channel_binding.get_fresh(channel_id)
+                if now is not None and now.is_project:
+                    await response_channel.send_message(
+                        self._ui_string(context, UIMessage.PROJECT_CHANNEL_BINDING_LOCKED), thread_id=context.thread_id)
+                    return
             await response_channel.send_message(
                 "Channel unbound. Normal routing restored.", thread_id=context.thread_id,
             )
@@ -2363,7 +2368,10 @@ class ConversationHandler(ConversationHandlerPort):
             created_by=context.user_id,
             companion_config=descriptor.companion_default_config,
         )
-        await self._channel_binding.bind(binding)
+        if not await self._channel_binding.bind_if_absent(binding, replaceable_kind=BINDING_KIND_AGENT):
+            await response_channel.send_message(
+                self._ui_string(context, UIMessage.PROJECT_CHANNEL_BINDING_LOCKED), thread_id=context.thread_id)
+            return
         await response_channel.send_message(
             f"Channel bound to `{agent_type}` (intent: `{intent}`). "
             f"All messages will go directly to this agent.\n"
