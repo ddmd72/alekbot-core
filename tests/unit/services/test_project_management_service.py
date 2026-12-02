@@ -630,3 +630,34 @@ async def test_each_change_is_the_project_channels_open_proposal_with_what_it_ch
     assert shown.endswith("trade-off: Plainer answers, a twentieth of the price.).")
     await room.service.propose_unbind(U, here(), reason="r3")
     assert await room.service.open_proposal(U, here()) == f"{head}unbind this channel from project {SLUG} (why: r3)."
+
+
+async def test_a_fresh_switch_waits_for_its_fold_and_a_second_click_on_the_draft_does_nothing(room):
+    queue, tasks = make_task_queue()
+    room.commands._folds = ProjectFoldScheduler(queue, room.store)
+    stored = await room.service.propose_model(U, here(), **model_args(offer_fresh_start=True))
+    saved = await room.saves.save(U, stored.code, FRESH_START)
+    assert saved.reply.messages() == (M.PROJECT_MODEL_SWITCHED_FRESH,)
+    waiting = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.ECO)
+    project = await room.store.get_project(U, SLUG)
+    assert (project.execution.provider, project.pending_execution, project.model_notice) == ("claude", waiting, False)
+    for option in (FRESH_START, None):
+        with pytest.raises(ProjectDraftRefused) as refused:
+            await room.saves.save(U, stored.code, option)
+        assert refused.value.reason is SaveRefusal.NOT_FOUND
+    assert (await room.store.get_project(U, SLUG)).pending_execution == waiting
+    assert [b["trigger"] for t, b in tasks.worker_tasks() if t == "project_fold"] == ["new"]
+
+
+async def test_a_plain_switch_while_a_fresh_one_waits_replaces_it(room):
+    queue, tasks = make_task_queue()
+    room.commands._folds = ProjectFoldScheduler(queue, room.store)
+    fresh = await room.service.propose_model(U, here(), **model_args(offer_fresh_start=True))
+    await room.saves.save(U, fresh.code, FRESH_START)
+    plain = await room.service.propose_model(U, here(), **model_args(tier="performance", reason="Harder work now.",
+                                                                       trade_off="A higher price for deeper answers."))
+    saved = await room.saves.save(U, plain.code)
+    assert saved.reply.messages() == (M.PROJECT_MODEL_SWITCHED,)
+    project = await room.store.get_project(U, SLUG)
+    assert (project.execution, project.pending_execution, project.model_notice) == (
+        ProjectExecutionSetting(provider="openai", tier=PerformanceTier.PERFORMANCE), None, True)
