@@ -672,6 +672,17 @@ model|brief|rules` answer "tell me in the project's channel; I'll propose it". T
 built by code (built packages only; `MODEL_TIERS` and `billing.py` prices with fixed class thresholds). Map:
 `docs/05_building_blocks/project_channels/ENGINEERING.md` § 8.
 
+**Delta as built (2026-12-02, close and reopen).** The text above has no end for a project; the code is this. The
+owner closes a project through the projects specialist (draft kind `archive`, button "Close project"), in its channel
+or by name in his primary chat, with an outcome from the type's `close_statuses` (a Goal: `reached` or `dropped`; an
+Area: `closed`, a final status added for it). The click records the close on the record (`archived`; refused while a
+fold's output is stored), writes the outcome into the Passport's status line, requests the `close` fold (the last one:
+its status is the outcome, it proposes no owner text, and a fold begun before the close stores nothing) and releases
+the channel as OFF does. A closed project keeps its files and its name, is listed apart, and is changed by nothing
+until it is reopened by a bind proposal of it (`BindPayload.reopens`). `$project` gains no word: a BIND of a closed
+project is refused. Reminders tied to the project are left as they are. Deleting a closed project's data is not built.
+Map: `docs/05_building_blocks/project_channels/ENGINEERING.md` § 9.
+
 ### 5.7 Templates: project types and modules
 
 **Why types, not topics.** A template named after a topic (an olympiad, a novel) fits one project and is rebuilt for
