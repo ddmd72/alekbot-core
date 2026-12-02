@@ -362,6 +362,7 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.PROJECT_UNBOUND.value: 'Este canal vuelve a ser un chat normal. El proyecto `{slug}` y sus archivos se quedan; la conversación mantenida aquí se está resumiendo en ellos ahora. `$project {slug}` en cualquier canal lo vuelve a abrir.',
     UIMessage.PROJECT_UNBOUND_FOLD_NOT_QUEUED.value: 'Este canal vuelve a ser un chat normal. El proyecto `{slug}` y sus archivos se quedan, y también la conversación mantenida aquí: no se ha podido resumir en los archivos ahora mismo, no se pierde nada, y el próximo resumen del proyecto la recoge. `$project {slug}` en cualquier canal lo vuelve a abrir.',
     UIMessage.PROJECT_NOT_AVAILABLE_YET.value: '`$project {word}` todavía no está disponible.',
+    UIMessage.PROJECT_SETTINGS_UNREADABLE.value: 'No se pudo leer la configuración de este proyecto, así que tu mensaje no tuvo respuesta. Inténtalo de nuevo en un momento.',
     UIMessage.AGENT_BOUND_TURN_REFUSED.value: "El agente de este canal ya no está disponible en tu perfil. Envía `$agent off` para devolver el canal al asistente principal.",
     UIMessage.GEO_DM_ONLY.value: "Las ubicaciones solo se pueden compartir en tus mensajes directos conmigo. Envía $geo allí.",
     UIMessage.GEO_USE_TELEGRAM_PIN.value: "En Telegram, comparte tu ubicación desde el menú 📎: Ubicación, y luego envía tu ubicación actual.",

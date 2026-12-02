@@ -421,6 +421,52 @@ class TestFallbackAnswer:
         assert await world.turns() == []
 
 
+class TestUnreadableProjectRecord:
+    """An owner turn whose project record cannot be read runs no model at all (the project may pin its execution;
+    Quick's model is its own): the owner gets the fixed notice and his message is kept with no assistant part."""
+
+    NOTICE = en.UI_STRINGS[UIMessage.PROJECT_SETTINGS_UNREADABLE.value]
+
+    @staticmethod
+    async def _unreadable(world: World, monkeypatch) -> None:
+        await world.bind()
+        monkeypatch.setattr(world.projects, "get_project", AsyncMock(side_effect=RuntimeError("down")))
+
+    @pytest.mark.parametrize("fallback", [True, False])
+    async def test_no_model_runs_the_owner_is_told_and_his_message_is_kept(self, world, monkeypatch, fallback):
+        from src.services.agent_fallback_service import AgentFallbackService
+
+        await self._unreadable(world, monkeypatch)
+        if fallback:
+            world.handler._fallback_service = AgentFallbackService(coordinator=world.coordinator)
+        channel = Channel()
+
+        await world.handler.handle_message(turn_context("plan the week"), channel)
+
+        assert world.coordinator.route_message.await_count == 0 and world.contexts == []
+        assert channel.sent == [self.NOTICE]
+        [turn] = await world.turns()
+        assert (turn.kind, turn.text, turn.unanswered, turn.answer) == (TurnKind.OWNER, "plan the week", "fallback", "")
+        history = await world.projects.load_history(f"project:{OWNER}:{SLUG}")
+        assert [(m.role, m.parts[0].text) for m in history] == [("user", "plan the week")]
+
+    async def test_the_notice_is_in_the_owners_language(self, world, monkeypatch):
+        from src.locales import uk
+
+        await self._unreadable(world, monkeypatch)
+        context = turn_context("plan the week")
+        context.language = "uk"
+        channel = Channel()
+        await world.handler.handle_message(context, channel)
+        assert channel.sent == [uk.UI_STRINGS[UIMessage.PROJECT_SETTINGS_UNREADABLE.value]]
+
+    async def test_a_readable_record_still_routes_the_turn(self, world):
+        await world.bind()
+        channel = Channel()
+        await world.handler.handle_message(turn_context("plan the week"), channel)
+        assert world.coordinator.route_message.await_count == 1 and channel.sent == [ANSWER]
+
+
 class TestMemberTurn:
     async def test_a_members_message_is_stored_under_the_owner_labelled_and_not_answered(self, world):
         await world.bind()

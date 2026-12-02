@@ -108,7 +108,7 @@ from ..utils.telemetry import get_trace_ids
 
 _LABEL_MAX = 80
 # Set on a project owner turn's context when the project record could not be read: the turn is not routed (no model
-# runs on the ordinary resolution in place of the owner's pinned execution); it fails into the fallback path.
+# runs, neither Smart on the ordinary resolution nor the Quick fallback); the owner is told with a fixed notice.
 _PROJECT_RECORD_UNREADABLE_KEY = "project_record_unreadable"
 
 
@@ -1254,7 +1254,7 @@ class ConversationHandler(ConversationHandlerPort):
     async def _project_execution(self, mode: SessionMode) -> Optional[Dict[str, Any]]:
         """The project's execution setting as stored, as a plain dict; None when there is none (no project record).
         A failed read raises `_ProjectRecordUnreadable`: the owner may have pinned this project's execution, so the turn
-        fails as an unreadable setting fails in Smart, never runs unpinned on the ordinary resolution."""
+        runs no model at all (`_unreadable_project_notice`), never an unpinned one."""
         if self._projects is None or mode.project_owner_id is None or mode.project_slug is None:
             return None
         try:
@@ -1404,12 +1404,10 @@ class ConversationHandler(ConversationHandlerPort):
 
     async def _route_with_fallback(self, message, context, message_parts, origin_platform):
         """Route the turn; Quick fallback only before the 90 s mark (RFC §5.7, §5.9). A project owner turn whose record
-        could not be read is not routed: it is a failed turn from the start and takes the same fallback path."""
+        could not be read runs no model at all (`_unreadable_project_notice`)."""
         if message.context.get(_PROJECT_RECORD_UNREADABLE_KEY):
-            response = AgentResponse.failure(task_id=message.task_id, agent_id="conversation_handler",
-                                             error="project record unreadable")
-        else:
-            response = await self.coordinator.route_message(message)
+            return self._unreadable_project_notice(message, context)
+        response = await self.coordinator.route_message(message)
         clock = CURRENT_TURN_CLOCK.get()
         if self._fallback_service is not None and not (clock is not None and clock.marked):
             routed = response
@@ -1421,6 +1419,17 @@ class ConversationHandler(ConversationHandlerPort):
                 # not store it as the assistant's answer.
                 response.metadata = {**(response.metadata or {}), FALLBACK_ANSWER_METADATA_KEY: True}
         return response
+
+    def _unreadable_project_notice(self, message: AgentMessage, context: MessageContext) -> AgentResponse:
+        """The reply of a project owner turn whose record could not be read. The project may pin its execution, so no
+        model runs: neither Smart on the ordinary resolution nor the Quick fallback (whose model is its own, never the
+        project's). The owner gets a fixed localized notice through the answer's delivery; it is marked as a fallback
+        answer, so the project session keeps only his message, unanswered. The notice goes to the owner's channel
+        only, never into a model's context: it claims no system voice and needs no key."""
+        return AgentResponse.success(
+            task_id=message.task_id, agent_id="conversation_handler",
+            result=SmartResponse(text=self._ui_string(context, UIMessage.PROJECT_SETTINGS_UNREADABLE)),
+            metadata={FALLBACK_ANSWER_METADATA_KEY: True})
 
     async def _run_agent_turn(self, message, context, message_parts, agent_context, long_turns,
                               response_channel, status_message_id, stop_status_updates,
