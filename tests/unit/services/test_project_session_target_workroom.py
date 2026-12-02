@@ -1,6 +1,7 @@
 """`ProjectSessionTarget.workroom` and `holds` (PROJECT_CHANNELS_RFC §5.8): where a project's own reminder fires. The real
 project store on the evaluating Firestore fake, the binding port's fake with semantics."""
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -100,3 +101,26 @@ async def test_is_workroom_raises_on_a_failed_read(rig, monkeypatch, caplog):
     with pytest.raises(RuntimeError):
         await rig.target.is_workroom("C0PROJ1")
     assert "[ProjectTarget] binding lookup for C0PROJ1 failed" in caplog.text
+
+
+# ------------------------------------------------------------------------------------------------ owner_slack_id
+
+class _Users:
+    def __init__(self, identities=None, fails=False, missing=False) -> None:
+        self.identities, self.fails, self.missing = identities or {}, fails, missing
+
+    async def get_user(self, user_id):
+        if self.fails:
+            raise RuntimeError("profile store down")
+        return None if self.missing else SimpleNamespace(platform_identities=self.identities)
+
+
+@pytest.mark.parametrize("users, expected", [
+    (None, None),
+    (_Users({"slack": "U0OWNER1"}), "U0OWNER1"),
+    (_Users({"telegram": "t1"}), None),
+    (_Users(missing=True), None),
+    (_Users(fails=True), None),
+], ids=["no_lookup", "slack", "no_slack_identity", "no_profile", "failed_read"])
+async def test_the_owners_slack_id_is_their_slack_identity_or_none(users, expected):
+    assert await ProjectSessionTarget(FakeChannelBindings(), MagicMock(), users).owner_slack_id("u1") == expected

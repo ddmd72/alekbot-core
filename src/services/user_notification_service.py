@@ -778,8 +778,9 @@ class UserNotificationService:
                 # that fits raw but overflows once [N] anchors expand into full
                 # links is threaded instead of truncated.
                 sent = True
-                if workroom is not None and channel_info.channel_id == workroom.channel_id:
-                    text = await self._with_owner_mention(user_id, channel_info.platform, text)
+                if (workroom is not None and self._project_target is not None
+                        and channel_info.channel_id == workroom.channel_id):
+                    text = await self._with_owner_mention(self._project_target, user_id, text)
                 await self._send_answer_text(response_channel, channel_info, text, link_list)
                 logger.info(
                     f"📬 [Notification] Sent to {channel_info.platform} "
@@ -847,12 +848,12 @@ class UserNotificationService:
                 turn_started=turn_started,
             )
 
-    async def _with_owner_mention(self, user_id: str, platform: str, text: str) -> str:
-        """A project's reminder posted in its workroom (a channel others read) opens with the owner's Slack mention so
-        it makes a sound for them. Slack only; no stored Slack identity or a failed read leaves the text as it is."""
-        if platform != _SLACK or self._project_target is None:
-            return text
-        slack_id = await self._project_target.owner_slack_id(user_id)
+    @staticmethod
+    async def _with_owner_mention(target: "ProjectSessionTarget", user_id: str, text: str) -> str:
+        """A project's reminder posted in its workroom (a channel others read; Slack-only, `$project` binds nothing
+        else) opens with the owner's Slack mention so it makes a sound for them. No stored Slack identity or a failed
+        read leaves the text as it is."""
+        slack_id = await target.owner_slack_id(user_id)
         return f"<@{slack_id}> {text}" if slack_id else text
 
     async def _primary_if_moved(self, target: "ProjectSessionTarget", workroom: "ProjectTarget", user_id: str) -> Any:
