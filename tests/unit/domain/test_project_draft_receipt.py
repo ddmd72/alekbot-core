@@ -136,7 +136,8 @@ def test_a_new_project_without_a_channel_or_a_price_says_so():
     notice, _ = render(draft_data(_new(channel=None, ratio=None, cost_class=None), "ef56", "Brief"), strings)
     lines = notice.message.split("\n")
     assert lines[0] == strings(UIMessage.PROJECT_NEW_DRAFT_NO_CHANNEL).format(slug="herb-bed", heading="Brief")
-    assert "cost unknown, ? the price" in lines[3]
+    # An unknown ratio drops the ratio clause (PROJECT_RATIO_CLAUSE, f1ba9ea50) instead of showing "? the price".
+    assert "; cost unknown. Why: " in lines[3] and "the price" not in lines[3] and "?" not in lines[3]
 
 
 def test_a_new_project_with_no_module_says_none():
@@ -249,7 +250,10 @@ def test_a_model_switch_shows_both_models_the_cost_the_trade_off_and_the_one_tim
     assert lines[2].startswith("One-time cost: the first message on the new model reads")
     assert lines[3] == strings(UIMessage.PROJECT_MODEL_FRESH_LINE)
     plain, _ = render(draft_data(_model(fresh=False, cost_class=None, ratio=None), "ab12"), strings)
-    assert len(plain.message.split("\n")) == 3 and "cost unknown, ? the price" in plain.message
+    # An unknown ratio drops the ratio clause (PROJECT_RATIO_CLAUSE, 1bba71518) instead of showing "? the price".
+    first = plain.message.split("\n")[0]
+    assert len(plain.message.split("\n")) == 3 and "; cost unknown. Why: You asked {so}." in first
+    assert "the price" not in first and "?" not in first
 
 
 def test_an_unbind_names_the_project_and_how_to_open_it_again():
