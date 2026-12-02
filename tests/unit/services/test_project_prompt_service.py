@@ -38,7 +38,7 @@ async def world():
 async def test_the_context_carries_the_key_the_setting_and_the_block(world):
     ctx = await world.service.load("u1", SLUG)
     assert ctx.provenance_key == "amber-falcon-river" and ctx.execution == SETTING and ctx.slug == SLUG
-    assert ctx.block == render_project_block(SLUG, "", "", "Topic alpha: open", "n0nce1234")
+    assert ctx.block == render_project_block(SLUG, "", "", "Topic alpha: open", "n0nce1234", generation=0)
 
 
 async def test_a_missing_project_is_none(world):
@@ -50,7 +50,7 @@ async def test_rules_and_the_template_skill_are_in_the_block():
     await w.create()
     w.workspace.seed("u1", project_rules_path(SLUG), "Answer in short lines.")
     block = (await w.service.load("u1", SLUG)).block
-    assert block == render_project_block(SLUG, "Procedure: keep the log.", "Answer in short lines.", "Topic alpha: open", "n0nce1234")
+    assert block == render_project_block(SLUG, "Procedure: keep the log.", "Answer in short lines.", "Topic alpha: open", "n0nce1234", generation=0)
 
 
 async def test_the_block_is_the_same_object_while_nothing_changed(world):
@@ -200,12 +200,12 @@ async def test_the_skill_source_receives_the_project_and_an_attach_rebuilds_the_
     first = await w.service.load("u1", SLUG)
     assert seen == [SLUG] and first.has_skill
     assert first.block == render_project_block(SLUG, packages.types["goal"].skill_text, "", "Topic alpha: open",
-                                               "n0nce1234")
+                                               "n0nce1234", generation=0)
     await w.store.attach_module("u1", SLUG, AttachedModule(name="learning"), expected_count=0)
     second = await w.service.load("u1", SLUG)
     assert second.block != first.block
     assert second.block == render_project_block(SLUG, packages.skill_text("goal", ["learning"]), "",
-                                                "Topic alpha: open", "n0nce1234")
+                                                "Topic alpha: open", "n0nce1234", generation=0)
 
 
 def test_the_composed_source_is_the_type_then_the_module_texts():
@@ -239,3 +239,4 @@ def test_an_unknown_type_or_an_empty_text_gives_no_procedure(caplog):
     silent = ProjectPackages(types={ProjectType.GOAL: replace(packages.types[ProjectType.GOAL], skill_text="")},
                              modules=packages.modules)
     assert project_skill_source(silent)(project.model_copy(update={"template": "goal"})) is None
+
