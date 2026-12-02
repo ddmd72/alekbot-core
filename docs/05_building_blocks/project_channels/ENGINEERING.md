@@ -226,7 +226,7 @@ Grammar: `src/domain/project_command.py`. Flows: `ProjectCommandService` (the ha
 - `model`, `brief`, `rules` are reserved words that answer "tell me in the project's channel what you want; I'll
   propose it" (`PROJECT_TALK_INSTEAD`): changes are proposed by the projects specialist (§ 8); `save` is reserved too.
 - The BIND and create steps, ADD, OFF and the model switch are also public methods (`bind_refusal`, `create_here`,
-  `create_unbound`, `bind_here`, `attach_here`, `detach_here`, `switch_model`, `unbind_here`, each returning
+  `create_unbound`, `bind_here`, `add_module_here`, `detach_here`, `switch_model`, `unbind_here`, each returning
   `ProjectApplied`) that the projects specialist's save calls, so a click writes through the same code as the command.
   Removing a module and switching the model have no command; nothing new is added to `$project`.
 
@@ -312,7 +312,7 @@ primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself 
   setting. Only the draft's owner can save it. A change is refused when its project left the channel
   (`PROJECT_PROPOSAL_NOT_HERE`), when the modules or the model changed since the proposal
   (`PROJECT_PROPOSAL_MODULES_CHANGED`, `PROJECT_PROPOSAL_MODEL_CHANGED`), and, keeping the button, an attach or
-  a detach while a fold is pending (`PROJECT_CHANGE_FOLD_PENDING`) or a check fails on a read. Then: `attach_here` (ADD, § 5); `detach_here`
+  a detach while a fold is pending (`PROJECT_CHANGE_FOLD_PENDING`) or a check fails on a read. Then: `add_module_here` (ADD, § 5); `detach_here`
   (`detach_module`, a transaction that removes the module from the record only: its files stay, its sections leave at
   the next fold, § 4); `switch_model` (`set_execution(announce=True)` at once, from the next message, which posts
   the notice of Flow 1; "start fresh" also requests the `new` fold, as `$new`); `unbind_here` (OFF: the session is

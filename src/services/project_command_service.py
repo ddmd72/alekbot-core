@@ -27,7 +27,7 @@ it in one BIND (a project of that name that exists by then is refused, never bou
 no channel; `bind_here` binds this channel to an existing project (moving it from another channel as the command
 does). Each runs every check of the command again and answers with the command's own reply and whether it was done
 (`ProjectApplied`). The changes of a project are saved in its own channel, which must still hold that project:
-`attach_here` runs ADD with the proposed module (refused when the modules changed since the proposal); `detach_here`
+`add_module_here` runs ADD with the proposed module (refused when the modules changed since the proposal); `detach_here`
 removes a module from the record (its files stay as plain files, its `state.md` sections leave at the next fold:
 `ProjectPackages.module_headings`); `switch_model` sets the execution now, with the flag that makes the next owner
 turn post the model it runs on, and with `fresh` also requests the `new` fold, as `$new` does; `unbind_here` is OFF.
@@ -202,7 +202,7 @@ class ProjectCommandService:
             return ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NO_PROJECT, slug=slug)
         return await self._applied(self._bind_slug(user_id, platform, channel_id, channel_type, slug, create=missing))
 
-    async def attach_here(self, user_id: str, channel_id: str, slug: str, module: AttachedModule,
+    async def add_module_here(self, user_id: str, channel_id: str, slug: str, module: AttachedModule,
                           expected: Sequence[AttachedModule]) -> ProjectApplied:
         """ADD of `module` to `slug` in its channel, when its modules are still `expected` (module docstring)."""
         async def attach() -> Tuple[bool, ProjectReply]:

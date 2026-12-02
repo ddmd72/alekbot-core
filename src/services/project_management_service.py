@@ -31,7 +31,7 @@ around the model on both ends:
   generation: the same change may be proposed again after a fold.
 - The save (`apply`, the applier of every kind above that `ProjectDraftService` dispatches to): the draft must be its
   place's latest proposal; every check runs again; then `ProjectCommandService` writes through the `$project` paths
-  (`create_here`, `create_unbound`, `bind_here`, `attach_here`, `detach_here`, `switch_model`, `unbind_here`), which
+  (`create_here`, `create_unbound`, `bind_here`, `add_module_here`, `detach_here`, `switch_model`, `unbind_here`), which
   run their own checks themselves (the channel still holds the project, the modules or the model did not change since
   the proposal, no fold is pending). A refusal raises `ProjectDraftRefused` carrying the command's own reply (a read
   that failed or a fold being written keeps the draft for another press); a done save answers with that reply.
@@ -421,7 +421,7 @@ class ProjectManagementService:
         await self._check(user_id, {"reason": draft.reason}, None, draft)
         if isinstance(payload, UnbindPayload):
             return self._done(await self._commands.unbind_here(user_id, payload.channel_id, slug), draft)
-        change = (self._commands.attach_here if draft.kind is ProjectDraftKind.ATTACH else self._commands.detach_here)
+        change = (self._commands.add_module_here if draft.kind is ProjectDraftKind.ATTACH else self._commands.detach_here)
         return self._done(await change(user_id, payload.channel_id, slug, payload.module, payload.expected), draft)
 
     # A read that failed, or a fold being written, may pass on the next press: the draft and its button stay.

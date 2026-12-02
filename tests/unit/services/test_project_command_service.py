@@ -949,12 +949,12 @@ async def _pending(world: World) -> None:
         stored_at=project.created_at))
 
 
-async def test_attach_here_runs_add_when_the_modules_are_the_ones_proposed_against(world):
+async def test_add_module_here_runs_add_when_the_modules_are_the_ones_proposed_against(world):
     await _created(world)
-    applied = await world.service.attach_here("u1", P1, SLUG, LEARNING, [])
+    applied = await world.service.add_module_here("u1", P1, SLUG, LEARNING, [])
     assert applied.done and applied.reply.messages() == (M.PROJECT_MODULE_ADDED,)
     assert (await world.store.get_project("u1", SLUG)).modules == [LEARNING]
-    again = await world.service.attach_here("u1", P1, SLUG, PEOPLE, [])
+    again = await world.service.add_module_here("u1", P1, SLUG, PEOPLE, [])
     assert (again.done, again.reply.messages()) == (False, (M.PROJECT_PROPOSAL_MODULES_CHANGED,))
 
 
@@ -962,7 +962,7 @@ async def test_attach_here_runs_add_when_the_modules_are_the_ones_proposed_again
 async def test_a_change_saved_where_the_channel_no_longer_holds_the_project_writes_nothing(world, channel, slug):
     await _created(world)
     before = world.files()
-    for applied in (await world.service.attach_here("u1", channel, slug, LEARNING, []),
+    for applied in (await world.service.add_module_here("u1", channel, slug, LEARNING, []),
                     await world.service.detach_here("u1", channel, slug, LEARNING, [LEARNING]),
                     await world.service.switch_model("u1", channel, slug, SETTING, SETTING, fresh=False),
                     await world.service.unbind_here("u1", channel, slug)):
@@ -970,10 +970,10 @@ async def test_a_change_saved_where_the_channel_no_longer_holds_the_project_writ
     assert world.files() == before and await world.binding() == project_binding()
 
 
-async def test_attach_here_while_a_fold_is_pending_asks_for_another_press(world):
+async def test_add_module_here_while_a_fold_is_pending_asks_for_another_press(world):
     await _created(world)
     await _pending(world)
-    applied = await world.service.attach_here("u1", P1, SLUG, LEARNING, [])
+    applied = await world.service.add_module_here("u1", P1, SLUG, LEARNING, [])
     assert (applied.done, applied.reply.messages()) == (False, (M.PROJECT_CHANGE_FOLD_PENDING,))
 
 
@@ -1105,5 +1105,5 @@ async def test_a_change_of_a_project_whose_record_is_gone_is_refused(world, monk
     async def none(*args):
         return None
     monkeypatch.setattr(world.store, "get_project", none)
-    applied = await world.service.attach_here("u1", P1, SLUG, LEARNING, [])
+    applied = await world.service.add_module_here("u1", P1, SLUG, LEARNING, [])
     assert applied.reply.messages() == (M.PROJECT_PROPOSAL_NO_PROJECT,)
