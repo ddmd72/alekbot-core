@@ -50,6 +50,7 @@ class ChatServices:
     projects: Optional[Any] = None   # the project session service: `ConversationHandler`'s project mode
     project_folds: Optional[Any] = None   # the fold's trigger scheduler (`$new`, idle and ceiling after an owner turn)
     project_commands: Optional[Any] = None   # `$project` (PROJECT_CHANNELS_RFC §5.6); None without working files
+    project_drafts: Optional[Any] = None   # `$project save` of a project draft (project_owner_texts_by_draft.md)
     task_send_buttons: Optional[InteractiveMessagePort] = None   # the Slack Send button of a held task (Memory's)
 
 
@@ -81,5 +82,6 @@ def build_conversation_handler(chat: ChatServices, rich_content: RichContentServ
                                  device_sessions=chat.device_sessions, facts_pin=chat.facts_pin,
                                  external_tasks=chat.external_tasks, task_send_buttons=chat.task_send_buttons,
                                  guide_page_url=chat.guide_page_url, projects=chat.projects,
-                                 project_folds=chat.project_folds, project_commands=chat.project_commands),
+                                 project_folds=chat.project_folds, project_commands=chat.project_commands,
+                                 project_drafts=chat.project_drafts),
     )

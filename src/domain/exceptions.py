@@ -1,4 +1,4 @@
-from typing import Dict, FrozenSet, Iterable, Optional, Tuple, Type
+from typing import Any, Dict, FrozenSet, Iterable, Optional, Tuple, Type
 
 
 class LLMError(Exception):
@@ -337,6 +337,21 @@ class WorkspaceFileTooLarge(WorkspaceRefused):
         super().__init__(message, reason="caps")
         self.size = size
         self.limit = limit
+
+
+class ProjectDraftRejected(Exception):
+    """A project draft was refused before it was stored; the message is the one-line reason the drafter (the model's
+    Tool note, the fold's warning) reads."""
+
+
+class ProjectDraftRefused(Exception):
+    """The owner's save of a project draft was refused: `reason` is a `project_draft.SaveRefusal`; `draft` is the draft
+    when one was found (its project and kind name the refusal to the owner)."""
+
+    def __init__(self, reason: Any, draft: Any = None) -> None:
+        super().__init__(getattr(reason, "value", str(reason)))
+        self.reason = reason
+        self.draft = draft
 
 
 class WorkspaceConflict(Exception):

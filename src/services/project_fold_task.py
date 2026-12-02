@@ -29,8 +29,13 @@ the pending fold when it lands. A generation conflict: the fold's own version fo
 landed; a file gone since it was read is skipped and never recreated; another writer's version is re-applied over (an
 append appends onto it; a replace is recomputed from the live text and re-checked). A failed re-check abandons the fold
 while nothing landed (the next trigger calls afresh) and otherwise keeps the outside edit, skips the path and warns.
-There is no three-way merge: the only other writer of `state.md` is the module attach (C2), which refuses while a fold
-is pending; the model never writes it (`workspace.is_fold_owned_path`).
+There is no three-way merge: the other writers of `state.md` are the module attach (C2), which refuses while a fold
+is pending, and the owner's save of the Brief (`ProjectTextService`), which replaces only the owner-only section the
+merge never touches, so a re-apply over its version keeps it; the model never writes it (`workspace.is_fold_owned_path`).
+
+Where the owner is told. Every notice of a fold (warnings, a stuck fold, a project that cannot fold) and every owner
+text the fold proposes (`owner_drafts`, drafted and posted after the cut with a Save button) go to the project's bound
+channel, read with the record; only a project with no channel (an unbind fold) reaches the owner's main chat.
 
 The cut stores the registry baseline: the next fold's `seen`, never derived from version history (the bucket expires
 old versions). A written registry is stored as written; a skipped one keeps the previous baseline (the next fold then
@@ -61,6 +66,7 @@ from ..domain.cloud_task_delivery import CloudTaskDelivery
 from ..domain.exceptions import (
     ProjectContentTooLarge,
     ProjectSessionOvertaken,
+    ProjectDraftRejected,
     WorkspaceConflict,
     WorkspaceRefused,
 )
@@ -74,6 +80,8 @@ from ..domain.project import (
 )
 from ..domain.project_archive import archive_base, render_archive
 from ..domain.project_checks import FoldViolation
+from ..domain.project_draft import DraftOrigin
+from ..domain.project_draft_receipt import draft_data
 from ..domain.project_fold import FoldApplication, FoldOutput, apply_fold, check_state, code_views, parse_fold_output
 from ..domain.project_fold_inputs import (
     archive_turns,
@@ -109,9 +117,10 @@ from ..domain.project_fold_task_keys import (
     OWNER_TURN_STALE,
     FoldTrigger,
 )
+from ..domain.project_owner_text import OwnerTextProposal, OwnerTextTarget
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_registry import RegistryInput, check_registry, read_registry
-from ..domain.project_template import LOG_FILE, STATE_FILE, ProjectTemplate, TemplateError
+from ..domain.project_template import LOG_FILE, STATE_FILE, ProjectTemplate, SectionClass, TemplateError
 from ..domain.ui_messages import UIMessage
 from ..domain.workspace import BackgroundWrite
 from ..ports.project_store_port import ProjectStorePort
@@ -120,6 +129,7 @@ from ..utils.logger import logger
 
 if TYPE_CHECKING:
     from .project_fold_files import LiveFiles, ProjectFoldFiles
+    from .project_text_service import ProjectTextService
     from .user_notification_service import UserNotificationService
 
 RunFold = Callable[[str, Optional[str], str, Sequence[int], Mapping[str, str], Optional[str]], Awaitable[AgentResponse]]
@@ -131,6 +141,7 @@ STALE_FRAME, FAILED, FOLDED, DONE, ABANDONED, RETRY = "stale_frame", "failed", "
 DEADLINE_RESERVE_S = 120
 _AGENT_FAILED_PREFIX = "Agent failed. Last error: "
 _MAX_NOTICE_LINES = 20
+_SLACK = "slack"      # a project's channel is a Slack channel (`$project` binds Slack channels only)
 _EDIT_PREFIX = re.compile(r"^([A-Z]+)\d")
 _BLOCKED = {"baseline": UIMessage.PROJECT_FOLD_BLOCKED_BASELINE, "size": UIMessage.PROJECT_FOLD_BLOCKED_SIZE,
             "workspace": UIMessage.PROJECT_FOLD_BLOCKED_WORKSPACE}
@@ -172,6 +183,7 @@ class _Run:
     retry_count: int
     started: float
     account_id: Optional[str] = None
+    channel: Optional[str] = None     # the project's bound channel, read with the record: where its notices go
     calls: int = 0
     skipped_paths: int = 0
 
@@ -246,7 +258,8 @@ class ProjectFoldTask:
 
     def __init__(self, *, store: ProjectStorePort, files: "ProjectFoldFiles", packages: ProjectPackages,
                  run_fold: RunFold, user_repo: UserRepository, notifications: "UserNotificationService",
-                 agent_budget_s: float, clock: Callable[[], datetime] = _utcnow,
+                 agent_budget_s: float, texts: Optional["ProjectTextService"] = None,
+                 clock: Callable[[], datetime] = _utcnow,
                  monotonic: Callable[[], float] = time.monotonic, nonce: Callable[[], str] = _nonce) -> None:
         self._store = store
         self._files = files
@@ -254,6 +267,7 @@ class ProjectFoldTask:
         self._run_fold = run_fold
         self._users = user_repo
         self._notifications = notifications
+        self._texts = texts
         self._agent_budget_s = agent_budget_s
         self._clock = clock
         self._monotonic = monotonic
@@ -300,6 +314,7 @@ class ProjectFoldTask:
         project = await self._store.get_project(run.user_id, run.slug)
         if project is None:
             return NO_PROJECT
+        run.channel = project.bound_channel
         state = project.session
         if state.generation != run.generation:
             return STALE
@@ -489,11 +504,51 @@ class ProjectFoldTask:
         if first:
             await self._notice(run, _BLOCKED[reason], slug=run.slug)
 
+    async def _send_drafts(self, run: _Run, proposals: Sequence[OwnerTextProposal], heading: str,
+                           fold_id: str) -> List[str]:
+        """After the cut: each owner text the fold proposed (`owner_drafts`) is drafted and posted to the owner with its
+        Save button, in the project's channel (decision `project_owner_texts_by_draft.md`). At most once: a delivery
+        after the cut answers `stale` and posts nothing; a crash between the cut and here loses the proposal (logged by
+        its absence of a `drafted` line). A draft refused by its checks becomes a warning line in the owner's language;
+        nothing here fails the folded fold."""
+        if not proposals:
+            return []
+        if self._texts is None:
+            logger.warning("[ProjectFold] %s: %d owner draft(s) dropped: no project text service", run.slug,
+                           len(proposals))
+            return []
+        notifications, lines = self._notifications, []
+        for proposal in proposals:
+            try:
+                result = await self._texts.draft(run.user_id, run.slug, proposal.target, proposal.text,
+                                                 proposal.reason, origin=DraftOrigin.FOLD, fold_id=fold_id)
+            except ProjectDraftRejected as e:
+                logger.warning("[ProjectFold] %s: owner draft of %s refused: %s", run.slug, proposal.target.value, e)
+                part = (await notifications.ui_text(run.user_id, UIMessage.PROJECT_TEXT_PART_RULES)
+                        if proposal.target is OwnerTextTarget.RULES
+                        else await notifications.ui_text(run.user_id, UIMessage.PROJECT_TEXT_PART_BRIEF,
+                                                         heading=heading))
+                line = await notifications.ui_text(run.user_id, UIMessage.PROJECT_FOLD_WARN_DRAFT_DROPPED,
+                                                   part=part or proposal.target.value, reason=str(e))
+                if line:
+                    lines.append(line)
+                continue
+            except Exception as e:
+                logger.error("[ProjectFold] %s: owner draft of %s not stored: %s: %s", run.slug,
+                             proposal.target.value, type(e).__name__, e)
+                continue
+            posted = await notifications.post_project_draft(
+                run.user_id, draft_data(result.draft, result.code), channel_id=run.channel)
+            if not posted:
+                logger.error("[ProjectFold] %s: owner draft of %s not posted", run.slug, proposal.target.value)
+        return lines
+
     async def _notice(self, run: _Run, message: UIMessage, **fields: str) -> None:
         if not run.account_id:
             return
         try:
-            sent = await self._notifications.notify_ui_notice(run.user_id, run.account_id, message, **fields)
+            where = {"channel_id_override": run.channel, "platform_override": _SLACK} if run.channel else {}
+            sent = await self._notifications.notify_ui_notice(run.user_id, run.account_id, message, **where, **fields)
             if not sent:
                 logger.warning("[ProjectFold] %s: notice %s was not delivered", run.slug, message.value)
         except Exception as e:
@@ -589,7 +644,7 @@ class _Applier:
             await self.t._store.delete_turns(self.user_id, ctx.slug, archived)
         except Exception as e:
             logger.error("[ProjectFold] %s: folded turns not deleted: %s: %s", ctx.slug, type(e).__name__, e)
-        await self._warn()
+        await self._warn(await self._send_drafts())
         return FOLDED
 
     async def _prepare(self) -> None:
@@ -930,9 +985,15 @@ class _Applier:
             out.append(await notifications.ui_text(user_id, message, **fields) if message is not None else stored)
         return [line for line in out if line]
 
-    async def _warn(self) -> None:
-        """One notice after the cut when the fold repaired a defect or left a path as it was."""
-        lines = [f"- {line}" for line in await self._warning_lines()]
+    async def _send_drafts(self) -> List[str]:
+        """After the cut: the owner texts the fold proposed (`owner_drafts`), drafted and posted by the task."""
+        heading = next((s.heading for s in self.template.sections if s.section_class is SectionClass.OWNER_ONLY), "")
+        return await self.t._send_drafts(self.run_, self.fold.owner_drafts, heading, self.pending.fold_id)
+
+    async def _warn(self, extra: Sequence[str] = ()) -> None:
+        """One notice after the cut when the fold repaired a defect, left a path as it was, or had a proposed owner
+        text refused (`extra`, already in the owner's language)."""
+        lines = [f"- {line}" for line in [*await self._warning_lines(), *extra]]
         if not lines:
             return
         shown = lines[:_MAX_NOTICE_LINES]

@@ -129,6 +129,9 @@ class ServiceContainer:
     # The project prompt service Smart reads a project turn's block, key and setting from (PROJECT_CHANNELS_RFC §5.3);
     # the application graph sets it, None elsewhere (no project channels).
     project_prompts: Any = None
+    # The drafts of a project's owner texts and the owner's save (decision project_owner_texts_by_draft.md): Smart's
+    # `propose_project_text`; the application graph sets it, None elsewhere.
+    project_texts: Any = None
 
     def __init__(
         self,
@@ -282,8 +285,8 @@ class ServiceContainer:
             note_deleted_sources.append(build_drive_note_deleted_source(
                 self.drive_note_repo, self.embedding_service, embedding_space=GeminiEmbeddingAdapter.EMBEDDING_SPACE,
                 connections=self.drive_connection_service))
-        # One stateless security port, shared by the note service and the skill service below: built once, injected.
-        shared_security_port = CompositeAdapter(adapters=[RegexSecurityAdapter()], strategy="worst_case")
+        # One stateless security port, shared by the note and skill services below and the project texts: built once.
+        self.shared_security_port = CompositeAdapter(adapters=[RegexSecurityAdapter()], strategy="worst_case")
         # The transcription kill switch as the indexer sees it (os.getenv: an optional knob, not a secret): the Cabinet
         # shows the transcription disclosure only while it is on (same values as indexer_main.transcribe_enabled).
         self.drive_transcribe_switch_on: bool = (
@@ -331,7 +334,7 @@ class ServiceContainer:
             self.drive_note_service = build_drive_note_service(
                 db_client, env_config, notes=self.drive_note_repo, drive=self.user_drive, index=self.drive_index_repo,
                 embeddings=self.embedding_service, connections=self.drive_connection_service,
-                security_port=shared_security_port,
+                security_port=self.shared_security_port,
                 nudge_queue=self.drive_task_queue, access=self.user_drive_service, quota=self.quota_service,
             )
 
@@ -500,7 +503,7 @@ class ServiceContainer:
         # return for skills would couple two unrelated features.
         self.skill_service = SkillService(
             repository=skill_repository,
-            security_port=shared_security_port,
+            security_port=self.shared_security_port,
             system_skills=system_skills,
             file_conversion=self.file_conversion_service,
         )
@@ -559,7 +562,7 @@ class ServiceContainer:
             drive_note_service=self.drive_note_service,
             drive_notes_enabled=self.drive_notes_enabled,
             history_reader=self.history_reader,
-            project_prompts=self.project_prompts,
+            project_prompts=self.project_prompts, project_texts=self.project_texts,
         )
 
     def create_fact_management_adapter(

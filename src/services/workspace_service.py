@@ -752,6 +752,26 @@ class WorkspaceService:
         applied and dropped, so a fold composes all its edits to one path into a single write."""
         return await self._write_guarded(user_id, path, text, origin, fold_id, expected_generation, append=True)
 
+    async def replace_owner_file(self, user_id: str, path: str, text: str, *, origin: str,
+                                 expected_generation: int) -> WorkspaceEntry:
+        """Set an owner-only file (a project's `rules.md`) to `text`: the owner's save of a draft, the one write such a
+        file takes (`parse_workspace_path(by_owner=True)`; any other path is refused). Written under
+        `expected_generation` (0 = the file must be absent); another generation raises WorkspaceConflict and nothing is
+        written. Refusals (caps, size, path) raise WorkspaceRefused."""
+        path = parse_workspace_path(path, writable=True, by_owner=True)
+        data = text.encode("utf-8")
+        check_file_size(path, data)
+        live = await self._store.list(user_id, "")
+        existing = next((e for e in live if e.path == path), None)
+        generation = existing.generation if existing is not None else 0
+        if generation != expected_generation:
+            raise WorkspaceConflict(path)
+        if existing is None:
+            check_caps(live, len(data))
+        else:
+            check_replace_caps(live, existing.size, len(data))
+        return await self._store.put(user_id, path, data, WorkspaceWriteMeta(origin=origin), generation)
+
     async def _write_guarded(
         self, user_id: str, path: str, text: str, origin: str, fold_id: str, expected: Optional[int], *, append: bool,
     ) -> WorkspaceEntry:

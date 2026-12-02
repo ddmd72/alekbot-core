@@ -7,6 +7,7 @@ The input is the command as the chat dispatcher passes it: lower-cased, without 
     project list                                -> LIST
     project off                                 -> OFF
     project model|brief|rules ...               -> NOT_YET (reserved words: nothing behind them yet)
+    project save <code>                         -> SAVE (the owner's save of a project draft)
     project add <module-spec>                   -> ADD (exactly one module)
     project <slug> [<type> [<module-spec> ...]] -> BIND (modules only after a type)
 
@@ -28,7 +29,7 @@ from .project_template import TemplateError
 from .ui_messages import UIMessage
 
 COMMAND_WORD = "project"
-RESERVED_WORDS = frozenset({"add", "brief", "list", "model", "off", "rules"})
+RESERVED_WORDS = frozenset({"add", "brief", "list", "model", "off", "rules", "save"})
 NOT_YET_WORDS = frozenset({"brief", "model", "rules"})
 PREFIX_PARAM = "prefix"
 
@@ -42,6 +43,7 @@ class ProjectCommandKind(str, Enum):
     NOT_YET = "not_yet"
     ADD = "add"
     BIND = "bind"
+    SAVE = "save"
 
 
 @dataclass(frozen=True)
@@ -64,6 +66,7 @@ class ProjectCommand:
     project_type: Optional[str] = None
     modules: Tuple[ModuleArg, ...] = ()
     word: Optional[str] = None      # the reserved word of NOT_YET
+    code: Optional[str] = None      # the draft code of SAVE
 
 
 class ProjectCommandError(ValueError):
@@ -128,6 +131,10 @@ def parse_project_command(command: str) -> ProjectCommand:
         if rest:
             raise ProjectCommandError("usage")
         return ProjectCommand(ProjectCommandKind.LIST if head == "list" else ProjectCommandKind.OFF)
+    if head == "save":
+        if len(rest) != 1:
+            raise ProjectCommandError("usage")
+        return ProjectCommand(ProjectCommandKind.SAVE, code=rest[0])
     if head == "add":
         if len(rest) != 1:
             raise ProjectCommandError("usage")

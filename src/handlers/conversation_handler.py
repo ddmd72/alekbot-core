@@ -33,6 +33,7 @@ from ..locales.user_guide import guide_for
 from ..domain.turn_identity import TURN_ID_CONTEXT_KEY
 from ..domain.exceptions import (
     MemoryDraftNotFound,
+    ProjectDraftRefused,
     SkillCapExceeded,
     SkillDraftNotFound,
     SkillNameReserved,
@@ -49,6 +50,8 @@ from ..domain.facts_pin_chat import is_code_command, reply_for
 from ..domain.facts_pin_policy import PinSurface
 from ..domain.drive_note_receipt import render_drive_note_erase, render_drive_note_erased, render_drive_note_receipt
 from ..domain.external_task_receipt import EXTERNAL_TASK_RECEIPT_DELIVERY, send_refusal_reply
+from ..domain.project_draft import SaveRefusal
+from ..domain.project_draft_receipt import PROJECT_DRAFT_DELIVERY, refusal_reply, saved_reply
 from ..domain.external_task_refusal import ExternalTaskRefused
 from ..domain.memory_fact import (
     MEMORY_PREVIEW_DELIVERY,
@@ -89,7 +92,11 @@ from ..utils.telemetry import start_span
 from ..utils.logging_context import set_log_context
 from ..domain.settings import ConsolidationSettings
 from ..services.rich_content_service import RichContentService
-from ..services.user_notification_service import UserNotificationService, post_task_receipt_to
+from ..services.user_notification_service import (
+    UserNotificationService,
+    post_project_draft_to,
+    post_task_receipt_to,
+)
 from ..services.document_delivery_service import DocumentDeliveryService
 from ..services.channel_binding_service import ChannelBindingService
 from ..domain.channel_binding import BINDING_KIND_AGENT, ChannelBinding
@@ -234,6 +241,7 @@ class ConversationHandler(ConversationHandlerPort):
         self._projects = commands.projects   # project channels (PROJECT_CHANNELS_RFC §5.1)
         self._project_folds = commands.project_folds   # the fold's triggers (§5.5)
         self._project_commands = commands.project_commands   # `$project` (§5.6)
+        self._project_drafts = commands.project_drafts   # `$project save` (decision project_owner_texts_by_draft.md)
         self._memory_facts = commands.memory_facts
         self._external_tasks = commands.external_tasks   # `$task send` (EXTERNAL_TASK_QUEUE_RFC §5.3)
         self._task_send_buttons = commands.task_send_buttons   # the Slack Send button on a held task's command message
@@ -365,6 +373,8 @@ class ConversationHandler(ConversationHandlerPort):
             await self._deliver_drive_note_receipt(item, response_channel, thread_id)
         elif item.type == EXTERNAL_TASK_RECEIPT_DELIVERY:
             await self._deliver_external_task_receipt(item, response_channel, thread_id)
+        elif item.type == PROJECT_DRAFT_DELIVERY:
+            await self._deliver_project_draft(item, response_channel, thread_id)
         else:
             logger.warning("⚠️ [ConversationHandler] Unknown DeliveryItem type: %s — skipping", item.type)
 
@@ -524,6 +534,31 @@ class ConversationHandler(ConversationHandlerPort):
             await post_task_receipt_to(response_channel, item.data, strings, self._task_send_buttons, thread_id)
         except Exception as e:
             logger.error("⚠️ [ConversationHandler] %s delivery failed: %s", item.type, e, exc_info=True)
+
+    async def _deliver_project_draft(
+        self,
+        item: DeliveryItem,
+        response_channel: ResponseChannel,
+        thread_id: Optional[str],
+    ) -> None:
+        """Deliver a project draft (decision `project_owner_texts_by_draft.md`) through `post_project_draft_to`, the one
+        implementation the fold's post shares: the literal notice of its kind (an owner text: the exact text as its
+        file), then the `$project save` command, with the Save button on Slack. When the notice fails the owner is told
+        the draft could not be shown and no command is sent: the owner never saves text they were not shown. A failed
+        post never fails the turn: the draft is stored and expires unused."""
+        language = getattr(response_channel, "language", None)
+
+        def strings(message: UIMessage) -> str:
+            return self._ui_string_for_language(language, message)
+
+        try:
+            await post_project_draft_to(response_channel, item.data, strings, self._task_send_buttons, thread_id)
+        except Exception as e:
+            logger.error("⚠️ [ConversationHandler] %s delivery failed: %s", item.type, e, exc_info=True)
+            try:
+                await response_channel.send_message(strings(UIMessage.PROJECT_DRAFT_DELIVERY_FAILED), thread_id)
+            except Exception as notice_err:
+                logger.error("⚠️ [ConversationHandler] project draft failure notice also failed: %s", notice_err)
 
     @staticmethod
     async def _send_literal_notice(
@@ -2036,6 +2071,8 @@ class ConversationHandler(ConversationHandlerPort):
             if e.reason == "slug":
                 return ProjectReply.of(UIMessage.PROJECT_SLUG_INVALID, slug=e.value)
             return ProjectReply.of(UIMessage.PROJECT_USAGE, **self._project_commands.usage_fields())
+        if parsed.kind is ProjectCommandKind.SAVE:
+            return await self._project_save(parsed.code or "", context)
         platform = context.metadata.get("platform", "")
         if parsed.kind not in (ProjectCommandKind.LIST, ProjectCommandKind.NOT_YET) and (
                 platform != "slack" or self._channel_binding is None):
@@ -2046,6 +2083,21 @@ class ConversationHandler(ConversationHandlerPort):
         except Exception:
             logger.error("[ProjectCommand] %s by %s failed", parsed.kind.value, context.user_id[:8], exc_info=True)
             return ProjectReply.of(UIMessage.PROJECT_FAILED)
+
+    async def _project_save(self, code: str, context: MessageContext) -> ProjectReply:
+        """`$project save CODE`: the owner's save of a project draft of any kind, from any chat of the owner's (the
+        code is the owner's own: another user's never matches). The answer is the Save button's own."""
+        if self._project_drafts is None:
+            return ProjectReply.of(UIMessage.PROJECT_UNAVAILABLE)
+        try:
+            result = await self._project_drafts.save(context.user_id, code)
+        except ProjectDraftRefused as e:
+            logger.info("[ProjectDraft] $project save by %s refused: %s", context.user_id[:8], e.reason.value)
+            return refusal_reply(e.reason, e.draft)
+        except Exception:
+            logger.error("[ProjectDraft] $project save by %s failed", context.user_id[:8], exc_info=True)
+            return refusal_reply(SaveRefusal.UNAVAILABLE, None)
+        return saved_reply(result.outcome, result.draft)
 
     async def _request_project_fold(self, context: MessageContext, response_channel: ResponseChannel) -> bool:
         """`$new`/`$reset` by the owner in a project's workroom: the fold is enqueued now (trigger `new`) and

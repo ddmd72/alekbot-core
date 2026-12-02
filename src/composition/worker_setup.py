@@ -157,5 +157,5 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
         tasks["project_fold"] = ProjectFoldTask(
             store=project_fold.store, files=project_fold.files, packages=project_fold.packages,
             run_fold=project_fold.run_fold, user_repo=user_repo, notifications=notification_service,
-            agent_budget_s=project_fold.agent_budget_s)
+            agent_budget_s=project_fold.agent_budget_s, texts=project_fold.texts)
     return tasks

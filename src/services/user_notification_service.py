@@ -31,6 +31,9 @@ from ..domain.llm import Message, MessagePart
 from ..domain.messaging import MEDIA_CONTENT_TYPES, RichContent, SmartResponse, session_id_for
 from ..domain.notification_kind import NotificationKind
 from ..domain.notify_result import NotifyResult
+from ..domain.project_draft_receipt import SAVE_BUTTON_PLATFORMS as PROJECT_SAVE_BUTTON_PLATFORMS
+from ..domain.project_draft_receipt import render as render_project_draft
+from ..domain.project_draft_receipt import save_button_message as project_save_button
 from ..domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY
 from ..domain.project_turn_keys import (
     LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, TOOL_ACTIVITY_METADATA_KEY,
@@ -111,6 +114,34 @@ async def post_task_receipt_to(channel: Any, data: Mapping[str, Any], strings: C
     await channel.send_message(command, thread_id)
 
 
+async def post_project_draft_to(channel: Any, data: Mapping[str, Any], strings: Callable[[UIMessage], str],
+                                buttons: Optional[InteractiveMessagePort], thread_id: Optional[str] = None) -> None:
+    """Post a project draft to `channel` (a `ResponseChannel`), the one implementation the chat turn
+    (`ConversationHandler`) and the fold's post (`post_project_draft`) share (decision
+    `project_owner_texts_by_draft.md`): the literal notice of its kind (for an owner text: the exact new text as its
+    file, then the project, the part and the reason in a literal message), then the `$project save` command alone. On a platform with buttons and with
+    `buttons` wired, the command message carries one «Save» button whose press saves as the pasted command does; when
+    that post fails (logged) the command is sent alone. A failure of the notice is raised and no command is sent: the
+    owner never saves text they were not shown."""
+    notice, command = render_project_draft(data, strings)
+    await channel.send_file(content=notice.content, filename=notice.filename, title=notice.title, thread_id=thread_id)
+    await channel.send_literal(notice.message, thread_id)
+    platform = getattr(channel, "platform", None)
+    if buttons is not None and platform in PROJECT_SAVE_BUTTON_PLATFORMS:
+        try:
+            message = project_save_button(str(data.get("slug") or ""), str(data.get("code") or ""),
+                                          strings(UIMessage.PROJECT_DRAFT_SAVE_BUTTON))
+            if thread_id:
+                await buttons.post_reply(platform, channel.channel_id, message, thread_id)
+            else:
+                await buttons.post(platform, channel.channel_id, message)
+            return
+        except Exception as e:
+            logger.error("⚠️ [ProjectDraft] the Save button was not posted, the command goes alone: %s",
+                         type(e).__name__, exc_info=True)
+    await channel.send_message(command, thread_id)
+
+
 class UserNotificationService:
 
     def __init__(
@@ -147,7 +178,8 @@ class UserNotificationService:
         # path posts to them; the lock notice alone bypasses it (`notify_ui_notice_all_channels`). None: no check.
         self._inactive_users = inactive_users
         # The «Send» button of a held external task's receipt that a create posts itself (a voice request,
-        # `post_task_receipt`); None: the command goes alone.
+        # `post_task_receipt`) and the «Save» button of a fold's project draft (`post_project_draft`); None:
+        # the command goes alone.
         self._task_send_buttons = task_send_buttons
         # A channel that is a project's workroom keeps its history in the project session (PROJECT_CHANNELS_RFC §5.2);
         # None: every channel's pair goes to the session store as before.
@@ -332,16 +364,20 @@ class UserNotificationService:
             )
             return False
 
-    async def notify_ui_notice(self, user_id: str, account_id: str, message: UIMessage, **fields: str) -> bool:
+    async def notify_ui_notice(self, user_id: str, account_id: str, message: UIMessage, *,
+                               channel_id_override: Optional[str] = None, platform_override: Optional[str] = None,
+                               **fields: str) -> bool:
         """Post one fixed UI string, in the owner's UI language, to the channel `notify()` would use (primary, else last
-        active). Sent literally: its fields carry stored text (a reminder's name) that the platform must not format or
-        obey. Not written to history. Returns whether it was sent; without localization it is not (logged)."""
+        active), or to the overrides when given (a project's notices go to its channel). Sent literally: its fields
+        carry stored text (a reminder's name) that the platform must not format or obey. Not written to history.
+        Returns whether it was sent; without localization it is not (logged)."""
         if self._localization is None:
             logger.error(f"[Notification] No localization wired: {message.value} not posted for {user_id[:8]}")
             return False
         lang = await self._ui_language(user_id)
         text = self._localization.get_ui_string(lang, message).format(**fields)
-        return await self.notify_raw(user_id, account_id, text, literal=True)
+        return await self.notify_raw(user_id, account_id, text, channel_id_override=channel_id_override,
+                                     platform_override=platform_override, literal=True)
 
     async def ui_text(self, user_id: str, message: UIMessage, **fields: str) -> Optional[str]:
         """One fixed UI string in the owner's UI language with its fields filled, for a notice that is composed of
@@ -910,6 +946,39 @@ class UserNotificationService:
                          f"(platform={channel_info.platform} channel={channel_info.channel_id}): {type(exc).__name__}")
             return False
         logger.info(f"📬 [Notification] Task notice posted for {user_id[:8]}")
+        return True
+
+    async def post_project_draft(self, user_id: str, data: Mapping[str, Any], *, channel_id: Optional[str]) -> bool:
+        """A project draft that the fold proposed (decision `project_owner_texts_by_draft.md`), posted the way the chat
+        turn posts one (`post_project_draft_to`), in the owner's UI language, to the
+        project's channel (`channel_id`, Slack), else to the primary. When the notice fails, the owner is told the
+        draft could not be shown and no command is sent. Not written to history. Returns whether the draft was
+        posted; without localization or a channel nothing is posted (logged)."""
+        strings = await self.ui_strings(user_id)
+        if strings is None:
+            logger.error(f"[Notification] No localization wired: project draft not posted for {user_id[:8]}")
+            return False
+        channel_info = await self.resolve_channel(user_id, channel_id, _SLACK if channel_id else None)
+        if not channel_info:
+            logger.info(f"[Notification] No channel for user {user_id[:8]}, project draft not posted")
+            return False
+        response_channel = self._channel_factory.create(
+            platform=channel_info.platform, channel_id=channel_info.channel_id)
+        if not response_channel:
+            logger.warning(f"[Notification] Cannot create channel for a project draft: platform={channel_info.platform}")
+            return False
+        try:
+            await post_project_draft_to(response_channel, data, strings, self._task_send_buttons)
+        except Exception as exc:
+            logger.error(f"[Notification] Project draft not posted for {user_id[:8]} "
+                         f"(platform={channel_info.platform} channel={channel_info.channel_id}): {type(exc).__name__}")
+            try:
+                await response_channel.send_message(strings(UIMessage.PROJECT_DRAFT_DELIVERY_FAILED))
+            except Exception as notice_exc:
+                logger.error(f"[Notification] Project draft failure notice not posted for {user_id[:8]}: "
+                             f"{type(notice_exc).__name__}")
+            return False
+        logger.info(f"📬 [Notification] Project draft posted for {user_id[:8]}")
         return True
 
     async def notify_document_link(

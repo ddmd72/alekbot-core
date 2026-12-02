@@ -296,6 +296,24 @@ class UIMessage(Enum):
     PROJECT_UNBOUND = "project_unbound"
     PROJECT_UNBOUND_FOLD_NOT_QUEUED = "project_unbound_fold_not_queued"
     PROJECT_NOT_AVAILABLE_YET = "project_not_available_yet"
+    # A draft of a project's owner text (decision `project_owner_texts_by_draft.md`): the header of the literal notice
+    # (by who drafted it), the reason line ({reason} is model text, sent literally), the part named ({heading} is the
+    # template's Brief heading), the Save button, and every outcome of the save, by click or by `$project save`.
+    PROJECT_TEXT_DRAFT_TURN = "project_text_draft_turn"
+    PROJECT_TEXT_DRAFT_FOLD = "project_text_draft_fold"
+    PROJECT_TEXT_REASON_LINE = "project_text_reason_line"
+    PROJECT_TEXT_PART_BRIEF = "project_text_part_brief"
+    PROJECT_TEXT_PART_RULES = "project_text_part_rules"
+    PROJECT_DRAFT_SAVE_BUTTON = "project_draft_save_button"
+    PROJECT_TEXT_SAVED = "project_text_saved"
+    PROJECT_TEXT_SAVED_NEXT_FOLD = "project_text_saved_next_fold"
+    PROJECT_DRAFT_NOT_FOUND = "project_draft_not_found"
+    PROJECT_TEXT_STALE = "project_text_stale"
+    PROJECT_TEXT_NO_PROJECT = "project_text_no_project"
+    PROJECT_DRAFT_REJECTED = "project_draft_rejected"
+    PROJECT_DRAFT_UNAVAILABLE = "project_draft_unavailable"
+    PROJECT_DRAFT_DELIVERY_FAILED = "project_draft_delivery_failed"
+    PROJECT_FOLD_WARN_DRAFT_DROPPED = "project_fold_warn_draft_dropped"
     # An owner turn in a project channel whose project record could not be read: no model runs (the project may pin
     # its execution), the owner is told and his message is kept unanswered.
     PROJECT_SETTINGS_UNREADABLE = "project_settings_unreadable"

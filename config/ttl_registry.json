@@ -71,6 +71,16 @@
    ]
   },
   {
+   "id": "project_drafts",
+   "collection": "project_drafts",
+   "field": "expires_at",
+   "deleted_by": "ttl-policy",
+   "what_expires": "unsaved project drafts: today a project's Brief or rules.md (7 days)",
+   "writers": [
+    "src/adapters/firestore_project_draft_repository.py"
+   ]
+  },
+  {
    "id": "worker_task_dedup",
    "collection": "worker_task_dedup",
    "field": "expires_at",

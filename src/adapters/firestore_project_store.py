@@ -16,7 +16,8 @@ Layout under the collection `{prefix}projects`:
 
 A text is inline in `payload` when it fits in `chunk_bytes` (UTF-8), else split into `<doc>/chunks/{version}.{n}`
 (`data`), with `version` and `chunks` = n on the document. The version is fixed for one content (a turn is never
-rewritten; a snapshot is per generation, a frame per owner seq, a fold output per fold id), and the chunks of the
+rewritten; a snapshot is per generation, `<generation>r<revision>` once the owner's save of the Brief replaced it, a
+frame per owner seq, a fold output per fold id), and the chunks of the
 replaced version are deleted in the replacing commit: a reader never mixes two versions; one that finds a chunk gone was
 overtaken and reads the document again.
 
@@ -51,6 +52,7 @@ from ..domain.project import (
     ProjectTurnDraft,
     RequestFrame,
     SessionCut,
+    SnapshotReplace,
     TurnKind,
     project_record_id,
 )
@@ -402,6 +404,39 @@ class FirestoreProjectStore(ProjectStorePort):
         if read is None:
             return None if await self.get_project(user_id, slug) is None else ""
         return read[1] or ""
+
+    async def replace_state_snapshot(self, user_id: str, slug: str,
+                                     edit: Callable[[str], Optional[str]]) -> SnapshotReplace:
+        ref = self._ref(user_id, slug)
+        snapshot_ref = self._snapshot_ref(ref)
+
+        @firestore.async_transactional
+        async def _replace(transaction: Any) -> SnapshotReplace:
+            snap = await self._read_record(ref, transaction)
+            if not snap.exists:
+                return SnapshotReplace.NO_PROJECT
+            if snap.to_dict().get("pending_fold_id") is not None:
+                return SnapshotReplace.FOLD_PENDING
+            state = _state(snap)
+            doc = await snapshot_ref.get(transaction=transaction)
+            old = doc.to_dict() if doc.exists else None
+            if old is None or old.get("generation") != state.generation:
+                return SnapshotReplace.NOT_APPLIED
+            text = await self._text_of(snapshot_ref, old)     # a version's chunks never change: read outside it
+            new = edit(text) if text is not None else None
+            if new is None:
+                return SnapshotReplace.NOT_APPLIED
+            _check_size("state snapshot", new)
+            revision = state.snapshot_revision + 1
+            transaction.update(ref, {"session.snapshot_revision": revision})
+            self._put_text(transaction, snapshot_ref, {"generation": state.generation,
+                                                       "baseline": list(old.get("baseline") or [])},
+                           new, f"{state.generation}r{revision}", old=old)
+            return SnapshotReplace.REPLACED
+
+        outcome: SnapshotReplace = await _replace(self._db.transaction())
+        logger.info("[ProjectStore] %s snapshot replace: %s", project_record_id(user_id, slug), outcome.value)
+        return outcome
 
     async def delete_turns(self, user_id: str, slug: str, seqs: Sequence[int]) -> List[int]:
         """Not transactional, and safe without it: a seq below the `next_seq` read and outside the current generation

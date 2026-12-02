@@ -97,7 +97,8 @@ def build_notifications(config: dict, db_client: Any, env_config: EnvironmentCon
         localization=languages.localization,
         language=languages.resolver,
         inactive_users=inactive_users,
-        # The «Send» button of a held task's receipt that a voice request's create posts itself (external task queue).
+        # The «Send» button of a held task's receipt that a voice request's create posts itself (external task queue),
+        # and the «Save» button of a project text draft the fold posts.
         task_send_buttons=interactive,
         # A project channel's pairs go to its project session (PROJECT_CHANNELS_RFC §5.2).
         project_target=project_target,
