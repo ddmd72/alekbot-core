@@ -101,3 +101,28 @@ def test_the_tool_result_choice_note_is_in_the_header_only_when_asked():
     assert with_all.startswith(project_turn_note_header(SLUG, has_skill=True, parts=["query_specific_context: b"]))
     assert with_all.endswith(TOOL_RESULT_CHOICES_NOTE)
 
+
+# --- the first session: a project never folded is told it is new (the lead rails) -----------------------------------
+
+FIRST_SESSION = "    // This is the project's first session:"
+
+
+def test_a_project_never_folded_is_told_this_is_its_first_session_and_pointed_at_the_skill():
+    block = render_project_block(SLUG, "Keep the log.", "", "Topic alpha: open", NONCE, generation=0)
+    first = [line for line in _comment(block) if line.startswith(FIRST_SESSION)]
+    assert first == [FIRST_SESSION + " no session of it has been folded into its files yet, so nothing has been set up "
+                     "beyond what it was created with; the first session in project_skill applies."]
+    assert _comment(block).index(first[0]) == 1      # right after the workroom line, before the keys' lines
+
+
+def test_the_first_session_line_names_project_skill_only_when_the_block_holds_it():
+    line = [l for l in _comment(render_project_block(SLUG, "", "", "", NONCE, generation=0))
+            if l.startswith(FIRST_SESSION)]
+    assert len(line) == 1 and "project_skill" not in line[0] and line[0].endswith("what it was created with.")
+
+
+def test_after_the_first_fold_the_block_has_no_first_session_line():
+    for generation in (1, 2, 7):
+        block = render_project_block(SLUG, "Keep the log.", "Rule.", "Topic alpha: open", NONCE, generation=generation)
+        assert not any(line.startswith(FIRST_SESSION) for line in _comment(block))
+        assert "first session" not in block

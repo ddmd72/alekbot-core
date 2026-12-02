@@ -240,3 +240,19 @@ def test_an_unknown_type_or_an_empty_text_gives_no_procedure(caplog):
                              modules=packages.modules)
     assert project_skill_source(silent)(project.model_copy(update={"template": "goal"})) is None
 
+
+# --- the first session (the lead rails): the block carries the record's generation -----------------------------------
+
+async def test_the_block_says_first_session_until_the_first_cut_and_not_after():
+    w = World(skill=("v1", "Procedure: keep the log."))
+    await w.create()
+    before = (await w.service.load("u1", SLUG)).block
+    assert "This is the project's first session" in before
+    assert before == render_project_block(SLUG, "Procedure: keep the log.", "", "Topic alpha: open", "n0nce1234",
+                                          generation=0)
+    await _cut(w)
+    after = await w.service.load("u1", SLUG)
+    assert after.generation == 1
+    assert "This is the project's first session" not in after.block
+    assert after.block == render_project_block(SLUG, "Procedure: keep the log.", "", "Topic beta: done", "n0nce1234",
+                                               generation=1)
