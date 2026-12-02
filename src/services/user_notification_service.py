@@ -33,6 +33,7 @@ from ..domain.llm import Message, MessagePart
 from ..domain.messaging import MEDIA_CONTENT_TYPES, RichContent, SmartResponse, session_id_for
 from ..domain.notification_kind import NotificationKind
 from ..domain.notify_result import NotifyResult
+from ..domain.turn_event import TURN_EVENT_KEY, TurnEvent
 from ..domain.project_draft_receipt import SAVE_BUTTON_PLATFORMS as PROJECT_SAVE_BUTTON_PLATFORMS
 from ..domain.project_draft_receipt import button_label as project_button_label
 from ..domain.project_draft_receipt import render as render_project_draft
@@ -663,6 +664,7 @@ class UserNotificationService:
         origin_detail: Optional[str] = None,
         fire_key: Optional[str] = None,
         project_slug: Optional[str] = None,
+        turn_event: Optional[TurnEvent] = None,
     ) -> NotifyResult:
         """
         Send a background notification to the user's channel.
@@ -703,6 +705,8 @@ class UserNotificationService:
                 daily-review tasks answer 5xx (Cloud Tasks retries) only when
                 ``turn_started`` is False; the deep-research notice only when
                 nothing was sent.
+            turn_event: what code tells the run about the event that started it, beyond the frame
+                (`domain.turn_event`): the orchestrator adds it to this turn's request, its header keyed; never stored.
             project_slug: the run is a project's own (a project reminder, PROJECT_CHANNELS_RFC §5.8): it fires in the
                 project's bound channel on the project session with the project's setting; with no channel it goes the
                 ordinary way (primary). A failed read of the project or its binding is not delivered and the turn never
@@ -809,6 +813,7 @@ class UserNotificationService:
                 # is built fresh per call, so an origin never leaks from the caller.
                 "run_origin": f"background:{origin_detail or kind.value}",
                 **({"run_fire_key": fire_key} if fire_key else {}),
+                **({TURN_EVENT_KEY: turn_event.to_context()} if turn_event is not None else {}),
                 # A reminder may end with no reply (its framing says so); the agent then keeps text beside an empty
                 # answer from becoming the reply and logs the empty end at INFO. No other kind may end silent.
                 **({"silence_allowed": True} if kind is NotificationKind.REMINDER else {}),

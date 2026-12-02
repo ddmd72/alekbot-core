@@ -34,6 +34,7 @@ from ...domain.notify_result import EMPTY_ANSWER_ERROR, TURN_CAP_ERROR, is_empty
 from ...domain.exceptions import TranscriptLockedError
 from ...domain.llm import CacheLifetime
 from ...domain.turn_clock import CURRENT_TURN_CLOCK, RUNNING_JOBS_HEADER
+from ...domain.turn_event import TurnEvent
 from ...domain.untrusted_text import EXTERNAL_REMINDER, wrap_untrusted
 from ...domain.native_format import NATIVE_FORMATS_KEY, to_plain
 from ...domain.memory_fact import PROPOSE_MEMORY_FACTS_TOOL
@@ -766,6 +767,8 @@ class SmartResponseAgent(BaseAgent):
                 last = clean_history[-1]
                 clean_history[-1] = last.model_copy(update={"parts": [*last.parts, note]})
 
+            clean_history = self._with_turn_event(clean_history, message, turn_key)
+
             engine = DelegationEngine(self.coordinator)
             base_request = LLMRequest(
                 model_name=eff.ctx.model_name,
@@ -925,6 +928,18 @@ class SmartResponseAgent(BaseAgent):
             return False
         chain = list(message.context.get(AgentCoordinator.CALL_CHAIN_KEY) or [])
         return chain == (list(VOICE_CALL_CHAIN) if entry is TaskEntry.VOICE else [])
+
+    @staticmethod
+    def _with_turn_event(history: List[Message], message: AgentMessage, turn_key: str) -> List[Message]:
+        """The event a code-started run reports (`TurnEvent`, set only by `notify`): one more part at the end of the
+        last user message, its header keyed with this attempt's key and its lines outside the key. Turn-local: it
+        is added to the request in memory and never stored. No event, or no user message last: `history` as is."""
+        event = TurnEvent.from_context(message.context)
+        if event is None or not history or history[-1].role != "user":
+            return history
+        last = history[-1]
+        part = MessagePart(text=keyed_header(event.header, list(event.lines), turn_key))
+        return [*history[:-1], last.model_copy(update={"parts": [*last.parts, part]})]
 
     async def _offer_projects(self, message: AgentMessage, project_turn: bool, user_id: Optional[str]) -> bool:
         """Whether this turn offers the projects specialist: the owner's own interactive turn on Slack (the proposal's

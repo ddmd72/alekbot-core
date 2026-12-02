@@ -725,6 +725,16 @@ frame plus the message (the memory-review pair; the consolidator discards it by 
 owner's answer. Deleting a closed project's data is not built.
 Map: `docs/05_building_blocks/project_channels/ENGINEERING.md` § 9.
 
+**Delta as built (2026-12-03, the turn after a save).** The owner's press of a draft's Save button (or `$project save
+CODE`) used to change the project and re-draw the button while Smart heard of it only on his next message, so a step
+agreed before the press waited. Now, after the save has written or been refused for good, one worker task starts one
+background Smart turn in the place the proposal was made; it carries his choice, its result and what changed, and Smart
+answers once and goes on with the agreed step. History keeps a bare `[System: …]` frame naming the press (the
+consolidator discards the pair by its own rule; the fold reads it as the owner's yes to that proposal); the details
+reach the model keyed and turn-local. A redelivered event runs nothing (a mark per draft and outcome). The turn is not
+interactive, so it can propose nothing. No turn follows an unbind, a close, a switch that starts fresh, or a refusal
+that keeps the button. Cost: one Smart turn per such press. Map: `ENGINEERING.md` § 7, "The turn after a save".
+
 ### 5.7 Templates: project types and modules
 
 **Why types, not topics.** A template named after a topic (an olympiad, a novel) fits one project and is rebuilt for

@@ -32,6 +32,10 @@ covers:
   src/services/channel_session_handoff.py
   src/services/project_text_service.py
   src/services/project_draft_service.py
+  src/services/project_draft_event_sender.py
+  src/services/project_draft_event_task.py
+  src/domain/project_draft_event.py
+  src/domain/project_draft_event_texts.py
   src/services/project_close_reminders.py
   src/domain/project_close_reminders.py
   src/services/project_draft_save_choice.py
@@ -361,6 +365,26 @@ rules through `WorkspaceService.replace_owner_file` under the generation the dra
 `replace_background` of `state.md` with only that section replaced (`replace_section_body`, one retry on a generation
 conflict), then `ProjectStorePort.replace_state_snapshot`. `SAVED` takes effect from the next message,
 `SAVED_NEXT_FOLD` once the stored fold is cut.
+
+**The turn after a save** (`src/domain/project_draft_event.py`). Once the applier wrote, or refused for good,
+`ProjectDraftService.save` hands the result to `ProjectDraftEventSender`, which queues one `project_draft_event` worker
+task (`ProjectDraftEventTask`; answers, key and mark: `docs/07_deployment/SCHEDULERS.md`). The task starts one
+background Smart run through `notify` in the place the proposal was made (`ProjectDraftEvent.place()`: after a create
+or a bind there, the new workroom; an owner text, which has no place, in the project's workroom), so Smart answers the
+owner's press once and takes the step agreed before it, without waiting for his next message. Owner decisions: every
+kind but `unbind` and `archive`; no turn for a save with an option (a switch that starts fresh: its session is folded
+and the switch lands at the cut); a refusal only when it removes the button (`FINAL_REFUSALS`); `$project save CODE`
+the same as the button. The run's user part is the bare frame `draft_event_frame` (`[System: project <slug> — the
+owner pressed Save on proposal <code> (<kind>): <done|refused>]`), stored as a background turn in a workroom and as a
+pair elsewhere (the consolidator discards that pair: `CONSOLIDATION_POLICIES` `Domain_Scope.project_setup_event`); the
+fold reads the frame as the owner's yes to exactly that proposal (`OUTPUT_FORMAT_PROJECT_FOLD` `whose_words`). What
+the model reads besides is a `TurnEvent` (`src/domain/turn_event.py`): the keyed header of
+`project_draft_event_texts.render_event_header`, then the change lines and the owner's reply in English outside the key,
+appended by `SmartResponseAgent._with_turn_event` to the request only, never stored. The run is not interactive, so no
+proposal tool is offered in it (the event approves nothing new); it has the write tools of a reminder run. A done model
+switch posts `PROJECT_MODEL_FROM_NOW` before the run (`claim_model_notice`), since the run is the first on the new
+model. Cost: one Smart turn per such press, at the project's tier (the first read on a switched model moves from the
+owner's next message to this turn).
 
 ### 8. The projects specialist (`manage_project`)
 

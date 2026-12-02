@@ -7,6 +7,7 @@ from src.domain.agent import AgentResponse, AgentStatus
 from src.domain.messaging import SmartResponse
 from src.domain.notification import NotificationChannel
 from src.domain.notification_kind import NotificationKind
+from src.domain.turn_event import TURN_EVENT_KEY, TurnEvent
 from src.infrastructure.notification_sla import NOTIFICATION_SLA
 from src.ports.notification_channel_factory_port import NotificationChannelFactoryPort
 from src.ports.notification_state_port import NotificationStatePort
@@ -61,3 +62,17 @@ async def test_falls_back_to_the_kind():
     service, coordinator = _service()
     await service.notify("u1", "a1", "alert", kind=NotificationKind.DOCUMENT_DELIVERY)
     assert _context(coordinator)["run_origin"] == "background:document_delivery"
+
+
+async def test_a_turn_event_reaches_the_run_context_and_is_absent_otherwise():
+    service, coordinator = _service()
+    event = TurnEvent(header="The owner pressed Save.", lines=("Module catalogue is attached.",))
+    await service.notify("usr-1", "acc-1", "project garden-shed — the owner pressed Save on proposal ab12 (attach): done",
+                         kind=NotificationKind.EXTERNAL_TASK, origin_detail="project_draft_event", framing_suffix="",
+                         turn_event=event)
+    context = _context(coordinator)
+    assert TurnEvent.from_context(context) == event
+    assert context["current_message_parts"][0].text == (
+        "[System: project garden-shed — the owner pressed Save on proposal ab12 (attach): done]")
+    await service.notify("usr-1", "acc-1", "alert", kind=NotificationKind.REMINDER)
+    assert TURN_EVENT_KEY not in _context(coordinator)

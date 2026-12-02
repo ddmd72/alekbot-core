@@ -26,6 +26,7 @@ from src.handlers.worker_handler import WorkerHandler
 from src.services.memory_inbox_final_task import MemoryInboxFinalTask
 from src.services.memory_inbox_sweep_task import MemoryInboxSweepTask
 from src.services.memory_inbox_triage_task import MemoryInboxTriageTask
+from src.services.project_draft_event_task import ProjectDraftEventTask
 from src.services.project_fold_task import ProjectFoldTask
 from tests.support.memory_inbox_rhythm import (
     UTC, FakePass, Languages, Notifier, ProfileStep, Rig, final_outcome, triage_outcome,
@@ -328,3 +329,25 @@ async def test_without_the_fold_bundle_the_fold_task_answers_501():
 
     assert type(tasks["project_fold"]) is DisabledTask
     assert await tasks["project_fold"]({"user_id": "u1"}, {}) == ({"error": "workspace not configured"}, 501)
+
+
+def test_with_a_project_store_and_marks_the_draft_event_runner_holds_exactly_the_given_dependencies():
+    deps = _deps(None, project_store=object(), draft_event_marks=object())
+
+    runner = build_worker_tasks(**deps)["project_draft_event"]
+
+    assert type(runner) is ProjectDraftEventTask
+    assert runner._store is deps["project_store"] and runner._marks is deps["draft_event_marks"]
+    assert runner._users is deps["user_repo"] and runner._notification is deps["notification_service"]
+    assert runner._ensure_agents == deps["ensure_agents"]
+    assert type(runner._empty_answer_reporter) is BackgroundEmptyAnswerReporter
+
+
+@pytest.mark.parametrize("missing", ["project_store", "draft_event_marks"])
+async def test_without_a_project_store_or_marks_the_draft_event_task_answers_501(missing):
+    deps = _deps(None, **{"project_store": object(), "draft_event_marks": object(), missing: None})
+
+    task = build_worker_tasks(**deps)["project_draft_event"]
+
+    assert type(task) is DisabledTask
+    assert await task({"user_id": "usr-1"}, {}) == ({"error": "projects not configured"}, 501)
