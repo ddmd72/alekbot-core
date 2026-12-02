@@ -2,9 +2,9 @@
 
 **Status:** Accepted (2026-12-01); phases A, B, C1–C3 and D (text tutor removal) built (project mode, Firestore
 storage, the prompt layout and cache lifetime, the fold, the Goal and Area types with the Catalogue and Learning modules, `$project`, a project's own
-reminders); `$project model`, the Work and Case types, the last-resort cut, project data deletion and phase E
-not built. Where the text and the code differ, the code wins: see the "Delta as built" notes in §5.2, §5.3, §5.5, §5.6,
-§5.8.
+reminders, the conversational management of §5.6 and §5.7); a `$project model` command, the Work and Case types, the
+last-resort cut, project data deletion and phase E not built. Where the text and the code differ, the code wins: see
+the "Delta as built" notes in §5.2, §5.3, §5.5, §5.6, §5.7, §5.8.
 Current shape: `docs/05_building_blocks/project_channels/README.md` and `ENGINEERING.md` next to it.
 **History:** a point-in-time design record. Product decisions are the owner's and binding (§2); this RFC turns them
 into a design. Open questions: one, switching a project's type (§11). Slices, file anchors and tests: the private delivery plan.
@@ -867,6 +867,28 @@ question (§11).
 data, the chronology registry and the Case reminders. Further modules only when a real project needs one.
 
 Structure is ASCII English (headings, ids, tags, keys, dates); content is in the language of the work.
+
+**Delta as built (2026-12-02, conversational management, slices S2-S5).** Where the text above and the code differ,
+the code is this. In a project's channel the projects specialist (§5.6 delta) proposes four changes, each a project
+draft with its own button whose click re-runs every check:
+- *Attach* (`attach`): today's ADD. Refused while a fold is pending or when the project's modules changed since the
+  proposal. The type packs tell the specialist to offer a fitting module once, when the work keeps returning to a kind
+  of named thing or to material to recall.
+- *Detach* (`detach`), which the text above does not offer: the module leaves the record only (`detach_module`, a
+  transaction, refused while a fold is pending or when the modules changed). Its files stay as plain files nobody
+  keeps up; its `state.md` sections leave at the next fold (`apply_fold(dropped_headings=...)`, which also skips their
+  ids in the vanished-id check). The proposal tells the owner what stays and what goes.
+- *Re-attach*: a module file already in the folder is adopted, not refused as the text above says, when it is one of
+  the module's registries and still parses (`check_registry`); a registry that does not parse refuses the attach with
+  the first problem, and any other file of that name still refuses it.
+- *Model* (`model`): another provider, tier and effort, with the cost class, the ratio to the main setting, the
+  trade-off and the one-time cost (the first message on the new model reads the history without the cache). The click
+  sets the execution at once (`set_execution(announce=True)`), and the next owner turn posts "from this message:
+  <model>" in the channel (`model_notice`, claimed once). An optional second button, "Switch and start fresh", also
+  requests the `new` fold, as `$new`. No `$project model` command: the reserved word points to the proposal.
+- *Unbind* (`unbind`): the click folds the session, then runs OFF; the project and its files stay, nothing is deleted.
+`$project` keeps ADD and OFF as the fallback and gains nothing.
+Map: `docs/05_building_blocks/project_channels/ENGINEERING.md` § 8.
 
 ### 5.8 Reminders and other writers
 

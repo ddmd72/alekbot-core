@@ -63,12 +63,23 @@ setting. Nothing exists until the owner presses the proposal's button: "Create p
 without a channel" in the main chat. In a channel that the owner says is for an existing project, it proposes to bind
 that project there instead ("Bind here"). Every check runs again on the click, so a proposal made stale by a newer one
 or by a project created meanwhile changes nothing. In the main chat the specialist can also say which projects the
-owner has; in a project's channel it reads only that project.
+owner has; in a channel bound to nothing it says only whether a project exists and its type, since others may read it.
+
+In a project's channel the owner says what to change, and the specialist proposes it the same way, one button each:
+adding a module ("Add module"), removing one ("Remove module": its files stay as plain files, its sections of the
+project's state go at the next fold, and attaching it again later takes back the files that still read correctly),
+running the project on another model ("Switch", with the cost next to the current model and to the usual setting, and
+the one-time cost of the first message, which reads the whole conversation again without the cache), and making the
+channel an ordinary chat again ("Unbind": the conversation is folded first; the project and its files stay). When the
+conversation is long, the model proposal also offers "Switch and start fresh", which folds it into the files first. On
+the first message after a switch the assistant says which model it now runs on. A module is offered once, when the work
+keeps returning to something a module would keep.
 
 The project keeps the model setting the owner had for the main assistant when it was created: one provider, one tier
 and one thinking effort for the whole project. The owner's turns and every background run delivered into the channel (the
 project's own reminders, a finished outside task, a research notice) run on it, and a project does not switch models by
-the difficulty of a message, so its answers stay predictable and its cost follows the model the owner chose. The model, the brief and the rules are not changed by a command: the owner says in the project's channel what he wants, and the assistant proposes it.
+the difficulty of a message, so its answers stay predictable and its cost follows the model the owner chose, until he
+switches it by a proposal. The model, the brief and the rules are not changed by a command: the owner says in the project's channel what he wants, and the assistant proposes it.
 
 Asking for a new topic in a project channel folds the session at once instead of starting a fresh history.
 
