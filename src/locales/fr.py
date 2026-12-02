@@ -388,7 +388,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
     UIMessage.PROJECT_NEW_TYPE_LINE.value: "Type : {type}. Pourquoi : {reason}",
     UIMessage.PROJECT_NEW_MODULES_LINE.value: "Modules : {modules}. Pourquoi : {reason}",
     UIMessage.PROJECT_NEW_MODULES_NONE.value: "aucun",
-    UIMessage.PROJECT_NEW_MODEL_LINE.value: "Modèle : {model} ; coût {cost}, {ratio} le prix de ton réglage principal. Pourquoi : {reason}",
+    UIMessage.PROJECT_NEW_MODEL_LINE.value: "Modèle : {model} ; coût {cost}{ratio}. Pourquoi : {reason}",
     UIMessage.PROJECT_COST_LOW.value: "faible",
     UIMessage.PROJECT_COST_MEDIUM.value: "moyen",
     UIMessage.PROJECT_COST_HIGH.value: "élevé",

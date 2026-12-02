@@ -145,7 +145,8 @@ def _render_create(data: Mapping[str, Any], strings: Strings) -> LiteralNotice:
         strings(UIMessage.PROJECT_NEW_MODEL_LINE).format(
             model=str(data.get("model") or ""),
             cost=strings(_COSTS.get(str(data.get("cost_class")), UIMessage.PROJECT_COST_UNKNOWN)),
-            ratio=render_ratio(float(ratio)) if isinstance(ratio, (int, float)) else "?",
+            ratio=(strings(UIMessage.PROJECT_RATIO_CLAUSE).format(ratio=render_ratio(float(ratio)))
+                   if isinstance(ratio, (int, float)) else ""),     # an unknown ratio: no clause
             reason=str(data.get("model_reason") or "")),
     ]
     filename = _file_name(slug, "brief")

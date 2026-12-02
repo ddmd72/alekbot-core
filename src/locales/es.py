@@ -388,7 +388,7 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.PROJECT_NEW_TYPE_LINE.value: "Tipo: {type}. Por qué: {reason}",
     UIMessage.PROJECT_NEW_MODULES_LINE.value: "Módulos: {modules}. Por qué: {reason}",
     UIMessage.PROJECT_NEW_MODULES_NONE.value: "ninguno",
-    UIMessage.PROJECT_NEW_MODEL_LINE.value: "Modelo: {model}; coste {cost}, {ratio} el precio de tu ajuste principal. Por qué: {reason}",
+    UIMessage.PROJECT_NEW_MODEL_LINE.value: "Modelo: {model}; coste {cost}{ratio}. Por qué: {reason}",
     UIMessage.PROJECT_COST_LOW.value: "bajo",
     UIMessage.PROJECT_COST_MEDIUM.value: "medio",
     UIMessage.PROJECT_COST_HIGH.value: "alto",

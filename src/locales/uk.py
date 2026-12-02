@@ -416,7 +416,7 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.PROJECT_NEW_TYPE_LINE.value: "Тип: {type}. Чому: {reason}",
     UIMessage.PROJECT_NEW_MODULES_LINE.value: "Модулі: {modules}. Чому: {reason}",
     UIMessage.PROJECT_NEW_MODULES_NONE.value: "немає",
-    UIMessage.PROJECT_NEW_MODEL_LINE.value: "Модель: {model}; вартість {cost}, {ratio} від ціни твого основного налаштування. Чому: {reason}",
+    UIMessage.PROJECT_NEW_MODEL_LINE.value: "Модель: {model}; вартість {cost}{ratio}. Чому: {reason}",
     UIMessage.PROJECT_COST_LOW.value: "низька",
     UIMessage.PROJECT_COST_MEDIUM.value: "середня",
     UIMessage.PROJECT_COST_HIGH.value: "висока",
