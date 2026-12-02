@@ -174,9 +174,9 @@ exhausted the failure goes to the Quick fallback. A long-running turn does not r
 A turn in a project channel (`docs/05_building_blocks/project_channels/ENGINEERING.md`) reaches Smart with
 `history_session_id` (`project:{user}:{slug}`), `history_window = "full"` and `project_execution` (the project's stored
 provider, tier and thinking effort) on its context; `session_id` stays the channel's own. A background run into a
-project session (`UserNotificationService.notify`) sets the same two history keys; only a project's own reminder run
-also carries `project_execution`, so any other background run delivered into a workroom (an external-task delivery, a
-deep-research notice) reads the project session on the ordinary resolution, unpinned. Smart is in project mode when
+project session (`UserNotificationService.notify`: a project reminder, an external-task delivery, a deep-research
+notice) sets the same two history keys and also carries `project_execution`, read fresh from the project record (an
+unreadable record runs no model). Only the Quick fallback of a failed owner turn runs unpinned. Smart is in project mode when
 either history key is set.
 
 1. **Pinned execution.** With no explicit `execution_override`, `SmartResponseAgent._resolve_effective` turns
