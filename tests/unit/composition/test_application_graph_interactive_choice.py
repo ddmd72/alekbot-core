@@ -4,13 +4,16 @@ Each check reads the attribute that holds the value in the object production use
 sealed environment: the route queues on the main task queue with the app's signing secret, and the worker's choice
 service resolves users with the same identity service the chat adapter uses, hands `fact_question` choices to the one
 answer service the memory review closes questions through, and re-renders through the one interactive-message router.
-Its second kind, `external_task_send` (the Send button), is pinned in test_application_graph_task_send_button.py."""
+Its second kind, `external_task_send` (the Send button), is pinned in test_application_graph_task_send_button.py; its
+third, `project_draft_save` (a project draft's Save button), here."""
 import pytest
 
 from src.domain.external_task_receipt import EXTERNAL_TASK_SEND_KIND
 from src.domain.fact_review_question import FACT_QUESTION_KIND
+from src.domain.project_draft_receipt import PROJECT_DRAFT_SAVE_KIND
 from src.services.fact_answer_service import FactAnswerService
 from src.services.interactive_choice_service import InteractiveChoiceService
+from src.services.project_draft_save_choice import ProjectDraftSaveChoice
 from tests.support.prod_graph import ProdGraph, prod_graph  # noqa: F401  (the fixture)
 
 
@@ -22,10 +25,16 @@ async def test_the_worker_has_the_choice_service_with_the_graphs_identity_router
 
     assert isinstance(service, InteractiveChoiceService)
     assert service._iam is app.slack_adapter.iam_service
-    assert list(service._handlers) == [FACT_QUESTION_KIND, EXTERNAL_TASK_SEND_KIND]
+    assert list(service._handlers) == [FACT_QUESTION_KIND, EXTERNAL_TASK_SEND_KIND, PROJECT_DRAFT_SAVE_KIND]
     assert isinstance(service._handlers[FACT_QUESTION_KIND], FactAnswerService)
     assert service._handlers[FACT_QUESTION_KIND] is review._answer_service
     assert service._interactive is review._interactive
+    # the third kind, the Save button of a project draft (decision project_owner_texts_by_draft.md): the one save the
+    # chat handlers' `$project save` runs, over the graph's project store
+    save = service._handlers[PROJECT_DRAFT_SAVE_KIND]
+    assert isinstance(save, ProjectDraftSaveChoice) and save.kind == PROJECT_DRAFT_SAVE_KIND
+    assert save._drafts is not None and save._drafts is app.slack_adapter.conversation_handler._project_drafts
+    assert save._store is app.projects.store
 
 
 @pytest.mark.slow
