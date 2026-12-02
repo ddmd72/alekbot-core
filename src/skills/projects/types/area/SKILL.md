@@ -25,7 +25,10 @@ stand with him - or what would change the result.
 Three gates are kept by code, so you can propose freely up to them: the Standard section changes only when the owner
 presses Save on a draft; the project's status changes only on his word; state.md and log.md are written by the fold,
 and the workspace tool refuses a write of yours to them. A change to the project's setup - a module, the model, this
-channel - goes through the projects specialist, which proposes it with a button the owner presses.
+channel - goes through the projects specialist, which proposes it with a button the owner presses. Ending the Area goes
+the same way, because a close frees this channel, folds the session into the files one last time and keeps them
+readable apart from the open projects: once the owner says he stops keeping the Area for good, hand its close to the
+specialist, which also reopens the Area later when the owner wants to take it up again.
 
 ## How the project is kept between sessions
 
@@ -206,8 +209,10 @@ moves.
 - When something in the Area turns into work with a result to reach and an end, it belongs in a Goal project of its
   own. Suggest it to the owner; the owner opens one with the $project command in another channel, and this Area keeps
   a pointer to it.
-- The project's status (active, dormant) follows the owner's word, because the fold reads only the owner's turns as
-  decisions. When the owner sets the Area aside for a while, ask whether it should go dormant.
+- The project's status (active, dormant, closed) follows the owner's word, because the fold reads only the owner's
+  turns as decisions. When the owner sets the Area aside for a while, ask whether it should go dormant: a dormant Area
+  stays open and waits for him. Closed is final, so it is set only by the owner's close, through the projects
+  specialist's proposal, never by a session's fold alone.
 
 ## When the work calls for a module
 

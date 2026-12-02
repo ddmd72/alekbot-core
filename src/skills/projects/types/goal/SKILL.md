@@ -24,7 +24,10 @@ the result.
 Three gates are kept by code, so you can propose freely up to them: the Brief changes only when the owner presses Save
 on a draft; the project's status changes only on his word; state.md and log.md are written by the fold, and the
 workspace tool refuses a write of yours to them. A change to the project's setup - a module, the model, this channel -
-goes through the projects specialist, which proposes it with a button the owner presses.
+goes through the projects specialist, which proposes it with a button the owner presses. Ending the project goes the
+same way, because a close frees this channel, folds the session into the files one last time and keeps them readable
+apart from the open projects: once the owner says the goal is reached or dropped, hand its close to the specialist,
+which also reopens the project later when the owner wants to take it up again.
 
 ## How the project is kept between sessions
 

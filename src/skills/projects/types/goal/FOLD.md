@@ -72,15 +72,17 @@ its trigger - what brings it due: a day, a milestone, an event - and since, the 
 - The cap is five, so only live moves stay: at the cap, a new move takes a place only after an item is retired.
 
 Status follows the owner's word: active, paused when the owner put the work on hold, reached when the owner said the
-done criteria are met, dropped when the owner gave the result up. In the fold that sets paused, Next step says what
-would resume the work; in the fold that sets reached or dropped, it says what is left to tidy up, or that nothing is.
+done criteria are met, dropped when the owner gave the result up. When the owner closes the Goal, the fold that
+follows is its last: code sets its status to the outcome he closed it with, reached or dropped, and it counts as a fold
+that sets that status even when an earlier fold already had. In the fold that sets paused, Next step says what would
+resume the work; in the fold that sets reached or dropped, it says what is left to tidy up, or that nothing is.
 
 Lessons are what the rest of this work, and a later Goal of the owner's, should do differently, so they are kept as the
 work goes rather than only at its end. Add one at any fold whose session showed something that changes how the work
 is done, with what showed it: the owner's words, a result, a measurement. Write ones that would change a decision,
-not a verdict on the work, one line each. The fold whose status becomes reached or dropped reviews them whole: it
-retires a lesson the rest of the work proved wrong, saying so, and adds what only the whole project shows - what
-helped, what cost the most, what to do differently next time - drawn from state.md and this session.
+not a verdict on the work, one line each. The fold that sets reached or dropped, the closing fold included, reviews
+them whole: it retires a lesson the rest of the work proved wrong, saying so, and adds what only the whole project
+shows - what helped, what cost the most, what to do differently next time - drawn from state.md and this session.
 
 The notes are where understanding survives: whatever the session came to understand and nobody wrote into a note is
 left only in the archive.
