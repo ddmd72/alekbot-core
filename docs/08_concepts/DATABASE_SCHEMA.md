@@ -219,6 +219,7 @@ workspace bucket, not here; the channel binding lives in `{p}channel_bindings` (
 | `state/baseline_{sha256(path)[:32]}` | digest of the registry path | one registry's baseline text, with its `path` and `generation` |
 | `folds/pending` | fixed | the pending fold: `fold_id`, `generation`, `active_from_seq`, `kept_seqs`, `stored_at`, `run_inputs` (`{path, generation}` list), `note_paths`, `path_docs`, `notices`, and the output with its base log lines as one JSON string |
 | `folds/pending/paths/{sha256(path)[:32]}` | digest of the workspace path | `FoldPathRecord`: `path`, `landed_generation`, `skipped`, `extra_log_lines`, `warning` |
+| `folds/blocked` | fixed | the "cannot fold" notices claimed for one generation: `generation`, `kinds` (the owner is told once per generation and reason) |
 | `frames/last_owner` | fixed | the request frame of the last owner turn by seq: `owner_seq`, `saved_at`, and the rest of `RequestFrame` (provider, model, thinking effort, system prompt, tools, response schema, generation, generation key) as one JSON string; never exported |
 
 **Text documents** (a turn, the snapshot, a baseline, the pending fold, the frame) carry `version`, `chunks` and

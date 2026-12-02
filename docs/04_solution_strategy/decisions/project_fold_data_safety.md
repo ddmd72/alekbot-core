@@ -44,7 +44,11 @@ way nobody notices.
    generation with no complete baseline fails closed and tells the owner.
 7. **Archive before cut, all or nothing.** Every leaving turn is loaded before any write; a missing one stops the fold
    with nothing written, archived or cut. The archive path carries the generation, so a retry meets its own file.
-8. **The owner hears only what needs him,** once per stored output (`claim_fold_notice`), never per trigger.
+8. **The owner hears only what retrying cannot fix,** in the main chat (the primary, else the last active channel,
+   never a workroom), never once per trigger: that the project cannot fold (no baseline, past the cut cap, a refused
+   workspace write) once per project, generation and reason (`claim_blocked_notice`, `folds/blocked`); that a stored
+   output cannot finish once per stored output and kind (`claim_fold_notice`); and after the cut one note of the
+   defects repaired and the paths left to an outside edit. A successful fold posts nothing in the workroom.
 
 ## Alternatives rejected
 

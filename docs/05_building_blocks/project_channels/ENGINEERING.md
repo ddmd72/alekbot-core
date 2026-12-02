@@ -85,7 +85,11 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
    finds the stored owner active and whitelisted; otherwise it is dropped. An `app_mention` in a project channel is
    dropped: the same text arrives as a plain message event.
 3. The owner's turn: the handler puts the history keys and the setting on the context, marks the owner turn's start
-   (`ProjectSessionService.mark_owner_turn_start`) and routes as usual. Router, Quick and the fallback read
+   (`ProjectSessionService.mark_owner_turn_start`) and routes as usual. When the project record cannot be read
+   (`ConversationHandler._project_execution` raises), the turn runs no model at all, neither Smart on the ordinary
+   resolution nor the Quick fallback, since the project may pin its execution:
+   `ConversationHandler._unreadable_project_notice` answers with the fixed localized `PROJECT_SETTINGS_UNREADABLE`
+   notice, marked as a fallback answer, so the session keeps only the owner's message, unanswered. Router, Quick and the fallback read
    `history_session_id or session_id` through `ProjectHistoryReader` (a `project:` id goes to the project session,
    any other to the session store; an unreadable project session fails the turn).
 4. Smart (see the Smart map, Flow 6) returns the answer, this turn's tool activity as text
@@ -137,6 +141,17 @@ runner is `ProjectFoldTask`; its module docstring is the authoritative flow. In 
 The data-safety design (one answer per generation, recompute from the inputs read, log last, abandon only before
 anything landed, the baseline at the cut): `decisions/project_fold_data_safety.md`.
 
+**Owner notices.** A successful fold posts nothing into the workroom. Notices go through
+`UserNotificationService.notify_ui_notice` (the primary chat, else the last active one, which is never a workroom),
+literally and not into history:
+- *cannot fold* (`PROJECT_FOLD_BLOCKED_*`: no registry baseline, the snapshot and baseline past the cut cap, the
+  workspace refusing a write): once per project, generation and reason (`claim_blocked_notice`, stored in
+  `folds/blocked`), whether or not a fold is pending, not once per trigger;
+- *stuck* (`PROJECT_FOLD_STUCK`: a stored output that no longer applies after part of it landed, or leaving turns still
+  missing at the delivery cap): once per stored output and kind (`claim_fold_notice`);
+- *warnings* (`PROJECT_FOLD_WARNINGS`): after the cut, when the fold repaired a defect or skipped a path an outside
+  edit had changed.
+
 ### 5. `$project`
 
 Grammar: `src/domain/project_command.py`. Flows: `ProjectCommandService` (the handler only dispatches and renders).
@@ -174,8 +189,14 @@ Built: the Goal and Area types, the Catalogue and Learning modules.
 - **No consolidation from a project channel.** No window, no overflow, never the last-active channel;
   `propose_memory_facts` is not offered in project mode.
 - **Owner-only and fold-owned files** are enforced in one place, `src/domain/workspace.py::parse_workspace_path`:
-  `rules.md` is refused for every write (model and background), `state.md` for every model command
-  (`decisions/project_owner_only_files.md`).
+  `rules.md` is refused for every write (model and background); `state.md`, `log.md` and every file under `archive/`
+  are refused for every model command (`is_fold_owned_path`), each with a `Tool note:` saying why. Only the fold writes
+  `state.md` (the create copies the skeleton, a module attach inserts empty sections) and appends to `log.md`; the
+  archive is written once per part (`decisions/project_owner_only_files.md`).
+- **The pinned execution covers Smart only.** Every project turn that reaches Smart (owner turns, background runs into
+  the session) runs on the project's setting with the long cache lifetime. The ordinary Quick fallback of a failed
+  project turn runs on Quick's own model and over the project history cut to Quick's window (open, for the owner);
+  only an unreadable project record stops the fallback too (Flow 1, step 3).
 - **The request frame must not leave the system:** it holds a generation key inside one JSON string that the export's
   secret stripping cannot reach (`FirestoreProjectStore.save_request_frame`), so the export leaves it out, with the pending
   fold.
@@ -185,8 +206,6 @@ Built: the Goal and Area types, the Catalogue and Learning modules.
 - **Not built:** `$project model` (Smart reads the record's setting every turn and nothing defers a change to the cut),
   reminders that fire into the workroom (RFC §5.8), the Work and Case types, the last-resort mechanical cut, deletion of
   a project's data (records, turns, the `turn_ids` markers, which outlive their turns on purpose).
-- **The fold agent's docstring still says the task rebuilds a stale frame;** it does not (RFC §5.5, delta D10).
-
 ## Settings and knobs
 
 All optional, read with `os.getenv`, no deploy key; values and defaults in `docs/07_deployment/README.md` § Standing

@@ -61,6 +61,12 @@ answers stay predictable. A command to change a project's model is reserved but 
 
 Asking for a new topic in a project channel folds the session at once instead of starting a fresh history.
 
+If the project's own record cannot be read when the owner writes, no model answers at all, because the turn might
+otherwise run on a model other than the one the project fixes. The owner gets a short fixed notice to try again, and
+the session keeps the message, unanswered. When a turn fails for any other reason, the ordinary emergency answer of
+the main assistant still runs, on its own model rather than the project's and over a short window of the project's
+history; whether that should change is an open question for the owner.
+
 ## Types and modules
 
 What a project needs from its files follows from the shape of the work, not from its subject, so a project is created
@@ -99,9 +105,13 @@ word for word into the next session. Code applies the edits, rebuilds the state 
 list and checks the result before anything is written: every heading present in order, nothing lost by accident, the
 size within its cap, every item number accounted for.
 
-A fold is silent. Nothing is posted when it runs, and the next session simply continues in context. A fold that fails
-is the system's problem, not a flow the owner sees: it is retried, the previous files stay, and the session keeps
-growing until a fold succeeds. Only a fold that cannot finish safely tells the owner once.
+A fold that succeeds posts nothing into the project channel, and the next session simply continues in context. A
+failure is first the system's problem: the fold is retried, the previous files stay, and the session keeps growing
+until a fold succeeds. The owner is told only what retrying cannot fix, in the main chat, never in the workroom, and
+never once per attempt: when the project cannot fold at all (a missing baseline of its registers, files grown past
+what one save holds, the workspace refusing a write), once for each reason in each session generation; when one stored
+fold answer can no longer finish, once for that answer; and, after a fold that repaired a defect or left a file as
+someone else had just changed it, one note listing what it did.
 
 Why it is built this way. A model asked to rewrite a whole document shrinks it and loses detail; edits by stable
 number, checked by code, do not. Anything derived from dates or counts (the passport, what is due, review dates) is
@@ -109,15 +119,18 @@ computed by code, never left to the model's text.
 
 ## Who writes which file
 
-- **The state file** is written by the fold only (and, structurally, when a module is attached). The assistant reads
-  it but never writes it: whatever it would write there is carried into it by the next fold from the conversation.
+- **The state file** is written by the fold only. Creation copies the type's starting skeleton, and attaching a
+  module only inserts the module's empty sections; everything else in it is the last fold's work. Neither the
+  assistant nor the owner edits it directly: whatever should change in it goes into the conversation or the registers,
+  and the next fold carries it in. Its brief is the owner's own text and the fold never writes it; how the owner
+  writes it is an open decision.
+- **The log and the transcript archive** are the fold's too. The fold appends each session's dated, tagged lines to
+  the log and writes each archive part once; the assistant can read both but may not write either.
 - **The owner's rules file** holds the owner's own lines for the project, and only the owner changes it: no model and
   no background step writes it. How the owner writes it from chat is not built yet; a project without it simply has
   no rules of its own.
 - **The registers and notes** are written by the assistant while it works; the fold adds what was missed and repairs
   what a check flagged, by record number, never deleting.
-- **The log** only grows: the fold appends dated, tagged lines to it.
-- **The transcript archive** is written once per fold and never edited.
 
 ## What other people in the channel see
 

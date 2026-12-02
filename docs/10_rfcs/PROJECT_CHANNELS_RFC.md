@@ -308,7 +308,10 @@ wording that steers the choice is tuned by the results.
   data deletion (not built) must remove them with the project.
 - *Owner activity marks.* Beside `last_owner_turn_started_at` the state keeps `last_finished_owner_turn_started_at` and
   `last_owner_seq`; an owner turn started more than 30 minutes ago and never stored no longer holds back an idle fold.
-- *Unanswered owner turns.* An owner turn whose reply was the fallback's is stored without an assistant part.
+- *Unanswered owner turns.* An owner turn whose reply was the fallback's is stored without an assistant part. An owner
+  turn whose project record cannot be read runs no model at all (no routing, no Quick fallback, since the project may
+  pin its execution): the owner gets the fixed localized `PROJECT_SETTINGS_UNREADABLE` notice and the session keeps
+  only the owner's message, unanswered.
 - *Export.* The user data export writes each project's record (keys stripped) and the stored turns of its current
   generation; the request frame and the pending fold stay out (the frame holds a generation key inside one JSON string).
 
@@ -347,8 +350,9 @@ the private estimate of session sizes.
   the template skill body, the project's `rules.md` (the user's own lines) and a snapshot of `state.md` taken at the
   start of the generation. A copy is used, not the live file: the agent and other paths may edit project files at any
   time, and a live read would change the prefix on every turn. A change to `rules.md` or to the template skill
-  refreshes the snapshot at the next turn (the cache is rebuilt once); a change to `state.md` by the agent is visible
-  through the workspace tool and reaches the prompt at the next fold.
+  refreshes the snapshot at the next turn (the cache is rebuilt once). (As built, see the delta below: only the fold
+  writes `state.md` — the type skeleton is copied at create and a module attach only inserts empty sections — and
+  neither the owner nor the model edits it directly; an attach's sections reach the prompt at the next fold.)
 - The provenance key (below), the provider, tier and thinking effort (the project setting).
 
 **What may still change between turns** — the parts of Smart's static prompt that come from the user's data: the
@@ -380,8 +384,11 @@ first revision said: `commit_cut` draws a new `generation_key` in the cut's own 
 with `Project.current_key`, and the request frame stores the generation and key of the turn it came from, so the fold
 keys its final message with the frame's key and scrubs its output of both that key and the record's current one
 (`decisions/project_provenance_key_per_generation.md`). The project block holds the procedure and the owner's rules as
-the project's own text, and the state snapshot in the untrusted wrapper (the owner, the agent and the fold write that
-file). The block is rebuilt when the generation, the `rules.md` generation or the procedure text changes. The project
+the project's own text, and the state snapshot in the untrusted wrapper: it is a workspace file, data with no
+authority of the system. Only the fold writes `state.md` (the skeleton copied at create is its starting text, a module
+attach only inserts empty sections); a model command is refused (`is_fold_owned_path`) and the owner has no direct
+write path. The owner-only Brief stays the owner's text, which the fold never writes; how the owner writes it is an
+open owner decision (§11). The block is rebuilt when the generation, the `rules.md` generation or the procedure text changes. The project
 variant of Smart's response schema makes `response_summary` a label only, since the full answer stays in view.
 
 **Tool list.** Owner turns are interactive, so their tool list is stable across a session. A background turn (a
@@ -557,8 +564,14 @@ fresh and skips an inactive user (`tests/unit/test_locked_user_entry_points.py`)
   9 MiB): past it the fold stores nothing and the owner is told.
 - *The archive guard.* The fold loads every leaving turn before any write; a missing one answers 503 with nothing
   written, archived or cut.
-- *Who writes `state.md`.* The fold, and the module attach's structural insert (C2); no model command
-  (`parse_workspace_path(..., by_model=True)` refuses it with a `Tool note:` saying why). C2 must refuse an attach while
+- *Who writes `state.md`, `log.md` and the archive.* Only the fold writes `state.md` (the create copies the type
+  skeleton, the module attach of C2 inserts empty sections) and appends to `log.md`, and it writes each archive part
+  once. A model command is refused on all three (`parse_workspace_path(..., by_model=True)`, `is_fold_owned_path`,
+  with a `Tool note:` saying why); neither the owner nor the model edits them directly.
+- *Owner notices.* A successful fold is silent in the workroom. The owner is told in the main chat (the primary, else
+  the last active channel, never a workroom) what retrying cannot fix: that the project cannot fold, once per
+  generation and reason (`claim_blocked_notice`); that a stored output cannot finish, once per stored output
+  (`claim_fold_notice`); and, after the cut, the defects the fold repaired or the paths it left to an outside edit. C2 must refuse an attach while
   a pending fold exists, since the fold re-applies its stored output over the attach's version.
 - *Last resort* (above) is not built in B4.
 - *Where the pending fold lives.* "Saved on the project record" above is, as built, the record's `pending_fold_id` plus
@@ -614,8 +627,10 @@ fresh and skips an inactive user (`tests/unit/test_locked_user_entry_points.py`)
   and apps together, from the platform's member count, not their names: `ChannelInfo.others`.)
 - *Order:* a move unbinds the old channel (`unbind_if`, only while it still holds this project) before the new binding
   is written; the binding (`bind_if_absent`, conditional and transactional) is written before the record. A binding
-  that appeared after the check wins; the reply names it, and when the command created the project or unbound the old
-  channel it adds that the project is left with no channel (the record's channel cleared). `$agent`'s two writes are
+  that appeared after the check wins: the record's channel is cleared whenever `bind_if_absent` loses, and the reply
+  names what the channel holds now, adding that the project is left with no channel when the command created it or
+  unbound its old channel. A lost `unbind_if` writes nothing: in a move the old channel no longer holds the project
+  and the bind goes on; `$project off` answers that the channel is not bound. `$agent`'s two writes are
   conditional too (`bind_if_absent` replacing only an agent binding, `unbind_if` on an agent binding).
 - *Files:* creation copies the type skeleton (minus `rules.md`), inserts the modules' `state.md` sections before
   Handoff, adds the module skeletons (placeholders filled), checks `state.md` against the composed template, then
@@ -982,6 +997,13 @@ The voice companion becomes one more way into a project, with no channel of its 
 
 - **Switching a project's type** (a Goal that turns out to be an Area, a Case that becomes a Goal): not designed;
   the owner decides whether it is offered and what happens to the old pack's sections.
+- **How the owner writes `rules.md` and the Brief** (open, for the owner): no model command and no background write may
+  write either, so as built a project has no rules and an empty Brief unless the owner writes them by a path not yet
+  designed.
+- **The Quick fallback of a failed project turn** (open, for the owner; a known limit as built): when Smart fails a
+  project owner turn, the ordinary Quick fallback answers on Quick's own model, not the project's pinned execution,
+  over the project history cut to Quick's window. Only a turn whose project record cannot be read runs no model at all
+  (the owner gets a fixed localized notice and the message is stored unanswered).
 
 Every other question raised while writing this RFC was decided by the owner (§2). Engineering choices left to the
 build (the raised cap values, the turn-note wording, the fold instruction text) are settled in the

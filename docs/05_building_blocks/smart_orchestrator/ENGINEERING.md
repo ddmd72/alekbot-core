@@ -182,7 +182,10 @@ history key is set.
    `AgentContextBuilder.resolve_for_task` through the `smart` strategy entry with `CacheLifetime.LONG`. The complexity
    resolver is not consulted, and the override's thinking effort beats `context["thinking_effort"]` (an unpinned
    override loses to it). An unreadable setting fails the turn rather than run on another model. A provider rotation
-   rebuilds the context with the same lifetime (`AgentContextBuilder.resolve_next_provider`).
+   rebuilds the context with the same lifetime (`AgentContextBuilder.resolve_next_provider`). The pin covers Smart
+   only: the Quick fallback of a failed project turn runs on Quick's own fixed context over the project history cut to
+   Quick's window (an open question in the RFC, §11). A turn whose project record the handler cannot read never reaches
+   Smart or the fallback (`ConversationHandler._unreadable_project_notice`).
 2. **History.** `_load_conversation_context` reads `history_session_id or session_id`; with `"full"` it skips the
    `context_window` cut and `_apply_history_tier`, so every stored model turn is sent with its full text. A past turn
    is one user message and one model message whose text is that turn's tool activity followed by its answer: no

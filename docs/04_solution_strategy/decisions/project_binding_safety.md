@@ -39,9 +39,11 @@ A channel already bound that fails the checks stays bound, and the reply says so
 Writes, in order, each conditional:
 - a move first unbinds the old channel with `unbind_if` (only while it still holds this owner's project), so a crash
   between the two leaves the project with no channel, never two;
-- the new binding is written with `bind_if_absent` in a transaction: a binding that appeared after the check wins, the
-  reply names what is there now, and when the command created the project or unbound the old channel the record's
-  channel is cleared and the reply says the project is left with no channel;
+- the new binding is written with `bind_if_absent` in a transaction: a binding that appeared after the check wins.
+  Whenever `bind_if_absent` loses, the record's channel is cleared (`set_bound_channel(..., None)`), the reply names
+  what the channel holds now, and when the command created the project or unbound the old channel it adds that the
+  project is left with no channel. A lost `unbind_if` writes nothing: in a move it means the old channel no longer
+  holds the project and the bind goes on; `$project off` answers that the channel is not bound;
 - the binding is written before the record (`set_bound_channel`); the binding is the source of truth for routing, and
   a record pointing at a channel with no binding reads as "no channel" until the next `$project` repairs it.
 `$agent`'s writes are conditional too (`bind_if_absent` replacing only an agent binding, `unbind_if` on an agent
