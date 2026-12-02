@@ -1134,3 +1134,20 @@ def test_the_replace_reads_a_malformed_heading_as_the_fold_does_and_writes_it_ba
     assert section_body(malformed, TEMPLATE, "Open questions") == "Open question one?"
     new = replace_section_body(malformed, TEMPLATE, "Open questions", "Changed?")
     assert "## Open questions\nChanged?\n" in new and "### open questions" not in new
+
+
+def test_a_section_a_module_brings_that_the_template_no_longer_holds_is_dropped_and_its_ids_count_for_nothing():
+    # A detached module's sections stay in state.md until the next fold, which drops them (RFC 5.7, detach).
+    state = STATE.replace("## Topic plan", "## Left over\nT01 · Topic alpha copy\nM07 · gone with it\n\n## Scratch\n"
+                                           "kept as written\n\n## Topic plan")
+    result = apply_fold(state, parse_fold_output(json.dumps(_fold())), TEMPLATE, SESSION, FOLD_DAY,
+                        dropped_headings=["Left over", "Due"])
+    assert result.ok, result.violations
+    assert "## Left over" not in result.state_text and "M07" not in result.state_text
+    assert "## Scratch\nkept as written\n" in result.state_text          # an owner's own section stays
+    assert "## Due\nQ001 due 2026-12-02" in result.state_text            # a heading the template holds is never dropped
+
+
+def test_the_module_headings_are_every_modules_sections_and_due():
+    from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
+    assert load_project_packages(PROJECT_PACKAGES_ROOT).module_headings() == {"Recurring mistakes", "Due"}

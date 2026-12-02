@@ -248,3 +248,63 @@ async def test_a_store_or_read_that_fails_is_a_tool_error_not_a_proposal(world):
                                                  "Tool error: the proposal could not be stored.",
                                                  "Tool error: the project could not be read just now."]
     assert response.delivery_items == []
+
+
+# ------------------------------------------------------------------------------------------------ a project's channel
+
+MODEL_CALL = {"provider": "openai", "tier": "eco", "thinking_effort": "low", "reason": "Short notes need no large model.",
+              "trade_off": "Plainer answers for a twentieth of the price.", "offer_fresh_start": True}
+
+
+async def test_the_projects_channel_offers_the_reads_and_the_changes_of_that_project(world):
+    await world.existing(bound_channel=P2)
+    llm = ScriptedLLM([text("ok")])
+    await rig(llm, world).execute(message(channel=P2))
+    assert _tool_names(llm) == ["get_project", "list_projects", "propose_module_attach", "propose_module_detach",
+                                "propose_model", "propose_unbind"]
+
+
+async def test_each_change_is_stored_and_posted_with_its_kind(world):
+    await world.existing(bound_channel=P2)
+    llm = ScriptedLLM([tools(("propose_model", MODEL_CALL)),
+                       tools(("propose_module_attach", {"module": {"name": "learning", "params": []},
+                                                        "reason": "You keep returning to each herb's needs."})),
+                       text("Proposed.")])
+    response = await rig(llm, world).execute(message(channel=P2))
+    assert [(i.data["kind"], i.data.get("fresh")) for i in response.delivery_items] == [("model", True),
+                                                                                       ("attach", None)]
+    assert all(r.startswith("Tool note: Done.") for _, r in tool_results(llm))
+    llm2 = ScriptedLLM([tools(("propose_module_detach", {"module": "catalogue", "reason": "r"}),
+                              ("propose_unbind", {"reason": "You want the channel back."})), text("Done.")])
+    response = await rig(llm2, world).execute(message(channel=P2))
+    results = [r for _, r in tool_results(llm2)]
+    assert results[0].startswith("Tool note: proposal refused") and "its modules: none" in results[0]
+    assert [i.data["kind"] for i in response.delivery_items] == ["unbind"]
+    assert llm.unanswered == 0 and llm2.unanswered == 0
+
+
+@pytest.mark.parametrize("call, fragment", [
+    (("propose_model", {**MODEL_CALL, "offer_fresh_start": "yes"}), "offer_fresh_start must be true or false"),
+    (("propose_model", {**MODEL_CALL, "thinking_effort": 2}), "thinking_effort must be text"),
+    (("propose_model", {**MODEL_CALL, "trade_off": None}), "must be text"),
+    (("propose_module_attach", {"module": "learning", "reason": "r"}), "module must be an object"),
+    (("propose_unbind", {}), "reason must be text"),
+])
+async def test_a_malformed_change_is_refused_and_stores_nothing(world, call, fragment):
+    await world.existing(bound_channel=P2)
+    llm = ScriptedLLM([tools(call), text("Nothing proposed.")])
+    await rig(llm, world).execute(message(channel=P2))
+    (_, result), = tool_results(llm)
+    assert result.startswith("Tool note: proposal refused") and fragment in result
+    assert world.stored_drafts() == {}
+
+
+async def test_a_change_the_store_cannot_keep_is_a_tool_error(world):
+    await world.existing(bound_channel=P2)
+
+    async def boom(*args, **kwargs):
+        raise RuntimeError("store down")
+    world.drafts.store_draft = boom
+    llm = ScriptedLLM([tools(("propose_unbind", {"reason": "You want the channel back."})), text("Failed.")])
+    await rig(llm, world).execute(message(channel=P2))
+    assert [r for _, r in tool_results(llm)] == ["Tool error: the proposal could not be stored."]
