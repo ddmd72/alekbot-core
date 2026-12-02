@@ -15,7 +15,7 @@ SHARED = (
     "_localization", "_file_conversion_service", "_fallback_service", "_short_link_service", "_skill_service",
     "_memory_facts", "_fact_answers", "_drive_notes", "_long_turns", "_doc_delivery_service",
     "_geo_marks", "_device_sessions", "_facts_pin", "_external_tasks", "_task_send_buttons", "_guide_page_base",
-    "_projects",
+    "_projects", "_project_folds",
 )
 
 
@@ -32,6 +32,9 @@ async def test_both_handlers_share_every_bundle_dependency(prod_graph: ProdGraph
     assert slack.agent_factory is app.agent_factory and slack.coordinator is app.coordinator
     assert app.external_tasks is not None and slack._external_tasks is app.external_tasks
     assert app.projects.sessions is not None and slack._projects is app.projects.sessions
+    # the fold's trigger scheduler (PROJECT_CHANNELS_RFC §5.5): the one of the Projects bundle, over the graph's queue
+    assert app.projects.fold_scheduler is not None and slack._project_folds is app.projects.fold_scheduler
+    assert app.projects.fold_scheduler._store is app.projects.store
 
 
 async def test_the_platform_inputs_differ_as_declared(prod_graph: ProdGraph):

@@ -14,6 +14,8 @@ Blocks, in this order (`FOLD_BLOCK_ORDER`); a block with no body is left out:
 - `state`: the live `state.md`, only when it differs from the snapshot the frame's system prompt carries
   (`state_block_needed`); its text is data the owner, the agent and the fold write, so it sits in the untrusted
   wrapper.
+- `check_failures`: rendered by the fold task on its one retry after a check refused the first answer: what each
+  failed check found. Last, after everything it refers to.
 
 The fold call's result (`FoldCallResult`) and its failure codes (`FOLD_*`, the prefix of the failed response's error,
 so the fold task can branch on them) live here too: one concept, waived on purpose from the one-public-class rule.
@@ -36,7 +38,7 @@ from .project_prompt import project_state_path
 from .system_fingerprint import wrap_system
 from .untrusted_text import wrap_untrusted
 
-FOLD_BLOCK_ORDER = ("fold_rules", "template", "session", "turns", "state", "registry_lines", "views")
+FOLD_BLOCK_ORDER = ("fold_rules", "template", "session", "turns", "state", "registry_lines", "views", "check_failures")
 TURN_KIND_LABELS = {TurnKind.OWNER: "owner", TurnKind.MEMBER: "member", TurnKind.BACKGROUND: "system note"}
 CODE_BLOCKS = frozenset({"turns", "state"})   # built by the fold agent itself, never given
 

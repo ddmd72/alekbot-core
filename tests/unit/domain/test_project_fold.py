@@ -845,6 +845,23 @@ def test_the_goals_code_views_are_written_by_code():
     assert "## Recurring mistakes\nM1 · Mistake one · seen 2 · Rule one\n\n## Handoff\n" in result.state_text
 
 
+def test_code_views_equal_the_views_apply_fold_writes():
+    from src.domain.project_fold import code_views, item_ids
+    from src.domain.project_registry import read_registry
+    result = _typed_apply("goal", _typed_fold("goal"))
+    assert result.ok, result.violations
+    template = GOAL_TEMPLATE
+    records = {}
+    for ledger in template.registries():
+        text = result.registry_texts.get(ledger.path, _goal_registries()[ledger.path].current)
+        records[ledger.path] = tuple((r.record_id, r.fields) for r in read_registry(text, ledger) if r.fields)
+    views = code_views(result.state_text, template, "active", C1_DAY, records, "Demo project")
+    assert set(views) == {"Passport", "Due", "Recurring mistakes"}
+    for heading, text in views.items():
+        assert f"## {heading}\n{text.strip()}\n" in result.state_text
+    assert {"MS1", "D1", "D2"} <= item_ids(result.state_text, template)
+
+
 def test_a_review_due_within_the_learning_window_shows_in_due():
     reviews = review(1, "Item one", box="2", due="2026-11-04")
     registries = {**_goal_registries(), "review.md": RegistryInput(reviews, seen=reviews)}

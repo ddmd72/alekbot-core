@@ -598,3 +598,77 @@ class TestRequestFrame:
         await world.handler.handle_message(turn_context("plan the week"), channel)
         assert channel.sent == [ANSWER] and len(await world.turns()) == 1
         assert "request frame not stored" in caplog.text
+
+
+class TestFoldTriggers:
+    """The fold's triggers from the chat path (PROJECT_CHANNELS_RFC §5.5): the real `ProjectFoldScheduler` over the
+    world's store and the real `GcpTaskQueue` on the dedup Cloud Tasks client; assertions are on the tasks created."""
+
+    @staticmethod
+    def _folds(world: World, **knobs: int):
+        from src.services.project_fold_scheduler import ProjectFoldScheduler
+        from tests.support.recording_task_queue import make_task_queue
+        queue, client = make_task_queue()
+        world.handler._project_folds = ProjectFoldScheduler(queue, world.store, **knobs)
+        return client
+
+    @staticmethod
+    def _triggers(client) -> List[Any]:
+        return [(body["trigger"], body["seq"]) for _, body in client.worker_tasks()]
+
+    async def test_a_stored_owner_turn_enqueues_its_idle_fold(self, world, monkeypatch):
+        monkeypatch.delenv("PROJECT_FOLD_CEILING_TOKENS", raising=False)
+        await world.bind()
+        client = self._folds(world)
+        await world.handler.handle_message(turn_context("plan the week"), Channel())
+        assert self._triggers(client) == [("idle", 1)]
+
+    async def test_a_turn_past_the_ceiling_also_enqueues_the_ceiling_fold(self, world):
+        await world.bind()
+        client = self._folds(world, ceiling_tokens=40000)       # the world's turn reports 41000
+        await world.handler.handle_message(turn_context("plan the week"), Channel())
+        assert self._triggers(client) == [("idle", 1), ("ceiling", 1)]
+
+    async def test_an_unanswered_owner_turn_enqueues_its_idle_fold(self, world):
+        await world.bind()
+        client = self._folds(world)
+        TestFallbackAnswer()._with_fallback(world)
+        world.response = AgentResponse.failure(task_id="t1", agent_id="smart", error="provider down")
+        await world.handler.handle_message(turn_context("plan the week"), Channel())
+        assert self._triggers(client) == [("idle", 1)]
+
+    async def test_a_member_message_enqueues_nothing(self, world):
+        await world.bind()
+        client = self._folds(world)
+        await world.handler.handle_message(turn_context("the venue changed", MEMBER), Channel())
+        assert len(await world.turns()) == 1 and client.create_task_requests == []
+
+    async def test_a_turn_that_was_not_stored_enqueues_nothing(self, world, monkeypatch):
+        await world.bind()
+        client = self._folds(world)
+        monkeypatch.setattr(world.projects, "append_owner_turn", AsyncMock(side_effect=RuntimeError("boom")))
+        await world.handler.handle_message(turn_context("plan the week"), Channel())
+        assert client.create_task_requests == []
+
+    @pytest.mark.parametrize("command", ["new", "reset"])
+    async def test_the_owners_new_folds_the_session_now_and_says_so(self, world, command):
+        await world.bind()
+        client = self._folds(world)
+        await world.handler.handle_message(turn_context("plan the week"), Channel())
+        channel = Channel()
+        await world.handler.handle_command(command, turn_context(f"${command}"), channel)
+        assert self._triggers(client) == [("idle", 1), ("new", 1)]
+        assert channel.sent == [en.UI_STRINGS[UIMessage.PROJECT_FOLD_REQUESTED.value].format(slug=SLUG)]
+
+    async def test_a_members_new_enqueues_nothing(self, world):
+        await world.bind()
+        client = self._folds(world)
+        channel = Channel()
+        await world.handler.handle_command("new", turn_context("$new", MEMBER), channel)
+        assert client.create_task_requests == []
+        assert channel.sent != [en.UI_STRINGS[UIMessage.PROJECT_FOLD_REQUESTED.value].format(slug=SLUG)]
+
+    async def test_new_in_an_ordinary_channel_enqueues_nothing(self, world):
+        client = self._folds(world)
+        await world.handler.handle_command("new", turn_context("$new"), Channel())
+        assert client.create_task_requests == []

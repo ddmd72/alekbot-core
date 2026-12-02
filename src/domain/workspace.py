@@ -94,13 +94,30 @@ def is_owner_only_path(path: str) -> bool:
     return _OWNER_ONLY.fullmatch(path) is not None
 
 
-def parse_workspace_path(raw: object, *, allow_folder: bool = False, writable: bool = False) -> str:
+_FOLD_OWNED = re.compile(r"^projects/[a-z0-9][a-z0-9-]*/state\.md$")
+
+
+def is_fold_owned_path(path: str) -> bool:
+    """True for a project's `state.md` (PROJECT_CHANNELS_RFC §5.5): the fold rewrites it from the session at every
+    fold, so a model command never changes it; background writes (the fold, the module attach) do."""
+    return _FOLD_OWNED.fullmatch(path) is not None
+
+
+def parse_workspace_path(raw: object, *, allow_folder: bool = False, writable: bool = False,
+                         by_model: bool = False) -> str:
     """The path without its `workspace:` prefix (§6). With `writable` (a path a command or a background write
-    changes) an owner-only file is refused; this is the one place that rule lives."""
+    changes) an owner-only file is refused; with `writable` and `by_model` (a model command) a fold-owned file is
+    refused too. This is the one place those rules live."""
     path = _parse_workspace_path(raw, allow_folder=allow_folder)
     if writable and is_owner_only_path(path):
         raise WorkspaceRefused(
             f"{path} is the owner's file: only the owner changes it; you can read it with view", reason="owner_only")
+    if writable and by_model and is_fold_owned_path(path):
+        raise WorkspaceRefused(
+            f"{path} is written by the project's fold: at each fold it is rebuilt from this session, so a change "
+            "made here would collide with the fold or be lost. Keep what matters in the conversation and in the "
+            "project's registry files; the fold carries it into the state file. You can read it with view",
+            reason="fold_owned")
     return path
 
 

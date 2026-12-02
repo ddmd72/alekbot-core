@@ -1,0 +1,891 @@
+"""The `project_fold` `/worker` task: one fold of a project session (docs/10_rfcs/PROJECT_CHANNELS_RFC.md §5.5).
+
+Public interface:
+    ProjectFoldTask(store, files, packages, run_fold, user_repo, notifications, agent_budget_s, ...)
+        __call__(payload, headers) -> (body, status)        # a WorkerTask
+    FoldAgentUnavailable                                    # raised by `run_fold` when no fold agent can be built
+    RunFold = (user_id, account_id, slug, seqs, blocks, live_state) -> AgentResponse
+
+What a fold does. The session's turns since the last fold are condensed into the project's files — a new `state.md`,
+edited registries, appended notes and `log.md` lines — and archived; the session then starts a new generation from the
+state file and the few turns the fold keeps. One model call (`ProjectFoldAgent`) proposes the edits; code applies and
+checks them (`project_fold.apply_fold`). Everything the fold writes comes from ONE stored answer, so the files, the
+archive and the cut always agree, whatever Cloud Tasks redelivers.
+
+The flow (the card's steps): payload (400) -> user (`skipped`) -> project (`no_project`) -> generation (`stale`) -> an
+idle fold superseded by a later owner turn (`superseded`) -> the template (`failed`) -> a pending fold of this
+generation is re-applied without a call -> the session (`empty` with no new turn) -> the inputs and the registry
+baseline (`failed` + owner notice without one) -> the call, budget-guarded, with one retry carrying the check failures
+(`stale_frame`, `failed`, or 503 while deliveries remain) -> the size pre-check (`failed` + notice) -> the answer stored
+as the pending fold -> the writes -> the archive -> the cut with the registry baseline -> the folded turns deleted and
+the warnings told to the owner (`folded`).
+
+The writes (from the stored pending fold only). The base application is recomputed from the inputs at the generations
+the fold read (`PendingFold.run_inputs`), never from the live files: after `state.md` landed the live file already holds
+the fold's adds. Order: `state.md`, each edited registry, each note appended to, `log.md` LAST — its lines are the base
+application's plus every path's extra lines, so a crash before it never leaves a log line without its edit, and a line
+is never written twice. Each path is written once, stamped with the fold id, under the generation read, and recorded on
+the pending fold when it lands. A generation conflict: the fold's own version found in the path's history counts as
+landed; a file gone since it was read is skipped and never recreated; another writer's version is re-applied over (an
+append appends onto it; a replace is recomputed from the live text and re-checked). A failed re-check abandons the fold
+while nothing landed (the next trigger calls afresh) and otherwise keeps the outside edit, skips the path and warns.
+There is no three-way merge: the only other writer of `state.md` is the module attach (C2), which refuses while a fold
+is pending; the model never writes it (`workspace.is_fold_owned_path`).
+
+The cut stores the registry baseline: the next fold's `seen`, never derived from version history (the bucket expires
+old versions). A written registry is stored as written; a skipped one keeps the previous baseline (the next fold then
+applies this session's changes to it once); an untouched one as read, or, its version gone, the previous baseline or
+the live text. A live registry is never left out; a deleted one is (the next fold treats a recreated file as new).
+
+A stored output that fails its checks on the inputs found now: abandoned while nothing landed; after a path landed, the
+files whose input version is gone are skipped when every violation is about them, else the fold fails. A fold that
+cannot finish (that failure, or leaving turns still missing at the delivery cap) tells the owner once per stored
+output. `log.md` is composed from the path records as stored at that moment, without a line about a skipped file.
+
+One `[ProjectFold]` line per delivery (ids and counts, never file text).
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import secrets
+import time
+import uuid
+from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping, NoReturn, Optional, Sequence, Set, Tuple
+
+from ..domain.agent import AgentResponse, AgentStatus
+from ..domain.cloud_task_delivery import CloudTaskDelivery
+from ..domain.exceptions import (
+    ProjectContentTooLarge,
+    ProjectSessionOvertaken,
+    WorkspaceConflict,
+    WorkspaceRefused,
+)
+from ..domain.project import (
+    MAX_CUT_BYTES,
+    FoldBaseline,
+    PendingFold,
+    Project,
+    ProjectTurn,
+    SessionCut,
+)
+from ..domain.project_archive import archive_base, render_archive
+from ..domain.project_checks import FoldViolation
+from ..domain.project_fold import FoldApplication, FoldOutput, apply_fold, check_state, code_views, parse_fold_output
+from ..domain.project_fold_inputs import (
+    archive_turns,
+    extra_log_lines,
+    lines_not_naming,
+    next_free_ids,
+    passport_heading,
+    project_file_path,
+    render_check_failures,
+    render_fold_rules,
+    render_log_append,
+    render_pre_fold_views,
+    render_registry_lines,
+    render_session_block,
+    render_template_block,
+    retired_ids_from_log,
+    session_heading,
+    session_seqs_for,
+    violation_file,
+)
+from ..domain.project_fold_request import (
+    FOLD_BAD_INPUT,
+    FOLD_NO_FRAME,
+    FOLD_NO_PROJECT,
+    FOLD_STALE_FRAME,
+    FOLD_TURNS_MISSING,
+    FoldCallResult,
+)
+from ..domain.project_fold_task_keys import (
+    FOLD_DEADLINE_S,
+    MAX_FOLD_DELIVERIES,
+    MAX_PATH_EXTRA_LOG_BYTES,
+    OWNER_TURN_STALE,
+    FoldTrigger,
+)
+from ..domain.project_packages import ProjectPackages
+from ..domain.project_registry import RegistryInput, check_registry, read_registry
+from ..domain.project_template import LOG_FILE, STATE_FILE, ProjectTemplate, TemplateError
+from ..domain.ui_messages import UIMessage
+from ..domain.workspace import BackgroundWrite
+from ..ports.project_store_port import ProjectStorePort
+from ..ports.user_repository import UserRepository
+from ..utils.logger import logger
+
+if TYPE_CHECKING:
+    from .project_fold_files import LiveFiles, ProjectFoldFiles
+    from .user_notification_service import UserNotificationService
+
+RunFold = Callable[[str, Optional[str], str, Sequence[int], Mapping[str, str], Optional[str]], Awaitable[AgentResponse]]
+
+# Answers (the `status` of the 200 body; RETRY is the 503 that asks Cloud Tasks for another delivery).
+SKIPPED, NO_PROJECT, STALE, SUPERSEDED, EMPTY = "skipped", "no_project", "stale", "superseded", "empty"
+STALE_FRAME, FAILED, FOLDED, DONE, ABANDONED, RETRY = "stale_frame", "failed", "folded", "done", "abandoned", "retry"
+# Kept free of the dispatch deadline for what follows the call (the writes, the archive, the cut).
+DEADLINE_RESERVE_S = 120
+_AGENT_FAILED_PREFIX = "Agent failed. Last error: "
+_MAX_NOTICE_LINES = 20
+_EDIT_PREFIX = re.compile(r"^([A-Z]+)\d")
+_BLOCKED = {"baseline": UIMessage.PROJECT_FOLD_BLOCKED_BASELINE, "size": UIMessage.PROJECT_FOLD_BLOCKED_SIZE,
+            "workspace": UIMessage.PROJECT_FOLD_BLOCKED_WORKSPACE}
+
+
+class FoldAgentUnavailable(Exception):
+    """`run_fold` could not build the fold agent (the user is gone or inactive): nothing to retry."""
+
+
+class _Answer(Exception):
+    """Ends the delivery with this status (and HTTP code)."""
+
+    def __init__(self, status: str, code: int = 200) -> None:
+        super().__init__(status)
+        self.status = status
+        self.code = code
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _nonce() -> str:
+    return secrets.token_hex(8)
+
+
+def _utc_day(moment: datetime) -> date:
+    return (moment.astimezone(timezone.utc) if moment.tzinfo is not None else moment).date()
+
+
+@dataclass
+class _Run:
+    """One delivery."""
+    user_id: str
+    slug: str
+    generation: int
+    trigger: FoldTrigger
+    seq: int
+    retry_count: int
+    started: float
+    account_id: Optional[str] = None
+    calls: int = 0
+    skipped_paths: int = 0
+
+
+@dataclass
+class _Fold:
+    """What one fold's computation is made of; the same for the first application and every re-apply."""
+    project: Project
+    template: ProjectTemplate
+    baseline: FoldBaseline
+    seqs: List[int]
+    fold_date: date
+    session_start: date
+    note_paths: List[str]          # relative to the project folder
+
+    @property
+    def slug(self) -> str:
+        return self.project.slug
+
+    def path(self, relative: str) -> str:
+        return project_file_path(self.slug, relative)
+
+    def relative(self, path: str) -> str:
+        return path[len(project_file_path(self.slug, "")):]
+
+    def compute(self, fold: FoldOutput, texts: Mapping[str, str]) -> FoldApplication:
+        """`apply_fold` over input texts by workspace path (absent: empty)."""
+        log = texts.get(self.path(LOG_FILE), "")
+        registries = {ledger.path: RegistryInput(texts.get(self.path(ledger.path), ""),
+                                                 self.baseline.texts.get(ledger.path))
+                      for ledger in self.template.registries()}
+        return apply_fold(texts.get(self.path(STATE_FILE), ""), fold, self.template, self.seqs, self.fold_date,
+                          session_start=self.session_start, retired_ids=retired_ids_from_log(log, self.template),
+                          registries=registries, note_paths=self.note_paths, project_name=self.slug)
+
+
+def _one_line(violations: Sequence[FoldViolation]) -> str:
+    return "; ".join(f"{v.check.value}: {v.detail}" for v in violations).replace("\n", " ")
+
+
+def _note_text(lines: Sequence[str], current: str) -> str:
+    """Lines appended to a note, after a line break when the note's text does not end with one."""
+    prefix = "\n" if current and not current.endswith("\n") else ""
+    return prefix + "".join(f"{line}\n" for line in lines)
+
+
+class ProjectFoldTask:
+    """Runs one delivery of `project_fold`; a `WorkerTask`. See the module docstring.
+
+    `run_fold` makes the fold call (composition builds the agent per call; `FoldAgentUnavailable` when it cannot);
+    `agent_budget_s` is one fold call's own time budget (the agent's timeout): a call is made only while that much is
+    left before the dispatch deadline."""
+
+    def __init__(self, *, store: ProjectStorePort, files: "ProjectFoldFiles", packages: ProjectPackages,
+                 run_fold: RunFold, user_repo: UserRepository, notifications: "UserNotificationService",
+                 agent_budget_s: float, clock: Callable[[], datetime] = _utcnow,
+                 monotonic: Callable[[], float] = time.monotonic, nonce: Callable[[], str] = _nonce) -> None:
+        self._store = store
+        self._files = files
+        self._packages = packages
+        self._run_fold = run_fold
+        self._users = user_repo
+        self._notifications = notifications
+        self._agent_budget_s = agent_budget_s
+        self._clock = clock
+        self._monotonic = monotonic
+        self._nonce = nonce
+
+    async def __call__(self, payload: Dict[str, Any], headers: Dict[str, Any]) -> Tuple[Dict[str, Any], int]:
+        """400 for a malformed payload; 503 (`retry`) when another delivery may succeed; else 200 with the status."""
+        run = self._parse(payload, headers)
+        if run is None:
+            return {"error": "malformed project_fold payload"}, 400
+        try:
+            status, code = await self._fold(run), 200
+        except _Answer as answer:
+            status, code = answer.status, answer.code
+        line = (f"[ProjectFold] user={run.user_id[:8]} slug={run.slug} trigger={run.trigger.value} "
+                f"gen={run.generation} status={status} calls={run.calls} skipped={run.skipped_paths} "
+                f"ms={int((self._monotonic() - run.started) * 1000)}")
+        (logger.error if status == FAILED else logger.info)(line)
+        return {"status": status}, (503 if code >= 500 else code)
+
+    def _parse(self, payload: Mapping[str, Any], headers: Mapping[str, Any]) -> Optional[_Run]:
+        user_id, slug = payload.get("user_id"), payload.get("slug")
+        generation, seq = payload.get("generation"), payload.get("seq")
+        try:
+            trigger = FoldTrigger(payload.get("trigger"))
+        except ValueError:
+            return None
+        if not (isinstance(user_id, str) and user_id and isinstance(slug, str) and slug):
+            return None
+        if not all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in (generation, seq)):
+            return None
+        delivery = CloudTaskDelivery.from_headers({str(k): str(v) for k, v in headers.items()})
+        retries = delivery.retry_count if delivery is not None and delivery.retry_count is not None else 0
+        return _Run(user_id=user_id, slug=slug, generation=int(generation), trigger=trigger,  # type: ignore[arg-type]
+                    seq=int(seq), retry_count=retries, started=self._monotonic())  # type: ignore[arg-type]
+
+    # -- steps 2-11 ---------------------------------------------------------------------------------------------------
+
+    async def _fold(self, run: _Run) -> str:
+        profile = await self._users.get_user(run.user_id)
+        if profile is None or not profile.is_active or not profile.account_id:
+            return SKIPPED
+        run.account_id = profile.account_id
+        project = await self._store.get_project(run.user_id, run.slug)
+        if project is None:
+            return NO_PROJECT
+        state = project.session
+        if state.generation != run.generation:
+            return STALE
+        if run.trigger is FoldTrigger.IDLE and (
+                state.last_owner_seq != run.seq or state.owner_turn_in_progress(self._clock(), OWNER_TURN_STALE)):
+            return SUPERSEDED
+        template = self._template(project)
+        pending = await self._store.get_pending_fold(run.user_id, run.slug)
+        if pending is not None and pending.generation == state.generation:
+            return await self._apply(run, project, template, pending)
+        try:
+            session = await self._store.load_session(run.user_id, run.slug)
+        except ProjectSessionOvertaken:
+            raise _Answer(RETRY, 503)
+        if session is None:
+            return NO_PROJECT
+        project, state = session.project, session.project.session
+        if state.generation != run.generation:
+            return STALE
+        seqs = state.current_seqs()
+        if not any(seq >= state.active_from_seq for seq in seqs):
+            return EMPTY
+        baseline = await self._baseline(run)
+        now = self._clock()
+        fold_ctx = _Fold(project=project, template=template, baseline=baseline, seqs=seqs, fold_date=_utc_day(now),
+                         session_start=_utc_day(session.turns[0].created_at), note_paths=[])
+        live = await self._read_inputs(run, fold_ctx)
+        blocks = self._blocks(fold_ctx, live.texts, session.turns)
+        live_state = live.texts[fold_ctx.path(STATE_FILE)]
+        result = await self._call(run, seqs, blocks, live_state)
+        application = fold_ctx.compute(result.fold, live.texts)
+        if not application.ok:
+            retry_blocks = {**blocks, "check_failures": render_check_failures(application.violations, self._nonce())}
+            result = await self._call(run, seqs, retry_blocks, live_state)
+            application = fold_ctx.compute(result.fold, live.texts)
+            if not application.ok:
+                logger.warning("[ProjectFold] %s: second answer failed %d checks; nothing written", run.slug,
+                               len(application.violations))
+                raise self._by_cap(run)
+        await self._size_check(run, fold_ctx, application, live.texts)
+        for relative in application.appends:            # the notes the output appends to, as they are now
+            path = fold_ctx.path(relative)
+            if path not in live.generations:
+                found = await self._files.live(run.user_id, path)
+                live.texts[path], live.generations[path] = found if found is not None else ("", 0)
+        pending = PendingFold(
+            fold_id=uuid.uuid4().hex, generation=state.generation, active_from_seq=max(seqs) + 1,
+            kept_seqs=sorted(set(result.fold.keep)), output=result.output, stored_at=now,
+            run_inputs=dict(live.generations), note_paths=list(fold_ctx.note_paths),
+            log_lines=list(application.log_lines))
+        try:
+            stored = await self._store.save_pending_fold(run.user_id, run.slug, pending)
+        except (ValueError, ProjectContentTooLarge) as e:
+            logger.error("[ProjectFold] %s: the fold output was refused by the store: %s", run.slug, e)
+            return FAILED
+        if stored is None:
+            return STALE
+        return await self._apply(run, project, template, stored)
+
+    def _template(self, project: Project) -> ProjectTemplate:
+        try:
+            return self._packages.compose(project.slug, project.template,
+                                          [(m.name, m.composition_params()) for m in project.modules])
+        except TemplateError as e:
+            logger.error("[ProjectFold] %s: the template does not compose: %s", project.slug, e)
+            raise _Answer(FAILED)
+
+    async def _baseline(self, run: _Run) -> FoldBaseline:
+        """The registry baseline (`seen`); a later generation without one never folds (fail closed)."""
+        baseline = await self._store.get_fold_baseline(run.user_id, run.slug)
+        if baseline is None:
+            await self._blocked(run, "baseline")
+            raise _Answer(FAILED)
+        return baseline
+
+    async def _read_inputs(self, run: _Run, fold: _Fold) -> "LiveFiles":
+        notes: List[str] = []
+        if fold.template.notes_folder is not None:
+            notes = await self._files.note_paths(run.user_id, fold.path(f"{fold.template.notes_folder}/"))
+        fold.note_paths = [fold.relative(p) for p in notes]
+        paths = [fold.path(STATE_FILE), fold.path(LOG_FILE)] + [fold.path(r.path) for r in fold.template.registries()]
+        return await self._files.read_live(run.user_id, paths)
+
+    def _blocks(self, fold: _Fold, texts: Mapping[str, str], turns: Sequence[ProjectTurn]) -> Dict[str, str]:
+        """The blocks the task renders (`project_fold_inputs`)."""
+        template, nonce = fold.template, self._nonce()
+        state_text, log_text = texts[fold.path(STATE_FILE)], texts[fold.path(LOG_FILE)]
+        registry_texts = {r.path: texts[fold.path(r.path)] for r in template.registries()}
+        defects: List[FoldViolation] = list(check_state(state_text, template))
+        registry_defects: List[FoldViolation] = []
+        records: Dict[str, Tuple[Any, ...]] = {}
+        for ledger in template.registries():
+            text = registry_texts[ledger.path]
+            registry_defects += check_registry(text, ledger, seen=fold.baseline.texts.get(ledger.path),
+                                               today=fold.fold_date)
+            records[ledger.path] = tuple((r.record_id, r.fields) for r in read_registry(text, ledger)
+                                         if r.fields is not None)
+        views = code_views(state_text, template, None, fold.fold_date, records, fold.slug)
+        type_package = self._packages.type_package(fold.project.template)
+        module_texts = [(m.name, self._packages.module_package(m.name).fold_text) for m in fold.project.modules]
+        session_text = "\n".join(f"{t.text}\n{t.tool_activity}\n{t.answer}" for t in turns)
+        return {
+            "fold_rules": render_fold_rules(type_package.fold_text, module_texts),
+            "template": render_template_block(template, next_free_ids(template, state_text, log_text, registry_texts)),
+            "session": render_session_block(fold.slug, fold.project.template, fold.project.session.generation,
+                                            fold.fold_date, fold.session_start, fold.seqs),
+            "registry_lines": render_registry_lines(template, fold.slug, registry_texts, session_text,
+                                                    registry_defects, nonce),
+            "views": render_pre_fold_views(views, defects + registry_defects, fold.slug, nonce,
+                                           passport=passport_heading(template)),
+        }
+
+    async def _call(self, run: _Run, seqs: Sequence[int], blocks: Mapping[str, str],
+                    live_state: str) -> FoldCallResult:
+        """One fold call within the dispatch deadline; any failure ends the delivery (`_Answer`)."""
+        left = FOLD_DEADLINE_S - (self._monotonic() - run.started) - DEADLINE_RESERVE_S
+        if left < self._agent_budget_s:
+            logger.warning("[ProjectFold] %s: %ds left, under one call's budget; no call", run.slug, int(left))
+            raise self._by_cap(run)
+        run.calls += 1
+        try:
+            response = await asyncio.wait_for(
+                self._run_fold(run.user_id, run.account_id, run.slug, list(seqs), dict(blocks), live_state),
+                timeout=left)
+        except FoldAgentUnavailable as e:
+            logger.warning("[ProjectFold] %s: no fold agent: %s", run.slug, e)
+            raise _Answer(SKIPPED)
+        except Exception as e:      # a timeout, a provider error past the agent's own retries
+            logger.warning("[ProjectFold] %s: the call raised %s: %s", run.slug, type(e).__name__, e)
+            raise self._by_cap(run)
+        if response.status is AgentStatus.SUCCESS and isinstance(response.result, FoldCallResult):
+            return response.result
+        error = (response.error or "")
+        if error.startswith(_AGENT_FAILED_PREFIX):
+            error = error[len(_AGENT_FAILED_PREFIX):]
+        code = error.split(":", 1)[0].strip()
+        logger.warning("[ProjectFold] %s: the call failed (%s)", run.slug, code or response.status.value)
+        if code in (FOLD_STALE_FRAME, FOLD_NO_FRAME):
+            raise _Answer(STALE_FRAME)
+        if code == FOLD_NO_PROJECT:
+            raise _Answer(NO_PROJECT)
+        if code == FOLD_TURNS_MISSING:
+            raise _Answer(STALE)
+        if code == FOLD_BAD_INPUT:
+            raise _Answer(FAILED)
+        raise self._by_cap(run)     # the prompt, an invalid answer, a transient error, a timeout, the breaker
+
+    @staticmethod
+    def _by_cap(run: _Run) -> _Answer:
+        """Another delivery while the paid deliveries are under the cap, else `failed`."""
+        if run.retry_count + 1 < MAX_FOLD_DELIVERIES:
+            return _Answer(RETRY, 503)
+        return _Answer(FAILED)
+
+    async def _size_check(self, run: _Run, fold: _Fold, application: FoldApplication,
+                          texts: Mapping[str, str]) -> None:
+        """The cut stores `state.md` and every registry in one commit: a fold past it could never cut."""
+        size = len(application.state_text.encode("utf-8"))
+        for ledger in fold.template.registries():
+            final = application.registry_texts.get(ledger.path, texts.get(fold.path(ledger.path), ""))
+            size += len(final.encode("utf-8"))
+        if size > MAX_CUT_BYTES:
+            logger.error("[ProjectFold] %s: state and registries are %d bytes, over the cut's %d", fold.slug, size,
+                         MAX_CUT_BYTES)
+            await self._blocked(run, "size")
+            raise _Answer(FAILED)
+
+    # -- steps 12-15 --------------------------------------------------------------------------------------------------
+
+    async def _apply(self, run: _Run, project: Project, template: ProjectTemplate, pending: PendingFold) -> str:
+        return await _Applier(self, run, project, template, pending).run()
+
+    async def _blocked(self, run: _Run, reason: str) -> None:
+        """The owner learns that this project cannot fold and why (sent once per delivery)."""
+        await self._notice(run, _BLOCKED[reason], slug=run.slug)
+
+    async def _notice(self, run: _Run, message: UIMessage, **fields: str) -> None:
+        if not run.account_id:
+            return
+        try:
+            sent = await self._notifications.notify_ui_notice(run.user_id, run.account_id, message, **fields)
+            if not sent:
+                logger.warning("[ProjectFold] %s: notice %s was not delivered", run.slug, message.value)
+        except Exception as e:
+            logger.warning("[ProjectFold] %s: notice %s failed: %s: %s", run.slug, message.value, type(e).__name__, e)
+
+
+class _FoldStateError(RuntimeError):
+    """A step of `_Applier` read state an earlier step had to build: a defect of this module, never an outcome."""
+
+
+@dataclass
+class _Applied:
+    """What the writes of a pending fold came to so far, seeded from its stored path records."""
+    landed: Dict[str, int] = field(default_factory=dict)
+    skipped: Set[str] = field(default_factory=set)
+    extras: Dict[str, List[str]] = field(default_factory=dict)
+    warnings: Dict[str, str] = field(default_factory=dict)
+
+
+class _Applier:
+    """Steps 12-15 for one stored pending fold (module docstring, "The writes")."""
+
+    def __init__(self, task: ProjectFoldTask, run: _Run, project: Project, template: ProjectTemplate,
+                 pending: PendingFold) -> None:
+        self.t = task
+        self.run_ = run
+        self.project = project
+        self.template = template
+        self.pending = pending
+        self.applied = _Applied()
+        for path, record in pending.paths.items():
+            if record.landed_generation is not None:
+                self.applied.landed[path] = record.landed_generation
+            if record.skipped:
+                self.applied.skipped.add(path)
+            if record.extra_log_lines:
+                self.applied.extras[path] = list(record.extra_log_lines)
+            if record.warning:
+                self.applied.warnings[path] = record.warning
+        self.texts: Dict[str, str] = {}
+        self.missing: Set[str] = set()
+        self._ctx: Optional[_Fold] = None
+        self._fold: Optional[FoldOutput] = None
+        self._base: Optional[FoldApplication] = None
+        self.turns: List[ProjectTurn] = []
+
+    # The three are built by `_prepare` before any other step reads them; a read before that is a defect of this
+    # module, raised (the delivery fails and Cloud Tasks retries it), never a silent None.
+    @property
+    def ctx(self) -> "_Fold":
+        if self._ctx is None:
+            raise _FoldStateError("the fold context was read before _prepare built it")
+        return self._ctx
+
+    @ctx.setter
+    def ctx(self, value: "_Fold") -> None:
+        self._ctx = value
+
+    @property
+    def fold(self) -> FoldOutput:
+        if self._fold is None:
+            raise _FoldStateError("the stored fold output was read before _prepare parsed it")
+        return self._fold
+
+    @fold.setter
+    def fold(self, value: FoldOutput) -> None:
+        self._fold = value
+
+    @property
+    def base(self) -> FoldApplication:
+        if self._base is None:
+            raise _FoldStateError("the base computation was read before _prepare made it")
+        return self._base
+
+    @base.setter
+    def base(self, value: FoldApplication) -> None:
+        self._base = value
+
+    @property
+    def user_id(self) -> str:
+        return self.run_.user_id
+
+    async def run(self) -> str:
+        await self._prepare()
+        ctx = self.ctx
+        order = self._order()
+        for path in order:
+            await self._path(path)
+        await self._log(order)
+        archived = await self._archive()
+        await self._cut()
+        try:
+            await self.t._store.delete_turns(self.user_id, ctx.slug, archived)
+        except Exception as e:
+            logger.error("[ProjectFold] %s: folded turns not deleted: %s: %s", ctx.slug, type(e).__name__, e)
+        await self._warn()
+        return FOLDED
+
+    async def _prepare(self) -> None:
+        t, pending = self.t, self.pending
+        try:
+            self.fold = parse_fold_output(json.dumps(pending.output, ensure_ascii=False))
+        except ValueError as e:
+            logger.error("[ProjectFold] %s: the stored fold output does not parse: %s", self.project.slug, e)
+            raise _Answer(FAILED)
+        baseline = await t._baseline(self.run_)
+        seqs = session_seqs_for(self.project.session, pending.active_from_seq)
+        turns = await t._store.load_turns(self.user_id, self.project.slug, seqs)
+        if [turn.seq for turn in turns] != seqs:
+            # AG: never archive a partial list and then cut. Past the delivery cap a retry will not bring them back.
+            logger.error("[ProjectFold] %s: %d of %d folded turns found", self.project.slug, len(turns), len(seqs))
+            if self.run_.retry_count + 1 < MAX_FOLD_DELIVERIES:
+                raise _Answer(RETRY, 503)
+            await self._stuck("turns_missing")
+            raise _Answer(FAILED)
+        self.turns = turns
+        self.ctx = _Fold(project=self.project, template=self.template, baseline=baseline, seqs=seqs,
+                         fold_date=_utc_day(pending.stored_at), session_start=_utc_day(turns[0].created_at),
+                         note_paths=list(pending.note_paths))
+        for path, generation in pending.run_inputs.items():
+            text = await t._files.read_at(self.user_id, path, generation)
+            if text is None:        # U5: the version the fold read is gone; the path is a conflict
+                self.missing.add(path)
+                live = await t._files.live(self.user_id, path)
+                text = live[0] if live is not None else ""
+            self.texts[path] = text
+        self.base = self.ctx.compute(self.fold, self.texts)
+        if not self.base.ok:
+            await self._base_failed()
+
+    async def _base_failed(self) -> None:
+        """The stored output fails its checks on the inputs found now (an input version gone, a template changed).
+        Nothing landed: abandoned, the next trigger calls afresh. Something landed and every violation is about a
+        file whose input is gone: those files are skipped with a warning and the rest is written. Otherwise `failed`,
+        and the owner is told once per stored output."""
+        ctx, violations = self.ctx, self.base.violations
+        logger.error("[ProjectFold] %s: the stored output fails its checks on the inputs found now: %s",
+                     self.project.slug, _one_line(violations))
+        if await self._nothing_landed():
+            if await self.t._store.abandon_pending_fold(self.user_id, self.project.slug, self.pending.fold_id):
+                raise _Answer(ABANDONED)
+            raise _Answer(FAILED)
+        missing = {ctx.relative(path) for path in self.missing}
+        about = {violation_file(v, self.template) for v in violations}
+        if missing and about <= missing:
+            for path in sorted(self.missing):
+                if path not in self.applied.landed and path not in self.applied.skipped:
+                    await self._skip(path, f"the version of {ctx.relative(path)} the fold read is gone and the "
+                                           "fold's changes no longer apply to it; they were not written")
+            return
+        await self._stuck("base_failed")
+        raise _Answer(FAILED)
+
+    async def _stuck(self, kind: str) -> None:
+        """One owner notice per stored output and kind: this fold cannot finish by retrying."""
+        try:
+            first = await self.t._store.claim_fold_notice(self.user_id, self.project.slug, self.pending.fold_id, kind)
+        except Exception as e:
+            logger.error("[ProjectFold] %s: notice claim failed: %s: %s", self.project.slug, type(e).__name__, e)
+            return
+        if first:
+            await self.t._notice(self.run_, UIMessage.PROJECT_FOLD_STUCK, slug=self.project.slug)
+
+    def _order(self) -> List[str]:
+        """The paths the fold writes before `log.md`, the same on every delivery of one stored output: `state.md`, each
+        registry the output edits, changes (a repair) or an earlier delivery recorded, in template order, then each
+        note the output appends to."""
+        ctx, base, fold = self.ctx, self.base, self.fold
+        edited = {found.group(1) for edit in fold.records
+                  if (found := _EDIT_PREFIX.match(edit.record_id)) is not None}
+        recorded = set(self.applied.landed) | self.applied.skipped | set(self.applied.extras)
+        order: List[str] = [ctx.path(STATE_FILE)]
+        order += [ctx.path(r.path) for r in self.template.registries()
+                  if r.id_prefix in edited or r.path in base.registry_texts or ctx.path(r.path) in recorded]
+        order += [ctx.path(rel) for rel in sorted(fold.appends)]
+        return order
+
+    def _text(self, application: FoldApplication, path: str, current: str) -> Optional[str]:
+        relative = self.ctx.relative(path)
+        if relative == STATE_FILE:
+            return application.state_text
+        if relative in application.appends:
+            return _note_text(application.appends[relative], current)
+        return application.registry_texts.get(relative)
+
+    def _is_append(self, path: str) -> bool:
+        return self.ctx.relative(path) in self.base.appends
+
+    async def _path(self, path: str) -> None:
+        if path in self.applied.landed or path in self.applied.skipped:
+            return
+        expected = self.pending.run_inputs.get(path, 0)
+        if path not in self.missing:
+            text = self._text(self.base, path, self.texts.get(path, ""))
+            if text is None:        # the output leaves this file as it was read: nothing to write
+                return
+            try:
+                entry = await self.t._files.write(self.user_id, path, text or "", fold_id=self.pending.fold_id,
+                                                  expected=expected, append=self._is_append(path))
+            except WorkspaceConflict:
+                # Safe to go on: the path moved past the version the fold read. `_conflict` below finds the fold's own
+                # earlier write (a redelivery) or re-applies the stored output by id onto the outside version.
+                logger.info("[ProjectFold] %s: %s changed since the fold read it; resolved as a conflict",
+                            self.project.slug, path)
+            except WorkspaceRefused as e:
+                await self._refused(path, e)
+            else:
+                await self._landed(path, entry.generation)
+                return
+        await self._conflict(path, expected)
+
+    async def _conflict(self, path: str, expected: int) -> None:
+        """The path changed since the fold read it (or its input version is gone): see the module docstring."""
+        t, append = self.t, self._is_append(path)
+        relative = self.ctx.relative(path)
+        for _ in range(2):
+            own = await t._files.own_version(self.user_id, path, self.pending.fold_id, expected)
+            if own is not None:
+                await self._landed(path, own)
+                return
+            live = await t._files.live(self.user_id, path)
+            if live is None and self.pending.run_inputs.get(path, 0) > 0:
+                await self._skip(path, f"{relative} was deleted during the fold; not recreated")
+                return
+            current, generation = live if live is not None else ("", 0)
+            if append:      # appends commute: the same lines go onto the live version
+                text = self._text(self.base, path, current)
+            elif path in self.missing:      # U5: no input to re-apply over; never re-applied blind
+                await self._recheck_failed(path, f"the version of {relative} the fold read is gone and the file "
+                                                 "changed since; the fold's changes to it were not written")
+                return
+            else:
+                recomputed = self._recompute(path, current)
+                text = self._text(recomputed, path, current)
+                extras = extra_log_lines(self.pending.log_lines, recomputed.log_lines)
+                too_long = len("\n".join(extras).encode("utf-8")) > MAX_PATH_EXTRA_LOG_BYTES
+                if not recomputed.ok or too_long:
+                    why = _one_line(recomputed.violations) if not too_long else "its log lines are too long"
+                    await self._recheck_failed(path, f"the outside edit of {relative} was kept; the fold's changes "
+                                                     f"to it were not written ({why})")
+                    return
+                if text is None:        # the outside edit already holds what the fold would write
+                    await self._landed(path, generation)
+                    return
+                if extras != self.applied.extras.get(path, []):
+                    await self._record(path, extra_log_lines=extras)
+                    self.applied.extras[path] = extras
+            try:
+                entry = await t._files.write(self.user_id, path, text or "", fold_id=self.pending.fold_id,
+                                             expected=generation, append=append)
+            except WorkspaceConflict:
+                expected = generation
+                continue
+            except WorkspaceRefused as e:
+                await self._refused(path, e)
+            await self._landed(path, entry.generation)
+            return
+        logger.warning("[ProjectFold] %s: %s kept changing under the fold", self.project.slug, relative)
+        raise _Answer(RETRY, 503)
+
+    async def _recheck_failed(self, path: str, warning: str) -> None:
+        """U3/U5: while nothing of the fold landed, the fold is abandoned (the next trigger calls afresh); after that
+        the outside edit wins: the path is skipped with the warning."""
+        if await self._nothing_landed() and await self.t._store.abandon_pending_fold(
+                self.user_id, self.project.slug, self.pending.fold_id):
+            logger.warning("[ProjectFold] %s: %s; abandoned", self.project.slug, warning)
+            raise _Answer(ABANDONED)
+        await self._skip(path, warning)
+
+    def _recompute(self, path: str, live_text: str) -> FoldApplication:
+        return self.ctx.compute(self.fold, {**self.texts, path: live_text})
+
+    async def _nothing_landed(self) -> bool:
+        """True when no path of the fold holds a write of it: no applied record and no version stamped with its id."""
+        if self.applied.landed or self.applied.skipped:
+            return False
+        paths = set(self.pending.run_inputs) | {self.ctx.path(STATE_FILE), self.ctx.path(LOG_FILE)}
+        for path in sorted(paths):
+            if await self.t._files.own_version(self.user_id, path, self.pending.fold_id, 0) is not None:
+                return False
+        return True
+
+    async def _record(self, path: str, **fields: Any) -> None:
+        if not await self.t._store.record_fold_path(self.user_id, self.project.slug, self.pending.fold_id, path,
+                                                    **fields):
+            raise _Answer(DONE)       # the fold is no longer pending: another delivery committed it
+
+    async def _landed(self, path: str, generation: int) -> None:
+        await self._record(path, landed_generation=generation)
+        self.applied.landed[path] = generation
+
+    async def _skip(self, path: str, warning: str) -> None:
+        await self._record(path, skipped=True, warning=warning)
+        self.applied.skipped.add(path)
+        self.applied.warnings[path] = warning
+        self.run_.skipped_paths += 1
+
+    async def _refused(self, path: str, error: WorkspaceRefused) -> NoReturn:
+        logger.error("[ProjectFold] %s: workspace refused %s (%s)", self.project.slug, path, error.reason)
+        await self.t._blocked(self.run_, "workspace")
+        raise _Answer(FAILED)
+
+    async def _log(self, order: Sequence[str]) -> None:
+        """`log.md` last: the base lines, then every path's extra lines in write order, under the session heading."""
+        path = self.ctx.path(LOG_FILE)
+        await self._refresh_records()       # a concurrent delivery may have recorded extras or skips meanwhile
+        if path in self.applied.landed or path in self.applied.skipped:
+            return
+        skipped = self.applied.skipped
+        sequence = list(order) + sorted(p for p in self.applied.extras if p not in order)
+        lines = list(self.pending.log_lines) + [line for p in sequence if p not in skipped
+                                                for line in self.applied.extras.get(p, [])]
+        lines = lines_not_naming(lines, {self.ctx.relative(p) for p in skipped})
+        text = render_log_append(session_heading(self.ctx.session_start, self.ctx.fold_date, self.ctx.seqs), lines)
+        expected = self.pending.run_inputs.get(path, 0)
+        for _ in range(3):
+            try:
+                entry = await self.t._files.write(self.user_id, path, text, fold_id=self.pending.fold_id,
+                                                  expected=expected, append=True)
+            except WorkspaceConflict:
+                own = await self.t._files.own_version(self.user_id, path, self.pending.fold_id,
+                                                      self.pending.run_inputs.get(path, 0))
+                if own is not None:
+                    await self._landed(path, own)
+                    return
+                live = await self.t._files.live(self.user_id, path)
+                if live is None and self.pending.run_inputs.get(path, 0) > 0:
+                    await self._skip(path, f"{LOG_FILE} was deleted during the fold; not recreated")
+                    return
+                expected = live[1] if live is not None else 0   # appends commute: append onto the live version
+                continue
+            except WorkspaceRefused as e:
+                await self._refused(path, e)
+            await self._landed(path, entry.generation)
+            return
+        raise _Answer(RETRY, 503)
+
+    async def _refresh_records(self) -> None:
+        """The pending fold's path records as stored now; `done` when it is no longer pending (another delivery
+        committed it)."""
+        fresh = await self.t._store.get_pending_fold(self.user_id, self.project.slug)
+        if fresh is None or fresh.fold_id != self.pending.fold_id:
+            raise _Answer(DONE)
+        for path, record in fresh.paths.items():
+            if record.landed_generation is not None:
+                self.applied.landed[path] = record.landed_generation
+            if record.skipped:
+                self.applied.skipped.add(path)
+            if record.extra_log_lines:
+                self.applied.extras[path] = list(record.extra_log_lines)
+            if record.warning:
+                self.applied.warnings[path] = record.warning
+
+    async def _archive(self) -> List[int]:
+        """The folded turns that leave the session, in the archive; their seqs. TAKEN fails the fold, no cut."""
+        kept = set(self.pending.kept_seqs)
+        leaving = [turn for turn in self.turns if turn.seq not in kept]
+        if not leaving:
+            return []
+        month = self.pending.stored_at.astimezone(timezone.utc).strftime("%Y-%m") \
+            if self.pending.stored_at.tzinfo else self.pending.stored_at.strftime("%Y-%m")
+        base = archive_base(self.ctx.slug, month)
+        for name, text in render_archive(archive_turns(leaving), self.pending.generation):
+            try:
+                outcome = await self.t._files.write_archive(self.user_id, base + name, text)
+            except WorkspaceRefused as e:
+                await self._refused(base + name, e)
+            if outcome is BackgroundWrite.TAKEN:
+                logger.error("[ProjectFold] %s: archive path %s%s is taken by another writer", self.ctx.slug, base,
+                             name)
+                raise _Answer(FAILED)
+        return [turn.seq for turn in leaving]
+
+    async def _baseline_texts(self) -> Dict[str, str]:
+        """Each live registry as the next fold must compare it (module docstring). Written: the version the fold wrote.
+        Skipped: the previous baseline, so the next fold still sees this session's changes and applies them once.
+        Untouched: the version the fold read. A version that is gone falls back to the previous baseline, then to the
+        live text: a live registry is never left out (no baseline resets every record as new). A registry with no live
+        file is left out: the next fold treats a recreated one as new."""
+        texts: Dict[str, str] = {}
+        files = self.t._files
+        for ledger in self.template.registries():
+            path = self.ctx.path(ledger.path)
+            live = await files.live(self.user_id, path)
+            if live is None:
+                continue
+            previous = self.ctx.baseline.texts.get(ledger.path)
+            text: Optional[str]
+            if path in self.applied.skipped:
+                text = previous
+            elif path in self.applied.landed:
+                text = await files.read_at(self.user_id, path, self.applied.landed[path])
+            else:
+                text = await files.read_at(self.user_id, path, self.pending.run_inputs.get(path, 0))
+                if text is None:
+                    text = previous
+            texts[ledger.path] = text if text is not None else live[0]
+        return texts
+
+    async def _cut(self) -> None:
+        state = await self.t._files.live(self.user_id, self.ctx.path(STATE_FILE))
+        cut = SessionCut(fold_id=self.pending.fold_id, expected_generation=self.pending.generation,
+                         active_from_seq=self.pending.active_from_seq, kept_seqs=list(self.pending.kept_seqs),
+                         state_snapshot=state[0] if state is not None else "",
+                         registry_baseline=await self._baseline_texts())
+        try:
+            committed = await self.t._store.commit_cut(self.user_id, self.ctx.slug, cut)
+        except ProjectContentTooLarge:
+            await self.t._blocked(self.run_, "size")      # the pending fold stays; it re-applies once it fits
+            raise _Answer(FAILED)
+        except Exception as e:
+            logger.error("[ProjectFold] %s: the cut failed: %s: %s", self.ctx.slug, type(e).__name__, e)
+            raise _Answer(RETRY, 503)
+        if not committed:
+            raise _Answer(DONE)
+
+    async def _warn(self) -> None:
+        """One notice after the cut when the fold repaired a defect or left a path as it was."""
+        lines = [f"- {w.check.value}: {w.detail}" for w in self.base.warnings]
+        lines += [f"- {self.ctx.relative(path)}: {warning}" for path, warning in sorted(self.applied.warnings.items())]
+        if not lines:
+            return
+        shown = lines[:_MAX_NOTICE_LINES]
+        if len(lines) > _MAX_NOTICE_LINES:
+            shown.append(f"… +{len(lines) - _MAX_NOTICE_LINES}")
+        await self.t._notice(self.run_, UIMessage.PROJECT_FOLD_WARNINGS, slug=self.ctx.slug, count=str(len(lines)),
+                             lines="\n".join(shown))

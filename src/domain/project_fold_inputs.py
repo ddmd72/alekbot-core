@@ -1,0 +1,367 @@
+"""What the fold task gives the fold and writes for it (docs/10_rfcs/PROJECT_CHANNELS_RFC.md §5.5). Pure: stdlib and
+domain only; nothing here reads or writes a file.
+
+The fold call resends the session and appends one message with blocks (`project_fold_request`); the fold task renders
+five of them from the project's files and template:
+- `template`: the composed template as data — sections in order with their class, id prefix, item cap and item fields,
+  the `state.md` cap, the status values, the log line format and tags, the registries with their fields, the notes
+  folder, and the next free id of every prefix. Each field is followed by the form a value of it is written in, so the
+  model never guesses how a date, a cadence, a choice or an alias list is spelled;
+- `fold_rules`: the type's `FOLD.md`, then each attached module's once, in attach order;
+- `session`: the project, its type, the generation, the fold date, the session's first day and its turn range;
+- `registry_lines`: per registry, the record lines whose id the folded turns name, plus the lines a pre-fold check
+  names (data the owner and the agent wrote: in the untrusted wrapper);
+- `views`: the code views as they stand before the fold (all but the Passport) and the defects found now (wrapped);
+- `check_failures`: on the one retry after a check refused the first answer, what each check found (wrapped).
+
+It also renders what the fold writes besides `state.md` and the registries: the `log.md` append (a session heading,
+then the lines) and the archive turns, and computes the small inputs the merge needs (the retired ids, the folded
+seqs, the log lines a re-applied computation adds).
+
+Public interface:
+    project_file_path(slug, relative) -> str
+    next_free_ids(template, state_text, log_text, registry_texts) -> Dict[str, str]
+    retired_ids_from_log(log_text, template) -> List[str]
+    render_template_block(template, next_ids) -> str
+    render_fold_rules(type_text, module_texts) -> str
+    render_session_block(slug, type_name, generation, fold_date, session_start, seqs) -> str
+    render_registry_lines(template, slug, registry_texts, session_text, flagged, nonce) -> str
+    render_pre_fold_views(views, defects, slug, nonce) -> str
+    render_check_failures(violations, nonce) -> str
+    session_heading(session_start, fold_date, seqs) -> str
+    render_log_append(heading, lines) -> str
+    archive_turns(turns) -> List[ArchiveTurn]
+    session_seqs_for(state, active_from_seq) -> List[int]
+    extra_log_lines(base, recomputed) -> List[str]
+    violation_file(violation, template) -> str
+    lines_not_naming(lines, relatives) -> List[str]
+
+The module holds functions of one concept (the fold's inputs) on purpose, waiving the one-public-class rule.
+"""
+import re
+from datetime import date
+from typing import Collection, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+
+from .project import ProjectSessionState, ProjectTurn, TurnKind
+from .project_archive import AUTHOR_ASSISTANT, AUTHOR_MEMBER, AUTHOR_OWNER, ArchiveTurn
+from .project_checks import FoldViolation
+from .project_template import (
+    EMPTY_FIELD,
+    FIELD_SEPARATOR,
+    MERGED_MARK,
+    MERGED_STATUS,
+    QUARANTINED_TAG,
+    RETIRED_TAG,
+    STATUS_FIELD,
+    CodeView,
+    FieldKind,
+    FieldSpec,
+    LedgerFile,
+    ProjectTemplate,
+    RegistryRole,
+    STATE_FILE,
+    SectionClass,
+    StateSection,
+)
+from .untrusted_text import wrap_untrusted
+
+PROJECTS_FOLDER = "projects"
+_ALIASES_FIELD = "aliases"
+_ALIAS_SEPARATOR = "; "      # project_registry.ALIAS_SEPARATOR, the separator code writes when it merges aliases
+_INDENT = "    "
+_TURN_AUTHOR_SYSTEM = "system note"
+_ASSISTANT = "assistant"
+_OWNER = "owner"
+
+
+def project_file_path(slug: str, relative: str) -> str:
+    """The workspace path of a project file named relative to its folder (`state.md`, `review.md`, `topics/x.md`)."""
+    return f"{PROJECTS_FOLDER}/{slug}/{relative}"
+
+
+# --- ids -------------------------------------------------------------------------------------------------------------
+
+def _numbers(prefix: str, lines: Sequence[str]) -> List[int]:
+    pattern = re.compile(rf"(?<![A-Za-z0-9]){re.escape(prefix)}(\d+)(?![0-9])")
+    return [int(found) for line in lines for found in pattern.findall(line)]
+
+
+def next_free_ids(template: ProjectTemplate, state_text: str, log_text: str,
+                  registry_texts: Mapping[str, str]) -> Dict[str, str]:
+    """The next free id of every prefix: one past the highest number of that prefix written anywhere it may still be
+    named — for an item prefix any line of `state.md` and of `log.md` (retired lines included: a retired id is never
+    reused); for a registry prefix its file and its `[quarantined]` log lines (a line code moved out keeps its id).
+    `registry_texts` maps a registry's relative path to its text."""
+    state_lines, log_lines = state_text.split("\n"), log_text.split("\n")
+    free: Dict[str, str] = {}
+    for section in template.itemised_sections():
+        prefix = section.id_prefix or ""
+        free[prefix] = f"{prefix}{max(_numbers(prefix, state_lines + log_lines), default=0) + 1}"
+    for ledger in template.registries():
+        moved = [line for line in log_lines if _quarantined_from(line, template, ledger.path)]
+        written = registry_texts.get(ledger.path, "").split("\n") + moved
+        free[ledger.id_prefix] = f"{ledger.id_prefix}{max(_numbers(ledger.id_prefix, written), default=0) + 1}"
+    return free
+
+
+def _quarantined_from(line: str, template: ProjectTemplate, path: str) -> bool:
+    parsed = template.log_line_format.match(line)
+    return parsed is not None and parsed[1] == QUARANTINED_TAG and parsed[2].startswith(f"{path}:")
+
+
+def retired_ids_from_log(log_text: str, template: ProjectTemplate) -> List[str]:
+    """The ids `[retired]` log lines name (the first word of the line's text), in order: an `add` may never reuse one.
+    Only lines in the template's log format count; a session heading never is one."""
+    ids: List[str] = []
+    for line in log_text.split("\n"):
+        parsed = template.log_line_format.match(line)
+        if parsed is not None and parsed[1] == RETIRED_TAG and parsed[2].split():
+            ids.append(parsed[2].split()[0])
+    return ids
+
+
+# --- the template block ----------------------------------------------------------------------------------------------
+
+def _written_form(spec: FieldSpec, ledger: Optional[LedgerFile] = None) -> str:
+    """How a value of the field is written, in words."""
+    if ledger is not None and spec.name in ledger.code_fields:
+        return "written by code from the review results; keep the value the line has"
+    if ledger is not None and ledger.role is RegistryRole.CATALOGUE and spec.name == _ALIASES_FIELD:
+        form = f"the record's other names, separated by '{_ALIAS_SEPARATOR.strip()} '"
+    elif spec.kind is FieldKind.DATE:
+        form = "a date, year-month-day in digits (YYYY-MM-DD)"
+    elif spec.kind is FieldKind.INT:
+        form = "a whole number in digits"
+    elif spec.kind is FieldKind.CADENCE:
+        form = "a repeat interval: a whole number followed at once by d (days), w (weeks) or m (months)"
+    elif spec.kind is FieldKind.CHOICE:
+        words = [c for c in spec.choices if c != MERGED_STATUS]
+        form = f"one of the words {', '.join(words)}"
+        if MERGED_STATUS in spec.choices:
+            form += (f"; a record merged into another is written {MERGED_STATUS}{MERGED_MARK}<the id it was merged "
+                     "into>, and only a merge edit sets it")
+    else:
+        form = "free text on one line, without ' · '"
+    if spec.required or spec.name == STATUS_FIELD:
+        return form + "; never empty"
+    return form + f"; empty is written {EMPTY_FIELD}"
+
+
+def _line_shape(record_id: str, specs: Sequence[FieldSpec]) -> str:
+    return record_id + "".join(FIELD_SEPARATOR + spec.name for spec in specs)
+
+
+def _section_lines(section: StateSection) -> List[str]:
+    if section.section_class is SectionClass.OWNER_ONLY:
+        return [f"- {section.heading} · owner only: the fold never writes it"]
+    if section.section_class is SectionClass.REGENERATED:
+        if section.view is not None:
+            return [f"- {section.heading} · written by code ({section.view.value} view): never in sections"]
+        return [f"- {section.heading} · regenerated: the fold writes its whole text every time"]
+    lines = [f"- {section.heading} · itemised · id prefix {section.id_prefix} · at most {section.max_items} items"]
+    if section.fields:
+        lines.append(f"{_INDENT}item line: {_line_shape(f'{section.id_prefix}<n>', section.fields)}")
+        lines += [f"{_INDENT}{spec.name}: {_written_form(spec)}" for spec in section.fields]
+    else:
+        lines.append(f"{_INDENT}item line: {section.id_prefix}<n> followed by free text")
+    return lines
+
+
+def _ledger_lines(ledger: LedgerFile) -> List[str]:
+    role = f" · {ledger.role.value}" if ledger.role is not None else ""
+    append_only = " · append-only: rows are added, never edited" if ledger.append_only else ""
+    lines = [f"- {ledger.path} · id prefix {ledger.id_prefix}{role}{append_only}",
+             f"{_INDENT}record line: {_line_shape(f'{ledger.id_prefix}<n>', ledger.fields)}"]
+    lines += [f"{_INDENT}{spec.name}: {_written_form(spec, ledger)}" for spec in ledger.fields]
+    return lines
+
+
+def render_template_block(template: ProjectTemplate, next_ids: Mapping[str, str]) -> str:
+    """The `template` body: the composed template as labelled data, each field with its written form."""
+    lines: List[str] = []
+    if template.project_type is not None:
+        lines.append(f"type: {template.project_type.value}")
+    if template.status_values:
+        lines.append(f"status values: {', '.join(template.status_values)}")
+    lines.append(f"fields of an item or record line follow its id, each led by '{FIELD_SEPARATOR}' (a space, a middle "
+                 "dot, a space)")
+    lines.append(f"state.md: at most {template.state_max_chars} characters; its sections, in this order:")
+    for section in template.sections:
+        lines += _section_lines(section)
+    tags = [t for t in template.log_tags if t != RETIRED_TAG]
+    lines.append(f"log.md line format: {template.log_line_format.template}")
+    lines.append(f"log tags: {', '.join(tags)} ({RETIRED_TAG} and {QUARANTINED_TAG} lines are written by code)")
+    if template.registries():
+        lines.append("registries:")
+        for ledger in template.registries():
+            lines += _ledger_lines(ledger)
+    if template.notes_folder is not None:
+        lines.append(f"notes folder: {template.notes_folder} (one file per topic, {template.notes_folder}/<topic>.md; "
+                     "lines are appended, never rewritten)")
+    if next_ids:
+        lines.append(f"next free id: {', '.join(next_ids.values())}")
+    return "\n".join(lines)
+
+
+def render_fold_rules(type_text: str, module_texts: Sequence[Tuple[str, str]]) -> str:
+    """The `fold_rules` body: the type's text, then each module's text once per module name in attach order; empty
+    texts dropped."""
+    parts = [type_text.strip()] if type_text.strip() else []
+    seen: Set[str] = set()
+    for name, text in module_texts:
+        if name in seen:
+            continue
+        seen.add(name)
+        if text.strip():
+            parts.append(text.strip())
+    return "\n\n".join(parts)
+
+
+def render_session_block(slug: str, type_name: str, generation: int, fold_date: date, session_start: date,
+                         seqs: Sequence[int]) -> str:
+    """The `session` body: what is folded and when."""
+    return "\n".join([
+        f"project: {slug}", f"type: {type_name}", f"generation: {generation}",
+        f"fold date: {fold_date.isoformat()}", f"session start: {session_start.isoformat()}",
+        f"turns: {_turn_range(seqs)}",
+    ])
+
+
+def _turn_range(seqs: Sequence[int]) -> str:
+    ordered = list(seqs)
+    if not ordered:
+        return "none (0)"
+    return f"{ordered[0]}–{ordered[-1]} ({len(ordered)})"
+
+
+def _whole_word(record_id: str, text: str) -> bool:
+    return re.search(rf"(?<![A-Za-z0-9]){re.escape(record_id)}(?![0-9A-Za-z])", text) is not None
+
+
+def render_registry_lines(template: ProjectTemplate, slug: str, registry_texts: Mapping[str, str],
+                          session_text: str, flagged: Collection[FoldViolation], nonce: str) -> str:
+    """The `registry_lines` body: per registry, its record lines whose id the folded turns name as a whole word
+    (`session_text`: their text, tool activity and answers), plus the lines a pre-fold check of that registry names;
+    each registry's lines in the untrusted wrapper. Empty when no line qualifies."""
+    blocks: List[str] = []
+    for ledger in template.registries():
+        text = registry_texts.get(ledger.path, "")
+        details = [v.detail for v in flagged if v.detail.startswith(f"{ledger.path}:")]
+        pattern = ledger.record_pattern()
+        kept: List[str] = []
+        for line in text.split("\n"):
+            found = pattern.fullmatch(line)
+            if found is None:
+                if line.strip() and any(line.strip() in d for d in details):
+                    kept.append(line)
+                continue
+            record_id = found.group(1)
+            if _whole_word(record_id, session_text) or any(_whole_word(record_id, d) for d in details):
+                kept.append(line)
+        if kept:
+            path = project_file_path(slug, ledger.path)
+            blocks.append(wrap_untrusted("\n".join(kept), nonce=nonce, store="workspace", ref=f"workspace:{path}",
+                                         label=ledger.path))
+    return "\n".join(blocks)
+
+
+def render_pre_fold_views(views: Mapping[str, str], defects: Sequence[FoldViolation], slug: str, nonce: str,
+                          passport: str = "") -> str:
+    """The `views` body: each code view as it stands before the fold (heading, then its text), the Passport left out
+    (`passport` names its heading), then `defects found now:` with one `- <check>: <detail>` line per defect. In the
+    untrusted wrapper (the views quote registry text). Empty when there is nothing to show."""
+    parts = [f"{heading}:\n{text.strip()}" for heading, text in views.items() if heading != passport and text.strip()]
+    if defects:
+        parts.append("defects found now:\n" + "\n".join(f"- {v.check.value}: {v.detail}" for v in defects))
+    if not parts:
+        return ""
+    return wrap_untrusted("\n\n".join(parts), nonce=nonce, store="workspace",
+                          ref=f"workspace:{project_file_path(slug, 'state.md')}", label="views")
+
+
+def passport_heading(template: ProjectTemplate) -> str:
+    """The heading of the Passport view, or "" when the template has none."""
+    return next((s.heading for s in template.sections if s.view is CodeView.PASSPORT), "")
+
+
+def render_check_failures(violations: Sequence[FoldViolation], nonce: str) -> str:
+    """The `check_failures` body: one `- <check>: <detail>` line per violation of the first answer, wrapped (the
+    details quote file text)."""
+    if not violations:
+        return ""
+    body = "\n".join(f"- {v.check.value}: {v.detail}" for v in violations)
+    return wrap_untrusted(body, nonce=nonce, store="workspace", ref="workspace:fold-checks", label="check failures")
+
+
+# --- what the fold writes besides the state --------------------------------------------------------------------------
+
+def session_heading(session_start: date, fold_date: date, seqs: Sequence[int]) -> str:
+    """The `log.md` heading of one fold's lines: `## Session <start> – <fold date> · turns <first>–<last>`. Never in
+    the log line format, so no reader takes it for a log line."""
+    ordered = list(seqs)
+    turns = f"{ordered[0]}–{ordered[-1]}" if ordered else "none"
+    return f"## Session {session_start.isoformat()} – {fold_date.isoformat()} · turns {turns}"
+
+
+def render_log_append(heading: str, lines: Sequence[str]) -> str:
+    """The text appended to `log.md`: a blank line, the heading, a blank line, then one line each."""
+    return "\n" + heading + "\n\n" + "".join(f"{line}\n" for line in lines)
+
+
+def archive_turns(turns: Sequence[ProjectTurn]) -> List[ArchiveTurn]:
+    """The turns as the archive shows them: an owner turn is the owner's message then the assistant's tool activity
+    and answer (in full, never the prompt text), an unanswered owner turn the message alone, a member turn the
+    member's message under the display name, a background turn the system note then the assistant's part."""
+    out: List[ArchiveTurn] = []
+    for turn in turns:
+        if turn.kind is TurnKind.MEMBER:
+            out.append(ArchiveTurn(turn.seq, turn.created_at, AUTHOR_MEMBER,
+                                   turn.author_display_name or AUTHOR_MEMBER, turn.text))
+            continue
+        if turn.kind is TurnKind.OWNER:
+            out.append(ArchiveTurn(turn.seq, turn.created_at, AUTHOR_OWNER, _OWNER, turn.text))
+        else:
+            out.append(ArchiveTurn(turn.seq, turn.created_at, AUTHOR_ASSISTANT, _TURN_AUTHOR_SYSTEM, turn.text))
+        if turn.unanswered is None:
+            body = "\n\n".join(part for part in (turn.tool_activity.strip(), turn.answer.strip()) if part)
+            out.append(ArchiveTurn(turn.seq, turn.created_at, AUTHOR_ASSISTANT, _ASSISTANT, body))
+    return out
+
+
+def session_seqs_for(state: ProjectSessionState, active_from_seq: int) -> List[int]:
+    """The seqs a fold whose cut starts the next generation at `active_from_seq` folds: the kept turns first, then the
+    current generation's turns before that start."""
+    return [seq for seq in state.current_seqs() if seq < active_from_seq]
+
+
+def extra_log_lines(base: Sequence[str], recomputed: Sequence[str]) -> List[str]:
+    """The lines of `recomputed` that `base` does not hold, in their order."""
+    known = set(base)
+    return [line for line in recomputed if line not in known]
+
+
+_EDIT_ID = re.compile(r"^(?:record|merge) ([A-Z]+)\d+\b")
+
+
+def violation_file(violation: FoldViolation, template: ProjectTemplate) -> str:
+    """The project file (relative path) a violation is about: a registry when its detail leads with the registry's
+    path or with a record edit whose id carries the registry's prefix; `state.md` otherwise (the sections, the items,
+    the log lines and the turn numbers are all checked against the state)."""
+    for ledger in template.registries():
+        if violation.detail.startswith(f"{ledger.path}:"):
+            return ledger.path
+    found = _EDIT_ID.match(violation.detail)
+    if found is not None:
+        for ledger in template.registries():
+            if ledger.id_prefix == found.group(1):
+                return ledger.path
+    return STATE_FILE
+
+
+def lines_not_naming(lines: Sequence[str], relatives: Collection[str]) -> List[str]:
+    """`lines` without those about one of the files `relatives` (a tagged log line whose text leads with
+    `<file>:`, as code writes a quarantined registry line): a file the fold did not write gets no line about it."""
+    if not relatives:
+        return list(lines)
+    marks = tuple(f"] {relative}:" for relative in relatives)
+    return [line for line in lines if not any(mark in line for mark in marks)]

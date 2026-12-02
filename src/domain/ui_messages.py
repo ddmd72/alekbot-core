@@ -212,6 +212,16 @@ class UIMessage(Enum):
     # and the notice for a bound channel's turn refused for the same reason.
     AGENT_BIND_REFUSED = "agent_bind_refused"
     PROJECT_CHANNEL_BINDING_LOCKED = "project_channel_binding_locked"
+    # The project fold (PROJECT_CHANNELS_RFC §5.5). `$new` in the owner's project channel: the fold is queued ({slug}).
+    # After a fold that repaired defects or kept an outside edit: {slug}, {count} and up to 20 `- <check or path>:
+    # <detail>` {lines} (English check text). A fold that cannot run: no registry baseline, state and registries past
+    # what one cut stores, the workspace full or a file too large ({slug}).
+    PROJECT_FOLD_REQUESTED = "project_fold_requested"
+    PROJECT_FOLD_WARNINGS = "project_fold_warnings"
+    PROJECT_FOLD_BLOCKED_BASELINE = "project_fold_blocked_baseline"
+    PROJECT_FOLD_BLOCKED_SIZE = "project_fold_blocked_size"
+    PROJECT_FOLD_BLOCKED_WORKSPACE = "project_fold_blocked_workspace"
+    PROJECT_FOLD_STUCK = "project_fold_stuck"
     AGENT_BOUND_TURN_REFUSED = "agent_bound_turn_refused"
     GEO_DM_ONLY = "geo_dm_only"
     GEO_USE_TELEGRAM_PIN = "geo_use_telegram_pin"

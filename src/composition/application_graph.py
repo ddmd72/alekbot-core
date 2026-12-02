@@ -47,7 +47,9 @@ from src.composition.memory_search_setup import build_memory_search
 from src.composition.memory_setup import Memory, build_memory
 from src.composition.notification_setup import Notifications, build_notifications
 from src.composition.operations_setup import Operations, build_billing_agent, build_operations
+from src.composition.project_fold_setup import ProjectFold, build_project_fold
 from src.composition.project_setup import Projects, build_projects
+from src.services.project_fold_scheduler import ProjectFoldScheduler
 from src.services.project_prompt_service import ProjectPromptService
 from src.services.project_session_service import ProjectSessionService
 from src.services.project_session_target import ProjectSessionTarget
@@ -227,7 +229,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         document_backends=documents)
     billing_agent = build_billing_agent(container.quota_service)
     projects = build_projects(db_client, env_config, session_store=container.session_store, users=identity.user_repo,
-                              whitelist=identity.whitelist_repo)
+                              whitelist=identity.whitelist_repo, task_queue=ops.task_queue)
     container.history_reader = projects.history_reader
     if container.workspace_store is not None:   # a project's rules live in the workspace
         container.project_prompts = ProjectPromptService(projects.store, container.workspace_store)
@@ -288,12 +290,12 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                        delivery=delivery, languages=languages, notifications=notifications,
                                        agents=agents, memory=memory, device_sessions=device_sessions,
                                        facts_pin=device_auth.facts_pin, external_tasks=external_tasks,
-                                       projects=projects.sessions)
+                                       projects=projects.sessions, project_folds=projects.fold_scheduler)
     worker_handler = _build_worker_handler(
         db_client, env_config, container=container, identity=identity, ops=ops, delivery=delivery,
         notifications=notifications, jobs=jobs, companions=companions, agents=agents, integrations=integrations,
         memory=memory, video_registry=video_registry, languages=languages, slack_adapter=slack_adapter,
-        external_tasks=external_tasks)
+        external_tasks=external_tasks, project_fold=_project_fold_task(container, projects, agents))
     telegram_adapter = _build_telegram(db_client, env_config, chat=chat, container=container, identity=identity,
                                        ops=ops, languages=languages, notifications=notifications,
                                        worker_handler=worker_handler)
@@ -388,7 +390,8 @@ def _build_slack(config: dict, db_client: Any, *, container: ServiceContainer, c
                  device_sessions: DeviceSessionService,
                  facts_pin: FactsPinService,
                  external_tasks: Optional[ExternalTaskService] = None,
-                 projects: Optional[ProjectSessionService] = None) -> Tuple[ChatServices, HTTPModeAdapter]:
+                 projects: Optional[ProjectSessionService] = None,
+                 project_folds: Optional[ProjectFoldScheduler] = None) -> Tuple[ChatServices, HTTPModeAdapter]:
     """The ConversationHandler dependencies both platforms share, held once, and the Slack adapter over them and the
     notifications' Slack app. The fallback service (Smart failed or timed out → Quick → a synthetic apology) is built
     here for the chat handlers only."""
@@ -424,6 +427,7 @@ def _build_slack(config: dict, db_client: Any, *, container: ServiceContainer, c
         task_send_buttons=memory.task_send_buttons,
         guide_page_url=boot.deploy_topology.cabinet_guide_url,
         projects=projects,
+        project_folds=project_folds,
     )
     slack_adapter = SlackAdapterFactory.create_adapter(
         app=notifications.slack_app,
@@ -447,7 +451,8 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
                           jobs: BackgroundJobs, companions: Companions, agents: Agents, integrations: Integrations,
                           memory: Memory, video_registry: ProviderRegistry, languages: Languages,
                           slack_adapter: HTTPModeAdapter,
-                          external_tasks: Optional[ExternalTaskService]) -> WorkerHandler:
+                          external_tasks: Optional[ExternalTaskService],
+                          project_fold: Optional[ProjectFold] = None) -> WorkerHandler:
     """`/worker`: Cloud Tasks is at-least-once, so claims keyed by task name stop a redelivered task from running twice
     (a claim whose attempt died is taken over by the retry; the 1 h TTL is garbage collection and the done-window, not
     the liveness rule). Built after the Slack adapter, whose queued-event entry it takes."""
@@ -491,8 +496,17 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
             language_service=languages.resolver, system_default_language=languages.system_default,
             account_repo=identity.account_repo, geo_mark_turn=slack_adapter.handle_geo_mark_turn,
             external_tasks=external_tasks, workspace=container.workspace_service,
-            memory_inbox=memory.memory_inbox, effective_config=container.config_service.effective_for),
+            memory_inbox=memory.memory_inbox, effective_config=container.config_service.effective_for,
+            project_fold=project_fold),
     )
+
+
+def _project_fold_task(container: ServiceContainer, projects: Projects, agents: Agents) -> Optional[ProjectFold]:
+    """The `project_fold` runner's parts; None without a workspace (the task then answers 501)."""
+    if container.workspace_service is None or container.workspace_store is None:
+        return None
+    return build_project_fold(projects=projects, workspace=container.workspace_service,
+                              workspace_store=container.workspace_store, factory=agents.factory)
 
 
 def _build_telegram(db_client: Any, env_config: EnvironmentConfig, *, chat: ChatServices, container: ServiceContainer,

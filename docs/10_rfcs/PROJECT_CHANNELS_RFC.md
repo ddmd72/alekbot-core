@@ -492,6 +492,42 @@ event at error level. Nothing is shown to the user, and nothing is lost.
 `build_worker_tasks`, listed in `docs/07_deployment/SCHEDULERS.md`) and a new entry point: it reads the stored user
 fresh and skips an inactive user (`tests/unit/test_locked_user_entry_points.py`).
 
+**Delta as built (2026-12-02, slice B4).** Where the text above and the code differ, the code is this:
+- *Fold id.* One random id per stored output (`PendingFold.fold_id`), not `"{project}:{generation}"`: a fold abandoned
+  in a generation and called again must not meet its predecessor's stamped writes.
+- *Stale frame (D10).* No rebuild from the project's setting: a frame the agent cannot use (`fold_stale_frame`,
+  `fold_no_frame`) answers 200 `stale_frame` with nothing called, stored or written; the next owner turn saves a frame
+  that resolves, and its own trigger folds.
+- *The check failure goes back as a block.* The second call carries a `check_failures` block (the last block of
+  `FOLD_BLOCK_ORDER`); a second failure stores and writes nothing and answers 503 under the delivery cap
+  (`MAX_FOLD_DELIVERIES`, then 200 `failed`).
+- *Inputs and re-apply.* The pending fold stores the generation of every file it read (`run_inputs`) and the log lines
+  of its base computation; a redelivery recomputes from those versions, never from the live files, and keeps a record
+  per path (`landed`, `skipped`, extra log lines). Order: `state.md`, the registries, the notes, then `log.md` last
+  (its lines include what a conflict recompute added, e.g. `[quarantined]`), then the archive, then the cut. A path
+  deleted during the fold is skipped and never recreated.
+- *Conflicts.* A foreign version of a path the fold replaces is met by applying the stored output to it (no three-way
+  merge). When that recompute fails, or the version the fold read is gone from the history, the fold is abandoned
+  while nothing of it landed (200 `abandoned`; the next trigger calls afresh); after a path landed the outside edit
+  wins: the path is skipped and the owner gets one warning notice after the cut. An append path appends onto the live
+  version.
+- *The registry baseline.* The cut stores each live registry (`registry_baseline`, same commit as the snapshot): as
+  written; a skipped one with the previous baseline, so the next fold applies this session's changes to it once; an
+  untouched one as read, or, that version gone, the previous baseline or the live text. The next fold reads `seen` from
+  it, never from version history (the bucket deletes noncurrent versions). Only a deleted registry is left out, and a
+  recreated one is folded as new. A stored output that fails its checks on the inputs found now is abandoned while
+  nothing landed; after a path landed, the files whose input is gone are skipped when every violation is about them,
+  else the fold fails and the owner is told once per stored output (as when leaving turns are still missing at the
+  delivery cap). `log.md` carries no line about a skipped file and is composed from the path records as stored then. A later generation without a baseline
+  fails closed (200 `failed`, owner notice). The snapshot plus the baseline must fit one commit (`MAX_CUT_BYTES`,
+  9 MiB): past it the fold stores nothing and the owner is told.
+- *The archive guard.* The fold loads every leaving turn before any write; a missing one answers 503 with nothing
+  written, archived or cut.
+- *Who writes `state.md`.* The fold, and the module attach's structural insert (C2); no model command
+  (`parse_workspace_path(..., by_model=True)` refuses it with a `Tool note:` saying why). C2 must refuse an attach while
+  a pending fold exists, since the fold re-applies its stored output over the attach's version.
+- *Last resort* (above) is not built in B4.
+
 ### 5.6 Binding: `$project`
 
 - `$project <slug> <type> [module[:param=value,...] ...]` in a Slack channel: binds the channel to the user's project `<slug>`; if no

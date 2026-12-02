@@ -781,6 +781,12 @@ deploy key unless stated; set one by hand only for a test, a lasting value goes 
   carries `tool_result_choices`, the model's keep-full or short-form choice per tool result, and the stored turn's prompt
   text is built from it (the full results stay in the turn). Off, the schema and the stored text are as before
   (`docs/10_rfcs/PROJECT_CHANNELS_RFC.md` §5.2 "Trimming tool results"). Turn it on only after measuring the fold.
+- **Project fold triggers.** `PROJECT_FOLD_IDLE_S` (main service; default 3300 s) delays the idle fold enqueued after
+  each owner turn of a workroom; `PROJECT_FOLD_CEILING_TOKENS` (default 150000) is the prompt size of a turn's last model
+  call, every input leg, above which the ceiling fold is enqueued at once. Both are read once when the graph is built
+  (`src/composition/project_setup.py::fold_knob`, passed into `ProjectFoldScheduler`, so a change needs a new revision;
+  an unparsable or negative value is the default with one WARNING; no deploy key). The fold itself:
+  `docs/07_deployment/SCHEDULERS.md` § Tasks without a Scheduler job.
 - **Memory telemetry.** `MEMORY_TELEMETRY=off` and `MEMORY_SAMPLE_INTERVAL_S` (§ Memory telemetry sink above).
 
 **Drive indexing.**

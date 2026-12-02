@@ -94,8 +94,10 @@ from ..services.channel_binding_service import ChannelBindingService
 from ..domain.channel_binding import ChannelBinding
 from ..domain.session_mode import SessionMode
 from ..domain.project import (
-    UNANSWERED_FALLBACK, HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, RequestFrame, project_session_id,
+    UNANSWERED_FALLBACK, HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, ProjectTurn, RequestFrame,
+    project_session_id,
 )
+from ..domain.project_fold_task_keys import FoldTrigger
 from ..domain.project_tool_activity import build_turn_prompt_text
 from ..domain.project_turn_keys import (
     FALLBACK_ANSWER_METADATA_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY,
@@ -222,6 +224,7 @@ class ConversationHandler(ConversationHandlerPort):
         self._skill_service = commands.skills
         self._long_turns = long_turn_service
         self._projects = commands.projects   # project channels (PROJECT_CHANNELS_RFC §5.1)
+        self._project_folds = commands.project_folds   # the fold's triggers (§5.5)
         self._memory_facts = commands.memory_facts
         self._external_tasks = commands.external_tasks   # `$task send` (EXTERNAL_TASK_QUEUE_RFC §5.3)
         self._task_send_buttons = commands.task_send_buttons   # the Slack Send button on a held task's command message
@@ -1319,6 +1322,14 @@ class ConversationHandler(ConversationHandlerPort):
         if turn is not None and isinstance(frame, RequestFrame):
             await self._save_request_frame(mode, frame.model_copy(
                 update={"owner_seq": turn.seq, "saved_at": datetime.now(timezone.utc)}))
+        await self._schedule_folds(mode, turn)
+
+    async def _schedule_folds(self, mode: SessionMode, turn: Optional[ProjectTurn]) -> None:
+        """The idle (and, past the ceiling, the ceiling) fold of a stored owner turn, after its frame is stored, inside
+        this turn's request (PROJECT_CHANNELS_RFC §5.5). The scheduler never raises."""
+        if self._project_folds is None or turn is None or mode.project_owner_id is None or mode.project_slug is None:
+            return
+        await self._project_folds.after_owner_turn(mode.project_owner_id, mode.project_slug, turn)
 
     async def _save_request_frame(self, mode: SessionMode, frame: RequestFrame) -> None:
         """Keep the owner turn's request frame for the fold (PROJECT_CHANNELS_RFC §5.5). Only an owner turn's: member
@@ -1338,12 +1349,14 @@ class ConversationHandler(ConversationHandlerPort):
         if not text.strip() or self._projects is None or mode.project_owner_id is None or mode.project_slug is None:
             return
         try:
-            await self._projects.append_unanswered_owner_turn(
+            turn = await self._projects.append_unanswered_owner_turn(
                 mode.project_owner_id, mode.project_slug, turn_id=turn_id,
                 started_at=started_at or datetime.now(timezone.utc), text=text, reason=UNANSWERED_FALLBACK)
             self._log_project_turn("owner_unanswered", mode.project_slug)
         except Exception:
             logger.error("[ProjectTurn] unanswered owner message not stored for %s", mode.project_slug, exc_info=True)
+            return
+        await self._schedule_folds(mode, turn)
 
     async def _post_review_reply_answer(
         self, context: MessageContext, response_channel: ResponseChannel, mode: SessionMode,
@@ -1930,6 +1943,9 @@ class ConversationHandler(ConversationHandlerPort):
             elif command.split()[:1] == ["pin"]:
                 await self._handle_pin_command(command, context, response_channel)
 
+            elif command in ("new", "reset") and await self._request_project_fold(context, response_channel):
+                pass    # the owner's project channel: the session is folded instead (PROJECT_CHANNELS_RFC §5.5)
+
             elif command in ("new", "reset"):
                 # Topic marker — acknowledged by bot. SlackChannelHistorySource
                 # uses these as history boundaries (fetch stops at marker), but only
@@ -1986,6 +2002,20 @@ class ConversationHandler(ConversationHandlerPort):
         if not self._guide_page_base:
             return None
         return f"{self._guide_page_base}?lang={context.language}"
+
+    async def _request_project_fold(self, context: MessageContext, response_channel: ResponseChannel) -> bool:
+        """`$new`/`$reset` by the owner in a project's workroom: the fold is enqueued now (trigger `new`) and
+        acknowledged; True. Any other channel or sender: False (the topic marker path)."""
+        if self._project_folds is None:
+            return False
+        project = await self._project_history_id(context)
+        if project is None:
+            return False
+        slug = project[1]
+        await self._project_folds.request(context.user_id, slug, FoldTrigger.NEW)
+        await response_channel.send_message(
+            self._ui_string(context, UIMessage.PROJECT_FOLD_REQUESTED, slug=slug), thread_id=context.thread_id)
+        return True
 
     async def _new_topic_takes_effect(self, context: MessageContext) -> bool:
         """True only where a `$new`/`$reset` marker bounds history: a Slack channel bound to a non-companion agent."""

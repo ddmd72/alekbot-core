@@ -18,6 +18,7 @@ from src.services.disabled_task import DisabledTask
 from src.services.start_daily_email_review_task import StartDailyEmailReviewTask
 from src.services.execute_reminder_task import ExecuteReminderTask
 from src.composition.memory_inbox_setup import MemoryInbox
+from src.composition.project_fold_setup import ProjectFold
 from src.composition.worker_setup import build_worker_tasks
 from src.domain.memory_inbox_task_keys import FINAL_TASK, SWEEP_TASK, TRIAGE_TASK
 from src.domain.ui_messages import UIMessage
@@ -25,6 +26,7 @@ from src.handlers.worker_handler import WorkerHandler
 from src.services.memory_inbox_final_task import MemoryInboxFinalTask
 from src.services.memory_inbox_sweep_task import MemoryInboxSweepTask
 from src.services.memory_inbox_triage_task import MemoryInboxTriageTask
+from src.services.project_fold_task import ProjectFoldTask
 from tests.support.memory_inbox_rhythm import (
     UTC, FakePass, Languages, Notifier, ProfileStep, Rig, final_outcome, triage_outcome,
 )
@@ -36,7 +38,7 @@ from src.services.video_generation_polling_task import VideoGenerationPollingTas
 _TASK_TYPES = {"execute_reminder", "video_generation_polling", "deep_research_failed",
                "start_daily_email_review", "daily_email_review", "billing_daily_summary", "geo_mark_turn",
                "external_task_timer", "external_task_deliver", "external_task_wake",
-               "memory_inbox_triage", "memory_inbox_final", "memory_inbox_sweep"}
+               "memory_inbox_triage", "memory_inbox_final", "memory_inbox_sweep", "project_fold"}
 
 
 class _Factory:
@@ -304,3 +306,25 @@ async def test_the_handler_dispatches_a_sweep_task_to_the_runner_and_it_enqueues
 
     assert (body, status) == ({"expired": 0, "triage_enqueued": 1, "final_backstop": 0}, 200)
     assert [call["task_type"] for call in world.queue.created] == [TRIAGE_TASK]
+
+
+# --- the project fold (PROJECT_CHANNELS_RFC §5.5): its runner from the bundle's parts, or a refusal without a workspace
+
+def test_with_the_fold_bundle_the_fold_runner_holds_the_bundles_parts_and_the_shared_services():
+    bundle = ProjectFold(store=object(), files=object(), packages=object(), run_fold=object(),  # type: ignore[arg-type]
+                         agent_budget_s=1320.0)
+    deps = _deps(object(), project_fold=bundle)
+
+    runner = build_worker_tasks(**deps)["project_fold"]
+
+    assert type(runner) is ProjectFoldTask
+    assert runner._store is bundle.store and runner._files is bundle.files and runner._packages is bundle.packages
+    assert runner._run_fold is bundle.run_fold and runner._agent_budget_s == 1320.0
+    assert runner._users is deps["user_repo"] and runner._notifications is deps["notification_service"]
+
+
+async def test_without_the_fold_bundle_the_fold_task_answers_501():
+    tasks = build_worker_tasks(**_deps(object()))
+
+    assert type(tasks["project_fold"]) is DisabledTask
+    assert await tasks["project_fold"]({"user_id": "u1"}, {}) == ({"error": "workspace not configured"}, 501)

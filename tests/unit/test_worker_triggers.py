@@ -75,8 +75,11 @@ def test_the_trigger_set_is_the_twelve_scheduler_types_and_the_enqueue_only_ones
         "telegram_update", "execute_reminder", "setup_microsoft_todo", "reindex_task_list", "renew_task_subscriptions",
         "daily_email_review", "deep_research_failed", "drive_sync", "fact_review",
         "interactive_choice", "geo_mark_turn", "external_task_timer", "external_task_deliver",
-        "external_task_wake", "memory_inbox_triage", "memory_inbox_final",
+        "external_task_wake", "memory_inbox_triage", "memory_inbox_final", "project_fold",
     }
+    # PROJECT_CHANNELS_RFC §5.5: the fold is enqueued by its trigger scheduler alone (idle, ceiling, `$new`, unbind)
+    assert {s.where.rsplit(":", 1)[0] for s in wt.enqueue_sites() if s.task_type == "project_fold"} == {
+        "src/services/project_fold_scheduler.py"}
 
 
 # ----------------------------------------------------------------------------- the extractor's own tests
