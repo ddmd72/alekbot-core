@@ -74,8 +74,13 @@ async def test_a_project_reads_with_its_cost_and_its_state_and_names_its_channel
                            f"x1 the main setting's price); channel: <#{P2}>; folds so far: 0; a fold is being written "
                            "now: no.")
     assert "Passport (as this session started):\n-" in view
-    assert "here" not in (await world.service.project_view(U, unbound(), SLUG)).split("channel: ")[1][:20]
-    assert "channel: another channel;" in await world.service.project_view(U, unbound(), SLUG)
+    # A channel bound to nothing may be read by other people: only that the project exists and its type, never its
+    # channel, model, Brief, Passport or next step.
+    elsewhere = await world.service.project_view(U, unbound(), SLUG)
+    assert elsewhere == (f"Project {SLUG}: type goal. In a channel bound to nothing only that it exists and its type "
+                         "are read.")
+    assert [part in elsewhere for part in (P2, "channel:", "model:", "Brief", "Passport", "Next step", "next step")] == [
+        False] * 7
     assert "channel: this channel;" in await world.service.project_view(U, in_project(channel=P2), None)
 
 
