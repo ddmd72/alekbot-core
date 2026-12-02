@@ -379,14 +379,18 @@ class AgentContextBuilder:
         config: EffectiveConfig,
         settings: "ComplexitySettings",
         cache_lifetime: CacheLifetime = CacheLifetime.STANDARD,
+        apply_model_pin: bool = True,
     ) -> AgentExecutionContext:
         """
         Build execution context using dynamically resolved complexity settings.
         Overrides tier and (optionally) provider; all other logic identical to build().
+        ``apply_model_pin=False`` ignores the owner's main model pin: a project's own execution setting (provider and
+        tier chosen for that channel) must not be replaced by a model the owner pinned for the main Smart.
         """
         provider_name = settings.provider_override or self.resolve_provider_name(agent_type, config)
         return self._build(
             agent_type, config, provider_name, settings.tier or config.agent_tier(agent_type), cache_lifetime,
+            apply_model_pin=apply_model_pin,
         )
 
     def resolve_next_provider(
@@ -396,6 +400,7 @@ class AgentContextBuilder:
         tier: PerformanceTier,
         attempted: set[str],
         cache_lifetime: CacheLifetime = CacheLifetime.STANDARD,
+        apply_model_pin: bool = True,
     ) -> Optional[AgentExecutionContext]:
         """Resolve a full execution context on the next allowed provider not yet
         attempted and whose breaker is closed, preserving ``tier``.
@@ -411,7 +416,7 @@ class AgentContextBuilder:
         single-provider fallback all wired); a provider that fails to resolve is
         skipped, mirroring the single-fallback path in ``_build``. Note ``_build``
         applies ``config.model_pin`` — a cross-provider model pin carries
-        over (pre-existing in ``resolve_for_task`` + provider_override; rare).
+        over (rare) — unless ``apply_model_pin`` is False (a project turn: its own setting wins).
 
         Returns ``None`` when every allowed provider is exhausted (caller then
         drops to the Quick fallback).
@@ -425,7 +430,7 @@ class AgentContextBuilder:
             if self._resilience_port.is_provider_open(name):
                 continue
             try:
-                return self._build(agent_type, config, name, tier, cache_lifetime)
+                return self._build(agent_type, config, name, tier, cache_lifetime, apply_model_pin)
             except Exception:
                 logger.warning(
                     "llm_rotation_provider_unavailable",
@@ -444,6 +449,7 @@ class AgentContextBuilder:
         provider_name: str,
         tier: PerformanceTier,
         cache_lifetime: CacheLifetime = CacheLifetime.STANDARD,
+        apply_model_pin: bool = True,
     ) -> AgentExecutionContext:
         """Shared context assembly for build() and resolve_for_task()."""
         strategy = AgentProviderStrategy.get_strategy(agent_type)
@@ -454,7 +460,7 @@ class AgentContextBuilder:
         provider = self.registry.get(provider_name)
         capabilities = provider.get_capabilities()
 
-        model_override = config.model_pin(agent_type)
+        model_override = config.model_pin(agent_type) if apply_model_pin else None
         model_name = model_override or provider.get_model_for_tier(tier)
 
         # Apply caching strategy (transparent to agents)

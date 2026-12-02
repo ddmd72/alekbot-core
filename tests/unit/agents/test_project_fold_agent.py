@@ -76,7 +76,7 @@ class Resolver:
                  capabilities: Optional[ProviderCapabilities] = None) -> None:
         self.seen: List[Dict[str, Any]] = []
 
-        def resolve_for_task(agent_type, config, settings, cache_lifetime=CacheLifetime.STANDARD):
+        def resolve_for_task(agent_type, config, settings, cache_lifetime=CacheLifetime.STANDARD, apply_model_pin=True):
             self.seen.append({"agent_type": agent_type, "settings": settings, "cache_lifetime": cache_lifetime})
             return AgentExecutionContext(
                 agent_type=agent_type, provider=llm, model_name=model, tier=PerformanceTier.PERFORMANCE,
