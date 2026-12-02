@@ -1473,7 +1473,7 @@ class TestProjectReminderFire:
         world = await self._world()
         self._owner_identity(world)
         await self._fire(world)
-        assert all("<@U0OWNER1>" not in text for _, _, text in world.channels.sent)
+        assert world.channels.sent and all("<@U0OWNER1>" not in text for _, _, text in world.channels.sent)
 
     async def test_an_unbound_project_fires_in_the_primary_as_an_ordinary_reminder(self):
         world = await self._world(bound=False)
