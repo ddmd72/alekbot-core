@@ -114,13 +114,14 @@ word for word into the next session. Code applies the edits, rebuilds the state 
 list and checks the result before anything is written: every heading present in order, nothing lost by accident, the
 size within its cap, every item number accounted for.
 
-A fold that succeeds posts nothing into the project channel, and the next session simply continues in context. A
+A fold that succeeds with nothing to report posts nothing, and the next session simply continues in context. A
 failure is first the system's problem: the fold is retried, the previous files stay, and the session keeps growing
 until a fold succeeds. The owner is told only what retrying cannot fix, in the project's own channel (the main chat
-only for a project that no longer has one, after `$project off`), and never once per attempt: when the project cannot fold at all (a missing baseline of its registers, files grown past
-what one save holds, the workspace refusing a write), once for each reason in each session generation; when one stored
-fold answer can no longer finish, once for that answer and reason; and, after a fold that repaired a defect or left a file as
-someone else had just changed it, one note listing what it did.
+only for a project that no longer has one), and never once per attempt: when the project cannot fold at all (a
+missing baseline of its registers, files grown past what one save holds, the workspace refusing a write), once for
+each reason in each session generation; when one stored fold answer can no longer finish, once for that answer and
+reason; and, after a fold that repaired a defect or left a file as someone else had just changed it, one note listing
+what it did. A fold may also propose a new brief or rules (below).
 
 Why it is built this way. A model asked to rewrite a whole document shrinks it and loses detail; edits by stable
 number, checked by code, do not. Anything derived from dates or counts (the passport, what is due, review dates) is
@@ -145,12 +146,12 @@ computed by code, never left to the model's text.
 The brief and the rules steer every later session, so the assistant never writes them; it only drafts. When the owner
 asks for a change, or settles in the project channel something the brief or the rules should say, the assistant
 prepares the whole new text; the fold may propose one too after reading the session. The owner gets, in the project's
-channel, the new text as a file, a line saying why, and the command `$project save CODE` with a Save button. Nothing
+channel, the new text as a file, a line saying why, and a save command with a Save button. Nothing
 changes until the owner presses Save or sends the command; the new text then holds from the owner's next message (if
 the project is being folded at that moment, once the fold is done). A draft is refused before it reaches the owner
 when it is empty, too long (the brief 4,000 characters, the rules 8,000), the same as the current text, would break
 the state file, or fails the safety check; a save is refused when the text was changed after the draft was made, and
-an unused draft expires after a week. Why it is built this way: `decisions/project_owner_texts_by_draft.md`.
+an unused draft expires after a week. Why it is built this way: the decision record listed at the end of this page.
 
 ## What other people in the channel see
 
