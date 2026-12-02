@@ -53,6 +53,22 @@ class Bindings(ChannelBindingPort):
     async def delete(self, channel_id: str) -> None:
         self.docs.pop(channel_id, None)
 
+    async def bind_if_absent(self, binding: ChannelBinding, *, replaceable_kind: Optional[str] = None) -> bool:
+        stored = self.docs.get(binding.channel_id)
+        if stored is not None and (replaceable_kind is None or stored.kind != replaceable_kind):
+            return False
+        self.docs[binding.channel_id] = binding
+        return True
+
+    async def unbind_if(self, channel_id: str, *, kind: str, owner: Optional[str] = None,
+                        slug: Optional[str] = None) -> bool:
+        stored = self.docs.get(channel_id)
+        if stored is None or stored.kind != kind or (owner is not None and stored.created_by != owner) \
+                or (slug is not None and stored.project_slug != slug):
+            return False
+        del self.docs[channel_id]
+        return True
+
 
 def project_binding(created_by: str = OWNER, **kw: Any) -> ChannelBinding:
     return ChannelBinding(channel_id=CHANNEL, agent_type="project", intent="project", created_by=created_by,
