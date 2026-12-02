@@ -86,12 +86,14 @@ def _get_json(url: str, timeout: int = 60):
         return json.loads(r.read())
 
 
-def _fetch_litellm_prices() -> dict[str, Price]:
+def _fetch_litellm_prices(cache_out: dict[str, float] | None = None) -> dict[str, Price]:
     """LiteLLM's price catalog → {model_id: (input, output)} per million tokens.
 
     A voting source: it tracks provider LIST prices, which is what we are billed.
     Keys are sometimes bare (`gpt-5.6-luna`) and sometimes provider-scoped
     (`vertex_ai/gemini-...`); both forms are indexed under the bare id.
+    When `cache_out` is given it receives {model_id: cache_read / input} for the models
+    whose entry carries a cache-read price.
     """
     url = ("https://raw.githubusercontent.com/BerriAI/litellm/main/"
            "model_prices_and_context_window.json")
@@ -109,14 +111,19 @@ def _fetch_litellm_prices() -> dict[str, Price]:
         bare = key.split("/")[-1]
         price = (round(float(v["input_cost_per_token"]) * 1e6, 4),
                  round(float(v.get("output_cost_per_token") or 0) * 1e6, 4))
-        out.setdefault(bare, price)
+        if bare not in out:
+            out[bare] = price
+            cr = v.get("cache_read_input_token_cost")
+            if cache_out is not None and cr is not None and price[0] > 0:
+                cache_out[bare] = round(float(cr) * 1e6 / price[0], 4)
     return out
 
 
-def _fetch_modelsdev_prices() -> dict[str, Price]:
+def _fetch_modelsdev_prices(cache_out: dict[str, float] | None = None) -> dict[str, Price]:
     """models.dev catalog → {model_id: (input, output)} per million tokens.
 
     The second voting source. Shape: {provider: {models: {model_id: {cost: {...}}}}}.
+    `cache_out` as in `_fetch_litellm_prices` (cost.cache_read / cost.input).
     """
     try:
         data = _get_json("https://models.dev/api.json")
@@ -130,8 +137,12 @@ def _fetch_modelsdev_prices() -> dict[str, Price]:
             cost = m.get("cost") or {}
             if cost.get("input") is None:
                 continue
-            out.setdefault(mid, (round(float(cost["input"]), 4),
-                                 round(float(cost.get("output") or 0), 4)))
+            if mid in out:
+                continue
+            out[mid] = (round(float(cost["input"]), 4), round(float(cost.get("output") or 0), 4))
+            cr = cost.get("cache_read")
+            if cache_out is not None and cr is not None and float(cost["input"]) > 0:
+                cache_out[mid] = round(float(cr) / float(cost["input"]), 4)
     return out
 
 
@@ -342,8 +353,8 @@ PROVIDERS = {
 _OR_PREFIXES = tuple(PROVIDERS.keys())
 
 
-def _first_quote(catalog: dict[str, Price], candidates: list[str]) -> Price | None:
-    """First candidate id this catalog knows about."""
+def _first_quote(catalog: dict, candidates: list[str]):
+    """First candidate id this catalog knows about (a price pair or a cache multiplier)."""
     for c in candidates:
         if c in catalog:
             return catalog[c]
@@ -364,6 +375,8 @@ def _build_report(
     modelsdev_prices: dict[str, Price],
     gemini_aliases: dict[str, str] | None = None,
     openai_aliases: dict[str, str] | None = None,
+    litellm_cache: dict[str, float] | None = None,
+    modelsdev_cache: dict[str, float] | None = None,
 ) -> str:
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     lines: list[str] = []
@@ -533,7 +546,11 @@ def _build_report(
     # Section 5: cache multiplier audit
     # -------------------------------------------------------------------
     lines.append("\n## billing.py cache audit\n")
-    lines.append("Validates `cache_read` / `cache_write` multipliers against expected values per provider.\n")
+    lines.append(
+        "Validates `cache_read` against the catalogs' own cache-read price (LiteLLM, models.dev) where one exists; "
+        "the generic per-provider multiplier is used only when no catalog has it (status says so). "
+        "`cache_write` is checked against the per-provider multiplier.\n"
+    )
     lines.append("| billing.py key | cache_read | expected | cache_write | expected | Status |")
     lines.append("|----------------|----------:|----------:|------------:|----------:|--------|")
 
@@ -548,15 +565,22 @@ def _build_report(
             continue
         cr_billed = billed.get("cache_read", 0)
         cw_billed = billed.get("cache_write", 0)
-        cr_exp = expected.get("cache_read", 0)
+        candidates = _lookup_keys(key, resolved_map)
+        cr_exp, cr_source, cr_match = price_consensus.resolve_cache_read(
+            cr_billed,
+            {
+                "LiteLLM": _first_quote(litellm_cache or {}, candidates),
+                "models.dev": _first_quote(modelsdev_cache or {}, candidates),
+            },
+            expected.get("cache_read", 0),
+        )
         cw_exp = expected.get("cache_write", 0)
-        cr_match = abs(cr_billed - cr_exp) < 0.001
         cw_match = abs(cw_billed - cw_exp) < 0.001
         if cr_match and cw_match:
-            status = "✅ match"
+            status = "✅ match" if cr_source != price_consensus.CACHE_FALLBACK else "✅ match (generic fallback)"
             c_ok += 1
         else:
-            status = "⚠️ MISMATCH"
+            status = f"⚠️ MISMATCH (cache_read vs {cr_source})" if not cr_match else "⚠️ MISMATCH"
             c_mis += 1
         cr_exp_s = f"{cr_exp:.2f}" if cr_exp else "—"
         cw_exp_s = f"{cw_exp:.2f}" if cw_exp else "—"
@@ -589,11 +613,13 @@ async def main(out_path: str) -> None:
     print(f"  {len(gemini_ids)} models")
 
     print("Fetching LiteLLM price catalog...", flush=True)
-    litellm_prices = _fetch_litellm_prices()
+    litellm_cache: dict[str, float] = {}
+    litellm_prices = _fetch_litellm_prices(litellm_cache)
     print(f"  {len(litellm_prices)} models")
 
     print("Fetching models.dev price catalog...", flush=True)
-    modelsdev_prices = _fetch_modelsdev_prices()
+    modelsdev_cache: dict[str, float] = {}
+    modelsdev_prices = _fetch_modelsdev_prices(modelsdev_cache)
     print(f"  {len(modelsdev_prices)} models")
 
     print("Loading billing.py...", flush=True)
@@ -623,6 +649,7 @@ async def main(out_path: str) -> None:
     report = _build_report(
         or_prices, openai_ids, gemini_ids, billing,
         litellm_prices, modelsdev_prices, gemini_aliases, openai_aliases,
+        litellm_cache, modelsdev_cache,
     )
 
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
