@@ -158,4 +158,10 @@ def test_every_project_text_formats_with_its_documented_fields(lang, message):
 
 
 def test_the_new_keys_are_the_documented_ones():
-    assert len(NEW_KEYS) == 47
+    assert len(NEW_KEYS) == 48
+    # The 48th: the notice of an owner turn whose project record could not be read (no model runs). Each locale has its
+    # own text, read from the locale module itself so a fallback to English cannot stand in for a missing one.
+    from src.locales import en, es, fr, uk
+    assert M.PROJECT_SETTINGS_UNREADABLE in NEW_KEYS
+    texts = [mod.UI_STRINGS[M.PROJECT_SETTINGS_UNREADABLE.value] for mod in (en, uk, fr, es)]
+    assert all(texts) and len(set(texts)) == 4
