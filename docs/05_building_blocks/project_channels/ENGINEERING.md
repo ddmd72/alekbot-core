@@ -202,8 +202,10 @@ Built: the Goal and Area types, the Catalogue and Learning modules.
   are refused for every model command (`is_fold_owned_path`), each with a `Tool note:` saying why. Only the fold writes
   `state.md` (the create copies the skeleton, a module attach inserts empty sections) and appends to `log.md`; the
   archive is written once per part (`decisions/project_owner_only_files.md`).
-- **The pinned execution covers Smart only.** Every project turn that reaches Smart (owner turns, a project's own
-  reminder runs) runs on the project's setting with the long cache lifetime. The ordinary Quick fallback of a failed
+- **The pinned execution covers Smart only, and not every run.** Owner turns and a project's own reminder runs reach
+  Smart on the project's setting with the long cache lifetime. Any other background run delivered into a workroom (an
+  async result aimed at its origin channel: an external-task delivery, a deep-research notice) reads the project
+  session but runs on the ordinary resolution, unpinned (open, for the owner: RFC §11). The ordinary Quick fallback of a failed
   project turn runs on Quick's own model and over the project history cut to Quick's window (open, for the owner);
   only an unreadable project record stops the fallback too (Flow 1, step 3).
 - **The request frame must not leave the system:** it holds a generation key inside one JSON string that the export's
