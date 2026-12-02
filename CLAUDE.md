@@ -172,7 +172,7 @@ the code (`src/agents/`, `src/adapters/`, `src/handlers/`, `src/services/`, `src
 
 Things that break silently. The deploy-substitution and `config.get()` traps are under Branching & Environment.
 - **Firestore composite indexes** (`config/firestore.indexes.json`, `make deploy-indexes`) must be `READY` before the code
-  that queries them deploys (consolidation and companion queues take the oldest batch by `created_at`; the drive mirror's
+  that queries them deploys (the consolidation queue takes the oldest batch by `created_at`; the drive mirror's
   Δ217 indexes). A missing index fails at query time, not at deploy.
 - **Firestore TTL:** never a TTL policy on the facts collection's `expires_at` (the janitor stales, never deletes; a test
   scans the tree). Records meant to vanish carry `purge_after`.

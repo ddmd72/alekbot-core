@@ -429,7 +429,7 @@ class TestOtherTurns:
     async def test_a_bound_channel_turn_never_takes_the_branch(self):
         world, fact = await world_with_question()
         binding = ChannelBinding(channel_id=CHANNEL, agent_type="domain_researcher", intent="domain_research",
-                                 created_by=USER, companion_config=None)
+                                 created_by=USER)
         rig = Rig(world, binding=binding)
 
         await rig.send(reply_context("2"))

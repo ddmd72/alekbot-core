@@ -112,9 +112,9 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
 ## Chats et notifications
 - `$primary` — fait de ce chat celui où arrivent les rappels, les revues quotidiennes et les alertes. Utilise-la quand ils arrivent au mauvais endroit. Un chat lié à un agent ou à un projet ne peut pas être principal.
 - `$agent list` — les agents auxquels un chat peut être lié.
-- `$agent NAME` — lie ce chat à un agent : chaque message lui va directement, sans passer par moi. Pratique pour un chat dédié — un tuteur, un chercheur, un compagnon. Ce que tu écris dans un chat lié n'entre pas dans ta mémoire ; un compagnon garde la sienne.
+- `$agent NAME` — lie ce chat à un agent : chaque message lui va directement, sans passer par moi. Pratique pour un chat dédié — un chercheur, par exemple. Ce que tu écris dans un chat lié n'entre pas dans ta mémoire.
 - `$agent` — indique si ce chat est lié ; `$agent off` supprime le lien.
-- `$new` (ou `$reset`) — dans un canal Slack lié à un agent qui n'est pas un compagnon, ouvre un nouveau sujet : l'agent ne voit plus les messages au-dessus. Là où cela ne change rien, je te le dis.
+- `$new` (ou `$reset`) — dans un canal Slack lié à un agent, ouvre un nouveau sujet : l'agent ne voit plus les messages au-dessus. Là où cela ne change rien, je te le dis.
 
 ## Projets
 - `$project NAME TYPE` — fait de ce canal Slack l'espace de travail d'un travail de longue haleine : `goal` pour un travail vers un résultat qui a une fin, `area` pour quelque chose que tu entretiens sans fin. Crée d'abord un nouveau canal privé pour lui et invite-moi (pas un canal public ni partagé, pas une conversation de groupe). Rien de ce qui s'y dit n'entre dans ta mémoire : cela reste dans le projet, et je garde les fichiers du projet — où en est le travail, son journal et toutes les conversations précédentes — dans `projects/NAME/` de tes fichiers de travail. NAME : lettres latines minuscules, chiffres et tirets.
@@ -142,7 +142,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
 - `$help` — cette liste.""",
     UIMessage.COMMANDS_HELP_TITLE.value: "Commandes",
     UIMessage.NEW_TOPIC_ACK.value: "Nouveau sujet. Historique effacé.",
-    UIMessage.NEW_TOPIC_NO_EFFECT.value: "Rien ne change dans ce chat : `$new` ouvre un nouveau sujet uniquement dans un canal Slack lié à un agent qui n'est pas un compagnon.",
+    UIMessage.NEW_TOPIC_NO_EFFECT.value: "Rien ne change dans ce chat : `$new` ouvre un nouveau sujet uniquement dans un canal Slack lié à un agent.",
     UIMessage.SOURCES_HEADING.value: "Sources :",
     UIMessage.CONSOLIDATION_STARTED.value: "🧠 Consolidation de la mémoire lancée…",
     UIMessage.VOICE_REQUEST_FAILED.value: "La demande n'a pas abouti.",

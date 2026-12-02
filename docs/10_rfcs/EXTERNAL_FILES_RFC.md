@@ -458,7 +458,6 @@ These same values now apply to chat, workspace, delivered and email opens, which
 | Smart | `smart_response_agent.py:572` | `eff.ctx.provider` of the current `_run` attempt (`:568`) | yes |
 | Quick (fallback and `notify` formatter) | `src/agents/core/quick_response_agent.py:242` | its own `self.llm` | yes, as a fallback |
 | DomainResearcher | `src/agents/domain_researcher_agent.py:139` | its own `self.llm` | yes, `open_file` is its only intent (`agent_manifest.py:647-649`) |
-| Tutor | `src/agents/tutor_agent.py:191` | its own `self.llm` | no (`search_web` only) |
 | Drive specialist | its own loop | none: passes on the key it received (A5) | yes, every drive open |
 
 Lelik's `dispatch` passes no key; its allowlist has no `open_file`. The declaration stays valid for the transcript:

@@ -95,11 +95,11 @@ async def test_a_lazy_agent_has_its_coordinator_prompt_store_and_quota_service_w
         seen[agent.agent_id] = (agent.coordinator, agent._prompt_content_store, agent._quota_service)
         real_register(agent)
 
-    app.coordinator.unregister_agent("tutor_agent_u1")
+    app.coordinator.unregister_agent("domain_researcher_agent_u1")
     app.coordinator.register_agent = recording_register
     try:
-        assert await factory.create_agent_on_demand("tutor", "u1") is True
+        assert await factory.create_agent_on_demand("domain_researcher", "u1") is True
     finally:
         app.coordinator.register_agent = real_register
 
-    assert seen == {"tutor_agent_u1": (app.coordinator, factory.prompt_content_store, factory.quota_service)}
+    assert seen == {"domain_researcher_agent_u1": (app.coordinator, factory.prompt_content_store, factory.quota_service)}

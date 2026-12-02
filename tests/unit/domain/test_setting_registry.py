@@ -81,11 +81,11 @@ def test_only_a_change_that_widens_access_or_sends_data_out_needs_a_proof(key, o
 
 
 @pytest.mark.parametrize("key, level, member, value, invalid", [
-    ("intent_access", Level.USER, "tutor_chat", False, None),
-    ("intent_access", Level.SYSTEM, "tutor_chat", None, None),
+    ("intent_access", Level.USER, "domain_research", False, None),
+    ("intent_access", Level.SYSTEM, "domain_research", None, None),
     ("intent_access", Level.USER, None, False, Invalid.MEMBER_REQUIRED),
     ("intent_access", Level.USER, "ask_alek", False, Invalid.UNKNOWN_MEMBER),
-    ("intent_access", Level.USER, "tutor_chat", 1, Invalid.BAD_VALUE),
+    ("intent_access", Level.USER, "domain_research", 1, Invalid.BAD_VALUE),
     ("external_tasks_enabled", Level.ACCOUNT, None, True, None),
     ("external_tasks_enabled", Level.ACCOUNT, None, "true", Invalid.BAD_VALUE),
     ("whitelist_emails", Level.SYSTEM, "robin@example.net", True, None),
@@ -105,8 +105,8 @@ def test_validation(key, level, member, value, invalid):
 def test_set_members_are_normalized_and_paths_follow_the_storage():
     emails, intents = declaration("whitelist_emails"), declaration("intent_access")
     assert emails.member_format is MemberFormat.EMAIL and emails.normalize_member(" Robin@Example.net ") == "robin@example.net"
-    assert [intents.stored_path(level, "tutor_chat") for level in Level] == [
-        "intent_access.tutor_chat", "account_defaults.intent_access.tutor_chat", "config.intent_access.tutor_chat"]
+    assert [intents.stored_path(level, "domain_research") for level in Level] == [
+        "intent_access.domain_research", "account_defaults.intent_access.domain_research", "config.intent_access.domain_research"]
     assert declaration("external_tasks_enabled").stored_path(Level.USER) == "config.external_tasks_enabled"
 
 

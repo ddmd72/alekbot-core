@@ -40,7 +40,7 @@ command, a separate step called the fold condenses the session into the project'
 session short and in context. Nothing folded away is lost: it moves whole into the project's transcript archive, which
 the assistant can search.
 
-What it is not. It is not a second agent with a second memory: the text tutor that tried that is being retired in its
+What it is not. It is not a second agent with a second memory: the text tutor that tried that was removed in its
 favour. It is not a place where life facts are learned: a project channel never feeds the memory of facts about the
 owner. And it is not a shared assistant: other people may sit in the channel, but the assistant answers the owner only.
 

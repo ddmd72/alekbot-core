@@ -146,7 +146,6 @@ line of `wiring_none_ledger.txt` are the reviewer's decision. These are `slow` t
 One primary test file per agent, `test_foo_agent.py` in `tests/unit/agents/` (where a test goes: `tests/CLAUDE.md`, "Where a test
 goes"). Cover `can_handle`, the happy path, an empty query, an LLM exception, and a prompt-builder failure that must
 return `AgentResponse.failure` (the test asserts `status == FAILED` and the error text; model it on
-`test_execute_prompt_builder_failure` in `tests/unit/agents/test_tutor_agent.py`, or
 `test_a_prompt_build_failure_fails_without_calling_the_model` in `tests/unit/agents/test_compute_agent.py`). Script the
 model with `tests/support/scripted_llm.py` and assert the outcome, not the call (`tests/CLAUDE.md`); a new descriptor
 needs no test of its own beyond the guards above.

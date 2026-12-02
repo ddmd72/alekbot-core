@@ -96,7 +96,7 @@ class Expect(NamedTuple):
 # The payload of every enqueue-site type: the fields its handler reads. Scheduler types post their literal script body.
 ENQUEUE_PAYLOADS: Dict[str, dict] = {
     "consolidation": {"user_id": "u1"},
-    "companion_consolidation": {"session_id": "u1:C1"},
+    "companion_consolidation": {"session_id": "u1:C1"},   # retired: the body a task queued before the deploy carries
     "renew_task_subscriptions": {"user_id": "u1"},
     "execute_reminder": {"note_id": "n1", "user_id": "u1", "due_at": "2026-10-23T08:00:00+00:00"},
     "agent_execution": {"agent_id": "no_such_agent", "intent": "nothing", "query": "", "context": {"user_id": "u1", "account_id": "a1"}},
@@ -125,6 +125,13 @@ ENQUEUE_PAYLOADS: Dict[str, dict] = {
     "project_fold": {"user_id": "u1", "slug": "demo-project", "generation": 0, "trigger": "idle", "seq": 1},
 }
 
+# A retired type's body that a live scheduler job still posts though the script no longer names the job (it would bring
+# a deleted job back): the hourly companion sweep, until the owner deletes it (PROJECT_CHANNELS_RFC §8). Sent like a
+# scheduler body, with no task name.
+RETIRED_SCHEDULER_BODIES: Dict[str, dict] = {
+    "sweep_companion_consolidation": {"task_type": "sweep_companion_consolidation"},
+}
+
 # The pinned answer of every task type, from the boot with the deploy's environment, an empty database and the rows' seed
 # (`_seed_rows`: u1's To Do and Gmail credentials, one running indexing job, the `quick` prompt profile) (P9).
 # Every row that is not a plain 200 names its cause; none of them is a configuration refusal.
@@ -149,11 +156,15 @@ MATRIX: Dict[str, Expect] = {
     "start_drive_sync": Expect(200, {"alerts": 0, "candidates": 0, "continuing": 0, "enqueued": 0, "errors": 0, "notices": 0, "skipped": 0}),
     "start_email_indexing": Expect(200, {"skipped": 1, "started": 0},
                                    log="[EmailIndexing] start_indexing_for_eligible_users: started=0, skipped=1"),
-    "sweep_companion_consolidation": Expect(200, {"swept": 0}),
+    # Retired with the text tutor (PROJECT_CHANNELS_RFC §8): the live hourly job still posts it (RETIRED_SCHEDULER_BODIES);
+    # nothing is done.
+    "sweep_companion_consolidation": Expect(200, {"status": "retired"}, log="[Worker] retired task type (companion extraction), nothing to do"),
     "sweep_consolidation": Expect(200, {"swept": 0}),
     # enqueue sites
     "consolidation": Expect(200, {"status": "ok"}),
-    "companion_consolidation": Expect(200, {"status": "ok"}),
+    # Retired with the text tutor (PROJECT_CHANNELS_RFC §8): no site enqueues it, a task queued before the deploy may
+    # still arrive; nothing is done.
+    "companion_consolidation": Expect(200, {"status": "retired"}, log="[Worker] retired task type (companion extraction), nothing to do"),
     "renew_task_subscriptions": Expect(200, {"status": "ok"}),
     "execute_reminder": Expect(200, {"status": "note_gone"}),
     "telegram_update": Expect(200, {"ok": True}),
@@ -338,7 +349,7 @@ async def _probe(app: quart.Quart, served: Any, boot: Boot, caplog: pytest.LogCa
 
     client = app.test_client()
     bodies = worker_triggers.scheduler_task_types()
-    payloads = {**bodies, **{t: {"task_type": t, **p} for t, p in ENQUEUE_PAYLOADS.items()}}
+    payloads = {**bodies, **RETIRED_SCHEDULER_BODIES, **{t: {"task_type": t, **p} for t, p in ENQUEUE_PAYLOADS.items()}}
     for task_type, body in sorted(payloads.items()):
         start = len(caplog.records)
         connects = len(boot.connects)
@@ -803,8 +814,11 @@ def test_an_unpinned_or_unsent_task_type_is_a_problem():
 
 
 def test_the_matrix_pins_exactly_the_triggers_the_deploy_sends():
-    sent = set(worker_triggers.scheduler_task_types()) | set(ENQUEUE_PAYLOADS)
+    scheduler = set(worker_triggers.scheduler_task_types())
+    sent = scheduler | set(RETIRED_SCHEDULER_BODIES) | set(ENQUEUE_PAYLOADS)
     assert set(MATRIX) == sent == worker_triggers.dispatch_branches()
+    assert set(RETIRED_SCHEDULER_BODIES) <= set(worker_triggers.RETIRED)
+    assert not set(RETIRED_SCHEDULER_BODIES) & (scheduler | set(ENQUEUE_PAYLOADS))
 
 
 def test_a_video_poll_that_connected_is_a_problem():

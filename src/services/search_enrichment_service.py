@@ -338,9 +338,7 @@ class SearchEnrichmentService(SearchEnrichmentPort):
         """
         Apply Reciprocal Rank Fusion to merge multi-query results.
 
-        Delegates to domain/rrf.py — the generic, entity-agnostic implementation
-        shared with the companion memory context-assembler
-        (docs/10_rfcs/COMPANION_AGENTS_RFC.md §6).
+        Delegates to domain/rrf.py — the generic, entity-agnostic implementation.
         """
         from ..domain.rrf import apply_rrf_ranking
         return apply_rrf_ranking(query_results, key_fn=lambda f: f.fact_id, k=k)

@@ -13,7 +13,7 @@ from src.domain.language import LanguageCode
 from src.domain.messaging import MessageContext
 from src.domain.ui_messages import UIMessage
 from src.handlers.conversation_handler import ConversationHandler
-from src.infrastructure.agent_manifest import DOMAIN_RESEARCHER, TUTOR
+from src.infrastructure.agent_manifest import DOMAIN_RESEARCHER, WEB_SEARCH
 from src.infrastructure.agent_registry import AgentRegistry
 from src.services.channel_binding_service import ChannelBindingService
 from src.services.localization_service import LocalizationService
@@ -46,7 +46,7 @@ class Racing(FirestoreChannelBindingAdapter):
 def world(kit_db):
     adapter = Racing(kit_db(), SimpleNamespace(firestore_collection_prefix="eval_"))
     registry = AgentRegistry()
-    registry.register(TUTOR)
+    registry.register(WEB_SEARCH)
     registry.register(DOMAIN_RESEARCHER)
     coordinator = MagicMock()
     coordinator._registry = registry
@@ -66,27 +66,27 @@ async def _agent(world, arg: str) -> str:
 
 
 async def test_agent_binds_a_free_channel_and_rebinds_an_agent_channel(world):
-    assert (await _agent(world, "tutor")).startswith("Channel bound to `tutor`")
-    assert (await world.adapter.get(CHANNEL)).agent_type == "tutor"
+    assert (await _agent(world, "web_search")).startswith("Channel bound to `web_search`")
+    assert (await world.adapter.get(CHANNEL)).agent_type == "web_search"
     assert (await _agent(world, "domain_researcher")).startswith("Channel bound to `domain_researcher`")
     assert (await world.adapter.get(CHANNEL)).agent_type == "domain_researcher"
 
 
 async def test_a_project_binding_written_before_the_bind_survives(world):
     world.adapter.race = True
-    assert await _agent(world, "tutor") == LOCKED
+    assert await _agent(world, "web_search") == LOCKED
     assert await world.adapter.get(CHANNEL) == PROJECT
 
 
 async def test_agent_off_unbinds_an_agent_channel_and_answers_as_before_on_a_free_one(world):
-    await _agent(world, "tutor")
+    await _agent(world, "web_search")
     assert await _agent(world, "off") == "Channel unbound. Normal routing restored."
     assert await world.adapter.get(CHANNEL) is None
     assert await _agent(world, "off") == "Channel unbound. Normal routing restored."
 
 
 async def test_a_project_binding_written_before_the_unbind_survives(world):
-    await _agent(world, "tutor")
+    await _agent(world, "web_search")
     world.adapter.race = True
     assert await _agent(world, "off") == LOCKED
     assert await world.adapter.get(CHANNEL) == PROJECT

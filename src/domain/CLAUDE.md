@@ -15,10 +15,7 @@
   (`adapters/firestore_session_store.py`); past it the oldest batches are dropped without a hand-off, the one lossy path. Lowering a window lowers the ceiling with it, so sessions whose
   hand-offs keep failing can pass it at once; planned batches keep the sizes they were first formed with
   (`consolidation_window.py`).
-- **`CompanionConfig` read toggles are stored, not consumed:** `include_biographical`, `session_domains`,
-  `include_standing_directives` and `include_own_records` are written to the binding, but `TutorAgent` passes constants
-  to the assembler; `SessionMode.write_consolidation` has no reader. Do not rely on either to restrict access. The
-  window pair is unchecked: keep `batch_size` below `window_threshold`.
+- **`SessionMode.write_consolidation` has no reader:** do not rely on it to restrict anything.
 - **`document_limits.py` stays stdlib-only:** the drive parser child process imports it. Its `MAX_FILE_BYTES` and
   `workspace.MAX_FILE_BYTES` (`workspace.py`) are different constants with the same name; never merge them.
 - **A work-unit `kind` is one of the `SCOPE_*` constants of `memory_telemetry.py`,** so the BigQuery column stays

@@ -40,17 +40,18 @@ def test_script_fails_fast_and_reads_identity_from_secret():
 def test_every_oidc_job_pins_an_audience():
     script = _scheduler_script()
     assert script.count("--oidc-service-account-email") == script.count("--oidc-token-audience")
-    # 13 jobs (email index v2 slice 10 removed the embedding repair job), update + create each; the /health keep-alive
-    # is the one job without OIDC
-    assert script.count("--oidc-token-audience") >= 13 * 2 - 2
+    # 13 jobs (email index v2 slice 10 removed the embedding repair job, PROJECT_CHANNELS_RFC §8 the companion sweep),
+    # update + create each; the /health keep-alive is the one job without OIDC
+    assert script.count("--oidc-token-audience") >= 12 * 2
 
 
-def test_all_fourteen_jobs_are_build_managed():
+def test_all_thirteen_jobs_are_build_managed():
     names = set(re.findall(r"scheduler jobs (?:create|update) http (\S+)", _scheduler_script()))
     assert "alek-voice-relay-dev-keep-alive" in names and "alek-bot-dev-keep-alive" in names
-    # S1b F1: the email indexing watchdog and the companion consolidation sweep are build-managed too
+    # S1b F1: the email indexing watchdog is build-managed too
     assert "alek-bot-dev-email-indexing-watchdog" in names
-    assert "alek-bot-dev-sweep-companion-consolidation" in names
+    # PROJECT_CHANNELS_RFC §8: the companion consolidation sweep is retired; the script must not recreate it
+    assert "alek-bot-dev-sweep-companion-consolidation" not in names
     # Facts S3 T10: the fact janitor's daily job
     assert "alek-bot-dev-fact-lifecycle-sweep" in names
     # SECRETS_AT_REST_RFC §6.2 R1, plan D-P4: the hourly Gmail / To Do reconnect notice sweep
@@ -59,7 +60,7 @@ def test_all_fourteen_jobs_are_build_managed():
     assert "alek-bot-dev-memory-inbox-sweep" in names
     # email index v2 slice 10: the v1 embedding repair job is gone (the owner deletes the live one)
     assert "alek-bot-dev-repair-email-embeddings" not in names
-    assert len(names) == 14
+    assert len(names) == 13
 
 
 def test_renew_task_subscriptions_is_never_deleted():

@@ -35,7 +35,6 @@ ALLOWED_WITHOUT: Dict[str, str] = {
     "EmailSearchAgent": NO_REAL_FAILOVER.format(fallback='gemini, equal to its only allowed provider (agent_context_builder.py "email_search")'),
     "EmailClassificationAgent": NO_REAL_FAILOVER.format(fallback='gemini, equal to its only allowed provider (agent_context_builder.py "email_classifier")'),
     "ConsolidationAgent": OWNER_RULING.format(strategy='"consolidation"', what="facts"),
-    "TutorExtractorAgent": OWNER_RULING.format(strategy='"tutor_extractor"', what="companion records"),
 }
 
 
@@ -88,7 +87,7 @@ def test_every_allowed_reason_uses_the_vocabulary(name):
     assert ALLOWED_WITHOUT[name].startswith("by-design")
 
 
-@pytest.mark.parametrize("fixed", ["WebSearchAgent", "TasksAgent", "DomainResearcherAgent", "TutorAgent", "LelikSummarizerAgent"])
+@pytest.mark.parametrize("fixed", ["WebSearchAgent", "TasksAgent", "DomainResearcherAgent", "LelikSummarizerAgent"])
 def test_the_five_fixed_agents_hand_the_context_over(fixed):
     assert agents_taking_a_context()[fixed] is True
 

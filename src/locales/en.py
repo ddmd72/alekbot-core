@@ -136,9 +136,9 @@ Send a command yourself, as its own message starting with `$`: it runs at once, 
 ## Chats and notifications
 - `$primary` — makes this chat the one where reminders, daily reviews and alerts arrive. Use it when they come to the wrong place. A chat bound to an agent or a project cannot be primary.
 - `$agent list` — the agents a chat can be bound to.
-- `$agent NAME` — binds this chat to one agent: every message goes straight to it instead of to me. Use it for a dedicated chat — a tutor, a researcher, a companion. What you write in a bound chat does not go into your memory; a companion keeps its own.
+- `$agent NAME` — binds this chat to one agent: every message goes straight to it instead of to me. Use it for a dedicated chat — a researcher, say. What you write in a bound chat does not go into your memory.
 - `$agent` — shows whether this chat is bound; `$agent off` unbinds it.
-- `$new` (or `$reset`) — in a Slack channel bound to an agent that is not a companion, starts a new topic: the agent no longer sees the messages above it. Where it changes nothing, I tell you so.
+- `$new` (or `$reset`) — in a Slack channel bound to an agent, starts a new topic: the agent no longer sees the messages above it. Where it changes nothing, I tell you so.
 
 ## Projects
 - `$project NAME TYPE` — turns this Slack channel into the workroom of one long piece of work: `goal` for work toward a result that ends, `area` for something you keep up with no end. Make a new private channel for it and invite me first (not a public or shared channel, not a group conversation). Nothing said there goes into your memory: it stays in the project, and I keep the project's files — where the work stands, its log and every earlier conversation — under `projects/NAME/` in your working files. NAME: lower-case Latin letters, digits and hyphens.
@@ -166,7 +166,7 @@ Send a command yourself, as its own message starting with `$`: it runs at once, 
 - `$help` — this list.""",
     UIMessage.COMMANDS_HELP_TITLE.value: "Commands",
     UIMessage.NEW_TOPIC_ACK.value: "New topic. History cleared.",
-    UIMessage.NEW_TOPIC_NO_EFFECT.value: "Nothing changes in this chat: `$new` starts a new topic only in a Slack channel bound to an agent that is not a companion.",
+    UIMessage.NEW_TOPIC_NO_EFFECT.value: "Nothing changes in this chat: `$new` starts a new topic only in a Slack channel bound to an agent.",
     UIMessage.SOURCES_HEADING.value: "Sources:",
     UIMessage.CONSOLIDATION_STARTED.value: "🧠 Memory consolidation started…",
     UIMessage.VOICE_REQUEST_FAILED.value: "The request did not go through.",

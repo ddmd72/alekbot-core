@@ -23,7 +23,6 @@ def _job_blocks(job_name):
 
 @pytest.mark.parametrize("job, task_type, schedule", [
     ("alek-bot-dev-email-indexing-watchdog", "email_indexing_watchdog", "27 */2 * * *"),
-    ("alek-bot-dev-sweep-companion-consolidation", "sweep_companion_consolidation", "47 * * * *"),
 ])
 def test_recovery_job_is_defined_with_its_task_type_schedule_and_oidc(job, task_type, schedule):
     for branch in _job_blocks(job):
@@ -33,6 +32,14 @@ def test_recovery_job_is_defined_with_its_task_type_schedule_and_oidc(job, task_
         assert '--oidc-service-account-email="$SA"' in branch
         assert '--oidc-token-audience="$SERVICE_URL/worker"' in branch
         assert "--http-method=POST" in branch
+
+
+def test_the_retired_companion_sweep_job_is_not_in_the_script():
+    """PROJECT_CHANNELS_RFC §8: the script updates or creates every job it names on each deploy, so naming the retired
+    sweep would bring back a live job the owner deleted; its task type stays a registered no-op (`RETIRED`)."""
+    script = _SCRIPT.read_text()
+    assert "sweep-companion-consolidation" not in script
+    assert "sweep_companion_consolidation" not in script
 
 
 def test_no_scheduler_job_is_created_twice():

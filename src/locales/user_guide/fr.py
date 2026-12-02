@@ -98,7 +98,7 @@ _CHATS = GuideSection(id="chats", emoji="💬", title="Les chats comme projets",
     )),
     Paragraph(
         "Un cas particulier est le **chat lié à un agent** (`$agent NAME`) : tous les messages vont directement à "
-        "un seul spécialiste, par exemple un prof particulier ou un chercheur. Ce que tu écris dans un tel chat **n'entre pas "
+        "un seul spécialiste, par exemple un chercheur. Ce que tu écris dans un tel chat **n'entre pas "
         "dans ta mémoire à long terme**. La liste des agents est `$agent list` ; pour délier le chat, envoie "
         "`$agent off`."),
 ))
@@ -362,7 +362,7 @@ _COMMANDS = GuideSection(id="commands", emoji="⌨️", title="Aide-mémoire des
             Command("$task send CODE", "Envoyer une tâche à un worker externe"),
             Command("$primary", "Faire de ce chat le chat principal : les rappels et les notifications arrivent ici"),
             Command("$agent list / $agent NAME / $agent off", "Lier le chat à un agent et le délier"),
-            Command("$new", "Un nouveau sujet dans un canal Slack lié à un agent (pas un compagnon)"),
+            Command("$new", "Un nouveau sujet dans un canal Slack lié à un agent"),
             Command("$geo", "Dans un message direct avec le bot dans Slack : partager ta position"),
             Command("$devices off", "Se déconnecter du Cabinet sur tous les appareils (si tu as perdu ton téléphone)"),
         ),

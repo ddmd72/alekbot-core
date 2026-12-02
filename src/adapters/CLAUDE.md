@@ -205,7 +205,7 @@ retry) lives with each agent (see `src/agents/CLAUDE.md`).
   - *Schema, no client tools* (and any grounded request): `response_schema` is forwarded natively via
     **`output_config.format`** (`{"type":"json_schema","schema":…}`) — the model emits schema-valid JSON as
     **text**, mirroring Gemini's `response_json_schema`.
-  - *Schema + client tools, not under grounding* (Smart, Quick, Tutor): `output_config.format` is **not**
+  - *Schema + client tools, not under grounding* (Smart, Quick): `output_config.format` is **not**
     sent; the adapter appends a synthesized `deliver_response` tool with one required string parameter
     `response`, returns `ToolCall("deliver_response", {"response": <string>})` unparsed, and
     `extract_structured_response` parses it with the shared `parse_llm_response`. Why: on Sonnet 5.x the
@@ -233,8 +233,8 @@ retry) lives with each agent (see `src/agents/CLAUDE.md`).
   complex" — `rich_content` is therefore a discriminated `anyOf` (null | widget | table | file), not a
   flat bag of optional keys. See `docs/04_solution_strategy/decisions/claude_schema_respond_tool.md`.
 
-  > **Note — `deliver_response` IS this mechanism on Grok and on Claude (with tools).** Smart, Quick
-  > and Tutor pass `terminal_tool="deliver_response"` to the DelegationEngine. On Gemini/OpenAI the
+  > **Note — `deliver_response` IS this mechanism on Grok and on Claude (with tools).** Smart and Quick
+  > pass `terminal_tool="deliver_response"` to the DelegationEngine. On Gemini/OpenAI the
   > branch stays cold (native JSON). On **Grok** constrained JSON and function calling compete, so
   > `GrokAdapter` synthesizes `deliver_response` as a real function whose parameters are the
   > response schema — its args are the answer fields. On **Claude** with tools the schema is not in
@@ -279,7 +279,7 @@ retry) lives with each agent (see `src/agents/CLAUDE.md`).
   (Gemini responseJsonSchema, Claude output_config.format without tools, OpenAI json_schema, Grok's
   `deliver_response` parameters). The OUTPUT_FORMAT_JSON token also carries the schema
   (`prompts_snapshot/tokens/system/OUTPUT_FORMAT_JSON.groovy`), and on Claude with tools it is the only
-  carrier (Smart/Quick: OUTPUT_FORMAT_JSON; Tutor: OUTPUT_FORMAT_TUTOR).
+  carrier (Smart/Quick: OUTPUT_FORMAT_JSON).
 
 - **`rich_content.data.rows` format: `[{"cells": [...]}, ...]`.** Each table row is an object with
   a `cells` key (array of strings). Never use `[[...], [...]]` (Gemini hangs on

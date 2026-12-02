@@ -68,8 +68,7 @@ The whole system turns on one cycle:
 4. The next message already sees the new facts.
 
 Memory is not everything the system stores. The drive index, the mail index and the agent workspace are separate
-stores with their own pages. Companion channels (a channel given to a tutor or another companion) do not feed facts at
-all. A phone call with Lelik reaches memory only as a short summary left in the owner's main chat, which is then
+stores with their own pages. A project channel feeds no facts either. A phone call with Lelik reaches memory only as a short summary left in the owner's main chat, which is then
 consolidated like any other message.
 
 This page is the umbrella. Each part of memory has its own page, listed under "How it fits".

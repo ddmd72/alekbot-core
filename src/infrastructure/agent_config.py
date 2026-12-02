@@ -308,28 +308,14 @@ class MapsSearchAgentConfig:
 
 
 # ---------------------------------------------------------------------------
-# TutorExtractorAgent (src/agents/tutor_extractor_agent.py)
-# ---------------------------------------------------------------------------
-
-@dataclass
-class TutorExtractorAgentConfig:
-    # Single-shot structured JSON call, no multi-turn tool loop — much shorter
-    # budget than ConsolidationAgent's 15-min 8-step loop.
-    timeout_ms: int = 300_000  # 5 min
-    max_tokens: int = 4096
-
-
-# ---------------------------------------------------------------------------
 # LelikSummarizerAgent (src/agents/lelik_summarizer_agent.py)
 # ---------------------------------------------------------------------------
 
 @dataclass
 class VoiceSummarizerAgentConfig:
     # Single-shot summary call over one call's turns — one small {title, summary}
-    # JSON object, no records (Lelik has no CompanionRecord store, RFC §4.9), so this
-    # is far cheaper than TutorExtractorAgentConfig's 5-min JSON-extraction
-    # budget. A phone call's transcript is bounded by call duration, not an
-    # accumulating batch window like the tutor's. Confirm this value against
+    # JSON object, no records (RFC §4.9). A phone call's transcript is bounded by
+    # call duration, not an accumulating batch window. Confirm this value against
     # real turn counts during Task 20's manual verification.
     timeout_ms: int = 60_000  # 1 min
     max_tokens: int = 2048
@@ -446,7 +432,6 @@ MEMORY_SEARCH = MemorySearchAgentConfig()
 FACT_QUERY_SLOTS = FactQuerySlotsAgentConfig()
 WEB_SEARCH = WebSearchAgentConfig()
 CONSOLIDATION = ConsolidationAgentConfig()
-TUTOR_EXTRACTOR = TutorExtractorAgentConfig()
 VOICE_SUMMARIZER = VoiceSummarizerAgentConfig()
 EMAIL_SEARCH = EmailSearchAgentConfig()
 EMAIL_CLASSIFICATION = EmailClassificationAgentConfig()
@@ -644,29 +629,6 @@ class DomainResearcherAgentConfig:
 
 
 DOMAIN_RESEARCHER = DomainResearcherAgentConfig()
-
-
-# ---------------------------------------------------------------------------
-# TutorAgent (src/agents/tutor_agent.py)
-# ---------------------------------------------------------------------------
-
-@dataclass
-class TutorAgentConfig:
-    # 32768: same order of magnitude as DomainResearcherAgentConfig (32_000), this agent's
-    # own structural template. Phase G gave Tutor a JSON-schema output contract
-    # (full_response/response_summary) — truncation mid-response delivers malformed/raw
-    # JSON to the student, a worse failure mode than a merely-cut-off sentence.
-    max_tokens: int = 32_768
-    # 120 s: matches DomainResearcherAgentConfig.timeout_ms, the template this agent is
-    # based on (same max_delegation_turns=5 budget). 60s was too tight — WebSearchAgent's
-    # own timeout_ms (90_000, search_web is in allowed_intents) can outlive the tutor's
-    # entire execution budget, since BaseAgent._execute_with_timeout wraps the whole
-    # execute() call — DelegationEngine loop included — in this timeout.
-    timeout_ms: int = 120_000
-    max_delegation_turns: int = 5  # matches DomainResearcher's multi-turn tool loop budget
-
-
-TUTOR = TutorAgentConfig()
 
 
 # ---------------------------------------------------------------------------

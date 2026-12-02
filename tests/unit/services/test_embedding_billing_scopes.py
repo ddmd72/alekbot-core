@@ -16,7 +16,6 @@ from src.composition.drive_mcp_setup import build_drive_mcp_app
 from src.domain.billing import calculate_cost, current_ledger
 from src.ports.embedding_service import EmbeddingService
 from src.ports.quota_service import QuotaService
-from src.services.companion_extraction_service import CompanionExtractionService
 from src.services.drive_note_service import DriveNoteService
 from src.web.user_cabinet_app import create_user_cabinet_blueprint
 from tests.support.cabinet_session_kit import cabinet_session_for
@@ -78,21 +77,6 @@ async def test_the_fact_profile_step_bills_its_label_embeddings_to_the_account()
     assert w.embedder.texts == ["vehicle cover"]
     from .test_fact_profile_service import ACC
     assert quota.calls == quota.expect(ACC, PER_CALL)
-
-
-# --- companion extraction -------------------------------------------------------------------------------------------
-
-async def test_companion_extraction_bills_the_records_embeddings_to_the_batch_account():
-    quota = RecordingQuota()
-    service = CompanionExtractionService(
-        queue=MagicMock(), companion_repo=MagicMock(), cache_repo=MagicMock(), embedding_service=MeteredEmbeddings(),
-        extractor=MagicMock(), quota=quota)
-    batch = SimpleNamespace(batch_id="b1", session_id="s1", account_id="account-a", created_by_user_id="user-1",
-                            companion_type="tutor")
-    records = await service._build_records(batch, [{"text": "text one", "domain": "grammar_error"},
-                                                   {"text": "text two", "domain": "grammar_error"}])
-    assert len(records) == 2
-    assert quota.calls == quota.expect("account-a", 2 * PER_CALL)
 
 
 # --- drive note write -----------------------------------------------------------------------------------------------

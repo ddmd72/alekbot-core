@@ -6,12 +6,11 @@ involved — see Task 3's docstring for why construction is on-demand, not
 eager/registered). composition/ is the one layer allowed to cross the
 service/agent boundary (root CLAUDE.md Layer Semantics).
 
-Two companion types today ("tutor", "voice"). _EXTRACTORS maps
+The companion types are "voice" and the call-file types. _EXTRACTORS maps
 companion_type -> (agent_type string, agent class); _TIMEOUTS_MS maps
 companion_type -> that type's own AgentConfig.timeout_ms (each extractor
-has a different cost profile — the tutor's 5-min batch JSON extraction vs
-the voice summarizer's much cheaper single-call {title, summary} JSON, RFC
-docs/10_rfcs/VOICE_COMPANION_RFC.md §4.9). Extend both maps together when a
+has its own cost profile — the voice summarizer's single-call {title, summary}
+JSON, RFC docs/10_rfcs/VOICE_COMPANION_RFC.md §4.9). Extend both maps together when a
 new companion type ships its own extractor (RFC §6).
 
 A call kept as a file (docs/10_rfcs/VOICE_CALL_LIVE_TEXT_RFC.md §4.11) runs the
@@ -24,11 +23,10 @@ from typing import Any, Dict, List, Optional
 
 from ..agents.agent_runtime import AgentRuntime
 from ..agents.lelik_summarizer_agent import LelikSummarizerAgent
-from ..agents.tutor_extractor_agent import TutorExtractorAgent
 from ..domain.agent import AgentIntent, AgentConfig, AgentMessage, AgentStatus
 from ..domain.companion_extraction import EXTRACTION_TASK
 from ..domain.voice_mode import CALL_FILE_SUMMARIZER_TYPES, VoiceMode
-from ..infrastructure.agent_config import TUTOR_EXTRACTOR, VOICE_SUMMARIZER
+from ..infrastructure.agent_config import VOICE_SUMMARIZER
 from ..ports.companion_extractor_port import CompanionExtractorPort
 from ..ports.language_service_port import LanguageServicePort
 from ..ports.prompt_builder_port import PromptBuilderPort
@@ -40,13 +38,11 @@ _CALL_FILE_PROFILES = {
 }
 
 _EXTRACTORS = {
-    "tutor": ("tutor_extractor", TutorExtractorAgent),
     "voice": ("lelik_summarizer", LelikSummarizerAgent),
     **{companion_type: ("lelik_summarizer", LelikSummarizerAgent) for companion_type in _CALL_FILE_PROFILES},
 }
 
 _TIMEOUTS_MS = {
-    "tutor": TUTOR_EXTRACTOR.timeout_ms,
     "voice": VOICE_SUMMARIZER.timeout_ms,
     **{companion_type: VOICE_SUMMARIZER.timeout_ms for companion_type in _CALL_FILE_PROFILES},
 }

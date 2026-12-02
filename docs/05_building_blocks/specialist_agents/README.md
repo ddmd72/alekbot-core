@@ -87,8 +87,9 @@ idea page.
   webhooks reach it directly. When it needs more than a quick lookup it asks the gateway, which puts the request through
   the same front door as a chat message, so a phone call has all the powers of the chat. See
   [voice companion](../voice_companion/README.md).
-- **Companions bound to a channel.** A language tutor and a domain researcher live only in channels the owner has
-  bound to them, and are not offered to the orchestrators. See [companion agents](../companion_agents/README.md).
+- **Agents bound to a channel.** The domain researcher lives only in a channel the owner has bound to it, and is not
+  offered to the orchestrators. The text language tutor was removed ([why](../../04_solution_strategy/decisions/text_tutor_removed.md)). See
+  [bound channels](../companion_agents/README.md).
 - **Workers that nobody delegates to.** Consolidation, the fact profiler, the query-slot planner, the mail card
   writer, the drive indexing readers and the transcriber are addressed by their own id or built by background runners.
   They have no intent and no model ever calls them. See [consolidation](../consolidation/README.md) and

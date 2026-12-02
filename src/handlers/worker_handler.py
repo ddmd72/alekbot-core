@@ -12,10 +12,9 @@ Supported task_types:
   - consolidation            → process one batch, re-enqueue if more
   - sweep_consolidation      → fan-out cron: re-trigger consolidation for every user with
                                 stuck batches (recovers data stalled by e.g. billing errors)
-  - companion_consolidation       → process one companion extraction batch, re-enqueue if more
-                                     remain (session-keyed analog of consolidation)
-  - sweep_companion_consolidation → fan-out cron: re-trigger companion extraction for every
-                                     session with stuck batches
+  - companion_consolidation, sweep_companion_consolidation → retired with the text tutor
+                                     (PROJECT_CHANNELS_RFC §8): answered 200 with nothing done, so a queued
+                                     task or the live hourly scheduler job never errors or retries
   - fire_due_reminders       → cron tick: claim each due note (atomic precondition on `due`)
                                 and enqueue per-fire `execute_reminder` Cloud Tasks
   - execute_reminder         → ExecuteReminderTask (services/execute_reminder_task.py), passed in by
@@ -61,7 +60,6 @@ if TYPE_CHECKING:
     from ..services.task_indexing_service import TaskIndexingService
     from ..services.task_setup_service import TaskSetupService
     from ..ports.task_claim_store import TaskClaimStore
-    from ..services.companion_extraction_service import CompanionExtractionService
     from ..services.drive_sync_scheduler_service import DriveSyncSchedulerService
     from ..services.fact_lifecycle_sweep_service import FactLifecycleSweepService
     from ..services.fact_review_service import FactReviewService
@@ -120,7 +118,6 @@ class WorkerHandler:
         task_setup: "Optional[TaskSetupService]" = None,
         task_indexing: "Optional[TaskIndexingService]" = None,
         reminders_service: Optional[RemindersService] = None,
-        companion_extraction: "Optional[CompanionExtractionService]" = None,
         drive_sync_scheduler: "Optional[DriveSyncSchedulerService]" = None,
         task_claims: "Optional[TaskClaimStore]" = None,
         fact_lifecycle_sweep: "Optional[FactLifecycleSweepService]" = None,
@@ -154,7 +151,6 @@ class WorkerHandler:
         self._task_setup = task_setup
         self._task_indexing = task_indexing
         self._reminders_service = reminders_service
-        self._companion_extraction = companion_extraction
         self._drive_sync_scheduler = drive_sync_scheduler
         own: dict[str, WorkerTask] = {
             "agent_execution": _payload_task(self._handle_agent_execution),
@@ -163,8 +159,8 @@ class WorkerHandler:
             "email_indexing_watchdog": _no_input_task(self._handle_watchdog),
             "consolidation": _payload_task(self._handle_consolidation),
             "sweep_consolidation": _no_input_task(self._handle_sweep_consolidation),
-            "companion_consolidation": _payload_task(self._handle_companion_consolidation),
-            "sweep_companion_consolidation": _no_input_task(self._handle_sweep_companion_consolidation),
+            "companion_consolidation": _payload_task(self._handle_retired_companion_consolidation),
+            "sweep_companion_consolidation": _no_input_task(self._handle_retired_sweep_companion_consolidation),
             "setup_microsoft_todo": _payload_task(self._handle_setup_microsoft_todo),
             "reindex_task_list": _payload_task(self._handle_reindex_task_list),
             "renew_task_subscriptions": _payload_task(self._handle_renew_task_subscriptions),
@@ -450,43 +446,21 @@ class WorkerHandler:
         return {"swept": len(user_ids)}, 200
 
     # ------------------------------------------------------------------
-    # Companion extraction (RFC docs/10_rfcs/COMPANION_AGENTS_RFC.md §6)
+    # Retired task types
     # ------------------------------------------------------------------
 
-    async def _handle_companion_consolidation(self, payload: dict) -> Tuple[dict, int]:
-        """
-        Process one companion extraction batch. Re-enqueues if more remain.
-        Mirrors _handle_consolidation, session-keyed instead of user-keyed.
-        """
-        session_id = payload.get("session_id")
-        if not session_id or self._companion_extraction is None:
-            return {"error": "missing session_id or companion_extraction service not ready"}, 400
+    async def _handle_retired_companion_consolidation(self, payload: dict) -> Tuple[dict, int]:
+        return await self._retired_task_type()
 
-        has_more = await self._companion_extraction.process_session_batches(
-            session_id=session_id, max_batches=1,
-        )
-        if has_more and self._task_dispatch:
-            await self._task_dispatch.enqueue_companion_consolidation_task(session_id=session_id)
-            logger.info(f"📬 [Worker] Re-enqueued next companion_consolidation task for session {session_id[:12]}")
-        return {"status": "ok"}, 200
+    async def _handle_retired_sweep_companion_consolidation(self) -> Tuple[dict, int]:
+        return await self._retired_task_type()
 
-    async def _handle_sweep_companion_consolidation(self) -> Tuple[dict, int]:
-        """
-        Fan-out cron: re-trigger extraction for every session with stuck batches.
-        Mirrors _handle_sweep_consolidation. Scheduled hourly (:47) by the Cloud Scheduler
-        job alek-bot-dev-sweep-companion-consolidation.
-        """
-        if self._companion_extraction is None or self._task_dispatch is None:
-            logger.warning("[Worker] sweep_companion_consolidation: services not configured")
-            return {"error": "services not configured"}, 501
-
-        session_ids = await self._companion_extraction.find_stuck_sessions()
-        for session_id in session_ids:
-            await self._task_dispatch.enqueue_companion_consolidation_task(session_id=session_id)
-            logger.info(f"[Worker] sweep_companion_consolidation: enqueued for {session_id[:12]}")
-
-        logger.info(f"[Worker] sweep_companion_consolidation complete: swept={len(session_ids)}")
-        return {"swept": len(session_ids)}, 200
+    async def _retired_task_type(self) -> Tuple[dict, int]:
+        """The text tutor's companion extraction is gone (docs/10_rfcs/PROJECT_CHANNELS_RFC.md §8). Its hourly
+        scheduler job stays until the owner deletes it and a queued Cloud Task may still arrive: both are answered
+        with success, because an error status would be retried for nothing."""
+        logger.info("[Worker] retired task type (companion extraction), nothing to do")
+        return {"status": "retired"}, 200
 
     # ------------------------------------------------------------------
     # MS To Do task handlers

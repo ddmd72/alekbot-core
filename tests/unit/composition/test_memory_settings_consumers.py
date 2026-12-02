@@ -172,16 +172,6 @@ async def test_a_failed_system_read_gives_the_built_in():
     assert await ConsolidationWindowResolver(agent_factory.config_service).resolve("s") == (50, 30)
 
 
-async def test_a_companion_channels_own_window_comes_first():
-    async def companion(session_id):
-        return (20, 10) if session_id == "slack:C9" else None
-
-    resolver = ConsolidationWindowResolver(configuration(system={"consolidation_threshold": 40}, account=None,
-                                                         user=UserBotConfig()), companion)
-
-    assert (await resolver.resolve("slack:C9"), await resolver.resolve(f"{USER_ID}:C1")) == ((20, 10), (40, 30))
-
-
 async def test_the_cached_system_level_bounds_the_reads_of_every_message():
     clock, store = Clock(), FakeSystemConfigStore()
     resolver = ConsolidationWindowResolver(ConfigurationService(

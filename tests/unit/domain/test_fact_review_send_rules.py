@@ -5,8 +5,6 @@ from datetime import timedelta
 
 import pytest
 
-from src.domain.channel_binding import ChannelBinding
-from src.domain.companion_config import CompanionConfig
 from src.domain.exceptions import QuestionTransitionError
 from src.domain.fact_review_frame import question_text
 from src.domain.fact_review_language import CANONICAL_LABELS, fact_question_message
@@ -21,11 +19,6 @@ from tests.support.review_rule_builders import question as build_question
 PRIMARY = NotificationChannel(user_id="u1", platform="slack", channel_id="D1", updated_at=NOW)
 
 
-def binding(companion: bool) -> ChannelBinding:
-    return ChannelBinding(channel_id="D1", agent_type="tutor" if companion else "smart", intent="chat", created_by="u1",
-                          companion_config=CompanionConfig(window_threshold=20, batch_size=10) if companion else None)
-
-
 def appended(**over):
     return build_question(QuestionStatus.PENDING, appended_at=NOW - timedelta(minutes=1), **over)
 
@@ -33,17 +26,11 @@ def appended(**over):
 # ------------------------------------------------------------------------------------------------ the channel
 
 def test_a_question_goes_to_the_primary_channel_bound_or_not():
-    assert channel_refusal(PRIMARY, None) is None
-    assert channel_refusal(PRIMARY, binding(companion=False)) is None
+    assert channel_refusal(PRIMARY) is None
 
 
 def test_no_primary_channel_refuses_whatever_the_binding():
-    assert channel_refusal(None, None) == "no_primary_channel"
-    assert channel_refusal(None, binding(companion=True)) == "no_primary_channel"
-
-
-def test_a_primary_channel_with_a_companions_memory_refuses():
-    assert channel_refusal(PRIMARY, binding(companion=True)) == "companion_channel"
+    assert channel_refusal(None) == "no_primary_channel"
 
 
 # ------------------------------------------------------------------------------------------------ the question's text

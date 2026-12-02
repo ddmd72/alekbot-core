@@ -103,14 +103,13 @@ arises instead of being applied to everything.
 
 The owner's facts are a biography: they describe a person and his life, and they belong to his account.
 
-A companion agent, such as the language tutor living in a channel bound to it, needs a memory too, but of a different
-kind: what was covered, which mistakes recur, where the conversation stands. That memory is about a conversation, not
-about the owner. It is kept separately, keyed by the companion's channel session, built by its own extractor, and it
-never reads from or writes into the owner's biography. The separation is closed in code, not left to a setting, because
-a drill exercise should never become a fact about the owner, and a tutor has no business reading his life.
+A long piece of work, such as learning a language, needs a memory too, but of a different kind: what was covered,
+which mistakes recur, where the work stands. That memory is about the work, not about the owner. It lives in the
+project's files in the agent workspace, written by the project's fold, and it never becomes a fact about the owner: a
+drill exercise should never be one. See [project channels](../05_building_blocks/project_channels/README.md).
 
-The two kinds share only the means of search by meaning, never data. See
-[companion agents](../05_building_blocks/companion_agents/README.md).
+(The first design kept such a memory in a second store of its own, keyed by the channel's session, for a text language
+tutor. That tutor and its store were removed: [decision](../04_solution_strategy/decisions/text_tutor_removed.md).)
 
 ## What must never break
 
@@ -121,7 +120,6 @@ The two kinds share only the means of search by meaning, never data. See
 - **When unsure, keep and ask.** No automatic step deletes a fact.
 - **One writer per account at a time.** A new writer takes the lease or writes one fact under a version check.
 - **The account comes from the stored profile.** A guessed account would file personal facts under the wrong key.
-- **Companion memory and the biography never mix.**
 - **Memory writes do not move to another provider during an outage.** A different model deciding what to remember is
   worse than waiting (see [providers and tiers](providers_and_tiers.md)).
 

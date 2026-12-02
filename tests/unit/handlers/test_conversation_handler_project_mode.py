@@ -15,7 +15,6 @@ from src.adapters.file_localization_adapter import FileLocalizationAdapter
 from src.adapters.firestore_project_store import FirestoreProjectStore
 from src.domain.agent import AgentResponse
 from src.domain.channel_binding import BINDING_KIND_PROJECT, ChannelBinding
-from src.domain.companion_config import CompanionConfig
 from src.domain.messaging import MessageContext, SmartResponse
 from src.domain.project import (
     HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, ProjectExecutionSetting, RequestFrame, TurnKind,
@@ -179,12 +178,6 @@ class TestSessionModeResolution:
         assert mode.route_intent is None and mode.is_bound is False and mode.is_project is True
         assert (mode.write_session, mode.write_consolidation, mode.update_notification_channel, mode.use_threads) == (
             True, False, False, False)
-        assert mode.write_session_id is None
-
-    def test_the_project_branch_goes_before_the_companion_and_bound_branches(self):
-        companion = CompanionConfig(window_threshold=100, batch_size=50)
-        mode = World().handler._resolve_session_mode(CHANNEL, project_binding(companion_config=companion), "slack")
-        assert mode.is_project and mode.history_source == "session_store" and mode.write_session_id is None
 
     def test_an_agent_binding_is_not_project_mode(self):
         binding = ChannelBinding(channel_id=CHANNEL, agent_type="tutor", intent="tutor_chat", created_by=OWNER)

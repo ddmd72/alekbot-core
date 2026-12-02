@@ -10,7 +10,6 @@ about:
   src/services/history_summary_service.py
   src/services/overflow_routing_service.py
   src/services/consolidation_window_resolver.py
-  src/services/companion_window_resolver.py
   src/ports/session_store.py
   src/ports/dedup_store.py
   src/ports/conversation_handler_port.py
@@ -40,8 +39,7 @@ neutral message and hand it to the conversation handler, after the sender has be
 and writes the turn to the session store.
 
 On the other side, the session store is the only producer of work for the memory pipeline. When a window overflows, the
-oldest messages leave the session as a batch and are queued for consolidation, or, for a companion channel, for that
-companion's own extraction (see [companion agents](../companion_agents/README.md)). Queued work is then run by
+oldest messages leave the session as a batch and are queued for consolidation. Queued work is then run by
 [background work](../background_work/README.md).
 
 The boundary sits here because the session is the one place that sees every message in arrival order. The memory
@@ -61,14 +59,13 @@ pipeline must never have to know about platforms, threads or retries.
    first and removed from the session only after the queue accepted it. If queueing fails, the messages stay and are
    offered again at the next message. A batch keeps the boundaries it was formed with even if the window settings change
    meanwhile, so the same messages are never queued twice under different shapes. The window size is a setting of the
-   whole system (see [configuration hierarchy](../configuration_hierarchy/README.md)); a companion channel has its own.
+   whole system (see [configuration hierarchy](../configuration_hierarchy/README.md)).
 5. **A safety valve exists.** If hand-offs fail every time, the session would grow without limit. Past a ceiling the
    oldest messages are cut without a hand-off and the cut is logged loudly. This is the only path on which messages are
    lost to memory. It exists so one broken queue cannot make a chat unusable.
 6. **No clock.** A channel that never fills its window is never consolidated by time. A session idle for a very long
    time is dropped on its next load. The owner has a command to force consolidation by hand.
-7. **Channels bound to an agent** behave differently on purpose. A channel bound to a companion keeps its own session
-   and its own window and routes overflow to that companion. A channel bound to some other specialist skips the
+7. **Channels bound to an agent** behave differently on purpose. A channel bound to a specialist skips the
    orchestrator, writes no session and reads its context from the platform's own channel history.
    A channel bound to a project is the exception to one history per channel: its history is the project's session,
    which belongs to the project and follows it to a new channel. It has no window and is never cut while the owner
@@ -105,8 +102,6 @@ pipeline must never have to know about platforms, threads or retries.
   behave.
 - [Conversation threads are not modelled](../../04_solution_strategy/decisions/conversation_threads_not_modelled.md): a
   thread stays a flat feed until a real need appears.
-- [Companion history depth is per channel](../../04_solution_strategy/decisions/companion_history_recent_full_turns_per_channel.md):
-  how much recent history a companion sees depends on the channel, not on the user.
 - [Platform session isolation](../../10_rfcs/PLATFORM_SESSION_ISOLATION_RFC.md): the problem of shared context between
   platforms, solved by the per-channel key.
 - [Worker task dedup](../../04_solution_strategy/decisions/worker_task_dedup.md): how repeated deliveries are made

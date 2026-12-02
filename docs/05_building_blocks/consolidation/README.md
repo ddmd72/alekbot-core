@@ -37,8 +37,8 @@ the answer to a message would slow every reply and tempt the bot to remember its
 batch, by a model that has only this job, it is calmer and more accurate.
 
 What it is not: it does not decide how facts are found (see [memory_search](../memory_search/README.md)), and it does
-not decide what happens to a fact whose time has passed (see [fact_lifecycle](../fact_lifecycle/README.md)). It does
-not run for companion channels either, which have their own extraction.
+not decide what happens to a fact whose time has passed (see [fact_lifecycle](../fact_lifecycle/README.md)). Every
+session's overflow comes here; a channel bound to an agent keeps no session history of its own, so it never overflows.
 
 ## How it fits
 
@@ -52,7 +52,6 @@ not run for companion channels either, which have their own extraction.
 - [email](../email/README.md) supplies indexed mail for the last pass of a run.
 - [prompts](../prompts/README.md) holds the instructions the consolidator reads. They are stored data, not code.
 - [model_providers](../model_providers/README.md) decides which model does the work, and why there is no fallback.
-- [companion_agents](../companion_agents/README.md) receive the overflow of channels bound to a companion.
 
 ## How it works
 

@@ -16,7 +16,7 @@ from src.domain.user import PerformanceTier, UserBotConfig, UserProfile
 from src.infrastructure.agent_config import (
     CLAUDE_DEEP_RESEARCH_RUNNER, COMPUTE, CONSOLIDATION, DEEP_RESEARCH, DOC_GENERATOR, DOC_PLANNER, DOMAIN_RESEARCHER,
     EMAIL_SEARCH, HTML_PAGE_GENERATOR, IMAGE_GENERATION, MAPS_SEARCH, MEMORY_SEARCH, NOTES, PDF_GENERATOR, TASKS,
-    TUTOR, VIDEO_GENERATION, WEB_SEARCH, WEB_SEARCH_LIGHT,
+    VIDEO_GENERATION, WEB_SEARCH, WEB_SEARCH_LIGHT,
 )
 from tests.support import prod_graph as prod_graph_module
 from tests.support.prod_graph import ACCOUNT_ID, USER_ID, ProdGraph
@@ -46,7 +46,6 @@ TIMEOUTS = {
     "web_search_light_agent": WEB_SEARCH_LIGHT.timeout_ms,
     "file_management_agent": 120_000,
     "domain_researcher_agent": DOMAIN_RESEARCHER.timeout_ms,
-    "tutor_agent": TUTOR.timeout_ms,
     "image_generation_agent": IMAGE_GENERATION.timeout_ms,
     "video_generation_agent": VIDEO_GENERATION.timeout_ms,
 }

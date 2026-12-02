@@ -1,6 +1,6 @@
 # Decision: companion write path — SessionMode, OverflowRoutingService, auto-attach
 
-**Status:** Adopted
+**Status:** Superseded by [text_tutor_removed.md](text_tutor_removed.md) (the text tutor and this write path were removed)
 **Date:** 2026-08-31
 
 ## Context

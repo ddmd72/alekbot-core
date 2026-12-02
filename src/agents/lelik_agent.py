@@ -1,7 +1,7 @@
 """
 LelikAgent — the voice companion (docs/10_rfcs/VOICE_COMPANION_RFC.md §4.4, §4.7).
 
-Built the way TutorAgent is: its own prompt over context LelikPersonaService assembles,
+Its own prompt over context LelikPersonaService assembles,
 and the shared delegate_to_specialist tool over LELIK.allowed_intents. Its LLM call is
 a realtime session in the relay process, so there are three entry points, not one:
 execute() places the callback (§4.6), session_config() feeds the session at pickup

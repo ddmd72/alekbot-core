@@ -1,5 +1,4 @@
-"""`build_companions`: one companion memory store and cache under the assembler and the extraction service, one extractor
-under the extraction service and the call's text files, each over the container's shared ports."""
+"""`build_companions`: one extractor under the call's text files, each over the container's shared ports."""
 import dataclasses
 from types import SimpleNamespace
 
@@ -12,7 +11,7 @@ from tests.support.firestore_eval import EvalDb
 CONTAINER = SimpleNamespace(repository=object(), embedding_service=object(), context_builder=object(),
                             assembly_service=object(), prompt_content_store=object(), user_drive_service=object(),
                             config_service=SimpleNamespace(effective_for=object()))
-USERS, QUOTA, QUEUE, NOTIFY, SEARCH = object(), object(), object(), object(), object()
+USERS, QUOTA, NOTIFY = object(), object(), object()
 LANGUAGES = SimpleNamespace(resolver=object(), localization_port=object())
 
 
@@ -20,18 +19,7 @@ LANGUAGES = SimpleNamespace(resolver=object(), localization_port=object())
 def companions(monkeypatch):
     monkeypatch.setenv("APP_ENV", "test")
     return build_companions(EvalDb(), EnvironmentConfig(), container=CONTAINER, user_repo=USERS,  # type: ignore[arg-type]
-                            quota_service=QUOTA, extraction_queue=QUEUE, notification_service=NOTIFY,
-                            languages=LANGUAGES, fact_search=SEARCH)
-
-
-def test_the_assembler_and_the_extraction_share_one_store_and_cache(companions):
-    assembler, extraction = companions.context_assembler, companions.extraction_service
-
-    assert assembler._companion_repo is extraction._companion_repo
-    assert assembler._cache_repo is extraction._cache_repo
-    assert assembler._embedding is CONTAINER.embedding_service and assembler._fact_repo is CONTAINER.repository
-    assert (extraction._queue, extraction._quota, extraction._embedding) == (QUEUE, QUOTA, CONTAINER.embedding_service)
-    assert extraction._extractor is companions.extractor_runner
+                            quota_service=QUOTA, notification_service=NOTIFY, languages=LANGUAGES)
 
 
 def test_the_extractor_runs_over_the_containers_model_setup(companions):

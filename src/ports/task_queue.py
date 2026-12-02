@@ -80,16 +80,6 @@ class TaskQueue(Protocol):
         """
         ...
 
-    async def enqueue_companion_consolidation_task(self, session_id: str) -> str:
-        """
-        Enqueue a companion extraction task for a session.
-
-        Returns task name (Cloud Tasks task ID).
-        Worker receives payload with task_type="companion_consolidation".
-        Unnamed; dispatch deadline 600 s.
-        """
-        ...
-
     async def enqueue_video_generation_polling(
         self,
         request_id: str,

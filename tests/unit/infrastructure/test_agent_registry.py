@@ -267,6 +267,6 @@ class TestSystemIntentDefaults:
         defaults = system_intent_defaults(ALL_DESCRIPTORS)
 
         assert {"generate_docx_code", "ask_alek", "send_to_chat"}.isdisjoint(defaults)
-        assert defaults["tutor_chat"] is True
+        assert defaults["domain_research"] is True
         assert defaults["create_document"] is True
         assert all(defaults.values())  # additive: no intent is off by default today

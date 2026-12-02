@@ -207,23 +207,6 @@ class TestThresholdResolverWiring:
     CompanionWindowResolver, ServiceContainer's optional constructor param) first and else serves the resolved SYSTEM
     consolidation settings."""
 
-    async def test_threshold_resolver_forwarded_to_session_store(self, monkeypatch, fake_config):
-        monkeypatch.setenv("APP_ENV", "test")
-        env_config = EnvironmentConfig()
-        db_client = MagicMock(name="firestore_db_client")
-        account_repo = AsyncMock(spec=AccountRepository)
-        resolver = AsyncMock(return_value=(7, 3))
-
-        container = ServiceContainer(
-            cipher=AesGcmTestCipher(),
-            config=fake_config, db_client=db_client, env_config=env_config, deploy_topology=build_deploy_topology({}, env_config),
-            account_repo=account_repo, threshold_resolver=resolver,
-        )
-
-        # the companion resolver given to the container is the one the store's window asks first, for that session
-        assert await container.session_store.threshold_resolver("usr-1:C1") == (7, 3)
-        resolver.assert_awaited_once_with("usr-1:C1")
-
     async def test_no_threshold_resolver_defaults_to_none(self, container):
         """The `container` fixture builds without threshold_resolver=: no companion override, so the store's window is
         the resolved SYSTEM consolidation settings of the container's own ConfigurationService (S3 replaces the old

@@ -68,10 +68,6 @@ async def test_new_in_slack_bound_channel_acknowledges():
     assert await _reply("new", binding=_binding(None)) == _text("en", UIMessage.NEW_TOPIC_ACK)
 
 
-async def test_new_in_slack_companion_channel_changes_nothing():
-    assert await _reply("new", binding=_binding({"voice": "x"})) == _text("en", UIMessage.NEW_TOPIC_NO_EFFECT)
-
-
 async def test_new_on_telegram_changes_nothing():
     assert await _reply("new", platform="telegram", binding=_binding(None)) == _text("en", UIMessage.NEW_TOPIC_NO_EFFECT)
 

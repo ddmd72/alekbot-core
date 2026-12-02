@@ -47,10 +47,10 @@
         ["search", ["web_search", "web_search_light", "maps_search", "deep_research", "domain_researcher"]],
         ["documents", ["notes", "doc_planner", "doc_generator", "pdf_generator", "html_page"]],
         ["media", ["image_generation", "video_generation"]],
-        ["voice", ["lelik_summarizer", "tutor", "tutor_extractor"]],
+        ["voice", ["lelik_summarizer"]],
       ];
       const ADMIN_AREA_PREFIXES = [["drive_", "drive"], ["email_", "mail"], ["web_", "search"], ["doc_", "documents"],
-        ["tutor", "voice"], ["lelik", "voice"]];
+        ["lelik", "voice"]];
       const ADMIN_NAMES_SHOWN = 8;        // names listed under "who is affected" before "and n more"
       const ADMIN_FILTER_FROM = 8;        // a family longer than this gets a filter field
       let _adminOk = false;

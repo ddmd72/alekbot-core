@@ -3,11 +3,8 @@ Shared message-serialization for consolidation-style background batches.
 
 Extracted from what was duplicated inline in two call sites (main.py's
 FirestoreSessionStore overflow_callback, ConversationHandler's $consolidate
-command) — this is the third call site (CompanionExtractionBatch's write
-path, RFC docs/10_rfcs/COMPANION_AGENTS_RFC.md §5: "how a model turn is
-serialized into the batch — consolidation_text's summary-vs-full choice,
-per channel rather than hardcoded"), which is the reason for extracting
-rather than copying a third time. ConversationHandler's own $consolidate
+command) — this is the third call site (the call text file's summary-vs-full choice),
+which is the reason for extracting rather than copying a third time. ConversationHandler's own $consolidate
 copy is NOT migrated by this change — a second duplicate remains there,
 a known, separately-tracked cleanup.
 """

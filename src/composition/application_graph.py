@@ -225,13 +225,13 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     identity = build_identity(config, db_client, env_config, auth_config=boot.auth_config, digest_key=boot.digest_key,
                               cabinet_url=boot.deploy_topology.cabinet_url)
     ops = build_operations(config, topology=boot.deploy_topology)
-    routing = build_session_routing(db_client, env_config, user_repo=identity.user_repo, task_queue=ops.task_queue)
+    routing = build_session_routing(db_client, env_config, task_queue=ops.task_queue)
     documents = build_document_backends(config, parser=boot.parse_adapter)
     logger.info("🏭 Initializing Service Container...")
     container = ServiceContainer(
         config=config, db_client=db_client, env_config=env_config, deploy_topology=boot.deploy_topology,
         account_repo=identity.account_repo, overflow_callback=routing.overflow_callback,
-        threshold_resolver=routing.threshold_resolver, alert_webhook=ops.alert_sink, cipher=boot.cipher,
+        alert_webhook=ops.alert_sink, cipher=boot.cipher,
         user_repo=identity.user_repo,      # the email classifier reads the user's configuration per batch
         bill_usage=True,                   # the one quota service, which bills the indexing job's account too
         document_backends=documents)
@@ -271,9 +271,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     memory_search = build_memory_search(db_client, env_config, container=container)
     companions = build_companions(db_client, env_config, container=container, user_repo=identity.user_repo,
                                   quota_service=container.quota_service,
-                                  extraction_queue=routing.companion_extraction_queue,
-                                  notification_service=notifications.service, languages=languages,
-                                  fact_search=memory_search.fact_search)
+                                  notification_service=notifications.service, languages=languages)
     external_tasks = build_external_task_service(
         db_client, env_config, task_queue=ops.task_queue, user_repo=identity.user_repo,
         inactive_users=identity.inactive_users, digest_key=boot.digest_key, cipher=boot.cipher,
@@ -282,7 +280,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         files=build_task_files(container.file_conversion_service, delivery.media_storage))
     agents = build_agents(config, db_client, env_config, container=container, coordinator=coordinator, boot=boot,
                           identity=identity, ops=ops, job_registry=job_registry, image_registry=image_registry,
-                          video_registry=video_registry, companions=companions,
+                          video_registry=video_registry,
                           notification_service=notifications.service, languages=languages, memory_search=memory_search,
                           external_tasks=external_tasks, projects=projects.sessions)
     coordinator.set_agent_factory(agents.factory)  # Enable lazy agent instantiation
@@ -490,7 +488,6 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
         task_setup=integrations.task_setup,
         task_indexing=container.task_indexing,
         reminders_service=jobs.reminders,
-        companion_extraction=companions.extraction_service,
         drive_sync_scheduler=integrations.drive_sync_scheduler,
         fact_lifecycle_sweep=memory.fact_lifecycle_sweep,
         fact_review=memory.fact_review,
