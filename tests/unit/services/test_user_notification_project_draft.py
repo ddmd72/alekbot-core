@@ -144,3 +144,46 @@ async def test_a_ui_notice_goes_to_the_overrides_it_names():
                                           channel_id_override="C0PROJ1", platform_override="slack") is True
     assert project.posts == [("literal", EN.get_ui_string("en", UIMessage.PROJECT_FOLD_STUCK).format(
         slug="garden-plan"))]
+
+
+async def test_a_draft_made_in_a_thread_gets_its_save_button_in_that_thread():
+    client = _client()
+    chat = Channel()
+    handler = ConversationHandler(
+        coordinator=MagicMock(), agent_factory=MagicMock(),
+        global_config=ConsolidationSettings(threshold=50, batch_size=30),
+        localization=LocalizationService(FileLocalizationAdapter()),
+        commands=CommandServices(task_send_buttons=InteractiveMessageRouter(
+            {"slack": SlackInteractiveMessageAdapter(client)})))
+    await handler._deliver_item(DeliveryItem(PROJECT_DRAFT_DELIVERY, DATA), chat, "1764400000.000100", "usr-1")
+    assert [p[0] for p in chat.posts] == ["file", "literal"]
+    sent = client.chat_postMessage.call_args.kwargs
+    assert sent["thread_ts"] == "1764400000.000100" and sent["blocks"][0]["text"]["text"] == "`$project save ab12`"
+
+
+async def test_an_unreadable_main_chat_posts_nothing_for_a_project_without_a_channel():
+    main = Channel(channel_id="D0MAIN")
+    service = _service(main)
+    service._state_repo.get_primary.side_effect = RuntimeError("store down")
+    assert await service.post_project_draft("usr-1", DATA, channel_id=None) is False
+    assert main.posts == []
+
+
+class SilentChannel(Channel):
+    """A channel whose every post fails: the file and the failure notice alike."""
+
+    async def send_message(self, text: str, thread_id=None, link_list=None) -> None:
+        raise RuntimeError("channel gone")
+
+
+async def test_when_the_failure_notice_fails_too_nothing_is_raised_and_nothing_was_posted(caplog):
+    fold = SilentChannel(broken_file=True)
+    assert await _service(fold).post_project_draft("usr-1", DATA, channel_id="C0PROJ1") is False
+    assert fold.posts == [] and "failure notice not posted" in caplog.text
+    chat = SilentChannel(broken_file=True)
+    handler = ConversationHandler(
+        coordinator=MagicMock(), agent_factory=MagicMock(),
+        global_config=ConsolidationSettings(threshold=50, batch_size=30),
+        localization=LocalizationService(FileLocalizationAdapter()))
+    await handler._deliver_item(DeliveryItem(PROJECT_DRAFT_DELIVERY, DATA), chat, None, "usr-1")
+    assert chat.posts == [] and "failure notice also failed" in caplog.text
