@@ -4,6 +4,7 @@
 type: goal
 max_chars: 12000                 # the state.md size cap
 has_due: true                    # the Due view: milestones near or past their target date (code)
+notes_folder: notes              # notes/<subject>.md: append-only notes, linked from the Notes items
 status_values: [active, paused, reached, dropped]
 log_tags: [progress, milestone, risk, waiting, lesson]
 sections:
@@ -23,7 +24,17 @@ sections:
     id_prefix: WF
     max_items: 15
     fields: [who, what, "since:date", "next_check:date"]
-  - heading: Lessons               # written by the fold when the status becomes reached or dropped
-    class: itemised
+  - heading: Lessons               # written by any fold whose session showed what changes how the work is done;
+    class: itemised                # reviewed whole by the fold that records reached or dropped
     id_prefix: LS
     max_items: 15
+  - heading: Notes                 # the hub of the notes: each item links one note in notes/
+    class: itemised
+    id_prefix: N
+    max_items: 25
+    fields: [subject, note]
+catalogues:                      # the catalogue kinds a Goal suggests, with their fixed prefixes
+  materials: MA
+start_modules:                   # every new Goal keeps its materials from the first session: what each is and where
+  - name: catalogue              # it lives (a drive: ref, a URL, a workspace: path), and what it is for here
+    params: {kind: materials, fields: [ref, use]}

@@ -2,9 +2,10 @@
 writes in `projects/<slug>/`, and nothing it decides.
 
 Reads: the live text and generation of a file, a file at a given generation (the input a pending fold was computed
-from), the notes listing, the versions of a file since a generation (to tell the fold's own landed write from someone
-else's). Writes: one path stamped with the fold id under a generation guard (`replace_background` /
-`append_background`), and the archive (`write_background`, create-only). Every write carries the fold's origin.
+from), the notes listing, the listing of the whole project folder (what a `workspace:` ref may name), the versions of a
+file since a generation (to tell the fold's own landed write from someone else's). Writes: one path stamped with the
+fold id under a generation guard (`replace_background` / `append_background`), and the archive (`write_background`,
+create-only). Every write carries the fold's origin.
 """
 from __future__ import annotations
 
@@ -63,6 +64,11 @@ class ProjectFoldFiles:
         """The live files directly under `folder` (a path ending in "/"), sorted."""
         entries = await self._store.list(user_id, folder)
         return sorted(e.path for e in entries if e.live and "/" not in e.path[len(folder):])
+
+    async def live_paths(self, user_id: str, folder: str) -> List[str]:
+        """The live files anywhere under `folder` (a path ending in "/"), sorted."""
+        entries = await self._store.list(user_id, folder)
+        return sorted(e.path for e in entries if e.live)
 
     async def versions_after(self, user_id: str, path: str, generation: int) -> List[WorkspaceEntry]:
         """Every version of the path written after `generation`, oldest first."""

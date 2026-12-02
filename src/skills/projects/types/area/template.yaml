@@ -28,6 +28,11 @@ sections:
     class: itemised
     id_prefix: SG
     max_items: 20
-catalogues:                      # the catalogue instances an Area suggests at creation, with their fixed prefixes
+catalogues:                      # the catalogue kinds an Area suggests, with their fixed prefixes
   glossary: GL
+  materials: MA
+retired_catalogues:              # no longer suggested (materials took its place); an Area that has one keeps its ids
   sources: SR
+start_modules:                   # every new Area keeps its materials from the first session: what each is and where
+  - name: catalogue              # it lives (a drive: ref, a URL, a workspace: path), and what it is for here
+    params: {kind: materials, fields: [ref, use]}

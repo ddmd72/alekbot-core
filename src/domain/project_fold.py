@@ -58,13 +58,25 @@ Types and modules (§5.7, slice C1). A composed template (`project_composition`)
   per type, Case's Gaps, Recurring mistakes); the model's `sections` may not carry it;
 - `records`: edits of the registries by id (`project_registry`), with their repairs and checks; the new texts come back
   in `FoldApplication.registry_texts`;
-- `appends`: lines appended to the type's notes (`<notes_folder>/<topic>.md`, the Area's topic notes), which code
-  never rewrites; they come back in `FoldApplication.appends`;
+- `appends`: lines appended to the type's notes (`<notes_folder>/<subject>.md`: a Goal's notes, an Area's topic
+  notes), which code never rewrites; they come back in `FoldApplication.appends`, each note's batch led by one line
+  with the fold's date (`NOTE_BATCH_STAMP`), so every point a note holds is dated by the batch it came in;
 - a retire edit may carry a `reason`, written into its `[retired]` log line; retiring a decision (`D`) requires one,
   and a `superseded by D<n>` in it must name a decision of the new state;
+- a decision item is `decision · since:date · basis` (`project_composition.DECISION_FIELDS`). Its basis is grounded:
+  either `accepted your proposal: <its wording>` (the owner's yes to a proposal of the agent's) or the owner's own
+  words in quotation marks, each quote found (whitespace, case and quote marks normalised) in an owner turn of the
+  folded session (`owner_turns`; not checked when the caller has none to give). A session with no owner turn changes
+  no decision's basis. An update that keeps the item's basis is not checked again. Every added decision has a
+  `[decision]` log line naming its id. A decision line written before decisions had fields holds the decision alone
+  and stays valid as it is: it is never reported unreadable, and an update gives it its fields;
 - the item lines of a section with declared `fields` parse in them: an added or updated one is a violation, an old
   one the fold left alone a warning;
-- the type checks: Area — every Topics item links a note that exists or is appended to now; Case — a new chronology
+- the notes hub: in a template with a notes folder, every item of a section with a `note` field (Goal's Notes, Area's
+  Topics) links a note that exists or is appended to now;
+- materials: a catalogue record with a `ref` field whose ref is `workspace:<path>`, new or changed since the previous
+  fold, names a file of the project's folder that exists (`project_paths`; not checked when the caller has none);
+- the type checks: Case — a new chronology
   row that `contradicts` another needs a `[contradiction]` log line naming it; any `[contradiction]` log line is
   also a warning (a Work's canon contradiction is flagged, never resolved). A Work's own files are out of the fold's
   reach by construction: it writes `state.md`, `log.md`, the registries and the notes folder only;
@@ -109,6 +121,7 @@ from .project_template import (
     canonical_id,
     is_canonical_id,
     read_fields,
+    split_fields,
 )
 from .project_views import (
     DEFAULT_LEECH_LAPSES,
@@ -133,12 +146,22 @@ _SUPERSEDED_BY = re.compile(r"\b(?i:superseded\s+by)\s+(D\d+)\b")
 DECISION_PREFIX = "D"
 _DECISION_ID = re.compile(r"D\d+")
 CONTRADICTION_TAG = "contradiction"
+DECISION_TAG = "decision"
+ACCEPTED_PROPOSAL = "accepted your proposal:"
+BASIS_FIELD = "basis"
+HUB_NOTE_FIELD = "note"
+REF_FIELD = "ref"
+WORKSPACE_REF = "workspace:"
+NOTE_BATCH_STAMP = "### {date} (fold)"
+# The owner's words quoted in a decision's basis: straight, curly, guillemet or low-high quotation marks.
+_QUOTED = re.compile(r'"([^"]+)"|\u201c([^\u201d]+)\u201d|\u00ab([^\u00bb]+)\u00bb'
+                     r'|\u201e([^\u201c\u201d]+)[\u201c\u201d]')
+_QUOTE_MARKS = str.maketrans({"\u2019": "'", "\u2018": "'", "\u02bc": "'"})
 SHRINK_MIN_TURNS = 20
 SHRINK_MIN_CHARS = 300
 SHRINK_KEEP_PERCENT = 40
 # The section each type's Due view reads (project_template checks a typed template has it).
 _DUE_SOURCE: Mapping[ProjectType, str] = {ProjectType.GOAL: "MS", ProjectType.CASE: "DL", ProjectType.AREA: "RC"}
-_TOPICS_PREFIX = "T"
 
 
 class ItemOp(str, Enum):
@@ -223,13 +246,18 @@ def parse_fold_output(raw: str) -> FoldOutput:
 def apply_fold(previous_state: str, fold: FoldOutput, template: ProjectTemplate, session_seqs: Collection[int],
                fold_date: date, *, session_start: Optional[date] = None, retired_ids: Collection[str] = (),
                registries: Optional[Mapping[str, RegistryInput]] = None, note_paths: Collection[str] = (),
-               project_name: Optional[str] = None, dropped_headings: Collection[str] = ()) -> FoldApplication:
+               project_name: Optional[str] = None, dropped_headings: Collection[str] = (),
+               owner_turns: Optional[Sequence[str]] = None,
+               project_paths: Optional[Collection[str]] = None) -> FoldApplication:
     """Merge the fold into `previous_state` and run every check (merge violations first, then the post-fold checks).
     A model log line must be dated from `session_start` (default: `fold_date`) to `fold_date`; `retired_ids` are the
     ids retired by earlier folds, which an `add` may not reuse. `registries` holds every registry of the template by
     path (ValueError when one is missing), `note_paths` the note files that exist now (`topics/<topic>.md`), and
     `project_name` the name the Passport shows (default: the template's name), and `dropped_headings` the headings a
-    module brings (`ProjectPackages.module_headings`): a section of one the template does not hold is dropped."""
+    module brings (`ProjectPackages.module_headings`): a section of one the template does not hold is dropped.
+    `owner_turns` are the texts of the owner turns of the folded session, which a decision's quoted basis is found in;
+    `project_paths` the workspace paths of the live files of the project's folder, which a `workspace:` ref names. None
+    leaves the check that reads it out (a caller with no session or no listing)."""
     registry = apply_registries(template, registries or {}, fold.records, fold_date)
 
     def views(state_text: str) -> Dict[str, str]:
@@ -242,14 +270,22 @@ def apply_fold(previous_state: str, fold: FoldOutput, template: ProjectTemplate,
     model_log = _check_model_log(fold, template, session_start or fold_date, fold_date)
     log_lines = tuple(fold.log) + tuple(retired_lines) + registry.log_lines
     checks = check_fold(previous_state, state_text, log_lines, fold, template, session_seqs, retired_ids=retired_ids,
-                        note_paths=note_paths, dropped=dropped)
+                        note_paths=note_paths, dropped=dropped, owner_turns=owner_turns)
     contradictions, flagged = _check_contradictions(fold, template, registries or {}, registry.records)
+    contradictions.extend(_check_workspace_refs(template, registries or {}, registry.records, project_paths))
     warnings.extend(_old_items_unreadable(state_text, fold, template))
     return FoldApplication(state_text=state_text, log_lines=log_lines,
                            violations=(tuple(merge_violations) + tuple(model_log) + tuple(checks)
                                        + registry.violations + tuple(contradictions)),
                            warnings=tuple(warnings) + registry.warnings + tuple(flagged),
-                           registry_texts=registry.texts, appends=dict(fold.appends), status=fold.status)
+                           registry_texts=registry.texts, appends=stamped_appends(fold.appends, fold_date),
+                           status=fold.status)
+
+
+def stamped_appends(appends: Mapping[str, Tuple[str, ...]], fold_date: date) -> Dict[str, Tuple[str, ...]]:
+    """The lines appended to each note, led by a line with the fold's date (`parse_fold_output` refuses an empty batch)."""
+    stamp = NOTE_BATCH_STAMP.format(date=fold_date.isoformat())
+    return {path: (stamp, *lines) for path, lines in appends.items()}
 
 
 def check_state(state_text: str, template: ProjectTemplate) -> List[FoldViolation]:
@@ -314,12 +350,13 @@ def _check_id_homes(blocks: Sequence["_Block"], template: ProjectTemplate) -> Li
 def check_fold(previous_state: str, new_state: str, log_lines: Sequence[str], fold: FoldOutput,
                template: ProjectTemplate, session_seqs: Collection[int], *,
                retired_ids: Collection[str] = (), note_paths: Collection[str] = (),
-               dropped: Collection[str] = ()) -> List[FoldViolation]:
+               dropped: Collection[str] = (), owner_turns: Optional[Sequence[str]] = None) -> List[FoldViolation]:
     """The post-fold checks: `check_state` on the new state; no item id of the old state gone unless a `[retired]`
     line of `log_lines` names it, and no retired id still present; no `add` of an id in `retired_ids`; every log line
     in the template's format with a known tag and a real date; every `keep` and `off_topic` number a turn of the session
     being folded, listed once in one of the two. Then the typed rules (module docstring): the status, the decision
-    rules, the fields of added and updated items, the appends' paths and the Area's topic links (`note_paths`: the
+    rules and the basis of added and updated decisions (`owner_turns`: the owner turns' texts, None leaves the quote
+    check out), the fields of added and updated items, the appends' paths and the notes hub's links (`note_paths`: the
     note files that exist). Lines of the old state's `dropped` sections (left over from a detached module, dropped by
     the merge) count for nothing."""
     violations = check_state(new_state, template)
@@ -366,10 +403,12 @@ def check_fold(previous_state: str, new_state: str, log_lines: Sequence[str], fo
             listed.add(seq)
     violations.extend(_check_status(fold, template))
     violations.extend(_check_decisions(fold, _decisions_in_force(new_state, template)))
+    violations.extend(_check_decision_basis(previous_state, fold, template, owner_turns))
+    violations.extend(_check_decisions_logged(fold, template))
     violations.extend(_check_canonical_ids(fold, template))
     violations.extend(_check_item_fields(fold, template))
     violations.extend(_check_appends(fold, template))
-    violations.extend(_check_topics(new_state, fold, template, note_paths))
+    violations.extend(_check_note_links(new_state, fold, template, note_paths))
     return violations
 
 
@@ -422,6 +461,88 @@ def _check_decisions(fold: FoldOutput, in_force: Set[str]) -> List[FoldViolation
     return violations
 
 
+def _decision_section(template: ProjectTemplate) -> Optional[StateSection]:
+    """The core's decision section when its items carry a basis (a composed template); None otherwise."""
+    section = template.section_with_prefix(DECISION_PREFIX)
+    if section is None or not any(spec.name == BASIS_FIELD for spec in section.fields):
+        return None
+    return section
+
+
+def _plain(text: str) -> str:
+    """Text as a quote is compared: compatibility forms folded, one apostrophe, case folded, whitespace collapsed."""
+    return " ".join(unicodedata.normalize("NFKC", text).translate(_QUOTE_MARKS).casefold().split())
+
+
+def _check_decision_basis(previous_state: str, fold: FoldOutput, template: ProjectTemplate,
+                          owner_turns: Optional[Sequence[str]]) -> List[FoldViolation]:
+    """A decision added or given a new basis rests on the owner's word (module docstring). A decision binds every later
+    session, so code holds its ground to the owner turns of this session: a quote the owner never wrote, or a basis
+    with neither a quote nor an accepted proposal, is refused."""
+    section = _decision_section(template)
+    if section is None:
+        return []
+    before = {canonical_id(item_id): read_fields(rest, section.fields)
+              for item_id, rest in _item_lines(previous_state, template, section)}
+    owners = None if owner_turns is None else [_plain(text) for text in owner_turns if text.strip()]
+    violations: List[FoldViolation] = []
+    for edit in fold.items:
+        if edit.op is ItemOp.RETIRE or edit.text is None or not _DECISION_ID.fullmatch(edit.item_id):
+            continue
+        fields = read_fields(edit.text, section.fields)
+        if fields is None:      # _check_item_fields reports it
+            continue
+        basis = fields[BASIS_FIELD]
+        old = before.get(canonical_id(edit.item_id))
+        if edit.op is ItemOp.UPDATE and old is not None and old.get(BASIS_FIELD) == basis:
+            continue
+        if owners is not None and not owners:
+            violations.append(FoldViolation(
+                FoldCheck.DECISION_WITHOUT_OWNER_TURN, f"decision {edit.item_id}: this session holds no owner turn, so "
+                "no decision is added or given a new basis"))
+            continue
+        if basis.casefold().startswith(ACCEPTED_PROPOSAL):
+            if basis[len(ACCEPTED_PROPOSAL):].strip():
+                continue
+            quotes: List[str] = []
+        else:
+            quotes = [text for found in _QUOTED.finditer(basis) for text in found.groups() if text and text.strip()]
+        if not quotes:
+            violations.append(FoldViolation(
+                FoldCheck.DECISION_BASIS_UNGROUNDED, f"decision {edit.item_id}: basis {basis!r} is neither the owner's "
+                f"words in quotation marks nor '{ACCEPTED_PROPOSAL} ' followed by the proposal's wording"))
+            continue
+        for quote in quotes if owners is not None else ():
+            if not any(_plain(quote) in turn for turn in owners or ()):
+                violations.append(FoldViolation(
+                    FoldCheck.DECISION_QUOTE_NOT_OWNERS, f"decision {edit.item_id}: the quote {quote!r} is not in any "
+                    "owner turn of this session; quote the owner's own words as he wrote them"))
+    return violations
+
+
+def _check_decisions_logged(fold: FoldOutput, template: ProjectTemplate) -> List[FoldViolation]:
+    """Each added decision has a `[decision]` log line naming its id: the log keeps why it was taken."""
+    if _decision_section(template) is None:
+        return []
+    texts = [parsed[2] for line in fold.log
+             if (parsed := template.log_line_format.match(line)) is not None and parsed[1] == DECISION_TAG]
+    violations: List[FoldViolation] = []
+    for edit in fold.items:
+        if edit.op is not ItemOp.ADD or not _DECISION_ID.fullmatch(edit.item_id):
+            continue
+        named = re.compile(rf"(?<![A-Za-z0-9]){re.escape(edit.item_id)}(?![0-9])")
+        if not any(named.search(text) for text in texts):
+            violations.append(FoldViolation(
+                FoldCheck.DECISION_NOT_LOGGED, f"decision {edit.item_id} is added without a [{DECISION_TAG}] log line "
+                f"naming {edit.item_id}"))
+    return violations
+
+
+def _legacy_decision(section: StateSection, rest: str) -> bool:
+    """A decision line written before decisions had fields: the decision alone, which stays valid as it is."""
+    return section.id_prefix == DECISION_PREFIX and len(split_fields(rest)) == 1
+
+
 def _check_item_fields(fold: FoldOutput, template: ProjectTemplate) -> List[FoldViolation]:
     violations: List[FoldViolation] = []
     for edit in fold.items:
@@ -451,21 +572,53 @@ def _check_appends(fold: FoldOutput, template: ProjectTemplate) -> List[FoldViol
             for path in fold.appends if not _note_path_ok(path, template)]
 
 
-def _check_topics(new_state: str, fold: FoldOutput, template: ProjectTemplate,
-                  note_paths: Collection[str]) -> List[FoldViolation]:
-    """Area: every Topics item links a note that exists, or that this fold creates by appending to it."""
-    section = template.section_with_prefix(_TOPICS_PREFIX)
-    if template.project_type is not ProjectType.AREA or section is None or template.notes_folder is None:
+def _check_note_links(new_state: str, fold: FoldOutput, template: ProjectTemplate,
+                      note_paths: Collection[str]) -> List[FoldViolation]:
+    """The notes hub (a section whose items have a `note` field, in a template with a notes folder: Goal's Notes,
+    Area's Topics): every item links a note that exists, or that this fold creates by appending to it."""
+    if template.notes_folder is None:
         return []
     existing = set(note_paths) | {p for p in fold.appends if _note_path_ok(p, template)}
     violations: List[FoldViolation] = []
-    for item_id, rest in _item_lines(new_state, template, section):
-        links = [token for token in re.split(r"[\s·]+", rest) if _note_path_ok(token, template)]
-        if not links or links[0] not in existing:
-            target = links[0] if links else "no note link"
-            violations.append(FoldViolation(
-                FoldCheck.TOPIC_NOTE_MISSING, f"topic {item_id}: {target} is not an existing note; link "
-                f"'{template.notes_folder}/<topic>.md' and append to it to create it"))
+    for section in template.itemised_sections():
+        if not any(spec.name == HUB_NOTE_FIELD for spec in section.fields):
+            continue
+        noun = section.fields[0].name
+        for item_id, rest in _item_lines(new_state, template, section):
+            links = [token for token in re.split(r"[\s·]+", rest) if _note_path_ok(token, template)]
+            if not links or links[0] not in existing:
+                target = links[0] if links else "no note link"
+                violations.append(FoldViolation(
+                    FoldCheck.TOPIC_NOTE_MISSING, f"{noun} {item_id}: {target} is not an existing note; link "
+                    f"'{template.notes_folder}/<{noun}>.md' and append to it to create it"))
+    return violations
+
+
+def _check_workspace_refs(template: ProjectTemplate, inputs: Mapping[str, RegistryInput],
+                          records: Mapping[str, Tuple[Record, ...]],
+                          project_paths: Optional[Collection[str]]) -> List[FoldViolation]:
+    """A catalogue record's `workspace:` ref, new or changed since the previous fold, names a live file of the
+    project's folder: a material is found again by its ref, so a ref to nothing loses it."""
+    if project_paths is None:
+        return []
+    existing = set(project_paths)
+    violations: List[FoldViolation] = []
+    for ledger in template.ledgers_with_role(RegistryRole.CATALOGUE):
+        if ledger.field(REF_FIELD) is None:
+            continue
+        given = inputs.get(ledger.path)
+        seen: Dict[str, str] = {}
+        if given is not None and given.seen is not None:
+            seen = {r.record_id: r.fields.get(REF_FIELD, "") for r in read_registry(given.seen, ledger)
+                    if r.fields is not None}
+        for record_id, fields in records.get(ledger.path, ()):
+            ref = fields.get(REF_FIELD, "").strip()
+            if not ref.startswith(WORKSPACE_REF) or seen.get(record_id, "").strip() == ref:
+                continue
+            if ref[len(WORKSPACE_REF):].strip() not in existing:
+                violations.append(FoldViolation(
+                    FoldCheck.MATERIAL_REF_MISSING, f"{ledger.path}: {record_id}: {ref} names no file of this "
+                    "project's folder; write the path of the file the session saved, as the workspace tool names it"))
     return violations
 
 
@@ -506,7 +659,8 @@ def _old_items_unreadable(state_text: str, fold: FoldOutput, template: ProjectTe
         if not section.fields:
             continue
         for item_id, rest in _item_lines(state_text, template, section):
-            if item_id not in edited and read_fields(rest, section.fields) is None:
+            if item_id not in edited and read_fields(rest, section.fields) is None \
+                    and not _legacy_decision(section, rest):
                 warnings.append(warning(
                     FoldCheck.ITEM_FIELDS_INVALID, f"item {item_id} does not parse as {_item_shape(section)}; "
                     "code views skip it until it is updated", UIMessage.PROJECT_FOLD_WARN_ITEM_FIELDS,

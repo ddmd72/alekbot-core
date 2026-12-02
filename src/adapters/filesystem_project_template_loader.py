@@ -10,9 +10,10 @@ A package that cannot be used fails startup, naming the file and the reason (`Te
 not parse (a key written twice included) or does not describe a pack or module, a folder whose name differs from the
 `type` or `name` it declares, an unknown file at a package's top, a symlink, a file that is not UTF-8 text, a type
 without `skeleton/state.md` or whose skeleton `state.md` does not pass the structural check under its own template,
-and any composition that does not compose. Every type is composed bare, with each module alone and with every module
-at once; a module is attached with its required parameters filled with their own names (a list parameter with one
-value, its name), and a module taking a `kind` also once per catalogue kind the type expects. The real parameters are
+and any composition that does not compose. Every type is composed bare, with each module alone, with every module at
+once and with the modules it starts a new project with; a module is attached with its required parameters filled with
+their own names (a list parameter with one value, its name), and a module taking a `kind` also once per catalogue kind
+the type suggests or keeps the prefix of. The real parameters are
 checked again when a project is created or a module attached. A text file a package does not ship reads as empty:
 there is no fallback text.
 """
@@ -91,11 +92,14 @@ def load_project_packages(root: Path) -> ProjectPackages:
 
 def _validate_type(packages: ProjectPackages, project_type: Any, template_file: Path,
                    module_files: Mapping[str, Path]) -> None:
-    """The type composes bare, with each module alone and with every module at once, and its skeleton `state.md`
-    passes the structural check under its bare template."""
+    """The type composes bare, with each module alone, with every module at once and with the modules a new project
+    of it starts with, and its skeleton `state.md` passes the structural check under its bare template."""
     package = packages.types[project_type]
-    samples = {name: _samples(module.spec, package.pack.catalogues) for name, module in packages.modules.items()}
+    kinds = {**package.pack.catalogues, **package.pack.retired_catalogues}
+    samples = {name: _samples(module.spec, kinds) for name, module in packages.modules.items()}
     combos: List[List[Tuple[str, Mapping[str, ParamValue]]]] = [[]]
+    if package.pack.start_modules:
+        combos.append(list(package.pack.start_modules))
     combos.extend([(name, params)] for name, group in samples.items() for params in group)
     if len(samples) > 1:
         combos.append([(name, params) for name, group in samples.items() for params in group])
@@ -103,7 +107,8 @@ def _validate_type(packages: ProjectPackages, project_type: Any, template_file: 
         try:
             template = packages.compose(project_type.value, project_type, combo)
         except TemplateError as e:
-            files = ", ".join(str(path) for path in [template_file, *(module_files[name] for name, _ in combo)])
+            files = ", ".join(str(path) for path in [template_file, *(module_files[name] for name, _ in combo
+                                                                       if name in module_files)])
             attached = ", ".join(f"{name} {dict(params)}" for name, params in combo) or "no module"
             raise TemplateError(f"{files}: does not compose with {attached}: {e}") from e
         if not combo:

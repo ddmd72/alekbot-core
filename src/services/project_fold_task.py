@@ -51,6 +51,12 @@ A fresh model switch (`Project.pending_execution`) waits for a `new` fold: the c
 fold with nothing to fold applies it at once; a `new` fold that ends `failed` or `stale_frame` drops it and tells the
 owner, in the project's channel, that the model did not switch (`_settle_switch`).
 
+What the checks read besides the files. A decision's quoted basis is checked against the owner turns of the folded
+session (the session read for the call; on a re-apply, the folded turns loaded for the archive). A `workspace:` ref of
+a catalogue record is checked against the live files of the project's folder, listed when the template holds a
+catalogue with a `ref` field (the materials catalogue) - at the call and again at a re-apply, so a file removed in
+between fails the re-apply's base check like any other changed input.
+
 One `[ProjectFold]` line per delivery (ids and counts, never file text).
 """
 from __future__ import annotations
@@ -81,12 +87,21 @@ from ..domain.project import (
     Project,
     ProjectTurn,
     SessionCut,
+    TurnKind,
 )
 from ..domain.project_archive import archive_base, render_archive
 from ..domain.project_checks import FoldViolation
 from ..domain.project_draft import DraftOrigin
 from ..domain.project_draft_receipt import draft_data, render_model
-from ..domain.project_fold import FoldApplication, FoldOutput, apply_fold, check_state, code_views, parse_fold_output
+from ..domain.project_fold import (
+    REF_FIELD,
+    FoldApplication,
+    FoldOutput,
+    apply_fold,
+    check_state,
+    code_views,
+    parse_fold_output,
+)
 from ..domain.project_fold_inputs import (
     archive_turns,
     extra_log_lines,
@@ -126,7 +141,7 @@ from ..domain.project_owner_text import OwnerTextProposal, OwnerTextTarget
 from ..domain.project_prompt import project_rules_path
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_registry import RegistryInput, check_registry, read_registry
-from ..domain.project_template import LOG_FILE, STATE_FILE, ProjectTemplate, SectionClass, TemplateError
+from ..domain.project_template import LOG_FILE, STATE_FILE, ProjectTemplate, RegistryRole, SectionClass, TemplateError
 from ..domain.ui_messages import UIMessage
 from ..domain.workspace import BackgroundWrite
 from ..ports.project_store_port import ProjectStorePort
@@ -205,6 +220,8 @@ class _Fold:
     session_start: date
     note_paths: List[str]          # relative to the project folder
     dropped: FrozenSet[str] = frozenset()   # the headings modules bring (a detached module's sections leave the state)
+    owner_turns: Tuple[str, ...] = ()       # the texts of the folded owner turns (a decision's quoted basis)
+    project_paths: Optional[List[str]] = None   # the live files of the project folder; None: no ref is checked
 
     @property
     def slug(self) -> str:
@@ -225,7 +242,14 @@ class _Fold:
         return apply_fold(texts.get(self.path(STATE_FILE), ""), fold, self.template, self.seqs, self.fold_date,
                           session_start=self.session_start, retired_ids=retired_ids_from_log(log, self.template),
                           registries=registries, note_paths=self.note_paths, project_name=self.slug,
-                          dropped_headings=self.dropped)
+                          dropped_headings=self.dropped, owner_turns=self.owner_turns,
+                          project_paths=self.project_paths)
+
+
+def _owner_texts(turns: Sequence[ProjectTurn], seqs: Sequence[int]) -> Tuple[str, ...]:
+    """The texts of the owner turns among the folded ones."""
+    folded = set(seqs)
+    return tuple(t.text for t in turns if t.kind is TurnKind.OWNER and t.seq in folded)
 
 
 def _one_line(violations: Sequence[FoldViolation]) -> str:
@@ -351,7 +375,7 @@ class ProjectFoldTask:
         now = self._clock()
         fold_ctx = _Fold(project=project, template=template, baseline=baseline, seqs=seqs, fold_date=_utc_day(now),
                          session_start=_utc_day(session.turns[0].created_at), note_paths=[],
-                         dropped=self._packages.module_headings())
+                         dropped=self._packages.module_headings(), owner_turns=_owner_texts(session.turns, seqs))
         live = await self._read_inputs(run, fold_ctx)
         rules = await self._files.live(run.user_id, project_rules_path(run.slug))   # read only: the fold never writes it
         blocks = self._blocks(fold_ctx, live.texts, session.turns, rules[0] if rules is not None else "")
@@ -407,8 +431,17 @@ class ProjectFoldTask:
         if fold.template.notes_folder is not None:
             notes = await self._files.note_paths(run.user_id, fold.path(f"{fold.template.notes_folder}/"))
         fold.note_paths = [fold.relative(p) for p in notes]
+        fold.project_paths = await self._project_paths(run, fold)
         paths = [fold.path(STATE_FILE), fold.path(LOG_FILE)] + [fold.path(r.path) for r in fold.template.registries()]
         return await self._files.read_live(run.user_id, paths)
+
+    async def _project_paths(self, run: _Run, fold: _Fold) -> Optional[List[str]]:
+        """The live files of the project's folder when a catalogue of the template refers to files (`ref`); else
+        None."""
+        catalogues = fold.template.ledgers_with_role(RegistryRole.CATALOGUE)
+        if not any(ledger.field(REF_FIELD) is not None for ledger in catalogues):
+            return None
+        return await self._files.live_paths(run.user_id, fold.path(""))
 
     def _blocks(self, fold: _Fold, texts: Mapping[str, str], turns: Sequence[ProjectTurn],
                 rules_text: str) -> Dict[str, str]:
@@ -705,7 +738,9 @@ class _Applier:
         self.turns = turns
         self.ctx = _Fold(project=self.project, template=self.template, baseline=baseline, seqs=seqs,
                          fold_date=_utc_day(pending.stored_at), session_start=_utc_day(turns[0].created_at),
-                         note_paths=list(pending.note_paths), dropped=t._packages.module_headings())
+                         note_paths=list(pending.note_paths), dropped=t._packages.module_headings(),
+                         owner_turns=_owner_texts(turns, seqs))
+        self.ctx.project_paths = await t._project_paths(self.run_, self.ctx)
         for path, generation in pending.run_inputs.items():
             text = await t._files.read_at(self.user_id, path, generation)
             if text is None:        # U5: the version the fold read is gone; the path is a conflict

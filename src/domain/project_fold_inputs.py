@@ -48,6 +48,7 @@ from typing import Collection, Dict, List, Mapping, Optional, Sequence, Set, Tup
 from .project import ProjectSessionState, ProjectTurn, TurnKind
 from .project_archive import AUTHOR_ASSISTANT, AUTHOR_MEMBER, AUTHOR_OWNER, ArchiveTurn
 from .project_checks import FoldViolation
+from .project_fold import ACCEPTED_PROPOSAL, BASIS_FIELD, DECISION_PREFIX, NOTE_BATCH_STAMP
 from .project_template import (
     EMPTY_FIELD,
     FIELD_SEPARATOR,
@@ -150,6 +151,14 @@ def _written_form(spec: FieldSpec, ledger: Optional[LedgerFile] = None) -> str:
     return form + f"; empty is written {EMPTY_FIELD}"
 
 
+def _item_form(section: StateSection, spec: FieldSpec) -> str:
+    """How a value of an item field is written; a decision's basis has the form its check reads."""
+    if section.id_prefix == DECISION_PREFIX and spec.name == BASIS_FIELD:
+        return (f"the owner's own words in quotation marks, as his turn wrote them, or '{ACCEPTED_PROPOSAL} ' followed "
+                "by the wording of the proposal he said yes to; never empty")
+    return _written_form(spec)
+
+
 def _line_shape(record_id: str, specs: Sequence[FieldSpec]) -> str:
     return record_id + "".join(FIELD_SEPARATOR + spec.name for spec in specs)
 
@@ -164,7 +173,7 @@ def _section_lines(section: StateSection) -> List[str]:
     lines = [f"- {section.heading} · itemised · id prefix {section.id_prefix} · at most {section.max_items} items"]
     if section.fields:
         lines.append(f"{_INDENT}item line: {_line_shape(f'{section.id_prefix}<n>', section.fields)}")
-        lines += [f"{_INDENT}{spec.name}: {_written_form(spec)}" for spec in section.fields]
+        lines += [f"{_INDENT}{spec.name}: {_item_form(section, spec)}" for spec in section.fields]
     else:
         lines.append(f"{_INDENT}item line: {section.id_prefix}<n> followed by free text")
     return lines
@@ -199,8 +208,9 @@ def render_template_block(template: ProjectTemplate, next_ids: Mapping[str, str]
         for ledger in template.registries():
             lines += _ledger_lines(ledger)
     if template.notes_folder is not None:
+        stamp = NOTE_BATCH_STAMP.format(date="<fold date>")
         lines.append(f"notes folder: {template.notes_folder} (one file per topic, {template.notes_folder}/<topic>.md; "
-                     "lines are appended, never rewritten)")
+                     f"lines are appended, never rewritten; code puts the line '{stamp}' above each note's lines)")
     if next_ids:
         lines.append(f"next free id: {', '.join(next_ids.values())}")
     return "\n".join(lines)

@@ -4,6 +4,7 @@ Written by code at the first fold.
 ## Brief
 Purpose: -
 Done when: -
+Starting point: -
 Resources: -
 Out of scope: -
 Constraints: -
@@ -24,6 +25,8 @@ Not set yet.
 ## Waiting for
 
 ## Lessons
+
+## Notes
 
 ## Decisions in force
 

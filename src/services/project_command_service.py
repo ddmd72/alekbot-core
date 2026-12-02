@@ -8,10 +8,12 @@ writes nothing: the channel is not a DM or a group conversation (by the event's 
 workspace or a public one (read from the platform at bind time; its member count joins the reply); the owner has a `$primary`, it is not this channel, and this channel is nobody
 else's primary (reminders and alerts must never land where members read); the channel holds no agent binding and no
 other project. The binding is written conditionally (`bind_if_absent`): one that appeared after the check wins, and
-the reply says what is there now. A move unbinds the old channel before binding the new one (a crash between leaves no
-channel, never two); the binding is written before the record (§5.6, two stores). The channel's ordinary session is
-handed to the main consolidation on every BIND (an earlier failed hand-off retries), and so is every other user's
-session `{user}:{channel}` in it (each through their own user id; a failure there is logged, never the owner's reply).
+the reply says what is there now. Every creation (the command's and a proposal's) adds the modules the type starts with
+ahead of the chosen ones (`project_files.creation_modules`: a Goal's and an Area's materials catalogue). A move unbinds
+the old channel before binding the new one (a crash between leaves no channel, never two); the binding is written before
+the record (§5.6, two stores). The channel's ordinary session is handed to the main consolidation on every BIND (an
+earlier failed hand-off retries), and so is every other user's session `{user}:{channel}` in it (each through their own
+user id; a failure there is logged, never the owner's reply).
 
 ADD validates the new composition, copies the module's skeleton, records the module on the project (refused while a
 fold's output is stored: the fold would re-apply it over the attach) and inserts the module's sections into the live
@@ -60,6 +62,7 @@ from ..domain.project_files import (
     ATTACH_ORIGIN,
     CREATE_ORIGIN,
     creation_files,
+    creation_modules,
     insert_module_sections,
     module_skeleton_files,
     project_folder,
@@ -484,6 +487,7 @@ class ProjectCommandService:
         if project_type not in {t.value for t in self._packages.types}:
             return ProjectReply.of(UIMessage.PROJECT_TYPE_UNKNOWN, type=project_type, types=types)
         try:
+            attached = creation_modules(self._packages, project_type, attached)
             template = self._packages.compose(slug, project_type,
                                               [(m.name, m.composition_params()) for m in attached])
             files = creation_files(self._packages, slug, project_type, attached, template)

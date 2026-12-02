@@ -16,7 +16,7 @@ Shape of the mapping (unknown keys are refused, so a typo never passes silently)
     name: <slug>
     type: goal | work | area | case     # optional; a composed template carries it (project_composition)
     status_values: [<word>, ...]        # optional; required with `type`: the values the fold may propose
-    notes_folder: <slug>                # optional: the folder of the type's append-only notes (Area: topics)
+    notes_folder: <slug>                # optional: the type's append-only notes folder (Goal: notes, Area: topics)
     settings: {<key>: <int>, ...}       # optional; keys in TEMPLATE_SETTINGS (a module's numbers, e.g. Learning's)
     state:
       max_chars: <positive int>

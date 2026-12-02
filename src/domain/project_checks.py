@@ -81,6 +81,12 @@ class FoldCheck(str, Enum):
     # --- C1 review round 3: a defect of the old state never blocks (code repairs it, with a warning)
     REGISTRY_LINE_QUARANTINED = "registry_line_quarantined"
     REGISTRY_ID_CANONICALISED = "registry_id_canonicalised"
+    # --- knowledge kept across sessions: decisions with a basis, materials by reference
+    DECISION_BASIS_UNGROUNDED = "decision_basis_ungrounded"
+    DECISION_QUOTE_NOT_OWNERS = "decision_quote_not_owners"
+    DECISION_WITHOUT_OWNER_TURN = "decision_without_owner_turn"
+    DECISION_NOT_LOGGED = "decision_not_logged"
+    MATERIAL_REF_MISSING = "material_ref_missing"
 
 
 @dataclass(frozen=True)
