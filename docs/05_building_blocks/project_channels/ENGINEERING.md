@@ -78,7 +78,8 @@ with `ProjectContentTooLarge` before anything is written.
 
 **Workspace files** (the versioned workspace bucket, `src/services/workspace_service.py`): `projects/<slug>/state.md`,
 `log.md`, `rules.md` (the owner's, never created by code), the registries and notes the type and modules declare, and
-the transcript archive `projects/<slug>/archive/<yyyy-mm>/<generation>.md` (or `<generation>/part-NNN.md`,
+a project's binary files under `projects/<slug>/files/` (binary only, copy-only, opened by `workspace:projects/<slug>/files/<name>`;
+`workspace.is_binary_path`, AGENT_WORKSPACE_RFC §6 delta 2026-12-02), and the transcript archive `projects/<slug>/archive/<yyyy-mm>/<generation>.md` (or `<generation>/part-NNN.md`,
 `src/domain/project_archive.py::archive_paths`). Every background write is stamped with its origin
 (`background:project_create`, `background:project_attach`, `background:project_fold`).
 
@@ -147,7 +148,9 @@ export or a log (`decisions/project_provenance_key_per_generation.md`).
 `ProjectPromptService.load` returns the current key, the setting and the project block
 (`src/domain/project_prompt.py::render_project_block`): the procedure (the type's `SKILL.md`, then each module's
 `AGENT.md`, from `project_skill_source`), the owner's `rules.md`, and the generation's state snapshot in the untrusted
-wrapper. The block is rebuilt only when the generation, the snapshot's revision (`snapshot_revision`, bumped by an
+wrapper, then the newest part of `log.md` (`recent_log`, `recent_log_tail`: whole `## Session` blocks, newest kept, up to
+`LOG_TAIL_MAX_CHARS` = 3000 characters; absent or empty log: no key). The fold is the log's only writer and ends by
+starting a new generation, so the tail changes only with the generation already in the stamp. The block is rebuilt only when the generation, the snapshot's revision (`snapshot_revision`, bumped by an
 owner's Brief save), the `rules.md` generation or the procedure text changes: one record read and one workspace listing
 per turn. The live `state.md` never reaches the prompt between folds; an owner's Brief save replaces that section in
 the snapshot too (`replace_state_snapshot`, refused while a fold's output is stored: that fold's cut carries it).

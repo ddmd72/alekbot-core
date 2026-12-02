@@ -80,6 +80,9 @@ What they are not:
    version stays restorable, and the tool warns when a skill or a reminder still names the file.
 5. Code that stores a file without a model turn, such as a worker's delivered result, writes through a separate path
    that creates but never overwrites.
+6. Binary files (PDF, images, scans) live in two kinds of folder only: the account-wide binary-files folder and a
+   project's own files folder, so a project's files go with the project. Both are copy-only: the model
+   cannot create or edit them and search skips them; the file-opening tool opens them by their workspace path.
 
 ## Principles and what must never break
 

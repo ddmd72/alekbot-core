@@ -47,3 +47,20 @@ async def test_the_old_folder_ref_is_refused_as_an_invalid_path():
     out = await _ops(conv).fetch_stored(CTX, "u1", "workspace:files/lease.pdf")
     assert out.cls is OutcomeClass.REFUSED and "invalid workspace path" in out.text
     assert conv.byte_reads == [] and conv.opens == []
+
+
+async def test_a_projects_files_ref_opens():
+    conv = FakeConversion()
+    native = to_plain([NativeFormat("application/pdf", 20 * 1024 * 1024, 100)])
+    ref = "workspace:projects/garden-shed/files/plan.pdf"
+    out = await _ops(conv).fetch_stored({**CTX, NATIVE_FORMATS_KEY: native}, "u1", ref)
+    assert out.success and conv.opens == [(ref, from_plain(native))]
+
+
+async def test_a_text_note_of_a_project_is_still_refused_by_ref():
+    conv = FakeConversion()
+    for ref in ("workspace:projects/garden-shed/notes.md", "workspace:projects/garden-shed/state.md",
+                "workspace:projects/garden-shed/files/sub/plan.pdf"):
+        out = await _ops(conv).fetch_stored(CTX, "u1", ref)
+        assert out.cls is OutcomeClass.REFUSED and "view it with the workspace tool" in out.text, ref
+    assert conv.byte_reads == [] and conv.opens == []
