@@ -1,12 +1,15 @@
 """Where a background write for a channel lands when the channel is a project's workroom (PROJECT_CHANNELS_RFC §5.2
 table: `notify`, `notify_document_link`). `resolve` reads the channel's binding through `ChannelBindingPort`;
 `is_workroom` tells the notification resolver to skip a project channel as a last-active fallback (§5.8);
+`workroom` finds where a project's own reminder fires (the project's bound channel, when its binding still names the
+project, §5.8) and `holds` re-checks that channel just before the post;
 `append_background` stores the pair as a background turn of the project session, which is not owner activity.
 """
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Optional
 
-from ..domain.project import project_session_id
+from ..domain.project import ProjectExecutionSetting, project_session_id
+from ..domain.channel_binding import ChannelBinding
 from ..ports.channel_binding_port import ChannelBindingPort
 from ..utils.logger import logger
 
@@ -18,6 +21,8 @@ if TYPE_CHECKING:
 class ProjectTarget:
     owner_id: str
     slug: str
+    channel_id: Optional[str] = None                      # set by `workroom`: the project's bound channel
+    execution: Optional[ProjectExecutionSetting] = None   # set by `workroom`: the project's pinned setting
 
     @property
     def session_id(self) -> str:
@@ -45,13 +50,42 @@ class ProjectSessionTarget:
 
     async def is_workroom(self, channel_id: str) -> bool:
         """True when the channel is a project's workroom, whoever owns the project (the binding read from the port,
-        uncached). A failed read is False, logged at ERROR: the caller then writes as it would to any channel."""
+        uncached). A failed read is logged at ERROR and raised: "not a workroom" would let the caller post into a
+        channel its members read."""
         try:
             binding = await self._bindings.get(channel_id)
         except Exception:
             logger.error("[ProjectTarget] binding lookup for %s failed", channel_id, exc_info=True)
-            return False
+            raise
         return binding is not None and binding.is_project
+
+    async def workroom(self, user_id: str, slug: str) -> Optional[ProjectTarget]:
+        """Where `user_id`'s project `slug` holds its own runs (a project reminder, PROJECT_CHANNELS_RFC §5.8): the
+        project's bound channel, its execution setting and its session; None when the project is gone, unbound, or
+        the channel's binding no longer names this owner and project (the binding is the authority: the record and the
+        binding are written in two steps). Read errors propagate: the caller retries rather than post elsewhere."""
+        project = await self._sessions.get_project(user_id, slug)
+        if project is None or not project.bound_channel:
+            return None
+        channel_id = project.bound_channel
+        binding = await self._bindings.get(channel_id)
+        if not self._names(binding, user_id, slug):
+            logger.info("[ProjectTarget] project %s names channel %s, whose binding is not the project's; no workroom",
+                        slug, channel_id)
+            return None
+        return ProjectTarget(owner_id=user_id, slug=slug, channel_id=channel_id, execution=project.execution)
+
+    async def holds(self, target: ProjectTarget) -> bool:
+        """True while the target's channel is still bound to the same owner and project (the binding read uncached).
+        Read errors propagate."""
+        if not target.channel_id:
+            return False
+        return self._names(await self._bindings.get(target.channel_id), target.owner_id, target.slug)
+
+    @staticmethod
+    def _names(binding: Optional[ChannelBinding], user_id: str, slug: str) -> bool:
+        return (binding is not None and binding.is_project and binding.created_by == user_id
+                and binding.project_slug == slug)
 
     async def append_background(self, target: ProjectTarget, *, turn_id: str, text: str, answer: str,
                                 tool_activity: str = "", prompt_tokens: Optional[int] = None,

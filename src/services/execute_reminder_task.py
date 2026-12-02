@@ -76,7 +76,8 @@ class ExecuteReminderTask:
                                 Tasks retry no-op, prevents duplicate Smart run
                                 + duplicate user message)
             delivery_failed     not delivered and the turn never started (no channel,
-                                no channel adapter) → 500 (Cloud Tasks queue retries
+                                no channel adapter, a failed read of a project
+                                reminder's project or binding) → 500 (Cloud Tasks queue retries
                                 with backoff; nothing ran, so nothing repeats)
             silent              the turn ended with no answer, which a conditional reminder does on purpose
                                 (the framing says so) → stamped like ok, 200, no alert, no notice
@@ -165,6 +166,8 @@ class ExecuteReminderTask:
             origin_detail="execute_reminder",
             fire_key=fire,
             framing_suffix=REMINDER_FRAMING_SUFFIX,
+            # A project's reminder fires in its workroom (PROJECT_CHANNELS_RFC §5.8); an ordinary one passes nothing.
+            **({"project_slug": note.project_slug} if note.project_slug else {}),
         )
 
         status = "ok"
@@ -221,7 +224,8 @@ class ExecuteReminderTask:
                     status, note_id, user_id[:8], exc, exc_info=True,
                 )
         logger.info(
-            "[Worker] execute_reminder: %s note=%s user=%s due=%s",
+            "[Worker] execute_reminder: %s note=%s user=%s due=%s%s",
             status, note_id, user_id[:8], due_at.isoformat(),
+            f" project={note.project_slug}" if note.project_slug else "",
         )
         return {"status": status}, 200

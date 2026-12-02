@@ -20,6 +20,7 @@ def test_note_context_carries_the_workspace_file():
         "complexity": None,
         "last_fired": None,
         "workspace_file": "projects/morning-briefing.md",
+        "project_slug": None,
     }
 
 

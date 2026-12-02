@@ -98,6 +98,7 @@ consolidation_triage:search_existing_facts.alternative_query  # read-only readin
 consolidation_triage:search_existing_facts.keywords  # read-only reading tool, writes nothing
 consolidation_triage:search_existing_facts.limit  # read-only reading tool, writes nothing
 consolidation_triage:search_existing_facts.primary_query  # read-only reading tool, writes nothing
+delegate:manage_self_reminders.about_this_project  # stored tests/unit/agents/test_notes_agent_tool_fields_e2e.py::test_create_about_this_project_in_a_project_turn_stores_the_slug
 delegate:manage_self_reminders.workspace_file  # stored tests/unit/agents/test_notes_agent_tool_fields_e2e.py::test_create_with_every_field_and_a_workspace_file_is_stored
 delegate:manage_user_tasks.background  # prompt-input tests/unit/agents/test_tasks_agent_tool_fields_e2e.py::test_background_reaches_the_task_agents_prompt
 delegate:work_with_drive_files.file_contents[].name  # stored tests/unit/agents/test_drive_agent_tool_fields_e2e.py::test_save_text_without_file_name_uses_the_items_name_and_inbox

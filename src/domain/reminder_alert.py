@@ -32,6 +32,14 @@ def build_reminder_alert(note: AgentNote) -> str:
 
     # AGENT_WORKSPACE_RFC §8.3, D15: one code-rendered line; what to do with the file is the instruction's business.
     workspace_line = f"Workspace file: workspace:{note.workspace_file}\n" if note.workspace_file else ""
+    # PROJECT_CHANNELS_RFC §5.8: whose reminder this is, read in the project's workroom and, when the project has lost
+    # its channel, in the main channel (no project block there).
+    project_line = (
+        f"Project: this reminder belongs to project {note.project_slug}; its files are under "
+        f"workspace:projects/{note.project_slug}/. Without a project block in your instructions, the project has no "
+        f"workroom now and this run is in the owner's main channel.\n"
+        if note.project_slug else ""
+    )
 
     return (
         f'[SELF-REMINDER] "{note.text}"\n'
@@ -40,6 +48,7 @@ def build_reminder_alert(note: AgentNote) -> str:
         f"The instruction below is your own prior intent — you wrote it then so you could act on it now.\n"
         f"Schedule: {schedule}\n"
         f"{workspace_line}"
+        f"{project_line}"
         f"\n"
         f"{note.instruction}\n"
         f"\n"
