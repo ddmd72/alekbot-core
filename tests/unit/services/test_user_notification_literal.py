@@ -152,3 +152,48 @@ async def test_a_failed_file_sends_no_text_and_reports_not_sent():
 
     assert await service.notify_raw("u", "a", _NOTICE.message, literal=True, attachment=_NOTICE) is False
     channel.send_literal.assert_not_awaited()
+
+
+# ------------------------------------------------- `ui_text`: one UI string in the owner's language, fields filled
+
+class _Language:
+    def __init__(self, lang=None, fails=False) -> None:
+        self.lang, self.fails = lang, fails
+
+    async def resolve_ui_language(self, user_id):
+        if self.fails:
+            raise RuntimeError("profile store down")
+        return self.lang
+
+
+def _text_service(language=None, localization=True):
+    return UserNotificationService(FakeNotificationState(_T0), RecordingChannelFactory(), coordinator=MagicMock(),
+                                   notification_sla={}, language=language,
+                                   localization=LocalizationService(FileLocalizationAdapter()) if localization
+                                   else None)
+
+
+async def test_ui_text_renders_in_the_owners_language_with_its_fields():
+    from src.domain.language import LanguageCode
+    message = UIMessage.PROJECT_FOLD_WARN_SKIP_DELETED
+    uk = await _text_service(_Language(LanguageCode.UK)).ui_text("u", message, file="review.md")
+    en = await _text_service(_Language(LanguageCode.EN)).ui_text("u", message, file="review.md")
+    assert "review.md" in uk and "{file}" not in uk
+    assert uk == "review.md видалено під час підсумку; не створено заново."
+    assert en == "review.md was deleted during the fold; not recreated."
+
+
+async def test_ui_text_without_a_resolver_or_after_a_failed_lookup_falls_back_to_english():
+    expected = "review.md was deleted during the fold; not recreated."
+    message = UIMessage.PROJECT_FOLD_WARN_SKIP_DELETED
+    assert await _text_service(None).ui_text("u", message, file="review.md") == expected
+    assert await _text_service(_Language(fails=True)).ui_text("u", message, file="review.md") == expected
+
+
+async def test_ui_text_with_a_missing_field_raises_and_without_localization_returns_none(caplog):
+    import pytest
+    message = UIMessage.PROJECT_FOLD_WARN_SKIP_DELETED
+    with pytest.raises(KeyError):
+        await _text_service().ui_text("u", message)
+    assert await _text_service(localization=False).ui_text("u", message, file="x") is None
+    assert "No localization wired" in caplog.text
