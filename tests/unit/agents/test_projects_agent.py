@@ -24,6 +24,7 @@ from src.infrastructure.agent_manifest import PROJECTS
 from tests.support.project_management_world import DM, P1, P2, SLUG, U, ManagementWorld, new_args
 from tests.support.scripted_llm import RoutedLLM, ScriptedLLM, execution_context, text, tool_results, tools
 from tests.support.tool_e2e import StubPromptBuilder
+from tests.support.tool_fields import unused
 
 PROMPT = "PROJECTS SPECIALIST PROMPT"
 INSTRUCTION = "I want to plan a herb bed by May and remember what each herb needs."
@@ -248,3 +249,48 @@ async def test_a_store_or_read_that_fails_is_a_tool_error_not_a_proposal(world):
                                                  "Tool error: the proposal could not be stored.",
                                                  "Tool error: the project could not be read just now."]
     assert response.delivery_items == []
+
+
+# ------------------------------------------------------------------------------------------------ every tool field reaches the draft (P14)
+
+NEW_PROJECT_CALL: Dict[str, Any] = {
+    "slug": SLUG, "project_type": "goal",
+    "modules": [{"name": "catalogue", "params": [{"name": "kind", "values": ["herb"]},
+                                                 {"name": "fields", "values": ["sun", "water"]}]}],
+    "brief": "Purpose: a herb bed by May.\nDone when: the bed is planted.\nOut of scope: -\nConstraints: -",
+    "provider": "openai", "tier": "eco", "thinking_effort": "low",
+    "type_reason": "It ends once the bed is planted.", "modules_reason": "You keep naming herbs and their needs.",
+    "model_reason": "Short notes need no large model.",
+}
+BIND_CALL: Dict[str, Any] = {"slug": SLUG, "reason": "You said this channel is for the herb bed."}
+
+
+async def test_every_field_of_a_new_project_proposal_is_stored_in_its_draft(world):
+    llm = ScriptedLLM([tools(("propose_new_project", NEW_PROJECT_CALL)), text("Proposed.")])
+    await rig(llm, world).execute(message())
+    draft = world.stored_drafts()["u1:ab12"]
+    assert (draft["kind"], draft["slug"], draft["reason"]) == ("create", SLUG, NEW_PROJECT_CALL["type_reason"])
+    payload = draft["payload"]
+    assert payload["project_type"] == "goal"
+    assert payload["modules"] == [{"name": "catalogue", "params": {"kind": "herb", "fields": ["sun", "water"]}}]
+    assert payload["brief"] == NEW_PROJECT_CALL["brief"]
+    assert payload["execution"] == {"provider": "openai", "tier": "eco", "thinking_effort": "low"}
+    assert {k: payload[k] for k in ("type_reason", "modules_reason", "model_reason")} == {
+        k: NEW_PROJECT_CALL[k] for k in ("type_reason", "modules_reason", "model_reason")}
+    assert payload["channel"] == {"platform": "slack", "channel_id": P1, "channel_type": "channel"}
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+async def test_every_field_of_a_bind_proposal_is_stored_in_its_draft(world):
+    await world.existing(bound_channel=P2)
+    llm = ScriptedLLM([tools(("propose_bind", BIND_CALL)), text("Proposed.")])
+    await rig(llm, world).execute(message())
+    [draft] = world.stored_drafts().values()
+    assert (draft["kind"], draft["slug"], draft["reason"]) == ("bind", SLUG, BIND_CALL["reason"])
+    assert draft["payload"]["channel"] == {"platform": "slack", "channel_id": P1, "channel_type": "channel"}
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+def test_the_scripted_calls_use_every_declared_field():
+    assert unused("projects", "propose_new_project", [NEW_PROJECT_CALL]) == []
+    assert unused("projects", "propose_bind", [BIND_CALL]) == []

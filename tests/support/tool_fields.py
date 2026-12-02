@@ -16,6 +16,11 @@ A surface is a list of tool declarations, built by the production builder each t
   §8.1; the two passages tools of USER_DRIVE_INDEXING_RFC §28.3 A3);
 - `drive_notes`: the drive specialist's eleven note tools on an owner turn, `get_note` and the ten writers
   (`drive_note_tool_declarations(writes=True)`, DRIVE_SPECIALIST_RFC §9.2);
+- `projects`: the projects specialist's four tools in an unbound channel, where every one is offered (alek-ops design
+  project_conversational_management.md, slice S1; `project_management_tools.declarations`, built over the shipped
+  types and modules): the writing ones are `propose_new_project` and `propose_bind` (each stores a project draft that
+  the owner's click applies), the reader `get_project` is in `READ_ONLY`
+  (`list_projects` declares no field, so it appears in no key and no `READ_ONLY` line);
 - `delegate`: the `context` schema Smart's `delegate_to_specialist` declares for one intent, built through the real
   `BaseAgent._build_delegate_tool_declaration`, for `work_with_drive_files` (its one field `file_contents`, the text a
   model writes into a file through the specialist), `manage_self_reminders` and `manage_user_tasks` (wrapped as
@@ -43,6 +48,10 @@ from src.domain.drive_tool_texts import drive_tool_declarations
 from src.infrastructure.agent_manifest import DRIVE_SPECIALIST, NOTES, TASKS, AgentDescriptor, Intent
 from src.infrastructure.memory_fact_tools import build_propose_memory_facts_tool_declaration
 from src.infrastructure.project_text_tools import build_propose_project_text_declaration
+from src.infrastructure.project_management_tools import declarations as project_management_declarations
+from src.domain.project_proposal import ProjectPlaceKind
+from src.domain.setting_registry import THINKING_EFFORTS
+from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
 from src.infrastructure.external_task_tools import (
     build_cancel_external_task_declaration,
     build_create_external_task_declaration,
@@ -70,6 +79,12 @@ def _external_tasks() -> List[Dict[str, Any]]:
             build_list_external_workers_declaration()]
 
 
+def _projects() -> List[Dict[str, Any]]:
+    packages = load_project_packages(PROJECT_PACKAGES_ROOT)
+    return project_management_declarations(ProjectPlaceKind.UNBOUND, sorted(t.value for t in packages.types),
+                                           sorted(packages.modules), ["claude", "openai"], THINKING_EFFORTS)
+
+
 def _delegate() -> List[Dict[str, Any]]:
     out = []
     for intent, descriptor in DELEGATE_INTENTS.items():
@@ -90,6 +105,7 @@ SURFACES: Dict[str, Callable[[], List[Dict[str, Any]]]] = {
     "external_tasks": _external_tasks,
     "drive": drive_tool_declarations,
     "drive_notes": lambda: drive_note_tool_declarations(writes=True),
+    "projects": _projects,
     "delegate": _delegate,
 }
 IN_SCOPE = tuple(SURFACES)
@@ -103,6 +119,7 @@ READ_ONLY: FrozenSet[str] = frozenset({
     "drive:search_drive", "drive:search_deleted_recordings_and_notes", "drive:list_folder", "drive:open_drive_file",
     "drive:get_recording_link", "drive:find_passages", "drive:read_passages", "drive_notes:get_note",
     "external_tasks:list_external_tasks", "external_tasks:get_external_task",
+    "projects:get_project",
 })
 READ_ONLY_FIELDS: FrozenSet[str] = frozenset({
     "smart_local:workspace.offset", "smart_local:workspace.limit",
