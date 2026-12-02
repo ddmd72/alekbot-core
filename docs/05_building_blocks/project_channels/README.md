@@ -18,6 +18,7 @@ about:
   src/services/project_prompt_service.py
   src/services/project_fold_task.py
   src/services/channel_session_handoff.py
+  src/services/project_text_service.py
   src/composition/project_setup.py
   src/skills/projects/
 -->
@@ -115,8 +116,8 @@ size within its cap, every item number accounted for.
 
 A fold that succeeds posts nothing into the project channel, and the next session simply continues in context. A
 failure is first the system's problem: the fold is retried, the previous files stay, and the session keeps growing
-until a fold succeeds. The owner is told only what retrying cannot fix, in the main chat, never in the workroom, and
-never once per attempt: when the project cannot fold at all (a missing baseline of its registers, files grown past
+until a fold succeeds. The owner is told only what retrying cannot fix, in the project's own channel (the main chat
+only for a project that no longer has one, after `$project off`), and never once per attempt: when the project cannot fold at all (a missing baseline of its registers, files grown past
 what one save holds, the workspace refusing a write), once for each reason in each session generation; when one stored
 fold answer can no longer finish, once for that answer and reason; and, after a fold that repaired a defect or left a file as
 someone else had just changed it, one note listing what it did.
@@ -130,22 +131,35 @@ computed by code, never left to the model's text.
 - **The state file** is written by the fold only. Creation copies the type's starting skeleton, and attaching a
   module only inserts the module's empty sections; everything else in it is the last fold's work. Neither the
   assistant nor the owner edits it directly: whatever should change in it goes into the conversation or the registers,
-  and the next fold carries it in. Its brief is the owner's own text and the fold never writes it; how the owner
-  writes it is an open decision.
+  and the next fold carries it in. Its brief is the owner's own text and the fold never writes it; the owner changes
+  it by saving a draft (below).
 - **The log and the transcript archive** are the fold's too. The fold appends each session's dated, tagged lines to
   the log and writes each archive part once; the assistant can read both but may not write either.
 - **The owner's rules file** holds the owner's own lines for the project, and only the owner changes it: no model and
-  no background step writes it. How the owner writes it from chat is not built yet; a project without it simply has
-  no rules of its own.
+  no background step writes it. A project without it simply has no rules of its own.
 - **The registers and notes** are written by the assistant while it works; the fold adds what was missed and repairs
   what a check flagged, by record number, never deleting.
+
+## How the owner changes the brief and the rules
+
+The brief and the rules steer every later session, so the assistant never writes them; it only drafts. When the owner
+asks for a change, or settles in the project channel something the brief or the rules should say, the assistant
+prepares the whole new text; the fold may propose one too after reading the session. The owner gets, in the project's
+channel, the new text as a file, a line saying why, and the command `$project save CODE` with a Save button. Nothing
+changes until the owner presses Save or sends the command; the new text then holds from the owner's next message (if
+the project is being folded at that moment, once the fold is done). A draft is refused before it reaches the owner
+when it is empty, too long (the brief 4,000 characters, the rules 8,000), the same as the current text, would break
+the state file, or fails the safety check; a save is refused when the text was changed after the draft was made, and
+an unused draft expires after a week. Why it is built this way: `decisions/project_owner_texts_by_draft.md`.
 
 ## What other people in the channel see
 
 Other people may be members of a project channel: a tutor, a colleague, a family member. Everyone in the channel reads
 what the assistant writes there, so the bind refuses a direct message, a group conversation, the owner's main chat
 and a channel that anyone else uses as their main chat. The owner must have chosen a main chat first, so reminders,
-daily reviews and alerts always land outside the workroom. A check of the channel itself (public, shared outside the
+daily reviews and alerts always land outside the workroom. What concerns the project itself (the fold's notices,
+the drafts of the brief and the rules) is posted in the workroom, so its members see it too; only the owner's own
+click or command saves a draft. A check of the channel itself (public, shared outside the
 owner's workspace; the bind reply then says how many others are in it) is built but off by default: the owner ruled it
 out of project scope, and a general channel-visibility feature for every channel will be designed separately. The
 owner switches it on with a deploy setting (see the deployment guide); until then the assistant makes no claim about who
@@ -162,8 +176,8 @@ Such messages are kept only while the project's owner is active and allowed in.
 - A sharing of the owner's position is refused in a project channel, as in any bound channel.
 - The assistant in any other channel can read a project's files when asked, and the archive too; nothing is pushed
   from one channel into another.
-- Not built yet: changing a project's model, the owner writing the rules or the brief from chat, the Work and Case
-  types, a mechanical cut if folds keep failing, removing a project's
+- Not built yet: changing a project's model, the owner typing the rules or the brief directly (they change only by
+  saving a draft), the Work and Case types, a mechanical cut if folds keep failing, removing a project's
   data on account deletion.
 
 ## Where to start reading
@@ -175,4 +189,5 @@ Such messages are kept only while the project's owner is active and allowed in.
 - Types and modules: `src/skills/projects/`, `src/domain/project_composition.py`.
 - Decisions: `docs/04_solution_strategy/decisions/project_provenance_key_per_generation.md`,
   `prompt_cache_lifetime_class.md`, `project_fold_data_safety.md`, `project_owner_only_files.md`,
-  `project_binding_safety.md`.
+  `project_binding_safety.md`, `project_owner_texts_by_draft.md`.
+- The owner's texts: `src/services/project_text_service.py`, `src/infrastructure/project_text_tools.py`.

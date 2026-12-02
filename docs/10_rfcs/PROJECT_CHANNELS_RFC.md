@@ -389,8 +389,10 @@ keys its final message with the frame's key and scrubs its output of both that k
 the project's own text, and the state snapshot in the untrusted wrapper: it is a workspace file, data with no
 authority of the system. Only the fold writes `state.md` (the skeleton copied at create is its starting text, a module
 attach only inserts empty sections); a model command is refused (`is_fold_owned_path`) and the owner has no direct
-write path. The owner-only Brief stays the owner's text, which the fold never writes; how the owner writes it is an
-open owner decision (§11). The block is rebuilt when the generation, the `rules.md` generation or the procedure text changes. The project
+write path. The owner-only Brief stays the owner's text, which the fold never writes; the owner changes it, and
+`rules.md`, by saving a draft the bot made (§11, `decisions/project_owner_texts_by_draft.md`), which also replaces the
+Brief in the snapshot. The block is rebuilt when the generation, the snapshot's revision, the `rules.md` generation or
+the procedure text changes. The project
 variant of Smart's response schema makes `response_summary` a label only, since the full answer stays in view.
 
 **Tool list.** Owner turns are interactive, so their tool list is stable across a session. A background turn (a
@@ -569,9 +571,11 @@ fresh and skips an inactive user (`tests/unit/test_locked_user_entry_points.py`)
 - *Who writes `state.md`, `log.md` and the archive.* Only the fold writes `state.md` (the create copies the type
   skeleton, the module attach of C2 inserts empty sections) and appends to `log.md`, and it writes each archive part
   once. A model command is refused on all three (`parse_workspace_path(..., by_model=True)`, `is_fold_owned_path`,
-  with a `Tool note:` saying why); neither the owner nor the model edits them directly.
-- *Owner notices.* A successful fold is silent in the workroom. The owner is told in the main chat (the primary, else
-  the last active channel, never a workroom) what retrying cannot fix: that the project cannot fold, once per
+  with a `Tool note:` saying why); neither the owner nor the model edits them directly (the owner's Brief save
+  replaces only the owner-only section of `state.md`, §11).
+- *Owner notices.* A successful fold is silent in the workroom unless it has something to tell. The owner is told in
+  the project's bound channel (owner decision 2026-12-02: every project message goes there; a project with no channel
+  falls back to the primary, else the last active channel, never a workroom) what retrying cannot fix: that the project cannot fold, once per
   generation and reason (`claim_blocked_notice`); that a stored output cannot finish, once per stored output and
   kind (`claim_fold_notice`); and, after the cut, the defects the fold repaired or the paths it left to an outside edit.
 - The module attach (C2) is refused while a pending fold exists (`pending_fold_id`), since the fold re-applies its
@@ -612,8 +616,9 @@ fresh and skips an inactive user (`tests/unit/test_locked_user_entry_points.py`)
 **Delta as built (2026-12-02, slice C2).** Where the text above and the code differ, the code is this:
 - *Grammar* (`src/domain/project_command.py`): `$project` (status), `$project list`, `$project off`, `$project add
   <module>`, `$project <slug> [<type> [<module> ...]]`; a module is `name` or `name:k=v,v2,k2=v3` (split at the first
-  `:`; a bare item adds a value to the current key; `prefix` is upper-cased). `add`, `list`, `off`, `brief`, `rules`
-  and `model` are reserved and never name a project; `brief`, `rules` and `model` answer "not available yet".
+  `:`; a bare item adds a value to the current key; `prefix` is upper-cased). `add`, `list`, `off`, `save`, `brief`,
+  `rules` and `model` are reserved and never name a project; `brief`, `rules` and `model` answer "not available yet";
+  `$project save <code>` is the owner's save of a draft (§11).
 - *Placement:* parsing is pure domain, the flows are `ProjectCommandService` (`src/services/`), the handler only
   dispatches and renders (it gets the service through `CommandServices.project_commands`, no new constructor argument).
 - *Not built:* `$project model` (Smart reads the record's setting on every turn and nothing applies a pending one at
@@ -1031,9 +1036,12 @@ The voice companion becomes one more way into a project, with no channel of its 
 
 - **Switching a project's type** (a Goal that turns out to be an Area, a Case that becomes a Goal): not designed;
   the owner decides whether it is offered and what happens to the old pack's sections.
-- **How the owner writes `rules.md` and the Brief** (open, for the owner): no model command and no background write may
-  write either, so as built a project has no rules and an empty Brief unless the owner writes them by a path not yet
-  designed.
+- **How the owner writes `rules.md` and the Brief: closed (owner decision 2026-12-02).** The bot drafts (Smart's
+  `propose_project_text` on the owner's interactive turn in the project channel, the fold's `owner_drafts`), code
+  checks, the owner saves by the Save button or `$project save CODE`; the save holds from the next message, a draft
+  whose target changed since is refused as stale, and every project message (drafts and fold notices) goes to the
+  project's channel. Caps: Brief 4,000 characters, `rules.md` 8,000, reason 400.
+  `decisions/project_owner_texts_by_draft.md`.
 One run reads a project session without the project's pinned execution (decided by the owner: left as is):
 - **Other background runs delivered into a workroom: closed (owner decision 2026-12-02).** Every run `notify` routes into
   a project session (a project reminder, an external-task delivery, a deep-research notice) carries the project's

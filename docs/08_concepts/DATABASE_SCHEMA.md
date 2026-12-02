@@ -208,7 +208,10 @@ Meaning, flows and invariants: `../05_building_blocks/project_channels/ENGINEERI
 (`src/adapters/firestore_project_store.py`, whose module docstring is the layout's definition). No TTL policy, no
 composite index (the user listing is one equality on `user_id`, sorted in code). The project's files live in the
 workspace bucket, not here; the channel binding lives in `{p}channel_bindings` (`kind: "project"`, `project_slug`,
-`created_by` = the owner).
+`created_by` = the owner). Project drafts awaiting the owner's save (every kind; today a project's Brief and `rules.md`) live in
+`{p}project_drafts` (`EnvironmentConfig.project_drafts_collection`, id `{user_id}:{code}`, a `ProjectDraft` with its
+`kind` and `payload` map, written only by `src/adapters/firestore_project_draft_repository.py`; TTL on `expires_at`,
+7 days, `config/ttl_registry.json`).
 
 | Document | Id | What it holds |
 | :--- | :--- | :--- |

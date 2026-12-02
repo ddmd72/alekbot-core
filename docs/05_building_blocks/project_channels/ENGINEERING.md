@@ -30,6 +30,15 @@ covers:
   src/services/project_session_service.py
   src/services/project_session_target.py
   src/services/channel_session_handoff.py
+  src/services/project_text_service.py
+  src/services/project_draft_service.py
+  src/services/project_draft_save_choice.py
+  src/domain/project_owner_text.py
+  src/domain/project_draft.py
+  src/domain/project_draft_receipt.py
+  src/ports/project_draft_repository.py
+  src/adapters/firestore_project_draft_repository.py
+  src/infrastructure/project_text_tools.py
   src/composition/project_*.py
   src/infrastructure/project_flags.py
   src/skills/projects/
@@ -127,8 +136,10 @@ export or a log (`decisions/project_provenance_key_per_generation.md`).
 `ProjectPromptService.load` returns the current key, the setting and the project block
 (`src/domain/project_prompt.py::render_project_block`): the procedure (the type's `SKILL.md`, then each module's
 `AGENT.md`, from `project_skill_source`), the owner's `rules.md`, and the generation's state snapshot in the untrusted
-wrapper. The block is rebuilt only when the generation, the `rules.md` generation or the procedure text changes: one
-record read and one workspace listing per turn. The live `state.md` never reaches the prompt between folds.
+wrapper. The block is rebuilt only when the generation, the snapshot's revision (`snapshot_revision`, bumped by an
+owner's Brief save), the `rules.md` generation or the procedure text changes: one record read and one workspace listing
+per turn. The live `state.md` never reaches the prompt between folds; an owner's Brief save replaces that section in
+the snapshot too (`replace_state_snapshot`, refused while a fold's output is stored: that fold's cut carries it).
 
 ### 4. The fold
 
@@ -151,9 +162,11 @@ runner is `ProjectFoldTask`; its module docstring is the authoritative flow. In 
 The data-safety design (one answer per generation, recompute from the inputs read, log last, abandon only before
 anything landed, the baseline at the cut): `decisions/project_fold_data_safety.md`.
 
-**Owner notices.** A successful fold posts nothing into the workroom. Notices go through
-`UserNotificationService.notify_ui_notice` (the primary chat, else the last active one, which is never a workroom),
-literally and not into history:
+**Owner notices.** A successful fold posts nothing into the workroom unless it has something to tell. Notices go
+through `UserNotificationService.notify_ui_notice` with the project's bound channel as the override (read with the
+record), literally and not into history; only a project with no channel (an unbind fold) falls back to the primary
+chat, else the last active one, which is never a workroom (owner decision: every project message in the project's
+channel):
 - *cannot fold* (`PROJECT_FOLD_BLOCKED_*`: no registry baseline, the snapshot and baseline past the cut cap, the
   workspace refusing a write): once per project, generation and reason (`claim_blocked_notice`, stored in
   `folds/blocked`), whether or not a fold is pending, not once per trigger;
@@ -164,6 +177,10 @@ literally and not into history:
   uk/en/fr/es): a repaired defect carries its string and fields (`FoldViolation.notice`, built by `warning()`), a skipped
   path stores them as JSON in its path record (`warning`); fields are identifiers, paths and quoted project text only.
   The English `detail` of a violation stays for the model and the logs.
+- *owner drafts* (`owner_drafts`, `decisions/project_owner_texts_by_draft.md`): after the cut, each proposal is drafted
+  (`ProjectTextService.draft`, origin `fold`) and posted to the project's channel
+  (`UserNotificationService.post_project_draft`); a refused proposal is a `PROJECT_FOLD_WARN_DRAFT_DROPPED` line of
+  the warnings notice; a store or post failure is logged;
 - *every failure path logs at ERROR* besides its notice: a call that raised or failed, no budget left for a call, an invalid
   second answer, a write kept changing, a refused workspace write, a cut too large, missing turns, a stored output that no
   longer applies. A delivery that ends `failed` also logs the summary line at ERROR.
@@ -186,7 +203,10 @@ Grammar: `src/domain/project_command.py`. Flows: `ProjectCommandService` (the ha
 - **OFF**: request the unbind fold, then `unbind_if`; never refused, no channel checks. When `unbind_if` loses (the
   binding changed meanwhile) and the record still names this channel, the record's channel is cleared.
 - **LIST**: only in the owner's primary chat (it names every project and its channel). **STATUS**: the bound project.
-- `model`, `brief`, `rules` are reserved words that answer "not available yet".
+- **SAVE** (`$project save CODE`): the owner's save of a draft of the project's Brief or `rules.md`, from any chat
+  (`ConversationHandler._project_save` over `ProjectDraftService.save`; the Save button's click ends in the same call
+  through `ProjectDraftSaveChoice`). See § 7.
+- `model`, `brief`, `rules` are reserved words that answer "not available yet"; `save` is reserved too.
 
 `$new` / `$reset` from the owner in the workroom enqueue the `new` fold instead of a topic marker. `$agent` refuses a
 project channel; `$geo` refuses it like any bound channel.
@@ -200,6 +220,29 @@ template is `ProjectPackages.compose` (the shared core, the type pack, the modul
 `src/domain/project_composition.py::compose_template`); the fold's inputs and checks read the composed template.
 Built: the Goal and Area types, the Catalogue and Learning modules.
 
+### 7. Project drafts and the owner's texts (Brief, `rules.md`)
+
+`decisions/project_owner_texts_by_draft.md`. **One path for every change the bot proposes and the owner saves**
+(`src/domain/project_draft.py`): one store (`ProjectDraftRepository`, `{prefix}project_drafts`, id `{user_id}:{code}`,
+7-day `expires_at`, TTL registry; a draft is a `ProjectDraft` with a `kind` and the kind's `payload`; codes are drawn by
+the port's `store_draft`), one delivery (`PROJECT_DRAFT_DELIVERY`, `post_project_draft_to`: the kind's literal notice,
+then the command, with the Save button on Slack; shared by the chat turn's `DeliveryItem` and the fold's post), one
+command (`$project save CODE`) and one button binding (`project_draft_save`, `ProjectDraftSaveChoice`), both ending in
+`ProjectDraftService.save`, which reads the draft under the owner's id and dispatches it to the applier of its kind
+(`build_project_drafts` wires the map; a kind with no applier is refused as unavailable). Kinds built: `brief` and
+`rules`, both drafted and applied by `ProjectTextService`; a later kind adds an enum member, a payload and an applier.
+
+**The owner texts.** Drafted by Smart (`propose_project_text`, offered only on an interactive
+turn with a project and a project text service; the handler binds the owner and the turn's project) or by the fold
+(`owner_drafts`, `FoldOutput.owner_drafts`, parsed by `parse_owner_drafts`). `ProjectTextService.draft` checks
+(`proposal_problem`, the template, `check_state` on the replaced document for a Brief, sameness, security as UNTRUSTED)
+and stores the draft (payload: the text, its base, the section heading). The notice files the exact text.
+`ProjectTextService.apply` (the project and its channel, the security check again, then):
+rules through `WorkspaceService.replace_owner_file` under the generation the draft was based on; the Brief through
+`replace_background` of `state.md` with only that section replaced (`replace_section_body`, one retry on a generation
+conflict), then `ProjectStorePort.replace_state_snapshot`. `SAVED` takes effect from the next message,
+`SAVED_NEXT_FOLD` once the stored fold is cut.
+
 ## Invariants and traps
 
 - **Two session ids.** `session_id` stays `{user}:{channel}` (a dozen consumers parse the channel out of it); the
@@ -208,9 +251,12 @@ Built: the Goal and Area types, the Catalogue and Learning modules.
 - **No consolidation from a project channel.** No window, no overflow, never the last-active channel;
   `propose_memory_facts` is not offered in project mode.
 - **Owner-only and fold-owned files** are enforced in one place, `src/domain/workspace.py::parse_workspace_path`:
-  `rules.md` is refused for every write (model and background); `state.md`, `log.md` and every file under `archive/`
+  `rules.md` is refused for every write (model and background) except the owner's save
+  (`parse_workspace_path(by_owner=True)`, called only by `replace_owner_file`, called only by `ProjectTextService`;
+  an AST test holds both); `state.md`, `log.md` and every file under `archive/`
   are refused for every model command (`is_fold_owned_path`), each with a `Tool note:` saying why. Only the fold writes
-  `state.md` (the create copies the skeleton, a module attach inserts empty sections) and appends to `log.md`; the
+  `state.md` (the create copies the skeleton, a module attach inserts empty sections; the owner's Brief save replaces
+  only the owner-only section, § 7) and appends to `log.md`; the
   archive is written once per part (`decisions/project_owner_only_files.md`).
 - **The pinned execution covers Smart only, and not the Quick fallback.** Owner turns and every background run delivered
   into a workroom (a project's own reminder, an external-task delivery, a deep-research notice: `notify` sets
