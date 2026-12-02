@@ -197,12 +197,13 @@ def apply_registries(template: ProjectTemplate, inputs: Mapping[str, RegistryInp
         given = inputs.get(ledger.path)
         if given is None:
             raise ValueError(f"registry {ledger.path}: no input given; pass every registry of the template")
-        current, moved = _quarantine(given.current.split("\n"), ledger, given.seen, warnings)
+        seen = _canonical_seen(given.seen, ledger)
+        current, moved = _quarantine(given.current.split("\n"), ledger, seen, warnings)
         log_lines.extend(template.log_line_format.render(fold_date, QUARANTINED_TAG, f"{ledger.path}: {line}")
                          for line in moved)
-        lines = _apply_one(ledger, current, given.seen, routed.get(ledger.path, []), fold_date, violations, warnings)
+        lines = _apply_one(ledger, current, seen, routed.get(ledger.path, []), fold_date, violations, warnings)
         text = "\n".join(lines)
-        violations.extend(check_registry(text, ledger, seen=given.seen, today=fold_date))
+        violations.extend(check_registry(text, ledger, seen=seen, today=fold_date))
         if text != given.current:
             texts[ledger.path] = text
         records[ledger.path] = tuple((r.record_id, r.fields) for r in read_registry(text, ledger)
@@ -434,6 +435,27 @@ def _quarantine(lines: List[str], ledger: LedgerFile, seen_text: Optional[str],
             FoldCheck.REGISTRY_LINE_QUARANTINED,
             f"{ledger.path}: line {line.strip()!r} {why}; moved to the log as [{QUARANTINED_TAG}], text kept"))
     return kept, moved
+
+
+def _canonical_seen(seen_text: Optional[str], ledger: LedgerFile) -> Optional[str]:
+    """The previous fold's text with a padded id made canonical, as `_quarantine` does to the current text, so every
+    reader of it (the restore, the seen values, the review step, the vanished-id check) keys a padded row by the id
+    its current line now carries. A padded id whose canonical id another seen line holds, or that cannot be
+    canonical, stays as written."""
+    if seen_text is None:
+        return None
+    pattern = ledger.record_pattern()
+    lines = seen_text.split("\n")
+    taken = {m.group(1) for line in lines if (m := pattern.fullmatch(line)) is not None}
+    for index, line in enumerate(lines):
+        found = pattern.fullmatch(line)
+        if found is None or is_canonical_id(found.group(1)):
+            continue
+        canonical = canonical_id(found.group(1))
+        if is_canonical_id(canonical) and canonical not in taken:
+            taken.add(canonical)
+            lines[index] = line[:found.start(1)] + canonical + line[found.end(1):]
+    return "\n".join(lines)
 
 
 def _apply_one(ledger: LedgerFile, current: List[str], seen_text: Optional[str], edits: Sequence[RecordEdit],

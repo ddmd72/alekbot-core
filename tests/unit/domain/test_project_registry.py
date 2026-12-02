@@ -511,3 +511,27 @@ def test_a_new_review_item_takes_the_values_code_gives_never_the_agents():
     assert _lines(result, "review.md")[1:] == [
         review(2, "Item two"),
         review(3, "Item three", box="2", due="2026-11-05", reviewed="2026-11-02", result="pass")]
+
+
+def _padded(line: str) -> str:
+    return line.replace("Q1 ", "Q01 ", 1)
+
+
+def test_a_padded_row_of_the_previous_fold_is_kept_under_its_canonical_id_with_its_code_fields():
+    seen = _padded(SEEN_LEECH)
+    result = _review_run(seen, seen=seen)
+    assert not result.violations, result.violations
+    assert [w.check for w in result.warnings] == [FoldCheck.REGISTRY_ID_CANONICALISED]
+    assert result.texts["review.md"] == SEEN_LEECH
+
+
+def test_a_padded_row_with_a_changed_code_field_gets_it_back_from_the_seen_row_under_the_canonical_id():
+    seen = _padded(SEEN_LEECH)
+    now = _padded(review(1, "Item one", box="5", due="2026-11-05", reviewed="2026-10-20", result="fail", lapses="5"))
+    result = _review_run(now, seen=seen)
+    assert not result.violations, result.violations
+    assert sorted(w.check.value for w in result.warnings) == sorted(
+        [FoldCheck.REGISTRY_ID_CANONICALISED.value, FoldCheck.REGISTRY_CODE_FIELD_RESET.value])
+    reset = next(w for w in result.warnings if w.check is FoldCheck.REGISTRY_CODE_FIELD_RESET)
+    assert "['box']" in reset.detail
+    assert result.texts["review.md"] == SEEN_LEECH
