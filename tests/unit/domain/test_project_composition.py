@@ -274,3 +274,19 @@ def test_a_retired_catalogue_kind_keeps_its_prefix_and_start_modules_parse_with_
                                                ModuleAttachment(catalogue, {"kind": "materials"})])
     assert [(ledger.path, ledger.id_prefix) for ledger in template.registries()] == [("sources.md", "SR"),
                                                                                      ("materials.md", "MA")]
+
+
+# --- the closing statuses (the owner's close of a project) -----------------------------------------------------------
+
+def test_a_pack_lists_the_statuses_a_close_records_after_its_live_one():
+    pack = parse_type_pack({**copy.deepcopy(GOAL), "close_statuses": ["reached", "dropped"]})
+    assert pack.close_statuses == ("reached", "dropped")
+    without = {k: v for k, v in copy.deepcopy(GOAL).items() if k != "close_statuses"}
+    assert parse_type_pack(without).close_statuses == ()      # a type without them is never closed
+
+
+@pytest.mark.parametrize("close", [["finished"], ["active"], "reached"],
+                         ids=["not-a-status", "the-live-status", "not-a-list"])
+def test_a_closing_status_outside_the_types_own_words_after_the_first_is_refused(close):
+    with pytest.raises(TemplateError, match="pack.close_statuses"):
+        parse_type_pack({**copy.deepcopy(GOAL), "close_statuses": close})

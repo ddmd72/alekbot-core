@@ -7,7 +7,8 @@ max_chars: 12000                 # the state.md size cap
 brief_heading: Standard          # the core's Brief, titled for an Area: the standard to maintain
 has_due: true                    # the Due view: recurring checks due or overdue (code)
 notes_folder: topics             # topics/<topic>.md: append-only notes, linked from the Topics items
-status_values: [active, dormant]
+status_values: [active, dormant, closed]
+close_statuses: [closed]         # what the owner's close of an Area records (dormant stays a pause he can wake)
 log_tags: [note, check, idea, spawn]
 sections:
   - heading: Topics

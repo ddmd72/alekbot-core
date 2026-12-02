@@ -49,7 +49,8 @@ class ProjectFoldScheduler:
             await self._enqueue(user_id, slug, generation, FoldTrigger.CEILING, seq, 0)
 
     async def request(self, user_id: str, slug: str, trigger: FoldTrigger) -> bool:
-        """A fold now (`new`, `unbind`), keyed by the last allocated seq; True when enqueued (or already queued)."""
+        """A fold now (`new`, `unbind`, `close`), keyed by the last allocated seq; True when enqueued (or already
+        queued)."""
         try:
             project = await self._store.get_project(user_id, slug)
         except Exception:

@@ -1067,3 +1067,61 @@ async def test_a_pending_execution_is_applied_or_dropped_once_and_a_plain_set_re
     stored = await kit.store.get_project("u1", "demo-project")
     assert stored.pending_execution is None and stored.execution.thinking_effort is None
     assert await kit.store.drop_pending_execution("u1", "missing") is None
+
+
+# ------------------------------------------------------------------------------------------------ the owner's close
+
+CLOSED_AT = T0 + timedelta(days=18)
+
+
+async def test_a_close_is_recorded_once_and_a_reopen_clears_it(kit):
+    from src.domain.project import ProjectArchive, ProjectArchiving
+    await _seed(kit, bound_channel="C0PROJ1")
+    close = ProjectArchive(outcome="reached", archived_at=CLOSED_AT)
+    assert await kit.store.archive_project("u1", "demo-project", close) is ProjectArchiving.ARCHIVED
+    assert (await kit.store.get_project("u1", "demo-project")).archived == close
+    assert kit.records[REC]["archived"]["outcome"] == "reached"
+    assert kit.records[REC]["bound_channel"] == "C0PROJ1"            # the channel is released by the caller
+    # Closed already: the stored close stands, whatever this one says.
+    other = ProjectArchive(outcome="dropped", archived_at=CLOSED_AT + timedelta(hours=1))
+    assert await kit.store.archive_project("u1", "demo-project", other) is ProjectArchiving.ALREADY_ARCHIVED
+    assert (await kit.store.get_project("u1", "demo-project")).archived == close
+
+    assert await kit.store.reopen_project("u1", "demo-project") == close
+    assert (await kit.store.get_project("u1", "demo-project")).archived is None
+    assert await kit.store.reopen_project("u1", "demo-project") is None           # not closed: nothing written
+    assert await kit.store.archive_project("u1", "missing", close) is ProjectArchiving.NO_PROJECT
+    assert await kit.store.reopen_project("u1", "missing") is None
+
+
+async def test_a_close_is_refused_while_a_fold_output_is_stored(kit):
+    from src.domain.project import ProjectArchive, ProjectArchiving
+    await _seed(kit)
+    await kit.store.append_turn("u1", "demo-project", _owner(), "turn-1")
+    require(await kit.store.save_pending_fold("u1", "demo-project", _fold("fold-a", [], 2)) is not None,
+            "a fold is pending")
+    close = ProjectArchive(outcome="reached", archived_at=CLOSED_AT)
+    assert await kit.store.archive_project("u1", "demo-project", close) is ProjectArchiving.FOLD_PENDING
+    assert (await kit.store.get_project("u1", "demo-project")).archived is None
+
+
+async def test_a_closed_project_stores_only_its_closing_folds_output(kit):
+    from src.domain.project import ProjectArchive
+    await _seed(kit)
+    await kit.store.append_turn("u1", "demo-project", _owner(), "turn-1")
+    await kit.store.archive_project("u1", "demo-project", ProjectArchive(outcome="reached", archived_at=CLOSED_AT))
+    # A fold whose call began before the close: refused, nothing written.
+    assert await kit.store.save_pending_fold("u1", "demo-project", _fold("fold-idle", [], 2)) is None
+    assert (await kit.store.get_project("u1", "demo-project")).pending_fold_id is None
+    closing = _fold("fold-close", [], 2).model_copy(update={"closing": True})
+    stored = await kit.store.save_pending_fold("u1", "demo-project", closing)
+    assert stored is not None and stored.closing is True
+    read = await kit.store.get_pending_fold("u1", "demo-project")
+    assert (read.fold_id, read.closing) == ("fold-close", True)
+
+
+async def test_an_open_projects_fold_is_stored_as_not_closing(kit):
+    await _seed(kit)
+    await kit.store.append_turn("u1", "demo-project", _owner(), "turn-1")
+    require(await kit.store.save_pending_fold("u1", "demo-project", _fold("fold-a", [], 2)) is not None, "stored")
+    assert (await kit.store.get_pending_fold("u1", "demo-project")).closing is False

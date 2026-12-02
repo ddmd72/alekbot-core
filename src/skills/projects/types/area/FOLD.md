@@ -78,7 +78,8 @@ project and what it took over, with a spawn log line. The Area's topic stays whe
 toward its result.
 
 Status follows the owner's word: active, or dormant when the owner set the Area aside. A dormant Area's Next step says
-what would bring it back.
+what would bring it back. Closed is the status of the fold that follows the owner's close of the Area, and code sets it;
+in that fold, Next step says what is left to tidy up, or that nothing is.
 
 A note log line records that a topic's understanding changed in a way a later reader would want to trace; a check log
 line records a check done, with its result as a figure when the session gave one, or a check added or changed.

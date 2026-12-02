@@ -287,3 +287,43 @@ def test_only_a_model_switch_offering_it_carries_the_fresh_button_and_its_option
 def test_a_refused_change_names_the_project():
     reply = refusal_reply(SaveRefusal.STALE, _unbind())
     assert reply == ProjectReply.of(UIMessage.PROJECT_PROPOSAL_STALE, slug="herb-bed", part="")
+
+
+# ------------------------------------------------------------------------------------- the close and the reopen
+
+def _close_draft():
+    from src.domain.project_proposal import ArchivePayload
+    return ProjectDraft(user_id="u1", slug="garden-plan", kind=ProjectDraftKind.ARCHIVE, origin=DraftOrigin.MODEL,
+                        reason="The bed is planted.", generation=2,
+                        payload=ArchivePayload(outcome="reached", channel_id="C0PROJ2", origin="slack:C0PROJ2"))
+
+
+def _reopen_draft():
+    from src.domain.project_proposal import BindPayload, ProposalChannel
+    channel = ProposalChannel(platform="slack", channel_id="C0PROJ1", channel_type="channel")
+    return ProjectDraft(user_id="u1", slug="garden-plan", kind=ProjectDraftKind.BIND, origin=DraftOrigin.MODEL,
+                        reason="This channel is for the garden.", generation=0,
+                        payload=BindPayload(channel=channel, origin="slack:C0PROJ1", reopens=True))
+
+
+def test_a_close_is_stored_by_its_kind_and_shows_its_outcome_and_a_close_button():
+    from src.domain.project_draft_receipt import button_label, draft_button_label
+    draft = _close_draft()
+    assert ProjectDraft(**draft.model_dump()) == draft
+    notice, command = render(draft_data(draft, "ab12"), strings)
+    assert notice.text == "" and command == "`$project save ab12`"
+    assert notice.message.split("\n") == [
+        line.format(slug="garden-plan", outcome="reached", reason="The bed is planted.")
+        for line in strings(UIMessage.PROJECT_CLOSE_DRAFT).split("\n")]
+    assert draft_button_label(draft) is UIMessage.PROJECT_CLOSE_BUTTON is button_label("archive")
+
+
+def test_a_bind_of_a_closed_project_is_shown_as_its_reopen():
+    from src.domain.project_draft_receipt import button_label, draft_button_label
+    data = draft_data(_reopen_draft(), "cd34")
+    notice, _ = render(data, strings)
+    assert notice.message == text(UIMessage.PROJECT_REOPEN_DRAFT,
+                                  {"slug": "garden-plan", "reason": "This channel is for the garden."})
+    assert draft_button_label(_reopen_draft()) is UIMessage.PROJECT_REOPEN_BUTTON
+    assert button_label("bind", True, data["reopens"]) is UIMessage.PROJECT_REOPEN_BUTTON
+    assert button_label("bind") is UIMessage.PROJECT_BIND_HERE_BUTTON

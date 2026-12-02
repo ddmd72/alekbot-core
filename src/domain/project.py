@@ -6,7 +6,9 @@ session (generation, the turns of the current generation, seq allocation, the ow
 stored output of a fold that has not committed yet, `TurnKind` / `ProjectTurnDraft` / `ProjectTurn` one turn of the
 session, `ProjectSession` a project with the turns of its current generation and its state snapshot, `SessionCut` what
 a fold commits (with `FoldBaseline`, the registry texts a cut left), `AttachedModule` a module attached to the project
-(`ModuleAttach` what the store's attach came to, `ModuleDetach` what its detach came to), and `RequestFrame` the request of the last owner turn the fold resends. The large texts (the state
+(`ModuleAttach` what the store's attach came to, `ModuleDetach` what its detach came to), `ProjectArchive` the owner's
+close of the project (`ProjectArchiving` what the store's close came to), and `RequestFrame` the request of the last
+owner turn the fold resends. The large texts (the state
 snapshot, a pending fold's output, the frame) are stored apart from the record, so the record stays small.
 
 The project history has its own id, `project:{user_id}:{slug}` (`project_session_id`), carried in the turn context
@@ -154,6 +156,10 @@ class PendingFold(BaseModel):
     note_paths: List[str] = Field(default_factory=list)
     log_lines: List[str] = Field(default_factory=list)
     paths: Dict[str, "FoldPathRecord"] = Field(default_factory=dict)
+    # The last fold of a project the owner closed (`Project.archived`): its status is the close's outcome. Once a
+    # project is closed, the store keeps only such a fold's output (`ProjectStorePort.save_pending_fold`), so a fold
+    # whose call began before the close never takes the generation in its place.
+    closing: bool = False
 
     def applied(self, path: str) -> bool:
         """True when the path's write landed or was skipped: a re-apply leaves it alone."""
@@ -226,6 +232,26 @@ class SnapshotReplace(str, Enum):
     NOT_APPLIED = "not_applied"
 
 
+class ProjectArchive(BaseModel):
+    """The owner closed the project (an owner action, never automatic): `outcome` is the status it closed with, one
+    of its type's `close_statuses` (a Goal: reached or dropped; an Area: closed), `archived_at` when. A closed project
+    has no channel, is left out of the active lists and is never bound as it is; its files stay where they are and
+    stay readable, and its name stays taken. Reopening it (binding it again) clears this."""
+    model_config = ConfigDict(extra="forbid")
+    outcome: str
+    archived_at: datetime
+
+
+class ProjectArchiving(str, Enum):
+    """What closing a stored project came to (`ProjectStorePort.archive_project`): closed now; closed before (the
+    stored close stands and is returned, so a repeated save finishes the steps after it); no such project; or refused
+    while a fold's output is stored (that fold was computed without the close and would take the generation)."""
+    ARCHIVED = "archived"
+    ALREADY_ARCHIVED = "already_archived"
+    NO_PROJECT = "no_project"
+    FOLD_PENDING = "fold_pending"
+
+
 PendingFold.model_rebuild()   # `paths` names FoldPathRecord, defined after it
 
 
@@ -248,6 +274,8 @@ class Project(BaseModel):
     # A fresh model switch waiting for its fold (the owner's «Switch and start fresh»): the fold runs on `execution`,
     # its cut makes this the execution (and sets `model_notice`); a fold that fails finally drops it.
     pending_execution: Optional[ProjectExecutionSetting] = None
+    # The owner closed the project (`ProjectArchive`); None while it is active.
+    archived: Optional[ProjectArchive] = None
 
     @field_validator("slug")
     @classmethod

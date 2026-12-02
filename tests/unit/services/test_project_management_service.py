@@ -674,3 +674,174 @@ async def test_a_plain_switch_while_a_fresh_one_waits_replaces_it(room):
     project = await room.store.get_project(U, SLUG)
     assert (project.execution, project.pending_execution, project.model_notice) == (
         ProjectExecutionSetting(provider="openai", tier=PerformanceTier.PERFORMANCE), None, True)
+
+
+# ------------------------------------------------------------------------------------------------ the owner's close
+# (proposed in the project's own channel or by name in the main chat; a bind of a closed project reopens it)
+
+from datetime import datetime, timezone  # noqa: E402
+
+from src.domain.project import ProjectArchive  # noqa: E402
+from tests.support.project_management_world import MAIN, PACKAGES  # noqa: E402
+
+CLOSED_ON = datetime(2026, 11, 20, 9, 30, tzinfo=timezone.utc)
+
+
+@pytest.fixture
+async def closing(room):
+    """`room` whose saves take every kind, the close among them, and whose close is stamped CLOSED_ON."""
+    room.saves = ProjectDraftService(room.drafts, {k: room.service for k in ProjectDraftKind})
+    room.commands._clock = lambda: CLOSED_ON
+    return room
+
+
+def _with_status(status: str) -> str:
+    """The goal's state.md as after a fold: its Passport carries a status line."""
+    head = "## Passport\nWritten by code at the first fold."
+    skeleton = PACKAGES.types["goal"].skeleton["state.md"]
+    assert head in skeleton
+    return skeleton.replace(head, f"## Passport\nname: {SLUG}\ntype: goal\nstatus: {status}\nlast fold: 2026-11-10")
+
+
+async def test_a_close_is_proposed_in_the_projects_channel_or_by_name_in_the_main_chat(closing):
+    here_one = await closing.service.propose_close(U, here(), outcome="reached", reason="You planted the bed.")
+    payload = here_one.draft.payload
+    assert (here_one.draft.kind, payload.outcome, payload.channel_id) == (ProjectDraftKind.ARCHIVE, "reached", P2)
+    assert await closing.drafts.current_proposal(U, "slack:C0PROJ2") == here_one.code
+    assert await closing.service.open_proposal(U, here()) == (
+        "The current proposal here, posted to the owner and not taken yet: close project herb-bed as reached (why: "
+        "You planted the bed.).")
+    by_name = await closing.service.propose_close(U, primary(), outcome="dropped", reason="You gave it up.", slug=SLUG)
+    assert (by_name.draft.payload.outcome, by_name.draft.payload.channel_id) == ("dropped", None)
+    assert await closing.drafts.current_proposal(U, "slack:D0DM1") == by_name.code
+
+
+@pytest.mark.parametrize("place, over, fragment", [
+    (unbound(), {}, "never in a channel bound to nothing"),
+    (here(), {"slug": "pond-plan"}, "only that project is closed"),
+    (primary(), {}, "name the project to close"),
+    (primary(), {"slug": "pond-plan"}, "no project named pond-plan"),
+    (here(), {"outcome": "closed"}, r"does not close a goal; one of \['reached', 'dropped'\]"),
+    (here(), {"outcome": "active"}, "does not close a goal"),
+    (here(), {"reason": " "}, "reason must say something"),
+    (primary(), {"slug": SLUG, "reason": " "}, "reason must say something"),
+    (here(), {"reason": INJECTION}, "reason was flagged"),
+])
+async def test_a_close_the_code_refuses_stores_nothing(closing, place, over, fragment):
+    args = {"outcome": "reached", "reason": "r", **over}
+    with pytest.raises(ProjectDraftRejected, match=fragment):
+        await closing.service.propose_close(U, place, **args)
+    assert closing.stored_drafts() == {}
+
+
+async def test_an_area_closes_as_closed_and_only_so(world):
+    await world.sessions.create_project(U, "garden-plan", "area", MAIN)
+    stored = await world.service.propose_close(U, primary(), outcome="closed", reason="You stopped keeping this area.",
+                                               slug="garden-plan")
+    assert stored.draft.payload.outcome == "closed"
+    with pytest.raises(ProjectDraftRejected, match=r"does not close a area; one of \['closed'\]"):
+        await world.service.propose_close(U, primary(), outcome="reached", reason="r2", slug="garden-plan")
+
+
+async def test_saving_a_close_records_it_frees_the_channel_and_queues_the_last_fold(closing):
+    queue, tasks = make_task_queue()
+    closing.commands._folds = ProjectFoldScheduler(queue, closing.store)
+    stored = await closing.service.propose_close(U, here(), outcome="reached", reason="You planted the bed.")
+    saved = await closing.saves.save(U, stored.code)
+    assert saved.reply.messages() == (M.PROJECT_CLOSED,)
+    project = await closing.store.get_project(U, SLUG)
+    assert (project.archived, project.bound_channel) == (ProjectArchive(outcome="reached", archived_at=CLOSED_ON), None)
+    assert await closing.adapter.get(P2) is None
+    assert [b["trigger"] for t, b in tasks.worker_tasks() if t == "project_fold"] == ["close"]
+
+
+async def test_a_close_from_the_main_chat_frees_the_projects_channel(closing):
+    stored = await closing.service.propose_close(U, primary(), outcome="dropped", reason="You gave it up.", slug=SLUG)
+    saved = await closing.saves.save(U, stored.code)
+    assert saved.reply.messages() == (M.PROJECT_CLOSED_FOLD_NOT_QUEUED,)          # no fold scheduler in this world
+    assert (await closing.store.get_project(U, SLUG)).archived.outcome == "dropped"
+    assert (await closing.adapter.get(P2), (await closing.store.get_project(U, SLUG)).bound_channel) == (None, None)
+
+
+async def test_a_close_while_a_fold_is_pending_keeps_the_proposal_for_another_press(closing):
+    stored = await closing.service.propose_close(U, here(), outcome="reached", reason="r")
+    await _pending(closing)
+    with pytest.raises(ProjectDraftRefused) as refused:
+        await closing.saves.save(U, stored.code)
+    assert refused.value.reason is SaveRefusal.UNAVAILABLE and f"u1:{stored.code}" in closing.stored_drafts()
+    assert refused.value.reply.messages() == (M.PROJECT_CHANGE_FOLD_PENDING,)
+    project = await closing.store.get_project(U, SLUG)
+    assert (project.archived, await closing.adapter.get(P2)) == (None, project_binding(P2))
+
+
+async def test_a_save_after_a_crash_past_the_close_finishes_the_rest(closing):
+    stored = await closing.service.propose_close(U, here(), outcome="reached", reason="r")
+    first = ProjectArchive(outcome="reached", archived_at=CLOSED_ON.replace(hour=8))
+    await closing.store.archive_project(U, SLUG, first)               # the close stood; the steps after it did not run
+    saved = await closing.saves.save(U, stored.code)
+    assert saved.reply.messages() == (M.PROJECT_CLOSED_FOLD_NOT_QUEUED,)
+    project = await closing.store.get_project(U, SLUG)
+    assert (project.archived, project.bound_channel, await closing.adapter.get(P2)) == (first, None, None)
+
+
+async def test_a_closed_project_is_changed_by_nothing_and_its_name_stays_taken(closing):
+    stored = await closing.service.propose_close(U, here(), outcome="reached", reason="r")
+    await closing.saves.save(U, stored.code)
+    with pytest.raises(ProjectDraftRejected, match="is closed; nothing of it is changed here"):
+        await closing.service.propose_unbind(U, here(), reason="r2")
+    with pytest.raises(ProjectDraftRejected, match="closed already, as reached"):
+        await closing.service.propose_close(U, primary(), outcome="dropped", reason="r3", slug=SLUG)
+    with pytest.raises(ProjectDraftRejected, match="already has a closed project named herb-bed .*propose_bind "
+                                                   "reopens it"):
+        await closing.service.propose_new_project(U, unbound(), **new_args())
+    with pytest.raises(ProjectDraftRejected, match="already has a closed project named herb-bed .*choose another"):
+        await closing.service.propose_new_project(U, primary(), **new_args())
+
+
+async def test_a_closed_project_reads_as_closed_and_lists_apart(closing):
+    await closing.existing("pond-plan")
+    stored = await closing.service.propose_close(U, here(), outcome="reached", reason="r")
+    await closing.saves.save(U, stored.code)
+    assert (await closing.service.project_view(U, primary(), SLUG)).startswith(
+        f"Project {SLUG} (closed on 2026-11-20 as reached): type goal;")
+    assert await closing.service.project_view(U, unbound(), SLUG) == (
+        f"Project {SLUG}: type goal. In a channel bound to nothing only that it exists and its type are read. It is "
+        "closed; binding it here reopens it.")
+    assert await closing.service.projects_view(U, primary()) == (
+        "The owner's projects:\n- pond-plan: type goal; modules: none; channel: no channel\n"
+        "Closed projects (their names stay taken; binding one to a channel reopens it):\n"
+        f"- {SLUG}: type goal (closed on 2026-11-20 as reached)")
+
+
+async def test_the_close_sets_the_passports_status_and_a_reopen_sets_it_back(world):
+    world.saves = ProjectDraftService(world.drafts, {k: world.service for k in ProjectDraftKind})
+    state = _with_status("active")
+    await world.sessions.create_project(U, SLUG, "goal", MAIN, state_snapshot=state)
+    world.ws.seed(U, f"projects/{SLUG}/state.md", state)
+    stored = await world.service.propose_close(U, primary(), outcome="reached", reason="r", slug=SLUG)
+    await world.saves.save(U, stored.code)
+    closed = _with_status("reached")
+    assert (world.files()[f"projects/{SLUG}/state.md"], await world.store.get_state_snapshot(U, SLUG)) == (
+        closed, closed)
+
+    bind = await world.service.propose_bind(U, unbound(), slug=SLUG, reason="The bed needs a second season.")
+    assert bind.draft.payload.reopens is True
+    assert await world.service.open_proposal(U, unbound()) == (
+        "The current proposal here, posted to the owner and not taken yet: reopen the closed project herb-bed here "
+        "(why: The bed needs a second season.).")
+    saved = await world.saves.save(U, bind.code)
+    assert M.PROJECT_REOPENED in saved.reply.messages()
+    project = await world.store.get_project(U, SLUG)
+    assert (project.archived, project.bound_channel, await world.adapter.get(P1)) == (None, P1, project_binding())
+    assert (world.files()[f"projects/{SLUG}/state.md"], await world.store.get_state_snapshot(U, SLUG)) == (
+        state, state)
+
+
+async def test_a_bind_proposed_before_the_close_is_refused_at_the_click(closing):
+    bind = await closing.service.propose_bind(U, unbound(), slug=SLUG, reason="The bed moves here.")
+    close = await closing.service.propose_close(U, here(), outcome="dropped", reason="r")
+    await closing.saves.save(U, close.code)
+    with pytest.raises(ProjectDraftRefused) as refused:
+        await closing.saves.save(U, bind.code)
+    assert (refused.value.reason, refused.value.reply.messages()) == (SaveRefusal.STALE, (M.PROJECT_IS_ARCHIVED,))
+    assert (await closing.store.get_project(U, SLUG)).archived is not None and await closing.adapter.get(P1) is None

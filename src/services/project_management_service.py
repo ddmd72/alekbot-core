@@ -1,6 +1,7 @@
 """ProjectManagementService — what the projects specialist reads and proposes, and the owner's save of its proposals
 (alek-ops design `project_conversational_management.md`; draft kinds `create` and `bind`, slice S1; `attach`,
-`model`, `unbind` and `detach`, slices S2-S5).
+`model`, `unbind` and `detach`, slices S2-S5; `archive`, the owner's close of a project, and the reopen of a closed one
+by a bind).
 
 The owner describes the work; the specialist proposes the whole setup; one click confirms. This service is the code
 around the model on both ends:
@@ -29,12 +30,18 @@ around the model on both ends:
   the trade-off and the one-time cost of the switch, and, when proposed, a second button that also starts the session
   fresh. Every reason passes the security check. The repeat guard of these kinds also keys on the session's
   generation: the same change may be proposed again after a fold.
+- The close of a project (`propose_close`): in its own channel, or in the owner's main chat by name (where every
+  project is read in full); never in a channel bound to nothing. The outcome is one of the type's `close_statuses` (a
+  Goal: reached or dropped; an Area: closed); a closed project is refused. A closed project is changed by nothing else:
+  a bind of it is proposed as its reopen (`BindPayload.reopens`), and a new project never takes its name.
 - The save (`apply`, the applier of every kind above that `ProjectDraftService` dispatches to): the draft must be its
   place's latest proposal; every check runs again; then `ProjectCommandService` writes through the `$project` paths
   (`create_here`, `create_unbound`, `bind_here`, `add_module_here`, `detach_here`, `switch_model`, `unbind_here`), which
   run their own checks themselves (the channel still holds the project, the modules or the model did not change since
-  the proposal, no fold is pending). A refusal raises `ProjectDraftRefused` carrying the command's own reply (a read
-  that failed or a fold being written keeps the draft for another press); a done save answers with that reply.
+  the proposal, no fold is pending; `close_project` for a close). A refusal raises `ProjectDraftRefused` carrying the
+  command's own reply (a read that failed or a fold being written keeps the draft for another press); a done save
+  answers with that reply. A done close then lists the project's open reminders in the owner's primary chat
+  (`ProjectCloseReminders`; none: no message), which never changes the save's answer.
 """
 import secrets
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -60,6 +67,7 @@ from ..domain.project_management_texts import render_open_proposal, render_proje
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_proposal import (
     SMART_PROVIDERS_FROM,
+    ArchivePayload,
     BindPayload,
     ModelPayload,
     ModulePayload,
@@ -87,6 +95,7 @@ from ..utils.logger import logger
 
 if TYPE_CHECKING:
     from .channel_binding_service import ChannelBindingService
+    from .project_close_reminders import ProjectCloseReminders
     from .project_command_service import ProjectCommandService
 
 MainSetting = Callable[[str], Awaitable[ProjectExecutionSetting]]
@@ -110,7 +119,8 @@ class ProjectManagementService:
     def __init__(self, *, store: ProjectStorePort, packages: ProjectPackages, drafts: ProjectDraftRepository,
                  commands: "ProjectCommandService", bindings: "ChannelBindingService",
                  notification_state: NotificationStatePort, security: SecurityPort, catalogue: ProviderCatalogue,
-                 main_setting: MainSetting, code_source: Callable[[], str] = _draw_code) -> None:
+                 main_setting: MainSetting, code_source: Callable[[], str] = _draw_code,
+                 close_reminders: Optional["ProjectCloseReminders"] = None) -> None:
         self._store = store
         self._packages = packages
         self._drafts = drafts
@@ -121,6 +131,7 @@ class ProjectManagementService:
         self._catalogue = catalogue
         self._main_setting = main_setting
         self._code_source = code_source
+        self._close_reminders = close_reminders     # None: a close lists no reminders (tests, no notes store)
 
     # ------------------------------------------------------------------------------------------------ where and what
 
@@ -171,8 +182,9 @@ class ProjectManagementService:
             return f"Tool note: the owner has no project named {slug}."
         if place.kind is ProjectPlaceKind.UNBOUND:
             # Other people may read this channel: no Brief, Passport, next step, model or channel of a project here.
+            closed = " It is closed; binding it here reopens it." if project.archived is not None else ""
             return (f"Project {slug}: type {project.template}. In a channel bound to nothing only that it exists and "
-                    "its type are read.")
+                    f"its type are read.{closed}")
         snapshot = await self._store.get_state_snapshot(user_id, slug) or ""
         brief_heading = self._brief_heading(project.template)
         sections = [(h, section_text(snapshot, h) or "") for h in (PASSPORT_HEADING, brief_heading, NEXT_STEP_HEADING)]
@@ -225,9 +237,12 @@ class ProjectManagementService:
         setting = self._setting(provider, tier, thinking_effort)
         existing = await self._store.get_project(user_id, slug)
         if existing is not None:
-            hint = ("propose_bind binds it to this channel, or choose another name"
+            closed = existing.archived is not None
+            hint = (("propose_bind reopens it with this channel as its workroom" if closed else
+                     "propose_bind binds it to this channel") + ", or choose another name"
                     if place.kind is ProjectPlaceKind.UNBOUND else "choose another name")
-            raise ProjectDraftRejected(f"the owner already has a project named {slug} (type {existing.template}); "
+            state = "a closed project" if closed else "a project"
+            raise ProjectDraftRejected(f"the owner already has {state} named {slug} (type {existing.template}); "
                                        f"{hint}")
         await self._check(user_id, {"brief": brief, **reasons}, ProjectDraftRejected)
         table = await self.cost_table(user_id)
@@ -259,9 +274,11 @@ class ProjectManagementService:
             raise ProjectDraftRejected(f"the owner has no project named {slug}; propose_new_project makes a new one")
         await self._check(user_id, {"reason": reason}, ProjectDraftRejected)
         channel = ProposalChannel(platform=place.platform, channel_id=place.channel_id, channel_type=place.channel_type)
+        reopens = project.archived is not None
         draft = ProjectDraft(user_id=user_id, slug=slug, kind=ProjectDraftKind.BIND, origin=DraftOrigin.MODEL,
-                             reason=reason, generation=0, payload=BindPayload(channel=channel, origin=place.origin))
-        return await self._store_proposal(draft, place, {"slug": slug})
+                             reason=reason, generation=0,
+                             payload=BindPayload(channel=channel, origin=place.origin, reopens=reopens))
+        return await self._store_proposal(draft, place, {"slug": slug, **({"reopens": True} if reopens else {})})
 
     async def propose_module_attach(self, user_id: str, place: ProjectPlace, *, module: Mapping[str, Any],
                                     reason: str) -> ProjectDraftStored:
@@ -336,6 +353,48 @@ class ProjectManagementService:
         payload = UnbindPayload(channel_id=place.channel_id, origin=place.origin)
         return await self._store_change(project, ProjectDraftKind.UNBIND, reason, payload, place, {})
 
+    async def propose_close(self, user_id: str, place: ProjectPlace, *, outcome: str, reason: str,
+                            slug: Optional[str] = None) -> ProjectDraftStored:
+        """Check and store the proposal to close a project with `outcome`: the project of this channel, or in the
+        owner's main chat the project named `slug`."""
+        if place.kind is ProjectPlaceKind.UNBOUND:
+            raise ProjectDraftRejected("a project is closed in its own channel or in the owner's main chat, never in a "
+                                       "channel bound to nothing")
+        if place.kind is ProjectPlaceKind.PROJECT:
+            if slug and slug != place.slug:
+                raise ProjectDraftRejected(f"in the channel of project {place.slug} only that project is closed; "
+                                           f"close {slug} in its own channel or in the main chat")
+            project = await self._here(user_id, place, reason, check_fold=False)
+        else:
+            problem = _text_problem("reason", reason)
+            if problem is not None:
+                raise ProjectDraftRejected(problem)
+            if not slug:
+                raise ProjectDraftRejected("name the project to close")
+            found = await self._store.get_project(user_id, slug)
+            if found is None:
+                raise ProjectDraftRejected(f"the owner has no project named {slug}")
+            if found.archived is not None:
+                raise ProjectDraftRejected(f"project {slug} is closed already, as {found.archived.outcome}")
+            project = found
+        allowed = self._close_statuses(project.template)
+        if not allowed:
+            raise ProjectDraftRejected(f"a project of type {project.template} cannot be closed")
+        if outcome not in allowed:
+            raise ProjectDraftRejected(f"outcome {outcome!r} does not close a {project.template}; one of "
+                                       f"{list(allowed)}, as the owner's words say")
+        await self._check(user_id, {"reason": reason}, ProjectDraftRejected)
+        channel_id = place.channel_id if place.kind is ProjectPlaceKind.PROJECT else None
+        payload = ArchivePayload(outcome=outcome, channel_id=channel_id, origin=place.origin)
+        return await self._store_change(project, ProjectDraftKind.ARCHIVE, reason, payload, place,
+                                        {"slug": project.slug, "outcome": outcome})
+
+    def _close_statuses(self, project_type: str) -> Tuple[str, ...]:
+        try:
+            return self._packages.type_package(project_type).pack.close_statuses
+        except TemplateError:
+            return ()
+
     async def _here(self, user_id: str, place: ProjectPlace, reason: str, *, check_fold: bool = True) -> Project:
         """The project of this channel for a change of it; `ProjectDraftRejected` anywhere else, for a reason that says
         nothing, and (for a module change) while a fold's output is stored."""
@@ -347,6 +406,8 @@ class ProjectManagementService:
         project = await self._store.get_project(user_id, place.slug)
         if project is None:
             raise ProjectDraftRejected(f"project {place.slug} is not found")
+        if project.archived is not None:
+            raise ProjectDraftRejected(f"project {place.slug} is closed; nothing of it is changed here")
         if check_fold and project.pending_fold_id is not None:
             raise ProjectDraftRejected("the project's session is being folded right now; nothing was stored: tell the "
                                        "owner to ask again in a few minutes")
@@ -379,17 +440,18 @@ class ProjectManagementService:
         """Write a proposal's draft (module docstring); `option` `fresh` also starts a switched project fresh. The
         command's reply when done, `ProjectDraftRefused` otherwise. Backend errors propagate."""
         payload = draft.payload
-        if not isinstance(payload, (NewProjectPayload, BindPayload, ModulePayload, ModelPayload, UnbindPayload)):
+        if not isinstance(payload, (NewProjectPayload, BindPayload, ModulePayload, ModelPayload, UnbindPayload,
+                                    ArchivePayload)):
             raise ProjectDraftRefused(SaveRefusal.UNAVAILABLE, draft)
         if await self._drafts.current_proposal(draft.user_id, payload.origin) != code:
             raise ProjectDraftRefused(SaveRefusal.STALE, draft)
-        if isinstance(payload, (ModulePayload, ModelPayload, UnbindPayload)):
+        if isinstance(payload, (ModulePayload, ModelPayload, UnbindPayload, ArchivePayload)):
             return await self._apply_change(draft, payload, option)
         if isinstance(payload, BindPayload):
             await self._check(draft.user_id, {"reason": draft.reason}, None, draft)
             ch = payload.channel
             applied = await self._commands.bind_here(draft.user_id, ch.platform, ch.channel_id, ch.channel_type,
-                                                     draft.slug)
+                                                     draft.slug, reopen=payload.reopens)
             return self._done(applied, draft)
         reasons = {"type_reason": payload.type_reason, "modules_reason": payload.modules_reason,
                    "model_reason": payload.model_reason}
@@ -419,6 +481,12 @@ class ProjectManagementService:
                 user_id, payload.channel_id, slug, payload.execution, payload.previous,
                 fresh=option == FRESH_START), draft)
         await self._check(user_id, {"reason": draft.reason}, None, draft)
+        if isinstance(payload, ArchivePayload):
+            reply = self._done(await self._commands.close_project(user_id, slug, payload.outcome,
+                                                                  channel_id=payload.channel_id), draft)
+            if self._close_reminders is not None:
+                await self._close_reminders.tell(user_id, slug)
+            return reply
         if isinstance(payload, UnbindPayload):
             return self._done(await self._commands.unbind_here(user_id, payload.channel_id, slug), draft)
         change = (self._commands.add_module_here if draft.kind is ProjectDraftKind.ATTACH else self._commands.detach_here)

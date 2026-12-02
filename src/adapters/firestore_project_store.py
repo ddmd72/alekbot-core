@@ -46,6 +46,8 @@ from ..domain.project import (
     FoldPathRecord,
     PendingFold,
     Project,
+    ProjectArchive,
+    ProjectArchiving,
     ProjectExecutionSetting,
     ProjectSession,
     ProjectSessionState,
@@ -68,7 +70,7 @@ _TURN_IDS = "turn_ids"
 _CHUNKS = "chunks"
 _TURN_CONTENT = ("text", "tool_activity", "answer", "prompt_text")
 _FRAME_META = ("owner_seq", "saved_at")
-_FOLD_META = ("fold_id", "generation", "active_from_seq", "kept_seqs", "stored_at")
+_FOLD_META = ("fold_id", "generation", "active_from_seq", "kept_seqs", "stored_at", "closing")
 _PATHS = "paths"
 _BASELINE_PREFIX = "baseline_"
 _TURN_VERSION = "t"                   # a turn's content is written once
@@ -322,6 +324,44 @@ class FirestoreProjectStore(ProjectStorePort):
         logger.info("[ProjectStore] %s detach %s: %s", project_record_id(user_id, slug), module.name, outcome.value)
         return outcome
 
+    async def archive_project(self, user_id: str, slug: str, archive: ProjectArchive) -> ProjectArchiving:
+        ref = self._ref(user_id, slug)
+
+        @firestore.async_transactional
+        async def _archive(transaction: Any) -> ProjectArchiving:
+            snap = await self._read_record(ref, transaction)
+            if not snap.exists:
+                return ProjectArchiving.NO_PROJECT
+            data = snap.to_dict()
+            if data.get("archived"):
+                return ProjectArchiving.ALREADY_ARCHIVED
+            if data.get("pending_fold_id") is not None:
+                return ProjectArchiving.FOLD_PENDING
+            transaction.update(ref, {"archived": archive.model_dump()})
+            return ProjectArchiving.ARCHIVED
+
+        outcome: ProjectArchiving = await _archive(self._db.transaction())
+        logger.info("[ProjectStore] %s close as %s: %s", project_record_id(user_id, slug), archive.outcome,
+                    outcome.value)
+        return outcome
+
+    async def reopen_project(self, user_id: str, slug: str) -> Optional[ProjectArchive]:
+        ref = self._ref(user_id, slug)
+
+        @firestore.async_transactional
+        async def _reopen(transaction: Any) -> Optional[ProjectArchive]:
+            snap = await self._read_record(ref, transaction)
+            stored = snap.to_dict().get("archived") if snap.exists else None
+            if not stored:
+                return None
+            transaction.update(ref, {"archived": None})
+            return ProjectArchive(**stored)
+
+        cleared: Optional[ProjectArchive] = await _reopen(self._db.transaction())
+        logger.info("[ProjectStore] %s reopen: %s", project_record_id(user_id, slug),
+                    "reopened" if cleared is not None else "not closed")
+        return cleared
+
     async def set_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting, *,
                             announce: bool = False) -> bool:
         changes: Dict[str, Any] = {"execution": _execution_doc(setting), "pending_execution": None}
@@ -557,6 +597,8 @@ class FirestoreProjectStore(ProjectStorePort):
                 return "missing"
             if _state(snap).generation != fold.generation:
                 return "generation"
+            if snap.to_dict().get("archived") and not fold.closing:
+                return "archived"       # a fold whose call began before the owner's close; the close's fold folds
             if snap.to_dict().get("pending_fold_id") is not None:
                 return "lost"
             # An impossible range would win the generation and make every cut of it raise; refused before it is stored.
@@ -596,7 +638,7 @@ class FirestoreProjectStore(ProjectStorePort):
                 if snap.exists:
                     record = snap.to_dict()
                     paths[record["path"]] = _path_record(record)
-        return PendingFold(**{k: data[k] for k in _FOLD_META}, output=body["output"],
+        return PendingFold(**{k: data[k] for k in _FOLD_META if k in data}, output=body["output"],
                            log_lines=list(body.get("log_lines") or []),
                            run_inputs={i["path"]: int(i["generation"]) for i in data.get("run_inputs") or []},
                            note_paths=list(data.get("note_paths") or []), paths=paths)

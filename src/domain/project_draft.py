@@ -10,8 +10,8 @@ Kinds today: `brief` and `rules`, the owner's texts (payload `OwnerTextPayload`,
 projects specialist's proposals (payloads in `domain.project_proposal`): `create`, a new project, and `bind`, a channel
 bound to an existing one (`NewProjectPayload`, `BindPayload`); `attach` and `detach`, a module added to or removed from
 a project (`ModulePayload`); `model`, the project's model switched (`ModelPayload`); `unbind`, the project's channel
-made an ordinary chat again (`UnbindPayload`). A new kind adds a member here, a payload model (in `_PAYLOADS`) and an
-applier; nothing else on the path changes.
+made an ordinary chat again (`UnbindPayload`); `archive`, the project closed by the owner (`ArchivePayload`). A new
+kind adds a member here, a payload model (in `_PAYLOADS`) and an applier; nothing else on the path changes.
 
 A save may carry an option the kind offers as a second button (`SAVE_OPTIONS`): a `model` draft's `fresh` switches and
 also starts the project's session fresh, as `$new` does.
@@ -38,13 +38,21 @@ from pydantic import BaseModel, ConfigDict, model_validator
 
 from .project_command import ProjectReply
 from .project_owner_text import OwnerTextPayload
-from .project_proposal import BindPayload, ModelPayload, ModulePayload, NewProjectPayload, UnbindPayload
+from .project_proposal import (
+    ArchivePayload,
+    BindPayload,
+    ModelPayload,
+    ModulePayload,
+    NewProjectPayload,
+    UnbindPayload,
+)
 
 
 class ProjectDraftKind(str, Enum):
     """What a draft changes. `brief` and `rules` replace one of the owner's texts (the values equal
     `OwnerTextTarget`'s); `create` makes a new project, `bind` binds a channel to an existing one; `attach` and `detach`
-    add or remove a module; `model` switches the project's model; `unbind` makes its channel an ordinary chat again."""
+    add or remove a module; `model` switches the project's model; `unbind` makes its channel an ordinary chat again;
+    `archive` closes the project."""
     BRIEF = "brief"
     RULES = "rules"
     CREATE = "create"
@@ -53,6 +61,7 @@ class ProjectDraftKind(str, Enum):
     DETACH = "detach"
     MODEL = "model"
     UNBIND = "unbind"
+    ARCHIVE = "archive"
 
 
 class DraftOrigin(str, Enum):
@@ -81,12 +90,14 @@ class SaveOutcome(str, Enum):
     APPLIED = "applied"
 
 
-Payload = Union[OwnerTextPayload, NewProjectPayload, BindPayload, ModulePayload, ModelPayload, UnbindPayload]
+Payload = Union[OwnerTextPayload, NewProjectPayload, BindPayload, ModulePayload, ModelPayload, UnbindPayload,
+                ArchivePayload]
 _PAYLOADS: Dict[ProjectDraftKind, Type[BaseModel]] = {
     ProjectDraftKind.BRIEF: OwnerTextPayload, ProjectDraftKind.RULES: OwnerTextPayload,
     ProjectDraftKind.CREATE: NewProjectPayload, ProjectDraftKind.BIND: BindPayload,
     ProjectDraftKind.ATTACH: ModulePayload, ProjectDraftKind.DETACH: ModulePayload,
     ProjectDraftKind.MODEL: ModelPayload, ProjectDraftKind.UNBIND: UnbindPayload,
+    ProjectDraftKind.ARCHIVE: ArchivePayload,
 }
 
 FRESH_START: Final[str] = "fresh"

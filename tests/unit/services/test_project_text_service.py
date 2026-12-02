@@ -246,3 +246,14 @@ async def test_a_kind_with_no_applier_is_refused_as_unavailable_and_the_draft_st
     assert refused.value.reason is SaveRefusal.UNAVAILABLE and refused.value.draft.kind is ProjectDraftKind.RULES
     assert world.live(RULES) is None and f"{U}:{code}" in world.stored_drafts()
     assert "which no applier serves" in caplog.text
+
+
+async def test_a_save_for_a_closed_project_is_refused_and_writes_nothing(world):
+    from src.domain.project import ProjectArchive
+    code = (await world.texts.draft(U, SLUG, OwnerTextTarget.RULES, "One.", "y", origin=DraftOrigin.MODEL)).code
+    await world.store.archive_project(U, SLUG, ProjectArchive(outcome="reached", archived_at=T0))
+    assert (await world.store.get_project(U, SLUG)).bound_channel is not None     # still bound: the close refuses
+    with pytest.raises(ProjectDraftRefused) as refused:
+        await world.saves.save(U, code)
+    assert refused.value.reason is SaveRefusal.NO_PROJECT
+    assert world.live(RULES) is None

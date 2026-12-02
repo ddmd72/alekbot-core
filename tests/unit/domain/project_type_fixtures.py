@@ -10,6 +10,7 @@ GOAL: Dict[str, Any] = {
     "type": "goal",
     "max_chars": 12000,
     "status_values": ["active", "paused", "reached", "dropped"],
+    "close_statuses": ["reached", "dropped"],
     "log_tags": ["progress", "milestone", "risk", "waiting", "lesson"],
     "sections": [
         {"heading": "Milestones", "class": "itemised", "id_prefix": "MS", "max_items": 20,
@@ -44,7 +45,8 @@ AREA: Dict[str, Any] = {
     "max_chars": 12000,
     "brief_heading": "Standard",
     "notes_folder": "topics",
-    "status_values": ["active", "dormant"],
+    "status_values": ["active", "dormant", "closed"],
+    "close_statuses": ["closed"],
     "log_tags": ["note", "check", "idea", "spawn"],
     "sections": [
         {"heading": "Topics", "class": "itemised", "id_prefix": "T", "max_items": 40, "fields": ["topic", "note"]},

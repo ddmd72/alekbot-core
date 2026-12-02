@@ -47,6 +47,12 @@ files whose input version is gone are skipped when every violation is about them
 cannot finish (that failure, or leaving turns still missing at the delivery cap) tells the owner once per stored
 output. `log.md` is composed from the path records as stored at that moment, without a line about a skipped file.
 
+A closed project (`Project.archived`) folds once more, on its `close` trigger only; every other trigger answers
+`archived` before any call. The close's fold is told the outcome (the `session` block's `closing:` line), its status is
+set to it by code whatever the model proposed, and it proposes no owner text (`project_fold.as_closing`); its stored
+output is marked `closing`, the only kind the store keeps for a closed project, so a fold whose call began before the
+close never takes the generation.
+
 A fresh model switch (`Project.pending_execution`) waits for a `new` fold: the cut applies it (`commit_cut`); a `new`
 fold with nothing to fold applies it at once; a `new` fold that ends `failed` or `stale_frame` drops it and tells the
 owner, in the project's channel, that the model did not switch (`_settle_switch`).
@@ -67,7 +73,7 @@ import re
 import secrets
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, FrozenSet, List, Mapping, NoReturn, Optional, Sequence, Set, Tuple
 
@@ -98,6 +104,7 @@ from ..domain.project_fold import (
     FoldApplication,
     FoldOutput,
     apply_fold,
+    as_closing,
     check_state,
     code_views,
     parse_fold_output,
@@ -157,6 +164,7 @@ RunFold = Callable[[str, Optional[str], str, Sequence[int], Mapping[str, str], O
 
 # Answers (the `status` of the 200 body; RETRY is the 503 that asks Cloud Tasks for another delivery).
 SKIPPED, NO_PROJECT, STALE, SUPERSEDED, EMPTY = "skipped", "no_project", "stale", "superseded", "empty"
+ARCHIVED = "archived"     # a closed project: only its `close` fold folds
 STALE_FRAME, FAILED, FOLDED, DONE, ABANDONED, RETRY = "stale_frame", "failed", "folded", "done", "abandoned", "retry"
 # Kept free of the dispatch deadline for what follows the call (the writes, the archive, the cut).
 DEADLINE_RESERVE_S = 120
@@ -352,6 +360,8 @@ class ProjectFoldTask:
         state = project.session
         if state.generation != run.generation:
             return STALE
+        if project.archived is not None and run.trigger is not FoldTrigger.CLOSE:
+            return ARCHIVED
         if run.trigger is FoldTrigger.IDLE and (
                 state.last_owner_seq != run.seq or state.owner_turn_in_progress(self._clock(), OWNER_TURN_STALE)):
             return SUPERSEDED
@@ -380,11 +390,12 @@ class ProjectFoldTask:
         rules = await self._files.live(run.user_id, project_rules_path(run.slug))   # read only: the fold never writes it
         blocks = self._blocks(fold_ctx, live.texts, session.turns, rules[0] if rules is not None else "")
         live_state = live.texts[fold_ctx.path(STATE_FILE)]
-        result = await self._call(run, seqs, blocks, live_state)
+        closing = project.archived.outcome if project.archived is not None else None
+        result = self._closing(run, await self._call(run, seqs, blocks, live_state), closing)
         application = fold_ctx.compute(result.fold, live.texts)
         if not application.ok:
             retry_blocks = {**blocks, "check_failures": render_check_failures(application.violations, self._nonce())}
-            result = await self._call(run, seqs, retry_blocks, live_state)
+            result = self._closing(run, await self._call(run, seqs, retry_blocks, live_state), closing)
             application = fold_ctx.compute(result.fold, live.texts)
             if not application.ok:
                 self._log_by_cap(run, "[ProjectFold] %s: second answer failed %d checks; nothing written", run.slug,
@@ -400,7 +411,7 @@ class ProjectFoldTask:
             fold_id=uuid.uuid4().hex, generation=state.generation, active_from_seq=max(seqs) + 1,
             kept_seqs=sorted(set(result.fold.keep)), output=result.output, stored_at=now,
             run_inputs=dict(live.generations), note_paths=list(fold_ctx.note_paths),
-            log_lines=list(application.log_lines))
+            log_lines=list(application.log_lines), closing=closing is not None)
         try:
             stored = await self._store.save_pending_fold(run.user_id, run.slug, pending)
         except (ValueError, ProjectContentTooLarge) as e:
@@ -409,6 +420,17 @@ class ProjectFoldTask:
         if stored is None:
             return STALE
         return await self._apply(run, project, template, stored)
+
+    @staticmethod
+    def _closing(run: _Run, result: FoldCallResult, outcome: Optional[str]) -> FoldCallResult:
+        """The last fold of a closed project: the outcome is its status, and it proposes no owner text."""
+        if outcome is None:
+            return result
+        if result.fold.status != outcome:
+            logger.info("[ProjectFold] %s: closing fold proposed status %s; %s is written", run.slug,
+                        result.fold.status, outcome)
+        fold, output = as_closing(result.fold, result.output, outcome)
+        return replace(result, fold=fold, output=output)
 
     def _template(self, project: Project) -> ProjectTemplate:
         try:
@@ -467,7 +489,9 @@ class ProjectFoldTask:
             "fold_rules": render_fold_rules(type_package.fold_text, module_texts),
             "template": render_template_block(template, next_free_ids(template, state_text, log_text, registry_texts)),
             "session": render_session_block(fold.slug, fold.project.template, fold.project.session.generation,
-                                            fold.fold_date, fold.session_start, fold.seqs),
+                                            fold.fold_date, fold.session_start, fold.seqs,
+                                            closing=(fold.project.archived.outcome
+                                                     if fold.project.archived is not None else None)),
             "registry_lines": render_registry_lines(template, fold.slug, registry_texts, session_text,
                                                     registry_defects, nonce),
             "views": render_pre_fold_views(views, defects + registry_defects, fold.slug, nonce,

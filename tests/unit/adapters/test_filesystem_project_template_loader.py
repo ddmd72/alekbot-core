@@ -332,3 +332,11 @@ def test_every_shipped_module_brings_at_least_one_skeleton_file(module: str):
 def test_a_catalogue_of_kind_rules_is_refused_by_the_composition():
     with pytest.raises(TemplateError, match="rules.md"):
         SHIPPED.compose("demo-project", ProjectType.GOAL, [("catalogue", {"kind": "rules"})])
+
+
+def test_a_goal_closes_as_reached_or_dropped_and_an_area_as_closed():
+    # The owner's close records where the work ended; an Area's `dormant` stays a pause he can wake (owner decision).
+    assert SHIPPED.types[ProjectType.GOAL].pack.close_statuses == ("reached", "dropped")
+    area = SHIPPED.types[ProjectType.AREA].pack
+    assert (area.status_values, area.close_statuses) == (("active", "dormant", "closed"), ("closed",))
+    assert "closed" in SHIPPED.compose("demo-project", "area", []).status_values

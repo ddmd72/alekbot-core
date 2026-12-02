@@ -43,6 +43,7 @@ from .workspace import is_owner_only_path
 
 CREATE_ORIGIN = "background:project_create"
 ATTACH_ORIGIN = "background:project_attach"
+CLOSE_ORIGIN = "background:project_close"      # the Passport's status line on a close or a reopen
 CODE_VIEW_PLACEHOLDER = "Written by code at the next fold."
 REGENERATED_PLACEHOLDER = "Not set yet."
 

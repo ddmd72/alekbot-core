@@ -189,7 +189,7 @@ def test_log_append_is_a_heading_then_one_line_each():
 
 def test_dedup_keys_differ_by_trigger_for_one_turn():
     keys = {fold_dedup_key("u1:demo-project", 2, t, 9) for t in FoldTrigger}
-    assert len(keys) == 4 and "u1:demo-project:2:idle:9" in keys
+    assert len(keys) == 5 and "u1:demo-project:2:idle:9" in keys and "u1:demo-project:2:close:9" in keys
 
 
 def test_fold_deadline_covers_the_agent_budget():
@@ -217,3 +217,10 @@ def test_lines_about_a_skipped_file_are_left_out():
              f"- 2026-11-02 [{QUARANTINED_TAG}] characters.md: another"]
     assert lines_not_naming(lines, {"review.md"}) == [lines[0], lines[2]]
     assert lines_not_naming(lines, set()) == lines
+
+
+def test_the_session_block_names_the_closes_outcome_only_on_a_closed_projects_last_fold():
+    block = render_session_block("demo-project", "goal", 3, date(2026, 11, 20), date(2026, 11, 19), [4, 5])
+    assert "closing" not in block
+    assert render_session_block("demo-project", "goal", 3, date(2026, 11, 20), date(2026, 11, 19), [4, 5],
+                                closing="reached") == block + "\nclosing: reached"
