@@ -318,7 +318,7 @@ def test_the_scripted_calls_use_every_declared_field():
     assert unused("notes", "create_self_reminder", [CREATE_ALL]) == []
     assert unused("notes", "update_self_reminder", [UPDATE_ALL, UPDATE_CLEAR]) == []
     assert unused("notes", "delete_self_reminder", [DELETE]) == []
-    assert unused("delegate", Intent.MANAGE_SELF_REMINDERS, [PARAMS_BIND, PARAMS_REMOVE]) == []
+    assert unused("delegate", Intent.MANAGE_SELF_REMINDERS, [PARAMS_BIND, PARAMS_REMOVE, PARAMS_PROJECT]) == []
 
 
 async def test_the_set_and_updated_notices_show_the_stored_instruction_word_for_word():

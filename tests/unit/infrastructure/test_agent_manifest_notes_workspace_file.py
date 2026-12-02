@@ -1,7 +1,8 @@
 """manage_self_reminders declares workspace_file and its prose shows how to pass it (AGENT_WORKSPACE_RFC §8.3).
 The prose-vs-schema rule itself is test_manifest_prose_matches_tool_schema.py."""
 from src.agents.base_agent import BaseAgent
-from src.infrastructure.agent_manifest import ALL_DESCRIPTORS, NOTES, Intent
+from src.domain.agent_note import ABOUT_PROJECT_FIELD
+from src.infrastructure.agent_manifest import ABOUT_PROJECT_DESCRIPTION, ALL_DESCRIPTORS, NOTES, Intent
 from src.infrastructure.agent_registry import AgentRegistry
 
 DESCRIPTION = ('Optional: a workspace path (e.g. projects/morning-briefing.md) for the reminder\'s run to use as its '
@@ -9,7 +10,12 @@ DESCRIPTION = ('Optional: a workspace path (e.g. projects/morning-briefing.md) f
 
 
 def test_the_schema_is_exact():
-    assert NOTES.context_schemas == {Intent.MANAGE_SELF_REMINDERS: {"workspace_file": DESCRIPTION}}
+    # PROJECT_CHANNELS_RFC §5.8 adds about_this_project beside it; its text is pinned in
+    # test_agent_manifest_notes_about_this_project.py.
+    assert NOTES.context_schemas == {Intent.MANAGE_SELF_REMINDERS: {
+        "workspace_file": DESCRIPTION,
+        ABOUT_PROJECT_FIELD: {"type": "boolean", "description": ABOUT_PROJECT_DESCRIPTION},
+    }}
 
 
 def test_prose():

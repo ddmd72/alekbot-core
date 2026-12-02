@@ -703,11 +703,13 @@ class TestResolveChannelEdgeCases:
         # notify still succeeded via the override.
         assert result.delivered is True
 
-    async def test_get_primary_exception_swallowed_falls_back_to_get(
+    async def test_get_primary_exception_posts_nothing_and_never_falls_back_to_get(
         self, service, state_repo, coordinator
     ):
         """If get_primary raises (e.g. transient Firestore), notify()
-        must fall back to last-active via get(), not bubble the error."""
+        must not fall back to last-active via get() (it may be a project's
+        workroom, PROJECT_CHANNELS_RFC §5.8): nothing is delivered, the
+        turn never started (a Cloud Task caller retries), no error bubbles."""
         state_repo.get_primary = AsyncMock(side_effect=RuntimeError("primary fetch failed"))
         coordinator.route_message.return_value = _make_success_response(
             SmartResponse(text="ok")
@@ -719,8 +721,10 @@ class TestResolveChannelEdgeCases:
         )
 
         state_repo.get_primary.assert_awaited_once_with(_USER_ID)
-        state_repo.get.assert_awaited_once_with(_USER_ID)
-        assert result.delivered is True
+        state_repo.get.assert_not_awaited()
+        assert result.delivered is False
+        assert result.turn_started is False
+        coordinator.route_message.assert_not_awaited()
 
 
 # ---------------------------------------------------------------------------
@@ -1234,13 +1238,15 @@ class TestProjectWorkroomIsNoFallback:
         service, *_ = await self._world()
         assert (await service.resolve_channel("u1", "C0PROJ1", "slack")).channel_id == "C0PROJ1"
 
-    async def test_a_failed_binding_read_returns_the_last_active_and_logs(self, caplog):
+    async def test_a_failed_binding_read_returns_none_and_logs(self, caplog):
+        # A failed workroom check is not "no workroom" (PROJECT_CHANNELS_RFC §5.8): the last active channel may be
+        # one its members read, so nothing is resolved.
         service, _, bindings, _ = await self._world()
 
         async def boom(channel_id):
             raise RuntimeError("down")
         bindings.get = boom
-        assert (await service.resolve_channel("u1")).channel_id == "C0PROJ1"
+        assert await service.resolve_channel("u1") is None
         assert "[ProjectTarget] binding lookup for C0PROJ1 failed" in caplog.text
 
     async def test_without_a_project_target_the_last_active_is_returned(self):
@@ -1255,7 +1261,8 @@ class TestProjectWorkroomIsNoFallback:
 
 
 class TestIsWorkroom:
-    """`ProjectSessionTarget.is_workroom`: any owner's project binding is a workroom; a failed read is not (logged)."""
+    """`ProjectSessionTarget.is_workroom`: any owner's project binding is a workroom; a failed read is raised
+    (logged), never answered "not a workroom"."""
 
     @pytest.mark.parametrize("stored, expected", [("own", True), ("other", True), ("agent", False), (None, False)])
     async def test_a_project_binding_of_any_owner_is_a_workroom(self, stored, expected):
@@ -1272,7 +1279,7 @@ class TestIsWorkroom:
                 project_slug="demo-project")
         assert await ProjectSessionTarget(bindings, MagicMock()).is_workroom("C0PROJ1") is expected
 
-    async def test_a_failed_read_is_no_workroom_and_logged(self, caplog):
+    async def test_a_failed_read_is_raised_and_logged(self, caplog):
         import logging
 
         from src.services.project_session_target import ProjectSessionTarget
@@ -1283,8 +1290,8 @@ class TestIsWorkroom:
         async def boom(channel_id):
             raise RuntimeError("down")
         bindings.get = boom
-        with caplog.at_level(logging.ERROR):
-            assert await ProjectSessionTarget(bindings, MagicMock()).is_workroom("C0PROJ1") is False
+        with caplog.at_level(logging.ERROR), pytest.raises(RuntimeError, match="down"):
+            await ProjectSessionTarget(bindings, MagicMock()).is_workroom("C0PROJ1")
         assert any(r.levelno == logging.ERROR and "C0PROJ1" in r.getMessage() for r in caplog.records)
 
 
