@@ -122,6 +122,7 @@ def smart_rig(
     external_tasks_enabled: Optional[Any] = None,
     project_prompts: Optional[Any] = None,
     project_texts: Optional[Any] = None,
+    project_management: Optional[Any] = None,
 ) -> SmartResponseAgent:
     """A real Smart over `llm`; see the module docstring for what each None means."""
     ctx = execution_context if execution_context is not None else _execution_context(llm, "smart")
@@ -151,6 +152,7 @@ def smart_rig(
                                 else bool(getattr(user_config, "external_tasks_enabled", False))),
         project_prompts=project_prompts,
         project_texts=project_texts,
+        project_management=project_management,
     )
 
 
