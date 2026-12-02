@@ -149,3 +149,28 @@ async def test_without_a_projects_service_the_intent_is_never_offered():
     await agent.execute(smart_message("plan my herb bed", user_id="usr-1", account_id="acc-1", session_id="usr-1:C1",
                                       origin_platform="slack", origin_channel_id="C1"))
     assert Intent.MANAGE_PROJECT not in delegate_intents(delegate_tool(llm.requests[0].tools))
+
+
+async def _offered_on_a_project_turn(places, **context) -> list:
+    from tests.support.tool_e2e import FixedProjectPrompts
+    llm = ScriptedLLM([text("ok")])
+    agent = smart_rig(llm, user_id="usr-1", coordinator=coordinator_denying({}), project_management=places,
+                      project_prompts=FixedProjectPrompts(("usr-1", "herb-bed")))
+    ctx = {"origin_platform": "slack", "origin_channel_id": "C1", "metadata": {"channel_type": "channel"},
+           "history_session_id": "project:usr-1:herb-bed", "history_window": "full"}
+    ctx.update(context)
+    await agent.execute(smart_message("add a module for the herbs", user_id="usr-1", account_id="acc-1",
+                                      session_id="usr-1:C1", **ctx))
+    return delegate_intents(delegate_tool(llm.requests[0].tools))
+
+
+async def test_the_owners_turn_in_his_project_channel_offers_the_projects_intent_without_reading_the_place():
+    places = _Places(None)                       # the place is never read: the project turn is the place
+    assert Intent.MANAGE_PROJECT in await _offered_on_a_project_turn(places)
+    assert places.asked == []
+
+
+async def test_a_project_turn_reached_through_a_call_chain_does_not_offer_the_projects_intent():
+    places = _Places(ProjectPlace(ProjectPlaceKind.PROJECT, "slack", "C1", "channel", slug="herb-bed"))
+    offered = await _offered_on_a_project_turn(places, _call_chain=["lelik_agent", "alek_agent"])
+    assert Intent.MANAGE_PROJECT not in offered and Intent.SEARCH_MEMORY in offered and places.asked == []
