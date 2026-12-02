@@ -127,10 +127,11 @@ def build_propose_new_project_declaration(place_kind: ProjectPlaceKind, types: S
                 },
                 "brief": {"type": "string", "description": (
                     "The body of the type's owner-only section (its heading is in the catalogue; leave the heading "
-                    "out), in the shape the catalogue shows, written from the owner's own words: what the project is "
-                    "for, when it is done (for an Area, the standard kept), what is out of scope, the constraints. It "
-                    "binds every later session of the project, so state only what the owner said or confirmed; write "
-                    "'-' where he said nothing. No line may start with '## '. At most "
+                    "out), in the shape the catalogue shows: what the project is for, when it is done (for an Area, "
+                    "the standard kept), and the other lines that shape lists. The owner's words where he said "
+                    "something; your concrete proposal for this work in every other line, named in your note so he "
+                    "knows which parts to check before he creates the project; '-' only where he said there is "
+                    "nothing. No line may start with '## '. At most "
                     f"{BRIEF_MAX_CHARS} characters.")},
                 "provider": {"type": "string", "enum": list(providers), "description": (
                     "The provider of the model the project runs on, from the cost table.")},
