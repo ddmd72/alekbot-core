@@ -626,7 +626,10 @@ fresh and skips an inactive user (`tests/unit/test_locked_user_entry_points.py`)
   has a `$primary`, it is not this channel, and this channel is no other user's primary
   (`NotificationStatePort.primary_users_of`, the one cross-tenant read, never named in a reply); the channel holds no
   agent binding and no other project. A channel already bound that fails the checks stays bound and the reply says so.
-  The reply names the members besides the owner and the bot, read at bind time. (As built it gives their number, people
+  The visibility part (public, shared, group conversation by lookup, a failed lookup) and the member count are built
+  but **off by default** (owner decision 2026-12-02: out of project scope; a general channel-visibility feature will be
+  designed for every channel); `PROJECT_CHANNEL_VISIBILITY_CHECK=1` switches them on (`docs/07_deployment/README.md`).
+  With the check on, the reply names the members besides the owner and the bot, read at bind time. (As built it gives their number, people
   and apps together, from the platform's member count, not their names: `ChannelInfo.others`.)
 - *Order:* a move unbinds the old channel (`unbind_if`, only while it still holds this project) before the new binding
   is written; the binding (`bind_if_absent`, conditional and transactional) is written before the record. A binding

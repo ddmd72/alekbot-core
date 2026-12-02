@@ -114,18 +114,25 @@ def batch_size_source(config_service: Any) -> Callable[[], Awaitable[int]]:
     return batch_size
 
 
+VISIBILITY_CHECK_KNOB = "PROJECT_CHANNEL_VISIBILITY_CHECK"
+
+
 def build_project_commands(projects: Projects, *, workspace: Optional[WorkspaceService],
                            workspace_store: Optional[WorkspaceStorePort], bindings: ChannelBindingService,
                            session_store: SessionStore, route: Callable[[str, str, List[Message]], Awaitable[None]],
                            batch_size: Callable[[], Awaitable[int]], notification_state: NotificationStatePort,
-                           slack_client: Any,
+                           slack_client: Any = None,
                            main_setting: Callable[[str], Awaitable[ProjectExecutionSetting]],
                            users: Optional[UserRepository] = None) -> Optional[ProjectCommandService]:
-    """The `$project` service; None without working files (a project's files live there)."""
+    """The `$project` service; None without working files (a project's files live there). The channel-visibility check
+    (`conversations.info`) is built but off: the Slack adapter is wired only when `PROJECT_CHANNEL_VISIBILITY_CHECK` is
+    "1" (owner decision: out of project scope; a general channel-visibility feature will follow)."""
     if workspace is None or workspace_store is None:
         return None
+    channel_info = (SlackChannelInfoAdapter(slack_client)
+                    if os.getenv(VISIBILITY_CHECK_KNOB) == "1" and slack_client is not None else None)
     return ProjectCommandService(
         store=projects.store, sessions=projects.sessions, packages=projects.packages, bindings=bindings,
         workspace=workspace, workspace_store=workspace_store, folds=projects.fold_scheduler,
         handoff=ChannelSessionHandoff(session_store, route, batch_size), notification_state=notification_state,
-        channel_info=SlackChannelInfoAdapter(slack_client), main_setting=main_setting, users=users)
+        channel_info=channel_info, main_setting=main_setting, users=users)
