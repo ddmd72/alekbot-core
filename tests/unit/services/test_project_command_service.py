@@ -1129,3 +1129,78 @@ async def test_a_fresh_switch_whose_fold_cannot_be_queued_switches_now_and_says_
     assert applied.done and applied.reply.messages() == (UIMessage.PROJECT_MODEL_SWITCHED_NOT_FRESH,)
     project = await world.store.get_project("u1", SLUG)
     assert (project.execution, project.pending_execution, project.model_notice) == (eco, None, True)
+
+
+# ------------------------------------------------------------------------------------------------ the owner's close
+
+from datetime import datetime, timezone  # noqa: E402
+
+from src.domain.project import ProjectArchive  # noqa: E402
+
+CLOSED = ProjectArchive(outcome="reached", archived_at=datetime(2026, 11, 20, 9, 30, tzinfo=timezone.utc))
+
+
+async def test_close_records_it_frees_the_channel_and_queues_the_last_fold(world):
+    await world.existing(bound_channel=P2)
+    world.service._clock = lambda: CLOSED.archived_at
+    applied = await world.service.close_project("u1", SLUG, "reached", channel_id=P2)
+    assert applied.done and applied.reply == ProjectReply.of(M.PROJECT_CLOSED, slug=SLUG, outcome="reached")
+    project = await world.store.get_project("u1", SLUG)
+    assert (project.archived, project.bound_channel, await world.binding(P2)) == (CLOSED, None, None)
+    assert [b["trigger"] for t, b in world.tasks.worker_tasks() if t == "project_fold"] == ["close"]
+
+
+@pytest.mark.parametrize("bound, channel, message", [
+    (P2, P1, M.PROJECT_PROPOSAL_NOT_HERE),             # the channel the close was proposed in no longer holds it
+    (None, None, M.PROJECT_PROPOSAL_NO_PROJECT),       # proposed by name, the project is gone
+])
+async def test_a_close_that_finds_no_project_where_it_was_proposed_records_nothing(world, bound, channel, message):
+    if bound is not None:
+        await world.existing(bound_channel=bound)
+    applied = await world.service.close_project("u1", SLUG, "reached", channel_id=channel)
+    assert not applied.done and applied.reply.messages() == (message,)
+    project = await world.store.get_project("u1", SLUG)
+    assert project is None or project.archived is None
+    assert world.tasks.worker_tasks() == []
+
+
+async def test_a_closed_project_is_bound_by_no_command_and_changed_by_no_change(world):
+    await world.existing(bound_channel=P2)
+    await world.store.archive_project("u1", SLUG, CLOSED)        # closed, its channel not yet released
+    reply = await world.run(f"project {SLUG}")
+    assert reply == ProjectReply.of(M.PROJECT_IS_ARCHIVED, slug=SLUG)
+    assert await world.binding(P1) is None
+    applied = await world.service.bind_here("u1", "slack", P1, "channel", SLUG)
+    assert not applied.done and applied.reply == ProjectReply.of(M.PROJECT_IS_ARCHIVED, slug=SLUG)
+    added = await world.service.add_module_here("u1", P2, SLUG, AttachedModule(name="learning"), [])
+    assert not added.done and added.reply == ProjectReply.of(M.PROJECT_PROPOSAL_ARCHIVED, slug=SLUG)
+    assert (await world.store.get_project("u1", SLUG)).modules == []
+
+
+async def test_a_reopen_binds_the_closed_project_and_says_it_was_reopened(world):
+    await world.existing()
+    await world.store.archive_project("u1", SLUG, CLOSED)
+    applied = await world.service.bind_here("u1", "slack", P1, "channel", SLUG, reopen=True)
+    assert applied.done and M.PROJECT_REOPENED in applied.reply.messages()
+    project = await world.store.get_project("u1", SLUG)
+    assert (project.archived, project.bound_channel, await world.binding(P1)) == (None, P1, project_binding())
+
+
+async def test_list_names_the_closed_projects_apart_after_the_others(world):
+    await _created(world)
+    await world.sessions.create_project("u1", "demo-project", "area", SETTING)
+    await world.store.archive_project("u1", "demo-project", CLOSED.model_copy(update={"outcome": "closed"}))
+    reply = await world.run("project list", channel=DM)
+    assert reply.messages() == (M.PROJECT_LIST, M.PROJECT_LIST_ARCHIVED)
+    assert [dict(f) for _, f in fields(reply, M.PROJECT_LIST)["projects"].lines] == [
+        {"slug": SLUG, "template": "goal", "channel": f"<#{P1}>"}]
+    assert [dict(f) for _, f in fields(reply, M.PROJECT_LIST_ARCHIVED)["projects"].lines] == [
+        {"slug": "demo-project", "template": "area", "outcome": "closed", "date": "2026-11-20"}]
+
+
+async def test_list_with_only_closed_projects_says_none_is_open(world):
+    await world.existing()
+    await world.store.archive_project("u1", SLUG, CLOSED)
+    reply = await world.run("project list", channel=DM)
+    assert fields(reply, M.PROJECT_LIST)["projects"] is M.PROJECT_LIST_EMPTY
+    assert reply.messages() == (M.PROJECT_LIST, M.PROJECT_LIST_ARCHIVED)

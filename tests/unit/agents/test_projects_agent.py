@@ -415,3 +415,41 @@ def test_the_change_calls_use_every_declared_field():
     assert unused("projects", "propose_module_detach", [DETACH_CALL]) == []
     assert unused("projects", "propose_model", [MODEL_CALL]) == []
     assert unused("projects", "propose_unbind", [UNBIND_CALL]) == []
+
+
+# ---------------------------------------------------------------------------------------------- the owner's close (P14)
+
+CLOSE_CALL: Dict[str, Any] = {"outcome": "reached", "reason": "You said the bed is planted."}
+
+
+async def test_a_close_is_offered_in_the_projects_channel_and_the_main_chat_only(world):
+    await world.existing(bound_channel=P2)
+    offered = {}
+    for channel, channel_type in ((P2, "channel"), (DM, "im"), (P1, "channel")):
+        llm = ScriptedLLM([text("ok")])
+        await rig(llm, world).execute(message(channel=channel, channel_type=channel_type))
+        offered[channel] = "propose_close" in _tool_names(llm)
+        if channel == DM:
+            [close] = [t for t in llm.requests[0].tools if t["name"] == "propose_close"]
+            assert "slug" in close["parameters"]["required"]
+    assert offered == {P2: True, DM: True, P1: False}
+
+
+async def test_every_field_of_a_close_proposal_is_stored_in_its_draft(world):
+    await world.existing(bound_channel=P2)
+    llm = ScriptedLLM([tools(("propose_close", CLOSE_CALL)), text("Proposed.")])
+    response = await rig(llm, world).execute(message(channel=P2))
+    [draft] = world.stored_drafts().values()
+    assert (draft["kind"], draft["slug"], draft["reason"]) == ("archive", SLUG, CLOSE_CALL["reason"])
+    assert (draft["payload"]["outcome"], draft["payload"]["channel_id"]) == ("reached", P2)
+    assert [i.data["kind"] for i in response.delivery_items] == ["archive"]
+    llm2 = ScriptedLLM([tools(("propose_close", {**CLOSE_CALL, "outcome": "dropped", "slug": SLUG})),
+                        text("Proposed.")])
+    await rig(llm2, world).execute(message(channel=DM, channel_type="im"))
+    [by_name] = [d for d in world.stored_drafts().values() if d["payload"]["outcome"] == "dropped"]
+    assert (by_name["slug"], by_name["payload"]["channel_id"]) == (SLUG, None)
+    assert llm.unanswered == 0 and llm.pending() == 0 and llm2.unanswered == 0 and llm2.pending() == 0
+
+
+def test_the_close_call_uses_every_declared_field():
+    assert unused("projects", "propose_close", [CLOSE_CALL]) == []

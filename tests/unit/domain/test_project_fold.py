@@ -1151,3 +1151,41 @@ def test_a_section_a_module_brings_that_the_template_no_longer_holds_is_dropped_
 def test_the_module_headings_are_every_modules_sections_and_due():
     from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
     assert load_project_packages(PROJECT_PACKAGES_ROOT).module_headings() == {"Recurring mistakes", "Due"}
+
+
+# --------------------------------------------------------------------------------------- the owner's close of a project
+
+def _goal_state_with_status(status: str) -> str:
+    from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
+    skeleton = load_project_packages(PROJECT_PACKAGES_ROOT).types["goal"].skeleton["state.md"]
+    head = "## Passport\nWritten by code at the first fold."
+    assert head in skeleton
+    return skeleton.replace(head, f"## Passport\nname: herb-bed\ntype: goal\nstatus: {status}\nlast fold: 2026-11-10")
+
+
+def test_the_passport_status_line_is_set_and_every_other_line_kept():
+    from src.domain.project_fold import with_passport_status
+    state = _goal_state_with_status("active")
+    new = with_passport_status(state, GOAL_TEMPLATE, "reached")
+    assert new is not None and new == state.replace("status: active", "status: reached")
+
+
+def test_a_passport_without_a_status_line_or_with_the_same_status_is_left_alone():
+    from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
+    from src.domain.project_fold import with_passport_status
+    skeleton = load_project_packages(PROJECT_PACKAGES_ROOT).types["goal"].skeleton["state.md"]
+    assert with_passport_status(skeleton, GOAL_TEMPLATE, "reached") is None     # never folded: no status line yet
+    assert with_passport_status(_goal_state_with_status("reached"), GOAL_TEMPLATE, "reached") is None
+
+
+def test_the_last_fold_takes_the_outcome_as_its_status_and_proposes_no_owner_text():
+    from src.domain.project_fold import as_closing
+    output = {"sections": {}, "items": [], "log": [], "keep": [], "off_topic": [], "status": "active",
+              "owner_drafts": [{"target": "brief", "text": "Purpose: a new aim.", "reason": "The owner said so."}]}
+    fold = parse_fold_output(json.dumps(output))
+    assert fold.owner_drafts
+    closed, stored = as_closing(fold, output, "dropped")
+    assert (closed.status, closed.owner_drafts, closed.sections, closed.log) == ("dropped", (), fold.sections, fold.log)
+    assert stored == {k: v for k, v in output.items() if k != "owner_drafts"} | {"status": "dropped"}
+    assert parse_fold_output(json.dumps(stored)) == closed        # what is stored re-applies as the same fold
+    assert output["status"] == "active" and "owner_drafts" in output       # the call's own output is untouched

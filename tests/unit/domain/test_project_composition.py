@@ -244,3 +244,18 @@ def test_a_module_setting_is_checked_against_the_template_at_composition():
     module = parse_module_spec({"name": "drill", "settings": {"leech_lapses": 0}})
     with pytest.raises(TemplateError, match="^settings.leech_lapses: must be an integer of at least 1"):
         compose_template("demo", parse_type_pack(GOAL), [ModuleAttachment(module)])
+
+
+# --- the closing statuses (the owner's close of a project) -----------------------------------------------------------
+
+def test_a_pack_lists_the_statuses_a_close_records_after_its_live_one():
+    pack = parse_type_pack({**copy.deepcopy(GOAL), "close_statuses": ["reached", "dropped"]})
+    assert pack.close_statuses == ("reached", "dropped")
+    assert parse_type_pack(copy.deepcopy(GOAL)).close_statuses == ()      # a type without them is never closed
+
+
+@pytest.mark.parametrize("close", [["finished"], ["active"], "reached"],
+                         ids=["not-a-status", "the-live-status", "not-a-list"])
+def test_a_closing_status_outside_the_types_own_words_after_the_first_is_refused(close):
+    with pytest.raises(TemplateError, match="pack.close_statuses"):
+        parse_type_pack({**copy.deepcopy(GOAL), "close_statuses": close})

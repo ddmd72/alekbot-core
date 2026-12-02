@@ -197,3 +197,10 @@ def test_lines_about_a_skipped_file_are_left_out():
              f"- 2026-11-02 [{QUARANTINED_TAG}] characters.md: another"]
     assert lines_not_naming(lines, {"review.md"}) == [lines[0], lines[2]]
     assert lines_not_naming(lines, set()) == lines
+
+
+def test_the_session_block_names_the_closes_outcome_only_on_a_closed_projects_last_fold():
+    block = render_session_block("demo-project", "goal", 3, date(2026, 11, 20), date(2026, 11, 19), [4, 5])
+    assert "closing" not in block
+    assert render_session_block("demo-project", "goal", 3, date(2026, 11, 20), date(2026, 11, 19), [4, 5],
+                                closing="reached") == block + "\nclosing: reached"

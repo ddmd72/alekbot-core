@@ -1129,3 +1129,46 @@ async def test_a_fresh_switch_with_nothing_to_fold_applies_at_once(kit_db):
     project = await world.project()
     assert (project.execution, project.pending_execution, project.model_notice) == (SWITCH_TO, None, True)
     assert world.calls == [] and world.notices == []
+
+
+# --- the owner's close of a project: its last fold -------------------------------------------------------------------
+
+def _closed(outcome: str = "reached"):
+    from src.domain.project import ProjectArchive
+    return ProjectArchive(outcome=outcome, archived_at=NOW)
+
+
+async def test_a_closed_project_folds_on_no_trigger_but_its_close(kit_db):
+    world = await _world(kit_db)
+    await world.store.archive_project(U, SLUG, _closed())
+    for trigger in ("idle", "ceiling", "new", "unbind"):
+        assert await world.deliver(trigger) == ({"status": "archived"}, 200)
+    assert world.calls == [] and await world.store.get_pending_fold(U, SLUG) is None
+
+
+async def test_the_close_fold_is_told_the_outcome_writes_it_as_the_status_and_proposes_no_owner_text(kit_db):
+    world = await _draft_world(kit_db)
+    await world.store.archive_project(U, SLUG, _closed("dropped"))
+    world.answers = [_fold(status="active", owner_drafts=[BRIEF_PROPOSAL, RULES_PROPOSAL])]
+    assert await world.deliver("close") == ({"status": "folded"}, 200)
+    assert world.calls[0]["blocks"]["session"].endswith("\nclosing: dropped")
+    assert "\nstatus: dropped\n" in world.live(STATE)
+    assert world.posted == [] and world.db.collection("eval_project_drafts").docs == {}
+    project = await world.project()
+    assert (project.session.generation, project.archived) == (1, _closed("dropped"))
+
+
+async def test_a_fold_whose_call_spans_the_close_stores_nothing(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    call = world.task._run_fold
+
+    async def closed_meanwhile(*args):
+        answer = await call(*args)
+        await world.store.archive_project(U, SLUG, _closed())
+        return answer
+    world.task._run_fold = closed_meanwhile
+    assert await world.deliver() == ({"status": "stale"}, 200)
+    project = await world.project()
+    assert (project.pending_fold_id, project.session.generation) == (None, 0)
+    assert world.fold_versions(STATE) == []
