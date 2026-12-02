@@ -370,6 +370,14 @@ the owner's interactive Slack turn, no call chain, and a place from `ProjectMana
 channel (`PROJECT`), an unbound channel that passes every BIND check (`UNBOUND`, `bind_refusal` is None), or his
 primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself before any model call.
 
+- **The prompt** (profile `projects`: `COGNITIVE_PROCESS_PROJECTS`, `LANG_MIRROR`, `OUTPUT_FORMAT_PROJECTS`; blueprint
+  `projects_agent_v1` renders `policies`) carries the owner's response language: `LANG_MIRROR` is overridable, so his
+  language setting's `LANG_FIXED_*` replaces it. The Brief, the reasons and the note are written in that language
+  whatever language Smart relayed his words in; the Brief text is saved exactly as written, so which fields are
+  proposals goes into the note, and each field keeps its name and order on its own line, several items listed one per
+  line. The prefix before the cache boundary holds no per-call part, so `projects` is cacheable and multi-turn in
+  `PromptCacheStrategy`.
+
 - **What the model reads** (after `PROMPT_CACHE_BOUNDARY`): the place with its open proposal, if any
   (`open_proposal`, `render_open_proposal`: the place's current proposal, so a correction is built on it), the catalogue (`render_catalogue`: built types and
   modules only, purpose from `SKILL.md`/`AGENT.md`, parameters from `module.yaml`; Work and Case are named as not built),
@@ -379,7 +387,9 @@ primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself 
 - **Tools** (`project_management_tools.declarations`): `get_project` and `list_projects` everywhere (`list_projects`
   answers only in the primary chat; in a project channel `get_project` reads only that project, with its session's
   turn count; in an unbound channel, which other people may read, it says only whether the project exists and its
-  type), `propose_new_project` in `UNBOUND` and `PRIMARY`, `propose_bind` in `UNBOUND`, and in `PROJECT` the changes of
+  type; elsewhere its view names the project's folder, each registry file by its path, as
+  `ProjectPackages.registry_paths` resolves it from the composed template, and the notes folder, so Smart reads an
+  exact count or list from the live file; the `manage_project` description says so), `propose_new_project` in `UNBOUND` and `PRIMARY`, `propose_bind` in `UNBOUND`, and in `PROJECT` the changes of
   that project: `propose_module_attach`, `propose_module_detach`, `propose_model`, `propose_unbind`; `propose_close` in
   `PROJECT` and, naming the project, in `PRIMARY` (§ 9).
 - **A proposal is a draft** of kind `create` (`NewProjectPayload`: type, modules, Brief, execution, the place's channel
