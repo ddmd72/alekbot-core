@@ -149,9 +149,10 @@ runner is `ProjectFoldTask`; its module docstring is the authoritative flow. In 
 1. Re-read the record; leave on a stale generation, or for an idle fold superseded by a later owner turn.
 2. A pending fold of this generation is re-applied from its stored output, no new call.
 3. Otherwise read the inputs at known generations (`state.md`, `log.md`, each registry and note) and the registry
-   baseline, and make the call: `ProjectFoldAgent` resends the stored request frame with the session's history
-   rendered as Smart reads it and appends one keyed user message (`render_fold_message`: the `OUTPUT_FORMAT_PROJECT_FOLD`
-   token and the blocks code builds). The fold object travels as JSON text inside Smart's `full_response`. A frame whose
+   baseline (and the live `rules.md`, read only, for the `rules` block the fold's `owner_drafts` start from), and
+   make the call: `ProjectFoldAgent` resends the stored request frame with the session's history rendered as Smart
+   reads it and appends one keyed user message (`render_fold_message`: the `OUTPUT_FORMAT_PROJECT_FOLD` token and the
+   blocks code builds). The fold object travels as JSON text inside Smart's `full_response`. A frame whose
    provider or model no longer matches the project's setting is refused (`stale_frame`); nothing is called.
 4. `apply_fold` merges and checks; a failed check goes back once as a `check_failures` block, a second failure stores
    nothing.

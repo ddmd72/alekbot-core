@@ -95,6 +95,7 @@ from ..domain.project_fold_inputs import (
     render_log_append,
     render_pre_fold_views,
     render_registry_lines,
+    render_rules_block,
     render_session_block,
     render_template_block,
     retired_ids_from_log,
@@ -118,6 +119,7 @@ from ..domain.project_fold_task_keys import (
     FoldTrigger,
 )
 from ..domain.project_owner_text import OwnerTextProposal, OwnerTextTarget
+from ..domain.project_prompt import project_rules_path
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_registry import RegistryInput, check_registry, read_registry
 from ..domain.project_template import LOG_FILE, STATE_FILE, ProjectTemplate, SectionClass, TemplateError
@@ -342,7 +344,8 @@ class ProjectFoldTask:
         fold_ctx = _Fold(project=project, template=template, baseline=baseline, seqs=seqs, fold_date=_utc_day(now),
                          session_start=_utc_day(session.turns[0].created_at), note_paths=[])
         live = await self._read_inputs(run, fold_ctx)
-        blocks = self._blocks(fold_ctx, live.texts, session.turns)
+        rules = await self._files.live(run.user_id, project_rules_path(run.slug))   # read only: the fold never writes it
+        blocks = self._blocks(fold_ctx, live.texts, session.turns, rules[0] if rules is not None else "")
         live_state = live.texts[fold_ctx.path(STATE_FILE)]
         result = await self._call(run, seqs, blocks, live_state)
         application = fold_ctx.compute(result.fold, live.texts)
@@ -398,8 +401,9 @@ class ProjectFoldTask:
         paths = [fold.path(STATE_FILE), fold.path(LOG_FILE)] + [fold.path(r.path) for r in fold.template.registries()]
         return await self._files.read_live(run.user_id, paths)
 
-    def _blocks(self, fold: _Fold, texts: Mapping[str, str], turns: Sequence[ProjectTurn]) -> Dict[str, str]:
-        """The blocks the task renders (`project_fold_inputs`)."""
+    def _blocks(self, fold: _Fold, texts: Mapping[str, str], turns: Sequence[ProjectTurn],
+                rules_text: str) -> Dict[str, str]:
+        """The blocks the task renders (`project_fold_inputs`); `rules_text` is the live `rules.md` ("" when absent)."""
         template, nonce = fold.template, self._nonce()
         state_text, log_text = texts[fold.path(STATE_FILE)], texts[fold.path(LOG_FILE)]
         registry_texts = {r.path: texts[fold.path(r.path)] for r in template.registries()}
@@ -416,6 +420,7 @@ class ProjectFoldTask:
         type_package = self._packages.type_package(fold.project.template)
         module_texts = [(m.name, self._packages.module_package(m.name).fold_text) for m in fold.project.modules]
         session_text = "\n".join(f"{t.text}\n{t.tool_activity}\n{t.answer}" for t in turns)
+        rules = render_rules_block(rules_text, fold.slug, nonce)
         return {
             "fold_rules": render_fold_rules(type_package.fold_text, module_texts),
             "template": render_template_block(template, next_free_ids(template, state_text, log_text, registry_texts)),
@@ -425,6 +430,7 @@ class ProjectFoldTask:
                                                     registry_defects, nonce),
             "views": render_pre_fold_views(views, defects + registry_defects, fold.slug, nonce,
                                            passport=passport_heading(template)),
+            **({"rules": rules} if rules else {}),     # left out with no rules.md
         }
 
     async def _call(self, run: _Run, seqs: Sequence[int], blocks: Mapping[str, str],

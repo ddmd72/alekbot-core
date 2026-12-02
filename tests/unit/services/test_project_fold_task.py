@@ -1059,3 +1059,26 @@ async def test_a_fold_notice_goes_to_the_projects_channel_when_it_has_one(kit_db
     assert await world.deliver() == ({"status": "failed"}, 200)
     assert world.notices == [(UIMessage.PROJECT_FOLD_BLOCKED_WORKSPACE,
                               {"channel_id_override": "C0PROJ1", "platform_override": "slack", "slug": SLUG})]
+
+
+# --- the fold sees the owner's rules.md (it proposes the whole new file in owner_drafts) -----------------------------
+
+async def test_the_fold_request_carries_the_current_rules_and_a_rules_proposal_starts_from_them(kit_db):
+    world = await _world(kit_db)
+    world.ws.seed(U, f"projects/{SLUG}/rules.md", "Answer in short lines.\nCite the source of each step.\n")
+    world.answers = [_fold()]
+    assert (await world.deliver())[0]["status"] == "folded"
+    rules = world.calls[0]["blocks"]["rules"]
+    assert "Answer in short lines.\nCite the source of each step.\n" in rules
+    assert 'nonce="n0nce0001"' in rules and f"workspace:projects/{SLUG}/rules.md" in rules
+    assert world.live(f"projects/{SLUG}/rules.md") == "Answer in short lines.\nCite the source of each step.\n"
+
+
+@pytest.mark.parametrize("seeded", [None, "  \n"])
+async def test_without_rules_the_fold_request_has_no_rules_block(kit_db, seeded):
+    world = await _world(kit_db)
+    if seeded is not None:
+        world.ws.seed(U, f"projects/{SLUG}/rules.md", seeded)
+    world.answers = [_fold()]
+    assert (await world.deliver())[0]["status"] == "folded"
+    assert "rules" not in world.calls[0]["blocks"]
