@@ -398,9 +398,10 @@ class RequestFrame(BaseModel):
 
 
 def message_instant(timestamp: float) -> datetime:
-    """The aware UTC instant of a live message's `created_at`, cut (never rounded) to the microsecond a store keeps: a
-    rounded value could cross into the next minute and render another stamp than the live message showed."""
-    return datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=int(timestamp * 1_000_000))
+    """The aware UTC instant of a live message's `created_at`, rounded to the microsecond exactly as the stamp renderer
+    rounds it (`local_moment`): a value a microsecond before a minute ends renders the next minute live, and must render
+    it again when the stored turn is read back."""
+    return datetime.fromtimestamp(timestamp, tz=timezone.utc)
 
 
 def turns_to_history(turns: List[ProjectTurn]) -> List[Message]:
