@@ -61,6 +61,18 @@ running total and the delta.
 Also fixed: `/voice/submit-transcript` added the seconds into the account's token counter.
 `domain.billing.realtime_token_count` sums only the `*_tokens` legs.
 
+## Claude 1-hour cache writes price at 2x
+
+Claude bills a cache write at 1.25x input for the 5-minute lifetime and 2x for the 1-hour lifetime
+(Anthropic prompt-caching docs). Project turns send breakpoints with `ttl: "1h"`
+(`CacheLifetime.LONG`), and the ledger priced every write at the row's 1.25x, so those turns were
+under-priced. `ClaudeAdapter` now reads `usage.cache_creation.ephemeral_1h_input_tokens` into
+`UsageMetadata.cache_creation_1h_tokens`, a **subset** of `cache_creation_tokens` that is carried through
+`TokenLedger` / `ModelUsage` into `calculate_cost`: the 1-hour part is priced at
+`CACHE_WRITE_1H_MULT` (2.0) and the rest at the row's `cache_write`. When a response carries only the total
+the split is 0 and the whole write keeps the 1.25x price, as before. Cost booked for 1-hour writes before
+this change is under-reported by 0.75x input on those tokens; account documents are not rewritten.
+
 ## Realtime usage legs
 
 `domain.billing.calculate_realtime_cost` prices the flat legs `OpenAIRealtimeAdapter._flatten_usage`

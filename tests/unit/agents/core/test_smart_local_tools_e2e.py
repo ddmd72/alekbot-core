@@ -412,7 +412,18 @@ async def test_the_choice_field_is_in_the_schema_only_with_the_switch_on_and_pro
     assert on_project.response_schema["properties"][CHOICE_FIELD]["description"]
     assert not any(CHOICE_FIELD in (p.text or "") for p in on_project.messages[-1].parts)  # schema providers: no note
     off_project = await _first_request(monkeypatch, PROJECT_CONTEXT, False)
-    assert off_project.response_schema == SmartResponseAgent._RESPONSE_SCHEMA
+    off_schema = off_project.response_schema
+    assert off_schema == SmartResponseAgent._PROJECT_RESPONSE_SCHEMA
+    assert CHOICE_FIELD not in off_schema["properties"] and CHOICE_FIELD not in off_schema["required"]
+    # The project variant differs from the ordinary schema only in the summary's description.
+    import copy
+    ordinary_schema = SmartResponseAgent._RESPONSE_SCHEMA
+    assert (off_schema["properties"]["response_summary"]["description"]
+            != ordinary_schema["properties"]["response_summary"]["description"])
+    off_rest, ordinary_rest = copy.deepcopy(off_schema), copy.deepcopy(ordinary_schema)
+    del off_rest["properties"]["response_summary"]["description"]
+    del ordinary_rest["properties"]["response_summary"]["description"]
+    assert off_rest == ordinary_rest
     assert not any(CHOICE_FIELD in (p.text or "") for p in off_project.messages[-1].parts)
     ordinary = await _first_request(monkeypatch, {}, True)
     assert ordinary.response_schema == SmartResponseAgent._RESPONSE_SCHEMA

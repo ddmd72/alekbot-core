@@ -58,6 +58,15 @@ def test_every_shipped_package_loads():
     assert set(SHIPPED.modules["catalogue"].skeleton) == {"{kind}.md"}
 
 
+def test_every_shipped_text_file_is_present_and_not_empty():
+    for project_type in TYPES:
+        package = SHIPPED.types[project_type]
+        assert package.skill_text.strip() and package.fold_text.strip(), project_type
+    for name in ("catalogue", "learning"):
+        package = SHIPPED.modules[name]
+        assert package.agent_text.strip() and package.fold_text.strip(), name
+
+
 @pytest.mark.parametrize("loaded, fixture", [
     (lambda: SHIPPED.types[ProjectType.GOAL].pack, lambda: parse_type_pack(GOAL)),
     (lambda: SHIPPED.types[ProjectType.AREA].pack, lambda: parse_type_pack(AREA)),

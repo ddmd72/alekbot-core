@@ -36,6 +36,15 @@ from ..domain.exceptions import (
 from ..utils.logger import logger
 
 
+def _cache_write_1h_tokens(usage: Any) -> int:
+    """Tokens of `usage` written with the 1-hour cache lifetime (usage.cache_creation.ephemeral_1h_input_tokens).
+
+    0 when the split is absent: the ledger then prices the whole write at the 5-minute rate."""
+    split = getattr(usage, "cache_creation", None)
+    value = getattr(split, "ephemeral_1h_input_tokens", 0)
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
 def _is_account_error(e: Any) -> bool:
     """Whether a 4xx is about the account, not the request (LLMAccountError). Anthropic sends an exhausted credit
     balance as HTTP 400 ``invalid_request_error`` — the status and type of a request refused for its content — so
@@ -661,6 +670,7 @@ class ClaudeAdapter(LLMPort):
         total_output = 0
         total_cache_read = 0
         total_cache_creation = 0
+        total_cache_creation_1h = 0
 
         while True:
             kwargs = {**call_kwargs, "messages": messages}
@@ -705,6 +715,7 @@ class ClaudeAdapter(LLMPort):
                 total_output += response.usage.output_tokens or 0
                 total_cache_read += getattr(response.usage, "cache_read_input_tokens", 0)
                 total_cache_creation += getattr(response.usage, "cache_creation_input_tokens", 0)
+                total_cache_creation_1h += _cache_write_1h_tokens(response.usage)
 
             self._raise_on_refusal(response)
             accumulated_content.extend(response.content)
@@ -765,6 +776,7 @@ class ClaudeAdapter(LLMPort):
                 total_tokens=total_input + total_output,
                 cache_read_tokens=total_cache_read,
                 cache_creation_tokens=total_cache_creation,
+                cache_creation_1h_tokens=total_cache_creation_1h,
             ),
         )
 
@@ -1371,6 +1383,7 @@ class ClaudeAdapter(LLMPort):
             total_tokens=usage.input_tokens + usage.output_tokens,
             cache_read_tokens=getattr(usage, 'cache_read_input_tokens', 0),
             cache_creation_tokens=getattr(usage, 'cache_creation_input_tokens', 0),
+            cache_creation_1h_tokens=_cache_write_1h_tokens(usage),
         )
 
         return LLMResponse(

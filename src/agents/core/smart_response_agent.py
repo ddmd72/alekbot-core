@@ -250,6 +250,23 @@ class SmartResponseAgent(BaseAgent):
             },
         },
     }
+    # Project mode (history_window "full"): the whole session stays in view, so the summary is only a label. The
+    # ordinary description's premise (later turns see the answer only through the summary) would be false there.
+    _PROJECT_RESPONSE_SUMMARY_DESCRIPTION = (
+        "The answer retold in up to 60 words, in your own character: keep its facts, numbers and names, with your "
+        "humour and emojis. Later turns read your full answer from the history until the project's fold; this "
+        "summary is only a short label of the answer, never its memory."
+    )
+    _PROJECT_RESPONSE_SCHEMA = {
+        **_RESPONSE_SCHEMA,
+        "properties": {
+            **_RESPONSE_SCHEMA["properties"],
+            "response_summary": {
+                **_RESPONSE_SCHEMA["properties"]["response_summary"],
+                "description": _PROJECT_RESPONSE_SUMMARY_DESCRIPTION,
+            },
+        },
+    }
     TIMEOUT_MS = SMART.timeout_ms
 
     def __init__(
@@ -725,7 +742,8 @@ class SmartResponseAgent(BaseAgent):
                 system_instruction=system_prompt,
                 messages=clean_history,
                 tools=tools,
-                response_schema=self._response_schema_for(select_tool_results),
+                response_schema=self._response_schema_for(
+                    select_tool_results, project_full=history_window == HISTORY_WINDOW_FULL),
                 thinking=eff.thinking_effort,
                 max_tokens=self.MAX_TOKENS,
                 turn_key=turn_key,
@@ -895,13 +913,15 @@ class SmartResponseAgent(BaseAgent):
         return SmartResponse(text=user_text or "", structured_data=final_rich, link_list=link_list), summary
 
     @classmethod
-    def _response_schema_for(cls, select_tool_results: bool) -> dict:
-        """The response schema; with the project tool-result selection on, one required array more."""
+    def _response_schema_for(cls, select_tool_results: bool, project_full: bool = False) -> dict:
+        """The response schema: the project variant (its `response_summary` is a label) when the whole session is in
+        view; with the project tool-result selection on, one required array more."""
+        base = cls._PROJECT_RESPONSE_SCHEMA if project_full else cls._RESPONSE_SCHEMA
         if not select_tool_results:
-            return cls._RESPONSE_SCHEMA
-        schema = dict(cls._RESPONSE_SCHEMA)
-        schema["required"] = [*cls._RESPONSE_SCHEMA["required"], TOOL_RESULT_CHOICES_FIELD]
-        schema["properties"] = {**cls._RESPONSE_SCHEMA["properties"], TOOL_RESULT_CHOICES_FIELD: tool_result_choices_schema()}
+            return base
+        schema = dict(base)
+        schema["required"] = [*base["required"], TOOL_RESULT_CHOICES_FIELD]
+        schema["properties"] = {**base["properties"], TOOL_RESULT_CHOICES_FIELD: tool_result_choices_schema()}
         return schema
 
     async def _load_running_jobs(self, user_id: Optional[str], message: AgentMessage) -> list:
