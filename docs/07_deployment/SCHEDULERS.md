@@ -394,7 +394,10 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   `MAX_FOLD_DELIVERIES` (3) counted from `X-CloudTasks-TaskRetryCount`, then 200 `failed` (missing turns: with one owner
   notice per stored output). The output is
   stored as the pending fold before the first file write; a redelivery re-applies it from the stored input versions
-  without a new call, writes each path once and `log.md` last, then the archive, then the cut.
+  without a new call, writes each path once and `log.md` last, then the archive, then the cut. After the cut the
+  owner texts the output proposes (`owner_drafts`) are drafted and posted once (a redelivery after the cut answers
+  `stale` and posts nothing; `decisions/project_owner_texts_by_draft.md`). Every owner notice of the fold (cannot fold,
+  stuck, warnings, drafts) goes to the project's bound channel; only a project with no channel reaches the main chat.
 - **`geo_mark_turn`** is enqueued by `GeoMarkService.redeem_link` (`POST /geo/<link_id>`) when the owner wrote text after
   `$geo`; a failed enqueue appends the question and the mark to the session instead. `GeoMarkTurnTask` hands the payload
   to the Slack adapter's turn runner, which re-authorizes the user and runs the turn: 400 on a missing key or another

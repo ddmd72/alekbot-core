@@ -202,7 +202,9 @@ either history key is set.
    (`project_turn_note_header` + `keyed_header`) appended to the last user message, in memory only. The system prompt
    and the history before the note stay identical between turns, so the provider cache reads across turns. On
    OpenAI and Grok the note stays in the user message: only the exact turn anchor is lifted into the developer item.
-5. **Tools and schema.** `propose_memory_facts` is not offered. The response schema is the project variant
+5. **Tools and schema.** `propose_memory_facts` is not offered. `propose_project_text` is offered on the owner's
+   interactive turn only (`src/infrastructure/project_text_tools.py`; it drafts the turn's project's Brief or
+   `rules.md` as a project draft the owner saves, `decisions/project_owner_texts_by_draft.md`). The response schema is the project variant
    (`_PROJECT_RESPONSE_SCHEMA`: `response_summary` is only a label, the full answer stays in view), with one more
    required array, the tool-result choices, when `PROJECT_TOOL_RESULT_SELECTION` is on.
 6. **Metadata out.** This turn's tool calls and results as text, the last call's prompt size (step 6 of the loop
