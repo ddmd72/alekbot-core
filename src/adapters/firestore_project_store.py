@@ -37,7 +37,9 @@ from google.cloud.firestore import FieldFilter
 from ..domain.exceptions import ProjectContentTooLarge, ProjectSessionOvertaken
 from ..domain.project import (
     MAX_CUT_BYTES,
+    AttachedModule,
     FoldBaseline,
+    ModuleAttach,
     FoldPathRecord,
     PendingFold,
     Project,
@@ -254,6 +256,28 @@ class FirestoreProjectStore(ProjectStorePort):
         query = self._db.collection(self._collection).where(filter=FieldFilter("user_id", "==", user_id))
         projects = [Project(**snap.to_dict()) async for snap in query.stream()]
         return sorted(projects, key=lambda p: (p.created_at, p.slug))
+
+    async def attach_module(self, user_id: str, slug: str, module: AttachedModule, *,
+                            expected_count: int) -> ModuleAttach:
+        ref = self._ref(user_id, slug)
+
+        @firestore.async_transactional
+        async def _attach(transaction: Any) -> ModuleAttach:
+            snap = await self._read_record(ref, transaction)
+            if not snap.exists:
+                return ModuleAttach.NO_PROJECT
+            data = snap.to_dict()
+            if data.get("pending_fold_id") is not None:
+                return ModuleAttach.FOLD_PENDING
+            modules = list(data.get("modules") or [])
+            if len(modules) != expected_count:
+                return ModuleAttach.CHANGED
+            transaction.update(ref, {"modules": modules + [module.model_dump()]})
+            return ModuleAttach.ATTACHED
+
+        outcome: ModuleAttach = await _attach(self._db.transaction())
+        logger.info("[ProjectStore] %s attach %s: %s", project_record_id(user_id, slug), module.name, outcome.value)
+        return outcome
 
     async def _update(self, user_id: str, slug: str, changes: Dict[str, Any]) -> bool:
         try:
