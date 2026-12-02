@@ -570,9 +570,10 @@ fresh and skips an inactive user (`tests/unit/test_locked_user_entry_points.py`)
   with a `Tool note:` saying why); neither the owner nor the model edits them directly.
 - *Owner notices.* A successful fold is silent in the workroom. The owner is told in the main chat (the primary, else
   the last active channel, never a workroom) what retrying cannot fix: that the project cannot fold, once per
-  generation and reason (`claim_blocked_notice`); that a stored output cannot finish, once per stored output
-  (`claim_fold_notice`); and, after the cut, the defects the fold repaired or the paths it left to an outside edit. C2 must refuse an attach while
-  a pending fold exists, since the fold re-applies its stored output over the attach's version.
+  generation and reason (`claim_blocked_notice`); that a stored output cannot finish, once per stored output and
+  kind (`claim_fold_notice`); and, after the cut, the defects the fold repaired or the paths it left to an outside edit.
+- The module attach (C2) is refused while a pending fold exists (`pending_fold_id`), since the fold re-applies its
+  stored output over the attach's version.
 - *Last resort* (above) is not built in B4.
 - *Where the pending fold lives.* "Saved on the project record" above is, as built, the record's `pending_fold_id` plus
   the document `folds/pending` (the output and its inputs) and one record per path below it (§5.2 delta, Firestore
@@ -874,7 +875,7 @@ Structure is ASCII English (headings, ids, tags, keys, dates); content is in the
 |---|---|
 | `Project`, `ProjectTurn`, the fold output model, the template composition from a type and modules, the state merge and the post-fold checks (pure), the cache lifetime class | `src/domain/` |
 | `ProjectStorePort` | `src/ports/` |
-| Firestore adapter (record, turn index), GCS adapter (live turn objects) | `src/adapters/` |
+| Firestore adapter (record, turns, folds, frames; Firestore only, §5.2 delta) | `src/adapters/` |
 | `ProjectSessionService` (bind, load, append turn), `ProjectFoldTask` (the worker runner), the two background workspace writes | `src/services/` |
 | `ProjectFoldAgent` | `src/agents/` |
 | the type and module loader, the history reader that serves `project:` ids, wiring | `src/composition/` |

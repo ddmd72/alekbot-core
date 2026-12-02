@@ -109,7 +109,9 @@ without previews, as a wall of preview cards would bury the answer; the decision
   an expiry, reaches it. The pages of the daily email review, the most sensitive ones, also need the Cabinet session.
 - **Model-written HTML is untrusted.** The renderer runs it with scripts off and every network request blocked.
 - **The destination is the owner's choice, then recent activity, and never a locked account.** The last-active channel
-  is not updated by bound channels, so an agent bound to a side channel does not steal notifications.
+  is not updated by bound channels, so an agent bound to a side channel does not steal notifications. A project's
+  channel is never a fallback destination, whoever owns it, because other people read it; a notification its own owner
+  aims at it is kept in the project's session (see [project channels](../project_channels/README.md)).
 - **The report of how far delivery went must be truthful.** "Sent" is marked before the first attempt, so a failed
   send still counts; a caller that wants to retry only when nothing happened must look at whether the turn started.
 - **Some frames are unmarked on purpose.** The frame that introduces a background alert to the agent is bare, not

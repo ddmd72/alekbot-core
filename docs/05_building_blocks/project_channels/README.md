@@ -110,7 +110,7 @@ failure is first the system's problem: the fold is retried, the previous files s
 until a fold succeeds. The owner is told only what retrying cannot fix, in the main chat, never in the workroom, and
 never once per attempt: when the project cannot fold at all (a missing baseline of its registers, files grown past
 what one save holds, the workspace refusing a write), once for each reason in each session generation; when one stored
-fold answer can no longer finish, once for that answer; and, after a fold that repaired a defect or left a file as
+fold answer can no longer finish, once for that answer and reason; and, after a fold that repaired a defect or left a file as
 someone else had just changed it, one note listing what it did.
 
 Why it is built this way. A model asked to rewrite a whole document shrinks it and loses detail; edits by stable

@@ -70,6 +70,12 @@ pipeline must never have to know about platforms, threads or retries.
 7. **Channels bound to an agent** behave differently on purpose. A channel bound to a companion keeps its own session
    and its own window and routes overflow to that companion. A channel bound to some other specialist skips the
    orchestrator, writes no session and reads its context from the platform's own channel history.
+   A channel bound to a project is the exception to one history per channel: its history is the project's session,
+   which belongs to the project and follows it to a new channel. It has no window and is never cut while the owner
+   works, nothing in it goes to consolidation, other members' messages are kept as context and not answered, and asking
+   for a new topic folds the session into the project's files instead (see
+   [project channels](../project_channels/README.md)). Binding a channel to a project hands the channel's
+   ordinary history to memory, as an overflow would.
 8. **Commands.** A message that starts with a dollar sign is answered by the handler directly: manual consolidation,
    saving a memory, device sign-out, sending a task, location marks, choosing an agent, and a few more. A command made
    only of digits is treated first as a facts PIN attempt and is never logged or echoed. A command whose
