@@ -245,6 +245,9 @@ class Project(BaseModel):
     # The execution setting changed and the owner has not been told yet: the next owner turn posts one line naming the
     # model it now runs on, and clears this (`ProjectStorePort.claim_model_notice`).
     model_notice: bool = False
+    # A fresh model switch waiting for its fold (the owner's «Switch and start fresh»): the fold runs on `execution`,
+    # its cut makes this the execution (and sets `model_notice`); a fold that fails finally drops it.
+    pending_execution: Optional[ProjectExecutionSetting] = None
 
     @field_validator("slug")
     @classmethod

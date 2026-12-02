@@ -30,7 +30,8 @@ does). Each runs every check of the command again and answers with the command's
 `add_module_here` runs ADD with the proposed module (refused when the modules changed since the proposal); `detach_here`
 removes a module from the record (its files stay as plain files, its `state.md` sections leave at the next fold:
 `ProjectPackages.module_headings`); `switch_model` sets the execution now, with the flag that makes the next owner
-turn post the model it runs on, and with `fresh` also requests the `new` fold, as `$new` does; `unbind_here` is OFF.
+turn post the model it runs on, or with `fresh` records it as pending and requests the `new` fold, as `$new` does, whose
+cut applies it (a plain switch meanwhile replaces it); `unbind_here` is OFF.
 
 ADD adopts a file the module would write that is already in the project's folder (left by a removed module of the same
 shape) when it is one of the module's registries and reads as one (`check_registry`); any other file there refuses the
@@ -239,23 +240,33 @@ class ProjectCommandService:
 
     async def switch_model(self, user_id: str, channel_id: str, slug: str, setting: ProjectExecutionSetting,
                            previous: ProjectExecutionSetting, *, fresh: bool) -> ProjectApplied:
-        """`slug` runs on `setting` from the next message, when it still runs on `previous`; the next owner turn tells
-        the owner. With `fresh`, the session is also folded now, as `$new` does."""
+        """`slug` runs on `setting` when it still runs on `previous`, and the next owner turn tells the owner. At once
+        (from the next message), or with `fresh` after a fold: the session is folded now, as `$new` does, on the current
+        setting (its stored request frame names that model), and the fold's cut applies `setting`
+        (`pending_execution`); a fold that cannot be queued switches at once."""
         async def switch() -> Tuple[bool, ProjectReply]:
             project = await self._project_here(user_id, channel_id, slug)
             if isinstance(project, ProjectReply):
                 return False, project
             if project.execution != previous:
                 return False, ProjectReply.of(UIMessage.PROJECT_PROPOSAL_MODEL_CHANGED, slug=slug)
+            switched = ProjectReply.of(UIMessage.PROJECT_MODEL_SWITCHED, slug=slug, model=render_model(setting))
+            if fresh and self._folds is not None:
+                waiting = ProjectReply.of(UIMessage.PROJECT_MODEL_SWITCHED_FRESH, slug=slug, model=render_model(setting))
+                if project.pending_execution == setting:     # this switch already waits for its fold
+                    return True, waiting
+                if not await self._store.set_pending_execution(user_id, slug, setting):
+                    return False, ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NO_PROJECT, slug=slug)
+                if await self._folds.request(user_id, slug, FoldTrigger.NEW):
+                    logger.info("[ProjectCommand] %s of %s switches to %s at the fold's cut", slug, user_id[:8],
+                                render_model(setting))
+                    return True, waiting
+                await self._store.drop_pending_execution(user_id, slug)
             if not await self._store.set_execution(user_id, slug, setting, announce=True):
                 return False, ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NO_PROJECT, slug=slug)
-            folded = False
-            if fresh and self._folds is not None:
-                folded = await self._folds.request(user_id, slug, FoldTrigger.NEW)
-            logger.info("[ProjectCommand] %s of %s switched to %s (fresh=%s folded=%s)", slug, user_id[:8],
-                        render_model(setting), fresh, folded)
-            message = UIMessage.PROJECT_MODEL_SWITCHED_FRESH if folded else UIMessage.PROJECT_MODEL_SWITCHED
-            return True, ProjectReply.of(message, slug=slug, model=render_model(setting))
+            logger.info("[ProjectCommand] %s of %s switched to %s (fresh=%s)", slug, user_id[:8], render_model(setting),
+                        fresh)
+            return True, switched
         return await self._applied(switch())
 
     async def unbind_here(self, user_id: str, channel_id: str, slug: str) -> ProjectApplied:

@@ -337,6 +337,7 @@ class UIMessage(Enum):
     PROJECT_MODEL_SWITCHED = "project_model_switched"
     PROJECT_MODEL_SWITCHED_FRESH = "project_model_switched_fresh"
     PROJECT_MODEL_FROM_NOW = "project_model_from_now"
+    PROJECT_MODEL_NOT_SWITCHED = "project_model_not_switched"
     PROJECT_PROPOSAL_MODULES_CHANGED = "project_proposal_modules_changed"
     PROJECT_PROPOSAL_MODEL_CHANGED = "project_proposal_model_changed"
     PROJECT_PROPOSAL_NOT_HERE = "project_proposal_not_here"

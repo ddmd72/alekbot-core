@@ -71,7 +71,8 @@ project's state go at the next fold, and attaching it again later takes back the
 running the project on another model ("Switch", with the cost next to the current model and to the usual setting, and
 the one-time cost of the first message, which reads the whole conversation again without the cache), and making the
 channel an ordinary chat again ("Unbind": the conversation is folded first; the project and its files stay). When the
-conversation is long, the model proposal also offers "Switch and start fresh", which folds it into the files first. On
+conversation is long, the model proposal also offers "Switch and start fresh", which folds it into the files first and switches once that
+is done; if the fold fails, the project keeps its model and the assistant says so in the channel. On
 the first message after a switch the assistant says which model it now runs on. A module is offered once, when the work
 keeps returning to something a module would keep.
 

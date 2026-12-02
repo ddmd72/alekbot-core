@@ -315,7 +315,11 @@ primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself 
   a detach while a fold is pending (`PROJECT_CHANGE_FOLD_PENDING`) or a check fails on a read. Then:
   `add_module_here` (ADD, § 5); `detach_here` (`detach_module`, a transaction that removes the module from the record only: its files stay, its sections leave at
   the next fold, § 4); `switch_model` (`set_execution(announce=True)` at once, from the next message, which posts
-  the notice of Flow 1; "start fresh" also requests the `new` fold, as `$new`); `unbind_here` (OFF: the session is
+  the notice of Flow 1; "start fresh" instead records the setting as `pending_execution` and requests the `new`
+  fold, as `$new`: the fold runs on the current setting, whose model its stored request frame names, and its cut
+  applies the pending setting with the notice flag; a `new` fold with nothing to fold applies it at once; one that
+  ends `failed` or `stale_frame` drops it and posts `PROJECT_MODEL_NOT_SWITCHED` in the channel; a fold that cannot be
+  queued switches at once; a plain switch meanwhile replaces it); `unbind_here` (OFF: the session is
   folded, then the channel unbound; the project and its files stay, nothing is deleted).
 
 ## Invariants and traps

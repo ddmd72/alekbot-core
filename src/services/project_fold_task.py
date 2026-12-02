@@ -47,6 +47,10 @@ files whose input version is gone are skipped when every violation is about them
 cannot finish (that failure, or leaving turns still missing at the delivery cap) tells the owner once per stored
 output. `log.md` is composed from the path records as stored at that moment, without a line about a skipped file.
 
+A fresh model switch (`Project.pending_execution`) waits for a `new` fold: the cut applies it (`commit_cut`); a `new`
+fold with nothing to fold applies it at once; a `new` fold that ends `failed` or `stale_frame` drops it and tells the
+owner, in the project's channel, that the model did not switch (`_settle_switch`).
+
 One `[ProjectFold]` line per delivery (ids and counts, never file text).
 """
 from __future__ import annotations
@@ -81,7 +85,7 @@ from ..domain.project import (
 from ..domain.project_archive import archive_base, render_archive
 from ..domain.project_checks import FoldViolation
 from ..domain.project_draft import DraftOrigin
-from ..domain.project_draft_receipt import draft_data
+from ..domain.project_draft_receipt import draft_data, render_model
 from ..domain.project_fold import FoldApplication, FoldOutput, apply_fold, check_state, code_views, parse_fold_output
 from ..domain.project_fold_inputs import (
     archive_turns,
@@ -286,6 +290,8 @@ class ProjectFoldTask:
             status, code = await self._fold(run), 200
         except _Answer as answer:
             status, code = answer.status, answer.code
+        if run.trigger is FoldTrigger.NEW and code < 500:
+            await self._settle_switch(run, status)
         line = (f"[ProjectFold] user={run.user_id[:8]} slug={run.slug} trigger={run.trigger.value} "
                 f"gen={run.generation} status={status} calls={run.calls} skipped={run.skipped_paths} "
                 f"ms={int((self._monotonic() - run.started) * 1000)}")
@@ -551,6 +557,29 @@ class ProjectFoldTask:
             if not posted:
                 logger.error("[ProjectFold] %s: owner draft of %s not posted", run.slug, proposal.target.value)
         return lines
+
+    async def _settle_switch(self, run: _Run, status: str) -> None:
+        """A fresh model switch waits for a `new` fold (`Project.pending_execution`) and the cut applies it. A session
+        with nothing to fold applies it now; a fold that ends without a cut and with no delivery to come (`failed`,
+        `stale_frame`) drops it and tells the owner the model did not switch. Every other outcome leaves it: a cut
+        already applied it, or a later cut will. A store error is logged; the delivery's answer stands."""
+        try:
+            if status == EMPTY:
+                applied = await self._store.apply_pending_execution(run.user_id, run.slug)
+                if applied is not None:
+                    logger.info("[ProjectFold] %s: nothing to fold; switched to %s", run.slug, render_model(applied))
+                return
+            if status not in (FAILED, STALE_FRAME):
+                return
+            dropped = await self._store.drop_pending_execution(run.user_id, run.slug)
+        except Exception as e:
+            logger.error("[ProjectFold] %s: the pending model switch was not settled: %s: %s", run.slug,
+                         type(e).__name__, e)
+            return
+        if dropped is not None:
+            logger.warning("[ProjectFold] %s: fold %s; the switch to %s is dropped", run.slug, status,
+                           render_model(dropped))
+            await self._notice(run, UIMessage.PROJECT_MODEL_NOT_SWITCHED, slug=run.slug, model=render_model(dropped))
 
     async def _notice(self, run: _Run, message: UIMessage, **fields: str) -> None:
         if not run.account_id:

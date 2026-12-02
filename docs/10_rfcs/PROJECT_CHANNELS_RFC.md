@@ -884,8 +884,10 @@ draft with its own button whose click re-runs every check:
 - *Model* (`model`): another provider, tier and effort, with the cost class, the ratio to the main setting, the
   trade-off and the one-time cost (the first message on the new model reads the history without the cache). The click
   sets the execution at once (`set_execution(announce=True)`), and the next owner turn posts "from this message:
-  <model>" in the channel (`model_notice`, claimed once). An optional second button, "Switch and start fresh", also
-  requests the `new` fold, as `$new`. No `$project model` command: the reserved word points to the proposal.
+  <model>" in the channel (`model_notice`, claimed once). An optional second button, "Switch and start fresh", records
+  the setting as pending and requests the `new` fold, as `$new`: the fold runs on the current model (its request frame
+  is that model's) and its cut applies the new one; a fold that fails drops it and the owner is told the model did not
+  switch; a plain switch meanwhile replaces it. No `$project model` command: the reserved word points to the proposal.
 - *Unbind* (`unbind`): the click folds the session, then runs OFF; the project and its files stay, nothing is deleted.
 `$project` keeps ADD and OFF as the fallback and gains nothing.
 Map: `docs/05_building_blocks/project_channels/ENGINEERING.md` § 8.

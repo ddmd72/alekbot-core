@@ -84,8 +84,23 @@ class ProjectStorePort(ABC):
     @abstractmethod
     async def set_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting, *,
                             announce: bool = False) -> bool:
-        """Replace the execution setting; with `announce`, also set `model_notice` (the next owner turn tells the
-        owner the model it now runs on). False when there is no such project."""
+        """Replace the execution setting and clear `pending_execution` (an immediate switch replaces a fresh one still
+        waiting for its fold); with `announce`, also set `model_notice` (the next owner turn tells the owner the model
+        it now runs on). False when there is no such project."""
+
+    @abstractmethod
+    async def set_pending_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting) -> bool:
+        """Record `setting` as `pending_execution`, replacing any pending one: the next `commit_cut` makes it the
+        execution. False when there is no such project."""
+
+    @abstractmethod
+    async def apply_pending_execution(self, user_id: str, slug: str) -> Optional[ProjectExecutionSetting]:
+        """In one transaction: the pending execution, if any, becomes the execution, is cleared and `model_notice` is
+        set; returns it, or None when there was none (or no such project)."""
+
+    @abstractmethod
+    async def drop_pending_execution(self, user_id: str, slug: str) -> Optional[ProjectExecutionSetting]:
+        """In one transaction: clear the pending execution and return it; None when there was none."""
 
     @abstractmethod
     async def claim_model_notice(self, user_id: str, slug: str) -> bool:
@@ -197,7 +212,8 @@ class ProjectStorePort(ABC):
         generation + 1, `active_from_seq`, `kept_seqs` and the state snapshot from the cut, a freshly drawn
         provenance key for the new generation (`ProjectSessionState.generation_key`, same transaction), the cut's
         `registry_baseline` stored as the new generation's baseline (replacing the previous one whole, same
-        transaction), and the pending fold with its path records removed; True. False (nothing written) on another generation, another or no pending fold, another range, or no
+        transaction), and the pending fold with its path records removed; a pending execution becomes the execution and
+        sets `model_notice` (a fresh model switch takes effect at the cut); True. False (nothing written) on another generation, another or no pending fold, another range, or no
         such project.
         A cut whose start is outside `active_from_seq`..`next_seq`, or that keeps a turn outside the current generation
         or at or past its start, raises ValueError; a snapshot and baseline one commit cannot hold (`MAX_CUT_BYTES`
