@@ -1,0 +1,65 @@
+"""`build_projects` reads the fold's two knobs once (REQ-ARCH-17: no environment read in services) and hands them to
+the scheduler; the assertions are on the tasks the built scheduler creates (the real `GcpTaskQueue` on the dedup Cloud
+Tasks client, the real project store on `EvalDb`)."""
+import time
+from datetime import datetime, timezone
+
+import pytest
+
+from src.composition.project_setup import FOLD_CEILING_ENV, FOLD_IDLE_ENV, build_projects, fold_knob
+from src.config.environment import EnvironmentConfig
+from src.domain.project import ProjectExecutionSetting, ProjectTurnDraft, TurnKind
+from src.domain.user import PerformanceTier
+from tests.support.firestore_eval import EvalDb
+from tests.support.recording_task_queue import make_task_queue
+
+T0 = datetime(2026, 11, 2, 9, 0, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize("raw,expected", [(None, 77), ("", 77), ("  ", 77), ("120", 120), ("0", 0), ("soon", 77),
+                                          ("-5", 77)])
+def test_a_fold_knob_is_a_whole_number_or_the_default(monkeypatch, raw, expected):
+    if raw is None:
+        monkeypatch.delenv("DEMO_FOLD_KNOB", raising=False)
+    else:
+        monkeypatch.setenv("DEMO_FOLD_KNOB", raw)
+    assert fold_knob("DEMO_FOLD_KNOB", 77) == expected
+
+
+async def _enqueued(monkeypatch, env, prompt_tokens):
+    for name in (FOLD_IDLE_ENV, FOLD_CEILING_ENV):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    queue, client = make_task_queue()
+    projects = build_projects(EvalDb(), EnvironmentConfig(), session_store=object(), task_queue=queue)
+    await projects.sessions.create_project("u1", "demo-project", "goal", ProjectExecutionSetting(
+        provider="claude", tier=PerformanceTier.PERFORMANCE))
+    turn = await projects.store.append_turn("u1", "demo-project", ProjectTurnDraft(
+        kind=TurnKind.OWNER, created_at=T0, started_at=T0, text="Owner message 1", answer="ok", prompt_text="ok",
+        prompt_tokens=prompt_tokens), "turn-1")
+    assert projects.fold_scheduler is not None
+    await projects.fold_scheduler.after_owner_turn("u1", "demo-project", turn)
+    out = []
+    for request, body in zip(client.create_task_requests, client.created_bodies()):
+        task = request["task"]
+        delay = task["schedule_time"].seconds - time.time() if "schedule_time" in task else 0
+        out.append((body["trigger"], delay))
+    return out
+
+
+async def test_without_the_knobs_the_scheduler_gets_the_defaults(monkeypatch):
+    tasks = await _enqueued(monkeypatch, {}, prompt_tokens=150_001)
+    assert [t for t, _ in tasks] == ["idle", "ceiling"] and 3290 < tasks[0][1] <= 3300
+    assert [t for t, _ in await _enqueued(monkeypatch, {}, prompt_tokens=150_000)] == ["idle"]
+
+
+async def test_the_knobs_reach_the_scheduler(monkeypatch):
+    env = {FOLD_IDLE_ENV: "600", FOLD_CEILING_ENV: "5000"}
+    tasks = await _enqueued(monkeypatch, env, prompt_tokens=5_001)
+    assert [t for t, _ in tasks] == ["idle", "ceiling"] and 590 < tasks[0][1] <= 600
+    assert [t for t, _ in await _enqueued(monkeypatch, env, prompt_tokens=4_000)] == ["idle"]
+
+
+def test_without_a_task_queue_there_is_no_scheduler():
+    assert build_projects(EvalDb(), EnvironmentConfig(), session_store=object()).fold_scheduler is None

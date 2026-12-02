@@ -7,39 +7,30 @@
 - `$new` in the owner's project channel, and `$project off` before it unbinds (C2): a fold at once, keyed by the last
   allocated seq.
 
-Both knobs are read at the call (`os.getenv`), so a change needs no code. Every enqueue carries the fold's dispatch
+Both values come in through the constructor: composition reads the two knobs (`project_setup.py`, REQ-ARCH-17 keeps
+environment reads out of services). Every enqueue carries the fold's dispatch
 deadline and a dedup key per record, generation, trigger and seq. Nothing here raises: a failed enqueue is logged at
 ERROR and the turn goes on (a fold that never runs loses nothing: the session keeps growing).
 """
-import os
 from ..domain.project_fold_task_keys import FOLD_DEADLINE_S, FOLD_TASK, FoldTrigger, fold_dedup_key
 from ..domain.project import ProjectTurn, project_record_id
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.task_queue import TaskQueue
 from ..utils.logger import logger
 
-IDLE_ENV = "PROJECT_FOLD_IDLE_S"
-CEILING_ENV = "PROJECT_FOLD_CEILING_TOKENS"
 DEFAULT_IDLE_S = 3300
 DEFAULT_CEILING_TOKENS = 150_000
-
-
-def _int_env(name: str, default: int) -> int:
-    raw = os.getenv(name)
-    try:
-        value = int(raw) if raw not in (None, "") else default
-    except ValueError:
-        logger.warning("[ProjectFold] %s=%r is not a whole number; %d is used", name, raw, default)
-        return default
-    return value if value >= 0 else default
 
 
 class ProjectFoldScheduler:
     """Raises the fold's triggers; see the module docstring."""
 
-    def __init__(self, task_queue: TaskQueue, store: ProjectStorePort) -> None:
+    def __init__(self, task_queue: TaskQueue, store: ProjectStorePort, *, idle_s: int = DEFAULT_IDLE_S,
+                 ceiling_tokens: int = DEFAULT_CEILING_TOKENS) -> None:
         self._queue = task_queue
         self._store = store
+        self._idle_s = idle_s
+        self._ceiling_tokens = ceiling_tokens
 
     async def after_owner_turn(self, user_id: str, slug: str, turn: ProjectTurn) -> None:
         """The idle fold of the stored owner turn, and the ceiling fold when its prompt was over the ceiling (no
@@ -53,9 +44,8 @@ class ProjectFoldScheduler:
         if project is None:
             return
         generation = project.session.generation
-        await self._enqueue(user_id, slug, generation, FoldTrigger.IDLE, seq, _int_env(IDLE_ENV, DEFAULT_IDLE_S))
-        ceiling = _int_env(CEILING_ENV, DEFAULT_CEILING_TOKENS)
-        if prompt_tokens is not None and prompt_tokens > ceiling:
+        await self._enqueue(user_id, slug, generation, FoldTrigger.IDLE, seq, self._idle_s)
+        if prompt_tokens is not None and prompt_tokens > self._ceiling_tokens:
             await self._enqueue(user_id, slug, generation, FoldTrigger.CEILING, seq, 0)
 
     async def request(self, user_id: str, slug: str, trigger: FoldTrigger) -> bool:

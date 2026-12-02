@@ -131,3 +131,14 @@ async def test_a_failed_enqueue_is_logged_and_never_raised(world, monkeypatch, c
     await scheduler.after_owner_turn("u1", "demo-project", await _turn(store))
     assert await scheduler.request("u1", "demo-project", FoldTrigger.NEW) is False
     assert sum("fold not enqueued" in r.getMessage() and r.levelname == "ERROR" for r in caplog.records) == 2
+
+
+async def test_the_delay_and_the_ceiling_are_the_constructor_values(world):
+    store, _, client = world
+    queue, client = make_task_queue()
+    scheduler = ProjectFoldScheduler(queue, store, idle_s=600, ceiling_tokens=5000)
+    await scheduler.after_owner_turn("u1", "demo-project", await _turn(store, prompt_tokens=5001))
+    await scheduler.after_owner_turn("u1", "demo-project", await _turn(store, prompt_tokens=5000))
+    tasks = _tasks(client)
+    assert [t["body"]["trigger"] for t in tasks] == ["idle", "ceiling", "idle"]
+    assert 590 < tasks[0]["delay"] <= 600 and tasks[1]["delay"] == 0

@@ -458,6 +458,10 @@ class ProjectFoldTask:
             logger.warning("[ProjectFold] %s: notice %s failed: %s: %s", run.slug, message.value, type(e).__name__, e)
 
 
+class _FoldStateError(RuntimeError):
+    """A step of `_Applier` read state an earlier step had to build: a defect of this module, never an outcome."""
+
+
 @dataclass
 class _Applied:
     """What the writes of a pending fold came to so far, seeded from its stored path records."""
@@ -489,10 +493,42 @@ class _Applier:
                 self.applied.warnings[path] = record.warning
         self.texts: Dict[str, str] = {}
         self.missing: Set[str] = set()
-        self.ctx: Optional[_Fold] = None
-        self.fold: Optional[FoldOutput] = None
-        self.base: Optional[FoldApplication] = None
+        self._ctx: Optional[_Fold] = None
+        self._fold: Optional[FoldOutput] = None
+        self._base: Optional[FoldApplication] = None
         self.turns: List[ProjectTurn] = []
+
+    # The three are built by `_prepare` before any other step reads them; a read before that is a defect of this
+    # module, raised (the delivery fails and Cloud Tasks retries it), never a silent None.
+    @property
+    def ctx(self) -> "_Fold":
+        if self._ctx is None:
+            raise _FoldStateError("the fold context was read before _prepare built it")
+        return self._ctx
+
+    @ctx.setter
+    def ctx(self, value: "_Fold") -> None:
+        self._ctx = value
+
+    @property
+    def fold(self) -> FoldOutput:
+        if self._fold is None:
+            raise _FoldStateError("the stored fold output was read before _prepare parsed it")
+        return self._fold
+
+    @fold.setter
+    def fold(self, value: FoldOutput) -> None:
+        self._fold = value
+
+    @property
+    def base(self) -> FoldApplication:
+        if self._base is None:
+            raise _FoldStateError("the base computation was read before _prepare made it")
+        return self._base
+
+    @base.setter
+    def base(self, value: FoldApplication) -> None:
+        self._base = value
 
     @property
     def user_id(self) -> str:
@@ -500,7 +536,6 @@ class _Applier:
 
     async def run(self) -> str:
         await self._prepare()
-        assert self.ctx is not None and self.base is not None
         ctx, base = self.ctx, self.base
         order: List[str] = [ctx.path(STATE_FILE)]
         order += [ctx.path(r.path) for r in self.template.registries() if r.path in base.registry_texts]
@@ -552,7 +587,6 @@ class _Applier:
             raise _Answer(FAILED)
 
     def _text(self, application: FoldApplication, path: str, current: str) -> Optional[str]:
-        assert self.ctx is not None
         relative = self.ctx.relative(path)
         if relative == STATE_FILE:
             return application.state_text
@@ -561,13 +595,11 @@ class _Applier:
         return application.registry_texts.get(relative)
 
     def _is_append(self, path: str) -> bool:
-        assert self.ctx is not None and self.base is not None
         return self.ctx.relative(path) in self.base.appends
 
     async def _path(self, path: str) -> None:
         if path in self.applied.landed or path in self.applied.skipped:
             return
-        assert self.base is not None
         expected = self.pending.run_inputs.get(path, 0)
         if path not in self.missing:
             text = self._text(self.base, path, self.texts.get(path, ""))
@@ -575,7 +607,10 @@ class _Applier:
                 entry = await self.t._files.write(self.user_id, path, text or "", fold_id=self.pending.fold_id,
                                                   expected=expected, append=self._is_append(path))
             except WorkspaceConflict:
-                pass
+                # Safe to go on: the path moved past the version the fold read. `_conflict` below finds the fold's own
+                # earlier write (a redelivery) or re-applies the stored output by id onto the outside version.
+                logger.info("[ProjectFold] %s: %s changed since the fold read it; resolved as a conflict",
+                            self.project.slug, path)
             except WorkspaceRefused as e:
                 await self._refused(path, e)
             else:
@@ -586,7 +621,7 @@ class _Applier:
     async def _conflict(self, path: str, expected: int) -> None:
         """The path changed since the fold read it (or its input version is gone): see the module docstring."""
         t, append = self.t, self._is_append(path)
-        relative = self.ctx.relative(path) if self.ctx is not None else path
+        relative = self.ctx.relative(path)
         for _ in range(2):
             own = await t._files.own_version(self.user_id, path, self.pending.fold_id, expected)
             if own is not None:
@@ -598,7 +633,6 @@ class _Applier:
                 return
             current, generation = live if live is not None else ("", 0)
             if append:      # appends commute: the same lines go onto the live version
-                assert self.base is not None
                 text = self._text(self.base, path, current)
             elif path in self.missing:      # U5: no input to re-apply over; never re-applied blind
                 await self._recheck_failed(path, f"the version of {relative} the fold read is gone and the file "
@@ -643,14 +677,12 @@ class _Applier:
         await self._skip(path, warning)
 
     def _recompute(self, path: str, live_text: str) -> FoldApplication:
-        assert self.ctx is not None and self.fold is not None
         return self.ctx.compute(self.fold, {**self.texts, path: live_text})
 
     async def _nothing_landed(self) -> bool:
         """True when no path of the fold holds a write of it: no applied record and no version stamped with its id."""
         if self.applied.landed or self.applied.skipped:
             return False
-        assert self.ctx is not None
         paths = set(self.pending.run_inputs) | {self.ctx.path(STATE_FILE), self.ctx.path(LOG_FILE)}
         for path in sorted(paths):
             if await self.t._files.own_version(self.user_id, path, self.pending.fold_id, 0) is not None:
@@ -679,7 +711,6 @@ class _Applier:
 
     async def _log(self, order: Sequence[str]) -> None:
         """`log.md` last: the base lines, then every path's extra lines in write order, under the session heading."""
-        assert self.ctx is not None
         path = self.ctx.path(LOG_FILE)
         if path in self.applied.landed or path in self.applied.skipped:
             return
@@ -710,7 +741,6 @@ class _Applier:
 
     async def _archive(self) -> List[int]:
         """The folded turns that leave the session, in the archive; their seqs. TAKEN fails the fold, no cut."""
-        assert self.ctx is not None
         kept = set(self.pending.kept_seqs)
         leaving = [turn for turn in self.turns if turn.seq not in kept]
         if not leaving:
@@ -731,7 +761,6 @@ class _Applier:
 
     async def _baseline_texts(self) -> Dict[str, str]:
         """Each registry as the fold left it (module docstring); a registry with no live file is left out."""
-        assert self.ctx is not None
         texts: Dict[str, str] = {}
         files = self.t._files
         for ledger in self.template.registries():
@@ -747,7 +776,6 @@ class _Applier:
         return texts
 
     async def _cut(self) -> None:
-        assert self.ctx is not None
         state = await self.t._files.live(self.user_id, self.ctx.path(STATE_FILE))
         cut = SessionCut(fold_id=self.pending.fold_id, expected_generation=self.pending.generation,
                          active_from_seq=self.pending.active_from_seq, kept_seqs=list(self.pending.kept_seqs),
@@ -766,7 +794,6 @@ class _Applier:
 
     async def _warn(self) -> None:
         """One notice after the cut when the fold repaired a defect or left a path as it was."""
-        assert self.base is not None and self.ctx is not None
         lines = [f"- {w.check.value}: {w.detail}" for w in self.base.warnings]
         lines += [f"- {self.ctx.relative(path)}: {warning}" for path, warning in sorted(self.applied.warnings.items())]
         if not lines:
