@@ -1,0 +1,6 @@
+agent_id: project_fold
+blueprint_id: project_fold_v1
+tokens:
+  OUTPUT_FORMAT_PROJECT_FOLD:
+    non_overridable: true
+    order: 10

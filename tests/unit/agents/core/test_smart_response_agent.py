@@ -1193,6 +1193,37 @@ class TestDelegateExtractsFileData:
         assert result.file_data is None
 
 
+class TestProjectResponseSchemaVariant:
+    """Project mode (`history_window == "full"`) keeps the whole session in view, so `response_summary` is a label; the
+    ordinary schema keeps the premise that later turns see the answer only through the summary."""
+
+    def test_ordinary_turn_keeps_the_ordinary_schema(self):
+        assert SmartResponseAgent._response_schema_for(False) is SmartResponseAgent._RESPONSE_SCHEMA
+        assert SmartResponseAgent._response_schema_for(False, project_full=False) is SmartResponseAgent._RESPONSE_SCHEMA
+        assert "only through this summary" in SmartResponseAgent._RESPONSE_SCHEMA["properties"]["response_summary"]["description"]
+
+    def test_project_turn_changes_only_the_summary_description(self):
+        schema = SmartResponseAgent._response_schema_for(False, project_full=True)
+        ordinary = SmartResponseAgent._RESPONSE_SCHEMA
+        summary = schema["properties"]["response_summary"]
+        assert "only through" not in summary["description"]
+        assert "until the project's fold" in summary["description"] and "short label" in summary["description"]
+        assert "word for word" not in summary["description"]   # tool results may be kept as short forms
+        assert {k: v for k, v in summary.items() if k != "description"} == {
+            k: v for k, v in ordinary["properties"]["response_summary"].items() if k != "description"}
+        assert {k: v for k, v in schema["properties"].items() if k != "response_summary"} == {
+            k: v for k, v in ordinary["properties"].items() if k != "response_summary"}
+        assert schema["required"] == ordinary["required"]
+
+    def test_the_project_variant_with_tool_result_selection_adds_the_choices_field(self):
+        schema = SmartResponseAgent._response_schema_for(True, project_full=True)
+        assert "tool_result_choices" in schema["required"]
+        description = schema["properties"]["response_summary"]["description"]
+        assert "until the project's fold" in description and "short label" in description
+        assert "word for word" not in description   # contradicts the choices field's short forms
+        assert "tool_result_choices" not in SmartResponseAgent._PROJECT_RESPONSE_SCHEMA["properties"]
+
+
 class TestResponseSchemaFullyDescribed:
     """Every field is structurally described so Gemini constrained decoding populates it.
     A flat {"type": "object"} / bare {"type": "array"} comes back empty on Flash — which
