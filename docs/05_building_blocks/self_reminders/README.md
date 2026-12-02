@@ -46,6 +46,12 @@ What it is not:
 - **Time budget** for a fire scales with how complex the reminder's work is, so a one-line nudge gets a short clock and a
   deep investigation a long one.
 - A reminder can name a [workspace file](../agent_skills_workspace/README.md) that the fired turn works on.
+- A reminder set in a project's workroom about that project belongs to the project
+  ([project channels](../../10_rfcs/PROJECT_CHANNELS_RFC.md) §5.8): it fires in that workroom and its run continues the
+  project's conversation, on the project's model setting. Any other reminder, and a project's reminder whose project no
+  longer has a channel, fires in the owner's main channel as before. A project's workroom does not change another
+  project's reminders. The set, updated and deleted notices stay in the main channel, and a project's log file can never
+  be a reminder's workspace file.
 - A reminder's run is one of the few entries allowed to hand work to an outside worker; see
   [external task queue](../external_task_queue/README.md). The owner approved the reminder when it was set.
 

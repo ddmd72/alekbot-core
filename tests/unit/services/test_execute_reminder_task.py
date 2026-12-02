@@ -319,3 +319,48 @@ async def test_a_failing_delete_after_the_stamp_still_acks_the_fire(monkeypatch,
 
     assert rig.doc(note_id).get("last_delivered_due") == T0
     assert f"[Worker] execute_reminder: ok note={note_id} user={USER[:8]} due={T0.isoformat()}" in caplog.messages
+
+
+# ------------------------------------------------------------------ project reminders (PROJECT_CHANNELS_RFC §5.8)
+
+async def _seed_project_note(rig: Rig, monkeypatch: Any) -> str:
+    pin_datetime(monkeypatch, firestore_agent_note_adapter, T0 - timedelta(days=1))
+    note = await rig.notes.create_note(NoteCreate(
+        user_id=USER, text="Topic alpha", instruction="Check whether the venue changed.", due=T0,
+        project_slug="demo-project"))
+    return note.note_id
+
+
+async def test_a_project_reminder_hands_notify_its_project(monkeypatch, caplog):
+    rig = Rig()
+    note_id = await _seed_project_note(rig, monkeypatch)
+    note = await rig.notes.get_note(user_id=USER, note_id=note_id)
+
+    with caplog.at_level(logging.INFO):
+        assert await rig.run(note_id) == ({"status": "ok"}, 200)
+
+    [call] = rig.notifier.calls
+    assert call["project_slug"] == "demo-project"
+    assert call["system_alert"] == build_reminder_alert(note)
+    assert "belongs to project demo-project" in call["system_alert"]
+    assert (f"[Worker] execute_reminder: ok note={note_id} user={USER[:8]} due={T0.isoformat()} project=demo-project"
+            in caplog.messages)
+
+
+async def test_an_ordinary_reminder_passes_no_project_key(monkeypatch):
+    rig = Rig()
+    note_id = await rig.seed(monkeypatch)
+
+    assert await rig.run(note_id) == ({"status": "ok"}, 200)
+    assert "project_slug" not in rig.notifier.calls[0]
+
+
+async def test_a_failed_project_read_is_a_500_and_the_note_is_not_stamped(monkeypatch):
+    rig = Rig(NotifyResult(delivered=False, agent_status=AgentStatus.SUCCESS, error="project_read_failed"))
+    note_id = await _seed_project_note(rig, monkeypatch)
+
+    answer = await rig.run(note_id)
+
+    assert answer == ({"error": "project_read_failed", "agent_status": AgentStatus.SUCCESS.value}, 500)
+    assert rig.doc(note_id) is not None and rig.doc(note_id).get("last_delivered_due") is None
+    assert rig.notifier.notices == []

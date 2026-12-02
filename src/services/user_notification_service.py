@@ -33,7 +33,8 @@ from ..domain.notification_kind import NotificationKind
 from ..domain.notify_result import NotifyResult
 from ..domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY
 from ..domain.project_turn_keys import (
-    LAST_PROMPT_TOKENS_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY, TOOL_ACTIVITY_PROMPT_METADATA_KEY,
+    LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, TOOL_ACTIVITY_METADATA_KEY,
+    TOOL_ACTIVITY_PROMPT_METADATA_KEY,
 )
 from ..domain.project_tool_activity import build_turn_prompt_text
 from ..domain.request_context import RequestContext
@@ -52,7 +53,7 @@ if TYPE_CHECKING:
     from ..domain.notification import NotificationChannel
     from .inactive_user_check import InactiveUserCheck
     from .localization_service import LocalizationService
-    from .project_session_target import ProjectSessionTarget
+    from .project_session_target import ProjectSessionTarget, ProjectTarget
     from .rich_content_service import RichContentService
 
 
@@ -211,6 +212,10 @@ class UserNotificationService:
         2. Primary channel ($primary command)
         3. Last active channel (legacy fallback), unless it is a project's workroom (then None)
 
+        A failed read of the primary or of the last active channel's binding answers None (nothing is posted, logged
+        at ERROR), never the next step: the last active channel may be a workroom its members read, and a Cloud Task
+        caller retries a delivery that never started (PROJECT_CHANNELS_RFC §5.8).
+
         None, whatever is stored or overridden, for an inactive user (the account lock, CABINET_DEVICE_SESSIONS_RFC
         §7.8), read fresh at each call; a failed read of the user also answers None (nothing is posted, logged).
         """
@@ -235,10 +240,12 @@ class UserNotificationService:
         # Try primary first
         try:
             primary = await self._state_repo.get_primary(user_id)
-            if primary:
-                return primary
         except Exception as exc:
-            logger.debug("[Notification] get_primary failed for %s: %s", user_id[:8], exc)
+            logger.error(f"[Notification] Primary channel read failed for {user_id[:8]}, nothing posted: {exc}",
+                         exc_info=True)
+            return None
+        if primary:
+            return primary
 
         # Fallback to last active
         try:
@@ -248,10 +255,16 @@ class UserNotificationService:
             return None
         # A project's workroom is never a fallback target (PROJECT_CHANNELS_RFC §5.8): its members read it. `$project`
         # refuses to bind without a primary, so this is reached only when a stored primary is gone.
-        if last is not None and self._project_target is not None \
-                and await self._project_target.is_workroom(last.channel_id):
-            logger.info("[Notification] last active channel of %s is a project's workroom; skipped", user_id[:8])
-            return None
+        if last is not None and self._project_target is not None:
+            try:
+                workroom = await self._project_target.is_workroom(last.channel_id)
+            except Exception:
+                logger.error("[Notification] last active channel of %s not checked for a workroom; nothing posted",
+                             user_id[:8])
+                return None
+            if workroom:
+                logger.info("[Notification] last active channel of %s is a project's workroom; skipped", user_id[:8])
+                return None
         return last
 
     async def notify_raw(
@@ -562,6 +575,7 @@ class UserNotificationService:
         storage_class: Optional[str] = None,
         origin_detail: Optional[str] = None,
         fire_key: Optional[str] = None,
+        project_slug: Optional[str] = None,
     ) -> NotifyResult:
         """
         Send a background notification to the user's channel.
@@ -602,8 +616,29 @@ class UserNotificationService:
                 daily-review tasks answer 5xx (Cloud Tasks retries) only when
                 ``turn_started`` is False; the deep-research notice only when
                 nothing was sent.
+            project_slug: the run is a project's own (a project reminder, PROJECT_CHANNELS_RFC §5.8): it fires in the
+                project's bound channel on the project session with the project's setting; with no channel it goes the
+                ordinary way (primary). A failed read of the project or its binding is not delivered and the turn never
+                started (``project_read_failed``, retryable). The channel is checked again just before the post: one
+                that stopped being the project's gets the post in the owner's primary instead, and the turn is still
+                stored in the project's session.
         """
         sla = self._notification_sla[kind]
+        workroom: Optional["ProjectTarget"] = None
+        if project_slug and self._project_target is None:
+            logger.warning("[Notification] project %s run without a project target: the ordinary way", project_slug)
+        elif project_slug and self._project_target is not None:
+            try:
+                workroom = await self._project_target.workroom(user_id, project_slug)
+            except Exception as exc:
+                logger.error(f"[Notification] project {project_slug} not read for {user_id[:8]}, nothing run: {exc}",
+                             exc_info=True)
+                return NotifyResult(delivered=False, agent_status=AgentStatus.SUCCESS, error="project_read_failed")
+            if workroom is not None:
+                channel_id_override, platform_override = workroom.channel_id, _SLACK   # `$project` is Slack-only
+                if workroom.execution is not None:
+                    # The project's tier runs the turn (its pinned setting), so it sets the clock too.
+                    tier = workroom.execution.tier
         # Resolve effective timeout: tier override wins if both the
         # caller passed a tier AND the SLA declares an override for it.
         if tier is not None and tier in sla.tier_overrides:
@@ -638,8 +673,11 @@ class UserNotificationService:
 
         recipient = agent_id_override or f"quick_response_agent_{user_id}"
         effective_session_id = session_id if session_id is not None else session_id_for(user_id, channel_info.channel_id)
-        project = (await self._project_target.resolve(channel_info.channel_id, user_id)
-                   if self._project_target is not None else None)
+        # A project's own run keeps the project it was resolved for: a binding moved between two reads never redirects
+        # its history.
+        project = workroom if workroom is not None else (
+            await self._project_target.resolve(channel_info.channel_id, user_id)
+            if self._project_target is not None else None)
         framed = MessagePart(text=f"[System: {system_alert}{framing_suffix}]")
         message = AgentMessage.create(
             sender="notification_service",
@@ -659,6 +697,9 @@ class UserNotificationService:
                 # A project channel: the run reads the project session in full (PROJECT_CHANNELS_RFC §5.2).
                 **({HISTORY_SESSION_ID_KEY: project.session_id, HISTORY_WINDOW_KEY: HISTORY_WINDOW_FULL}
                    if project is not None else {}),
+                # A project's own run is pinned to the project's setting, as an owner turn in its workroom is.
+                **({PROJECT_EXECUTION_KEY: workroom.execution.model_dump(mode="json")}
+                   if workroom is not None and workroom.execution is not None else {}),
                 **({"thinking_effort": thinking_effort} if thinking_effort else {}),
                 **({"task_complexity": task_complexity} if task_complexity else {}),
                 **({"email_for_triage": email_for_triage} if email_for_triage else {}),
@@ -707,6 +748,13 @@ class UserNotificationService:
             else:
                 text = str(result) if result else ""
 
+            if workroom is not None and self._project_target is not None and (text or rich_content):
+                moved = await self._primary_if_moved(self._project_target, workroom, user_id)
+                if isinstance(moved, NotifyResult):
+                    return moved
+                if moved is not None:
+                    channel_info, response_channel = moved
+
             if text:
                 # The channel owns the single-vs-thread decision: it measures the
                 # RENDERED length (after link resolution + formatting), so a body
@@ -729,6 +777,9 @@ class UserNotificationService:
                             prompt_tokens=meta.get(LAST_PROMPT_TOKENS_METADATA_KEY),
                             prompt_text=(build_turn_prompt_text(meta[TOOL_ACTIVITY_PROMPT_METADATA_KEY], text)
                                          if isinstance(meta.get(TOOL_ACTIVITY_PROMPT_METADATA_KEY), str) else None))
+                        if workroom is not None:
+                            logger.info("[ProjectTurn] background turn stored for %s (%s)", workroom.slug,
+                                        origin_detail or kind.value)
                     except Exception as exc:
                         logger.warning("[Notification] Failed to save project history: %s", exc)
                 elif self._session_store and save_history:
@@ -776,6 +827,29 @@ class UserNotificationService:
                 sent=sent,
                 turn_started=turn_started,
             )
+
+    async def _primary_if_moved(self, target: "ProjectSessionTarget", workroom: "ProjectTarget", user_id: str) -> Any:
+        """Just before a project run's post (PROJECT_CHANNELS_RFC §5.8): None while the workroom's channel is still the
+        project's; otherwise the owner's primary as `(channel_info, response_channel)`, or a not-delivered
+        `NotifyResult` when there is none. A failed check counts as moved: the post never lands where the project's
+        context may no longer be."""
+        try:
+            if await target.holds(workroom):
+                return None
+        except Exception as exc:
+            logger.error(f"[Notification] workroom of {workroom.slug} not re-checked for {user_id[:8]}: {exc}",
+                         exc_info=True)
+        logger.warning("[ProjectTurn] channel %s is no longer the workroom of %s; the post goes to the primary",
+                       workroom.channel_id, workroom.slug)
+        primary = await self.resolve_channel(user_id)
+        if primary is None:
+            return NotifyResult(delivered=False, agent_status=AgentStatus.SUCCESS, error="no_channel",
+                                turn_started=True)
+        response_channel = self._channel_factory.create(platform=primary.platform, channel_id=primary.channel_id)
+        if not response_channel:
+            return NotifyResult(delivered=False, agent_status=AgentStatus.SUCCESS,
+                                error=f"channel_factory_returned_none:{primary.platform}", turn_started=True)
+        return primary, response_channel
 
     async def post_task_receipt(self, user_id: str, account_id: str, data: Mapping[str, Any], *,
                                 channel_id_override: Optional[str] = None,
