@@ -6,10 +6,11 @@ which milestones stand and by when, what the work waits for, what could still st
 instruction above says how every fold works; this text says what a Goal needs beyond it. Where the owner's own rules
 for this project ask for something else, they win, within what code checks.
 
-The Brief is the owner's statement of the goal: its purpose, the done criteria, what is out of scope, the
-constraints. Every other judgment about the project is measured against it, so it holds only the owner's own text,
-and the fold leaves it untouched, whatever this session said about it. Read it as the measure for Progress and the
-milestones.
+The Brief is the owner's statement of the goal: its purpose, the done criteria, its resources, what is out of scope,
+the constraints. Every other judgment about the project is measured against it, so only the owner's own save writes
+it, and the fold never writes it itself. When the owner's own turns in this session settled a change to it that the
+Brief as it stands does not say, and no draft shown to him in this session already carries it, propose it through
+owner_drafts as the instruction above describes. Read it as the measure for Progress and the milestones.
 
 Progress is the one section only a Goal has that you rewrite whole. It says where the result stands against the done
 criteria of the Brief and against the milestones: what is achieved and what remains, in a few lines. It is not Focus

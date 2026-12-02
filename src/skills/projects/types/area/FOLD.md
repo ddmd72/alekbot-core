@@ -8,9 +8,11 @@ works; this text says what an Area needs beyond it. Where the owner's own rules 
 else, they win, within what code checks.
 
 The Standard section is the owner's statement of the Area: its purpose, the standard it keeps up, what is out of
-scope, the constraints. The checks and the notes are measured against it, so it holds only the owner's own text,
-and the fold leaves it untouched, whatever this session said about it. An Area kept as a topic of interest may have
-no standard at all; that is not a gap.
+scope, the constraints. The checks and the notes are measured against it, so only the owner's own save writes it,
+and the fold never writes it itself. When the owner's own turns in this session settled a change to it that the
+section as it stands does not say, and no draft shown to him in this session already carries it, propose it through
+owner_drafts as the instruction above describes. An Area kept as a topic of interest may have no standard at all;
+that is not a gap.
 
 An Area has no progress. Nothing it holds measures how far along it is, and no text you write should: Focus says what
 the owner's attention is on now, not how much is done.
