@@ -202,8 +202,8 @@ delivery, but the claim fails open on a store error and is released on a 5xx or 
 - carries the project (`project_slug`) and two generic history settings the handler puts on the turn's context
   (§5.2): `history_session_id` (where the history is read and written) and `history_window = "full"` (no cut, no
   tier). `message.context["session_id"]` keeps its meaning — the channel's own session id;
-- carries the project's execution setting as a pinned execution override (§5.4; as built it covers owner turns and the
-  project's own reminder runs, not other background runs nor the Quick fallback, §11): the project's provider, tier and
+- carries the project's execution setting as a pinned execution override (§5.4; as built it covers owner turns and every
+  background run delivered into the workroom, not the Quick fallback, §11): the project's provider, tier and
   thinking effort apply to every turn, whatever complexity Router reports;
 - `write_session=True` under the project session, no overflow window, no consolidation hand-off;
 - `update_notification_channel=False`, `use_threads=False` (the channel is one flat conversation).
@@ -1031,11 +1031,11 @@ The voice companion becomes one more way into a project, with no channel of its 
 - **How the owner writes `rules.md` and the Brief** (open, for the owner): no model command and no background write may
   write either, so as built a project has no rules and an empty Brief unless the owner writes them by a path not yet
   designed.
-Two runs read a project session without the project's pinned execution (open, for the owner; known limits as built):
-- **Other background runs delivered into a workroom.** Owner turns and a project's own reminder runs reach Smart on the
-  project's setting with the long cache lifetime. Any other background run delivered into a workroom (an async result
-  aimed at its origin channel: an external-task delivery, a deep-research notice) reads the project session but runs on
-  the ordinary resolution, unpinned.
+One run reads a project session without the project's pinned execution (decided by the owner: left as is):
+- **Other background runs delivered into a workroom: closed (owner decision 2026-12-02).** Every run `notify` routes into
+  a project session (a project reminder, an external-task delivery, a deep-research notice) carries the project's
+  execution setting, read fresh from the project record, so per-project budgets follow the pinned model; an unreadable
+  record runs no model.
 - **The Quick fallback of a failed project turn**: when Smart fails a
   project owner turn, the ordinary Quick fallback answers on Quick's own model, not the project's pinned execution,
   over the project history cut to Quick's window. Only a turn whose project record cannot be read runs no model at all

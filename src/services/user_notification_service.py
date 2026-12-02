@@ -690,6 +690,16 @@ class UserNotificationService:
         project = workroom if workroom is not None else (
             await self._project_target.resolve(channel_info.channel_id, user_id)
             if self._project_target is not None else None)
+        # A background run delivered into a project's workroom runs on the project's pinned setting, as the project's
+        # own run does. An unreadable record runs no model rather than an unpinned one (nothing started: retryable).
+        execution = workroom.execution if workroom is not None else None
+        if workroom is None and project is not None and self._project_target is not None:
+            try:
+                execution = await self._project_target.execution_of(project)
+            except Exception as exc:
+                logger.error(f"[Notification] project {project.slug} not read for {user_id[:8]}, nothing run: {exc}",
+                             exc_info=True)
+                return NotifyResult(delivered=False, agent_status=AgentStatus.SUCCESS, error="project_read_failed")
         framed = MessagePart(text=f"[System: {system_alert}{framing_suffix}]")
         message = AgentMessage.create(
             sender="notification_service",
@@ -709,9 +719,8 @@ class UserNotificationService:
                 # A project channel: the run reads the project session in full (PROJECT_CHANNELS_RFC §5.2).
                 **({HISTORY_SESSION_ID_KEY: project.session_id, HISTORY_WINDOW_KEY: HISTORY_WINDOW_FULL}
                    if project is not None else {}),
-                # A project's own run is pinned to the project's setting, as an owner turn in its workroom is.
-                **({PROJECT_EXECUTION_KEY: workroom.execution.model_dump(mode="json")}
-                   if workroom is not None and workroom.execution is not None else {}),
+                # Any run into a project's workroom is pinned to the project's setting, as an owner turn there is.
+                **({PROJECT_EXECUTION_KEY: execution.model_dump(mode="json")} if execution is not None else {}),
                 **({"thinking_effort": thinking_effort} if thinking_effort else {}),
                 **({"task_complexity": task_complexity} if task_complexity else {}),
                 **({"email_for_triage": email_for_triage} if email_for_triage else {}),

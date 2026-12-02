@@ -1096,6 +1096,47 @@ class TestProjectChannelTarget:
             TurnKind.BACKGROUND, "the venue changed", "Reminder: topic alpha", "fire-1")
         rig.store.append_messages_batch.assert_not_awaited()
 
+    @pytest.mark.parametrize("kind", [NotificationKind.DEEP_RESEARCH, NotificationKind.EXTERNAL_TASK])
+    async def test_a_background_delivery_into_a_project_channel_runs_on_the_projects_execution(
+            self, rig, coordinator, kind):
+        from src.domain.project import ProjectExecutionSetting
+        from src.domain.project_turn_keys import PROJECT_EXECUTION_KEY
+        from src.domain.user import PerformanceTier
+
+        pinned = ProjectExecutionSetting(provider="claude", tier=PerformanceTier.PERFORMANCE)
+        await rig.sessions.create_project(_USER_ID, "demo-project", "demo-template", pinned)
+        coordinator.route_message.return_value = _make_success_response(SmartResponse(text="Done"))
+
+        result = await rig.service.notify(_USER_ID, _ACCOUNT_ID, "the result is ready", kind=kind, **self._ORIGIN)
+
+        assert result.delivered is True
+        context = coordinator.route_message.call_args.args[0].context
+        assert context[PROJECT_EXECUTION_KEY] == pinned.model_dump(mode="json")
+
+    @pytest.mark.parametrize("kind", [NotificationKind.DEEP_RESEARCH, NotificationKind.EXTERNAL_TASK])
+    async def test_a_background_delivery_into_an_ordinary_channel_carries_no_execution(
+            self, rig, coordinator, kind):
+        from src.domain.project_turn_keys import PROJECT_EXECUTION_KEY
+
+        coordinator.route_message.return_value = _make_success_response(SmartResponse(text="Done"))
+
+        result = await rig.service.notify(_USER_ID, _ACCOUNT_ID, "the result is ready", kind=kind,
+                                          channel_id_override="C0OTHER", platform_override=_PLATFORM)
+
+        assert result.delivered is True
+        assert PROJECT_EXECUTION_KEY not in coordinator.route_message.call_args.args[0].context
+
+    async def test_a_delivery_into_a_project_channel_with_an_unreadable_record_runs_no_model(
+            self, rig, coordinator, monkeypatch):
+        await rig.sessions.create_project(_USER_ID, "demo-project", "demo-template", rig.setting)
+        monkeypatch.setattr(rig.sessions, "get_project", AsyncMock(side_effect=RuntimeError("down")))
+
+        result = await rig.service.notify(_USER_ID, _ACCOUNT_ID, "the result is ready",
+                                          kind=NotificationKind.DEEP_RESEARCH, **self._ORIGIN)
+
+        assert (result.delivered, result.error, result.turn_started) == (False, "project_read_failed", False)
+        coordinator.route_message.assert_not_awaited()
+
     async def test_a_background_turn_keeps_no_request_frame(self, rig, coordinator):
         """Only an owner turn's request is the fold's frame (PROJECT_CHANNELS_RFC §5.3, §5.5): a background run has
         another tool list, so its frame would never match the session's cache."""

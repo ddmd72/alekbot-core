@@ -75,6 +75,13 @@ class ProjectSessionTarget:
             return None
         return ProjectTarget(owner_id=user_id, slug=slug, channel_id=channel_id, execution=project.execution)
 
+    async def execution_of(self, target: ProjectTarget) -> Optional[ProjectExecutionSetting]:
+        """The project's pinned execution setting as stored now; None when the project record is gone. A background
+        run delivered into the project's workroom runs on it, as the project's own run does. Read errors propagate:
+        the caller runs no model rather than an unpinned one."""
+        project = await self._sessions.get_project(target.owner_id, target.slug)
+        return None if project is None else project.execution
+
     async def holds(self, target: ProjectTarget) -> bool:
         """True while the target's channel is still bound to the same owner and project (the binding read uncached).
         Read errors propagate."""
