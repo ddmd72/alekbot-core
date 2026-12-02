@@ -14,14 +14,16 @@ the catalogue's heading line), filled from the attach parameters by whoever copi
 dropped with its separator when no own field is given).
 
 The loader (`src/adapters/filesystem_project_template_loader.py`) builds a `ProjectPackages`; `compose` is how a
-project's template is built from it (by the project's type and its attached modules with their parameters).
+project's template is built from it (by the project's type and its attached modules with their parameters), and
+`skill_text` the procedure the project block carries (the type's `SKILL.md`, then each module's `AGENT.md`, §5.7
+"Composition").
 
 The module holds several small types of one concept (the loaded packages) on purpose, waiving the one-public-class
 rule.
 """
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
-from typing import Mapping, Sequence, Tuple, Union
+from typing import List, Mapping, Sequence, Tuple, Union
 
 from .project_composition import ModuleAttachment, ModuleSpec, ParamValue, TypePack, compose_template
 from .project_template import ProjectTemplate, ProjectType, TemplateError
@@ -79,3 +81,15 @@ class ProjectPackages:
         pack = self.type_package(project_type).pack
         attachments = [ModuleAttachment(self.module_package(module).spec, dict(params)) for module, params in modules]
         return compose_template(name, pack, attachments)
+
+    def skill_text(self, project_type: Union[ProjectType, str], module_names: Sequence[str] = ()) -> str:
+        """The project block's procedure: the type's skill text, then the agent text of each distinct module in the
+        order it was first attached (a catalogue attached twice has one text: it covers one catalogue or several);
+        empty texts are skipped, the rest joined by a blank line. TemplateError when the type or a module is unknown."""
+        texts = [self.type_package(project_type).skill_text]
+        seen: List[str] = []
+        for name in module_names:
+            if name not in seen:
+                seen.append(name)
+                texts.append(self.module_package(name).agent_text)
+        return "\n\n".join(text for text in texts if text.strip())

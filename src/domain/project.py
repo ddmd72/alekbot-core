@@ -5,8 +5,8 @@ slug), `ProjectExecutionSetting` its fixed provider, tier and thinking effort, `
 session (generation, the turns of the current generation, seq allocation, the owner-turn marks), `PendingFold` the
 stored output of a fold that has not committed yet, `TurnKind` / `ProjectTurnDraft` / `ProjectTurn` one turn of the
 session, `ProjectSession` a project with the turns of its current generation and its state snapshot, `SessionCut` what
-a fold commits (with `FoldBaseline`, the registry texts a cut left), `AttachedModule` a module attached to the project,
-and `RequestFrame` the request of the last owner turn the fold resends. The large texts (the state
+a fold commits (with `FoldBaseline`, the registry texts a cut left), `AttachedModule` a module attached to the project
+(`ModuleAttach` what the store's attach came to), and `RequestFrame` the request of the last owner turn the fold resends. The large texts (the state
 snapshot, a pending fold's output, the frame) are stored apart from the record, so the record stays small.
 
 The project history has its own id, `project:{user_id}:{slug}` (`project_session_id`), carried in the turn context
@@ -191,6 +191,16 @@ class AttachedModule(BaseModel):
     def composition_params(self) -> Dict[str, Union[str, Tuple[str, ...]]]:
         """The parameters as composition takes them (a list as a tuple)."""
         return {k: tuple(v) if isinstance(v, list) else v for k, v in self.params.items()}
+
+
+class ModuleAttach(str, Enum):
+    """What attaching a module to a stored project came to (`ProjectStorePort.attach_module`): attached; no such
+    project; refused while a fold's output is stored (the fold re-applies it over the attach); or refused because the
+    module list changed since the caller read it."""
+    ATTACHED = "attached"
+    NO_PROJECT = "no_project"
+    FOLD_PENDING = "fold_pending"
+    CHANGED = "changed"
 
 
 PendingFold.model_rebuild()   # `paths` names FoldPathRecord, defined after it

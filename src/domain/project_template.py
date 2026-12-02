@@ -55,6 +55,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 STATE_FILE = "state.md"
 LOG_FILE = "log.md"
+RULES_FILE = "rules.md"     # the owner's own lines: no registry may point at it (only the owner writes it)
 SECTION_HEADING_PREFIX = "## "
 RETIRED_TAG = "retired"
 QUARANTINED_TAG = "quarantined"  # code moves a registry line it cannot read to the log under this tag
@@ -671,8 +672,9 @@ def parse_ledger(raw: Any, field_path: str) -> LedgerFile:
     entry = _mapping(raw, field_path)
     _known_keys(entry, field_path, required=("path", "id_prefix"), optional=("role", "fields"))
     path = _text(entry["path"], f"{field_path}.path")
-    if not _LEDGER_PATH.fullmatch(path) or path in (STATE_FILE, LOG_FILE):
-        raise TemplateError(f"{field_path}.path: must be a file name like 'records.md', not state.md or log.md")
+    if not _LEDGER_PATH.fullmatch(path) or path in (STATE_FILE, LOG_FILE, RULES_FILE):
+        raise TemplateError(f"{field_path}.path: must be a file name like 'records.md', not state.md, log.md or "
+                            "rules.md")
     prefix = _id_prefix(entry["id_prefix"], f"{field_path}.id_prefix")
     role = _enum(RegistryRole, entry["role"], f"{field_path}.role") if "role" in entry else None
     fields = _field_specs(entry["fields"], f"{field_path}.fields") if "fields" in entry else ()
