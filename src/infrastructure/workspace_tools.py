@@ -45,8 +45,9 @@ _DESCRIPTION = (
     "(copy accepts a text file for any of them). Files may grow: add new "
     "entries with insert at insert_line -1 (the end; no view needed), newest last, and read the latest with a negative "
     "offset (-50 = the last 50 lines); change existing text with str_replace. Write a long document by creating it "
-    "with the first part and adding the rest with insert -1. Facts about the user never go here: what "
-    "the user says reaches memory by itself; facts you read in a file or other source go through "
+    "with the first part and adding the rest with insert -1. Facts of the user's life beyond a project's work "
+    "never go here: what the user says reaches memory by itself, and a project's files keep only what its work "
+    "needs of where the user stands in it; facts you read in a file or other source go through "
     "propose_memory_facts, only when the user asks. Something to do at a given time is a reminder. Every change "
     "keeps the previous version: history shows who wrote each one, restore brings one back. If a view header says an "
     "earlier attempt of this same reminder fire wrote the file, its result may not have reached the user: view the "
@@ -79,7 +80,7 @@ def build_workspace_tool_declaration() -> Dict[str, Any]:
                 "path": {
                     "type": "string",
                     "description": (
-                        "Workspace path, e.g. projects/garden-shed.md: lowercase letters, digits, - _ . and /, starting "
+                        "Workspace path: lowercase letters, digits, - _ . and /, starting "
                         "with projects/, references/, scratch/ or binary_files/, with a file extension, "
                         f"at most {MAX_PATH_CHARS} characters. For view, history and grep also a folder (projects/) or \"\" for the whole workspace. "
                         "For copy: the destination."
@@ -101,8 +102,8 @@ def build_workspace_tool_declaration() -> Dict[str, Any]:
                     "type": "string",
                     "description": (
                         "grep: the text to search for, matched literally unless regex is true. With regex true, ^ and $ "
-                        "match the start and end of a LINE; list markers, indentation and markup before the text count "
-                        "as part of the line, so ^T1 will not match \"- T1\"."
+                        "match the start and end of a LINE, and list markers, indentation and markup before the text "
+                        "count as part of the line."
                     ),
                 },
                 "context": {

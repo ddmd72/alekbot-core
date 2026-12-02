@@ -372,8 +372,8 @@ right after the `propose_memory_facts` block (`smart_response_agent.py:503-512`)
 > insert at insert_line -1 (the end; no view needed), newest last, and read the latest with a negative offset (-50 = the
 > last 50 lines); change existing text with str_replace. Write a long document by creating it with the first part and
 > adding the rest with insert -1.
-> Facts about the user never go here: what the
-> user says reaches memory by itself; facts you read in a file or other source go through propose_memory_facts, only
+> Facts of the user's life beyond a project's work never go here: what the user says reaches memory by itself, and a
+> project's files keep only what its work needs of where the user stands in it; facts you read in a file or other source go through propose_memory_facts, only
 > when the user asks. Something to do at a given time is a reminder. Every change keeps the previous version:
 > history shows who wrote each one, restore brings one back. If a view header says an earlier attempt of this same
 > reminder fire wrote the file, its result may not have reached the user: view the generation it names and work from
@@ -393,11 +393,11 @@ Flat object; only `command` is required. Unused parameters are ignored (models f
 | Parameter | Type | Used by | Description (abridged) |
 |-----------|------|---------|------------------------|
 | `command` | enum | all | `view` `create` `str_replace` `insert` `delete` `rename` `copy` `history` `restore` `grep` |
-| `path` | string | all | Workspace path, e.g. `projects/garden-shed.md`; for `view`/`history`/`grep` also a folder (`projects/`) or `""` for everything; for `copy` the destination. |
+| `path` | string | all | Workspace path; for `view`/`history`/`grep` also a folder (`projects/`) or `""` for everything; for `copy` the destination. |
 | `offset` | integer | view | First line to show (1-based); negative counts from the end (-50 = the last 50 lines); empty or 0 → 1. |
 | `limit` | integer | view | Number of lines; empty, 0 or negative → 2,000. |
 | `depth` | integer | view (folder) | Folder levels to open; empty, 0 or negative → 3. |
-| `pattern` | string | grep | What to search for; literal unless `regex` is true. With `regex`, `^` and `$` match the start and end of a LINE; list markers, indentation and markup before the text count as part of the line, so `^T1` will not match `- T1`. |
+| `pattern` | string | grep | What to search for; literal unless `regex` is true. With `regex`, `^` and `$` match the start and end of a LINE; list markers, indentation and markup before the text count as part of the line. |
 | `context` | integer | grep | Lines before and after each match; empty or negative → 1; at most 5. |
 | `ignore_case` | boolean | grep | Ignore case. |
 | `files_only` | boolean | grep | List files with match counts instead of lines (like `git grep -l`). |
