@@ -123,7 +123,7 @@ def build_project_commands(projects: Projects, *, workspace: Optional[WorkspaceS
                            batch_size: Callable[[], Awaitable[int]], notification_state: NotificationStatePort,
                            slack_client: Any = None,
                            main_setting: Callable[[str], Awaitable[ProjectExecutionSetting]],
-                           ) -> Optional[ProjectCommandService]:
+                           users: Optional[UserRepository] = None) -> Optional[ProjectCommandService]:
     """The `$project` service; None without working files (a project's files live there). The channel-visibility check
     (`conversations.info`) is built but off: the Slack adapter is wired only when `PROJECT_CHANNEL_VISIBILITY_CHECK` is
     "1" (owner decision: out of project scope; a general channel-visibility feature will follow)."""
@@ -134,5 +134,5 @@ def build_project_commands(projects: Projects, *, workspace: Optional[WorkspaceS
     return ProjectCommandService(
         store=projects.store, sessions=projects.sessions, packages=projects.packages, bindings=bindings,
         workspace=workspace, workspace_store=workspace_store, folds=projects.fold_scheduler,
-        handoff=ChannelSessionHandoff(session_store, route, batch_size), notification_state=notification_state,
+        handoff=ChannelSessionHandoff(session_store, route, batch_size, users), notification_state=notification_state,
         channel_info=channel_info, main_setting=main_setting)

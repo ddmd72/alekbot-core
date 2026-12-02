@@ -343,6 +343,14 @@ class UserNotificationService:
         text = self._localization.get_ui_string(lang, message).format(**fields)
         return await self.notify_raw(user_id, account_id, text, literal=True)
 
+    async def ui_text(self, user_id: str, message: UIMessage, **fields: str) -> Optional[str]:
+        """One fixed UI string in the owner's UI language with its fields filled, for a notice that is composed of
+        several strings (the project fold's warning lines); None without localization (logged)."""
+        if self._localization is None:
+            logger.error(f"[Notification] No localization wired: {message.value} not rendered for {user_id[:8]}")
+            return None
+        return self._localization.get_ui_string(await self._ui_language(user_id), message).format(**fields)
+
     async def notify_ui_notice_all_channels(self, user_id: str, message: UIMessage, **fields: str) -> int:
         """Post one fixed UI string, in the owner's UI language and literally, to EVERY stored channel of the user: the
         primary and the last active one (once when they are the same channel). Only the account lock sends this
@@ -770,6 +778,9 @@ class UserNotificationService:
                 # that fits raw but overflows once [N] anchors expand into full
                 # links is threaded instead of truncated.
                 sent = True
+                if (workroom is not None and self._project_target is not None
+                        and channel_info.channel_id == workroom.channel_id):
+                    text = await self._with_owner_mention(self._project_target, user_id, text)
                 await self._send_answer_text(response_channel, channel_info, text, link_list)
                 logger.info(
                     f"📬 [Notification] Sent to {channel_info.platform} "
@@ -836,6 +847,14 @@ class UserNotificationService:
                 sent=sent,
                 turn_started=turn_started,
             )
+
+    @staticmethod
+    async def _with_owner_mention(target: "ProjectSessionTarget", user_id: str, text: str) -> str:
+        """A project's reminder posted in its workroom (a channel others read; Slack-only, `$project` binds nothing
+        else) opens with the owner's Slack mention so it makes a sound for them. No stored Slack identity or a failed
+        read leaves the text as it is."""
+        slack_id = await target.owner_slack_id(user_id)
+        return f"<@{slack_id}> {text}" if slack_id else text
 
     async def _primary_if_moved(self, target: "ProjectSessionTarget", workroom: "ProjectTarget", user_id: str) -> Any:
         """Just before a project run's post (PROJECT_CHANNELS_RFC §5.8): None while the workroom's channel is still the

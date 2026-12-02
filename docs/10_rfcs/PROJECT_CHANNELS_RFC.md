@@ -648,7 +648,7 @@ fresh and skips an inactive user (`tests/unit/test_locked_user_entry_points.py`)
   turn.
 - *Hand-off:* every BIND hands the channel's ordinary session to the main consolidation through the overflow route in
   chunks of the consolidation batch size, each cut only after its hand-off; a failure keeps the rest and the same
-  command retries it.
+  command retries it. The same hand-off runs for every other user's session in the channel, through their own user id.
 - *OFF* requests the unbind fold, then unbinds conditionally; it runs no visibility or primary check. *LIST* answers
   only in the owner's primary chat (any platform), since it names every project and its channel.
 - *Safety net:* the last-active fallback of `UserNotificationService.resolve_channel` skips a project's workroom (any

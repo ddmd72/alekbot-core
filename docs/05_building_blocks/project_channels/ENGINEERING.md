@@ -108,7 +108,8 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
    time (only while its binding still names the project), the run is pinned to the project's setting and stored as a
    background turn, and `holds` re-checks the channel just before the post (moved: the post goes to the primary, the
    turn stays in the project session). No workroom: the main channel, with a line in the alert saying why. A failed
-   read runs nothing and retries. In a workroom a change to another project's reminder is refused with a `Tool note:`;
+   read runs nothing and retries. A post in the workroom opens with the owner's Slack mention (their `slack` platform
+   identity); the primary fallback and ordinary reminders carry none. In a workroom a change to another project's reminder is refused with a `Tool note:`;
    a `workspace_file` naming a project's `log.md` is refused at set time (RFC §5.8, delta C3).
 
 ### 2. Generations and the provenance key
@@ -159,7 +160,13 @@ literally and not into history:
 - *stuck* (`PROJECT_FOLD_STUCK`: a stored output that no longer applies after part of it landed, or leaving turns still
   missing at the delivery cap): once per stored output and kind (`claim_fold_notice`);
 - *warnings* (`PROJECT_FOLD_WARNINGS`): after the cut, when the fold repaired a defect or skipped a path an outside
-  edit had changed.
+  edit had changed. Every line is a `PROJECT_FOLD_WARN_*` string of the owner's UI language (`UserNotificationService.ui_text`,
+  uk/en/fr/es): a repaired defect carries its string and fields (`FoldViolation.notice`, built by `warning()`), a skipped
+  path stores them as JSON in its path record (`warning`); fields are identifiers, paths and quoted project text only.
+  The English `detail` of a violation stays for the model and the logs.
+- *every failure path logs at ERROR* besides its notice: a call that raised or failed, no budget left for a call, an invalid
+  second answer, a write kept changing, a refused workspace write, a cut too large, missing turns, a stored output that no
+  longer applies. A delivery that ends `failed` also logs the summary line at ERROR.
 
 ### 5. `$project`
 
@@ -169,12 +176,15 @@ Grammar: `src/domain/project_command.py`. Flows: `ProjectCommandService` (the ha
   placeholders filled, `state.md` checked against the composed template), each written with `write_background` and
   reused on a retry, then the record (setting from the user's current main-agent setting); a move unbinds the old
   channel (`unbind_if`), then `bind_if_absent`, then `set_bound_channel`; then `ChannelSessionHandoff` hands the
-  channel's ordinary session to the main consolidation in batch-sized chunks, each cut only after its hand-off.
+  channel's ordinary session to the main consolidation in batch-sized chunks, each cut only after its hand-off; every
+  other user's session `{user}:{channel}` in the channel is handed off the same way through their own user id
+  (`list_users`; best effort, logged, never part of the owner's reply).
   Checks and order: `decisions/project_binding_safety.md`.
 - **ADD**: compose and validate, write the module's skeleton files, `attach_module` (refused while a fold is pending
   or when another attach landed), then insert the module's sections into the live `state.md` (a failure is logged; the
   next fold re-creates missing sections).
-- **OFF**: request the unbind fold, then `unbind_if`; never refused, no channel checks.
+- **OFF**: request the unbind fold, then `unbind_if`; never refused, no channel checks. When `unbind_if` loses (the
+  binding changed meanwhile) and the record still names this channel, the record's channel is cleared.
 - **LIST**: only in the owner's primary chat (it names every project and its channel). **STATUS**: the bound project.
 - `model`, `brief`, `rules` are reserved words that answer "not available yet".
 

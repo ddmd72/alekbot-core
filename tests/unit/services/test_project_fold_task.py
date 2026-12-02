@@ -140,6 +140,9 @@ class World:
         self.notices.append((message, fields))
         return True
 
+    async def ui_text(self, user_id: str, message: UIMessage, **fields: str) -> str:
+        return f"{message.value}: " + ", ".join(f"{k}={v}" for k, v in fields.items())
+
     async def _run_fold(self, user_id, account_id, slug, seqs, blocks, live_state) -> AgentResponse:
         self.calls.append({"seqs": list(seqs), "blocks": dict(blocks), "live_state": live_state,
                            "account_id": account_id})
@@ -364,6 +367,29 @@ async def test_two_check_failures_write_and_store_nothing(kit_db):
     assert all(world.fold_versions(p) == [] for p in (STATE, LOG, REVIEW))
 
 
+def _levels(caplog, text: str) -> set:
+    return {r.levelname for r in caplog.records if text in r.getMessage()}
+
+
+@pytest.mark.parametrize("retry, level", [(0, "WARNING"), (2, "ERROR")], ids=["not_final", "final"])
+async def test_two_check_failures_log_error_only_on_the_final_delivery(kit_db, caplog, retry, level):
+    world = await _world(kit_db)
+    world.answers = [_fold(status="won"), _fold(status="won")]
+    await world.deliver(retry=retry)
+    assert _levels(caplog, "second answer failed") == {level}
+
+
+@pytest.mark.parametrize("retry, level", [(0, "WARNING"), (2, "ERROR")], ids=["not_final", "final"])
+async def test_a_raising_agent_call_logs_error_only_on_the_final_delivery(kit_db, caplog, retry, level):
+    world = await _world(kit_db)
+
+    async def boom(*args, **kwargs):
+        raise RuntimeError("provider down")
+    world.task._run_fold = boom
+    await world.deliver(retry=retry)
+    assert _levels(caplog, "the call raised") == {level}
+
+
 async def test_a_template_that_does_not_compose_fails(kit_db):
     world = await _world(kit_db, modules=(("no-such-module", {}),))
     assert await world.deliver() == ({"status": "failed"}, 200)
@@ -502,7 +528,9 @@ async def test_fold_warnings_reach_the_owner_once_after_the_cut(kit_db):
     assert (await world.deliver())[0]["status"] == "folded"
     assert world.notice_kinds() == [UIMessage.PROJECT_FOLD_WARNINGS]
     fields = world.notices[0][1]
-    assert fields["slug"] == SLUG and int(fields["count"]) >= 1 and "heading_malformed" in fields["lines"]
+    assert fields["slug"] == SLUG and int(fields["count"]) >= 1
+    assert (f"- {UIMessage.PROJECT_FOLD_WARN_HEADING_REWRITTEN.value}: line='### Focus', heading=Focus"
+            in fields["lines"].split("\n"))
     assert await world.deliver("new", generation=0) == ({"status": "stale"}, 200)
     assert len(world.notices) == 1
 
@@ -693,7 +721,8 @@ async def test_a_failed_recheck_after_a_landed_path_keeps_the_outside_edit(kit_d
     assert (await world.project()).session.generation == 1
     assert world.live(LOG).count("[decision] D1 the venue changed") == 1
     assert world.notice_kinds() == [UIMessage.PROJECT_FOLD_WARNINGS]
-    assert "the outside edit of review.md was kept" in world.notices[0][1]["lines"]
+    assert (f"- {UIMessage.PROJECT_FOLD_WARN_SKIP_OUTSIDE_CHECKS.value}: file=review.md, checks=record_add_exists"
+            in world.notices[0][1]["lines"].split("\n"))
 
 
 # ------------------------------------------------------------------------------------------------ U4: state.md
@@ -739,7 +768,9 @@ async def test_a_missing_input_version_after_a_landed_path_skips_and_warns(kit_d
     assert (await world.store.get_fold_baseline(U, SLUG)).texts == {}     # the first fold: no previous baseline
     assert (await world.deliver("new"))[0]["status"] == "folded"
     assert world.live(REVIEW) == outside and world.fold_versions(REVIEW) == []
-    assert "the version of review.md the fold read is gone" in world.notices[0][1]["lines"]
+    assert world.notice_kinds() == [UIMessage.PROJECT_FOLD_WARNINGS]
+    assert (f"- {UIMessage.PROJECT_FOLD_WARN_SKIP_GONE_CHANGED.value}: file=review.md"
+            in world.notices[0][1]["lines"].split("\n"))
     # skipped, its input unreadable and no previous baseline: the live text, never left out (H1)
     assert (await world.store.get_fold_baseline(U, SLUG)).texts["review.md"] == outside
 
@@ -752,7 +783,9 @@ async def test_a_registry_deleted_mid_fold_is_skipped_not_recreated(kit_db):
     world.before_put(REVIEW, lambda: world.ws.drop_live(REVIEW))
     assert (await world.deliver())[0]["status"] == "folded"
     assert world.live(REVIEW) is None and world.fold_versions(REVIEW) == []
-    assert "review.md was deleted during the fold; not recreated" in world.notices[0][1]["lines"]
+    assert world.notice_kinds() == [UIMessage.PROJECT_FOLD_WARNINGS]
+    assert (f"- {UIMessage.PROJECT_FOLD_WARN_SKIP_DELETED.value}: file=review.md"
+            in world.notices[0][1]["lines"].split("\n"))
     assert "review.md" not in (await world.store.get_fold_baseline(U, SLUG)).texts
 
 
@@ -767,7 +800,9 @@ async def test_a_note_deleted_mid_fold_is_not_recreated(kit_db):
     world.before_put(NOTE, lambda: world.ws.drop_live(NOTE))
     assert (await world.deliver())[0]["status"] == "folded"
     assert world.live(NOTE) is None and world.fold_versions(NOTE) == []
-    assert "topics/topic-alpha.md was deleted during the fold" in world.notices[0][1]["lines"]
+    assert world.notice_kinds() == [UIMessage.PROJECT_FOLD_WARNINGS]
+    assert (f"- {UIMessage.PROJECT_FOLD_WARN_SKIP_DELETED.value}: file=topics/topic-alpha.md"
+            in world.notices[0][1]["lines"].split("\n"))
 
 
 async def test_log_deleted_mid_fold_is_not_recreated(kit_db):
@@ -863,7 +898,9 @@ async def test_a_failing_base_on_a_gone_input_after_a_landed_path_skips_that_fil
     assert (await world.deliver("new"))[0]["status"] == "folded"
     assert world.live(REVIEW) == outside and world.fold_versions(REVIEW) == []
     assert world.live(LOG).count("[decision] D1 the venue changed") == 1 and world.archive_paths()
-    assert "the version of review.md the fold read is gone" in world.notices[0][1]["lines"]
+    assert world.notice_kinds() == [UIMessage.PROJECT_FOLD_WARNINGS]
+    assert (f"- {UIMessage.PROJECT_FOLD_WARN_SKIP_INPUT_GONE.value}: file=review.md"
+            in world.notices[0][1]["lines"].split("\n"))
 
 
 async def test_a_base_failing_after_a_landed_path_fails_and_tells_the_owner_once(kit_db):

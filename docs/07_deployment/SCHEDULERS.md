@@ -389,7 +389,8 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   compose, the inputs or the output are refused, the registry baseline is missing, the files are past the cut cap, the
   workspace refuses a write; the owner gets a notice for the last three; a stored output that no longer applies after
   part of it landed, told once per stored output). 503 `retry` asks for another delivery (a failed call or an output
-  that failed the checks twice, a session overtaken while read, an archive that would miss turns) up to
+  that failed the checks twice, a session overtaken while read, an archive that would miss turns; each logs at WARNING
+  while another delivery will come and at ERROR on the last one, which ends `failed`) up to
   `MAX_FOLD_DELIVERIES` (3) counted from `X-CloudTasks-TaskRetryCount`, then 200 `failed` (missing turns: with one owner
   notice per stored output). The output is
   stored as the pending fold before the first file write; a redelivery re-applies it from the stored input versions

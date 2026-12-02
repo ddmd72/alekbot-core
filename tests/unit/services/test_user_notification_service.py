@@ -1486,6 +1486,36 @@ class TestProjectReminderFire:
             TurnKind.BACKGROUND, self.ALERT, "Topic alpha: the venue changed.", "reminder:n1@2026-11-02T09:00:00+00:00")
         assert await self._history(world, "C0PROJ1") == [] and await self._history(world, "D0PRIMARY") == []
 
+    @staticmethod
+    def _owner_identity(world, slack_id="U0OWNER1"):
+        from types import SimpleNamespace
+
+        async def get_user(user_id):
+            return SimpleNamespace(platform_identities={"slack": slack_id} if slack_id else {})
+        world.service._project_target._users = SimpleNamespace(get_user=get_user)
+
+    async def test_a_project_reminder_in_its_workroom_mentions_the_owner(self):
+        world = await self._world()
+        self._owner_identity(world)
+        await self._fire(world, project_slug=self.SLUG)
+        assert world.channels.sent == [("slack", "C0PROJ1", "<@U0OWNER1> Topic alpha: the venue changed.")]
+
+    async def test_a_project_reminder_without_a_slack_identity_or_in_the_primary_mentions_no_one(self):
+        world = await self._world()
+        self._owner_identity(world, slack_id=None)
+        await self._fire(world, project_slug=self.SLUG)
+        assert world.channels.sent == [("slack", "C0PROJ1", "Topic alpha: the venue changed.")]
+        unbound = await self._world(bound=False)
+        self._owner_identity(unbound)
+        await self._fire(unbound, project_slug=self.SLUG)
+        assert unbound.channels.sent == [("slack", "D0PRIMARY", "Topic alpha: the venue changed.")]
+
+    async def test_an_ordinary_reminder_mentions_no_one(self):
+        world = await self._world()
+        self._owner_identity(world)
+        await self._fire(world)
+        assert world.channels.sent and all("<@U0OWNER1>" not in text for _, _, text in world.channels.sent)
+
     async def test_an_unbound_project_fires_in_the_primary_as_an_ordinary_reminder(self):
         world = await self._world(bound=False)
         await self._assert_ordinary_primary(world, await self._fire(world, project_slug=self.SLUG))

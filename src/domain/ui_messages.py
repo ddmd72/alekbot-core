@@ -213,11 +213,33 @@ class UIMessage(Enum):
     AGENT_BIND_REFUSED = "agent_bind_refused"
     PROJECT_CHANNEL_BINDING_LOCKED = "project_channel_binding_locked"
     # The project fold (PROJECT_CHANNELS_RFC §5.5). `$new` in the owner's project channel: the fold is queued ({slug}).
-    # After a fold that repaired defects or kept an outside edit: {slug}, {count} and up to 20 `- <check or path>:
-    # <detail>` {lines} (English check text). A fold that cannot run: no registry baseline, state and registries past
+    # After a fold that repaired defects or kept an outside edit: {slug}, {count} and up to 20 `- <line>` {lines},
+    # each one of the PROJECT_FOLD_WARN_* strings below. A fold that cannot run: no registry baseline, state and registries past
     # what one cut stores, the workspace full or a file too large ({slug}).
     PROJECT_FOLD_REQUESTED = "project_fold_requested"
     PROJECT_FOLD_WARNINGS = "project_fold_warnings"
+    # One line of the warnings notice per repaired defect or skipped path (`- <line>`): fields are identifiers, paths
+    # and quoted project text only.
+    PROJECT_FOLD_WARN_ITEM_FIELDS = "project_fold_warn_item_fields"
+    PROJECT_FOLD_WARN_HEADING_REWRITTEN = "project_fold_warn_heading_rewritten"
+    PROJECT_FOLD_WARN_HEADING_REPEATED = "project_fold_warn_heading_repeated"
+    PROJECT_FOLD_WARN_ID_DROPPED = "project_fold_warn_id_dropped"
+    PROJECT_FOLD_WARN_SECTION_SHRANK = "project_fold_warn_section_shrank"
+    PROJECT_FOLD_WARN_ITEM_MOVED = "project_fold_warn_item_moved"
+    PROJECT_FOLD_WARN_ID_CANONICALISED = "project_fold_warn_id_canonicalised"
+    PROJECT_FOLD_WARN_QUARANTINED_NO_ID = "project_fold_warn_quarantined_no_id"
+    PROJECT_FOLD_WARN_QUARANTINED_ID_TAKEN = "project_fold_warn_quarantined_id_taken"
+    PROJECT_FOLD_WARN_QUARANTINED_UNPARSED = "project_fold_warn_quarantined_unparsed"
+    PROJECT_FOLD_WARN_RECORD_RESTORED = "project_fold_warn_record_restored"
+    PROJECT_FOLD_WARN_ROW_RESTORED = "project_fold_warn_row_restored"
+    PROJECT_FOLD_WARN_CODE_FIELD_INVALID = "project_fold_warn_code_field_invalid"
+    PROJECT_FOLD_WARN_CODE_FIELD_CHANGED = "project_fold_warn_code_field_changed"
+    PROJECT_FOLD_WARN_CONTRADICTION = "project_fold_warn_contradiction"
+    PROJECT_FOLD_WARN_SKIP_INPUT_GONE = "project_fold_warn_skip_input_gone"
+    PROJECT_FOLD_WARN_SKIP_DELETED = "project_fold_warn_skip_deleted"
+    PROJECT_FOLD_WARN_SKIP_GONE_CHANGED = "project_fold_warn_skip_gone_changed"
+    PROJECT_FOLD_WARN_SKIP_OUTSIDE_CHECKS = "project_fold_warn_skip_outside_checks"
+    PROJECT_FOLD_WARN_SKIP_OUTSIDE_LOGS = "project_fold_warn_skip_outside_logs"
     PROJECT_FOLD_BLOCKED_BASELINE = "project_fold_blocked_baseline"
     PROJECT_FOLD_BLOCKED_SIZE = "project_fold_blocked_size"
     PROJECT_FOLD_BLOCKED_WORKSPACE = "project_fold_blocked_workspace"

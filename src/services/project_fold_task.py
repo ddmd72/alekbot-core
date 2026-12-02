@@ -212,6 +212,25 @@ def _one_line(violations: Sequence[FoldViolation]) -> str:
     return "; ".join(f"{v.check.value}: {v.detail}" for v in violations).replace("\n", " ")
 
 
+def _skip_warning(message: UIMessage, **fields: str) -> str:
+    """The stored warning of a skipped path: the UI string and its fields, rendered in the owner's language when the
+    notice is composed (the record outlives the delivery that wrote it)."""
+    return json.dumps({"message": message.value, "fields": fields}, ensure_ascii=False)
+
+
+def _read_skip_warning(stored: str) -> Tuple[Optional[UIMessage], Dict[str, str]]:
+    try:
+        data = json.loads(stored)
+        return UIMessage(data["message"]), {str(k): str(v) for k, v in data["fields"].items()}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None, {}
+
+
+def _skip_log(stored: str) -> str:
+    message, fields = _read_skip_warning(stored)
+    return stored if message is None else f"{message.value} {fields}"
+
+
 def _note_text(lines: Sequence[str], current: str) -> str:
     """Lines appended to a note, after a line break when the note's text does not end with one."""
     prefix = "\n" if current and not current.endswith("\n") else ""
@@ -317,8 +336,8 @@ class ProjectFoldTask:
             result = await self._call(run, seqs, retry_blocks, live_state)
             application = fold_ctx.compute(result.fold, live.texts)
             if not application.ok:
-                logger.warning("[ProjectFold] %s: second answer failed %d checks; nothing written", run.slug,
-                               len(application.violations))
+                self._log_by_cap(run, "[ProjectFold] %s: second answer failed %d checks; nothing written", run.slug,
+                                 len(application.violations))
                 raise self._by_cap(run)
         await self._size_check(run, fold_ctx, application, live.texts)
         for relative in application.appends:            # the notes the output appends to, as they are now
@@ -398,7 +417,7 @@ class ProjectFoldTask:
         """One fold call within the dispatch deadline; any failure ends the delivery (`_Answer`)."""
         left = FOLD_DEADLINE_S - (self._monotonic() - run.started) - DEADLINE_RESERVE_S
         if left < self._agent_budget_s:
-            logger.warning("[ProjectFold] %s: %ds left, under one call's budget; no call", run.slug, int(left))
+            self._log_by_cap(run, "[ProjectFold] %s: %ds left, under one call's budget; no call", run.slug, int(left))
             raise self._by_cap(run)
         run.calls += 1
         try:
@@ -409,7 +428,7 @@ class ProjectFoldTask:
             logger.warning("[ProjectFold] %s: no fold agent: %s", run.slug, e)
             raise _Answer(SKIPPED)
         except Exception as e:      # a timeout, a provider error past the agent's own retries
-            logger.warning("[ProjectFold] %s: the call raised %s: %s", run.slug, type(e).__name__, e)
+            self._log_by_cap(run, "[ProjectFold] %s: the call raised %s: %s", run.slug, type(e).__name__, e)
             raise self._by_cap(run)
         if response.status is AgentStatus.SUCCESS and isinstance(response.result, FoldCallResult):
             return response.result
@@ -417,7 +436,7 @@ class ProjectFoldTask:
         if error.startswith(_AGENT_FAILED_PREFIX):
             error = error[len(_AGENT_FAILED_PREFIX):]
         code = error.split(":", 1)[0].strip()
-        logger.warning("[ProjectFold] %s: the call failed (%s)", run.slug, code or response.status.value)
+        self._log_by_cap(run, "[ProjectFold] %s: the call failed (%s)", run.slug, code or response.status.value)
         if code in (FOLD_STALE_FRAME, FOLD_NO_FRAME):
             raise _Answer(STALE_FRAME)
         if code == FOLD_NO_PROJECT:
@@ -427,6 +446,12 @@ class ProjectFoldTask:
         if code == FOLD_BAD_INPUT:
             raise _Answer(FAILED)
         raise self._by_cap(run)     # the prompt, an invalid answer, a transient error, a timeout, the breaker
+
+    @staticmethod
+    def _log_by_cap(run: _Run, message: str, *args: Any) -> None:
+        """A failure that `_by_cap` answers: WARNING while another delivery will try again (not an alert), ERROR on
+        the final one, which ends `failed` and is the one ops alerting picks up."""
+        (logger.warning if run.retry_count + 1 < MAX_FOLD_DELIVERIES else logger.error)(message, *args)
 
     @staticmethod
     def _by_cap(run: _Run) -> _Answer:
@@ -616,8 +641,8 @@ class _Applier:
         if missing and about <= missing:
             for path in sorted(self.missing):
                 if path not in self.applied.landed and path not in self.applied.skipped:
-                    await self._skip(path, f"the version of {ctx.relative(path)} the fold read is gone and the "
-                                           "fold's changes no longer apply to it; they were not written")
+                    await self._skip(path, _skip_warning(UIMessage.PROJECT_FOLD_WARN_SKIP_INPUT_GONE,
+                                                         file=ctx.relative(path)))
             return
         await self._stuck("base_failed")
         raise _Answer(FAILED)
@@ -691,14 +716,14 @@ class _Applier:
                 return
             live = await t._files.live(self.user_id, path)
             if live is None and self.pending.run_inputs.get(path, 0) > 0:
-                await self._skip(path, f"{relative} was deleted during the fold; not recreated")
+                await self._skip(path, _skip_warning(UIMessage.PROJECT_FOLD_WARN_SKIP_DELETED, file=relative))
                 return
             current, generation = live if live is not None else ("", 0)
             if append:      # appends commute: the same lines go onto the live version
                 text = self._text(self.base, path, current)
             elif path in self.missing:      # U5: no input to re-apply over; never re-applied blind
-                await self._recheck_failed(path, f"the version of {relative} the fold read is gone and the file "
-                                                 "changed since; the fold's changes to it were not written")
+                await self._recheck_failed(path, _skip_warning(UIMessage.PROJECT_FOLD_WARN_SKIP_GONE_CHANGED,
+                                                               file=relative))
                 return
             else:
                 recomputed = self._recompute(path, current)
@@ -706,9 +731,13 @@ class _Applier:
                 extras = extra_log_lines(self.pending.log_lines, recomputed.log_lines)
                 too_long = len("\n".join(extras).encode("utf-8")) > MAX_PATH_EXTRA_LOG_BYTES
                 if not recomputed.ok or too_long:
-                    why = _one_line(recomputed.violations) if not too_long else "its log lines are too long"
-                    await self._recheck_failed(path, f"the outside edit of {relative} was kept; the fold's changes "
-                                                     f"to it were not written ({why})")
+                    if too_long:
+                        warning = _skip_warning(UIMessage.PROJECT_FOLD_WARN_SKIP_OUTSIDE_LOGS, file=relative)
+                    else:
+                        checks = ", ".join(sorted({v.check.value for v in recomputed.violations}))
+                        warning = _skip_warning(UIMessage.PROJECT_FOLD_WARN_SKIP_OUTSIDE_CHECKS, file=relative,
+                                                checks=checks)
+                    await self._recheck_failed(path, warning)
                     return
                 if text is None:        # the outside edit already holds what the fold would write
                     await self._landed(path, generation)
@@ -734,7 +763,7 @@ class _Applier:
         the outside edit wins: the path is skipped with the warning."""
         if await self._nothing_landed() and await self.t._store.abandon_pending_fold(
                 self.user_id, self.project.slug, self.pending.fold_id):
-            logger.warning("[ProjectFold] %s: %s; abandoned", self.project.slug, warning)
+            logger.warning("[ProjectFold] %s: %s; abandoned", self.project.slug, _skip_log(warning))
             raise _Answer(ABANDONED)
         await self._skip(path, warning)
 
@@ -877,6 +906,7 @@ class _Applier:
         try:
             committed = await self.t._store.commit_cut(self.user_id, self.ctx.slug, cut)
         except ProjectContentTooLarge:
+            logger.error("[ProjectFold] %s: the cut is over the size the store takes", self.ctx.slug)
             await self.t._blocked(self.run_, "size")      # the pending fold stays; it re-applies once it fits
             raise _Answer(FAILED)
         except Exception as e:
@@ -885,10 +915,24 @@ class _Applier:
         if not committed:
             raise _Answer(DONE)
 
+    async def _warning_lines(self) -> List[str]:
+        """The warning lines in the owner's language: a line whose text is not rendered (no localization) is left out
+        and logged, never sent in English."""
+        notifications, user_id = self.t._notifications, self.user_id
+        out: List[Optional[str]] = []
+        for w in self.base.warnings:
+            if w.notice is None:
+                logger.error("[ProjectFold] %s: warning %s carries no owner notice", self.project.slug, w.check.value)
+                continue
+            out.append(await notifications.ui_text(user_id, w.notice, **dict(w.notice_fields)))
+        for _path, stored in sorted(self.applied.warnings.items()):
+            message, fields = _read_skip_warning(stored)
+            out.append(await notifications.ui_text(user_id, message, **fields) if message is not None else stored)
+        return [line for line in out if line]
+
     async def _warn(self) -> None:
         """One notice after the cut when the fold repaired a defect or left a path as it was."""
-        lines = [f"- {w.check.value}: {w.detail}" for w in self.base.warnings]
-        lines += [f"- {self.ctx.relative(path)}: {warning}" for path, warning in sorted(self.applied.warnings.items())]
+        lines = [f"- {line}" for line in await self._warning_lines()]
         if not lines:
             return
         shown = lines[:_MAX_NOTICE_LINES]

@@ -253,13 +253,15 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                         link_service=delivery.link_service, languages=languages,
                                         inactive_users=identity.inactive_users,
                                         project_target=ProjectSessionTarget(routing.channel_binding_adapter,
-                                                                            projects.sessions))
+                                                                            projects.sessions,
+                                                                            identity.user_repo))
     project_commands = build_project_commands(
         projects, workspace=container.workspace_service, workspace_store=container.workspace_store,
         bindings=routing.channel_binding_service, session_store=container.session_store,
         route=routing.overflow_callback, batch_size=batch_size_source(container.config_service),
         notification_state=notifications.state_repo, slack_client=notifications.slack_app.client,
-        main_setting=main_setting_source(container.config_service, container.context_builder))
+        main_setting=main_setting_source(container.config_service, container.context_builder),
+        users=identity.user_repo)
     device_auth = build_device_auth(db_client, env_config, session_service=identity.session_service,
                                     notification_service=notifications.service,
                                     oauth_redirect_uri=boot.auth_config.oauth_redirect_uri, cipher=boot.cipher,

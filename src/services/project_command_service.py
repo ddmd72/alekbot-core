@@ -10,7 +10,8 @@ else's primary (reminders and alerts must never land where members read); the ch
 other project. The binding is written conditionally (`bind_if_absent`): one that appeared after the check wins, and
 the reply says what is there now. A move unbinds the old channel before binding the new one (a crash between leaves no
 channel, never two); the binding is written before the record (§5.6, two stores). The channel's ordinary session is
-handed to the main consolidation on every BIND (an earlier failed hand-off retries).
+handed to the main consolidation on every BIND (an earlier failed hand-off retries), and so is every other user's
+session `{user}:{channel}` in it (each through their own user id; a failure there is logged, never the owner's reply).
 
 ADD validates the new composition, copies the module's skeleton, records the module on the project (refused while a
 fold's output is stored: the fold would re-apply it over the attach) and inserts the module's sections into the live
@@ -272,7 +273,9 @@ class ProjectCommandService:
         logger.info("[ProjectCommand] %s bound to project %s of %s (created=%s moved=%s already=%s)", channel_id, slug,
                     user_id[:8], created, moved, already)
         reply = main + self._members(info) + extra
-        return reply + await self._hand_off(user_id, channel_id)
+        reply = reply + await self._hand_off(user_id, channel_id)
+        await self._handoff.hand_off_others(user_id, channel_id)
+        return reply
 
     async def _write_binding(self, user_id: str, slug: str, channel_id: str) -> Optional[ProjectReply]:
         """Step 10: the conditional write. None when the channel now holds this project; else the reply for what it
@@ -426,6 +429,12 @@ class ProjectCommandService:
         slug = own.project_slug or ""
         queued = await self._folds.request(user_id, slug, FoldTrigger.UNBIND) if self._folds is not None else False
         if not await self._bindings.unbind_if(channel_id, kind=BINDING_KIND_PROJECT, owner=user_id, slug=slug):
+            # The binding changed under us; the record must not keep a channel this project no longer owns.
+            project = await self._store.get_project(user_id, slug)
+            if project is not None and project.bound_channel == channel_id:
+                await self._store.set_bound_channel(user_id, slug, None)
+                logger.info("[ProjectCommand] %s: unbind of %s lost a race; the record's channel cleared", channel_id,
+                            slug)
             return ProjectReply.of(UIMessage.PROJECT_NOT_BOUND)
         project = await self._store.get_project(user_id, slug)
         if project is not None and project.bound_channel == channel_id:

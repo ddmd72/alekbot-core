@@ -45,7 +45,7 @@ from datetime import date
 from enum import Enum
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
-from .project_checks import FoldCheck, FoldViolation
+from .project_checks import FoldCheck, FoldViolation, warning
 from .project_template import (
     EMPTY_FIELD,
     FIELD_SEPARATOR,
@@ -66,6 +66,7 @@ from .project_template import (
     split_fields,
 )
 from .project_views import LEITNER_INTERVALS_DAYS, Record, leitner_step
+from .ui_messages import UIMessage
 
 ALIAS_SEPARATOR = "; "
 INACTIVE_STATUS = "inactive"
@@ -412,28 +413,36 @@ def _quarantine(lines: List[str], ledger: LedgerFile, seen_text: Optional[str],
             kept.append(line)
             continue
         why = None
+        notice = UIMessage.PROJECT_FOLD_WARN_QUARANTINED_NO_ID
+        extra: Dict[str, str] = {}
         if found is None:
             why = f"is led by no {ledger.id_prefix} id"
+            extra = {"prefix": ledger.id_prefix}
         elif not is_canonical_id(found.group(1)):
             canonical = canonical_id(found.group(1))
             if not is_canonical_id(canonical) or canonical in taken:
                 why = f"is led by {found.group(1)}, whose canonical id is taken or impossible"
+                notice, extra = UIMessage.PROJECT_FOLD_WARN_QUARANTINED_ID_TAKEN, {"id": found.group(1)}
             else:
                 taken.add(canonical)
                 line = line[:found.start(1)] + canonical + line[found.end(1):]
-                warnings.append(FoldViolation(
+                warnings.append(warning(
                     FoldCheck.REGISTRY_ID_CANONICALISED,
-                    f"{ledger.path}: {found.group(1)} was written with a leading zero; renamed {canonical}"))
+                    f"{ledger.path}: {found.group(1)} was written with a leading zero; renamed {canonical}",
+                    UIMessage.PROJECT_FOLD_WARN_ID_CANONICALISED, path=ledger.path, old=found.group(1),
+                    new=canonical))
         elif (ledger.append_only and found.group(1) not in seen_ids
               and read_fields(found.group(2) or "", ledger.fields) is None):
             why = f"does not parse as {_shape(ledger)}, and an append-only row is never rewritten"
+            notice, extra = UIMessage.PROJECT_FOLD_WARN_QUARANTINED_UNPARSED, {"shape": _shape(ledger)}
         if why is None:
             kept.append(line)
             continue
         moved.append(line.strip())
-        warnings.append(FoldViolation(
+        warnings.append(warning(
             FoldCheck.REGISTRY_LINE_QUARANTINED,
-            f"{ledger.path}: line {line.strip()!r} {why}; moved to the log as [{QUARANTINED_TAG}], text kept"))
+            f"{ledger.path}: line {line.strip()!r} {why}; moved to the log as [{QUARANTINED_TAG}], text kept",
+            notice, path=ledger.path, line=repr(line.strip()), tag=QUARANTINED_TAG, **extra))
     return kept, moved
 
 
@@ -490,9 +499,10 @@ def _restore(lines: List[str], ledger: LedgerFile, seen: Mapping[str, str],
         positions = _positions(lines, ledger, record_id)
         if not positions:
             lines.insert(_insert_at(lines, ledger), seen_line)
-            warnings.append(FoldViolation(
+            warnings.append(warning(
                 FoldCheck.REGISTRY_RECORD_RESTORED,
-                f"{ledger.path}: {record_id} had been removed since the previous fold; restored as it was"))
+                f"{ledger.path}: {record_id} had been removed since the previous fold; restored as it was",
+                UIMessage.PROJECT_FOLD_WARN_RECORD_RESTORED, path=ledger.path, id=record_id))
         elif ledger.append_only and any(lines[i].strip() != seen_line.strip() for i in positions):
             edited[record_id] = [lines[i].strip() for i in positions if lines[i].strip() != seen_line.strip()]
             lines = _replace(lines, positions, seen_line)
@@ -510,9 +520,10 @@ def _uncorrected(lines: Sequence[str], ledger: LedgerFile, edited: Mapping[str, 
     violations: List[FoldViolation] = []
     for record_id, texts in edited.items():
         if record_id in corrected:
-            warnings.append(FoldViolation(
+            warnings.append(warning(
                 FoldCheck.REGISTRY_RECORD_RESTORED,
-                f"{ledger.path}: row {record_id} had been edited; restored, and a new row corrects it"))
+                f"{ledger.path}: row {record_id} had been edited; restored, and a new row corrects it",
+                UIMessage.PROJECT_FOLD_WARN_ROW_RESTORED, path=ledger.path, id=record_id))
             continue
         violations.append(FoldViolation(
             FoldCheck.REGISTRY_ROW_CHANGED,
@@ -572,10 +583,13 @@ def _own_code_fields(lines: List[str], ledger: LedgerFile, seen: _Seen, fold_dat
             changed = [(s, a) for s, a, b in zip(ledger.fields, values, fixed) if a != b]
             invalid = [s.name for s, a in changed if not _code_field_ok(s, a)]
             what = f"an invalid {invalid}" if invalid else f"{[s.name for s, _ in changed]} changed"
+            names = ", ".join(invalid if invalid else [s.name for s, _ in changed])
             out[index] = join_fields(record[0], fixed)
-            warnings.append(FoldViolation(
+            warnings.append(warning(
                 FoldCheck.REGISTRY_CODE_FIELD_RESET,
-                f"{ledger.path}: {record[0]} had {what}; reset to what code last wrote (code owns these fields)"))
+                f"{ledger.path}: {record[0]} had {what}; reset to what code last wrote (code owns these fields)",
+                UIMessage.PROJECT_FOLD_WARN_CODE_FIELD_INVALID if invalid
+                else UIMessage.PROJECT_FOLD_WARN_CODE_FIELD_CHANGED, path=ledger.path, id=record[0], fields=names))
     return out
 
 
