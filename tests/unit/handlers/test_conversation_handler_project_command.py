@@ -144,7 +144,15 @@ FIELDS = {
     "ADD_FILE_EXISTS": {"path": "review.md"},
     "MODULE_ADDED": {"module": "learning", "slug": "garden-plan", "files": "`review.md`"},
     "UNBOUND": {"slug": "garden-plan"}, "UNBOUND_FOLD_NOT_QUEUED": {"slug": "garden-plan"},
-    "NOT_AVAILABLE_YET": {"word": "model"},
+    "TALK_INSTEAD": {"word": "model"},
+    "NEW_DRAFT_HERE": {"slug": "garden-plan", "heading": "Brief"},
+    "NEW_DRAFT_NO_CHANNEL": {"slug": "garden-plan", "heading": "Standard"},
+    "NEW_TYPE_LINE": {"type": "goal", "reason": "it ends"},
+    "NEW_MODULES_LINE": {"modules": "learning", "reason": "the work keeps returning to sources"},
+    "NEW_MODEL_LINE": {"model": "claude · eco", "cost": "low", "ratio": "x0.5", "reason": "short turns"},
+    "BIND_DRAFT": {"slug": "garden-plan", "reason": "this channel is for the garden"},
+    "CREATED_NO_CHANNEL": {"slug": "garden-plan", "template": "goal"}, "PROPOSAL_EXISTS": {"slug": "garden-plan"},
+    "PROPOSAL_NO_PROJECT": {"slug": "garden-plan"}, "PROPOSAL_CHANGED": {"reason": "the tier is not offered"},
     "TEXT_DRAFT_TURN": {"slug": "garden-plan", "part": "section Brief"},
     "TEXT_DRAFT_FOLD": {"slug": "garden-plan", "part": "section Brief"},
     "TEXT_REASON_LINE": {"reason": "the goal moved to spring"}, "TEXT_PART_BRIEF": {"heading": "Brief"},
@@ -171,8 +179,25 @@ PROJECT_DRAFT_KEYS = [
 ]
 
 
+PROJECT_PROPOSAL_KEY_NAMES = {
+    "PROJECT_TALK_INSTEAD", "PROJECT_NEW_DRAFT_HERE", "PROJECT_NEW_DRAFT_NO_CHANNEL", "PROJECT_NEW_TYPE_LINE",
+    "PROJECT_NEW_MODULES_LINE", "PROJECT_NEW_MODULES_NONE", "PROJECT_NEW_MODEL_LINE", "PROJECT_COST_LOW",
+    "PROJECT_COST_MEDIUM", "PROJECT_COST_HIGH", "PROJECT_COST_VERY_HIGH", "PROJECT_COST_UNKNOWN", "PROJECT_BIND_DRAFT",
+    "PROJECT_CREATE_HERE_BUTTON", "PROJECT_CREATE_NO_CHANNEL_BUTTON", "PROJECT_BIND_HERE_BUTTON",
+    "PROJECT_CREATED_NO_CHANNEL", "PROJECT_PROPOSAL_STALE", "PROJECT_PROPOSAL_EXISTS", "PROJECT_PROPOSAL_NO_PROJECT",
+    "PROJECT_PROPOSAL_CHANGED",
+}
+
+
 def test_the_new_keys_are_the_documented_ones():
-    assert len(NEW_KEYS) == 62
+    # 82 = the 62 below, less PROJECT_NOT_AVAILABLE_YET (replaced by PROJECT_TALK_INSTEAD: `$project model|brief|rules`
+    # now tell the owner to say what he wants, alek-ops design project_conversational_management.md), plus the 21 keys of
+    # the projects specialist's proposals, pinned by name.
+    assert len(NEW_KEYS) == 82
+    assert "PROJECT_NOT_AVAILABLE_YET" not in UIMessage.__members__
+    new_names = {m.name for m in NEW_KEYS}
+    assert len(PROJECT_PROPOSAL_KEY_NAMES) == 21 and PROJECT_PROPOSAL_KEY_NAMES <= new_names
+    assert len(new_names - PROJECT_PROPOSAL_KEY_NAMES) == 61
     # The 48th: the notice of an owner turn whose project record could not be read (no model runs). Each locale has its
     # own text, read from the locale module itself so a fallback to English cannot stand in for a missing one.
     from src.locales import en, es, fr, uk
@@ -183,6 +208,10 @@ def test_the_new_keys_are_the_documented_ones():
     # project_owner_texts_by_draft.md), each present in every locale module itself.
     assert all(key in NEW_KEYS for key in PROJECT_DRAFT_KEYS) and len(set(PROJECT_DRAFT_KEYS)) == 14
     assert all(mod.UI_STRINGS.get(key.value) for key in PROJECT_DRAFT_KEYS for mod in (en, uk, fr, es))
+    # The 21 proposal keys: each present in every locale module itself, and each in the per-locale format check below.
+    assert all(mod.UI_STRINGS.get(UIMessage[name].value) for name in PROJECT_PROPOSAL_KEY_NAMES
+               for mod in (en, uk, fr, es))
+    assert {m.name for m in PROPOSAL_KEYS} == PROJECT_PROPOSAL_KEY_NAMES
 
 
 # --- `$project save CODE` (decision project_owner_texts_by_draft.md) ----------------------------------------------------
