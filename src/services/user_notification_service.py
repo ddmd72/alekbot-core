@@ -398,7 +398,7 @@ class UserNotificationService:
 
         Always resolves to the primary/last-active channel - there is no
         channel_id_override/session_id to thread through. Lelik has no
-        CompanionRecord store (RFC §4.9), so this history append is the only
+        companion memory store (RFC §4.9), so this history append is the only
         durable trace a call ever leaves.
         """
         note = f"{CALL_NOTE_PREFIX}{summary}"

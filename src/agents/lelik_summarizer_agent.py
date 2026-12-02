@@ -1,8 +1,7 @@
 """
 LelikSummarizerAgent — the voice companion's (Lelik's) extractor
 (RFC docs/10_rfcs/VOICE_COMPANION_RFC.md §4.9). Same architectural slot
-TutorExtractorAgent fills for the tutor companion and ConsolidationAgent
-fills for Alek: constructed fresh per call by
+ConsolidationAgent fills for Alek: constructed fresh per call by
 composition/companion_extractor_runner.py (services/ cannot import agents/
 directly — REQ-ARCH-22), never cached or registered with the coordinator,
 not manifest-registered (never reached via delegate_to_specialist).
@@ -12,8 +11,7 @@ this always runs as a separate cheap-tier model, never Lelik itself (RFC
 §4.9). Its output is one JSON object {"title", "summary"} (OUTPUT_FORMAT_LELIK_SUMMARIZER):
 summary is the note posted to the caller's chat or opening a saved call file,
 title names that file (RFC docs/10_rfcs/VOICE_CALL_LIVE_TEXT_RFC.md §4.11). A
-call summary has no records to extract (Lelik has no CompanionRecord store per
-RFC §4.9), so "records" is always an empty list, fixed in code — never asked of
+call summary has no records to extract (Lelik has no companion memory store, RFC §4.9), so "records" is always an empty list, fixed in code — never asked of
 the LLM, never parsed from it. No multi-turn tool loop, no
 dedup-search-before-write; the only repeat is the parse retry.
 
