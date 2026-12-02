@@ -151,6 +151,10 @@ wrapper. The block is rebuilt only when the generation, the snapshot's revision 
 owner's Brief save), the `rules.md` generation or the procedure text changes: one record read and one workspace listing
 per turn. The live `state.md` never reaches the prompt between folds; an owner's Brief save replaces that section in
 the snapshot too (`replace_state_snapshot`, refused while a fold's output is stored: that fold's cut carries it).
+While the record's generation is 0 (the project was never folded) the block carries one comment line saying this is
+the project's first session, nothing is set up beyond what it was created with, and the first session in
+`project_skill` applies (`render_project_block(..., generation=)`, keyword-only). The generation is part of the stamp
+the block is held by, so the line leaves with the first cut and the block stays one cached unit per generation.
 
 ### 4. The fold
 
@@ -240,7 +244,21 @@ project channel; `$geo` refuses it like any bound channel.
 composed bare, with each module and with all modules: a package that does not compose fails startup. A project's
 template is `ProjectPackages.compose` (the shared core, the type pack, the modules before Handoff,
 `src/domain/project_composition.py::compose_template`); the fold's inputs and checks read the composed template.
-Built: the Goal and Area types, the Catalogue and Learning modules.
+Built: the Goal and Area types, the Catalogue and Learning modules. The Goal skeleton's Brief is `Purpose`, `Done when`,
+`Resources`, `Out of scope`, `Constraints`; the Area's Standard is `Purpose`, `Standard to keep`, `Out of scope`,
+`Constraints` (the specialist's catalogue reads these starting shapes from the skeletons).
+
+The type `SKILL.md` texts make the bot the project's lead (alek-ops design `project_lead_rails.md`): it holds the
+agenda, brings what this kind of work needs, explains why, and proposes concretely; the owner corrects. The gates are
+stated once as facts, since code keeps them: the Brief changes only on the owner's Save of a draft, the status only on
+his word, `state.md` and `log.md` only by the fold (`workspace.is_fold_owned_path`), the setup only through the
+projects specialist's button. A first-session section gives the ground to cover (Goal: result, Done when, dated
+milestones, where things stand, method, obstacles, resources, first step and rhythm; Area: coverage, standard,
+current state, signs of slipping, checks and cadence, first topics or spawned goals, first step) as territory, keyed on
+the block's first-session line or a state with no plan yet; the Brief/Standard is drafted whole with
+`propose_project_text`, open parts filled with proposals the reason names. The type `FOLD.md` texts match the fold
+token: the fold never writes the owner-only section and proposes an `owner_drafts` entry when the owner's turns
+settled a change no draft shown in the session carries.
 
 ### 7. Project drafts and the owner's texts (Brief, `rules.md`)
 

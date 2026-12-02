@@ -672,6 +672,17 @@ model|brief|rules` answer "tell me in the project's channel; I'll propose it". T
 built by code (built packages only; `MODEL_TIERS` and `billing.py` prices with fixed class thresholds). Map:
 `docs/05_building_blocks/project_channels/ENGINEERING.md` § 8.
 
+**Delta as built (2026-12-02, the lead rails).** The bot leads a project instead of mirroring the owner (alek-ops
+design `project_lead_rails.md`). The type skills open with that role and state the code-kept gates once (Save on a
+draft, status on the owner's word, `state.md`/`log.md` refused to the agent's tool, setup changes through the projects
+specialist) in place of the fences that repeated them; a first-session section sets the project up from the owner's
+opening message, and a later-session section holds the plan against the milestones. The Brief (and an Area's
+Standard) is drafted whole, the owner's settled points in his words and every open part a proposal named in the
+reason; the specialist proposes the Brief the same way. The project block says when the project was never folded
+(generation 0), so the first-session setup keys on code, not on the skeleton's placeholders. The Goal Brief gains a
+`Resources` line. The type `FOLD.md` texts follow the fold token's `owner_drafts`: the fold proposes, never writes,
+the owner-only section.
+
 ### 5.7 Templates: project types and modules
 
 **Why types, not topics.** A template named after a topic (an olympiad, a novel) fits one project and is rebuilt for
