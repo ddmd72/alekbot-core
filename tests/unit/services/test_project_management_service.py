@@ -533,14 +533,27 @@ async def test_the_same_change_twice_in_one_session_is_refused(room):
 
 
 async def test_saving_a_model_switches_it_now_and_announces_it_and_the_fresh_option_folds(room):
+    # The fresh-start fix (a0b170d70): [Switch] applies at once and announces; [Switch and start fresh] queues the
+    # `new` fold and waits for its cut (the setting is pending, nothing announced yet; the cut is pinned in
+    # test_project_fold_task.py).
     queue, tasks = make_task_queue()
     room.commands._folds = ProjectFoldScheduler(queue, room.store)
     stored = await room.service.propose_model(U, here(), **model_args(offer_fresh_start=True))
-    saved = await room.saves.save(U, stored.code, FRESH_START)
-    assert saved.reply.messages() == (M.PROJECT_MODEL_SWITCHED_FRESH,)
+    saved = await room.saves.save(U, stored.code)
+    assert saved.reply.messages() == (M.PROJECT_MODEL_SWITCHED,)
     project = await room.store.get_project(U, SLUG)
     assert (project.execution.provider, project.execution.tier, project.model_notice) == ("openai",
                                                                                           PerformanceTier.ECO, True)
+    assert project.pending_execution is None
+    assert [b for t, b in tasks.worker_tasks() if t == "project_fold"] == []
+    fresh = await room.service.propose_model(U, here(), **model_args(
+        tier="performance", offer_fresh_start=True, reason="Harder work now.",
+        trade_off="A higher price for deeper answers."))
+    saved = await room.saves.save(U, fresh.code, FRESH_START)
+    assert saved.reply.messages() == (M.PROJECT_MODEL_SWITCHED_FRESH,)
+    project = await room.store.get_project(U, SLUG)
+    assert (project.execution.provider, project.execution.tier) == ("openai", PerformanceTier.ECO)   # not yet
+    assert project.pending_execution == ProjectExecutionSetting(provider="openai", tier=PerformanceTier.PERFORMANCE)
     assert [b["trigger"] for t, b in tasks.worker_tasks() if t == "project_fold"] == ["new"]
 
 
