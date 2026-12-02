@@ -156,7 +156,9 @@ async def test_a_correction_reads_the_places_open_proposal_where_the_turn_is(wor
 @pytest.mark.parametrize("channel, channel_type, bound, names", [
     (P1, "channel", False, ["get_project", "list_projects", "propose_new_project", "propose_bind"]),
     (DM, "im", False, ["get_project", "list_projects", "propose_new_project"]),
-    (P2, "channel", True, ["get_project", "list_projects"]),
+    # S2-S5 (alek-ops design project_conversational_management.md): the project's own channel offers its four changes.
+    (P2, "channel", True, ["get_project", "list_projects", "propose_module_attach", "propose_module_detach",
+                           "propose_model", "propose_unbind"]),
 ])
 async def test_a_place_offers_its_own_tools(world, channel, channel_type, bound, names):
     if bound:
