@@ -117,3 +117,33 @@ async def test_store_draft_takes_the_first_free_code_of_its_user_and_gives_up_af
     drawn = []
     assert await store.repo.store_draft(draft(), lambda: drawn.append("ab12") or "ab12") is None
     assert len(drawn) == MAX_CODE_ATTEMPTS and sorted(store.docs) == ["u1:ab12", "u1:cd34"]
+
+
+# --- the projects specialist's proposal records (the repeat guard and the latest proposal of a place) --------------
+
+async def test_a_proposal_is_claimed_once_and_again_only_after_it_expired(store, monkeypatch):
+    assert await store.repo.claim_proposal("u1", "k1") is True
+    assert await store.repo.claim_proposal("u1", "k1") is False
+    assert await store.repo.claim_proposal("u2", "k1") is True       # another owner's record
+    assert store.docs["u1#proposal#k1"] == {"created_at": NOW, "expires_at": NOW + timedelta(days=7)}
+    later = NOW + timedelta(days=7)
+    pin_datetime(monkeypatch, firestore_project_draft_repository, later)
+    assert await store.repo.claim_proposal("u1", "k1") is True       # expired, not yet swept
+    assert store.docs["u1#proposal#k1"]["expires_at"] == later + timedelta(days=7)
+
+
+async def test_the_latest_proposal_of_a_place_replaces_the_earlier_one_and_expires(store, monkeypatch):
+    assert await store.repo.current_proposal("u1", "slack:C1") is None
+    await store.repo.set_current_proposal("u1", "slack:C1", "ab12")
+    await store.repo.set_current_proposal("u1", "slack:C1", "cd34")
+    assert await store.repo.current_proposal("u1", "slack:C1") == "cd34"
+    assert await store.repo.current_proposal("u2", "slack:C1") is None
+    assert store.docs["u1#current#slack:C1"] == {"code": "cd34", "created_at": NOW,
+                                                  "expires_at": NOW + timedelta(days=7)}
+    pin_datetime(monkeypatch, firestore_project_draft_repository, NOW + timedelta(days=7))
+    assert await store.repo.current_proposal("u1", "slack:C1") is None
+
+
+async def test_a_proposal_record_is_never_read_as_a_draft(store):
+    await store.repo.set_current_proposal("u1", "slack:C1", "ab12")
+    assert await store.repo.get_draft("u1", "current#slack:C1") is None

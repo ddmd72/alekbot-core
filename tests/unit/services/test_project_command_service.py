@@ -826,3 +826,110 @@ async def test_without_a_channel_info_port_the_other_bind_rules_still_hold(world
     world.service._channel_info = None
     assert (await world.run(f"project {SLUG} goal")).messages() == (M.PROJECT_PRIMARY_REFUSED,)
     assert (await world.run(f"project {SLUG} goal", channel_type="mpim")).messages() == (M.PROJECT_DM_REFUSED,)
+
+
+# ------------------------------------------------------------------------------------------------ the projects specialist's saves
+
+from src.domain.project_proposal import NewProject  # noqa: E402
+
+CHOSEN = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.ECO, thinking_effort="low")
+BRIEF = "Purpose: a herb bed by May.\nDone when: the bed is planted.\nOut of scope: -\nConstraints: -"
+
+
+def new_project(project_type="goal", modules=()) -> NewProject:
+    return NewProject(project_type=project_type, modules=tuple(modules), brief=BRIEF, execution=CHOSEN)
+
+
+async def test_bind_refusal_is_the_bind_checks_of_a_channel(world):
+    assert await world.service.bind_refusal("u1", "slack", P1, "channel") is None
+    assert (await world.service.bind_refusal("u1", "slack", DM, "im")).messages() == (M.PROJECT_DM_REFUSED,)
+    assert (await world.service.bind_refusal("u1", "slack", "C0GONE", "channel")).messages() == (
+        M.PROJECT_CHECK_FAILED,)          # the channel lookup failed: refused, never bound
+
+
+async def test_create_here_writes_the_brief_and_the_chosen_execution_and_binds_the_channel(world):
+    applied = await world.service.create_here("u1", "slack", P1, "channel", SLUG, new_project(
+        modules=[AttachedModule(name="learning")]))
+    assert applied.done and applied.reply.messages()[:2] == (M.PROJECT_CREATED, M.PROJECT_MEMBERS)
+    project = await world.store.get_project("u1", SLUG)
+    assert (project.execution, project.bound_channel, project.modules) == (CHOSEN, P1, [AttachedModule(name="learning")])
+    state = world.files()[f"projects/{SLUG}/state.md"]
+    assert f"## Brief\n{BRIEF}\n\n## Focus" in state
+    assert await world.store.get_state_snapshot("u1", SLUG) == state
+    assert await world.binding() == project_binding()
+
+
+async def test_create_here_refuses_a_project_that_exists_by_then_and_binds_nothing(world):
+    await world.existing()
+    applied = await world.service.create_here("u1", "slack", P1, "channel", SLUG, new_project())
+    assert not applied.done and applied.reply == ProjectReply.of(M.PROJECT_PROPOSAL_EXISTS, slug=SLUG)
+    assert await world.binding() is None
+
+
+async def test_create_here_in_a_channel_no_longer_fit_writes_nothing(world):
+    world.lookup.channels[P1] = info(P1, visibility=ChannelVisibility.PUBLIC)
+    applied = await world.service.create_here("u1", "slack", P1, "channel", SLUG, new_project())
+    assert not applied.done and applied.reply.messages() == (M.PROJECT_PUBLIC_REFUSED,)
+    assert (world.files(), await world.store.get_project("u1", SLUG)) == ({}, None)
+
+
+async def test_create_here_after_a_failed_binding_read_is_a_check_failure(world):
+    async def boom(channel_id):
+        raise RuntimeError("down")
+    world.adapter.get = boom
+    applied = await world.service.create_here("u1", "slack", P1, "channel", SLUG, new_project())
+    assert not applied.done and applied.reply.messages() == (M.PROJECT_CHECK_FAILED,)
+
+
+async def test_create_unbound_creates_the_project_with_no_channel(world):
+    applied = await world.service.create_unbound("u1", SLUG, new_project("area"))
+    assert applied.done
+    assert applied.reply == ProjectReply.of(M.PROJECT_CREATED_NO_CHANNEL, slug=SLUG, template="area")
+    project = await world.store.get_project("u1", SLUG)
+    assert (project.template, project.execution, project.bound_channel) == ("area", CHOSEN, None)
+    assert BRIEF in world.files()[f"projects/{SLUG}/state.md"]
+    assert await world.binding() is None
+
+
+@pytest.mark.parametrize("setup, expected", [
+    ("exists", M.PROJECT_PROPOSAL_EXISTS), ("folder", M.PROJECT_FOLDER_TAKEN), ("type", M.PROJECT_TYPE_UNKNOWN)])
+async def test_create_unbound_refusals_write_nothing_new(world, setup, expected):
+    project_type = "goal"
+    if setup == "exists":
+        await world.existing()
+    elif setup == "folder":
+        world.ws.seed("u1", f"projects/{SLUG}/notes.md", "mine")
+    else:
+        project_type = "work"
+    applied = await world.service.create_unbound("u1", SLUG, new_project(project_type))
+    assert not applied.done and applied.reply.messages() == (expected,)
+    assert f"projects/{SLUG}/state.md" not in world.files()
+
+
+async def test_create_unbound_refuses_a_brief_the_type_has_no_section_for(world, monkeypatch):
+    from src.services import project_command_service
+    def no_section(state, template, brief):
+        raise project_command_service.TemplateError("the type's state.md has no owner-only section for the brief")
+    monkeypatch.setattr(project_command_service, "with_brief", no_section)
+    applied = await world.service.create_unbound("u1", SLUG, new_project())
+    assert not applied.done and applied.reply.messages() == (M.PROJECT_CREATE_REFUSED,)
+
+
+async def test_bind_here_moves_an_existing_project_to_this_channel(world):
+    await world.existing(bound_channel=P2)
+    applied = await world.service.bind_here("u1", "slack", P1, "channel", SLUG)
+    assert applied.done and applied.reply.messages()[0] is M.PROJECT_MOVED
+    assert (await world.binding(P1), await world.binding(P2)) == (project_binding(), None)
+
+
+async def test_bind_here_of_a_project_that_is_gone_is_refused(world):
+    applied = await world.service.bind_here("u1", "slack", P1, "channel", SLUG)
+    assert not applied.done and applied.reply == ProjectReply.of(M.PROJECT_PROPOSAL_NO_PROJECT, slug=SLUG)
+    assert await world.binding() is None
+
+
+@pytest.mark.parametrize("command, word", [("project model", "model"), ("project brief x", "brief"),
+                                           ("project rules", "rules")])
+async def test_model_brief_and_rules_tell_the_owner_to_say_what_he_wants_and_read_nothing(world, command, word):
+    reply = await world.run(command, channel="777", platform="telegram")
+    assert reply == ProjectReply.of(M.PROJECT_TALK_INSTEAD, word=word)

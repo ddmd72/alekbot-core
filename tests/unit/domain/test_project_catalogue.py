@@ -1,0 +1,39 @@
+"""The catalogue the projects specialist proposes from (`domain/project_catalogue.py`): built from the shipped packages,
+each type and module with its purpose and its parameters, and the types not built named as such."""
+import pytest
+
+from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
+from src.domain.project_catalogue import package_purpose, render_catalogue, section_text
+
+PACKAGES = load_project_packages(PROJECT_PACKAGES_ROOT)
+
+
+def test_the_shipped_catalogue_lists_every_built_type_and_module_with_its_purpose_and_parameters():
+    text = render_catalogue(PACKAGES)
+    assert ("- type goal: How to work in a Goal project channel - work toward one result, with the plan kept honest "
+            "against progress.") in text
+    assert "Its owner-only section is 'Brief', which starts as: Purpose: - | Done when: - | Out of scope: - | " \
+           "Constraints: -." in text
+    assert "- module catalogue: A catalogue is a registry file of this project" in text
+    assert "It takes parameters: kind (required), fields (a list of values), prefix." in text
+    assert "- module learning: Learning is attached to this project because" in text
+    assert "It takes no parameters." in text
+    assert text.splitlines()[-1] == "Not built yet, so never proposed: the types case, work."
+
+
+@pytest.mark.parametrize("raw, purpose", [
+    ("---\nname: x\ndescription: Keeps a thing.\n---\n# Title\n\nBody.", "Keeps a thing."),
+    ("---\nname: x\n---\n# Title\n\nBody.", ""),
+    ("# Title\n\nFirst line\nsecond line.\n\nNext paragraph.", "First line second line."),
+    ("# Title\n# Sub\n\nOnly one.", "Only one."),
+    ("", ""),
+])
+def test_the_purpose_is_the_front_matter_description_or_the_first_paragraph(raw, purpose):
+    assert package_purpose(raw) == purpose
+
+
+def test_a_section_is_read_up_to_the_next_heading_and_a_missing_one_is_none():
+    text = "## Brief\n\nPurpose: -\n\n## Focus\nx"
+    assert section_text(text, "Brief") == "Purpose: -"
+    assert section_text(text, "Focus") == "x"
+    assert section_text(text, "Due") is None

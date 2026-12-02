@@ -1,0 +1,250 @@
+"""The projects specialist (`agents/projects_agent.py`; alek-ops design project_conversational_management.md, slice S1)
+over a scripted model and the world of `tests/support/project_management_world.py`: the gate before any model call,
+the state block the model reads, the tools a place offers, the stored proposal and its delivery item, and the answer
+composed from the tool record."""
+import asyncio
+from typing import Any, Dict, Iterator, Optional
+
+import pytest
+
+from src.agents.projects_agent import ProjectsAgent, compose_answer
+from src.domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentStatus
+from src.domain.llm import PROMPT_CACHE_BOUNDARY
+from src.domain.project_draft import ProjectDraftKind
+from src.domain.project_draft_receipt import PROJECT_DRAFT_DELIVERY
+from src.domain.project_management_texts import (
+    ANSWER_CUT_BEFORE_ANY_TOOL,
+    ANSWER_UNAVAILABLE_PLACE,
+    ANSWER_UNAVAILABLE_SYSTEM,
+    ANSWER_UNAVAILABLE_TURN,
+    ERROR_FAILED,
+)
+from src.infrastructure.agent_coordinator import AgentCoordinator
+from src.infrastructure.agent_manifest import PROJECTS
+from tests.support.project_management_world import DM, P1, P2, SLUG, U, ManagementWorld, new_args
+from tests.support.scripted_llm import RoutedLLM, ScriptedLLM, execution_context, text, tool_results, tools
+from tests.support.tool_e2e import StubPromptBuilder
+
+PROMPT = "PROJECTS SPECIALIST PROMPT"
+INSTRUCTION = "I want to plan a herb bed by May and remember what each herb needs."
+_KEEP = object()
+
+
+def rig(llm, world: Optional[ManagementWorld], *, service: Any = _KEEP, prompt_builder=None,
+        monotonic=None) -> ProjectsAgent:
+    agent = ProjectsAgent(
+        config=AgentConfig(agent_id=f"{PROJECTS.agent_id}_{U}", agent_type=PROJECTS.agent_type, timeout_ms=120_000),
+        execution_context=execution_context(llm, PROJECTS.agent_type),
+        service=(world.service if world is not None else None) if service is _KEEP else service,
+        prompt_builder=prompt_builder if prompt_builder is not None else StubPromptBuilder(PROMPT),
+        **({"monotonic": monotonic} if monotonic is not None else {}))
+    agent.coordinator = AgentCoordinator()
+    return agent
+
+
+def message(query: str = INSTRUCTION, *, channel: str = P1, channel_type: str = "channel",
+            **over: Any) -> AgentMessage:
+    ctx: Dict[str, Any] = {
+        "user_id": U, "account_id": "a1", "session_id": f"{U}:{channel}", "origin_platform": "slack",
+        "origin_channel_id": channel, "metadata": {"channel_type": channel_type}, "interactive_delivery": True,
+        AgentCoordinator.CALL_CHAIN_KEY: [PROJECTS.agent_id],
+    }
+    for key, value in over.items():
+        if value is None:
+            ctx.pop(key, None)
+        else:
+            ctx[key] = value
+    return AgentMessage.create(sender="coordinator", recipient=f"{PROJECTS.agent_id}_{U}", intent=AgentIntent.QUERY,
+                               payload={"query": query, "intent": "manage_project"}, context=ctx)
+
+
+@pytest.fixture
+async def world(kit_db):
+    return await ManagementWorld(kit_db).start()
+
+
+def _tool_names(llm) -> list:
+    return [t["name"] for t in llm.requests[0].tools]
+
+
+# ------------------------------------------------------------------------------------------------ the gate
+
+@pytest.mark.parametrize("over, line", [
+    ({"interactive_delivery": None}, ANSWER_UNAVAILABLE_TURN),                                # not the owner's chat turn
+    ({AgentCoordinator.CALL_CHAIN_KEY: ["smart_agent", PROJECTS.agent_id]}, ANSWER_UNAVAILABLE_TURN),
+    ({"origin_platform": "telegram"}, ANSWER_UNAVAILABLE_TURN),
+    ({"user_id": None}, ANSWER_UNAVAILABLE_TURN),
+])
+async def test_a_run_outside_the_owners_slack_turn_is_refused_before_any_model_call(world, over, line):
+    llm = ScriptedLLM([])
+    response = await rig(llm, world).execute(message(**over))
+    assert (response.status, response.result, response.delivery_items) == (AgentStatus.SUCCESS, line, [])
+    assert llm.requests == []
+
+
+async def test_a_deployment_without_projects_says_so(world):
+    llm = ScriptedLLM([])
+    response = await rig(llm, None).execute(message())
+    assert response.result == ANSWER_UNAVAILABLE_SYSTEM and llm.requests == []
+
+
+async def test_a_place_where_projects_are_not_managed_is_refused(world):
+    llm = ScriptedLLM([])
+    response = await rig(llm, world).execute(message(channel="D0OTHER", channel_type="im"))
+    assert response.result == ANSWER_UNAVAILABLE_PLACE and llm.requests == []
+
+
+async def test_an_empty_instruction_is_a_failure(world):
+    response = await rig(ScriptedLLM([]), world).execute(message("  "))
+    assert response.status == AgentStatus.FAILED
+
+
+async def test_a_prompt_that_cannot_be_built_is_a_failure(world):
+    class Broken(StubPromptBuilder):
+        async def build_for_agent(self, **kwargs: Any) -> str:  # type: ignore[override]
+            raise RuntimeError("no token")
+    llm = ScriptedLLM([])
+    response = await rig(llm, world, prompt_builder=Broken()).execute(message())
+    assert response.status == AgentStatus.FAILED and llm.requests == []
+
+
+async def test_a_place_that_cannot_be_read_answers_the_error_line(world):
+    async def boom(*args):
+        raise RuntimeError("down")
+    world.service.place = boom
+    llm = ScriptedLLM([])
+    response = await rig(llm, world).execute(message())
+    assert response.result == ERROR_FAILED and llm.requests == []
+
+
+async def test_a_cost_table_that_cannot_be_read_answers_the_error_line(world):
+    async def boom(user_id):
+        raise RuntimeError("down")
+    world.service.cost_table = boom
+    response = await rig(ScriptedLLM([]), world).execute(message())
+    assert response.result == ERROR_FAILED
+
+
+# ------------------------------------------------------------------------------------------------ what the model reads
+
+async def test_the_model_reads_the_place_the_catalogue_and_the_cost_table_after_the_cache_boundary(world):
+    builder = StubPromptBuilder(PROMPT)
+    llm = ScriptedLLM([text("Tell me more about the bed.")])
+    await rig(llm, world, prompt_builder=builder).execute(message())
+    system = llm.requests[0].system_instruction
+    head, state = system.split(PROMPT_CACHE_BOUNDARY)
+    assert head.strip() == PROMPT
+    assert [s in state for s in ("WHERE THIS TURN IS", "WHAT CAN BE BUILT", "MODELS AND THEIR COST")] == [True] * 3
+    assert "The owner's main Smart setting: provider claude, tier balanced" in state
+    assert builder.calls[0]["include_biographical"] is False and builder.calls[0]["include_directives"] is False
+    assert llm.requests[0].messages[0].parts[0].text == INSTRUCTION
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+@pytest.mark.parametrize("channel, channel_type, bound, names", [
+    (P1, "channel", False, ["get_project", "list_projects", "propose_new_project", "propose_bind"]),
+    (DM, "im", False, ["get_project", "list_projects", "propose_new_project"]),
+    (P2, "channel", True, ["get_project", "list_projects"]),
+])
+async def test_a_place_offers_its_own_tools(world, channel, channel_type, bound, names):
+    if bound:
+        await world.existing(bound_channel=P2)
+    llm = ScriptedLLM([text("ok")])
+    await rig(llm, world).execute(message(channel=channel, channel_type=channel_type))
+    assert _tool_names(llm) == names
+
+
+# ------------------------------------------------------------------------------------------------ the run
+
+async def test_a_proposal_is_stored_and_posted_and_the_answer_carries_every_result_and_the_note(world):
+    llm = ScriptedLLM([tools(("propose_new_project", new_args())), text("I proposed a herb-bed goal.")])
+    response = await rig(llm, world).execute(message())
+    [item] = response.delivery_items
+    assert (item.type, item.data["code"], item.data["text"]) == (PROJECT_DRAFT_DELIVERY, "ab12", new_args()["brief"])
+    assert world.stored_drafts()["u1:ab12"]["kind"] == ProjectDraftKind.CREATE.value
+    (name, result), = tool_results(llm)
+    assert name == "propose_new_project" and result.startswith(f"Tool note: Done. The proposal of project {SLUG}")
+    assert response.result.endswith("The projects specialist's note:\nI proposed a herb-bed goal.")
+    assert result in response.result
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+async def test_a_refused_proposal_reaches_the_model_and_posts_nothing(world):
+    llm = ScriptedLLM([tools(("propose_new_project", new_args(slug="Bad Name"))), text("The name was refused.")])
+    response = await rig(llm, world).execute(message())
+    (_, result), = tool_results(llm)
+    assert result.startswith("Tool note: proposal refused") and response.delivery_items == []
+    assert world.stored_drafts() == {}
+
+
+async def test_reads_and_a_bind_go_through_the_service(world):
+    await world.existing(bound_channel=P2)
+    llm = ScriptedLLM([tools(("get_project", {"slug": SLUG}), ("list_projects", {})),
+                       tools(("propose_bind", {"slug": SLUG, "reason": "You said this channel is for it."})),
+                       text("Proposed to bind.")])
+    response = await rig(llm, world).execute(message())
+    results = dict(tool_results(llm))
+    assert results["get_project"].startswith(f"Project {SLUG}: type goal")
+    assert "only in the owner's main chat" in results["list_projects"]
+    [item] = response.delivery_items
+    assert world.stored_drafts()[f"u1:{item.data['code']}"]["kind"] == ProjectDraftKind.BIND.value
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+def _clock(*values: float) -> Any:
+    ticks: Iterator[float] = iter(values)
+    return lambda: next(ticks, 1000.0)
+
+
+async def test_a_run_past_its_soft_deadline_answers_from_what_ran(world):
+    async def slow(request):
+        await asyncio.sleep(30)
+    llm = RoutedLLM(slow)
+    response = await rig(llm, world, monotonic=_clock(0.0, 0.0)).execute(message())
+    assert response.status == AgentStatus.SUCCESS and response.result == ANSWER_CUT_BEFORE_ANY_TOOL
+
+
+async def test_a_model_error_after_a_proposal_still_posts_it(world):
+    llm = ScriptedLLM([tools(("propose_new_project", new_args())), RuntimeError("model down"),
+                       RuntimeError("model down"), RuntimeError("model down")])
+    response = await rig(llm, world).execute(message())
+    assert [i.data["code"] for i in response.delivery_items] == ["ab12"]
+    assert response.result.endswith("the results above are what ran.")
+
+
+def test_an_answer_with_nothing_in_it_says_so():
+    assert compose_answer([], "", cut=False) == "Tool note: the projects specialist did nothing and said nothing."
+
+
+# ------------------------------------------------------------------------------------------------ malformed calls, failing stores
+
+async def test_malformed_tool_arguments_are_refused_and_store_nothing(world):
+    llm = ScriptedLLM([tools(("propose_new_project", new_args(modules="learning")),
+                             ("propose_new_project", new_args(thinking_effort=3)),
+                             ("propose_bind", {"slug": SLUG, "reason": 7})),
+                       text("Nothing proposed.")])
+    response = await rig(llm, world).execute(message())
+    results = [r for _, r in tool_results(llm)]
+    assert [r.startswith("Tool note: proposal refused") for r in results] == [True, True, True]
+    assert "modules a list" in results[0] and "thinking_effort" in results[1] and "slug and reason" in results[2]
+    assert world.stored_drafts() == {} and response.delivery_items == []
+
+
+async def test_a_store_or_read_that_fails_is_a_tool_error_not_a_proposal(world):
+    await world.existing()
+
+    async def boom(*args, **kwargs):
+        raise RuntimeError("store down")
+    world.drafts.store_draft = boom
+    world.drafts.create_draft = boom
+    world.store.get_snapshot = boom
+    world.service.project_view = boom
+    llm = ScriptedLLM([tools(("propose_new_project", new_args(slug="pond-plan")),
+                             ("propose_bind", {"slug": SLUG, "reason": "You said so."}),
+                             ("get_project", {"slug": SLUG})),
+                       text("Something failed.")])
+    response = await rig(llm, world).execute(message())
+    assert [r for _, r in tool_results(llm)] == ["Tool error: the proposal could not be stored.",
+                                                 "Tool error: the proposal could not be stored.",
+                                                 "Tool error: the project could not be read just now."]
+    assert response.delivery_items == []

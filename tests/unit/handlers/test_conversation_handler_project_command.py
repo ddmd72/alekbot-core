@@ -253,3 +253,34 @@ def test_every_project_text_draft_string_formats_with_its_fields_in_every_langua
     raw = module.UI_STRINGS[message.value]
     text = raw.format(**TEXT_FIELDS)
     assert text and "{" not in text and "}" not in text
+
+
+# --- the projects specialist's proposals and `$project model|brief|rules` (design project_conversational_management.md)
+
+PROPOSAL_FIELDS = {
+    "TALK_INSTEAD": {"word": "model"},
+    "NEW_DRAFT_HERE": {"slug": "herb-bed", "heading": "Brief"},
+    "NEW_DRAFT_NO_CHANNEL": {"slug": "herb-bed", "heading": "Standard"},
+    "NEW_TYPE_LINE": {"type": "goal", "reason": "it ends"}, "NEW_MODULES_LINE": {"modules": "learning", "reason": "r"},
+    "NEW_MODEL_LINE": {"model": "claude · eco", "cost": "low", "ratio": "x0.5", "reason": "r"},
+    "BIND_DRAFT": {"slug": "herb-bed", "reason": "r"},
+    "CREATED_NO_CHANNEL": {"slug": "herb-bed", "template": "goal"}, "PROPOSAL_EXISTS": {"slug": "herb-bed"},
+    "PROPOSAL_NO_PROJECT": {"slug": "herb-bed"}, "PROPOSAL_CHANGED": {"reason": "the tier is not offered"},
+}
+PROPOSAL_KEYS = [M.PROJECT_TALK_INSTEAD, M.PROJECT_NEW_DRAFT_HERE, M.PROJECT_NEW_DRAFT_NO_CHANNEL,
+                 M.PROJECT_NEW_TYPE_LINE, M.PROJECT_NEW_MODULES_LINE, M.PROJECT_NEW_MODULES_NONE,
+                 M.PROJECT_NEW_MODEL_LINE, M.PROJECT_COST_LOW, M.PROJECT_COST_MEDIUM, M.PROJECT_COST_HIGH,
+                 M.PROJECT_COST_VERY_HIGH, M.PROJECT_COST_UNKNOWN, M.PROJECT_BIND_DRAFT, M.PROJECT_CREATE_HERE_BUTTON,
+                 M.PROJECT_CREATE_NO_CHANNEL_BUTTON, M.PROJECT_BIND_HERE_BUTTON, M.PROJECT_CREATED_NO_CHANNEL,
+                 M.PROJECT_PROPOSAL_STALE, M.PROJECT_PROPOSAL_EXISTS, M.PROJECT_PROPOSAL_NO_PROJECT,
+                 M.PROJECT_PROPOSAL_CHANGED]
+
+
+@pytest.mark.parametrize("lang", ["en", "uk", "fr", "es"])
+@pytest.mark.parametrize("message", PROPOSAL_KEYS, ids=[m.name for m in PROPOSAL_KEYS])
+def test_every_proposal_text_is_in_each_locale_and_formats_with_its_fields(lang, message):
+    from src.locales import en, es, fr, uk
+    module = {"en": en, "uk": uk, "fr": fr, "es": es}[lang]
+    raw = module.UI_STRINGS[message.value]
+    text = raw.format(**PROPOSAL_FIELDS.get(message.name[len("PROJECT_"):], {}))
+    assert text and "{" not in text and "}" not in text
