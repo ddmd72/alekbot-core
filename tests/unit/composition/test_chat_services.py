@@ -36,6 +36,7 @@ HELD_AS = {
     "projects": "_projects",
     "project_folds": "_project_folds",   # the fold's trigger scheduler (PROJECT_CHANNELS_RFC §5.5)
     "project_commands": "_project_commands",   # `$project` (PROJECT_CHANNELS_RFC §5.6)
+    "project_drafts": "_project_drafts",   # `$project save` (decision project_owner_texts_by_draft.md)
 }
 
 
