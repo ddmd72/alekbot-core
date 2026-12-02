@@ -41,6 +41,9 @@ SETTING = ProjectExecutionSetting(provider="claude", tier=PerformanceTier.BALANC
 P1, P2, AGENT, DM = "C0PROJ1", "C0PROJ2", "C0AGENT", "D0DM1"
 SLUG = "garden-plan"
 M = UIMessage
+# Every new Goal and Area is created with its materials catalogue, ahead of the modules chosen.
+MATERIALS = AttachedModule(name="catalogue", params={"kind": "materials", "fields": ["ref", "use"]})
+MATERIALS_LABEL = "catalogue:kind=materials,fields=ref,use"
 
 
 class Lookup(ChatChannelInfoPort):
@@ -164,12 +167,13 @@ async def test_create_writes_the_files_the_record_and_the_binding_and_hands_off_
     reply = await world.run(f"project {SLUG} goal catalogue:kind=people,fields=role,contact learning")
     assert reply.messages() == (M.PROJECT_CREATED, M.PROJECT_MEMBERS, M.PROJECT_HISTORY_HANDED_OFF)
     assert fields(reply, M.PROJECT_CREATED) == {
-        "slug": SLUG, "template": "goal + catalogue:kind=people,fields=role,contact + learning"}
+        "slug": SLUG, "template": f"goal + {MATERIALS_LABEL} + catalogue:kind=people,fields=role,contact + learning"}
     assert fields(reply, M.PROJECT_MEMBERS) == {"count": "2"}
     assert fields(reply, M.PROJECT_HISTORY_HANDED_OFF) == {"count": "2"}
     folder = f"projects/{SLUG}/"
     files = world.files()
-    assert sorted(files) == [folder + name for name in ("log.md", "mistakes.md", "people.md", "review.md", "state.md")]
+    assert sorted(files) == [folder + name for name in ("log.md", "materials.md", "mistakes.md", "people.md", "review.md",
+                                                        "state.md")]
     assert all(e.origin == CREATE_ORIGIN for e in await world.ws.list("u1", folder))
     state = files[folder + "state.md"]
     assert state.index("## Recurring mistakes") < state.index("## Handoff")
@@ -178,7 +182,8 @@ async def test_create_writes_the_files_the_record_and_the_binding_and_hands_off_
     assert await world.store.get_state_snapshot("u1", SLUG) == state
     project = await world.store.get_project("u1", SLUG)
     assert (project.template, project.execution, project.bound_channel) == ("goal", SETTING, P1)
-    assert project.modules == [AttachedModule(name="catalogue", params={"kind": "people", "fields": ["role", "contact"]}),
+    assert project.modules == [MATERIALS,
+                               AttachedModule(name="catalogue", params={"kind": "people", "fields": ["role", "contact"]}),
                                AttachedModule(name="learning")]
     assert await world.binding() == project_binding()
     assert world.routed == [["m0", "m1"]]
@@ -491,7 +496,7 @@ async def test_add_writes_the_files_records_the_module_and_inserts_its_sections(
     assert entries[folder + "state.md"].fire == "attach:n1"
     state = world.ws.live_text("u1", folder + "state.md")
     assert state.index("## Recurring mistakes") < state.index("## Handoff")
-    assert (await world.store.get_project("u1", SLUG)).modules == [AttachedModule(name="learning")]
+    assert (await world.store.get_project("u1", SLUG)).modules == [MATERIALS, AttachedModule(name="learning")]
 
 
 async def test_add_a_catalogue_takes_the_composed_prefix(world):
@@ -510,7 +515,7 @@ async def test_add_is_refused_while_a_fold_is_pending_and_writes_nothing(world):
     before = world.files()
     assert (await world.run("project add learning")).messages() == (M.PROJECT_ADD_FOLD_PENDING,)
     assert world.files() == before
-    assert (await world.store.get_project("u1", SLUG)).modules == []
+    assert (await world.store.get_project("u1", SLUG)).modules == [MATERIALS]
 
 
 async def test_add_is_refused_when_a_file_of_that_name_exists_and_writes_nothing(world):
@@ -524,7 +529,7 @@ async def test_add_is_refused_when_a_file_of_that_name_exists_and_writes_nothing
     assert set(found) == {"path", "reason"} and found["path"] == "mistakes.md" and "mine" in found["reason"]
     assert world.ws.live_text("u1", f"projects/{SLUG}/mistakes.md") == "mine"
     assert world.ws.live_text("u1", f"projects/{SLUG}/review.md") is None
-    assert (await world.store.get_project("u1", SLUG)).modules == []
+    assert (await world.store.get_project("u1", SLUG)).modules == [MATERIALS]
 
 
 async def test_add_reuses_a_file_an_earlier_attach_wrote(world):
@@ -547,7 +552,7 @@ async def test_add_with_a_state_that_keeps_changing_attaches_and_leaves_state_to
     world.ws.read = read
     assert (await world.run("project add learning")).messages() == (M.PROJECT_MODULE_ADDED,)
     assert "## Recurring mistakes" not in world.ws.live_text("u1", path)
-    assert (await world.store.get_project("u1", SLUG)).modules == [AttachedModule(name="learning")]
+    assert (await world.store.get_project("u1", SLUG)).modules == [MATERIALS, AttachedModule(name="learning")]
     assert "left to the next fold" in caplog.text
 
 
@@ -633,7 +638,7 @@ async def test_status_names_the_project_and_its_model(world):
     await _created(world, f"project {SLUG} goal learning")
     reply = await world.run("project")
     assert reply.messages() == (M.PROJECT_STATUS,)
-    assert fields(reply, M.PROJECT_STATUS) == {"slug": SLUG, "template": "goal + learning",
+    assert fields(reply, M.PROJECT_STATUS) == {"slug": SLUG, "template": f"goal + {MATERIALS_LABEL} + learning",
                                                "model": "claude · balanced · medium"}
 
 
@@ -646,7 +651,7 @@ async def test_list_in_the_primary_names_every_project_and_its_channel(world):
     assert reply.messages() == (M.PROJECT_LIST,)
     projects = fields(reply, M.PROJECT_LIST)["projects"]
     assert [dict(f) for _, f in projects.lines] == [
-        {"slug": SLUG, "template": "goal", "channel": f"<#{P1}>"},
+        {"slug": SLUG, "template": f"goal + {MATERIALS_LABEL}", "channel": f"<#{P1}>"},
         {"slug": "demo-project", "template": "area", "channel": M.PROJECT_LIST_NO_CHANNEL}]
 
 
@@ -708,7 +713,7 @@ async def test_a_workspace_refusal_or_a_file_taken_meanwhile_at_add_refuses_it(w
     world.ws.before_put = [lambda: world.ws.seed("u1", f"projects/{SLUG}/mistakes.md", "mine")]
     reply = await world.run("project add learning")
     assert reply.messages() == (M.PROJECT_ADD_FILE_EXISTS,)
-    assert (await world.store.get_project("u1", SLUG)).modules == []
+    assert (await world.store.get_project("u1", SLUG)).modules == [MATERIALS]
 
 
 @pytest.mark.parametrize("meanwhile, expected", [("fold", M.PROJECT_ADD_FOLD_PENDING), ("attach", M.PROJECT_ADD_CHANGED),
@@ -724,7 +729,8 @@ async def test_the_record_changing_before_the_attach_refuses_it(world, meanwhile
                 fold_id="fold-a", generation=0, active_from_seq=project.session.next_seq, kept_seqs=[], output={},
                 stored_at=project.created_at))
         elif meanwhile == "attach":
-            await real(user_id, slug, AttachedModule(name="catalogue", params={"kind": "people"}), expected_count=0)
+            await real(user_id, slug, AttachedModule(name="catalogue", params={"kind": "people"}),
+                       expected_count=expected_count)
         else:
             slug = "missing"
         return await real(user_id, slug, module, expected_count=expected_count)
@@ -755,7 +761,7 @@ async def test_a_refused_state_write_at_add_is_logged_and_the_module_stays(world
         raise WorkspaceRefused("state.md would pass its size limit", reason="size")
     world.workspace.replace_background = refuse
     assert (await world.run("project add learning")).messages() == (M.PROJECT_MODULE_ADDED,)
-    assert (await world.store.get_project("u1", SLUG)).modules == [AttachedModule(name="learning")]
+    assert (await world.store.get_project("u1", SLUG)).modules == [MATERIALS, AttachedModule(name="learning")]
     assert "sections not inserted" in caplog.text
 
 
@@ -856,7 +862,8 @@ async def test_create_here_writes_the_brief_and_the_chosen_execution_and_binds_t
         modules=[AttachedModule(name="learning")]))
     assert applied.done and applied.reply.messages()[:2] == (M.PROJECT_CREATED, M.PROJECT_MEMBERS)
     project = await world.store.get_project("u1", SLUG)
-    assert (project.execution, project.bound_channel, project.modules) == (CHOSEN, P1, [AttachedModule(name="learning")])
+    assert (project.execution, project.bound_channel, project.modules) == (CHOSEN, P1, [MATERIALS,
+                                                                                         AttachedModule(name="learning")])
     state = world.files()[f"projects/{SLUG}/state.md"]
     assert f"## Brief\n{BRIEF}\n\n## Focus" in state
     assert await world.store.get_state_snapshot("u1", SLUG) == state
@@ -888,7 +895,7 @@ async def test_create_here_after_a_failed_binding_read_is_a_check_failure(world)
 async def test_create_unbound_creates_the_project_with_no_channel(world):
     applied = await world.service.create_unbound("u1", SLUG, new_project("area"))
     assert applied.done
-    assert applied.reply == ProjectReply.of(M.PROJECT_CREATED_NO_CHANNEL, slug=SLUG, template="area")
+    assert applied.reply == ProjectReply.of(M.PROJECT_CREATED_NO_CHANNEL, slug=SLUG, template=f"area + {MATERIALS_LABEL}")
     project = await world.store.get_project("u1", SLUG)
     assert (project.template, project.execution, project.bound_channel) == ("area", CHOSEN, None)
     assert BRIEF in world.files()[f"projects/{SLUG}/state.md"]
@@ -955,10 +962,10 @@ async def _pending(world: World) -> None:
 
 async def test_add_module_here_runs_add_when_the_modules_are_the_ones_proposed_against(world):
     await _created(world)
-    applied = await world.service.add_module_here("u1", P1, SLUG, LEARNING, [])
+    applied = await world.service.add_module_here("u1", P1, SLUG, LEARNING, [MATERIALS])
     assert applied.done and applied.reply.messages() == (M.PROJECT_MODULE_ADDED,)
-    assert (await world.store.get_project("u1", SLUG)).modules == [LEARNING]
-    again = await world.service.add_module_here("u1", P1, SLUG, PEOPLE, [])
+    assert (await world.store.get_project("u1", SLUG)).modules == [MATERIALS, LEARNING]
+    again = await world.service.add_module_here("u1", P1, SLUG, PEOPLE, [MATERIALS])
     assert (again.done, again.reply.messages()) == (False, (M.PROJECT_PROPOSAL_MODULES_CHANGED,))
 
 
@@ -977,7 +984,7 @@ async def test_a_change_saved_where_the_channel_no_longer_holds_the_project_writ
 async def test_add_module_here_while_a_fold_is_pending_asks_for_another_press(world):
     await _created(world)
     await _pending(world)
-    applied = await world.service.add_module_here("u1", P1, SLUG, LEARNING, [])
+    applied = await world.service.add_module_here("u1", P1, SLUG, LEARNING, [MATERIALS])
     assert (applied.done, applied.reply.messages()) == (False, (M.PROJECT_CHANGE_FOLD_PENDING,))
 
 
@@ -985,22 +992,22 @@ async def test_detach_here_removes_the_module_and_keeps_its_files(world):
     await _created(world)
     await world.run("project add learning")
     files = world.files()
-    applied = await world.service.detach_here("u1", P1, SLUG, LEARNING, [LEARNING])
+    applied = await world.service.detach_here("u1", P1, SLUG, LEARNING, [MATERIALS, LEARNING])
     assert applied.done and fields(applied.reply, M.PROJECT_MODULE_REMOVED) == {"module": "learning", "slug": SLUG}
-    assert (await world.store.get_project("u1", SLUG)).modules == []
+    assert (await world.store.get_project("u1", SLUG)).modules == [MATERIALS]
     assert world.files() == files                                      # files and state.md untouched until the fold
 
 
 @pytest.mark.parametrize("expected, module, message", [
-    ([], LEARNING, M.PROJECT_PROPOSAL_MODULES_CHANGED),                # the list changed since the proposal
-    ([LEARNING], PEOPLE, M.PROJECT_PROPOSAL_MODULES_CHANGED),          # the module is not attached
+    ([MATERIALS], LEARNING, M.PROJECT_PROPOSAL_MODULES_CHANGED),       # the list changed since the proposal
+    ([MATERIALS, LEARNING], PEOPLE, M.PROJECT_PROPOSAL_MODULES_CHANGED),  # the module is not attached
 ])
 async def test_detach_here_on_a_changed_list_writes_nothing(world, expected, module, message):
     await _created(world)
     await world.run("project add learning")
     applied = await world.service.detach_here("u1", P1, SLUG, module, expected)
     assert (applied.done, applied.reply.messages()) == (False, (message,))
-    assert (await world.store.get_project("u1", SLUG)).modules == [LEARNING]
+    assert (await world.store.get_project("u1", SLUG)).modules == [MATERIALS, LEARNING]
 
 
 async def test_detach_here_while_a_fold_is_pending_or_racing_another_change_writes_nothing(world, monkeypatch):
@@ -1008,15 +1015,16 @@ async def test_detach_here_while_a_fold_is_pending_or_racing_another_change_writ
     await _created(world)
     await world.run("project add learning")
     await _pending(world)
-    applied = await world.service.detach_here("u1", P1, SLUG, LEARNING, [LEARNING])
+    applied = await world.service.detach_here("u1", P1, SLUG, LEARNING, [MATERIALS, LEARNING])
     assert applied.reply.messages() == (M.PROJECT_CHANGE_FOLD_PENDING,)
     for outcome, message in ((ModuleDetach.CHANGED, M.PROJECT_PROPOSAL_MODULES_CHANGED),
                              (ModuleDetach.NO_PROJECT, M.PROJECT_PROPOSAL_NO_PROJECT)):
         async def detach(*args, outcome=outcome, **kwargs):
             return outcome
         monkeypatch.setattr(world.store, "detach_module", detach)
-        assert (await world.service.detach_here("u1", P1, SLUG, LEARNING, [LEARNING])).reply.messages() == (message,)
-    assert (await world.store.get_project("u1", SLUG)).modules == [LEARNING]
+        assert (await world.service.detach_here("u1", P1, SLUG, LEARNING, [MATERIALS, LEARNING])).reply.messages() == (
+            message,)
+    assert (await world.store.get_project("u1", SLUG)).modules == [MATERIALS, LEARNING]
 
 
 async def test_a_reattach_adopts_the_module_files_that_still_read(world):
@@ -1025,12 +1033,12 @@ async def test_a_reattach_adopts_the_module_files_that_still_read(world):
     folder = f"projects/{SLUG}/"
     world.ws.seed("u1", folder + "review.md", world.ws.live_text("u1", folder + "review.md") +
                   "Q1 · item · key · topic · 1 · 2026-12-03 · 2026-12-01 · pass · 0\n", origin="fold")
-    await world.service.detach_here("u1", P1, SLUG, LEARNING, [LEARNING])
+    await world.service.detach_here("u1", P1, SLUG, LEARNING, [MATERIALS, LEARNING])
     kept = world.ws.live_text("u1", folder + "review.md")
     reply = await world.run("project add learning")
     assert reply.messages() == (M.PROJECT_MODULE_ADDED,)
     assert world.ws.live_text("u1", folder + "review.md") == kept   # adopted, never overwritten
-    assert (await world.store.get_project("u1", SLUG)).modules == [LEARNING]
+    assert (await world.store.get_project("u1", SLUG)).modules == [MATERIALS, LEARNING]
 
 
 async def test_a_reattach_refuses_a_module_file_that_does_not_read_and_names_why(world):
@@ -1040,7 +1048,7 @@ async def test_a_reattach_refuses_a_module_file_that_does_not_read_and_names_why
     assert reply.messages() == (M.PROJECT_ADD_FILE_UNREADABLE,)
     found = fields(reply, M.PROJECT_ADD_FILE_UNREADABLE)
     assert found["path"] == "review.md" and "free notes, not records" in found["reason"]
-    assert (await world.store.get_project("u1", SLUG)).modules == []
+    assert (await world.store.get_project("u1", SLUG)).modules == [MATERIALS]
 
 
 async def test_switch_model_sets_the_execution_now_with_the_notice_and_a_fresh_start_folds(world):
@@ -1213,7 +1221,7 @@ async def test_list_names_the_closed_projects_apart_after_the_others(world):
     reply = await world.run("project list", channel=DM)
     assert reply.messages() == (M.PROJECT_LIST, M.PROJECT_LIST_ARCHIVED)
     assert [dict(f) for _, f in fields(reply, M.PROJECT_LIST)["projects"].lines] == [
-        {"slug": SLUG, "template": "goal", "channel": f"<#{P1}>"}]
+        {"slug": SLUG, "template": f"goal + {MATERIALS_LABEL}", "channel": f"<#{P1}>"}]
     assert [dict(f) for _, f in fields(reply, M.PROJECT_LIST_ARCHIVED)["projects"].lines] == [
         {"slug": "demo-project", "template": "area", "outcome": "closed", "date": "2026-11-20"}]
 

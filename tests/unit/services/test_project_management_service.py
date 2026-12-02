@@ -254,7 +254,8 @@ async def test_saving_a_new_project_here_creates_it_with_its_brief_and_model_and
 async def test_saving_a_new_project_from_the_main_chat_creates_it_without_a_channel(world):
     await world.service.propose_new_project(U, primary(), **new_args())
     saved = await world.saves.save(U, "ab12")
-    assert saved.reply == ProjectReply.of(M.PROJECT_CREATED_NO_CHANNEL, slug=SLUG, template="goal + learning")
+    assert saved.reply == ProjectReply.of(M.PROJECT_CREATED_NO_CHANNEL, slug=SLUG,
+                                          template="goal + catalogue:kind=materials,fields=ref,use + learning")
     assert (await world.store.get_project(U, SLUG)).bound_channel is None
 
 
@@ -373,7 +374,8 @@ async def test_the_owners_click_creates_the_proposed_project_and_a_members_does_
     await world.service.propose_new_project(U, unbound(), **new_args())
     assert await choice.handle(_press("ab12"), "u2", "a2") is None
     outcome = await choice.handle(_press("ab12"), U, "a1")
-    assert outcome.note.startswith(f"Project `{SLUG}` (`goal + learning`) is created")
+    assert outcome.note.startswith(
+        f"Project `{SLUG}` (`goal + catalogue:kind=materials,fields=ref,use + learning`) is created")
     assert not outcome.keep_options and await world.store.get_project(U, SLUG) is not None
 
 
