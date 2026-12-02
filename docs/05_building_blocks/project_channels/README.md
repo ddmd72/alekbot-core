@@ -82,7 +82,9 @@ as closed; when the owner's words do not say which, the specialist asks. The cli
 its channel becomes an ordinary chat again, the conversation is folded into its files a last time (for a goal with its
 lessons; for an area with what is left to tidy up), and the status in its passport says how it ended. A closed
 project's files stay and the assistant can still read them, its name stays taken, the list of projects shows it apart
-with the day and the outcome, and nothing of it changes. Its reminders are left as they are. To take it up again, the
+with the day and the outcome, and nothing of it changes. Its reminders are left as they are: when it still has some,
+the assistant lists them in the main chat, with when each fires next and how it repeats, and asks which to keep, move
+or cancel, so that the owner's answer there settles them. To take it up again, the
 owner says in a channel made for it that the channel is for this project, and the specialist proposes to reopen it
 there ("Reopen here"). Deleting an archived project is not built.
 

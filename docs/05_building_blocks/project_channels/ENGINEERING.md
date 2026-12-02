@@ -32,6 +32,8 @@ covers:
   src/services/channel_session_handoff.py
   src/services/project_text_service.py
   src/services/project_draft_service.py
+  src/services/project_close_reminders.py
+  src/domain/project_close_reminders.py
   src/services/project_draft_save_choice.py
   src/domain/project_owner_text.py
   src/domain/project_draft.py
@@ -361,7 +363,15 @@ taken, and nothing of it changes until it is reopened. Archive cleanup (deleting
   "Reopen here"): `bind_here(reopen=True)` clears the close (`reopen_project`), sets the Passport's status back to the
   type's first status, binds as BIND does and adds `PROJECT_REOPENED` to the reply.
 - **Reminders** tied to the project (`AgentNote.project_slug`) are not touched by the close: they keep firing, into the
-  primary chat once the channel is released (Flow 1, step 7).
+  primary chat once the channel is released (Flow 1, step 7). After a done close click, `ProjectCloseReminders.tell`
+  lists the open ones (`list_active_notes`, the project's own, the soonest first) and
+  `UserNotificationService.post_closed_project_reminders` posts them to the primary chat literally (`PROJECT_CLOSED_REMINDERS`:
+  each one's label, next firing in the owner's zone and repetition, then the question what to keep, move or cancel)
+  and appends the pair `[System: project <slug> closed — Alek listed its open reminders]` (user, bare, the memory-review
+  shape: `domain/project_close_reminders.py`) + the message (model) to the primary session, which Smart reads on the
+  owner's next turn there and works with its reminder tools. No open reminder: no message. The consolidator discards
+  the pair (`CONSOLIDATION_POLICIES`, `Domain_Scope.closed_project_reminders`). A failure is logged and never changes
+  the click's answer; a post that failed stores no pair. The repetition phrase is the recurrence port's, in English.
 
 ## Invariants and traps
 

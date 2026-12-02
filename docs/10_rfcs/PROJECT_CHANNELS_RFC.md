@@ -680,7 +680,10 @@ fold's output is stored), writes the outcome into the Passport's status line, re
 its status is the outcome, it proposes no owner text, and a fold begun before the close stores nothing) and releases
 the channel as OFF does. A closed project keeps its files and its name, is listed apart, and is changed by nothing
 until it is reopened by a bind proposal of it (`BindPayload.reopens`). `$project` gains no word: a BIND of a closed
-project is refused. Reminders tied to the project are left as they are. Deleting a closed project's data is not built.
+project is refused. Reminders tied to the project are left as they are; when it has open ones, they are listed in the
+owner's primary chat with the question what to keep, move or cancel, stored in that session as a bare `[System: …]`
+frame plus the message (the memory-review pair; the consolidator discards it by its own rule), so Smart works the
+owner's answer. Deleting a closed project's data is not built.
 Map: `docs/05_building_blocks/project_channels/ENGINEERING.md` § 9.
 
 ### 5.7 Templates: project types and modules
