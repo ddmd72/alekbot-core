@@ -48,7 +48,7 @@ from typing import Collection, Dict, List, Mapping, Optional, Sequence, Set, Tup
 from .project import ProjectSessionState, ProjectTurn, TurnKind
 from .project_archive import AUTHOR_ASSISTANT, AUTHOR_MEMBER, AUTHOR_OWNER, ArchiveTurn
 from .project_checks import FoldViolation
-from .project_fold import ACCEPTED_PROPOSAL, BASIS_FIELD, DECISION_PREFIX, NOTE_BATCH_STAMP
+from .project_fold import ACCEPTED_PROPOSAL, BASIS_FIELD, DECISION_PREFIX, HUB_NOTE_FIELD, NOTE_BATCH_STAMP
 from .project_template import (
     EMPTY_FIELD,
     FIELD_SEPARATOR,
@@ -188,6 +188,12 @@ def _ledger_lines(ledger: LedgerFile) -> List[str]:
     return lines
 
 
+def _notes_noun(template: ProjectTemplate) -> str:
+    """What one note is about, as the notes hub names it (its first field: Area's topic, Goal's subject)."""
+    hub = next((s for s in template.itemised_sections() if any(f.name == HUB_NOTE_FIELD for f in s.fields)), None)
+    return hub.fields[0].name if hub is not None else "topic"
+
+
 def render_template_block(template: ProjectTemplate, next_ids: Mapping[str, str]) -> str:
     """The `template` body: the composed template as labelled data, each field with its written form."""
     lines: List[str] = []
@@ -209,7 +215,8 @@ def render_template_block(template: ProjectTemplate, next_ids: Mapping[str, str]
             lines += _ledger_lines(ledger)
     if template.notes_folder is not None:
         stamp = NOTE_BATCH_STAMP.format(date="<fold date>")
-        lines.append(f"notes folder: {template.notes_folder} (one file per topic, {template.notes_folder}/<topic>.md; "
+        noun = _notes_noun(template)
+        lines.append(f"notes folder: {template.notes_folder} (one file per {noun}, {template.notes_folder}/<{noun}>.md; "
                      f"lines are appended, never rewritten; code puts the line '{stamp}' above each note's lines)")
     if next_ids:
         lines.append(f"next free id: {', '.join(next_ids.values())}")

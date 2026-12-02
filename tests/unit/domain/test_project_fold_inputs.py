@@ -103,6 +103,8 @@ def test_template_block_gives_the_decision_basis_its_checked_form_and_names_the_
     assert ("basis: the owner's own words in quotation marks, as his turn wrote them, or 'accepted your proposal: ' "
             "followed by the wording of the proposal he said yes to; never empty") in block
     assert "code puts the line '### <fold date> (fold)' above each note's lines" in render_template_block(AREA, {})
+    notes_goal = PACKAGES.compose("demo-project", "goal")
+    assert "notes folder: notes (one file per subject, notes/<subject>.md;" in render_template_block(notes_goal, {})
 
 
 def test_fold_rules_take_each_module_once_in_attach_order():
