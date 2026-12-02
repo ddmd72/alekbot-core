@@ -208,7 +208,10 @@ class UsageMetadata(BaseModel):
     completion_tokens: int = 0
     total_tokens: int = 0
     cache_read_tokens: int = 0      # tokens read from cache (multiplier per provider in billing.py)
-    cache_creation_tokens: int = 0  # tokens written to cache (Claude only: 1.25× input price)
+    cache_creation_tokens: int = 0  # tokens written to cache (Claude only: 1.25× input for 5-minute writes)
+    # The part of cache_creation_tokens written with the 1-hour lifetime (2× input). A SUBSET of
+    # cache_creation_tokens, never added on top. 0 when the provider reports only a total.
+    cache_creation_1h_tokens: int = 0
 
 
 class AutomaticFunctionCallingConfig(BaseModel):
