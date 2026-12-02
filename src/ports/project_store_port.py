@@ -144,6 +144,13 @@ class ProjectStorePort(ABC):
         no such project. A new pending fold starts with no claims."""
 
     @abstractmethod
+    async def claim_blocked_notice(self, user_id: str, slug: str, generation: int, kind: str) -> bool:
+        """True the first time `kind` (why this project cannot fold) is claimed for `generation`, the project's current
+        generation (the owner is told once per generation and reason, not once per trigger, whether or not a fold is
+        pending); False when it was claimed before, `generation` is not the current one, or there is no such project.
+        A later generation starts with no claims."""
+
+    @abstractmethod
     async def abandon_pending_fold(self, user_id: str, slug: str, fold_id: str) -> bool:
         """Remove the pending fold `fold_id`, its output and its path records, when none of its paths is applied
         (landed or skipped): the next fold of the generation makes a fresh call. False (nothing written) when another

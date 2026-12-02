@@ -10,8 +10,9 @@ Layout under the collection `{prefix}projects`:
   generation's registry baseline), `state/baseline_{sha256(path)[:32]}` (one registry's baseline text, with its `path`
   and the `generation` it belongs to), `folds/pending` (the pending fold's output and base log lines as one JSON text,
   its `run_inputs` and `note_paths`, and `path_docs`: the paths that have a record), `folds/pending/paths/
-  {sha256(path)[:32]}` (one small record per path the fold wrote or skipped), `frames/last_owner` (the request frame of
-  the last owner turn).
+  {sha256(path)[:32]}` (one small record per path the fold wrote or skipped), `folds/blocked` (the "cannot fold"
+  notices claimed for one generation: `generation`, `kinds`), `frames/last_owner` (the request frame of the last owner
+  turn).
 
 A text is inline in `payload` when it fits in `chunk_bytes` (UTF-8), else split into `<doc>/chunks/{version}.{n}`
 (`data`), with `version` and `chunks` = n on the document. The version is fixed for one content (a turn is never
@@ -152,6 +153,10 @@ class FirestoreProjectStore(ProjectStorePort):
     @staticmethod
     def _fold_ref(record: Any) -> Any:
         return record.collection("folds").document("pending")
+
+    @staticmethod
+    def _blocked_ref(record: Any) -> Any:
+        return record.collection("folds").document("blocked")
 
     @staticmethod
     def _path_ref(record: Any, path: str) -> Any:
@@ -539,6 +544,26 @@ class FirestoreProjectStore(ProjectStorePort):
             if kind in claimed:
                 return False
             transaction.update(fold_ref, {"notices": sorted({*claimed, kind})})
+            return True
+
+        claimed_now: bool = await _claim(self._db.transaction())
+        return claimed_now
+
+    async def claim_blocked_notice(self, user_id: str, slug: str, generation: int, kind: str) -> bool:
+        ref = self._ref(user_id, slug)
+        notices_ref = self._blocked_ref(ref)
+
+        @firestore.async_transactional
+        async def _claim(transaction: Any) -> bool:
+            snap = await self._read_record(ref, transaction)
+            notices = await notices_ref.get(transaction=transaction)
+            if not snap.exists or _state(snap).generation != generation:
+                return False
+            stored = notices.to_dict() if notices.exists else {}
+            claimed = list(stored.get("kinds") or []) if stored.get("generation") == generation else []
+            if kind in claimed:
+                return False
+            transaction.set(notices_ref, {"generation": generation, "kinds": sorted({*claimed, kind})})
             return True
 
         claimed_now: bool = await _claim(self._db.transaction())

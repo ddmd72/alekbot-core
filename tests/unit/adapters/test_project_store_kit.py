@@ -908,3 +908,24 @@ async def test_a_fold_notice_is_claimed_once_per_pending_fold_and_kind(kit):
     assert await kit.store.abandon_pending_fold("u1", "demo-project", "fold-a") is True
     await kit.store.save_pending_fold("u1", "demo-project", _full_fold("fold-b"))
     assert await kit.store.claim_fold_notice("u1", "demo-project", "fold-b", "base_failed") is True
+
+
+async def test_a_blocked_notice_is_claimed_once_per_generation_and_kind(kit):
+    await _three_turns(kit)
+    assert await kit.store.claim_blocked_notice("u1", "demo-project", 0, "size") is True
+    assert await kit.store.claim_blocked_notice("u1", "demo-project", 0, "size") is False
+    assert await kit.store.claim_blocked_notice("u1", "demo-project", 0, "baseline") is True
+    assert await kit.store.claim_blocked_notice("u1", "demo-project", 1, "size") is False     # not the current one
+    assert await kit.store.claim_blocked_notice("u1", "missing", 0, "size") is False
+    assert dict(kit.db.collection(f"{PROJECTS}/{REC}/folds").docs["blocked"]) == {
+        "generation": 0, "kinds": ["baseline", "size"]}
+    # No pending fold is needed; a pending fold that comes and goes leaves the claims of the generation as they were.
+    await kit.store.save_pending_fold("u1", "demo-project", _fold("u1:demo-project:0", [1], 3))
+    assert await kit.store.claim_blocked_notice("u1", "demo-project", 0, "size") is False
+    # A later generation starts with no claims.
+    assert await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id="u1:demo-project:0", expected_generation=0, active_from_seq=3, kept_seqs=[1],
+        state_snapshot="# State v1")) is True
+    assert await kit.store.claim_blocked_notice("u1", "demo-project", 1, "size") is True
+    assert await kit.store.claim_blocked_notice("u1", "demo-project", 0, "baseline") is False
+    assert dict(kit.db.collection(f"{PROJECTS}/{REC}/folds").docs["blocked"]) == {"generation": 1, "kinds": ["size"]}
