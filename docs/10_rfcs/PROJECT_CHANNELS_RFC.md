@@ -683,6 +683,23 @@ reason; the specialist proposes the Brief the same way. The project block says w
 `Resources` line. The type `FOLD.md` texts follow the fold token's `owner_drafts`: the fold proposes, never writes,
 the owner-only section.
 
+**Delta as built (2026-12-02, knowledge kept across sessions).** What the project knows outlasts the session the way a
+careful lead's notes do (alek-ops design `project_lead_rails.md` §6, holes H1, H3-H9, H13; H2 and the binary folder
+are a parallel slice). A decision item is `decision · since:date · basis`: the basis is the owner's words quoted,
+each quote found by code in an owner turn of the folded session, or `accepted your proposal: <wording>`, his yes to
+a proposal; silence or a change of topic is no agreement; every added decision has a `[decision]` log line; a
+field-less decision line from before stays valid as the decision alone (no migration). A Goal gets notes
+(`notes/<subject>.md`, a `Notes` hub, the hub-link check generalised from Area's Topics); every note point is dated
+and marked by what it rests on, a correction is added beside what it corrects, and code leads each fold's batch with a
+dated line. Goal lessons may be written at any fold and are reviewed whole when the status becomes reached or dropped.
+The Goal Brief gains `Starting point`; later measurements go into progress log lines with their number. A dictated
+or approved text is saved as a file in the project's folder and linked by the fold. The owner's own commitment with a
+day goes into Waiting for with him as who; the agreed rhythm is a decision. Every new Goal and Area starts with a
+`materials` catalogue (`ref · use`; the type pack's `start_modules`, added at creation in one place), a `workspace:`
+ref must name a file of the project's folder (fold check), texts live under `materials/` and binaries under `files/`;
+the Area's suggested `sources` gave way to `materials` and keeps its prefix for projects that have one. Existing
+projects keep their modules. Map: `docs/05_building_blocks/project_channels/ENGINEERING.md` § 4 and § 6.
+
 ### 5.7 Templates: project types and modules
 
 **Why types, not topics.** A template named after a topic (an olympiad, a novel) fits one project and is rebuilt for

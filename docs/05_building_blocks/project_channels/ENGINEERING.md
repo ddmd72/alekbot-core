@@ -180,6 +180,26 @@ runner is `ProjectFoldTask`; its module docstring is the authoritative flow. In 
 The data-safety design (one answer per generation, recompute from the inputs read, log last, abandon only before
 anything landed, the baseline at the cut): `decisions/project_fold_data_safety.md`.
 
+**Knowledge kept across sessions** (alek-ops design `project_lead_rails.md` §6). The checks `apply_fold` runs for it:
+- *Decisions with a basis.* The core's `D` items are `decision · since:date · basis`
+  (`project_composition.DECISION_FIELDS`, all required). An added decision, or an update that changes the basis, is
+  grounded: `accepted your proposal: <wording>`, or the owner's words in quotation marks (straight, curly,
+  guillemets), each quote found in an owner turn of the folded session after NFKC, one apostrophe, casefold and
+  collapsed whitespace (`DECISION_QUOTE_NOT_OWNERS`; no quote and no accepted proposal: `DECISION_BASIS_UNGROUNDED`;
+  a session with no owner turn: `DECISION_WITHOUT_OWNER_TURN`). Every added decision has a `[decision]` log line naming
+  its id (`DECISION_NOT_LOGGED`). The fold task passes the owner turns' texts (`_owner_texts`): the session read for the
+  call, and on a re-apply the folded turns loaded for the archive; `owner_turns=None` leaves the quote check out. A
+  decision line written before the fields (one value: the decision alone) stays valid, is never reported unreadable,
+  and an update must give it all three fields. No live data is migrated.
+- *The notes hub.* In a template with a notes folder, every item of a section with a `note` field links a note that
+  exists or is appended to now (`TOPIC_NOTE_MISSING`, named by the hub's first field: Goal `subject`, Area `topic`).
+- *Dated batches.* `FoldApplication.appends` leads each note's batch with `### <fold date> (fold)` (`NOTE_BATCH_STAMP`),
+  so the writes, a conflict's re-append and a re-apply all append the same lines.
+- *Material refs.* A catalogue record with a `ref` field whose ref is `workspace:<path>`, new or changed since the
+  previous fold (`seen`), must name a live file of the project's folder (`MATERIAL_REF_MISSING`). The fold task lists
+  the folder (`ProjectFoldFiles.live_paths`) only when a catalogue has a `ref` field, at the call and again at a
+  re-apply (not stored on the pending fold): a file removed in between fails the re-apply's base check.
+
 **Owner notices.** A successful fold posts nothing into the workroom unless it has something to tell. Notices go
 through `UserNotificationService.notify_ui_notice` with the project's bound channel as the override (read with the
 record), literally and not into history; only a project with no channel (an unbind fold) falls back to the primary
@@ -206,8 +226,9 @@ channel):
 ### 5. `$project`
 
 Grammar: `src/domain/project_command.py`. Flows: `ProjectCommandService` (the handler only dispatches and renders).
-- **BIND** (create, bind existing, move, already bound): the channel checks, then for a new project the files
-  (`creation_files`: the type skeleton minus `rules.md`, module sections inserted before Handoff, module skeletons with
+- **BIND** (create, bind existing, move, already bound): the channel checks, then for a new project the modules
+  (`creation_modules`: the type pack's `start_modules` ahead of the chosen ones, a chosen module of the same name and
+  kind never doubled; the one place, for the command and every proposal) and the files (`creation_files`: the type skeleton minus `rules.md`, module sections inserted before Handoff, module skeletons with
   placeholders filled, `state.md` checked against the composed template), each written with `write_background` and
   reused on a retry, then the record (setting from the user's current main-agent setting); a move unbinds the old
   channel (`unbind_if`), then `bind_if_absent`, then `set_bound_channel`; then `ChannelSessionHandoff` hands the
@@ -245,8 +266,13 @@ composed bare, with each module and with all modules: a package that does not co
 template is `ProjectPackages.compose` (the shared core, the type pack, the modules before Handoff,
 `src/domain/project_composition.py::compose_template`); the fold's inputs and checks read the composed template.
 Built: the Goal and Area types, the Catalogue and Learning modules. The Goal skeleton's Brief is `Purpose`, `Done when`,
-`Resources`, `Out of scope`, `Constraints`; the Area's Standard is `Purpose`, `Standard to keep`, `Out of scope`,
-`Constraints` (the specialist's catalogue reads these starting shapes from the skeletons).
+`Starting point`, `Resources`, `Out of scope`, `Constraints`; the Area's Standard is `Purpose`, `Standard to keep`, `Out
+of scope`, `Constraints` (the specialist's catalogue reads these starting shapes from the skeletons). The Goal keeps
+notes in `notes/` with a `Notes` hub (`N`, `subject · note`); the Area in `topics/` with `Topics`. Both start every new
+project with a `materials` catalogue (`start_modules`: catalogue `kind=materials`, own fields `ref · use`, prefix `MA`);
+the specialist's catalogue names it as already attached and does not suggest it. The Area no longer suggests `sources`:
+it sits in `retired_catalogues`, which keeps its fixed prefix `SR` for the projects that have one. A project's modules
+are stored on its record, so a project created before keeps exactly the modules it has.
 
 The type `SKILL.md` texts make the bot the project's lead (alek-ops design `project_lead_rails.md`): it holds the
 agenda, brings what this kind of work needs, explains why, and proposes concretely; the owner corrects. The gates are
@@ -259,6 +285,18 @@ the block's first-session line or a state with no plan yet; the Brief/Standard i
 `propose_project_text`, open parts filled with proposals the reason names. The type `FOLD.md` texts match the fold
 token: the fold never writes the owner-only section and proposes an `owner_drafts` entry when the owner's turns
 settled a change no draft shown in the session carries.
+
+The knowledge rails (design §6) in the same texts: a settlement is said back so the owner can answer yes, his yes to a
+proposal is his decision and a proposal he did not answer stays one (the fold token's `whose_words` and `items`
+explain the decision fields and their checked basis); every note point dated and marked by what it rests on, a
+correction added beside what it corrects; Goal lessons at any fold that shows what changes how the work is done,
+reviewed whole when the status becomes reached or dropped; the Brief's Starting point at the first session and later
+measurements in progress log lines; a dictated text saved as a file in the project's folder and linked by the fold (a
+materials record, else a log line: the token's `keep`); the owner's own commitment with a day in Waiting for with him as
+who (the Goal Due view lists milestones only, so the agent's rail raises a passed chase day); materials: texts under
+`materials/`, binaries under `files/`, drive files and URLs by ref, a materials row added when a material enters the
+work and grepped before asking again (catalogue `AGENT.md` / `FOLD.md`); "Looking things up" reads the log first for
+why and when.
 
 ### 7. Project drafts and the owner's texts (Brief, `rules.md`)
 
@@ -368,6 +406,9 @@ primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself 
   fold.
 - **The record's `pending_fold_id` blocks a module attach or detach**: the fold re-applies its stored output over
   `state.md`, computed against the modules it read.
+- **A catalogue kind's prefix is resolved at every composition**, never stored on the record (`_prefix`: the given
+  `prefix`, else the pack's fixed one, else the kind's first two letters). Removing a kind from a pack's `catalogues`
+  would renumber the ids of every project that has it: move it to `retired_catalogues` instead.
 - **A detached module's sections are dropped by heading** (`dropped_headings`): a heading the type's own template also
   holds (a goal's Due) is never dropped.
 - **Composite indexes: none.** `list_projects` and `primary_users_of` are single-field equalities; everything else is

@@ -102,7 +102,8 @@ history; whether that should change is an open question for the owner.
 What a project needs from its files follows from the shape of the work, not from its subject, so a project is created
 as one of a few types, each a preset over one shared core of sections:
 
-- a **Goal** holds progress toward a result: milestones, risks, what it waits for, and lessons once it ends;
+- a **Goal** holds progress toward a result: milestones, risks, what it waits for (from others and from the owner's own
+  commitments), notes on what the work has taught, and lessons learned as the work goes;
 - an **Area** holds an ongoing zone with no end: topics with their own notes, recurring checks, ideas, and goals it
   spawned. It may also be a topic of interest with no standard to keep.
 
@@ -111,7 +112,16 @@ outside events, with a chronology), are designed on the same parts and come next
 
 The shared core is the same in every type: a passport written by code (status, last fold, counts, the nearest date),
 the owner's brief, the current focus, what is due, the decisions in force, the open questions, the next step (never
-empty) and a handoff note of what was in flight at the pause.
+empty) and a handoff note of what was in flight at the pause. A decision is recorded with the day it was taken and
+what it rests on: the owner's own words, which code finds in his messages, or his yes to the assistant's proposal. A
+proposal he did not answer stays a proposal.
+
+What the work teaches is kept as knowledge, not as a diary: each point of a note carries its day and what it rests on
+(the owner, another member, a source, or the assistant's own conclusion and what it drew it from), and a correction is
+added beside what it corrects instead of erasing it. Every new Goal and Area starts with a register of its
+materials: what each one is, where it lives (a drive file, a web page, a file in the project's folder) and what it is
+for, so the owner never hands over the same material twice. A text the owner dictated or approved word for word is
+saved as a file in the project's folder.
 
 A **module** is data attached to any type, at creation or later: its files, a few rule lines for the assistant, a few
 rule lines for the fold and the checks the fold must pass. There are two:
