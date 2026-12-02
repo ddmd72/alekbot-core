@@ -193,6 +193,18 @@ notes:update_self_reminder.text  # stored tests/unit/agents/test_notes_agent_too
 projects:get_project.slug  # read-only reading tool, changes nothing
 projects:propose_bind.reason  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_bind_proposal_is_stored_in_its_draft
 projects:propose_bind.slug  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_bind_proposal_is_stored_in_its_draft
+projects:propose_model.offer_fresh_start  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_model_and_an_unbind_proposal_is_stored_in_its_draft
+projects:propose_model.provider  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_model_and_an_unbind_proposal_is_stored_in_its_draft
+projects:propose_model.reason  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_model_and_an_unbind_proposal_is_stored_in_its_draft
+projects:propose_model.thinking_effort  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_model_and_an_unbind_proposal_is_stored_in_its_draft
+projects:propose_model.tier  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_model_and_an_unbind_proposal_is_stored_in_its_draft
+projects:propose_model.trade_off  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_model_and_an_unbind_proposal_is_stored_in_its_draft
+projects:propose_module_attach.module.name  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_an_attach_and_a_detach_proposal_is_stored_in_its_draft
+projects:propose_module_attach.module.params[].name  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_an_attach_and_a_detach_proposal_is_stored_in_its_draft
+projects:propose_module_attach.module.params[].values  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_an_attach_and_a_detach_proposal_is_stored_in_its_draft
+projects:propose_module_attach.reason  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_an_attach_and_a_detach_proposal_is_stored_in_its_draft
+projects:propose_module_detach.module  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_an_attach_and_a_detach_proposal_is_stored_in_its_draft
+projects:propose_module_detach.reason  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_an_attach_and_a_detach_proposal_is_stored_in_its_draft
 projects:propose_new_project.brief  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_new_project_proposal_is_stored_in_its_draft
 projects:propose_new_project.model_reason  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_new_project_proposal_is_stored_in_its_draft
 projects:propose_new_project.modules[].name  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_new_project_proposal_is_stored_in_its_draft
@@ -205,6 +217,7 @@ projects:propose_new_project.slug  # stored tests/unit/agents/test_projects_agen
 projects:propose_new_project.thinking_effort  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_new_project_proposal_is_stored_in_its_draft
 projects:propose_new_project.tier  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_new_project_proposal_is_stored_in_its_draft
 projects:propose_new_project.type_reason  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_new_project_proposal_is_stored_in_its_draft
+projects:propose_unbind.reason  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_model_and_an_unbind_proposal_is_stored_in_its_draft
 smart_local:draft_skill.body  # stored tests/unit/agents/core/test_smart_local_tools_e2e.py::test_a_skill_draft_stores_name_description_body_and_every_kind_of_file_change
 smart_local:draft_skill.description  # stored tests/unit/agents/core/test_smart_local_tools_e2e.py::test_a_skill_draft_stores_name_description_body_and_every_kind_of_file_change
 smart_local:draft_skill.files[].content  # stored tests/unit/agents/core/test_smart_local_tools_e2e.py::test_a_skill_draft_stores_name_description_body_and_every_kind_of_file_change
