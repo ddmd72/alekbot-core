@@ -17,7 +17,7 @@ from ..ports.llm_port import (
     LLMRequest,
     PROMPT_CACHE_BOUNDARY,
 )
-from ..domain.llm import CacheLifetime, FinishReason, USER_TURN_SYSTEM_ANCHOR, build_persona_anchor
+from ..domain.llm import CacheLifetime, FinishReason, USER_TURN_SYSTEM_ANCHOR, build_persona_anchor, own_words_end
 from ..domain.system_fingerprint import wrap_system
 from ..domain.user import PerformanceTier
 from ..domain.drive_image_mime import MAX_VISION_IMAGE_BYTES, VISION_MIME_TYPES
@@ -947,8 +947,9 @@ class ClaudeAdapter(LLMPort):
         then travel inside one `<system_note key="…">` (SYSTEM_TURN_FINGERPRINT_RFC §4.8).
         Searches backwards through ALL messages: from delegation turn 2 the last user
         message is a tool-result turn, and the anchor sits further up. Only a text part
-        that STARTS with the anchor counts (BaseAgent prepends it); a part that merely
-        contains its text is skipped. No-op when there is neither a persona block nor a key.
+        that STARTS with the anchor counts (BaseAgent prepends it; a project turn sends it as a
+        turn-local part of its own, which stays turn-local with the persona block in it); a part
+        that merely contains its text is skipped. No-op when there is neither a persona block nor a key.
         """
         block = USER_TURN_SYSTEM_ANCHOR
         persona_anchor = build_persona_anchor(system_instruction)
@@ -979,6 +980,9 @@ class ClaudeAdapter(LLMPort):
         cache_marker: Optional[Dict[str, Any]] = None,
     ) -> List[Dict[str, Any]]:
         claude_messages = []
+        # Claude message index -> index of the last block of the user's own words, for a message whose parts end in
+        # turn-local parts (a project turn, PROJECT_CHANNELS_RFC §5.3).
+        own_words_blocks: Dict[int, int] = {}
         for idx, msg in enumerate(messages):
             # TEMP tool-id tracing (2026-06-29): for any message carrying tool parts, dump
             # role / raw_content presence / each tool_call's thought_signature / each
@@ -1020,7 +1024,10 @@ class ClaudeAdapter(LLMPort):
             # that follows a tool_response belongs to that tool's output and must nest
             # INTO its tool_result.content — see the file_data branch below.
             last_tool_result: Optional[Dict[str, Any]] = None
+            own_end = own_words_end(msg)
             for part_idx, p in enumerate(msg.parts):
+                if part_idx == own_end and content_parts:
+                    own_words_blocks[len(claude_messages)] = len(content_parts) - 1
                 if p.text:
                     content_parts.append({"type": "text", "text": p.text})
                     last_tool_result = None
@@ -1120,8 +1127,8 @@ class ClaudeAdapter(LLMPort):
         # prefix per write.
         #
         # Total breakpoints: 1 on system static + up to 2 on messages = max 3.
-        # Anthropic limit is 4 — leaves a slot for future use (e.g. dynamic
-        # system block, tools-list cache).
+        # Anthropic limit is 4. A project turn uses the fourth slot for BP_own
+        # (below); no other request does.
         if cache_last_message and claude_messages:
             user_indices = [
                 i for i, m in enumerate(claude_messages)
@@ -1148,6 +1155,17 @@ class ClaudeAdapter(LLMPort):
                 # BP_prev on the previous user message (sliding window)
                 if len(user_indices) >= 2:
                     _mark_last_block(user_indices[-2], "prev")
+
+            # BP_own — a project turn (PROJECT_CHANNELS_RFC §5.3): the latest user message whose own words are
+            # followed by turn-local parts (anchor, persona block, notes) gets a breakpoint on its last own-words
+            # block. The next turn re-sends that message from storage as the own words alone, so its BP_prev lands on
+            # these same bytes and reads the cache through them instead of re-writing the history. Total stays ≤ 4:
+            # system static + last + prev + own. A request without turn-local parts never gets one.
+            if own_words_blocks:
+                own_msg = max(own_words_blocks)
+                block = claude_messages[own_msg]["content"][own_words_blocks[own_msg]]
+                if isinstance(block, dict):
+                    block["cache_control"] = dict(cache_marker or {"type": "ephemeral"})
 
         self._diagnose_tool_pairing(claude_messages)
         return claude_messages
