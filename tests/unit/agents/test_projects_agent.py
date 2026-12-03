@@ -196,8 +196,8 @@ async def test_a_refused_proposal_reaches_the_model_and_posts_nothing(world):
 
 async def test_reads_and_a_bind_go_through_the_service(world):
     await world.existing(bound_channel=P2)
-    llm = ScriptedLLM([tools(("get_project", {"slug": SLUG}), ("list_projects", {})),
-                       tools(("propose_bind", {"slug": SLUG, "reason": "You said this channel is for it."})),
+    llm = ScriptedLLM([tools(("get_project", {"project": SLUG}), ("list_projects", {})),
+                       tools(("propose_bind", {"project": SLUG, "reason": "You said this channel is for it."})),
                        text("Proposed to bind.")])
     response = await rig(llm, world).execute(message())
     results = dict(tool_results(llm))
@@ -238,12 +238,12 @@ def test_an_answer_with_nothing_in_it_says_so():
 async def test_malformed_tool_arguments_are_refused_and_store_nothing(world):
     llm = ScriptedLLM([tools(("propose_new_project", new_args(modules="learning")),
                              ("propose_new_project", new_args(thinking_effort=3)),
-                             ("propose_bind", {"slug": SLUG, "reason": 7})),
+                             ("propose_bind", {"project": SLUG, "reason": 7})),
                        text("Nothing proposed.")])
     response = await rig(llm, world).execute(message())
     results = [r for _, r in tool_results(llm)]
     assert [r.startswith("Tool note: proposal refused") for r in results] == [True, True, True]
-    assert "modules a list" in results[0] and "thinking_effort" in results[1] and "slug and reason" in results[2]
+    assert "modules a list" in results[0] and "thinking_effort" in results[1] and "project and reason" in results[2]
     assert world.stored_drafts() == {} and response.delivery_items == []
 
 
@@ -257,8 +257,8 @@ async def test_a_store_or_read_that_fails_is_a_tool_error_not_a_proposal(world):
     world.store.get_snapshot = boom
     world.service.project_view = boom
     llm = ScriptedLLM([tools(("propose_new_project", new_args(slug="pond-plan")),
-                             ("propose_bind", {"slug": SLUG, "reason": "You said so."}),
-                             ("get_project", {"slug": SLUG})),
+                             ("propose_bind", {"project": SLUG, "reason": "You said so."}),
+                             ("get_project", {"project": SLUG})),
                        text("Something failed.")])
     response = await rig(llm, world).execute(message())
     assert [r for _, r in tool_results(llm)] == ["Tool error: the proposal could not be stored.",
@@ -338,7 +338,7 @@ NEW_PROJECT_CALL: Dict[str, Any] = {
     "type_reason": "It ends once the bed is planted.", "modules_reason": "You keep naming herbs and their needs.",
     "model_reason": "Short notes need no large model.",
 }
-BIND_CALL: Dict[str, Any] = {"slug": SLUG, "reason": "You said this channel is for the herb bed."}
+BIND_CALL: Dict[str, Any] = {"project": SLUG, "reason": "You said this channel is for the herb bed."}
 
 
 async def test_every_field_of_a_new_project_proposal_is_stored_in_its_draft(world):
@@ -435,7 +435,7 @@ async def test_a_close_is_offered_in_the_projects_channel_and_the_main_chat_only
         offered[channel] = "propose_close" in _tool_names(llm)
         if channel == DM:
             [close] = [t for t in llm.requests[0].tools if t["name"] == "propose_close"]
-            assert "slug" in close["parameters"]["required"]
+            assert "project" in close["parameters"]["required"]
     assert offered == {P2: True, DM: True, P1: False}
 
 
@@ -447,7 +447,7 @@ async def test_every_field_of_a_close_proposal_is_stored_in_its_draft(world):
     assert (draft["kind"], draft["slug"], draft["reason"]) == ("archive", SLUG, CLOSE_CALL["reason"])
     assert (draft["payload"]["outcome"], draft["payload"]["channel_id"]) == ("reached", P2)
     assert [i.data["kind"] for i in response.delivery_items] == ["archive"]
-    llm2 = ScriptedLLM([tools(("propose_close", {**CLOSE_CALL, "outcome": "dropped", "slug": SLUG})),
+    llm2 = ScriptedLLM([tools(("propose_close", {**CLOSE_CALL, "outcome": "dropped", "project": SLUG})),
                         text("Proposed.")])
     await rig(llm2, world).execute(message(channel=DM, channel_type="im"))
     [by_name] = [d for d in world.stored_drafts().values() if d["payload"]["outcome"] == "dropped"]
@@ -496,7 +496,7 @@ async def test_a_rename_is_offered_in_the_projects_channel_and_the_main_chat_onl
         offered[channel] = "propose_rename" in _tool_names(llm)
         if channel == DM:
             [rename] = [t for t in llm.requests[0].tools if t["name"] == "propose_rename"]
-            assert "slug" in rename["parameters"]["required"]
+            assert "project" in rename["parameters"]["required"]
     assert offered == {P2: True, DM: True, P1: False}
 
 
