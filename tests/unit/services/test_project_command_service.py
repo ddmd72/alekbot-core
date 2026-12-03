@@ -640,7 +640,8 @@ async def test_off_keeps_a_record_that_names_another_channel(world):
 async def test_status_names_the_project_and_its_model(world):
     await _created(world, f"project {SLUG} goal learning")
     reply = await world.run("project")
-    assert reply.messages() == (M.PROJECT_STATUS,)
+    # The status now always ends with its spend line (design S6); nothing is counted for a project just created.
+    assert reply.messages() == (M.PROJECT_STATUS, M.PROJECT_SPEND_NONE)
     assert fields(reply, M.PROJECT_STATUS) == {"slug": SLUG, "project": f"`{SLUG}`",
                                                "template": f"goal + {MATERIALS_LABEL} + learning",
                                                "model": "claude · balanced · medium"}
