@@ -2,7 +2,7 @@
 
 A human page tells the ideology of the system in plain words: no code spans, repository paths, model ids or prices
 outside its final `## Where to start reading` section. Its header lists, under `about:`, the repository paths it is
-about; the "system grew" check requires every major unit of the tree to be named by some `about:` or `covers:` line.
+about; the "system grew" check requires every major unit of the tree to be named by some human page's `about:` line.
 Used by tests/unit/test_human_docs.py.
 """
 import re
@@ -118,5 +118,5 @@ def major_units(files: list[str]) -> list[str]:
 
 
 def unnamed_units(files: list[str], lines: list[str]) -> list[str]:
-    """The major units that no `about:`/`covers:` line names (same matcher as `covers:`)."""
+    """The major units that none of `lines` names (the `about:` lines of human pages; same matcher as `covers:`)."""
     return [u for u in major_units(files) if not any(cover_matches(line, [u]) for line in lines)]

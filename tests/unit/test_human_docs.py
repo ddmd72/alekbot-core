@@ -11,11 +11,9 @@ import pytest
 from scripts.ci.human_docs import broken_links, lint_human_page, major_units, unnamed_units
 from scripts.ci.living_docs import (
     effective_about,
-    effective_covers,
     has_required_header,
     human_docs,
     living_docs,
-    parse_header,
     parse_human_header,
     required_living_docs,
     tracked_files,
@@ -55,20 +53,17 @@ def test_human_page_has_about_lines(page):
     assert parsed is not None and parsed[0], "header has no `about:` lines (an index page writes `about: none`)"
 
 
-def test_every_major_unit_of_the_system_is_named_by_a_doc():
+def test_every_major_unit_of_the_system_is_named_by_a_human_page():
     files = tracked_files(ROOT)
     lines: list[str] = []
     for page in human_docs(ROOT):
         parsed = parse_human_header(page.read_text(encoding="utf-8"))
         if parsed is not None:
             lines += effective_about(parsed[0])
-    for page in living_docs(ROOT):
-        parsed_living = parse_header(page.read_text(encoding="utf-8"))
-        if parsed_living is not None:
-            lines += effective_covers(parsed_living[0])
     missing = unnamed_units(files, lines)
     assert not missing, (
-        "units of the system that no doc names; add each to the `about:` of the human page that describes it:\n"
+        "units of the system that no human page's `about:` names (a `covers:` line of an engineering reference does "
+        "not count); add each to the `about:` of the human page that describes it:\n"
         + "\n".join(missing)
     )
 
