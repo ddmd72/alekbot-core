@@ -237,3 +237,28 @@ def test_every_settings_row_is_in_the_catalog_or_self_explanatory(row_id):
 
 def test_self_explanatory_names_only_real_rows():
     assert set(SELF_EXPLANATORY) <= set(MODEL["rows"])
+
+
+# ---------------------------------------------------------------------------------------------------- foreign tab labels
+
+_TAB_WORD = {"uk": r"вкладк\w+", "fr": r"onglet", "es": r"pestaña"}
+
+
+def _foreign_tab_labels(lang: str, text: str) -> list:
+    """A tab named by its English label where the language's Cabinet shows another one: the label after the word for
+    'tab' (вкладка / onglet / pestaña), or an English tab label in quotes. Buttons ('Edit') are not checked: a bare
+    English word in a sentence cannot be told from a deliberate English term without false positives."""
+    own = {v[lang] for v in MODEL["tabs"].values()}
+    foreign = {v["en"] for v in MODEL["tabs"].values()} - own
+    found = [w for w in re.findall(_TAB_WORD[lang] + r"\s+[\"«“]?([^\s\"»”:;,.)]+)", text, re.I) if w in foreign]
+    found += [q for q in re.findall(r'["«“]([^"»”]+)["»”]', text) if q in foreign]
+    return found
+
+
+def test_no_text_names_a_tab_by_the_english_label_in_another_language():
+    bad = [(where, w) for lang, where, texts in _sources() if lang != "en" for text in texts
+           for w in _foreign_tab_labels(lang, text)]
+    assert not bad, bad
+    # the check sees the class it targets
+    assert _foreign_tab_labels("fr", "dans l'onglet Memory : supprime") == ["Memory"]
+    assert _foreign_tab_labels("uk", "вкладка Пам’ять") == []

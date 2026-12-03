@@ -62,7 +62,7 @@ _MEMORY = GuideSection(id="memory", emoji="🧠", title="Cómo funciona la memor
         "**La memoria no se llena enseguida.** Los mensajes pasan a la memoria cuando el historial del chat se "
         "desborda, y se procesan en segundo plano: horas, no segundos. Si quieres que otro chat o Lelik, el "
         "compañero de voz, se entere antes de lo que dijiste, envía `$consolidate`.",
-        "**Un error en la memoria se corrige en el Cabinet** (la pestaña Memory): borra el hecho, o pulsa Edit y "
+        "**Un error en la memoria se corrige en el Cabinet** (la pestaña Memoria): borra el hecho, o pulsa Editar y "
         "envíale al bot el texto generado.",
     )),
 ))
@@ -915,7 +915,7 @@ GUIDE = UserGuide(
                     answer=("Simplemente dilo con tus palabras. Llega a la memoria a largo plazo en unas horas; si "
                             "tienes prisa, envía `$consolidate`.")),
         QuickAnswer(to="memory", question="Corregir lo que el bot recordó",
-                    answer="Abre el Cabinet, la pestaña Memory: borra el hecho o corrígelo."),
+                    answer="Abre el Cabinet, la pestaña Memoria: borra el hecho o corrígelo."),
         QuickAnswer(to="projects/why", question="Llevar un trabajo largo durante semanas",
                     answer="Empieza un proyecto: un canal privado de Slack y «quiero un proyecto sobre…»."),
         QuickAnswer(to="skills", question="Dejar de explicar lo mismo",
