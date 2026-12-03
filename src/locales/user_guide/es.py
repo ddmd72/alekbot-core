@@ -61,46 +61,417 @@ _MEMORY = GuideSection(id="memory", emoji="🧠", title="Cómo funciona la memor
     )),
 ))
 
-_CHATS = GuideSection(id="chats", emoji="💬", title="Los chats como proyectos", blocks=(
+_PROJECTS = GuideSection(id="projects", emoji="📌", title="Proyectos: cómo llevar con el bot un trabajo largo", blocks=(
+    Paragraph("**La regla principal**"),
     Paragraph(
-        "Un chat aparte para un proyecto es una buena práctica para concentrarse, pero **no para almacenar**. Un "
-        "chat mantiene el contexto de la conversación durante los próximos días; lo que debe vivir meses va a un "
-        "archivo del workspace."),
-    Paragraph("Cómo funciona de verdad el historial:"),
+        "**Hay una sola forma de cambiar algo en un proyecto: decirlo con palabras en el canal del proyecto.** El "
+        "bot enviará una propuesta con un botón. Mientras no lo pulses, nada cambia. Los comandos `$project` en sí "
+        "solo sirven para pocas cosas: crear, vincular, desvincular, mirar."),
+    Paragraph("**Para qué sirve un proyecto**"),
+    Paragraph(
+        "Un chat normal es una memoria corta. El bot ve las últimas decenas de mensajes, recuerda sus respuestas "
+        "antiguas solo como un resumen, y lo que ha salido de la ventana se convierte en hechos breves sobre ti. Para "
+        "«qué tiempo hará mañana» basta. Para un trabajo de semanas, no: los planes, las decisiones, las "
+        "explicaciones y los materiales se pierden por el camino."),
+    Paragraph(
+        "Un proyecto es un canal de Slack aparte para un trabajo largo. Por ejemplo: montar un cobertizo en el "
+        "jardín, prepararse para un examen, llevar un huerto comunitario con los vecinos. En este canal:"),
     Bullets((
-        "**Cada chat tiene su propio historial.** Un canal o un mensaje directo en Slack, un chat en Telegram: "
-        "cada uno tiene su propio hilo. En un chat de proyecto, el bot no ve de qué hablaste en el chat de al "
-        "lado.",
-        "**Los hilos (threads) de Slack no son un contexto aparte.** Para el bot, una respuesta en un hilo es "
-        "simplemente el siguiente mensaje de la conversación común del canal. Si quieres un tema aparte, crea un "
-        "canal aparte, no un hilo.",
-        "**Tus palabras se guardan tal como las escribiste, las respuestas del bot se comprimen.** El bot ve "
-        "completas sus últimas dos respuestas, y las más antiguas como un breve resumen. Ya no recuerda "
-        "palabra por palabra los detalles de una respuesta larga de hace una semana.",
-        "**La ventana se desliza.** Cuando un chat reúne unas decenas de mensajes, los más antiguos pasan a la "
-        "memoria a largo plazo y desaparecen del historial del chat. En la memoria quedan hechos sobre ti, no el "
-        "desarrollo de la discusión del proyecto.",
-        "**Un chat abandonado se reinicia.** El historial de un chat en el que nadie ha escrito en 90 días empieza "
-        "de nuevo con el siguiente mensaje.",
-        "**La memoria a largo plazo es común.** Los hechos sobre ti que el bot extrajo en cualquier chat quedan "
-        "disponibles en todos los chats y en las llamadas unas horas después.",
-    )),
-    Paragraph("Qué significa esto para un chat de proyecto:"),
-    Steps((
-        "Crea un chat (canal) aparte para el proyecto: así su historial no se mezcla con las preguntas del día a "
-        "día.",
-        "Al principio, pide: «crea un archivo de proyecto en el workspace y anota ahí las decisiones, el estado y "
-        "las preguntas abiertas».",
-        "Cuando se decida algo: «anota esto en el archivo del proyecto». Un mes después el bot reconstruirá el "
-        "panorama a partir del archivo, no de retazos del historial.",
-        "Al volver al proyecto después de una pausa: «abre el archivo del proyecto, ¿dónde nos quedamos?»",
+        "**no se recorta nada** mientras trabajáis: el bot ve toda la conversación y todo lo que ha hecho;",
+        "**después de una pausa, el bot hace el resumen él solo** y lo escribe en los archivos del proyecto. La "
+        "conversación siguiente empieza donde lo dejasteis;",
+        "**el bot lleva el trabajo**, no solo responde: sabe él solo qué viene después y propone pasos concretos;",
+        "**nada pasa a la memoria común sobre ti.** Todo lo que se dice en el canal se queda en el proyecto.",
     )),
     Paragraph(
-        "Un caso especial es el **chat vinculado a un agente** (`$agent NAME`): todos los mensajes van directamente "
-        "a un solo especialista, por ejemplo un investigador. Lo que escribes en un chat así **no pasa a "
-        "tu memoria a largo plazo**. La lista de agentes es `$agent list`; para desvincular el chat, envía "
-        "`$agent off`."),
+        "Cuándo no hace falta un proyecto: una pregunta suelta, una tarea corta de una tarde, una charla. Para eso "
+        "basta un chat normal."),
+    Paragraph("**Dónde se guarda cada cosa y cuánto dura**"),
+    Table(
+        headers=("Dónde", "Qué hay", "Cuánto dura", "Quién escribe"),
+        rows=(
+            ("El canal del proyecto en Slack", "Toda la conversación actual",
+             "Hasta el resumen siguiente, luego pasa al archivo", "Tú, el bot y las personas que invitaste"),
+            ("«Dónde estamos» (el archivo `state.md`)",
+             "El brief, el foco actual, las decisiones, las preguntas abiertas, el siguiente paso, las etapas o las "
+             "revisiones",
+             "Mientras vive el proyecto; se actualiza en cada resumen",
+             "Solo el resumen (ni el bot por su cuenta ni tú escribís ahí a mano)"),
+            ("El registro (`log.md`)", "Qué se decidió, qué se midió, qué se cambió, con fechas y motivos",
+             "Para siempre", "Solo el resumen"),
+            ("Las notas (`notes/` en un objetivo, `topics/` en un área)",
+             "Lo que ya se ha entendido de cada tema, con la fecha y la fuente",
+             "Para siempre; lo antiguo no se borra, al lado se escribe una corrección", "El bot, sobre la marcha"),
+            ("Los materiales (`materials/`, `files/`, la lista `materials.md`)",
+             "Textos, archivos, enlaces al drive y a páginas, con una nota de «para qué es»", "Para siempre",
+             "El bot, cuando le pides guardar"),
+            ("Tus reglas (`rules.md`) y el brief", "Cómo quieres llevar este proyecto; qué cuenta como «terminado»",
+             "Hasta que los cambies", "Solo tú, con el botón «Guardar»"),
+            ("El archivo de conversaciones (`archive/`)", "Cada conversación pasada palabra por palabra, por meses",
+             "Para siempre", "El resumen"),
+        ),
+    ),
+    Paragraph(
+        "Todo esto está en los archivos de trabajo del bot, en la carpeta `projects/NAME/`. El bot también puede "
+        "abrir estos archivos desde cualquier otro chat, si se lo pides: «abre el proyecto garden-shed, ¿cómo va el "
+        "siguiente paso?»."),
+    Paragraph(
+        "**El resumen** (dentro del sistema se llama fold) es cuando el bot vuelve a leer toda la conversación y "
+        "actualiza los archivos del proyecto. La conversación en sí pasa entera al archivo, y en el canal el "
+        "trabajo sigue, corto y en contexto. Esto pasa solo:"),
+    Bullets((
+        "cuando no escribes en el canal durante unas dos horas;",
+        "cuando envías `$new` en el canal del proyecto;",
+        "cuando el canal se desvincula del proyecto;",
+        "cuando la conversación se vuelve demasiado larga.",
+    )),
+    Paragraph(
+        "Si todo ha ido bien, el bot no escribe nada. Solo te avisa de lo que no se ha arreglado solo."),
+    Paragraph("**Dos tipos de proyecto**"),
+    Paragraph("El tipo se elige por la forma del trabajo, no por el tema."),
+    Table(
+        headers=("Tipo", "Para qué", "Qué lleva el bot ahí", "Ejemplo"),
+        rows=(
+            ("**Objetivo** (`goal`)", "Un trabajo hacia un resultado, que tiene un final",
+             "El criterio de «terminado», las etapas con plazos, el ritmo, los riesgos, lo que esperamos de otros, "
+             "las ideas aparcadas, las lecciones",
+             "Un cobertizo en el jardín: seco, en pie y que cierre con llave para junio"),
+            ("**Área** (`area`)", "Lo que mantienes sin final, o un tema que quieres entender",
+             "El estándar (qué significa «en orden»), las revisiones periódicas con su frecuencia, las notas por "
+             "tema, las ideas, los objetivos que han salido de ella",
+             "El huerto comunitario con Kim y Jordan: el plan de la temporada, el bancal norte, las rosas en marzo"),
+        ),
+    ),
+    Paragraph(
+        "Si dentro de un área aparece un trabajo con final (por ejemplo, «rehacer el bancal norte para la "
+        "primavera»), el bot propondrá convertirlo en un objetivo aparte."),
+    Paragraph("**Módulos: lo que se puede añadir a cualquier tipo**"),
+    Paragraph("Un módulo es un tipo más de fichas que el proyecto guarda de una conversación a otra."),
+    Table(
+        headers=("Módulo", "Para qué", "Cuándo pedirlo"),
+        rows=(
+            ("**Catálogo** (`catalogue`)",
+             "Una línea por cada cosa con nombre de un mismo tipo: personas, lugares, fuentes, términos. Cada ficha "
+             "tiene su propio número, otros nombres y los campos que elegiste",
+             "Las mismas personas o cosas salen una y otra vez, y el bot se lía con quién es quién"),
+            ("**Aprendizaje** (`learning`)",
+             "Lo que hay que recordar (el bot organiza él solo los repasos y pone las fechas) y los errores que "
+             "quieres dejar de cometer",
+             "En el trabajo hay material que aprender de memoria, o se repiten los mismos errores"),
+        ),
+    ),
+    Paragraph(
+        "Cada proyecto nuevo ya tiene un catálogo de materiales: qué es, dónde está, para qué sirve. Así no tendrás "
+        "que traer el mismo archivo dos veces."),
+    Paragraph(
+        "El bot notará él solo cuándo el trabajo necesita un módulo y lo propondrá una vez. Si no contestas, eso "
+        "también es una respuesta, y no volverá a proponerlo."),
+    Paragraph("**Antes del primer proyecto: una sola vez**"),
+    Steps((
+        "Elige el chat principal, adonde llegarán los recordatorios, los resúmenes de la mañana y las alertas. "
+        "Normalmente son tus mensajes directos con el bot. Envía allí `$primary`. Sin eso el proyecto no se crea: "
+        "en el canal del proyecto pueden entrar otras personas, y tus avisos personales no deben llegar allí.",
+        "Los proyectos solo viven en Slack. En Telegram no los hay.",
+    )),
+    Paragraph("**Cómo empezar un proyecto**"),
+    Paragraph("**Hablando (lo más fácil)**"),
+    Steps((
+        "Crea en Slack un canal **privado** nuevo para este trabajo. No uno público, no uno compartido con otra "
+        "organización y no una conversación de grupo.",
+        "Invita allí al bot.",
+        "Escribe con tus palabras de qué trabajo se trata: «para junio quiero montar en el jardín un cobertizo seco "
+        "que cierre con llave; el permiso ya lo tengo».",
+        "El bot enviará la propuesta entera: un nombre corto, el tipo, los módulos, el brief y el modelo con su "
+        "precio. Cada punto vendrá con un «por qué».",
+        "Si algo no está bien, dilo: «llámalo garden-shed», «no hacen falta módulos», «coge un modelo más barato». "
+        "El bot enviará una propuesta nueva.",
+        "Pulsa «Crear el proyecto aquí». Desde ese momento el canal es el espacio de trabajo del proyecto.",
+    )),
+    Paragraph(
+        "También puedes hacerlo en el chat principal: «quiero empezar un proyecto sobre el cobertizo». Entonces el "
+        "bot propondrá «Crear sin canal». El canal lo crearás tú más tarde y dirás en él: «este canal es para el "
+        "proyecto del cobertizo»."),
+    Paragraph("**Con un comando (si sabes lo que quieres)**"),
+    Paragraph("En un canal privado nuevo al que está invitado el bot:"),
+    Bullets((
+        "`$project garden-shed goal`: un objetivo;",
+        "`$project community-garden area`: un área;",
+        "`$project community-garden area catalogue:kind=people,fields=role,contact`: un área con un catálogo de "
+        "personas desde el principio.",
+    )),
+    Paragraph(
+        "El nombre del proyecto se escribe con letras latinas minúsculas, dígitos y guiones, hasta 64 caracteres. "
+        "Es el nombre de la carpeta, y no cambia nunca. En cambio, el título con tus palabras («Cobertizo del "
+        "jardín») y los otros nombres se pueden cambiar en cualquier momento: «llama a este proyecto “Cobertizo de "
+        "herramientas”»."),
+    Paragraph(
+        "Si en el canal ya había mensajes antes del proyecto, irán a tu memoria normal, como desde cualquier chat. "
+        "Todo lo que escribas después de vincularlo se queda en el proyecto."),
+    Paragraph("**Qué hace el bot como responsable del proyecto**"),
+    Paragraph("Tú vienes con una intención, no con un plan. El plan es cosa del bot."),
+    Paragraph(
+        "**La primera conversación.** El bot propondrá él solo cómo organizar el trabajo y preguntará solo lo que "
+        "únicamente sabes tú. Normalmente, por este orden:"),
+    Bullets((
+        "el resultado en una frase, y lo que no entra en él;",
+        "un criterio de «terminado» que se pueda comprobar (un área tiene en su lugar un estándar: qué significa «en "
+        "orden»);",
+        "dónde estás ahora: la medición de partida;",
+        "cuánto tiempo, dinero y gente tienes;",
+        "las etapas con plazos (un área tiene revisiones periódicas), el ciclo semanal y el día de la revisión "
+        "semanal;",
+        "los dos o tres obstáculos más probables y qué hacer con cada uno;",
+        "el primer paso concreto y cuándo lo darás.",
+    )),
+    Paragraph(
+        "El bot hace una pregunta cada vez y propone él mismo opciones, y tú corriges. Si quieres ir directamente al "
+        "trabajo, dilo: el bot te seguirá y terminará la configuración por el camino."),
+    Paragraph("**Después, cada vez.**"),
+    Bullets((
+        "Empieza donde lo dejasteis, no con un resumen.",
+        "Mantiene el trabajo dentro del objetivo de la semana.",
+        "Si el ritmo no llega al plazo, lo dice con antelación y da tres salidas: recortar el alcance, mover el "
+        "plazo o añadir tiempo. Eliges tú.",
+        "Apunta quién se ha encargado de qué y cuándo comprobarlo.",
+        "Termina cada parte del trabajo con un siguiente paso acordado.",
+        "Una vez por semana hace una revisión. En cada etapa propone un repaso corto: qué ayudó, qué estorbó, qué "
+        "cambiar.",
+    )),
+    Paragraph(
+        "**Las decisiones se apuntan solo con tu palabra.** Cuando algo se decide, el bot lo dirá en una frase para "
+        "que puedas responder «sí». Una propuesta suya a la que no respondiste sigue siendo una propuesta."),
+    Paragraph(
+        "**Una pregunta ajena en el canal del proyecto** («¿qué tiempo hace en Porto?») el bot la atiende sin más y "
+        "no la apunta en el proyecto."),
+    Paragraph(
+        "**Un recordatorio desde el canal del proyecto** sobre este trabajo salta en el canal del proyecto y continúa "
+        "su conversación. Por ejemplo: «cada domingo a las 10 haz conmigo la revisión del proyecto». Los demás "
+        "recordatorios llegan al chat principal."),
+    Paragraph("**El brief y las reglas: el botón «Guardar»**"),
+    Paragraph(
+        "El **brief** (en un área se llama «Estándar») es aquello con lo que el bot contrasta cada conversación "
+        "siguiente: el resultado, el criterio de «terminado», el punto de partida, los recursos. Las **reglas** "
+        "(`rules.md`) son tus propias líneas para este proyecto: «responde breve», «los precios siempre con el "
+        "envío». Donde las reglas se apartan del comportamiento habitual del bot, ganan las reglas."),
+    Paragraph("El bot nunca las escribe él solo, solo envía un borrador:"),
+    Steps((
+        "Di: «corrige el brief: el plazo es finales de junio» o «añade una regla: pregunta primero por el "
+        "presupuesto». El bot también puede proponer un borrador por su cuenta cuando en la conversación se ha "
+        "decidido algo así. El resumen a veces también propone un borrador.",
+        "Al canal llegan: un archivo con el texto nuevo completo, una línea de «por qué» y el comando "
+        "`$project save CODE` con el botón «Guardar».",
+        "Lee el archivo. El bot lo seguirá palabra por palabra.",
+        "Pulsa «Guardar» o pega el comando. El texto nuevo vale desde tu siguiente mensaje.",
+    )),
+    Paragraph("Lo que conviene saber:"),
+    Bullets((
+        "un borrador dura una semana;",
+        "si el texto cambió después de hacerse el borrador, el guardado se rechazará. Pide un borrador nuevo;",
+        "el brief llega hasta 4000 caracteres, las reglas hasta 8000;",
+        "todos en el canal ven el borrador, pero solo tú puedes guardarlo.",
+    )),
+    Paragraph("**El modelo y cuánto cuesta**"),
+    Paragraph(
+        "Un proyecto tiene un solo modelo durante toda su vida. Si se crea hablando, el bot lo nombra en la "
+        "propuesta junto con su precio. Si se crea con un comando, toma el ajuste que tiene tu bot principal en ese "
+        "momento. A diferencia de un chat normal, un proyecto no salta entre modelos según lo difícil que sea la "
+        "pregunta. Por eso las respuestas son previsibles, y el precio depende de tu elección."),
+    Paragraph(
+        "Para cambiar el modelo, di en el canal «propón un modelo más fuerte» o «vamos con uno más barato». En la "
+        "propuesta habrá:"),
+    Bullets((
+        "**el nivel de coste**: bajo, medio, alto o muy alto;",
+        "cuántas veces es más caro o más barato que tu ajuste habitual;",
+        "qué ganas y qué pierdes;",
+        "**un recargo único**: el primer mensaje con el modelo nuevo vuelve a leer toda la conversación desde el "
+        "principio, así que cuesta más de lo normal.",
+    )),
+    Paragraph(
+        "Hay dos botones. «Cambiar» cambia desde el siguiente mensaje. «Cambiar y empezar de nuevo» aparece cuando "
+        "la conversación es larga: el bot primero hace el resumen en los archivos y luego cambia. Así el modelo nuevo "
+        "lee archivos cortos, no toda la conversación. En la primera respuesta después del cambio, el bot dirá con "
+        "qué modelo trabaja ahora."),
+    Paragraph(
+        "Sobre el precio en general: cada respuesta del bot vuelve a leer toda la conversación actual del proyecto. "
+        "Cuanto más larga es la conversación, más cuesta cada respuesta. `$new` hace el resumen y vuelve a dejar "
+        "corta la conversación."),
+    Paragraph("**El estado: dónde estamos**"),
+    Bullets((
+        "`$project` en el canal del proyecto muestra qué proyecto es, su tipo y sus módulos, dónde están los "
+        "archivos y con qué modelo trabaja.",
+        "`$project list` **en el chat principal**: todos tus proyectos con sus canales, los cerrados aparte (con la "
+        "fecha y el desenlace), y además los tipos y módulos disponibles. En otros chats este comando no responde, "
+        "porque muestra los nombres de todos tus proyectos, y otras personas podrían leerlos.",
+        "Sobre el contenido, pregunta con palabras en el canal del proyecto: «¿dónde lo dejamos?», «¿qué sigue?», "
+        "«¿qué tienes previsto para el proyecto?», «¿qué es urgente esta semana?».",
+    )),
+    Paragraph("**Todos los comandos**"),
+    Paragraph(
+        "Un comando es un mensaje aparte que empieza por `$`. Solo tú puedes enviarlo; el bot solo puede decirte "
+        "cuál."),
+    Table(
+        headers=("Comando", "Dónde", "Qué hace"),
+        rows=(
+            ("`$primary`", "En el chat principal",
+             "Hace de este chat el principal: allí llegan los recordatorios y los avisos. Hace falta antes del primer "
+             "proyecto"),
+            ("`$project NAME TYPE`", "En un canal privado nuevo",
+             "Crea un proyecto (`goal` o `area`) y hace del canal su espacio de trabajo"),
+            ("`$project NAME TYPE MODULE …`", "En el mismo sitio", "Lo mismo, con módulos desde el principio"),
+            ("`$project NAME`", "En cualquier canal adecuado",
+             "Vincula al canal un proyecto que ya tienes. Si estaba en otro canal, lo trae aquí; la conversación "
+             "continúa"),
+            ("`$project add MODULE`", "En el canal del proyecto",
+             "Añade un módulo: `learning` o `catalogue:kind=people,fields=role,contact`"),
+            ("`$project`", "En cualquier sitio de Slack",
+             "Qué proyecto hay en este canal, con qué modelo, dónde están los archivos"),
+            ("`$project list`", "Solo en el chat principal", "Todos los proyectos, los tipos y los módulos"),
+            ("`$project off`", "En el canal del proyecto",
+             "El canal vuelve a ser un chat normal. El proyecto y sus archivos se quedan"),
+            ("`$project save CODE`", "En cualquier sitio",
+             "Guarda un borrador (el brief, las reglas, una propuesta) cuando no se puede pulsar el botón"),
+            ("`$project help`", "En cualquier chat, también en Telegram",
+             "La lista corta de los comandos `$project` y un enlace a esta sección"),
+            ("`$new`", "En el canal del proyecto", "Hacer el resumen ahora y seguir con la conversación corta"),
+            ("`$help`", "En cualquier sitio", "Todos los comandos del bot en un archivo"),
+        ),
+    ),
+    Paragraph(
+        "Lo que **no** se hace con un comando, solo con palabras: quitar un módulo, cambiar el modelo, el brief o "
+        "las reglas, renombrar, cerrar o volver a abrir un proyecto. A `$project model`, `$project brief` o "
+        "`$project rules` el bot responderá que no es un comando y te pedirá que lo digas con palabras."),
+    Paragraph("**Cómo terminar**"),
+    Table(
+        headers=("Qué quieres", "Qué hacer", "Qué pasa"),
+        rows=(
+            ("Liberar el canal y quedarte con el proyecto",
+             "`$project off` o «haz de este canal un chat normal» (el botón «Desvincular»)",
+             "La conversación se guarda en los archivos del proyecto, el canal pasa a ser normal. Para recuperarlo: "
+             "`$project NAME` en cualquier canal"),
+            ("Llevarlo a otro canal", "`$project NAME` en el canal nuevo",
+             "El canal antiguo pasa a ser normal, la conversación continúa en el nuevo"),
+            ("Ponerlo en pausa", "«ponemos el proyecto en pausa»",
+             "El bot marca la pausa. En un objetivo es «paused», en un área «dormant». No se cierra nada"),
+            ("El objetivo se ha cumplido", "«cierra el proyecto, objetivo cumplido» (el botón «Cerrar proyecto»)",
+             "El proyecto pasa al archivo como «reached»"),
+            ("Abandonar un objetivo", "«cierra el proyecto, lo dejo»", "Al archivo como «dropped»"),
+            ("Ya no llevas un área", "«cierra esta área»", "Al archivo como «closed»"),
+        ),
+    ),
+    Paragraph("Qué pasa al cerrar:"),
+    Bullets((
+        "el canal pasa a ser un chat normal;",
+        "el bot hace el resumen por última vez. En un objetivo repasa una vez más todas las lecciones, en un área "
+        "apunta lo que queda por terminar;",
+        "los archivos se quedan, y el bot puede seguir leyéndolos. El nombre sigue ocupado;",
+        "si el proyecto tenía recordatorios, el bot los enumerará en el chat principal y preguntará cuáles mantener, "
+        "mover o cancelar.",
+    )),
+    Paragraph(
+        "Para volver a abrirlo: crea un canal, invita al bot y di «este canal es para el proyecto del cobertizo». El "
+        "bot ofrecerá el botón «Abrir aquí». Un proyecto cerrado no se puede borrar."),
+    Paragraph("**Otras personas en el canal**"),
+    Paragraph(
+        "Puedes invitar al canal a un ayudante, a un vecino o a alguien de tu familia. Lo que conviene saber:"),
+    Bullets((
+        "**leen todo lo que el bot escribe en el canal**, también los borradores del brief y de las reglas;",
+        "el bot ve sus mensajes como contexto, firmado con el nombre del autor, pero **solo te responde a ti**. Las "
+        "palabras de otros son para él información, no tu decisión;",
+        "para que una persona deje de escribir en el proyecto, sácala del canal.",
+    )),
+    Paragraph("**Qué decirle al bot**"),
+    SignalCards(
+        headers=("Señal", "Qué proponerle al bot"),
+        cards=(
+            SignalCard(signal="Llevamos una semana hablando de algo y el bot pierde el hilo",
+                       suggestion="«Hagamos de esto un proyecto» (en un canal privado nuevo)",
+                       phrase="Hagamos de esto un proyecto"),
+            SignalCard(signal="El trabajo terminará cuando haya un resultado",
+                       suggestion="«Es un objetivo: el cobertizo tiene que estar en pie y cerrar con llave para junio»",
+                       phrase="Es un objetivo: el cobertizo tiene que estar en pie y cerrar con llave para junio"),
+            SignalCard(signal="El trabajo no termina, hay que mantenerlo",
+                       suggestion="«Es un área: quiero el huerto en orden toda la temporada»",
+                       phrase="Es un área: quiero el huerto en orden toda la temporada"),
+            SignalCard(signal="Las mismas personas, lugares o materiales salen una y otra vez",
+                       suggestion="«Crea un catálogo de personas: rol y contacto»",
+                       phrase="Crea un catálogo de personas: rol y contacto"),
+            SignalCard(signal="Hay algo que aprender de memoria, o se repiten los mismos errores",
+                       suggestion="«Activa el módulo de aprendizaje»", phrase="Activa el módulo de aprendizaje"),
+            SignalCard(signal="El bot vuelve a preguntar lo que ya se decidió",
+                       suggestion="«Apunta esto en el brief»", phrase="Apunta esto en el brief"),
+            SignalCard(signal="Quiero que en este proyecto el bot lo haga siempre a mi manera",
+                       suggestion="«Añade una regla: …»", phrase="Añade una regla: …"),
+            SignalCard(signal="Las respuestas se quedan cortas para esta tarea",
+                       suggestion="«Propón un modelo más fuerte y dime cuánto cuesta»",
+                       phrase="Propón un modelo más fuerte y dime cuánto cuesta"),
+            SignalCard(signal="El proyecto sale demasiado caro",
+                       suggestion="«Propón un modelo más barato», o `$new` después de una parte grande del trabajo"),
+            SignalCard(signal="La conversación se ha hecho muy larga, o empezamos un tema nuevo dentro del proyecto",
+                       suggestion="`$new`"),
+            SignalCard(signal="He vuelto después de un descanso",
+                       suggestion="«¿Dónde lo dejamos y qué sigue?»", phrase="¿Dónde lo dejamos y qué sigue?"),
+            SignalCard(signal="Quiero saber qué piensa hacer el bot por su cuenta",
+                       suggestion="«¿Qué tienes previsto para el proyecto?»",
+                       phrase="¿Qué tienes previsto para el proyecto?"),
+            SignalCard(signal="He traído un documento o un enlace para el trabajo",
+                       suggestion="«Guarda esto en los materiales del proyecto»",
+                       phrase="Guarda esto en los materiales del proyecto"),
+            SignalCard(signal="Necesito revisar las cosas con regularidad",
+                       suggestion="«Cada domingo a las 10 haz conmigo la revisión del proyecto»",
+                       phrase="Cada domingo a las 10 haz conmigo la revisión del proyecto"),
+            SignalCard(signal="No recuerdo qué proyectos tengo",
+                       suggestion="`$project list` en el chat principal"),
+            SignalCard(signal="El trabajo está hecho o abandonado",
+                       suggestion="«Cierra el proyecto, objetivo cumplido» / «…, lo dejo»"),
+        ),
+    ),
+    Paragraph("**Recetas**"),
+    Paragraph("**Un cobertizo en el jardín: un objetivo desde cero hasta el primer paso**"),
+    Steps((
+        "En el chat principal envía `$primary`, si aún no lo has hecho.",
+        "Crea un canal privado «garden-shed» e invita al bot.",
+        "Escribe: «ya tengo el permiso para el cobertizo. Para junio quiero un cobertizo seco que esté en pie y "
+        "cierre con llave; el tejado tiene que estar hecho antes de las lluvias».",
+        "Revisa la propuesta (el tipo «objetivo», el brief, el modelo, el precio) y pulsa «Crear el proyecto aquí».",
+        "Responde a las preguntas del bot: cuántas horas a la semana, quién ayuda, si hay presupuesto. Lo demás lo "
+        "propondrá él solo: las etapas, por ejemplo «el tejado antes de las lluvias» y «la cerradura y la puerta para "
+        "junio», el ciclo semanal, el día de la revisión.",
+        "Cuando el bot envíe un borrador del brief, léelo y pulsa «Guardar».",
+        "Acordad el primer paso: «el sábado por la mañana mirar precios de tela asfáltica, 10 m²».",
+    )),
+    Paragraph("**Volver después de un descanso**"),
+    Steps((
+        "Escribe en el canal del proyecto: «¿dónde lo dejamos?».",
+        "El bot responderá a partir de los archivos: el siguiente paso, lo urgente, lo que esperamos de otros.",
+        "Si algo ha cambiado («la tela asfáltica ya está pedida»), simplemente dilo. El bot lo apuntará en el "
+        "resumen siguiente.",
+    )),
+    Paragraph("**El huerto comunitario: un área con los vecinos**"),
+    Steps((
+        "Crea un canal privado «community-garden», invita al bot y envía `$project community-garden area`.",
+        "Di: «este es nuestro huerto comunitario con Kim y Jordan. Aquí está el plan de la temporada 2026/27: el "
+        "bancal norte, las rosas en marzo».",
+        "El bot propondrá un estándar (qué significa «el huerto está en orden») y revisiones periódicas. Corrígelos "
+        "y guarda el borrador con el botón «Guardar».",
+        "Di: «crea un catálogo de personas: rol y contacto», y pulsa «Añadir módulo».",
+        "Invita a Kim y a Jordan al canal. El bot tendrá en cuenta sus mensajes, y te responderá a ti.",
+        "Di: «cada lunes a las 9 revisa conmigo qué toca hacer en el huerto».",
+    )),
+    Paragraph("**Cambiar el modelo**"),
+    Steps((
+        "En el canal del proyecto di: «propón un modelo más fuerte para este proyecto».",
+        "Compara el nivel de coste y el multiplicador respecto a tu ajuste habitual.",
+        "Si la conversación es larga, pulsa «Cambiar y empezar de nuevo»; si no, «Cambiar».",
+    )),
+    Paragraph("**Cerrar y volver a abrir**"),
+    Steps((
+        "En el canal del proyecto di: «cierra el proyecto, objetivo cumplido», y pulsa «Cerrar proyecto».",
+        "En el chat principal responde qué hacer con los recordatorios que le quedan al proyecto.",
+        "Un año después quieres volver: crea un canal, invita al bot, di «este canal es para el proyecto del "
+        "cobertizo» y pulsa «Abrir aquí».",
+    )),
 ))
+
 
 _SKILLS = GuideSection(
     id="skills", emoji="🛠", title="Habilidades: procedimientos que no hay que volver a explicar", blocks=(
@@ -350,7 +721,20 @@ _COMMANDS = GuideSection(id="commands", emoji="⌨️", title="Chuleta de comand
             Command("$task send CODE", "Enviar una tarea a un trabajador externo"),
             Command("$primary", "Hacer de este chat el principal: aquí llegan los recordatorios y las notificaciones"),
             Command("$agent list / $agent NAME / $agent off", "Vincular el chat a un agente y desvincularlo"),
-            Command("$new", "Un tema nuevo en un canal de Slack vinculado a un agente"),
+            Command("$new", "Un tema nuevo en un canal de Slack vinculado a un agente; en el canal de un proyecto: "
+                            "hacer el resumen ahora y seguir con la conversación corta"),
+            Command("$project NAME TYPE", "En un canal privado nuevo de Slack: crear un proyecto (`goal` o `area`) y "
+                                          "hacer del canal su espacio de trabajo"),
+            Command("$project NAME", "Vincular a este canal un proyecto que ya tienes"),
+            Command("$project add MODULE", "En el canal del proyecto: añadir un módulo (`learning` o `catalogue`)"),
+            Command("$project / $project list",
+                    "Qué proyecto tiene este canal; todos tus proyectos (solo en el chat principal)"),
+            Command("$project off",
+                    "El canal del proyecto vuelve a ser un chat normal; el proyecto y sus archivos se quedan"),
+            Command("$project save CODE",
+                    "Guardar un borrador del proyecto (el brief, las reglas) cuando no se puede pulsar su botón"),
+            Command("$project help", "En cualquier chat: la lista corta de los comandos `$project` y un enlace a la "
+                                     "sección de esta guía sobre los proyectos"),
             Command("$geo", "En un mensaje directo con el bot en Slack: compartir tu ubicación"),
             Command("$devices off", "Cerrar sesión en el Cabinet en todos los dispositivos (si perdiste el teléfono)"),
         ),
@@ -364,7 +748,7 @@ _COMMANDS = GuideSection(id="commands", emoji="⌨️", title="Chuleta de comand
 GUIDE = UserGuide(
     language="es",
     title="Cómo trabajar con el bot: buenas prácticas",
-    sections=(_WHY, _MEMORY, _CHATS, _SKILLS, _WORKSPACE, _CASES, _WORKERS, _SEARCH, _IMPROVE, _COMMANDS),
+    sections=(_WHY, _MEMORY, _PROJECTS, _SKILLS, _WORKSPACE, _CASES, _WORKERS, _SEARCH, _IMPROVE, _COMMANDS),
     chrome=GuideChrome(
         back_to_cabinet="Volver al Cabinet",
         contents="Contenido",
