@@ -174,3 +174,12 @@ async def test_a_project_turn_reached_through_a_call_chain_does_not_offer_the_pr
     places = _Places(ProjectPlace(ProjectPlaceKind.PROJECT, "slack", "C1", "channel", slug="herb-bed"))
     offered = await _offered_on_a_project_turn(places, _call_chain=["lelik_agent", "alek_agent"])
     assert Intent.MANAGE_PROJECT not in offered and Intent.SEARCH_MEMORY in offered and places.asked == []
+
+
+async def test_a_project_turn_offers_the_user_guide_and_every_intent_of_an_ordinary_chat():
+    """A help question asked in words in a project's channel reaches HelpAgent (the guide's projects section): the
+    project turn filters no intent out; it only adds the projects specialist."""
+    on_project_turn = await _offered_on_a_project_turn(_Places(None))
+    in_ordinary_chat = await _offered_projects(_Places(None))
+    assert Intent.USER_GUIDE in on_project_turn
+    assert [i for i in on_project_turn if i != Intent.MANAGE_PROJECT] == in_ordinary_chat
