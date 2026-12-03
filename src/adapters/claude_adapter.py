@@ -357,8 +357,8 @@ class ClaudeAdapter(LLMPort):
         # If no boundary present, cache the entire instruction (legacy / consolidation path).
         # Guard: never apply cache_control to empty text — Anthropic returns 400.
         # One cache_control marker for every breakpoint of this request. A `long` lifetime (project executions,
-        # PROJECT_CHANNELS_RFC 5.4) puts `ttl: "1h"` on ALL of them: Anthropic requires longer-lived breakpoints
-        # before shorter ones, so a request never mixes the two. Any other request sends today's marker unchanged.
+        # PROJECT_CHANNELS_RFC 5.4) puts `ttl: "1h"` on ALL of them: one lifetime per request by decision
+        # (prompt_cache_lifetime_class.md). Any other request sends today's marker unchanged.
         cache_marker: Dict[str, Any] = {"type": "ephemeral"}
         if cache_config and cache_config.enabled and cache_config.lifetime == CacheLifetime.LONG:
             cache_marker = {"type": "ephemeral", "ttl": "1h"}
