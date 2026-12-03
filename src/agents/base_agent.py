@@ -753,10 +753,16 @@ class BaseAgent(ABC):
         service swallows write errors, so billing never breaks the agent response.
         """
         ledger = current_ledger()
-        if ledger is None or ledger.is_empty:
+        if ledger is None:
+            return
+        bills_account = bool(self._quota_service and ledger.account_id)
+        tag = current_project_tag() if self._project_spend is not None else None
+        if not bills_account and tag is None:
+            return
+        if ledger.is_empty:
             return
         cost = ledger.cost()
-        if self._quota_service and ledger.account_id:
+        if bills_account:
             # Priced per model by the ledger — NOT by the agent's default model. Smart
             # resolves its tier per request and WebSearch downgrades fetch_url, so the
             # default under-/over-reported whole executions (TD-7). `model` here is only
@@ -767,16 +773,14 @@ class BaseAgent(ABC):
                 tokens=ledger.total_tokens,
                 cost=cost,
             )
-        await self._record_project_spend(cost)
+        if tag is not None:
+            await self._record_project_spend(tag, cost)
 
-    async def _record_project_spend(self, cost: float) -> None:
+    async def _record_project_spend(self, tag: ProjectBillingTag, cost: float) -> None:
         """Add this execution's cost to the current project's spend record (`domain.project_spend`), beside the
-        account counters, whenever the account's counters get it (tokens accrued; a model with no price row adds 0.0
-        there too). No-op without a current tag or a recorder. Best-effort like the quota service: a failed write is
-        logged and dropped, never breaking the response or the account record."""
-        tag = current_project_tag()
-        if tag is None or self._project_spend is None:
-            return
+        account counters, whenever tokens accrued (a model with no price row adds 0.0, as on the account). Best-effort
+        like the quota service: a failed write is logged and dropped, never breaking the response or the account
+        record."""
         try:
             await self._project_spend.record(tag, cost, datetime.now(timezone.utc).date())
         except Exception as e:
