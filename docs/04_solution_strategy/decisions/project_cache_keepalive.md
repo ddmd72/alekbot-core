@@ -4,7 +4,8 @@ Human docs: docs/05_building_blocks/project_channels/README.md
 
 **Date:** 2026-12-03
 **Status:** Built (project channels; kill switch `PROJECT_CACHE_KEEPALIVE`)
-**Scope:** `src/domain/project_keepalive.py`, `src/services/project_keepalive_scheduler.py`,
+**Scope:** `src/domain/project_keepalive.py`, `src/domain/project_cache_schedule.py`,
+`src/services/project_keepalive_scheduler.py`, `src/services/project_fold_scheduler.py` (the idle delay),
 `src/services/project_keepalive_task.py`, `src/agents/project_keepalive_agent.py`, `LLMPort.cache_keepalive_s` and
 `LLMRequest.prefill_only` (Claude and OpenAI adapters), `RequestFrame.keepalive_s`.
 
@@ -27,8 +28,9 @@ percent of the cases", and the first saved rewrite pays for about ten such chain
 - After an answered owner turn whose request frame was stored, one Cloud Task `project_keepalive` is enqueued at the
   provider's interval (`LLMPort.cache_keepalive_s`, carried by the frame): Claude 55 minutes (one hour less a margin
   for queue delay and the read itself), OpenAI 25 minutes, no ping for Gemini, Grok, older OpenAI models (24-hour
-  retention) or five-minute entries. After a ping that read the cache, the next one at the same interval while it
-  falls before the deadline: the owner turn's time plus two hours.
+  retention) or five-minute entries. After a ping that read the cache, the next one at the same interval while the
+  turn's cache schedule holds one more (§ One rule for the pings and the fold); the owner turn's time plus two hours
+  is a backstop deadline.
 - The ping re-sends the stored frame (system, tools, schema, model, thinking effort, key) and the history up to and
   including the last owner message's own words, rendered as Smart renders it, with the turn anchor as a turn-local part
   and no turn note. That is exactly what the next turn's previous-user breakpoint reads; a test compares the ping with
@@ -58,17 +60,39 @@ turn's effort: read 4 422 of 4 425, wrote nothing new, $0.0006.
 
 A 40 000-token prefix. Claude Opus 5.5 ($4 per million input): a ping reads at 0.05, $0.008; a rewrite with the
 one-hour TTL writes at 2x, $0.32. OpenAI gpt-6.1-sol ($2): a ping $0.004; a rewrite at 1.25x, $0.10. A full chain is
-two Claude pings or four OpenAI pings, $0.016 either way, so one saved rewrite pays for six (OpenAI) to twenty
+one Claude ping ($0.008) or four OpenAI pings ($0.016), so one saved rewrite pays for six (OpenAI) to forty
 (Claude) chains.
 
-## The idle fold comes after it
+## One rule for the pings and the fold
 
-The idle fold is enqueued after the same owner turn at `PROJECT_FOLD_IDLE_S` and its cut starts a new generation; the
-turn after a cut writes a new prefix whatever was kept warm, and every later ping is skipped (`stale_generation`). At
-the earlier 55-minute default the fold ended every chain before it paid off. Owner decision (2026-12-03, "да, ставь
-2:05"): the default is 2 h 05 min (7500 s), past the two-hour span. The keep-alive now serves the whole two hours
-(Claude pings at 55 and 110 minutes, OpenAI every 25 minutes up to 100), and the fold that follows reads the prefix the
-last ping kept warm. A lower `PROJECT_FOLD_IDLE_S` cuts the chain at the fold again.
+The idle fold is enqueued after the same owner turn and resends the turn's stored frame, so it reads the cache the
+pings keep warm; its cut starts a new generation, and every later ping is skipped (`stale_generation`). At the first
+55-minute default the fold ended every chain before it paid off, so it moved to a fixed 2 h 05 min (7500 s), past the
+chain's two hours. That made two numbers that drifted: Claude's second ping at 1 h 50 kept the cache to 2 h 50 while
+the fold had already run at 2 h 05, a ping paid for nothing; OpenAI's fold at 2 h 05 had five minutes before the cache
+cooled at 2 h 10. Owner decision (2026-12-03, «зачем ему 2.50 кэш держать… платим за лишний пинг»): one rule computes
+both, and the fold runs about ten minutes before the last ping's cache cools.
+
+The rule (`src/domain/project_cache_schedule.py::project_cache_schedule`; times from the owner turn, window W = 2 h,
+margin M = 10 min, the provider's cache lifetime TTL and ping interval I = TTL − 5 min):
+- the turn's own read leaves the cache warm to e = TTL;
+- while e < W − M (1 h 50), a ping goes at the last read + I, and being a read moves e to that ping + TTL;
+- the idle fold runs at e − M.
+
+| Provider | TTL / I | Pings | Warm to | Idle fold | Keep-alive off: fold |
+|---|---|---|---|---|---|
+| Claude (`long`) | 60 / 55 min | 0:55 | 1:55 | 1:45 | 0:50 |
+| OpenAI GPT-5.6+ | 30 / 25 min | 0:25, 0:50, 1:15, 1:40 | 2:10 | 2:00 | 0:20 |
+| Without a keep-alive interval (Gemini, Grok, older OpenAI, five-minute entries) or no stored frame | — | none | — | 7500 s | 7500 s |
+
+The chain's next ping (`KeepalivePing.has_next`) and the fold's delay (`ProjectFoldScheduler.idle_delay_s`) both call
+it, so they cannot drift apart again. The lifetime is read back from the adapter's interval (`cache_ttl_s`: I + 5
+min); the adapters build their interval as the lifetime less that lead (`PING_LEAD_S`), so the relation holds by
+construction. The fold's delay is chosen when the owner turn schedules it, from the frame the handler just stored
+for that turn (the frame the keep-alive starts from) and the kill switch read then; a frame without a generation
+starts no chain and counts as keep-alive off. `PROJECT_FOLD_IDLE_S`, when set, overrides the delay for every provider:
+a manual lever (a value below the schedule's cuts the chain at the fold; one above it reads a cold cache). The
+two-hour `CHAIN_SPAN` deadline stays as a backstop on the chain.
 
 ## Alternatives
 
