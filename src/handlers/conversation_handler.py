@@ -28,7 +28,7 @@ from ..domain.turn_clock import (
 from ..domain.memory_telemetry import SCOPE_CHAT_TURN
 from ..domain.notification_kind import NotificationKind
 from ..domain.llm import Message, MessagePart
-from ..domain.user_guide import render_markdown
+from ..domain.user_guide import PROJECTS_SECTION_ID, render_markdown
 from ..locales.user_guide import guide_for
 from ..domain.turn_identity import TURN_ID_CONTEXT_KEY
 from ..domain.exceptions import (
@@ -62,7 +62,9 @@ from ..domain.memory_fact import (
     render_preview_notice,
 )
 from ..domain.literal_notice import LiteralNotice
-from ..domain.project_command import ProjectCommandError, ProjectCommandKind, ProjectReply, parse_project_command
+from ..domain.project_command import (
+    ProjectCommand, ProjectCommandError, ProjectCommandKind, ProjectReply, parse_project_command,
+)
 from ..domain.skill import (
     SKILL_CONTEXT_KEY,
     SKILL_PREVIEW_DELIVERY,
@@ -2093,7 +2095,8 @@ class ConversationHandler(ConversationHandlerPort):
     async def _handle_project_command(self, command: str, context: MessageContext,
                                       response_channel: ResponseChannel) -> None:
         """`$project` (PROJECT_CHANNELS_RFC §5.6): parse, check the platform, hand the parsed command to the service,
-        render its reply lines as one message. Every form but `list` and the reserved words needs a Slack channel."""
+        render its reply lines as one message. Every form but `list` and the reserved words needs a Slack channel;
+        `help` answers in any chat, with no channel check at all."""
         reply = await self._project_reply(command, context)
         text = reply.render(lambda message, fields: self._ui_string(context, message, **fields))
         await response_channel.send_message(text, thread_id=context.thread_id)
@@ -2101,14 +2104,19 @@ class ConversationHandler(ConversationHandlerPort):
     async def _project_reply(self, command: str, context: MessageContext) -> ProjectReply:
         if self._project_commands is None:
             return ProjectReply.of(UIMessage.PROJECT_UNAVAILABLE)
+        try:
+            parsed: Optional[ProjectCommand] = parse_project_command(command)
+            refusal: Optional[ProjectCommandError] = None
+        except ProjectCommandError as e:
+            parsed, refusal = None, e
+        if parsed is not None and parsed.kind is ProjectCommandKind.HELP:
+            return self._project_help(context, self._project_commands.usage_fields())
         channel_id = context.metadata.get("channel")
         if not channel_id:
             return ProjectReply.of(UIMessage.PROJECT_CHECK_FAILED)
-        try:
-            parsed = parse_project_command(command)
-        except ProjectCommandError as e:
-            if e.reason == "slug":
-                return ProjectReply.of(UIMessage.PROJECT_SLUG_INVALID, slug=e.value)
+        if parsed is None:
+            if refusal is not None and refusal.reason == "slug":
+                return ProjectReply.of(UIMessage.PROJECT_SLUG_INVALID, slug=refusal.value)
             return ProjectReply.of(UIMessage.PROJECT_USAGE, **self._project_commands.usage_fields())
         if parsed.kind is ProjectCommandKind.SAVE:
             return await self._project_save(parsed.code or "", context)
@@ -2122,6 +2130,15 @@ class ConversationHandler(ConversationHandlerPort):
         except Exception:
             logger.error("[ProjectCommand] %s by %s failed", parsed.kind.value, context.user_id[:8], exc_info=True)
             return ProjectReply.of(UIMessage.PROJECT_FAILED)
+
+    def _project_help(self, context: MessageContext, usage_fields: dict[str, str]) -> ProjectReply:
+        """`$project help`: the command list, then the guide's projects section, linked on its page in the user's
+        language when a page is wired (the page scrolls to the section's anchor), else named as part of `$guide`."""
+        reply = ProjectReply.of(UIMessage.PROJECT_USAGE, **usage_fields)
+        page = self._guide_page_url(context)
+        if page:
+            return reply.then(UIMessage.PROJECT_HELP_GUIDE, url=f"{page}#{PROJECTS_SECTION_ID}")
+        return reply.then(UIMessage.PROJECT_HELP_GUIDE_FILE)
 
     async def _project_save(self, code: str, context: MessageContext) -> ProjectReply:
         """`$project save CODE`: the owner's save of a project draft of any kind, from any chat of the owner's (the

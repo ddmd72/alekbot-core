@@ -58,41 +58,439 @@ _MEMORY = GuideSection(id="memory", emoji="🧠", title="How memory works: where
     )),
 ))
 
-_CHATS = GuideSection(id="chats", emoji="💬", title="Chats as projects", blocks=(
+_CHATS = GuideSection(id="chats", emoji="💬", title="Chats: how a chat's history works", blocks=(
     Paragraph(
-        "A separate chat for a project is a good practice for focus, but **not for storage**. A chat keeps the context "
-        "of the conversation for the next few days; what must live for months goes into a workspace file."),
+        "A chat keeps the context of the conversation for the next few days; what must live for months goes into a "
+        "workspace file."),
     Paragraph("How history really works:"),
     Bullets((
-        "**Each chat has its own history.** A channel or a direct message in Slack, a chat in Telegram: each has its "
-        "own feed. The bot in a project chat doesn't see what you talked about in another chat.",
-        "**Threads in Slack are not a separate context.** To the bot, a reply in a thread is simply the next message "
-        "in the channel's shared feed. If you want a separate topic, start a separate channel, not a thread.",
+        "**Each chat has its own history.** A channel or a direct message in Slack, a chat in Telegram: each has "
+        "its own feed. The bot in a project chat doesn't see what you talked about in another chat.",
+        "**Threads in Slack are not a separate context.** To the bot, a reply in a thread is simply the next "
+        "message in the channel's shared feed. If you want a separate topic, start a separate channel, not a "
+        "thread.",
         "**Your words are kept as written, the bot's replies are compressed.** The bot sees its last couple of "
         "replies in full, and older ones as a short summary. It no longer remembers the details of a long reply "
         "from a week ago word for word.",
-        "**The window slides.** When a chat collects a few dozen messages, the oldest ones move into long-term memory "
-        "and disappear from the chat history. What stays in memory is facts about you, not how the project "
+        "**The window slides.** When a chat collects a few dozen messages, the oldest ones move into long-term "
+        "memory and disappear from the chat history. What stays in memory is facts about you, not how the project "
         "discussion went.",
-        "**An abandoned chat is reset.** The history of a chat nobody has written in for 90 days starts over with the "
-        "next message.",
-        "**Long-term memory is shared.** Facts about you that the bot extracted in any chat become available in all "
-        "chats and in calls a few hours later.",
-    )),
-    Paragraph("What this means for a project chat:"),
-    Steps((
-        "Start a separate chat (channel) for the project: that way its history doesn't mix with everyday questions.",
-        "At the start, ask: “set up a project file in the workspace and write the decisions, the status and the open "
-        "questions there”.",
-        "When something is decided: “write this into the project file”. A month later the bot will rebuild the "
-        "picture from the file, not from scraps of history.",
-        "Coming back to the project after a break: “open the project file, where did we stop?”",
+        "**An abandoned chat is reset.** The history of a chat nobody has written in for 90 days starts over with "
+        "the next message.",
+        "**Long-term memory is shared.** Facts about you that the bot extracted in any chat become available in "
+        "all chats and in calls a few hours later.",
     )),
     Paragraph(
-        "A special case is a **chat bound to an agent** (`$agent NAME`): all messages go straight to one specialist, "
-        "for example a researcher. What you write in such a chat **does not get into your long-term "
+        "A special case is a **chat bound to an agent** (`$agent NAME`): all messages go straight to one "
+        "specialist, for example a researcher. What you write in such a chat **does not get into your long-term "
         "memory**. The list of agents is `$agent list`; to unbind the chat, send `$agent off`."),
 ))
+
+_PROJECTS = GuideSection(id="projects", emoji="📌", title="Projects: how to run long work with the bot", blocks=(
+    Paragraph("**The main rule**"),
+    Paragraph(
+        "**There is one way to change something in a project: say it in words in the project's channel.** The bot "
+        "will send a proposal with a button. Until you press it, nothing changes. The `$project` commands themselves "
+        "are needed only for a few things: to create, bind, unbind and look."),
+    Paragraph("**Why you need a project**"),
+    Paragraph(
+        "An ordinary chat is a short memory. The bot sees the last few dozen messages, remembers its own old replies "
+        "only as a retelling, and what has left the window turns into short facts about you. For “what's the weather "
+        "tomorrow” that is enough. For work that takes weeks it is not: plans, decisions, explanations and materials "
+        "get lost along the way."),
+    Paragraph(
+        "A project is a separate Slack channel for one long piece of work. For example: putting up a shed in the "
+        "garden, getting ready for an exam, running a community garden with the neighbours. In this channel:"),
+    Bullets((
+        "**nothing is cut** while you work: the bot sees the whole conversation and everything it has done;",
+        "**after a pause the bot sums things up by itself** and writes them into the project's files. The next "
+        "conversation starts where you stopped;",
+        "**the bot leads the work**, not only answers: it knows what comes next and suggests concrete steps;",
+        "**nothing goes into the shared memory about you.** Everything said in the channel stays in the project.",
+    )),
+    Paragraph(
+        "When you don't need a project: a one-off question, a short task for one evening, small talk. An ordinary "
+        "chat is enough for that."),
+    Paragraph("**Where things are kept and how long they live**"),
+    Table(
+        headers=("Where", "What is there", "How long it lives", "Who writes"),
+        rows=(
+            ("The project's channel in Slack", "The whole current conversation",
+             "Until the next summing-up, then it goes to the archive", "You, the bot and the people you invited"),
+            ("“Where we are now” (the file `state.md`)",
+             "The brief, the current focus, decisions, open questions, the next step, milestones or checks",
+             "As long as the project lives; updated at every summing-up",
+             "Only the summing-up (neither the bot itself nor you write there by hand)"),
+            ("The log (`log.md`)", "What was decided, measured or changed, with dates and reasons", "Forever",
+             "Only the summing-up"),
+            ("Notes (`notes/` in a goal, `topics/` in an area)",
+             "What is already understood on each topic, with the date and the source",
+             "Forever; old notes are not erased, a correction is written next to them", "The bot, as the work goes on"),
+            ("Materials (`materials/`, `files/`, the list `materials.md`)",
+             "Texts, files, links to the drive and to pages, with a note “what it is for”", "Forever",
+             "The bot, when you ask it to save"),
+            ("Your rules (`rules.md`) and the brief", "How you want this project run; what counts as “done”",
+             "Until you change them", "Only you, with the “Save” button"),
+            ("The conversation archive (`archive/`)", "Every past conversation word for word, by month", "Forever",
+             "The summing-up"),
+        ),
+    ),
+    Paragraph(
+        "All of this lies in the bot's working files, in the folder `projects/NAME/`. The bot can open these files "
+        "from any other chat too, if you ask: “open the garden-shed project, what about the next step?”."),
+    Paragraph(
+        "**Summing up** (inside the system it is called the fold) is when the bot rereads the whole conversation and "
+        "updates the project's files. The conversation itself goes to the archive in full, and in the channel the "
+        "work goes on, short and in context. This happens by itself:"),
+    Bullets((
+        "when you are silent in the channel for about two hours;",
+        "when you send `$new` in the project's channel;",
+        "when the channel is unbound from the project;",
+        "when the conversation gets too long.",
+    )),
+    Paragraph(
+        "If everything went fine, the bot writes nothing. It tells you only about what did not fix itself."),
+    Paragraph("**Two types of project**"),
+    Paragraph("The type is chosen by the shape of the work, not by its topic."),
+    Table(
+        headers=("Type", "What for", "What the bot keeps there", "Example"),
+        rows=(
+            ("**Goal** (`goal`)", "Work toward a result that has an end",
+             "The “done” criterion, milestones with deadlines, the pace, risks, what we are waiting for from others, "
+             "ideas put aside, lessons",
+             "A shed in the garden: dry, standing and locking by June"),
+            ("**Area** (`area`)", "Something you keep up with no end, or a subject you want to understand",
+             "The standard (what “in order” means), regular checks with their period, notes by topic, ideas, goals "
+             "that grew out of it",
+             "The community garden with Kim and Jordan: the season plan, the north bed, roses in March"),
+        ),
+    ),
+    Paragraph(
+        "If work with an end appears inside an area (for example, “rebuild the north bed by spring”), the bot will "
+        "suggest making it a separate goal."),
+    Paragraph("**Modules: what you can add to any type**"),
+    Paragraph("A module is one more kind of record the project keeps between conversations."),
+    Table(
+        headers=("Module", "What for", "When to ask for it"),
+        rows=(
+            ("**Catalogue** (`catalogue`)",
+             "One line for each named thing of one kind: people, places, sources, terms. Each record has its own "
+             "number, other names and the fields you chose",
+             "The same people or things come up again and again, and the bot gets confused about who is who"),
+            ("**Learning** (`learning`)",
+             "What needs to be remembered (the bot runs the reviews itself and sets the dates) and mistakes you want "
+             "to stop making",
+             "The work has material to learn by heart, or the same mistakes keep coming back"),
+        ),
+    ),
+    Paragraph(
+        "Every new project already has a catalogue of materials: what each one is, where it lies, what it is for. "
+        "That way you won't have to bring the same file twice."),
+    Paragraph(
+        "The bot will notice by itself when the work needs a module and will suggest it once. If you stay silent, "
+        "that is an answer too, and it won't suggest it again."),
+    Paragraph("**Before the first project: once**"),
+    Steps((
+        "Choose the main chat where reminders, morning summaries and alerts will arrive. Usually it is your direct "
+        "messages with the bot. Send `$primary` there. Without it a project won't be created: other people can come "
+        "into a project's channel, and your personal notifications must not land there.",
+        "Projects live only in Slack. There are none in Telegram.",
+    )),
+    Paragraph("**How to start a project**"),
+    Paragraph("**By talking (the simplest way)**"),
+    Steps((
+        "Create a new **private** channel in Slack for this work. Not a public one, not one shared with another "
+        "organisation, and not a group conversation.",
+        "Invite the bot there.",
+        "Write in your own words what the work is: “by June I want to put up a dry shed in the garden that locks; "
+        "I already have the permit”.",
+        "The bot will send the whole proposal: a short name, the type, the modules, the brief and the model with its "
+        "price. Each point will come with a “why”.",
+        "If something is not right, say so: “call it garden-shed”, “no modules needed”, “take a cheaper model”. The "
+        "bot will send a new proposal.",
+        "Press “Create project here”. From this moment the channel is the project's workroom.",
+    )),
+    Paragraph(
+        "You can also do it in the main chat: “I want to start a project about the shed”. Then the bot will offer "
+        "“Create without a channel”. You create the channel yourself later and say in it: “this channel is for the "
+        "shed project”."),
+    Paragraph("**By command (if you know what you want)**"),
+    Paragraph("In a new private channel the bot is invited to:"),
+    Bullets((
+        "`$project garden-shed goal`: a goal;",
+        "`$project community-garden area`: an area;",
+        "`$project community-garden area catalogue:kind=people,fields=role,contact`: an area with a catalogue of "
+        "people right away.",
+    )),
+    Paragraph(
+        "A project's name is written in small Latin letters, digits and hyphens, up to 64 characters. It is the "
+        "folder's name, and it never changes. But the title in your own words (“Shed in the garden”) and the other "
+        "names can be changed at any time: “call this project ‘Tool shed’”."),
+    Paragraph(
+        "If the channel already had messages before the project, they will go into your ordinary memory, as from any "
+        "chat. Everything you write after the binding stays in the project."),
+    Paragraph("**What the bot does as the project's lead**"),
+    Paragraph("You come with an intention, not with a plan. The plan is the bot's job."),
+    Paragraph(
+        "**The first conversation.** The bot will suggest how to set up the work itself and will ask only what you "
+        "alone know. Usually in this order:"),
+    Bullets((
+        "the result in one sentence, and what is not part of it;",
+        "a “done” criterion that can be checked (an area has a standard instead: what “in order” means);",
+        "where you are now: the starting measurement;",
+        "how much time, money and people you have;",
+        "milestones with deadlines (an area has regular checks), the weekly cycle and the day of the weekly review;",
+        "the two or three most likely obstacles and what to do about each;",
+        "the first concrete step and when you will take it.",
+    )),
+    Paragraph(
+        "The bot asks one question at a time and suggests options itself, and you correct them. If you want to get "
+        "straight to work, say so: the bot will follow you and finish the setup along the way."),
+    Paragraph("**After that, every time.**"),
+    Bullets((
+        "It starts from where you stopped, not with a retelling.",
+        "It keeps the work within the week's goal.",
+        "If the pace won't make the deadline, it says so in advance and gives three ways out: cut the scope, move "
+        "the deadline or add time. You choose.",
+        "It writes down who took on what and when to check it.",
+        "It ends every piece of work with an agreed next step.",
+        "Once a week it holds a review. At each milestone it suggests a short look back: what helped, what got in "
+        "the way, what to change.",
+    )),
+    Paragraph(
+        "**Decisions are written down only on your word.** When something is decided, the bot will say it in one "
+        "sentence so you can answer “yes”. A suggestion of its own that you did not answer stays a suggestion."),
+    Paragraph(
+        "**An unrelated question in the project's channel** (“what's the weather in Porto?”) the bot simply handles "
+        "and does not write into the project."),
+    Paragraph(
+        "**A reminder from the project's channel** about this work fires in the project's channel and continues its "
+        "conversation. For example: “every Sunday at 10 hold a project review with me”. Other reminders arrive in the "
+        "main chat."),
+    Paragraph("**The brief and the rules: the “Save” button**"),
+    Paragraph(
+        "The **brief** (in an area it is called the “Standard”) is what the bot checks every next conversation "
+        "against: the result, the “done” criterion, the starting point, the resources. The **rules** (`rules.md`) "
+        "are your own lines for this project: “answer briefly”, “prices always with delivery”. Where the rules "
+        "differ from the bot's usual behaviour, the rules win."),
+    Paragraph("The bot never writes them itself, it only sends a draft:"),
+    Steps((
+        "Say: “fix the brief: the deadline is the end of June” or “add a rule: ask about the budget first”. The bot "
+        "can also suggest a draft itself when something like that was settled in the conversation. The summing-up "
+        "sometimes suggests a draft too.",
+        "The channel receives a file with the full new text, a “why” line and the command `$project save CODE` with "
+        "the “Save” button.",
+        "Read the file. The bot will follow it word for word.",
+        "Press “Save” or paste the command. The new text applies from your next message.",
+    )),
+    Paragraph("What is important to know:"),
+    Bullets((
+        "a draft lives for a week;",
+        "if the text changed after the draft was made, the save will be refused. Ask for a new draft;",
+        "the brief is up to 4000 characters, the rules up to 8000;",
+        "everyone in the channel sees the draft, but only you can save it.",
+    )),
+    Paragraph("**The model and what it costs**"),
+    Paragraph(
+        "A project has one model for its whole life. When it is created by talking, the bot names the model in the "
+        "proposal together with its price. When it is created by command, it takes the setting your main bot has at "
+        "that moment. Unlike an ordinary chat, a project does not jump between models depending on how hard the "
+        "question is. That is why the answers are predictable, and the price depends on your choice."),
+    Paragraph(
+        "To change the model, say in the channel “suggest a stronger model” or “let's go cheaper”. The proposal "
+        "will have:"),
+    Bullets((
+        "**the price class**: low, medium, high or very high;",
+        "how many times more or less expensive this is than your usual setting;",
+        "what you gain and what you lose;",
+        "**a one-time surcharge**: the first message on the new model rereads the whole conversation from scratch, "
+        "so it costs more than usual.",
+    )),
+    Paragraph(
+        "There are two buttons. “Switch” switches from the next message. “Switch and start fresh” appears when the "
+        "conversation is long: the bot first sums up into the files and then switches. That way the new model reads "
+        "short files, not the whole conversation. In the first reply after the switch the bot will say which model "
+        "it now works on."),
+    Paragraph(
+        "About the price in general: every reply of the bot rereads the whole current conversation of the project. "
+        "The longer the conversation, the more each reply costs. `$new` sums up and makes the conversation short "
+        "again."),
+    Paragraph("**Status: where we are now**"),
+    Bullets((
+        "`$project` in the project's channel shows which project it is, its type and modules, where the files are "
+        "and which model it works on.",
+        "`$project list` **in the main chat**: all your projects with their channels, the closed ones separately "
+        "(with the date and the outcome), and also the available types and modules. In other chats this command does "
+        "not answer, because it shows the names of all your projects, and other people could read them.",
+        "Ask about the content in words in the project's channel: “where did we stop?”, “what's next?”, “what have "
+        "you planned for the project?”, “what's urgent this week?”.",
+    )),
+    Paragraph("**All the commands**"),
+    Paragraph(
+        "A command is a separate message that starts with `$`. Only you can send it; the bot can only tell you "
+        "which one."),
+    Table(
+        headers=("Command", "Where", "What it does"),
+        rows=(
+            ("`$primary`", "In the main chat",
+             "Makes this chat the main one: reminders and notifications arrive there. Needed before the first project"),
+            ("`$project NAME TYPE`", "In a new private channel",
+             "Creates a project (`goal` or `area`) and makes the channel its workroom"),
+            ("`$project NAME TYPE MODULE …`", "In the same place", "The same, with modules right away"),
+            ("`$project NAME`", "In any suitable channel",
+             "Binds to the channel a project you already have. If it was in another channel, moves it here; the "
+             "conversation continues"),
+            ("`$project add MODULE`", "In the project's channel",
+             "Adds a module: `learning` or `catalogue:kind=people,fields=role,contact`"),
+            ("`$project`", "Anywhere in Slack", "Which project is in this channel, on which model, where the files are"),
+            ("`$project list`", "Only in the main chat", "All the projects, types and modules"),
+            ("`$project off`", "In the project's channel",
+             "The channel becomes an ordinary chat again. The project and its files stay"),
+            ("`$project save CODE`", "Anywhere",
+             "Saves a draft (the brief, the rules, a proposal) when the button cannot be pressed"),
+            ("`$project help`", "In any chat, Telegram too",
+             "The short list of the `$project` commands and a link to this section"),
+            ("`$new`", "In the project's channel", "Sum up now and start the conversation short"),
+            ("`$help`", "Anywhere", "All the bot's commands as a file"),
+        ),
+    ),
+    Paragraph(
+        "**Not** done by command, only in words: removing a module, changing the model, the brief or the rules, "
+        "renaming, closing or reopening a project. To `$project model`, `$project brief` or `$project rules` the bot "
+        "will answer that this is not a command and will ask you to say it in words."),
+    Paragraph("**How to finish**"),
+    Table(
+        headers=("What you want", "What to do", "What happens"),
+        rows=(
+            ("Free the channel and keep the project",
+             "`$project off` or “make this channel an ordinary one” (the “Unbind” button)",
+             "The conversation is saved into the project's files, the channel becomes ordinary. To bring it back: "
+             "`$project NAME` in any channel"),
+            ("Move it to another channel", "`$project NAME` in the new channel",
+             "The old channel becomes ordinary, the conversation continues in the new one"),
+            ("Put it on pause", "“we're putting the project on pause”",
+             "The bot marks the pause. For a goal it is “paused”, for an area “dormant”. Nothing is closed"),
+            ("The goal is reached", "“close the project, the goal is reached” (the “Close project” button)",
+             "The project goes to the archive as “reached”"),
+            ("Drop a goal", "“close the project, I'm dropping it”", "To the archive as “dropped”"),
+            ("You no longer keep up an area", "“close this area”", "To the archive as “closed”"),
+        ),
+    ),
+    Paragraph("What happens when a project is closed:"),
+    Bullets((
+        "the channel becomes an ordinary chat;",
+        "the bot sums up for the last time. For a goal it once more goes through the lessons in full, for an area it "
+        "writes down what is left to finish;",
+        "the files stay, and the bot can still read them. The name stays taken;",
+        "if the project had reminders, the bot will list them in the main chat and ask which ones to keep, move or "
+        "cancel.",
+    )),
+    Paragraph(
+        "To open it again: create a channel, invite the bot and say “this channel is for the shed project”. The bot "
+        "will offer the “Reopen here” button. A closed project cannot be deleted."),
+    Paragraph("**Other people in the channel**"),
+    Paragraph(
+        "You can invite a helper, a neighbour or a family member to the channel. What you need to know:"),
+    Bullets((
+        "**they read everything the bot writes in the channel**, the drafts of the brief and the rules included;",
+        "the bot sees their messages as context, signed with the author's name, but **answers only you**. Other "
+        "people's words are information for it, not your decision;",
+        "to stop a person from writing to the project, remove them from the channel.",
+    )),
+    Paragraph("**What to tell the bot**"),
+    SignalCards(
+        headers=("Signal", "What to suggest to the bot"),
+        cards=(
+            SignalCard(signal="We have been talking about something for a week, and the bot loses the thread",
+                       suggestion="“Let's make this a project” (in a new private channel)",
+                       phrase="Let's make this a project"),
+            SignalCard(signal="The work will end when there is a result",
+                       suggestion="“It's a goal: the shed must stand and lock by June”",
+                       phrase="It's a goal: the shed must stand and lock by June"),
+            SignalCard(signal="The work does not end, it has to be kept up",
+                       suggestion="“It's an area: I want the garden in order the whole season”",
+                       phrase="It's an area: I want the garden in order the whole season"),
+            SignalCard(signal="The same people, places or materials come up again and again",
+                       suggestion="“Set up a catalogue of people: role and contact”",
+                       phrase="Set up a catalogue of people: role and contact"),
+            SignalCard(signal="There is something to learn by heart, or the same mistakes keep coming back",
+                       suggestion="“Turn on the learning module”", phrase="Turn on the learning module"),
+            SignalCard(signal="The bot asks again about what was already decided",
+                       suggestion="“Write this into the brief”", phrase="Write this into the brief"),
+            SignalCard(signal="I want the bot in this project to always do it my way",
+                       suggestion="“Add a rule: …”", phrase="Add a rule: …"),
+            SignalCard(signal="The answers are too weak for this task",
+                       suggestion="“Suggest a stronger model and tell me what it costs”",
+                       phrase="Suggest a stronger model and tell me what it costs"),
+            SignalCard(signal="The project costs too much",
+                       suggestion="“Suggest a cheaper model”, or `$new` after a big piece of work"),
+            SignalCard(signal="The conversation got very long, or we are starting a new topic inside the project",
+                       suggestion="`$new`"),
+            SignalCard(signal="I came back after a break",
+                       suggestion="“Where did we stop and what's next?”", phrase="Where did we stop and what's next?"),
+            SignalCard(signal="I want to know what the bot is going to do by itself",
+                       suggestion="“What have you planned for the project?”",
+                       phrase="What have you planned for the project?"),
+            SignalCard(signal="I brought a document or a link for the work",
+                       suggestion="“Save this to the project's materials”",
+                       phrase="Save this to the project's materials"),
+            SignalCard(signal="I need to check in regularly",
+                       suggestion="“Every Sunday at 10 hold a project review with me”",
+                       phrase="Every Sunday at 10 hold a project review with me"),
+            SignalCard(signal="I don't remember which projects I have",
+                       suggestion="`$project list` in the main chat"),
+            SignalCard(signal="The work is done or dropped",
+                       suggestion="“Close the project, the goal is reached” / “…, I'm dropping it”"),
+        ),
+    ),
+    Paragraph("**Recipes**"),
+    Paragraph("**A shed in the garden: a goal from zero to the first step**"),
+    Steps((
+        "In the main chat send `$primary`, if you haven't yet.",
+        "Create a private channel “garden-shed” and invite the bot.",
+        "Write: “I got the permit for the shed. By June I want a dry shed that stands and locks; the roof must be "
+        "done before the rains”.",
+        "Check the proposal (the type “goal”, the brief, the model, the price) and press “Create project here”.",
+        "Answer the bot's questions: how many hours a week, who helps, whether there is a budget. The rest it will "
+        "suggest itself: milestones, for example “the roof before the rains” and “the lock and the door by June”, "
+        "the weekly cycle, the review day.",
+        "When the bot sends a draft of the brief, read it and press “Save”.",
+        "Agree on the first step: “on Saturday morning check the prices of roofing felt, 10 m²”.",
+    )),
+    Paragraph("**Coming back after a break**"),
+    Steps((
+        "Write in the project's channel: “where did we stop?”.",
+        "The bot will answer from the files: the next step, what is urgent, what we are waiting for from others.",
+        "If something has changed (“the roofing felt is already ordered”), just say so. The bot will write it down "
+        "at the next summing-up.",
+    )),
+    Paragraph("**The community garden: an area with the neighbours**"),
+    Steps((
+        "Create a private channel “community-garden”, invite the bot and send `$project community-garden area`.",
+        "Say: “this is our community garden with Kim and Jordan. Here is the plan for the 2026/27 season: the north "
+        "bed, roses in March”.",
+        "The bot will suggest a standard (what “the garden is in order” means) and regular checks. Correct them and "
+        "save the draft with the “Save” button.",
+        "Say: “set up a catalogue of people: role and contact”, and press “Add module”.",
+        "Invite Kim and Jordan to the channel. The bot will take their messages into account, and it will answer "
+        "you.",
+        "Say: “every Monday at 9 check with me what needs doing in the garden”.",
+    )),
+    Paragraph("**Changing the model**"),
+    Steps((
+        "In the project's channel say: “suggest a stronger model for this project”.",
+        "Compare the price class and how many times it differs from your usual setting.",
+        "If the conversation is long, press “Switch and start fresh”, otherwise “Switch”.",
+    )),
+    Paragraph("**Closing and opening again**"),
+    Steps((
+        "In the project's channel say: “close the project, the goal is reached”, and press “Close project”.",
+        "In the main chat answer what to do with the project's remaining reminders.",
+        "A year later you want to come back: create a channel, invite the bot, say “this channel is for the shed "
+        "project” and press “Reopen here”.",
+    )),
+))
+
 
 _SKILLS = GuideSection(id="skills", emoji="🛠", title="Skills: procedures you don't have to explain again", blocks=(
     Paragraph(
@@ -333,7 +731,20 @@ _COMMANDS = GuideSection(id="commands", emoji="⌨️", title="Command cheat she
             Command("$task send CODE", "Send a task to an external worker"),
             Command("$primary", "Make this chat the main one: reminders and notifications arrive here"),
             Command("$agent list / $agent NAME / $agent off", "Bind the chat to one agent and unbind it"),
-            Command("$new", "A new topic in a Slack channel bound to an agent"),
+            Command("$new", "A new topic in a Slack channel bound to an agent; in a project's channel: sum up now and "
+                            "start the conversation short"),
+            Command("$project NAME TYPE", "In a new private Slack channel: create a project (`goal` or `area`) and "
+                                          "make the channel its workroom"),
+            Command("$project NAME", "Bind a project you already have to this channel"),
+            Command("$project add MODULE", "In the project's channel: add a module (`learning` or `catalogue`)"),
+            Command("$project / $project list",
+                    "Which project this channel holds; all your projects (only in the main chat)"),
+            Command("$project off",
+                    "The project's channel becomes an ordinary chat again; the project and its files stay"),
+            Command("$project save CODE",
+                    "Save a project draft (the brief, the rules) when its button cannot be pressed"),
+            Command("$project help", "In any chat: the short list of the `$project` commands and a link to the "
+                                     "projects section of this guide"),
             Command("$geo", "In a direct message with the bot in Slack: share your location"),
             Command("$devices off", "Sign out of the Cabinet on all devices (if you lost your phone)"),
         ),
@@ -346,7 +757,7 @@ _COMMANDS = GuideSection(id="commands", emoji="⌨️", title="Command cheat she
 GUIDE = UserGuide(
     language="en",
     title="How to work with the bot: best practices",
-    sections=(_WHY, _MEMORY, _CHATS, _SKILLS, _WORKSPACE, _CASES, _WORKERS, _SEARCH, _IMPROVE, _COMMANDS),
+    sections=(_WHY, _MEMORY, _CHATS, _PROJECTS, _SKILLS, _WORKSPACE, _CASES, _WORKERS, _SEARCH, _IMPROVE, _COMMANDS),
     chrome=GuideChrome(
         back_to_cabinet="Back to the Cabinet",
         contents="Contents",

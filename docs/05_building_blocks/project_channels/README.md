@@ -125,6 +125,11 @@ the session keeps the message, unanswered. When a turn fails for any other reaso
 the main assistant still runs, on its own model rather than the project's and over a short window of the project's
 history; whether that should change is an open question for the owner.
 
+Help for the owner lives in the user guide's Projects section, step by step with recipes, in every UI language. The
+project command with the word for help answers in any chat, Telegram included, with the short list of the commands and
+a link to that section on the guide's page; asked in words, in a project's channel too, the assistant answers from the
+same guide.
+
 ## Types and modules
 
 What a project needs from its files follows from the shape of the work, not from its subject, so a project is created

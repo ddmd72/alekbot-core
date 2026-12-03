@@ -254,6 +254,10 @@ class UIMessage(Enum):
     PROJECT_CHECK_FAILED = "project_check_failed"
     PROJECT_FAILED = "project_failed"
     PROJECT_USAGE = "project_usage"
+    # `$project help`: the line after the usage that points to the guide's projects section; {url} the section's page
+    # address (`...?lang=xx#projects`). PROJECT_HELP_GUIDE_FILE when no page is wired: it names `$guide` instead.
+    PROJECT_HELP_GUIDE = "project_help_guide"
+    PROJECT_HELP_GUIDE_FILE = "project_help_guide_file"
     PROJECT_SLUG_INVALID = "project_slug_invalid"
     PROJECT_DM_REFUSED = "project_dm_refused"
     PROJECT_GROUP_DM_REFUSED = "project_group_dm_refused"
