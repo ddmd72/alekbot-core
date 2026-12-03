@@ -6,7 +6,7 @@ Interleavings are forced with `Rendezvous` on the store's transactional record r
 read the record before any commits, so the losers' commits conflict and re-run on the record the winner wrote.
 """
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -29,6 +29,7 @@ from src.domain.project import (
     SnapshotReplace,
     TurnKind,
 )
+from src.domain.project_spend import DaySpend, ProjectBillingTag, ProjectSpendKind
 from src.domain.user import PerformanceTier
 from tests.support.redelivery_world import Rendezvous, require
 
@@ -1163,3 +1164,58 @@ async def test_names_are_set_only_over_the_names_the_caller_read_and_never_on_a_
     assert kit.records[REC]["title"] == "Garden shed"
     assert await kit.store.set_names("u1", "missing", "Tool hut", [], expected_title=None,
                                      expected_aliases=[]) is NamesChange.NO_PROJECT
+
+
+# ------------------------------------------------------------------------------------------------ spend (S6)
+
+def _spend_doc(kit: Kit, rec: str = REC):
+    return kit.db.collection(f"{PROJECTS}/{rec}/usage").docs.get("summary")
+
+
+def _tag(kind: ProjectSpendKind, slug: str = "demo-project") -> ProjectBillingTag:
+    return ProjectBillingTag(user_id="u1", slug=slug, kind=kind)
+
+
+async def test_spend_adds_each_cost_to_the_total_the_kind_and_the_day(kit):
+    await _seed(kit)
+    d1, d2 = date(2026, 12, 4), date(2026, 12, 5)
+    await kit.store.record(_tag(ProjectSpendKind.TURN), 0.5, d1)
+    await kit.store.record(_tag(ProjectSpendKind.TURN), 0.25, d1)
+    await kit.store.record(_tag(ProjectSpendKind.FOLD), 2.0, d2)
+    assert _spend_doc(kit) == {
+        "total_usd": 2.75,
+        "by_kind": {"turn": 0.75, "fold": 2.0},
+        "by_day": {"2026-12-04": {"total": 0.75, "turn": 0.75}, "2026-12-05": {"total": 2.0, "fold": 2.0}},
+    }
+    assert await kit.store.get_spend("u1", "demo-project") == {
+        d1: DaySpend(total=0.75, by_kind={ProjectSpendKind.TURN: 0.75}),
+        d2: DaySpend(total=2.0, by_kind={ProjectSpendKind.FOLD: 2.0}),
+    }
+
+
+async def test_concurrent_spend_records_of_one_project_all_add_up(kit):
+    await _seed(kit)
+    await asyncio.gather(*(kit.store.record(_tag(ProjectSpendKind.KEEPALIVE), 0.5, date(2026, 12, 4))
+                           for _ in range(8)))
+    doc = _spend_doc(kit)
+    assert doc["total_usd"] == 4.0 and doc["by_kind"] == {"keepalive": 4.0}
+    assert doc["by_day"] == {"2026-12-04": {"total": 4.0, "keepalive": 4.0}}
+
+
+async def test_spend_is_kept_per_project_and_empty_for_a_project_with_none(kit):
+    await _seed(kit)
+    await _seed(kit, slug="herb-bed")
+    await kit.store.record(_tag(ProjectSpendKind.TURN, "herb-bed"), 1.0, date(2026, 12, 4))
+    assert await kit.store.get_spend("u1", "demo-project") == {}
+    assert await kit.store.get_spend("u1", "missing") == {}
+    assert _spend_doc(kit) is None and _spend_doc(kit, "u1:herb-bed")["total_usd"] == 1.0
+
+
+async def test_spend_read_leaves_out_a_key_that_is_not_a_day_and_counts_an_unknown_kind_in_its_day_total(kit):
+    await _seed(kit)
+    await kit.db.collection(f"{PROJECTS}/{REC}/usage").document("summary").set({
+        "total_usd": 5.0, "by_kind": {"turn": 2.0, "audit": 3.0},
+        "by_day": {"2026-12-04": {"total": 5.0, "turn": 2.0, "audit": 3.0}, "someday": {"total": 1.0}},
+    })
+    assert await kit.store.get_spend("u1", "demo-project") == {
+        date(2026, 12, 4): DaySpend(total=5.0, by_kind={ProjectSpendKind.TURN: 2.0})}

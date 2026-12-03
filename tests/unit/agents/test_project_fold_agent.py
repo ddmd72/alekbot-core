@@ -15,6 +15,7 @@ import pytest
 
 from src.adapters.firestore_project_store import FirestoreProjectStore
 from src.adapters.in_memory_provider_resilience import InMemoryProviderResilience
+from src.agents.agent_runtime import AgentRuntime
 from src.agents.project_fold_agent import create_project_fold_agent, fold_message
 from src.composition.project_history_reader import ProjectHistoryReader
 from src.domain.agent import AgentStatus
@@ -27,6 +28,7 @@ from src.domain.project_fold_request import (
     FOLD_BAD_INPUT, FOLD_INVALID_OUTPUT, FOLD_NO_FRAME, FOLD_NO_PROJECT, FOLD_PROMPT_UNAVAILABLE, FOLD_STALE_FRAME,
     FOLD_TURNS_MISSING, FoldCallResult,
 )
+from src.domain.project_spend import ProjectSpendKind
 from src.domain.project_turn_keys import PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY
 from src.domain.system_fingerprint import scrub, wrap_system
 from src.domain.user import PerformanceTier
@@ -395,6 +397,17 @@ class TestTheAnswer:
         assert (usage.prompt_tokens, usage.completion_tokens, usage.total_tokens, usage.cache_read_tokens) == (
             21, 32, 53, 180)
         assert response.metadata == {"tokens": 53, "calls": 2}
+
+    async def test_the_fold_is_recorded_as_its_projects_fold_spend(self, world):
+        await world.owner_turn()
+        answer = envelope(FOLD)
+        answer.usage_metadata = UsageMetadata(prompt_tokens=10, completion_tokens=30, total_tokens=40)
+        agent, _ = world.fold_agent(ScriptedLLM([answer]))
+        agent.bind_runtime(AgentRuntime(project_spend=world.store))
+        response = await agent.process(fold_message("u1", "a1", SLUG, await world.seqs()))
+        assert response.status == AgentStatus.SUCCESS
+        [spend] = (await world.store.get_spend("u1", SLUG)).values()
+        assert set(spend.by_kind) == {ProjectSpendKind.FOLD}   # the scripted model has no price row: the amount is 0.0
 
 
 class TestRefusals:

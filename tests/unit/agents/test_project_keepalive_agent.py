@@ -29,6 +29,7 @@ from src.domain.project import (
     HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, ProjectExecutionSetting, message_instant,
     project_session_id,
 )
+from src.domain.project_spend import ProjectSpendKind
 from src.domain.project_keepalive import (
     KEEPALIVE_NO_FRAME, KEEPALIVE_NO_PROJECT, KEEPALIVE_STALE_FRAME, KEEPALIVE_TURN_MISSING,
 )
@@ -331,6 +332,16 @@ class TestBillingAndLabel:
         assert rows.rows == [{"agent_id": f"{AGENT_TYPE}_agent_{USER}", "agent_type": "project_keepalive",
                               "account_id": ACCOUNT}]
         assert quota.usage == [(ACCOUNT, HIT.total_tokens)]
+
+    async def test_the_ping_is_recorded_as_its_projects_keepalive_spend(self, world):
+        await world.owner_turn(OWN[0], PARTS[0])
+        llm = ScriptedLLM([LLMResponse(text="", usage_metadata=HIT)])
+        agent = world.agent(llm)
+        agent.bind_runtime(AgentRuntime(project_spend=world.store))
+        response = await agent.process(keepalive_message(USER, ACCOUNT, SLUG, 1, 0))
+        assert response.status == AgentStatus.SUCCESS
+        [(day, spend)] = (await world.store.get_spend(USER, SLUG)).items()
+        assert spend.total > 0 and dict(spend.by_kind) == {ProjectSpendKind.KEEPALIVE: spend.total}
 
     async def test_nothing_is_stored_by_a_ping(self, world):
         await world.owner_turn(OWN[0], PARTS[0])
