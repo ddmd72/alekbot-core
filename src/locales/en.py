@@ -131,7 +131,7 @@ Send a command yourself, as its own message starting with `$`: it runs at once, 
 - `$skill delete NAME` — removes one of your skills.
 
 ## Drive
-- `$drive-notes erase-all` — erases everything you told me about your files, with its history, for good. I first reply with a confirming command; send it back to erase. To forget what you said about one file, just ask me: I send the confirming command for that file the same way.
+- `$drive-notes erase-all` — erases everything you told me about your files, with its history, for good. I first reply with a confirming command; send it back to erase. To forget what you said about one file, just ask me: I send the confirming command for that file the same way. To confirm one file's erasure, send back `$drive-notes erase CODE`.
 
 ## Chats and notifications
 - `$primary` — makes this chat the one where reminders, daily reviews and alerts arrive. Use it when they come to the wrong place. A chat bound to an agent or a project cannot be primary.
@@ -146,6 +146,7 @@ Send a command yourself, as its own message starting with `$`: it runs at once, 
 - Modules, at creation (`$project NAME TYPE MODULE ...`) or later (`$project add MODULE`): `catalogue:kind=people,fields=role,contact` keeps one record per named thing of one kind (people, sources, terms) with the fields you choose; `learning` keeps material to review and mistakes to stop making.
 - `$project` — which project this channel holds; `$project list` (in your main chat) — your projects, the types and the modules.
 - `$project help` — in any chat, Telegram included: the short list of the `$project` commands and a link to the projects section of the guide, which explains projects step by step.
+- `$project save CODE` — saves a project change I proposed (a new text of the project's brief or rules, say); the code comes with my proposal, and nothing changes until you send it.
 - `$project NAME` in another channel — moves a project there; the conversation continues.
 - `$project off` — the channel becomes an ordinary chat again; the project and its files stay. In a project channel, `$new` puts the conversation so far into the project's files and starts a fresh stretch.
 - A project needs your main chat first: send `$primary` there (your direct messages with me, for example). Reminders, daily reviews and alerts go to it, never to a project channel, where the people you invite read.
