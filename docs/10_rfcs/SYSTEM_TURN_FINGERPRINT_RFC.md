@@ -1,8 +1,11 @@
 # RFC: System-turn fingerprint — telling the model which text in a user message came from the system
 
-**Status:** Implemented (code, S1–S3). The rule token stays in `prompts_snapshot/` and is **not uploaded**: the owner
+**Status:** Implemented (code, S1–S3). The owner closed the rollout after the S4 gate (§7, "S4 outcome"), so S5 is not
+done, and on 2026-12-03 rejected the rule token `POLICY_SYSTEM_PROVENANCE` because Smart is stable without it: it was
+never uploaded and is now gone from `prompts_snapshot/` and from every profile
+(`decisions/system_provenance_rule_dropped.md`). The keyed blocks, the `session_key` block and the scrub remain: a keyed
+block is a tag the model is not told about. The `provenance` blueprint class stays, empty.
 **History:** a point-in-time design record; how it works now: root [CLAUDE.md](../../CLAUDE.md) § Where things live
-closed the rollout after the S4 gate (§7, "S4 outcome"), so S5 is not done.
 **Date:** rev 1 2026-10-18; rev 2 2026-11-06 (the owner decided to build it).
 **Owner decisions (rev 1, unchanged):** per-turn random key (not a daily one); history is history (no provenance field
 in storage, persisted text unchanged); the rule goes at the start of the system prompt, the key at its end (after
@@ -421,6 +424,14 @@ with Sonnet 5.5, GPT-6 Luna and Haiku 5.5, in three arms: no key, key without th
 The rule changed nothing measurable, so it is not uploaded. The key stays deployed: it costs nothing and lets a later
 rule be added without code. A one-turn change of what the bot may do belongs in that turn's system prompt, never in a
 note in the conversation.
+
+**Rule token rejected (2026-12-03).** The owner decided the rule token is not wanted: Smart is stable without it. It is
+deleted from `prompts_snapshot/` and from the five profiles that listed it (`smart`, `smart_project`, `quick`, `lelik`,
+`lelik_xai`); of the live profiles only `smart_project` listed it, so project turns logged it as not found. Everything
+the code does stays: current-turn notes are still wrapped in keyed `<system_note>` blocks, the `session_key` block still
+ends the dynamic part, and output is still scrubbed. With no rule, a keyed block is a tag the model is not told about.
+The `provenance` blueprint class stays first in `class_order` with no token: an empty class renders no head
+(`decisions/system_provenance_rule_dropped.md`).
 
 ## 8. Reminders and the notify frame (why v1 leaves them alone)
 

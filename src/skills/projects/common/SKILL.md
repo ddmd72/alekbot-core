@@ -71,9 +71,13 @@ Each separate step you take is a full model call that reads the whole project co
 what a turn costs, while the tool calls of one response are carried out together at the price of one step. So put the
 operations that do not depend on one another into one response: reading several files, searching several files or
 folders, adding to different registries or notes. Keep a step for later when it needs an earlier step's result: viewing
-a place before you edit it, or an edit that depends on what a search found. The workspace carries out the calls of one
-response in the order you wrote them, so two edits of one file both land, the second on the result of the first; a line
-number counts the lines as you last saw them, so an insert by line number comes before any other edit of that file.
+a place before you edit it, or an edit that depends on what a search found. Saving several of the owner's attachments
+into the project's files follows the same rule: all the copies go into one response, together with what their catalogue
+rows need from the catalogue (the search for their names, its last lines for the next id), and the rows follow in the
+next response, all of them in it, because a row names the path its copy reported and a copy that was refused must get no
+row. The workspace carries out the calls of one response in the order you wrote them, so two edits of one file both
+land, the second on the result of the first; a line number counts the lines as you last saw them, so an insert by line
+number comes before any other edit of that file.
 
 ## Other people in the channel
 

@@ -213,3 +213,45 @@ def test_the_stored_instant_renders_the_minute_the_live_message_showed(seconds):
     assert instant.tzinfo is not None and abs(instant.timestamp() - live) <= 1e-6
     for zone in ("Europe/Lisbon", "Europe/Berlin", "America/New_York"):
         assert local_stamp(instant.timestamp(), zone) == local_stamp(live, zone)
+
+
+SHED_PARTS = ["Alex wants the shed roof fixed before the rain", '[File: "shed-plan.pdf" (12.0 KB)]',
+              '[File: "roof-photo.jpg" (840.0 KB)]']
+
+
+def test_the_owners_words_keep_their_parts_only_when_there_are_several():
+    from src.domain.project import owner_words
+
+    assert owner_words(SHED_PARTS) == ("\n\n".join(SHED_PARTS), SHED_PARTS)
+    assert owner_words([SHED_PARTS[0], "", SHED_PARTS[1]]) == ("\n\n".join(SHED_PARTS[:2]), SHED_PARTS[:2])
+    assert owner_words([SHED_PARTS[0]]) == (SHED_PARTS[0], [])
+    assert owner_words([]) == ("", [])
+
+
+@pytest.mark.parametrize("text, parts", [
+    ("\n\n".join(SHED_PARTS), SHED_PARTS[:2]),                      # the text is not the parts joined
+    (SHED_PARTS[0], [SHED_PARTS[0]]),                               # one part is kept as the text alone
+    ("\n\n".join([SHED_PARTS[0], ""]), [SHED_PARTS[0], ""]),        # an empty part is never kept
+])
+def test_a_turn_refuses_parts_that_are_not_its_text(text, parts):
+    with pytest.raises(ValidationError):
+        ProjectTurnDraft(kind=TurnKind.OWNER, created_at=T0, started_at=T0, text=text, text_parts=parts)
+
+
+def test_history_resends_a_multi_part_message_as_its_parts_and_a_one_part_message_as_its_text():
+    from src.domain.project import owner_words
+
+    text, parts = owner_words(SHED_PARTS)
+    turns = [
+        ProjectTurn(seq=1, kind=TurnKind.OWNER, created_at=T0, started_at=T0, text=text, text_parts=parts,
+                    answer="Roof first.", prompt_text="Roof first."),
+        ProjectTurn(seq=2, kind=TurnKind.OWNER, created_at=T0, started_at=T0, text=text, text_parts=parts,
+                    unanswered="fallback"),
+        ProjectTurn(seq=3, kind=TurnKind.OWNER, created_at=T0, started_at=T0, text="the felt?",
+                    answer="Ordered.", prompt_text="Ordered."),
+    ]
+    history = turns_to_history(turns)
+    assert [[p.text for p in m.parts] for m in history] == [
+        SHED_PARTS, ["Roof first."], SHED_PARTS, ["the felt?"], ["Ordered."]]
+    stored = ProjectTurn(**turns[0].model_dump())
+    assert stored.text_parts == SHED_PARTS
