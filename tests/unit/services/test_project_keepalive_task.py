@@ -35,6 +35,9 @@ INDEXES_FILE = Path(__file__).resolve().parents[3] / "config" / "firestore.index
 PROJECTS, TURNS = "eval_projects", "eval_long_turns"
 USER, ACCOUNT, SLUG, CHANNEL = "usr-1", "acc-1", "garden-shed", "C0SHED"
 HIT = UsageMetadata(prompt_tokens=12, cache_read_tokens=41_000, cache_creation_tokens=40, completion_tokens=0)
+# An OpenAI ping (30-minute retention, pinged at 25): its chain holds a successor after the first ping, which Claude's
+# (one hour, pinged at 55) does not (`project_cache_schedule`).
+OPENAI = {"provider": "openai", "model": "gpt-6.1-sol", "interval_s": 1500}
 MISS = UsageMetadata(prompt_tokens=12, cache_read_tokens=0, cache_creation_tokens=41_000, completion_tokens=0)
 
 
@@ -119,14 +122,14 @@ async def test_a_ping_of_the_last_owner_turn_is_sent_and_the_next_one_is_enqueue
     world.answers = [HIT]
     before = await world.store.get_project(USER, SLUG)
 
-    body, status = await world.task(world.ping(seq), {})
+    body, status = await world.task(world.ping(seq, **OPENAI), {})   # Claude's chain ends at its first ping
 
     assert (status, body) == (200, {"status": "pinged"})
     assert world.calls == [{"user_id": USER, "account_id": ACCOUNT, "slug": SLUG, "seq": seq, "generation": 0}]
     [nxt] = world.enqueued()
-    assert nxt["ping"] == 2 and nxt["seq"] == seq and nxt["interval_s"] == 3300
+    assert nxt["ping"] == 2 and nxt["seq"] == seq and nxt["interval_s"] == 1500
     assert await world.store.get_project(USER, SLUG) == before          # nothing stored
-    assert _line(caplog) == (f"[ProjectKeepalive] user=usr-1 slug={SLUG} gen=0 seq={seq} ping=1 provider=claude "
+    assert _line(caplog) == (f"[ProjectKeepalive] user=usr-1 slug={SLUG} gen=0 seq={seq} ping=1 provider=openai "
                              f"status=pinged read=41000 written=40 uncached=12 next=yes")
 
 
@@ -231,7 +234,7 @@ async def test_a_ping_that_missed_the_cache_ends_the_chain(world, caplog):
 async def test_a_redelivered_ping_enqueues_its_successor_once(world):
     seq = await world.owner_turn()
     world.answers = [HIT, HIT]
-    payload = world.ping(seq)
+    payload = world.ping(seq, **OPENAI)                                 # a ping whose chain has a successor
     await world.task(payload, {})
     await world.task(payload, {})
     assert len(world.enqueued()) == 1
