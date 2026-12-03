@@ -545,7 +545,7 @@ HELP = AgentDescriptor(
     description="System capabilities reference",
     capability_descriptions={
         Intent.USER_GUIDE: (
-            "Returns a long text (about 10 000 tokens) in two parts: the catalog of everything this system can do (each "
+            "Returns a long text (about 17 000 tokens) in two parts: the catalog of everything this system can do (each "
             "feature, its Cabinet setting, the chat commands) and a guide to working well with the assistant (how memory, "
             "chats as projects, skills, working files, cases, outside workers and search fit together, and what to say to set "
             "each up), with a page address for each part of the guide. It only explains: it reads none of the user's data and "
