@@ -6,6 +6,8 @@ The input is the command as the chat dispatcher passes it: lower-cased, without 
     project                                     -> STATUS
     project list                                -> LIST
     project off                                 -> OFF
+    project help [...]                          -> HELP (the short command list and the guide's link; words after it
+                                                   are ignored)
     project model|brief|rules ...               -> NOT_YET (reserved words: nothing behind them yet)
     project save <code>                         -> SAVE (the owner's save of a project draft)
     project add <module-spec>                   -> ADD (exactly one module)
@@ -29,7 +31,7 @@ from .project_template import TemplateError
 from .ui_messages import UIMessage
 
 COMMAND_WORD = "project"
-RESERVED_WORDS = frozenset({"add", "brief", "list", "model", "off", "rules", "save"})
+RESERVED_WORDS = frozenset({"add", "brief", "help", "list", "model", "off", "rules", "save"})
 NOT_YET_WORDS = frozenset({"brief", "model", "rules"})
 PREFIX_PARAM = "prefix"
 
@@ -44,6 +46,7 @@ class ProjectCommandKind(str, Enum):
     ADD = "add"
     BIND = "bind"
     SAVE = "save"
+    HELP = "help"
 
 
 @dataclass(frozen=True)
@@ -135,6 +138,8 @@ def parse_project_command(command: str) -> ProjectCommand:
     head, rest = args[0], args[1:]
     if head in NOT_YET_WORDS:
         return ProjectCommand(ProjectCommandKind.NOT_YET, word=head)
+    if head == "help":
+        return ProjectCommand(ProjectCommandKind.HELP)
     if head in ("list", "off"):
         if rest:
             raise ProjectCommandError("usage")

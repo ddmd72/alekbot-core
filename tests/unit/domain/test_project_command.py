@@ -129,3 +129,9 @@ def test_save_takes_exactly_one_code(command, expected):
     else:
         assert parse_project_command(command) == expected
     assert "save" in RESERVED_WORDS
+
+
+@pytest.mark.parametrize("command", ["project help", "project help me", "  project   help  "])
+def test_help_parses_as_the_help_subcommand_whatever_follows(command):
+    assert parse_project_command(command) == ProjectCommand(K.HELP)
+    assert "help" in RESERVED_WORDS

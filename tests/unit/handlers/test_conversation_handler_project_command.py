@@ -404,3 +404,60 @@ def test_every_proposal_text_is_in_each_locale_and_formats_with_its_fields(lang,
     raw = module.UI_STRINGS[message.value]
     text = raw.format(**PROPOSAL_FIELDS.get(message.name[len("PROJECT_"):], {}))
     assert text and "{" not in text and "}" not in text
+
+
+# --- `$project help`: the command list and the guide's projects section, in any chat -------------------------------
+
+_GUIDE_PAGE = "https://bot.example.test/cabinet/help/guide"
+
+
+def _help_handler(commands: Any, page: Optional[str] = _GUIDE_PAGE, binding: Any = "default") -> ConversationHandler:
+    if binding == "default":
+        binding = ChannelBindingService(FakeChannelBindings())
+    return ConversationHandler(coordinator=MagicMock(), agent_factory=MagicMock(), localization=_LOC,
+                               commands=CommandServices(project_commands=commands, guide_page_url=page),
+                               channel_binding_service=binding)
+
+
+@pytest.mark.parametrize("platform, channel, channel_type, binding", [
+    ("slack", "C0PROJ1", "channel", "default"),    # a project's channel (the service is never asked which)
+    ("slack", "C0FREE1", "group", "default"),      # an unbound private channel
+    ("slack", "D0DM1", "im", "default"),           # the main chat: direct messages with the bot
+    ("telegram", "777", "private", None),          # Telegram, where projects do not live
+    ("slack", None, "channel", "default"),         # no channel id at all: no check runs for help
+], ids=["project-channel", "unbound-channel", "main-chat-dm", "telegram", "no-channel-id"])
+@pytest.mark.parametrize("lang", ["en", "uk", "fr", "es"])
+async def test_help_answers_in_every_place_with_the_usage_and_the_sections_link(platform, channel, channel_type,
+                                                                                binding, lang):
+    commands = Commands()
+    reply = await _reply(_help_handler(commands, binding=binding), "project help", platform=platform,
+                         channel=channel, channel_type=channel_type, lang=lang)
+    url = f"{_GUIDE_PAGE}?lang={lang}#projects"
+    assert reply == (_text(lang, M.PROJECT_USAGE, types="`goal`", modules="`learning`") + "\n\n"
+                     + _text(lang, M.PROJECT_HELP_GUIDE, url=url))
+    assert commands.calls == []
+
+
+async def test_the_help_link_lands_on_the_guides_projects_section():
+    from src.domain.user_guide import PROJECTS_SECTION_ID, SECTION_IDS
+    from src.locales.user_guide import guide_for
+    reply = await _reply(_help_handler(Commands()), "project help", lang="fr")
+    anchor = reply.rsplit("#", 1)[1]
+    assert anchor == PROJECTS_SECTION_ID and anchor in SECTION_IDS
+    assert any(s.id == anchor for s in guide_for("fr").sections)
+
+
+async def test_without_a_guide_page_help_names_the_guide_command_instead_of_a_link():
+    reply = await _reply(_help_handler(Commands(), page=None), "project help", platform="telegram", channel="777")
+    assert reply.endswith("\n\n" + _text("en", M.PROJECT_HELP_GUIDE_FILE))
+    assert "`$guide`" in reply and "http" not in reply
+
+
+async def test_without_the_service_help_is_unavailable_like_every_form():
+    assert await _reply(_help_handler(None), "project help") == _text("en", M.PROJECT_UNAVAILABLE)
+
+
+@pytest.mark.parametrize("lang", ["en", "uk", "fr", "es"])
+def test_the_dead_end_and_the_help_reference_point_to_project_help(lang):
+    assert "`$project help`" in _text(lang, M.PROJECT_NOT_BOUND)
+    assert "`$project help`" in _text(lang, M.COMMANDS_HELP)
