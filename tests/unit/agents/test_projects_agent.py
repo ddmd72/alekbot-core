@@ -27,6 +27,15 @@ from tests.support.scripted_llm import RoutedLLM, ScriptedLLM, execution_context
 from tests.support.tool_e2e import StubPromptBuilder
 from tests.support.tool_fields import unused
 
+# A model's new-project call carries a title: the tool refuses one without it. The service does not (a `$project`
+# command creates an untitled project), so `new_args` stays untitled for the direct service calls.
+TITLE = "Kitchen herbs"
+
+
+def model_args(**over: Any) -> Dict[str, Any]:
+    """`new_args` as the model sends them to propose_new_project: with a title."""
+    return new_args(**{"title": TITLE, **over})
+
 PROMPT = "PROJECTS SPECIALIST PROMPT"
 INSTRUCTION = "I want to plan a herb bed by May and remember what each herb needs."
 _KEEP = object()
@@ -174,7 +183,7 @@ async def test_a_place_offers_its_own_tools(world, channel, channel_type, bound,
 # ------------------------------------------------------------------------------------------------ the run
 
 async def test_a_proposal_is_stored_and_posted_and_the_answer_carries_every_result_and_the_note(world):
-    llm = ScriptedLLM([tools(("propose_new_project", new_args())), text("I proposed a herb-bed goal.")])
+    llm = ScriptedLLM([tools(("propose_new_project", model_args())), text("I proposed a herb-bed goal.")])
     response = await rig(llm, world).execute(message())
     [item] = response.delivery_items
     assert (item.type, item.data["code"], item.data["text"]) == (PROJECT_DRAFT_DELIVERY, "ab12", new_args()["brief"])
@@ -187,7 +196,7 @@ async def test_a_proposal_is_stored_and_posted_and_the_answer_carries_every_resu
 
 
 async def test_a_refused_proposal_reaches_the_model_and_posts_nothing(world):
-    llm = ScriptedLLM([tools(("propose_new_project", new_args(slug="Bad Name"))), text("The name was refused.")])
+    llm = ScriptedLLM([tools(("propose_new_project", model_args(slug="Bad Name"))), text("The name was refused.")])
     response = await rig(llm, world).execute(message())
     (_, result), = tool_results(llm)
     assert result.startswith("Tool note: proposal refused") and response.delivery_items == []
@@ -222,7 +231,7 @@ async def test_a_run_past_its_soft_deadline_answers_from_what_ran(world):
 
 
 async def test_a_model_error_after_a_proposal_still_posts_it(world):
-    llm = ScriptedLLM([tools(("propose_new_project", new_args())), RuntimeError("model down"),
+    llm = ScriptedLLM([tools(("propose_new_project", model_args())), RuntimeError("model down"),
                        RuntimeError("model down"), RuntimeError("model down")])
     response = await rig(llm, world).execute(message())
     assert [i.data["code"] for i in response.delivery_items] == ["ab12"]
@@ -236,8 +245,8 @@ def test_an_answer_with_nothing_in_it_says_so():
 # ------------------------------------------------------------------------------------------------ malformed calls, failing stores
 
 async def test_malformed_tool_arguments_are_refused_and_store_nothing(world):
-    llm = ScriptedLLM([tools(("propose_new_project", new_args(modules="learning")),
-                             ("propose_new_project", new_args(thinking_effort=3)),
+    llm = ScriptedLLM([tools(("propose_new_project", model_args(modules="learning")),
+                             ("propose_new_project", model_args(thinking_effort=3)),
                              ("propose_bind", {"project": SLUG, "reason": 7})),
                        text("Nothing proposed.")])
     response = await rig(llm, world).execute(message())
@@ -256,7 +265,7 @@ async def test_a_store_or_read_that_fails_is_a_tool_error_not_a_proposal(world):
     world.drafts.create_draft = boom
     world.store.get_snapshot = boom
     world.service.project_view = boom
-    llm = ScriptedLLM([tools(("propose_new_project", new_args(slug="pond-plan")),
+    llm = ScriptedLLM([tools(("propose_new_project", model_args(slug="pond-plan")),
                              ("propose_bind", {"project": SLUG, "reason": "You said so."}),
                              ("get_project", {"project": SLUG})),
                        text("Something failed.")])
@@ -330,7 +339,7 @@ async def test_a_change_the_store_cannot_keep_is_a_tool_error(world):
 # ------------------------------------------------------------------------------------------------ every tool field reaches the draft (P14)
 
 NEW_PROJECT_CALL: Dict[str, Any] = {
-    "slug": SLUG, "project_type": "goal",
+    "slug": SLUG, "title": TITLE, "project_type": "goal",
     "modules": [{"name": "catalogue", "params": [{"name": "kind", "values": ["herb"]},
                                                  {"name": "fields", "values": ["sun", "water"]}]}],
     "brief": "Purpose: a herb bed by May.\nDone when: the bed is planted.\nOut of scope: -\nConstraints: -",
