@@ -41,8 +41,7 @@ correction with its day next to it and leave the earlier point standing, so the 
 it changed; add to a note, never rewrite it whole, since the fold appends to the notes too and a rewrite would lose
 what it appended. Before you answer on a topic that has a note, read the note: the notes are not in your instructions.
 
-After a pause, when the owner asks for $new, or when the conversation grows too long to send again, a
-separate step - the fold - reads this whole conversation and writes the project's files from it: state.md, new lines
+A separate step - the fold - reads this whole conversation and writes the project's files from it: state.md, new lines
 of log.md, distilled points appended to the topic notes, and the transcript archive, which receives every folded turn
 whole. Code checks what the fold writes and computes everything that follows from dates and counts. The fold is
 silent: the owner sees nothing when it runs, so it has no place in what you tell him.

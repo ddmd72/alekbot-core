@@ -210,3 +210,61 @@ async def test_outside_a_project_turn_a_projects_reminder_can_be_changed():
 
     assert response.status == AgentStatus.SUCCESS and rig.docs == {}
     assert rig.finished()
+
+
+# A project turn's notices go to its workroom (the turn's origin channel), never to the primary chat. The primary is C1
+# and the origin differs from it, so a dropped override lands the notice in C1 and the test sees it.
+WORKROOM = "C9"
+
+
+async def _delegate_from(rig: Rig, history_id: str, origin: str) -> AgentResponse:
+    return await rig.coordinator.handle_delegation(
+        intent=Intent.MANAGE_SELF_REMINDERS, query="manage the reminder",
+        context={"user_id": USER, "account_id": "a1", HISTORY_SESSION_ID_KEY: history_id,
+                 "origin_channel_id": origin, "origin_platform": "slack"})
+
+
+async def test_a_project_turns_set_and_deleted_notices_go_to_the_workroom():
+    rig = await Rig([tools(("delete_self_reminder", {"note_id": "<own>"})), text("Deleted."),
+                     tools(("create_self_reminder", CREATE)), text("Set.")]).start()
+    note_id = await rig.seed(SLUG)
+    rig.llm.script[0] = tools(("delete_self_reminder", {"note_id": note_id}))
+
+    await _delegate_from(rig, PROJECT_TURN, WORKROOM)
+    await _delegate_from(rig, PROJECT_TURN, WORKROOM)
+
+    assert [(p, c) for p, c, _ in rig.channels.sent_literal] == [("slack", WORKROOM)]
+    assert [(p, c) for p, c, *_ in rig.channels.sent_files] == [("slack", WORKROOM)]
+    assert [(p, c) for p, c, _ in rig.channels.sent] == [("slack", WORKROOM)] * 2
+    assert rig.channels.sent[0][2] == f"🗑️ Reminder deleted: ID {note_id}"
+    assert rig.finished()
+
+
+async def test_a_project_turns_updated_notice_goes_to_the_workroom():
+    rig = await Rig([tools(("update_self_reminder", {"note_id": "<own>", "text": "Topic delta"})),
+                     text("Updated.")]).start()
+    own = await rig.seed(SLUG)
+    rig.llm.script[0] = tools(("update_self_reminder", {"note_id": own, "text": "Topic delta"}))
+
+    await _delegate_from(rig, PROJECT_TURN, WORKROOM)
+
+    assert [(p, c) for p, c, _ in rig.channels.sent_literal] == [("slack", WORKROOM)]
+    assert rig.finished()
+
+
+async def test_a_main_chat_turns_notice_keeps_the_services_own_channel():
+    rig = await Rig([tools(("create_self_reminder", CREATE)), text("Set.")]).start()
+
+    await _delegate_from(rig, f"{USER}:C7", "C7")
+
+    assert [(p, c) for p, c, _ in rig.channels.sent_literal] == [("slack", "C1")]
+    assert rig.finished()
+
+
+async def test_another_users_project_history_is_no_project_turn_for_the_notice():
+    rig = await Rig([tools(("create_self_reminder", CREATE)), text("Set.")]).start()
+
+    await _delegate_from(rig, project_session_id("u2", SLUG), WORKROOM)
+
+    assert [(p, c) for p, c, _ in rig.channels.sent_literal] == [("slack", "C1")]
+    assert rig.finished()

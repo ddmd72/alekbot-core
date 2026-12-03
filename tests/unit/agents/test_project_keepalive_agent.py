@@ -26,10 +26,11 @@ from src.composition.project_history_reader import ProjectHistoryReader
 from src.domain.agent import AgentStatus
 from src.domain.llm import USER_TURN_SYSTEM_ANCHOR, CacheLifetime, LLMRequest, LLMResponse, UsageMetadata
 from src.domain.project import (
-    HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, ProjectExecutionSetting, message_instant,
-    project_session_id,
+    HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, ProjectExecutionSetting, TurnKind,
+    message_instant, project_session_id,
 )
 from src.domain.project_spend import ProjectSpendKind
+from src.domain.project_thread_note import render_thread_note
 from src.domain.project_keepalive import (
     KEEPALIVE_NO_FRAME, KEEPALIVE_NO_PROJECT, KEEPALIVE_STALE_FRAME, KEEPALIVE_TURN_MISSING,
 )
@@ -350,6 +351,51 @@ class TestBillingAndLabel:
         await world.ping()
         assert await world.sessions.load_session(USER, SLUG) == before
         assert await world.sessions.get_request_frame(USER, SLUG) == frame
+
+
+THREAD = "Alex asked how to fix the shed roof; the bot proposed felt. Whether to order it is open."
+
+
+class TestAGenerationOpenedByItsNote:
+    """A generation whose cut stored a thread: every Smart request of it opens with the note, the same bytes each time,
+    and the ping re-sends it as the next turn does. The note is no turn: the owner's seq marks and the own-words
+    breakpoint stay on his own messages."""
+
+    async def test_every_request_and_the_ping_open_with_the_same_note(self, world):
+        record = world.store._db.collection("eval_projects").docs[f"{USER}:{SLUG}"]
+        record["session"] = {**record["session"], "thread": THREAD}
+        firsts = [await world.owner_turn(OWN[0], PARTS[0]), await world.owner_turn(OWN[1], PARTS[1])]
+        response, llm = await world.ping()
+        assert response.status == AgentStatus.SUCCESS
+        [ping] = llm.requests
+        firsts.append(await world.owner_turn(OWN[2], PARTS[2]))
+        nxt = firsts[-1]
+
+        # The note is a user message before the owner's first one, so the history hygiene joins the two (as it joins
+        # a member's message to the owner's): one user message whose first part is the note, never turn-local.
+        note = render_thread_note(THREAD)
+        for request in (*firsts, ping):
+            first = request.messages[0]
+            assert first.role == "user" and first.parts[0].text == note and not first.parts[0].turn_local
+            assert _own(first)[1].endswith(OWN[0])
+        assert [len(r.messages) for r in firsts] == [1, 3, 5]
+        cut = len(ping.messages) - 1
+        assert cut == 2
+        assert [(m.role, _texts(m)) for m in ping.messages[:cut]] == [(m.role, _texts(m)) for m in nxt.messages[:cut]]
+        assert _own(ping.messages[cut])[0].endswith(OWN[1]) and _own(ping.messages[cut]) == _texts(nxt.messages[cut])
+
+        session = await world.sessions.load_session(USER, SLUG)       # the note took no seq: three owner turns
+        assert [(t.seq, t.kind, t.text) for t in session.turns] == [(n, TurnKind.OWNER, OWN[n - 1]) for n in (1, 2, 3)]
+        assert session.project.session.current_seqs() == [1, 2, 3] and session.project.session.next_seq == 4
+
+        [ping_wire], _ = await _claude(ping, [])
+        [next_wire], _ = await _claude(nxt, [])
+        pm, nm = ping_wire["messages"], next_wire["messages"]
+        assert _without(pm[0]["content"], "cache_control") == _without(nm[0]["content"], "cache_control")
+        assert "cache_control" not in pm[0]["content"][0] and "cache_control" not in nm[0]["content"][0]
+        own_blocks = len(nm[cut]["content"])
+        assert pm[cut]["content"][own_blocks - 1]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
+        assert llm.unanswered == 0 and llm.pending() == 0
 
 
 class TestProductionWiring:

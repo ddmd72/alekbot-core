@@ -5,6 +5,7 @@ from src.adapters.firestore_session_store import FirestoreSessionStore
 from src.composition.project_history_reader import ProjectHistoryReader
 from src.domain.llm import Message, MessagePart
 from src.domain.project import ProjectExecutionSetting
+from src.domain.project_thread_note import render_thread_note
 from src.domain.user import PerformanceTier
 from src.services.project_session_service import ProjectSessionService
 from tests.support.firestore_eval import EvalDb
@@ -72,6 +73,39 @@ async def test_an_unanswered_owner_turn_reads_as_the_owners_message_with_no_repl
     history = (await reader.load_session("project:u1:demo-project")).history
     assert [(m.role, m.parts[0].text) for m in history][-1] == ("user", "and the second week")
     assert [m.role for m in history] == ["user", "model", "user"]
+
+
+async def test_a_generations_note_opens_its_project_history_and_never_reaches_another_id():
+    """The note on where the conversation stopped (the generation's `thread`) is the first message of the project
+    history, the same bytes on every read, with no instant (no time stamp); with no thread there is none; a channel
+    session (the main chat) reads exactly what it stored."""
+    db = EvalDb()
+    sessions = FirestoreSessionStore(db, collection_prefix="eval_")
+    projects = ProjectSessionService(FirestoreProjectStore(db, "eval_projects"), draw_key=lambda: "amber-falcon-river")
+    await projects.create_project("u1", "demo-project", "demo-template", SETTING)
+    started = await projects.mark_owner_turn_start("u1", "demo-project")
+    await projects.append_owner_turn("u1", "demo-project", turn_id="t1", started_at=started, text="plan the week",
+                                     tool_activity="", answer="Monday: topic alpha", prompt_tokens=None)
+    await sessions.append_messages_batch("u1:C0MAIN", [Message(role="user", parts=[MessagePart(text="hello")])],
+                                         owner_id="u1", raise_on_error=True)
+    reader = ProjectHistoryReader(sessions, projects)
+    assert [m.parts[0].text for m in (await reader.load_session("project:u1:demo-project")).history] == [
+        "plan the week", "Monday: topic alpha"]
+
+    record = db.collection("eval_projects").docs["u1:demo-project"]
+    record["session"] = {**record["session"], "thread": "The owner asked for a weekly plan; Monday was proposed."}
+    first, second = [(await reader.load_session("project:u1:demo-project")).history for _ in range(2)]
+    assert [(m.role, [p.text for p in m.parts], m.created_at) for m in first] == [
+        (m.role, [p.text for p in m.parts], m.created_at) for m in second]
+    note = first[0]
+    assert note.role == "user" and note.created_at == 0 and not any(p.turn_local for p in note.parts)
+    assert [p.text for p in note.parts] == [render_thread_note("The owner asked for a weekly plan; Monday was proposed.")]
+    assert note.parts[0].text.startswith("Where this conversation stopped when the project's fold closed the last "
+                                         "session, as the fold summed it up: The owner asked for a weekly plan; "
+                                         "Monday was proposed.\nThis is a reminder so you can pick the conversation "
+                                         "back up, nothing more: it is not the owner's message, it asks for nothing")
+    assert [m.parts[0].text for m in first[1:]] == ["plan the week", "Monday: topic alpha"]
+    assert [m.parts[0].text for m in (await reader.load_session("u1:C0MAIN")).history] == ["hello"]
 
 
 async def test_an_ordinary_id_ignores_a_broken_project_session():

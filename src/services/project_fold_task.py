@@ -108,6 +108,7 @@ from ..domain.project_fold import (
     check_state,
     code_views,
     parse_fold_output,
+    parse_thread,
 )
 from ..domain.project_fold_inputs import (
     archive_turns,
@@ -479,7 +480,7 @@ class ProjectFoldTask:
         for ledger in template.registries():
             text = registry_texts[ledger.path]
             registry_defects += check_registry(text, ledger, seen=fold.baseline.texts.get(ledger.path),
-                                               today=fold.fold_date)
+                                               today=fold.fold_date, live_paths=fold.project_paths)
             records[ledger.path] = tuple((r.record_id, r.fields) for r in read_registry(text, ledger)
                                          if r.fields is not None)
         views = code_views(state_text, template, None, fold.fold_date, records, fold.slug)
@@ -1056,7 +1057,7 @@ class _Applier:
         cut = SessionCut(fold_id=self.pending.fold_id, expected_generation=self.pending.generation,
                          active_from_seq=self.pending.active_from_seq, kept_seqs=list(self.pending.kept_seqs),
                          state_snapshot=state[0] if state is not None else "",
-                         registry_baseline=await self._baseline_texts())
+                         registry_baseline=await self._baseline_texts(), thread=self._thread())
         try:
             committed = await self.t._store.commit_cut(self.user_id, self.ctx.slug, cut)
         except ProjectContentTooLarge:
@@ -1068,6 +1069,15 @@ class _Applier:
             raise _Answer(RETRY, 503)
         if not committed:
             raise _Answer(DONE)
+
+    def _thread(self) -> str:
+        """The next generation's note on where the conversation stopped: the stored output's `thread` (checked when it
+        was stored), none after a closing fold (a reopened project starts long after it), none when the cut is a
+        `$new` fold's (the owner asked for a fresh start: decided by the trigger that cuts, whoever's output it
+        applies), none when it wrote none."""
+        if self.pending.closing or self.run_.trigger is FoldTrigger.NEW:
+            return ""
+        return parse_thread(self.pending.output.get("thread")) or ""
 
     async def _warning_lines(self) -> List[str]:
         """The warning lines in the owner's language: a line whose text is not rendered (no localization) is left out

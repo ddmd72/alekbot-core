@@ -50,8 +50,10 @@ What it is not:
   ([project channels](../../10_rfcs/PROJECT_CHANNELS_RFC.md) §5.8): it fires in that workroom and its run continues the
   project's conversation, on the project's model setting. Any other reminder, and a project's reminder whose project no
   longer has a channel, fires in the owner's main channel as before. A project's workroom does not change another
-  project's reminders. The set, updated and deleted notices stay in the main channel, and a project's log file can never
-  be a reminder's workspace file.
+  project's reminders. The set, updated and deleted notices of a change made in a project's workroom (by the owner, or
+  by a run there) are posted in that workroom, since every project message stays in the project's channel; a change
+  made anywhere else notifies the main channel as before. A project's log file can never be a reminder's workspace
+  file.
 - A reminder's run is one of the few entries allowed to hand work to an outside worker; see
   [external task queue](../external_task_queue/README.md). The owner approved the reminder when it was set.
 

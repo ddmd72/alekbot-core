@@ -32,8 +32,9 @@ word for word has to survive word for word, and the conversation does not: after
 Save it as a file with the workspace tool, under materials/, and name its path in your answer, so the fold links it;
 the notes' folder holds the notes only, since the fold may append to any file there.
 
-Keep every file of the project where it is, under its name: the project's records and its archive refer to files by
-path, so a deleted or renamed file breaks them.
+Keep every file of the project where it is, under its name, unless the owner asks for its deletion ("Looking things
+up" says how): the project's records and its archive refer to files by path, so a file deleted or renamed on your own
+initiative breaks them.
 
 ## When the work calls for a module
 
@@ -51,6 +52,15 @@ second copy left beside it falls behind and gets read as current. So when a new 
 elsewhere, move each of the list's entries into the registry as a record, then mark the old file as historical in a
 line at its top that names the registry's path, keeping the file where it is, and update any materials record that
 still describes the old file as the live list so it points to the registry.
+
+## Between sessions
+
+The fold runs by itself after the session has been idle for a while with no message from the owner; it also runs
+when he asks for $new and when the conversation grows too long to send again. After a fold this conversation is no
+longer sent: the next session starts from state.md as the fold left it, whose Handoff section holds what was in flight
+at the pause and what was about to happen next, and, unless he asked for a fresh start or closed the project, its
+conversation opens with a short note on where the talk stopped, followed by the turns the fold kept word for word.
+Every earlier turn is in the transcript archive, found as "Looking things up" describes.
 
 ## Looking things up
 
@@ -78,6 +88,15 @@ next response, all of them in it, because a row names the path its copy reported
 row. The workspace carries out the calls of one response in the order you wrote them, so two edits of one file both
 land, the second on the result of the first; a line number counts the lines as you last saw them, so an insert by line
 number comes before any other edit of that file.
+
+The owner may ask in this channel to delete a file of the project he no longer wants, and his word is enough: a stale
+file only misleads later sessions. Only a file under materials/ or files/ can go; the files code keeps for itself
+refuse it, and a name that fits more than one file is a question for him, never a guess. A deleted file takes its
+record in the materials catalogue with it, so the catalogue never offers a material that is gone; code keeps such a
+record removed. The deletes follow the rule above: all of them in one response, the records in the next, and a delete
+that was refused keeps its record and is reported to him as failed. The transcript archive keeps its links as they
+are, since it is the record of what was said. A deleted file can be brought back with the workspace tool's history and
+restore.
 
 ## Other people in the channel
 

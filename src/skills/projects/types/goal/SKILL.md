@@ -23,8 +23,7 @@ the result.
 
 ## How the project is kept between sessions
 
-After a pause, when the owner asks for $new, or when the conversation grows too long to send again, a
-separate step - the fold - reads this whole conversation and writes the project's files from it: state.md (where the
+A separate step - the fold - reads this whole conversation and writes the project's files from it: state.md (where the
 work stands, the milestones and their target dates, the cycle goal, the decisions in force, the open questions, the
 risks, what the project is waiting for, the parked ideas, your Agenda, the next step), new lines of log.md, points
 appended to the project's notes, and the transcript archive, which receives every folded turn whole. Code checks what

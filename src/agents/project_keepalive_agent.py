@@ -16,7 +16,8 @@ Why it is built this way. The ping must READ the cache entry the next owner turn
   point: the stored request frame (`RequestFrame`, what Smart sent: the system prompt with the project block and the
   generation's key, the tools, the response schema, the model and the thinking effort; nothing is rebuilt, as for the
   fold) and the session's turns up to and including that owner message, rendered as Smart renders the history
-  (`turns_to_history`, the same timestamps, look-alike neutralising and tool-history hygiene). The owner message is the
+  (`generation_history`: the generation's note on where the conversation stopped, then the turns; the same
+  timestamps, look-alike neutralising and tool-history hygiene). The owner message is the
   last message, without its answer: with the answer the ping would write it into the cache, and the next turn never
   reads that entry. Like Smart's live message, it ends with the turn anchor as a turn-local part: the adapters then lay
   it out as a project turn (OpenAI lifts the anchor into the leading developer item, which every turn's prefix starts
@@ -41,7 +42,7 @@ from typing import TYPE_CHECKING, Any, List, Mapping, Optional
 from ..domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentResponse
 from ..domain.complexity_settings import ComplexitySettings
 from ..domain.llm import USER_TURN_SYSTEM_ANCHOR, CacheLifetime, LLMRequest, Message, MessagePart, UsageMetadata
-from ..domain.project import ProjectSession, RequestFrame, is_valid_slug, turns_to_history
+from ..domain.project import ProjectSession, RequestFrame, generation_history, is_valid_slug
 from ..domain.project_spend import ProjectBillingTag, ProjectSpendKind
 from ..domain.project_keepalive import (
     KEEPALIVE_NO_FRAME,
@@ -158,7 +159,7 @@ class ProjectKeepaliveAgent(BaseAgent):
         turns = [t for t in session.turns if t.seq <= seq]
         if not turns or turns[-1].seq != seq:
             raise _PingRefused(KEEPALIVE_TURN_MISSING, f"turn {seq} is not in the session")
-        history = turns_to_history(turns)
+        history = generation_history(session.project.session.thread, turns)   # the note first, as Smart sends it
         if history[-1].role == "model":
             history = history[:-1]
         history, neutralised = neutralize_history(self._inject_timestamps(history))

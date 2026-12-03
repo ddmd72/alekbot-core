@@ -234,7 +234,8 @@ class ProjectStorePort(ABC):
     async def commit_cut(self, user_id: str, slug: str, cut: SessionCut) -> bool:
         """When the record's generation is `cut.expected_generation`, the stored pending fold is `cut.fold_id` and the
         cut's `active_from_seq` and `kept_seqs` equal the range that fold stored:
-        generation + 1, `active_from_seq`, `kept_seqs` and the state snapshot from the cut, a freshly drawn
+        generation + 1, `active_from_seq`, `kept_seqs`, the note on where the conversation stopped
+        (`ProjectSessionState.thread`, replaced by every cut, "" included) and the state snapshot from the cut, a freshly drawn
         provenance key for the new generation (`ProjectSessionState.generation_key`, same transaction), the cut's
         `registry_baseline` stored as the new generation's baseline (replacing the previous one whole, same
         transaction), and the pending fold with its path records removed; a pending execution becomes the execution and

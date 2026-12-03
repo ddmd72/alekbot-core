@@ -16,6 +16,11 @@ The owner texts. The fold never writes the Brief or `rules.md`; `owner_drafts` (
 proposes for them, parsed here with the rest of the output and left out of the merge: code sends each to the owner after
 the cut (`project_fold_task`).
 
+The thread. `thread` (optional: the token that asks for it ships after the code) says where the conversation stopped;
+the merge leaves it alone, the cut stores it for the next generation, whose history opens with it
+(`project_thread_note`). Over `THREAD_MAX_CHARS` it is a violation, since it is sent with every message of that
+generation.
+
 Violations versus warnings. A violation blocks the fold: it is something the fold output did, or a structure the new
 `state.md` must not have. A defect already in the OLD `state.md` (someone edited the file) never blocks: the fold could
 not fix it and would fail forever. The merge repairs it without losing text and reports it as a warning:
@@ -100,8 +105,11 @@ from .project_checks import FoldCheck as FoldCheck
 from .project_checks import FoldViolation as FoldViolation
 from .project_checks import warning
 from .project_owner_text import OwnerTextProposal, parse_owner_drafts
+from .project_thread_note import THREAD_MAX_CHARS
 from .ui_messages import UIMessage
 from .project_registry import (
+    REF_FIELD,
+    WORKSPACE_REF,
     RecordEdit,
     RegistryInput,
     apply_registries,
@@ -139,7 +147,7 @@ from .project_views import (
 
 _ITEM_ID = re.compile(r"[A-Z]{1,3}\d+")
 _FOLD_KEYS = ("sections", "items", "log", "keep", "off_topic")
-_OPTIONAL_FOLD_KEYS = ("status", "records", "appends", "owner_drafts")
+_OPTIONAL_FOLD_KEYS = ("status", "records", "appends", "owner_drafts", "thread")
 _HEADING_LIKE = re.compile(r"\s*#+\s*(.*?)[\s#]*")
 # Every line boundary str.splitlines knows except "\n": a model text with one would split differently in a reader.
 _OTHER_LINE_BREAKS = re.compile("[\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]")
@@ -154,8 +162,6 @@ DECISION_TAG = "decision"
 ACCEPTED_PROPOSAL = "accepted your proposal:"
 BASIS_FIELD = "basis"
 HUB_NOTE_FIELD = "note"
-REF_FIELD = "ref"
-WORKSPACE_REF = "workspace:"
 NOTE_BATCH_STAMP = "### {date} (fold)"
 # The owner's words quoted in a decision's basis: straight, curly, guillemet or low-high quotation marks.
 _QUOTED = re.compile(r'"([^"]+)"|\u201c([^\u201d]+)\u201d|\u00ab([^\u00bb]+)\u00bb'
@@ -192,8 +198,9 @@ class ItemEdit:
 @dataclass(frozen=True)
 class FoldOutput:
     """The fold JSON: regenerated section texts by heading, item edits, log lines, kept and off-topic turn numbers;
-    and for a typed template the proposed status, the registry edits and the lines appended to notes by path; and the
-    owner texts it proposes (`owner_drafts`), which the merge never applies."""
+    and for a typed template the proposed status, the registry edits and the lines appended to notes by path; the
+    owner texts it proposes (`owner_drafts`), which the merge never applies; and `thread`, where the conversation
+    stopped, which the cut stores for the next generation's history (None: none written, as before the field)."""
 
     sections: Mapping[str, str]
     items: Tuple[ItemEdit, ...]
@@ -204,6 +211,7 @@ class FoldOutput:
     records: Tuple[RecordEdit, ...] = ()
     appends: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
     owner_drafts: Tuple[OwnerTextProposal, ...] = ()
+    thread: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -246,7 +254,19 @@ def parse_fold_output(raw: str) -> FoldOutput:
                       status=_parse_status(data["status"]) if "status" in data else None,
                       records=parse_record_edits(data["records"]) if "records" in data else (),
                       appends=_parse_appends(data["appends"]) if "appends" in data else {},
-                      owner_drafts=parse_owner_drafts(data["owner_drafts"]) if "owner_drafts" in data else ())
+                      owner_drafts=parse_owner_drafts(data["owner_drafts"]) if "owner_drafts" in data else (),
+                      thread=parse_thread(data["thread"]) if "thread" in data else None)
+
+
+def parse_thread(raw: Any) -> Optional[str]:
+    """The fold's `thread`: text, stripped; None when it holds nothing. Optional on purpose: the token that asks for it
+    ships after the code, so a fold without it is valid and gives no note. A value that is not text is a shape error."""
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise ValueError("fold output: 'thread' must be text")
+    _no_other_breaks(raw, "fold output: thread")
+    return raw.strip() or None
 
 
 def apply_fold(previous_state: str, fold: FoldOutput, template: ProjectTemplate, session_seqs: Collection[int],
@@ -265,7 +285,7 @@ def apply_fold(previous_state: str, fold: FoldOutput, template: ProjectTemplate,
     `project_paths` the workspace paths of the live files of the project's folder, which a `workspace:` ref names. None
     leaves the check that reads it out (a caller with no session or no listing). `closing` marks the fold that follows
     the owner's close: any other fold may not propose a status of the template's `close_statuses`."""
-    registry = apply_registries(template, registries or {}, fold.records, fold_date)
+    registry = apply_registries(template, registries or {}, fold.records, fold_date, live_paths=project_paths)
 
     def views(state_text: str) -> Dict[str, str]:
         return _view_texts(state_text, template, fold.status, fold_date, registry.records,
@@ -362,8 +382,8 @@ def check_fold(previous_state: str, new_state: str, log_lines: Sequence[str], fo
     """The post-fold checks: `check_state` on the new state; no item id of the old state gone unless a `[retired]`
     line of `log_lines` names it, and no retired id still present; no `add` of an id in `retired_ids`; every log line
     in the template's format with a known tag and a real date; every `keep` and `off_topic` number a turn of the session
-    being folded, listed once in one of the two. Then the typed rules (module docstring): the status, the decision
-    rules and the basis of added and updated decisions (`owner_turns`: the owner turns' texts, None leaves the quote
+    being folded, listed once in one of the two; a `thread` within `THREAD_MAX_CHARS`. Then the typed rules (module
+    docstring): the status, the decision rules and the basis of added and updated decisions (`owner_turns`: the owner turns' texts, None leaves the quote
     check out), the fields of added and updated items, the appends' paths and the notes hub's links (`note_paths`: the
     note files that exist). Lines of the old state's `dropped` sections (left over from a detached module, dropped by
     the merge) count for nothing."""
@@ -418,6 +438,10 @@ def check_fold(previous_state: str, new_state: str, log_lines: Sequence[str], fo
     violations.extend(_check_item_fields(fold, template))
     violations.extend(_check_appends(fold, template))
     violations.extend(_check_note_links(new_state, fold, template, note_paths))
+    if fold.thread is not None and len(fold.thread) > THREAD_MAX_CHARS:
+        violations.append(FoldViolation(
+            FoldCheck.THREAD_TOO_LONG, f"thread is {len(fold.thread)} characters, over the cap of {THREAD_MAX_CHARS}; "
+            "say in two or three sentences where the conversation stopped"))
     return violations
 
 
