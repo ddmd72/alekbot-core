@@ -88,6 +88,7 @@
         width: 100%; font: inherit; font-size: 16px; padding: 9px 34px; border-radius: var(--r1);
         border: 1px solid var(--border-light); background: var(--bg-inset); color: var(--text-main); outline: none;
       }
+      .search input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
       .search input:focus { border-color: var(--accent); background: var(--bg-panel-solid); }
       .search .clear { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); border: 0; background: none; color: var(--text-muted); font-size: 18px; width: 28px; height: 28px; border-radius: 50%; cursor: pointer; }
       .tree { display: flex; flex-direction: column; gap: 2px; }
@@ -496,7 +497,7 @@
       }
       function diagramSvg(d, narrow) {
         const centerLines = d.center_lines;
-        const width = narrow ? 340 : 840;
+        const width = narrow ? 340 : 860;
         const svg = svgEl("svg", { viewBox: `0 0 ${width} 10`, role: "img", "aria-label": d.title });
         const defs = svgEl("defs");
         const marker = svgEl("marker", { id: "d-head", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 8, markerHeight: 8, orient: "auto-start-reverse" });
