@@ -117,7 +117,8 @@ channel, looked up when it fires, and its run continues the project's conversati
 mentions you, so it makes a sound. Any other
 reminder fires in the owner's main chat. A project's reminder whose project has no channel when it fires goes to the
 main chat too, and says so. A workroom cannot change another project's reminders, and a project's log can never be the
-file a reminder works from.
+file a reminder works from. The note that a reminder was set, changed or deleted from a project's channel is posted in
+that channel, never in the main chat.
 
 If the project's own record cannot be read when the owner writes, no model answers at all, because the turn might
 otherwise run on a model other than the one the project fixes. The owner gets a short fixed notice to try again, and
@@ -174,7 +175,9 @@ the channel, or at once when the session grows close to the size where long prom
 the same model that ran the session, over the same prompt, so the provider's cache from the last turn is read instead
 of paid again. The model proposes edits: new short text for the sections that are rewritten each time, additions,
 changes and retirements of numbered items, new records for the registers, log lines, and which few turns to keep
-word for word into the next session. Code applies the edits, rebuilds the state file from the template's section
+word for word into the next session, and two or three sentences on where the conversation stopped, which open the
+next session as a reminder (not as a message of the owner's) so the first answer after a pause picks up the thread.
+Code applies the edits, rebuilds the state file from the template's section
 list and checks the result before anything is written: every heading present in order, nothing lost by accident, the
 size within its cap, every item number accounted for.
 

@@ -645,6 +645,16 @@ fresh and skips an inactive user (`tests/unit/test_locked_user_entry_points.py`)
   output, and only the winner's id may commit the cut, with exactly the range it stored
   (`decisions/project_fold_data_safety.md`).
 
+**Delta as built (2026-12-03, where the conversation stopped).** A new generation starts with no turn of the folded
+one but the kept ones, and Handoff sits at the end of the project block, read as project state: after an idle fold the
+first answer lost the thread of the last exchange. The fold now writes an optional `thread` (two or three sentences:
+the last subject, what the owner last asked, what the bot answered or did, what was left open); the cut stores it on
+the session record of the generation it starts (`ProjectSessionState.thread`, "" on a closing fold or when none was
+written), and every request of that generation (Smart, the fold, the keep-alive) renders it as the first message of
+the history, in a code-written frame that calls it a reminder, not the owner's message, and points to Handoff: stable
+bytes inside the cached prefix, no turn-local part. It is no turn (no seq, no owner mark, never quoted as the owner's
+words). Optional in the parser because the token ships after the code. Map: `ENGINEERING.md` § 2.
+
 ### 5.6 Binding: `$project`
 
 - `$project <slug> <type> [module[:param=value,...] ...]` in a Slack channel: binds the channel to the user's project `<slug>`; if no
@@ -1054,6 +1064,9 @@ Map: `docs/05_building_blocks/project_channels/ENGINEERING.md` § 8.
   `history_session_id`) stores that project's slug on every reminder the commission creates
   (`reminder_project_slug`); the receipt adds "fires in project <slug>". Outside a project turn the flag changes
   nothing (logged). An update never changes `project_slug`.
+- *Notices in the workroom (2026-12-03).* The set, updated and deleted notices of a project turn (an owner turn or a
+  background run in the workroom) go to the turn's origin channel, the workroom; before they followed the service's
+  chain and landed in the primary DM. Any other turn is unchanged.
 - *Cross-project changes refused.* In a project's workroom an update or delete of a reminder of ANOTHER project is
   refused with a `Tool note:` (its runs continue that project's conversation, which this room's members do not read);
   the request's other changes stand. Ordinary reminders and this project's own stay changeable.
