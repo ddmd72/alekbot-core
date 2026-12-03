@@ -3,11 +3,15 @@ The user guide "how to work with the bot" as structured content: one source per 
 chat Markdown file, the bot's help answer and the Cabinet web page), so the three never drift apart. This module holds
 the content model, the Markdown renderer and the JSON-dict serializer; the texts themselves live in
 `src/locales/user_guide/`. A text field may use only two inline marks, `**bold**` and `` `code` ``: the web page
-renders exactly that subset. The module keeps its block classes together on purpose (one closed content model), a
-deliberate waiver of the one-public-class-per-file convention.
+renders exactly that subset. A section may be split into subsections (`GuideSubsection`, each linkable as
+`#<section-id>/<subsection-id>`), with one optional level of unlinked group labels (`GuideGroup`) over consecutive
+subsections; the guide also carries a "Start here" path, quick answers and the common commands, every link checked
+against the guide's own ids when the guide is built. The module keeps its block and structure classes together on
+purpose (one closed content model), a deliberate waiver of the one-public-class-per-file convention.
 """
+import re
 from dataclasses import dataclass, fields, is_dataclass
-from typing import Any, ClassVar, Optional, Union
+from typing import Any, ClassVar, Iterator, Optional, Union
 
 # The anchor of the projects section: `$project help` links the guide's page at it.
 PROJECTS_SECTION_ID = "projects"
@@ -137,54 +141,226 @@ class CaseDiagram:
 GuideBlock = Union[Paragraph, Bullets, Steps, Table, PlaceCards, SignalCards, CommandList, CaseDiagram]
 
 
+# A subsection id: lowercase ASCII letters, digits and hyphens, the same in every language.
+_SUBSECTION_ID = re.compile(r"^[a-z0-9-]+$")
+
+
 @dataclass(frozen=True)
-class GuideSection:
+class GuideSubsection:
+    """A linkable part of a section: its address is `#<section-id>/<subsection-id>`."""
     id: str
-    emoji: str
     title: str
     blocks: tuple[GuideBlock, ...]
 
 
 @dataclass(frozen=True)
+class GuideGroup:
+    """An unlinked label over consecutive subsections; it holds no blocks of its own."""
+    title: str
+    subsections: tuple[GuideSubsection, ...]
+
+    def __post_init__(self) -> None:
+        if not self.subsections:
+            raise ValueError(f"GuideGroup {self.title!r}: a group needs at least one subsection")
+
+
+GuidePart = Union[GuideSubsection, GuideGroup]
+
+
+@dataclass(frozen=True)
+class GuideSection:
+    """`summary` is the section's "In short" text. `blocks` is the whole body of a flat section and the intro before
+    the first part of a split one; `parts` holds its subsections and groups in reading order."""
+    id: str
+    emoji: str
+    title: str
+    summary: str
+    blocks: tuple[GuideBlock, ...]
+    parts: tuple[GuidePart, ...] = ()
+
+    def subsections(self) -> tuple[GuideSubsection, ...]:
+        """Every subsection in reading order, the ones inside a group included."""
+        found: list[GuideSubsection] = []
+        for part in self.parts:
+            found.extend(part.subsections if isinstance(part, GuideGroup) else (part,))
+        return tuple(found)
+
+    @property
+    def topic(self) -> str:
+        """The section's short name: its title before the first colon."""
+        return self.title.split(":", 1)[0].strip()
+
+
+@dataclass(frozen=True)
+class GuideLink:
+    """One "Start here" step; `to` is `<section-id>` or `<section-id>/<subsection-id>`."""
+    to: str
+    title: str
+    text: str
+
+
+@dataclass(frozen=True)
+class QuickAnswer:
+    """One "I want to…" card: a short answer and the place that explains it (`to`, as in `GuideLink`)."""
+    to: str
+    question: str
+    answer: str
+
+
+@dataclass(frozen=True)
 class GuideChrome:
-    """Labels of the web page and the chat file's last line; `file_link_line` carries a `{url}` placeholder."""
+    """Labels of the web page and the chat file; `file_link_line` carries a `{url}` placeholder, `found` a `{n}` (the
+    number of search results) and `nothing_found` a `{q}` (the query); the page substitutes the last two."""
     back_to_cabinet: str
     contents: str
     copy: str
     copied: str
     file_link_line: str
+    home: str
+    search: str
+    lead: str
+    start_here: str
+    i_want: str
+    all_sections: str
+    in_short: str
+    on_this_page: str
+    common_commands: str
+    expand_all: str
+    collapse_all: str
+    previous: str
+    next: str
+    found: str
+    quick_answer: str
+    nothing_found: str
+    ask_bot: str
+    copy_question: str
+    try_shorter: str
 
 
 @dataclass(frozen=True)
 class UserGuide:
+    """The whole guide of one language. It is built only if every subsection id is well-formed and unique within its
+    section, every `to` names an existing section or subsection, and every common command is the command of a
+    `CommandList` entry in the guide."""
     language: str
     title: str
     sections: tuple[GuideSection, ...]
     chrome: GuideChrome
+    start: tuple[GuideLink, ...]
+    quick_answers: tuple[QuickAnswer, ...]
+    common_commands: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        for section in self.sections:
+            _check_subsection_ids(section)
+        for to in [link.to for link in self.start] + [answer.to for answer in self.quick_answers]:
+            if self.target(to) is None:
+                raise ValueError(f"UserGuide {self.language}: the link target {to!r} does not exist")
+        known = {c.command for block in _all_blocks(self) if isinstance(block, CommandList) for c in block.commands}
+        for command in self.common_commands:
+            if command not in known:
+                raise ValueError(f"UserGuide {self.language}: the common command {command!r} is in no command list")
+
+    def target(self, to: str) -> Optional[tuple[GuideSection, Optional[GuideSubsection]]]:
+        """The section, and the subsection when there is one, that `to` names; None when it names nothing."""
+        section_id, _, subsection_id = to.partition("/")
+        section = next((s for s in self.sections if s.id == section_id), None)
+        if section is None:
+            return None
+        if not subsection_id:
+            return section, None
+        subsection = next((sub for sub in section.subsections() if sub.id == subsection_id), None)
+        return (section, subsection) if subsection is not None else None
+
+
+def _check_subsection_ids(section: GuideSection) -> None:
+    seen: set[str] = set()
+    for subsection in section.subsections():
+        if not _SUBSECTION_ID.match(subsection.id):
+            raise ValueError(f"GuideSection {section.id}: the subsection id {subsection.id!r} is not [a-z0-9-]+")
+        if subsection.id in seen:
+            raise ValueError(f"GuideSection {section.id}: the subsection id {subsection.id!r} repeats")
+        seen.add(subsection.id)
+
+
+def _all_blocks(guide: UserGuide) -> Iterator[GuideBlock]:
+    for section in guide.sections:
+        yield from section.blocks
+        for subsection in section.subsections():
+            yield from subsection.blocks
+
+
+def _target_name(guide: UserGuide, to: str) -> str:
+    """`<emoji> <section topic>`, then ` › <subsection title>` when `to` names a subsection."""
+    found = guide.target(to)
+    if found is None:  # never for a built guide: `__post_init__` checked every `to`
+        raise ValueError(f"UserGuide {guide.language}: the link target {to!r} does not exist")
+    section, subsection = found
+    name = f"{section.emoji} {section.topic}"
+    return f"{name} › {subsection.title}" if subsection is not None else name
 
 
 def render_markdown(guide: UserGuide, page_url: Optional[str] = None) -> str:
-    """The guide as one GitHub Markdown document; with `page_url`, the last line links the web page."""
+    """The guide as one GitHub Markdown document: the title, "Start here" and "I want to…" with their targets, then
+    each section with its "In short" line, its intro blocks and its subsections (`###`; a group is `###` over its
+    subsections at `####`); with `page_url`, the last line links the web page."""
     parts: list[str] = [f"# {guide.title}"]
+    if guide.start:
+        parts.append(f"## {guide.chrome.start_here}")
+        parts.append("\n".join(f"{n}. **{link.title}** — {link.text} (→ {_target_name(guide, link.to)})"
+                               for n, link in enumerate(guide.start, start=1)))
+    if guide.quick_answers:
+        parts.append(f"## {guide.chrome.i_want}")
+        parts.append("\n".join(f"- **{qa.question}** — {qa.answer} (→ {_target_name(guide, qa.to)})"
+                               for qa in guide.quick_answers))
     for section in guide.sections:
         parts.append(f"## {section.emoji} {section.title}")
+        parts.append(f"**{guide.chrome.in_short}:** {section.summary}")
         parts.extend(_render_block(block) for block in section.blocks)
+        for part in section.parts:
+            if isinstance(part, GuideGroup):
+                parts.append(f"### {part.title}")
+                for subsection in part.subsections:
+                    parts.extend(_render_subsection(subsection, "####"))
+            else:
+                parts.extend(_render_subsection(part, "###"))
     if page_url:
         parts.append(guide.chrome.file_link_line.format(url=page_url))
     return "\n\n".join(parts) + "\n"
 
 
 def guide_to_dict(guide: UserGuide) -> dict[str, Any]:
-    """A JSON-ready dict of the whole guide; every block carries its `kind`."""
+    """A JSON-ready dict of the whole guide; every block carries its `kind`, and so does every part of a section
+    (`subsection` or `group`)."""
     return {
         "language": guide.language,
         "title": guide.title,
         "chrome": _to_json(guide.chrome),
+        "start": _to_json(guide.start),
+        "quick_answers": _to_json(guide.quick_answers),
+        "common_commands": list(guide.common_commands),
         "sections": [
-            {"id": s.id, "emoji": s.emoji, "title": s.title, "blocks": [_block_to_dict(b) for b in s.blocks]}
+            {"id": s.id, "emoji": s.emoji, "title": s.title, "summary": s.summary,
+             "blocks": [_block_to_dict(b) for b in s.blocks], "parts": [_part_to_dict(p) for p in s.parts]}
             for s in guide.sections
         ],
     }
+
+
+def _render_subsection(subsection: GuideSubsection, heading: str) -> list[str]:
+    return [f"{heading} {subsection.title}"] + [_render_block(block) for block in subsection.blocks]
+
+
+def _subsection_to_dict(subsection: GuideSubsection) -> dict[str, Any]:
+    return {"kind": "subsection", "id": subsection.id, "title": subsection.title,
+            "blocks": [_block_to_dict(b) for b in subsection.blocks]}
+
+
+def _part_to_dict(part: GuidePart) -> dict[str, Any]:
+    if isinstance(part, GuideGroup):
+        return {"kind": "group", "title": part.title,
+                "subsections": [_subsection_to_dict(sub) for sub in part.subsections]}
+    return _subsection_to_dict(part)
 
 
 def _block_to_dict(block: GuideBlock) -> dict[str, Any]:
