@@ -74,10 +74,10 @@ _NOW = [MessagePart(text="now")]
 async def test_a_full_window_sends_the_whole_history_with_no_tier(agent, monkeypatch):
     tiered = []
     monkeypatch.setattr(agent, "_apply_history_tier", lambda h, n: tiered.append(h) or h)
-    history = _turns(agent.CONTEXT_WINDOW)  # twice the window in messages
+    history = _turns(30)  # twice the window in messages
     store = _RecordingSessions({"s": history})
 
-    sent = await agent._load_conversation_context(store, "s", _NOW, agent.CONTEXT_WINDOW,
+    sent = await agent._load_conversation_context(store, "s", _NOW, 30,
                                                   history_window=HISTORY_WINDOW_FULL)
 
     assert len(sent) == len(history) + 1 and tiered == []
@@ -92,11 +92,11 @@ async def test_an_empty_full_window_is_just_the_current_message(agent):
 async def test_without_a_window_the_history_is_cut_and_tiered_as_before(agent, monkeypatch):
     tiered = []
     monkeypatch.setattr(agent, "_apply_history_tier", lambda h, n: tiered.append(h) or h)
-    store = _RecordingSessions({"s": _turns(agent.CONTEXT_WINDOW)})
+    store = _RecordingSessions({"s": _turns(30)})
 
-    sent = await agent._load_conversation_context(store, "s", _NOW, agent.CONTEXT_WINDOW)
+    sent = await agent._load_conversation_context(store, "s", _NOW, 30)
 
-    assert len(sent) == agent.CONTEXT_WINDOW + 1 and len(tiered) == 1
+    assert len(sent) == 30 + 1 and len(tiered) == 1
 
 
 def _sent_texts(llm: ScriptedLLM) -> List[str]:
