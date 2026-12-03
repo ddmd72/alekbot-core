@@ -438,6 +438,10 @@ def make_propose_new_project_handler(propose: ProposeNew) -> LocalToolHandler:
         names = _names_shape(args)
         if names is not None:
             return _rejected(tool_call, names)
+        if not isinstance(args.get("title"), str) or not args["title"].strip():
+            # Required here, not in the service: a `$project` command creates an untitled project on purpose.
+            return _rejected(tool_call, "title is missing: add the project's title, what the owner calls it, in his "
+                                        "response language and in his own words where he gave them, then propose again")
         try:
             stored, heading = await propose(args)
         except ProjectDraftRejected as e:

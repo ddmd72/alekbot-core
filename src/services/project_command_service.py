@@ -557,7 +557,8 @@ class ProjectCommandService:
                 main = ProjectReply.of(UIMessage.PROJECT_CREATED, slug=slug, template=template,
                                        project=display_name(slug, project.title))
             elif moved:
-                main = ProjectReply.of(UIMessage.PROJECT_MOVED, slug=slug, template=template, old_channel=old or "")
+                main = ProjectReply.of(UIMessage.PROJECT_MOVED, slug=slug, template=template, old_channel=old or "",
+                                       project=display_name(slug, project.title))
             else:
                 main = ProjectReply.of(UIMessage.PROJECT_BOUND, slug=slug, template=template,
                                        project=display_name(slug, project.title))

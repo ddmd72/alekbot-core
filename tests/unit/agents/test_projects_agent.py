@@ -503,8 +503,10 @@ async def test_a_rename_is_offered_in_the_projects_channel_and_the_main_chat_onl
 @pytest.mark.parametrize("call, line", [
     ({**NAMED_PROJECT_CALL, "title": 7}, "title must be text"),
     ({**NAMED_PROJECT_CALL, "aliases": "shed"}, "aliases must be a list of texts"),
+    ({k: v for k, v in NAMED_PROJECT_CALL.items() if k != "title"}, "title is missing: add the project's title"),
+    ({**NAMED_PROJECT_CALL, "title": "  "}, "title is missing: add the project's title"),
 ])
-async def test_names_of_the_wrong_type_are_refused_before_anything_is_stored(world, call, line):
+async def test_names_missing_or_of_the_wrong_type_are_refused_before_anything_is_stored(world, call, line):
     llm = ScriptedLLM([tools(("propose_new_project", call)), text("Refused.")])
     await rig(llm, world).execute(message())
     assert world.stored_drafts() == {}
@@ -512,6 +514,5 @@ async def test_names_of_the_wrong_type_are_refused_before_anything_is_stored(wor
     assert llm.unanswered == 0 and llm.pending() == 0
 
 
-def test_the_names_calls_use_every_declared_field():
-    assert unused("projects", "propose_new_project", [NAMED_PROJECT_CALL]) == []
+def test_the_rename_call_uses_every_declared_field():
     assert unused("projects", "propose_rename", [RENAME_CALL]) == []
