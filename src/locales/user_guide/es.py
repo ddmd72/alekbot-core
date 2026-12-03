@@ -61,6 +61,35 @@ _MEMORY = GuideSection(id="memory", emoji="🧠", title="Cómo funciona la memor
     )),
 ))
 
+_CHATS = GuideSection(id="chats", emoji="💬", title="Los chats: cómo funciona el historial", blocks=(
+    Paragraph(
+        "Un chat mantiene el contexto de la conversación durante los próximos días; lo que debe vivir meses va a "
+        "un archivo del workspace."),
+    Paragraph("Cómo funciona de verdad el historial:"),
+    Bullets((
+        "**Cada chat tiene su propio historial.** Un canal o un mensaje directo en Slack, un chat en Telegram: "
+        "cada uno tiene su propio hilo. En un chat de proyecto, el bot no ve de qué hablaste en el chat de al lado.",
+        "**Los hilos (threads) de Slack no son un contexto aparte.** Para el bot, una respuesta en un hilo es "
+        "simplemente el siguiente mensaje de la conversación común del canal. Si quieres un tema aparte, crea un "
+        "canal aparte, no un hilo.",
+        "**Tus palabras se guardan tal como las escribiste, las respuestas del bot se comprimen.** El bot ve "
+        "completas sus últimas dos respuestas, y las más antiguas como un breve resumen. Ya no recuerda palabra "
+        "por palabra los detalles de una respuesta larga de hace una semana.",
+        "**La ventana se desliza.** Cuando un chat reúne unas decenas de mensajes, los más antiguos pasan a la "
+        "memoria a largo plazo y desaparecen del historial del chat. En la memoria quedan hechos sobre ti, no el "
+        "desarrollo de la discusión del proyecto.",
+        "**Un chat abandonado se reinicia.** El historial de un chat en el que nadie ha escrito en 90 días empieza "
+        "de nuevo con el siguiente mensaje.",
+        "**La memoria a largo plazo es común.** Los hechos sobre ti que el bot extrajo en cualquier chat quedan "
+        "disponibles en todos los chats y en las llamadas unas horas después.",
+    )),
+    Paragraph(
+        "Un caso especial es el **chat vinculado a un agente** (`$agent NAME`): todos los mensajes van "
+        "directamente a un solo especialista, por ejemplo un investigador. Lo que escribes en un chat así **no "
+        "pasa a tu memoria a largo plazo**. La lista de agentes es `$agent list`; para desvincular el chat, envía "
+        "`$agent off`."),
+))
+
 _PROJECTS = GuideSection(id="projects", emoji="📌", title="Proyectos: cómo llevar con el bot un trabajo largo", blocks=(
     Paragraph("**La regla principal**"),
     Paragraph(
@@ -748,7 +777,7 @@ _COMMANDS = GuideSection(id="commands", emoji="⌨️", title="Chuleta de comand
 GUIDE = UserGuide(
     language="es",
     title="Cómo trabajar con el bot: buenas prácticas",
-    sections=(_WHY, _MEMORY, _PROJECTS, _SKILLS, _WORKSPACE, _CASES, _WORKERS, _SEARCH, _IMPROVE, _COMMANDS),
+    sections=(_WHY, _MEMORY, _CHATS, _PROJECTS, _SKILLS, _WORKSPACE, _CASES, _WORKERS, _SEARCH, _IMPROVE, _COMMANDS),
     chrome=GuideChrome(
         back_to_cabinet="Volver al Cabinet",
         contents="Contenido",

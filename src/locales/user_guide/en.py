@@ -58,6 +58,34 @@ _MEMORY = GuideSection(id="memory", emoji="🧠", title="How memory works: where
     )),
 ))
 
+_CHATS = GuideSection(id="chats", emoji="💬", title="Chats: how a chat's history works", blocks=(
+    Paragraph(
+        "A chat keeps the context of the conversation for the next few days; what must live for months goes into a "
+        "workspace file."),
+    Paragraph("How history really works:"),
+    Bullets((
+        "**Each chat has its own history.** A channel or a direct message in Slack, a chat in Telegram: each has "
+        "its own feed. The bot in a project chat doesn't see what you talked about in another chat.",
+        "**Threads in Slack are not a separate context.** To the bot, a reply in a thread is simply the next "
+        "message in the channel's shared feed. If you want a separate topic, start a separate channel, not a "
+        "thread.",
+        "**Your words are kept as written, the bot's replies are compressed.** The bot sees its last couple of "
+        "replies in full, and older ones as a short summary. It no longer remembers the details of a long reply "
+        "from a week ago word for word.",
+        "**The window slides.** When a chat collects a few dozen messages, the oldest ones move into long-term "
+        "memory and disappear from the chat history. What stays in memory is facts about you, not how the project "
+        "discussion went.",
+        "**An abandoned chat is reset.** The history of a chat nobody has written in for 90 days starts over with "
+        "the next message.",
+        "**Long-term memory is shared.** Facts about you that the bot extracted in any chat become available in "
+        "all chats and in calls a few hours later.",
+    )),
+    Paragraph(
+        "A special case is a **chat bound to an agent** (`$agent NAME`): all messages go straight to one "
+        "specialist, for example a researcher. What you write in such a chat **does not get into your long-term "
+        "memory**. The list of agents is `$agent list`; to unbind the chat, send `$agent off`."),
+))
+
 _PROJECTS = GuideSection(id="projects", emoji="📌", title="Projects: how to run long work with the bot", blocks=(
     Paragraph("**The main rule**"),
     Paragraph(
@@ -729,7 +757,7 @@ _COMMANDS = GuideSection(id="commands", emoji="⌨️", title="Command cheat she
 GUIDE = UserGuide(
     language="en",
     title="How to work with the bot: best practices",
-    sections=(_WHY, _MEMORY, _PROJECTS, _SKILLS, _WORKSPACE, _CASES, _WORKERS, _SEARCH, _IMPROVE, _COMMANDS),
+    sections=(_WHY, _MEMORY, _CHATS, _PROJECTS, _SKILLS, _WORKSPACE, _CASES, _WORKERS, _SEARCH, _IMPROVE, _COMMANDS),
     chrome=GuideChrome(
         back_to_cabinet="Back to the Cabinet",
         contents="Contents",
