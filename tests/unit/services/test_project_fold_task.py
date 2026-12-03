@@ -1304,6 +1304,14 @@ async def test_the_next_fold_never_reads_the_note_as_the_owners_words(kit_db):
     assert "decision_quote_not_owners" in world.calls[2]["blocks"]["check_failures"]
 
 
+async def test_a_fresh_start_fold_stores_no_thread(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold(thread=THREAD)]
+    assert (await world.deliver("new"))[0]["status"] == "folded"
+    project = await world.project()
+    assert (project.session.generation, project.session.thread) == (1, "")
+
+
 async def test_a_closing_fold_stores_no_thread(kit_db):
     world = await _world(kit_db)
     await world.store.archive_project(U, SLUG, _closed("dropped"))

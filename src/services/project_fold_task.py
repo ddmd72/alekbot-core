@@ -1072,8 +1072,10 @@ class _Applier:
 
     def _thread(self) -> str:
         """The next generation's note on where the conversation stopped: the stored output's `thread` (checked when it
-        was stored), none after a closing fold (a reopened project starts long after it), none when it wrote none."""
-        if self.pending.closing:
+        was stored), none after a closing fold (a reopened project starts long after it), none when the cut is a
+        `$new` fold's (the owner asked for a fresh start: decided by the trigger that cuts, whoever's output it
+        applies), none when it wrote none."""
+        if self.pending.closing or self.run_.trigger is FoldTrigger.NEW:
             return ""
         return parse_thread(self.pending.output.get("thread")) or ""
 
