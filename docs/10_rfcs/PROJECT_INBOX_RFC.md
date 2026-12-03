@@ -38,7 +38,8 @@ projects specialist should handle all of these matters." Therefore:
 - **No new top-level tool anywhere in Smart.** Sending goes through the existing projects specialist and its intent
   `manage_project` (`src/agents/projects_agent.py`, `src/infrastructure/agent_manifest.py:755-781`): Smart delegates;
   the specialist owns all project routing, resolves the target and writes the item; code sets its provenance.
-- The main chat's cache is not a design question here: the delegate tool's declaration changes once at deploy (§4.4).
+- The main chat's cache is not a question for the sending path: the delegate tool's declaration changes once at deploy
+  (§4.4). Whether the main prompt names the projects at all is a separate question (§4.9, owner question 7).
 
 Requirements carried from the project channels design (each cited where it is met):
 - **R1 Cache layout.** Items enter the owner's turn only as a turn-local part after his own words
@@ -57,6 +58,12 @@ Requirements carried from the project channels design (each cited where it is me
 - **R6 Notices** of a project go to its channel, never the main chat (a project turn's notices follow its origin channel: ENG §1 step 8).
 - **R7 The reverse direction** (a morning digest of project activity into the main chat, from `log.md`) reuses the
   provenance and addressing model (§4.8).
+
+**Dependency: the project board** (`feat/project-description`, owner-approved, built by the project channels work).
+Each project gets a one-sentence `description` (at most 160 characters, saved only through a Save proposal; the fold
+never writes it), and the specialist's `list_projects` becomes a board: one line per project with its name,
+description, type, modules and channel. The inbox resolves its target against that board (§4.4) and the main chat's
+project awareness reads its lines (§4.9). Every inbox slice lands after that branch is on `main`.
 
 ## 3. Current state (verified in code)
 
@@ -208,7 +215,9 @@ changes once, at deploy (owner decision: not a cache question).
 
 **Where it is offered.** The tool `send_to_project_inbox` joins the place-chosen tool set
 (`project_management_tools.declarations`) in three places:
-- **PRIMARY** (the main chat): the target by any of its names (`match_projects`); near names listed for Smart to ask.
+- **PRIMARY** (the main chat): the target by any of its names (`match_projects`); when the words name none exactly,
+  the specialist reads the board (`list_projects`, the dependency in §2) and answers with the projects whose name or
+  description fits, for Smart to ask the owner which; it never picks one by its own judgement.
 - **PROJECT** (another project's channel, which members may read): an exact name only, no list of near names, and a
   name of the room's own project is refused ("say it here: this is its channel").
 - **VOICE**, a new `ProjectPlaceKind`: a Lelik-routed run. `_offer_projects` and `refusal_reason` gain one branch:
@@ -320,10 +329,53 @@ its policy cannot be a turn-local part (the main chat marks no part) and must no
 reads as the owner's, so it would be a literal post plus the bare-frame pair the consolidator discards, as the closed
 project's reminders are (ENG §9).
 
+### 4.9 How the main Smart knows that something belongs to a project
+
+Sending starts with Smart noticing that what the owner just said belongs to one of his projects. It cannot ask the
+specialist on every message (one specialist call per turn), and today its main-chat prompt names no project: the
+specialist's intent description is generic (`agent_manifest.py:766-779`). Three ways, owner question 7:
+
+- **(a) A board block in the static prompt.** One line per open project, `model_name` and description
+  (`src/domain/project_names.py:136-139`), plus one rule: when what the owner says plainly concerns one of these
+  projects' work, offer or (under his skill) do the hand-off through the projects specialist, and say so in one line.
+  It sits before the cache marker, after the skills catalog and before the standing directives, which keep the last
+  static slot (`src/services/prompt_v3/prompt_assembly_service.py:573-590`). It changes only when the board does (a
+  create, a rename, a description edit, a close), so the main chat's cached prefix is rewritten rarely; it is still a
+  change to the main chat's prompt, which the owner said not to touch ("we do NOT touch the main bot's caching", his
+  words, translated, as the project channels session relayed them), so it is his explicit call.
+- **(b) No block.** Smart delegates only when the owner names the project or one of his skills says so (§4.5).
+- **(c) The block after the cache marker,** with the per-request parts (`prompt_assembly_service.py:592-653`): the
+  prefix never changes, but the block is sent uncached on the first call of every main-chat turn.
+
+**Size, from the caps.** A line is the title (≤ 80 characters, `project_names.py:37`), the slug, the aliases (≤ 5 × 40,
+`:38-39`) and the description (≤ 160): about 170 characters, ~45 tokens, for a typical project with a title and no
+aliases; ~115 tokens at every cap. The header and the rule: ~100 tokens. Ten open projects: ~550 tokens.
+
+**Cost, at the main tier's Sonnet 5 prices** (`src/domain/billing.py:236`: input $2/M, cache read ×0.10, write ×1.25):
+- (c): ~550 uncached tokens on each turn's first call, about $0.0011 a turn (later tool rounds of the turn read it
+  through the message breakpoints); at 100 main-chat turns a day, ~$0.11 a day.
+- (a): the same tokens read from the cache at a tenth, about $0.0001 a call while warm. The main chat's cache lives
+  five minutes (the standard lifetime, `src/adapters/claude_adapter.py:364-366`), so its static prefix is written
+  again after any pause anyway, and the biography and directives already change it after every consolidation run; a
+  board change adds at most one write of the static prefix inside a warm window: a few cents, a few times a month.
+- (b): nothing; the price is recall: a remark about the shed in passing is never handed over unless a skill catches it.
+
+**Where it is shown.** Only in the owner's primary chat, the one place the projects are listed (ENG §5 LIST, §8): never
+in an unbound channel others may read, and never in a project turn, where the system prompt precedes the whole cached
+history at the one-hour lifetime, so a board change would rewrite every project's history (PROJECT_CHANNELS_RFC §5.3);
+from a workroom the owner names the target or a skill does, as in (b).
+
+**Recommendation: (a), in the primary chat only.** It gives Smart what it needs to notice the project at a tenth of
+(c)'s cost per turn, and its rewrites are rarer than those the main chat already takes from consolidation. (c) pays
+every turn for a list that changes monthly. (b) is the fallback if the owner keeps the main prompt closed: sending
+still works, only by name or by skill. Whatever he chooses, the specialist still resolves the target (§4.4) and code
+still sets the provenance (§4.3): the block helps Smart notice, it routes nothing.
+
 ## 5. Slices and test plan
 
-Each slice is one PR with its docs (ENG, `DATABASE_SCHEMA.md` §3.8, `SCHEDULERS.md` unchanged). Order: S1, S2, S3, S4;
-S4 never deploys before S3.
+Each slice is one PR with its docs (ENG, `DATABASE_SCHEMA.md` §3.8, `SCHEDULERS.md` unchanged). Order: after
+`feat/project-description` is on `main` (§2, the board), then S1, S2, S3, S4; S4 never deploys before S3. The board
+block of §4.9, if the owner chooses (a) or (c), is a slice of its own after S3 (S3b): sending works without it.
 
 **S1 — the store.** `src/domain/project_inbox.py`, `ProjectInboxPort`, the Firestore methods, an in-memory fake, the
 TTL policy (an ops step listed in the PR), open items in the user data export. Tests (a store kit run over the fake and,
@@ -402,6 +454,15 @@ command; a project reminder fired in the main chat writes its own project's file
 6. **A chat upload handed over by ref** may expire under the chat files' bucket retention before the owner comes back.
    (a) Keep the ref as given; the project copies the file into `files/` when it takes the item, or says it is gone.
    (b) Code copies a chat upload at send into `binary_files/` (outside the gated folder). **My pick: (a)** for v1.
+7. **How does the main Smart know that something it just learned belongs to a project?** It cannot ask the projects
+   specialist on every message (§4.9). (a) A compact board block in the main chat's static prompt: one line per open
+   project (name and description, ~45 tokens each, ~550 for ten) and one rule on when to hand over through the
+   specialist; it changes only on a create, rename, description edit or close, so the main chat's cached prefix is
+   rewritten rarely, but it is a change to the main chat's prompt, which you said not to touch. (b) No block: Smart
+   hands over only when you name the project or one of your skills says so. (c) The same block after the cache
+   marker: the prefix never changes, but the block is paid uncached on every turn (~$0.0011 a turn on Sonnet 5, about
+   ten times (a)'s read). **My pick: (a), shown only in your primary chat**, never in a workroom or an unbound channel;
+   (b) if the main prompt stays closed.
 
 ## 8. Docs to update at implementation
 
