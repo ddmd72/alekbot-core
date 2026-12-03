@@ -188,6 +188,22 @@ def test_present_text_files_are_carried_whole(tmp_path):
     assert packages.types[ProjectType.AREA].skill_text == ""
 
 
+def test_the_common_text_is_read_whole_and_reads_as_empty_without_its_file(tmp_path):
+    root = _copy(tmp_path)
+    (root / "common/SKILL.md").write_text("Common line one.\n", encoding="utf-8")
+    assert load_project_packages(root).common_text == "Common line one.\n"
+    shutil.rmtree(root / "common")
+    assert load_project_packages(root).common_text == ""
+
+
+def test_the_shipped_common_text_is_present_and_carried_by_every_type():
+    common = SHIPPED.common_text
+    assert common.strip()
+    for project_type in TYPES:
+        assert common.strip() in SHIPPED.skill_text(project_type)
+        assert common.strip() not in SHIPPED.types[project_type].skill_text
+
+
 def test_dot_entries_and_plain_files_beside_packages_are_skipped(tmp_path):
     root = _copy(tmp_path)
     (root / "types/README.md").write_text("x", encoding="utf-8")
@@ -273,6 +289,8 @@ BROKEN: Dict[str, Callable[[Path], List[str]]] = {
     "symlink in a skeleton": _link("types/area/skeleton/extra.md"),
     "not utf-8 text": _write("types/goal/FOLD.md", b"\xff\xfe\x00"),
     "not utf-8 skeleton": _write("modules/learning/skeleton/review.md", b"\xff\xfe\x00"),
+    "unknown common file": _write("common/NOTES.md", b"x"),
+    "not utf-8 common text": _write("common/SKILL.md", b"\xff\xfe\x00"),
     "template missing": _remove("types/area/template.yaml"),
     "module file missing": _remove("modules/catalogue/module.yaml"),
     "skeleton state missing": _remove("types/goal/skeleton/state.md"),

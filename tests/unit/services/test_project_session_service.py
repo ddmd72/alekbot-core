@@ -113,6 +113,32 @@ class TestProjectSessionService:
         assert session.state_snapshot == "# State\n\n## Focus\ntopic alpha"
 
 
+    async def test_the_live_stamp_survives_the_store_and_the_history_renders_it(self, world):
+        """The live message is stamped a moment before a minute ends and the turn is stored after it: the history read
+        back from the store renders the live minute; a turn stored without the instant renders its store time."""
+        from src.domain.local_time import local_stamp
+        from src.domain.project import message_instant
+
+        await world.service.create_project("u1", "demo-project", "demo-template", SETTING)
+        live = (T0 + timedelta(seconds=59, microseconds=600000)).timestamp()
+        world.at(T0 + timedelta(minutes=1, seconds=4))
+        await world.service.append_owner_turn(
+            "u1", "demo-project", turn_id="C0PROJ1:1730000001.1", started_at=T0,
+            text="Alex wants the shed roof fixed before the rain", tool_activity="", answer="Roof first.",
+            prompt_tokens=None, message_at=message_instant(live))
+        await world.service.append_owner_turn(
+            "u1", "demo-project", turn_id="C0PROJ1:1730000002.1", started_at=T0, text="and the felt?",
+            tool_activity="", answer="Ordered.", prompt_tokens=None)
+
+        history = await world.service.load_history(SID)
+        zone = "Europe/Lisbon"
+        assert local_stamp(history[0].created_at, zone) == local_stamp(live, zone) != local_stamp(
+            (T0 + timedelta(minutes=1, seconds=4)).timestamp(), zone)
+        assert history[2].created_at == (T0 + timedelta(minutes=1, seconds=4)).timestamp()
+        session = await world.service.load_session("u1", "demo-project")
+        assert session.turns[0].message_at == message_instant(live) and session.turns[1].message_at is None
+
+
 class TestUnansweredOwnerTurn:
     async def test_it_is_stored_as_an_owner_turn_once_per_turn_id_and_finishes_the_start_mark(self, world):
         await world.service.create_project("u1", "demo-project", "demo-template", SETTING)

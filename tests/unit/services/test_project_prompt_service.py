@@ -175,7 +175,7 @@ async def test_no_key_shows_in_a_repr(world):
         assert "amber-falcon-river" not in repr(obj)
 
 
-# --- the composed procedure (C2): the type's SKILL.md and the modules' AGENT.md ---------------------------------------
+# --- the composed procedure (C2): the type's SKILL.md, the common SKILL.md and the modules' AGENT.md ---------------------------------------
 
 def _shipped():
     from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
@@ -199,8 +199,9 @@ async def test_the_skill_source_receives_the_project_and_an_attach_rebuilds_the_
     await w.sessions.create_project("u1", SLUG, "goal", SETTING, state_snapshot="Topic alpha: open")
     first = await w.service.load("u1", SLUG)
     assert seen == [SLUG] and first.has_skill
-    assert first.block == render_project_block(SLUG, packages.types["goal"].skill_text, "", "Topic alpha: open",
-                                               "n0nce1234", generation=0)
+    assert packages.common_text.strip()
+    bare_goal = packages.types["goal"].skill_text + "\n\n" + packages.common_text
+    assert first.block == render_project_block(SLUG, bare_goal, "", "Topic alpha: open", "n0nce1234", generation=0)
     await w.store.attach_module("u1", SLUG, AttachedModule(name="learning"), expected_count=0)
     second = await w.service.load("u1", SLUG)
     assert second.block != first.block
@@ -281,3 +282,15 @@ async def test_the_log_tail_is_rebuilt_on_a_new_generation_only(world):
     await _cut(world)
     second = (await world.service.load("u1", SLUG)).block
     assert "recent_log" not in first and "Chose the cedar boards." in second
+
+
+async def test_a_saved_rename_rebuilds_the_block_with_the_title_beside_the_fixed_id(world):
+    before = (await world.service.load("u1", SLUG)).block
+    assert "title:" not in before and "also_called" not in before        # made before titles: as it always was
+    await world.store.set_names("u1", SLUG, "Garden shed", ["shed"], expected_title=None, expected_aliases=[])
+    after = (await world.service.load("u1", SLUG)).block
+    assert after == render_project_block(SLUG, "", "", "Topic alpha: open", "n0nce1234", generation=0,
+                                         title="Garden shed", aliases=["shed"])
+    assert f"    name: {SLUG}\n    title: Garden shed\n    also_called: shed\n" in after
+    assert "name is the project's fixed id" in after
+    assert (await world.service.load("u1", SLUG)).block is after                 # held until the names change again

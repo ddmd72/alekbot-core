@@ -6,10 +6,13 @@ import pytest
 from src.domain.exceptions import ProjectDraftRefused, ProjectDraftRejected
 from src.domain.project import PendingFold
 from src.domain.project_catalogue import section_text
+from src.domain.project_fold import check_state
 from src.domain.project_draft import DraftOrigin, ProjectDraftKind, SaveOutcome, SaveRefusal
 from src.domain.project_owner_text import OwnerTextTarget, text_digest
 from src.services.project_text_service import OWNER_TEXT_ORIGIN
-from tests.support.project_text_world import BRIEF, GOAL_STATE, INJECTION, RULES, SLUG, STATE, T0, U, World
+from tests.support.project_text_world import (
+    BRIEF, GOAL_STATE, INJECTION, PACKAGES, RULES, SLUG, STATE, T0, U, World,
+)
 
 START_BRIEF = section_text(GOAL_STATE, "Brief")    # the Goal Brief as the shipped skeleton starts it
 
@@ -116,6 +119,29 @@ async def test_a_saved_brief_replaces_only_that_section_and_the_next_block_carri
     block = (await world.prompts.load(U, SLUG)).block      # the block indents the snapshot's lines
     assert all(line in block for line in BRIEF.split("\n")) and "Purpose: -" not in block
     assert world.stored_drafts() == {}
+
+
+# A Brief in the owner's response language, each field on its own line, several items listed under a field and a blank
+# line between two fields: the draft file, the saved section and the next block keep it byte for byte.
+LISTED_BRIEF = ("Purpose: спільний город на подвір'ї\n"
+                "Done when:\n- план грядок погоджено\n- перший посів зроблено до травня\n"
+                "Starting point: -\n\n"
+                "Resources:\n- насіння з минулого року\n- дві лопати\n"
+                "Out of scope: сарай\nConstraints: -")
+
+
+async def test_a_listed_multi_line_brief_survives_the_draft_the_save_and_the_next_block_unchanged(world):
+    code = (await world.texts.draft(U, SLUG, OwnerTextTarget.BRIEF, LISTED_BRIEF, "Пропозиції: Resources.",
+                                    origin=DraftOrigin.MODEL)).code
+    assert world.stored_drafts()[f"{U}:{code}"]["payload"]["text"] == LISTED_BRIEF      # what the file shows
+    assert (await world.saves.save(U, code)).outcome is SaveOutcome.SAVED
+    state = world.live(STATE)
+    assert section_text(state, "Brief") == LISTED_BRIEF
+    assert state == GOAL_STATE.replace(START_BRIEF + "\n", LISTED_BRIEF + "\n")
+    assert check_state(state, PACKAGES.compose(SLUG, "goal", [])) == []
+    assert section_text(await world.store.get_state_snapshot(U, SLUG), "Brief") == LISTED_BRIEF
+    block = (await world.prompts.load(U, SLUG)).block      # the block indents the snapshot's lines
+    assert all(line in block for line in LISTED_BRIEF.split("\n") if line)
 
 
 async def test_a_brief_saved_while_a_fold_is_pending_is_in_the_file_and_waits_for_the_fold(world):

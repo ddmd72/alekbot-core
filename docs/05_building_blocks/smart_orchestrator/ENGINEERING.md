@@ -198,13 +198,25 @@ either history key is set.
 3. **Static prompt.** `ProjectPromptService.load` gives the project block, appended as one `extra_static_blocks` entry
    (the procedure, the owner's `rules.md`, the generation's `state.md` snapshot), and the generation's provenance key,
    used as the turn key instead of `draw_turn_key`, so the end of the system prompt is stable for the generation
-   (`decisions/project_provenance_key_per_generation.md`).
+   (`decisions/project_provenance_key_per_generation.md`). The prompt is built from the profile `smart_project`, not
+   `smart`: the same slots without `PROTOCOL_VOICE_PARTNER` and `PROTOCOL_MEMORY_REVIEW_MARKERS` (Lelik's commissions
+   and memory-review questions reach the primary chat only) and without `POLICY_NO_OPEN_LOOPS` (the project procedure
+   has the bot lead by one decisive question at a time and by settlements put for a yes), plus `PROTOCOL_PROJECT_LEAD`,
+   which says the voice's brevity does not cut the method's explanations the procedure asks for. User and account
+   overrides are keyed per user and land in it as in `smart`. A missing `smart_project` profile fails the project turn
+   (no blueprint `smart_project_agent_v1`): the profile and the token are uploaded before the code that names it
+   deploys.
 4. **Per-turn parts move into the last user message.** Smart passes `turn_parts_out` to the prompt build, and
    `PromptAssemblyService` returns the per-turn parts (active reminders, the current time, the query-specific facts,
    the blueprint tail) in that list instead of after the cache boundary. Smart renders them as a keyed turn note
-   (`project_turn_note_header` + `keyed_header`) appended to the last user message, in memory only. The system prompt
-   and the history before the note stay identical between turns, so the provider cache reads across turns. On
-   OpenAI and Grok the note stays in the user message: only the exact turn anchor is lifted into the developer item.
+   (`project_turn_note_header` + `keyed_header`) appended to the last user message, in memory only. The anchor is not
+   prepended to the owner's text in project mode: it is the first part after the owner's own words, and it, the turn
+   note, the running-jobs note and the tool-result-choice note are marked `turn_local`. The own words are the bytes the
+   next turn re-sends from storage (Smart returns their stamp's instant, `USER_MESSAGE_AT_METADATA_KEY`, and the stored
+   turn keeps it), so the system prompt and the history up to the previous owner message stay identical between turns
+   and the provider cache reads through them; the adapters put a breakpoint on the own words (Claude, OpenAI). On
+   OpenAI and Grok only the anchor part is lifted into the developer item; the notes stay user parts. An ordinary turn
+   prepends the anchor and marks nothing, as before.
 5. **Tools and schema.** `propose_memory_facts` is not offered. `propose_project_text` is offered on the owner's
    interactive turn only (`src/infrastructure/project_text_tools.py`; it drafts the turn's project's Brief or
    `rules.md` as a project draft the owner saves, `decisions/project_owner_texts_by_draft.md`). The response schema is the project variant

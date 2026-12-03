@@ -1067,3 +1067,53 @@ TURN_ANCHOR_KEYED_WITH_TURN_KEY = ContractRule(
         "gemini": lambda kw: _keyed_anchor_in(_gemini_user_texts(kw), kw, "Gemini"),
     },
 )
+
+
+# ---- Project turn: the owner's own words are a cache breakpoint (PROJECT_CHANNELS_RFC §5.3) -----------------------
+
+def _check_claude_own_words_breakpoint(kw: dict) -> None:
+    own = kw["own_text"]
+    holders = [m["content"] for m in kw["messages"] if m["role"] == "user" and isinstance(m["content"], list)
+               and any(isinstance(b, dict) and b.get("text") == own for b in m["content"])]
+    _true(bool(holders), "Claude: no user message carries the own words")
+    content = holders[-1]
+    at = next(i for i, b in enumerate(content) if isinstance(b, dict) and b.get("text") == own)
+    _true("cache_control" in content[at], "Claude: the own-words block carries no cache breakpoint")
+    _true(at < len(content) - 1, "Claude: no turn-local block follows the own words")
+    markers = _claude_cache_markers(kw)
+    _true(len(markers) <= 4, f"Claude: more than 4 cache breakpoints ({len(markers)})")
+    _eq(len({repr(m) for m in markers}), 1, "Claude: the breakpoints of one request mix markers")
+
+
+def _check_openai_own_words_breakpoint(kw: dict) -> None:
+    own = kw["own_text"]
+    items = kw.get("input") or []
+    at = next((i for i, item in enumerate(items) if item.get("role") == "user" and isinstance(item.get("content"), list)
+               and any(b.get("text") == own for b in item["content"])), None)
+    _not_none(at, "OpenAI: no user item carries the own words")
+    block = next(b for b in items[at]["content"] if b.get("text") == own)
+    _eq(block.get("prompt_cache_breakpoint"), {"mode": "explicit"}, "OpenAI: the own words carry no explicit breakpoint")
+    _true(at + 1 < len(items) and items[at + 1].get("role") == "user",
+          "OpenAI: the turn-local parts are not a separate user item right after the own words")
+    _true("prompt_cache_breakpoint" not in repr(items[at + 1]), "OpenAI: the turn-local item carries a breakpoint")
+    count = sum(1 for item in items if isinstance(item.get("content"), list)
+                for b in item["content"] if "prompt_cache_breakpoint" in b)
+    _true(count <= 3, f"OpenAI: more than 3 explicit breakpoints ({count}); a request writes at most 4 with the implicit one")
+    _true("prompt_cache_breakpoint" not in repr(kw.get("instructions")), "OpenAI: top-level instructions carry a breakpoint")
+
+
+PROJECT_TURN_OWN_WORDS_ARE_A_CACHE_BREAKPOINT = ContractRule(
+    name="PROJECT_TURN_OWN_WORDS_ARE_A_CACHE_BREAKPOINT",
+    description=(
+        "A project turn's last user message is the owner's own words then turn-local parts: the own words end in a "
+        "cache breakpoint and the turn-local parts come after them, so the next turn, which re-sends the own words "
+        "from storage, reads the cache through them. Claude: cache_control on the last own-words block, followed by "
+        "the turn-local blocks, at most 4 breakpoints, one marker. OpenAI: prompt_cache_breakpoint explicit on the own "
+        "words, the turn-local parts a separate user item after them with no breakpoint, at most 3 explicit "
+        "breakpoints, none in `instructions`. Input: the captured SDK kwargs plus `own_text`."
+    ),
+    validators={
+        "claude": _check_claude_own_words_breakpoint,
+        "openai": _check_openai_own_words_breakpoint,
+    },
+)

@@ -4,11 +4,12 @@ read tools return. English: the orchestrator and the specialist read them, never
 
 Public interface:
     GET_PROJECT_TOOL, LIST_PROJECTS_TOOL, PROPOSE_NEW_PROJECT_TOOL, PROPOSE_BIND_TOOL, PROPOSE_MODULE_ATTACH_TOOL,
-    PROPOSE_MODULE_DETACH_TOOL, PROPOSE_MODEL_TOOL, PROPOSE_UNBIND_TOOL, PROPOSE_CLOSE_TOOL
+    PROPOSE_MODULE_DETACH_TOOL, PROPOSE_MODEL_TOOL, PROPOSE_UNBIND_TOOL, PROPOSE_CLOSE_TOOL, PROPOSE_RENAME_TOOL
     ANSWER_UNAVAILABLE_TURN, ANSWER_UNAVAILABLE_PLACE, ANSWER_UNAVAILABLE_SYSTEM, ANSWER_EMPTY, ANSWER_CUT,
     ANSWER_CUT_BEFORE_ANY_TOOL, ANSWER_RESULTS_HEAD, ANSWER_NOTE_HEAD, ERROR_FAILED
     render_place(place) -> str                       the state block's line on where the turn is
     render_project(project, view) -> str             one project as get_project returns it
+    render_project_files(project, ...) -> str        where its registries and notes live, for that view
     render_project_list(projects) -> str             the owner's projects as list_projects returns them
     render_open_proposal(draft) -> str               the place's open proposal, in the state block
 """
@@ -20,6 +21,8 @@ from .project import Project
 from .project_cost_table import render_ratio
 from .project_draft import ProjectDraft, ProjectDraftKind
 from .project_draft_receipt import render_model, render_module
+from .project_files import project_folder
+from .project_names import model_name
 from .project_proposal import (
     ArchivePayload,
     BindPayload,
@@ -28,6 +31,7 @@ from .project_proposal import (
     NewProjectPayload,
     ProjectPlace,
     ProjectPlaceKind,
+    RenamePayload,
     UnbindPayload,
 )
 
@@ -40,6 +44,7 @@ PROPOSE_MODULE_DETACH_TOOL = "propose_module_detach"
 PROPOSE_MODEL_TOOL = "propose_model"
 PROPOSE_UNBIND_TOOL = "propose_unbind"
 PROPOSE_CLOSE_TOOL = "propose_close"
+PROPOSE_RENAME_TOOL = "propose_rename"
 
 ANSWER_UNAVAILABLE_TURN = (
     "Tool note: project management runs only on the owner's own message in Slack, reached straight from that turn. "
@@ -59,8 +64,8 @@ ERROR_FAILED = "Tool error: the projects could not be read just now. Nothing was
 _PLACES = {
     ProjectPlaceKind.PROJECT: (
         "This turn is in the channel of the owner's project {slug}: its workroom. Read that project when asked about "
-        "it, and propose its changes here: a module attached or removed, another model, this channel unbound, or the "
-        "project closed. A new project starts in a new channel or in the owner's main chat, and the list of all "
+        "it, and propose its changes here: a module attached or removed, another model, this channel unbound, a new "
+        "title or aliases, or the project closed. A new project starts in a new channel or in the owner's main chat, and the list of all "
         "projects answers only in the main chat."),
     ProjectPlaceKind.UNBOUND: (
         "This turn is in a channel bound to nothing, which passed every check a project's workroom needs. Here you can "
@@ -73,8 +78,8 @@ _PLACES = {
         "This turn is in the owner's main chat, where reminders and alerts arrive; it can never be a project's "
         "workroom. Here you can list and read all his projects, propose a new project created without a channel (he "
         "binds it later by telling you, in a new channel, that the channel is for it), and propose closing one of "
-        "his projects by its name. Its other changes (a module, its model, unbinding) are proposed only in that "
-        "project's own channel: say so in your note."),
+        "his projects or giving one a new title or aliases, naming it as the owner does. Its other changes (a module, "
+        "its model, unbinding) are proposed only in that project's own channel: say so in your note."),
 }
 
 
@@ -91,20 +96,39 @@ def _channel(project: Project, show_channel: bool, here: Optional[str]) -> str:
     return f"<#{project.bound_channel}>" if show_channel else "another channel"
 
 
+def render_project_files(project: Project, own: Sequence[str], per_module: Sequence[Sequence[str]],
+                         notes_folder: Optional[str]) -> str:
+    """Where the project's records live: its folder, each registry with its full path and the module that keeps it (the
+    type's own registries first; `per_module` follows `project.modules`), and its notes folder. The reader answers about
+    the project's contents from these files: the state's sections are a summary as of the session's start, and a search
+    for the project's name misses a registry that never names it."""
+    folder = project_folder(project.slug)
+    entries = [f"{folder}{path} (the type's)" for path in own]
+    entries += [f"{folder}{path} ({render_module(module)})"
+                for module, paths in zip(project.modules, per_module) for path in paths]
+    notes = f" Notes: {folder}{notes_folder}/." if notes_folder else ""
+    return (f"Files: under {folder} (view that folder for every file). Registries: {'; '.join(entries) or 'none'}."
+            f"{notes} A count, a list or a record of the project's work is exact only from its registry file as it "
+            f"is now: open it by that path; when it cannot be read, say so instead of giving a precise figure.")
+
+
 def render_project(project: Project, *, snapshot_sections: Sequence[Tuple[str, str]], model_cost: str, show_channel: bool,
-                   here: Optional[str] = None) -> str:
-    """One project: type, modules, model with its cost, channel (named only where `show_channel`), folds so far, the
-    turns of the current session, whether a fold is running, then the named sections of the state as the current
-    session started from it."""
+                   here: Optional[str] = None, files: str = "") -> str:
+    """One project: its names (`model_name`), type, modules, model with its cost, channel (named only where
+    `show_channel`), folds so far, the
+    turns of the current session, whether a fold is running, then `files` (`render_project_files`) when given, then the
+    named sections of the state as the current session started from it."""
     modules = ", ".join(render_module(m) for m in project.modules) or "none"
     lines = [
-        f"Project {project.slug}{_closed(project)}: type {project.template}; modules: {modules}; model: "
+        f"Project {model_name(project)}{_closed(project)}: type {project.template}; modules: {modules}; model: "
         f"{render_model(project.execution)}"
         f" ({model_cost}); channel: {_channel(project, show_channel, here)}; folds so far: "
         f"{project.session.generation}; a fold is being written now: "
         f"{'yes' if project.pending_fold_id is not None else 'no'}. Turns in the current session: "
         f"{_session_turns(project)}.",
     ]
+    if files:
+        lines.append(files)
     for heading, body in snapshot_sections:
         lines.append(f"{heading} (as this session started):\n{body if body else '-'}")
     return "\n".join(lines)
@@ -124,8 +148,9 @@ def _closed(project: Project) -> str:
 
 
 def render_project_list(projects: Sequence[Project]) -> str:
-    """Every project of the owner, one line each: name, type, modules, channel; the closed ones after the others,
-    with when and how each was closed (their names stay taken; binding one reopens it)."""
+    """Every project of the owner, one line each: its names (`model_name`: title, id, aliases), type, modules,
+    channel; the closed ones after the others, with when and how each was closed (their names stay taken; binding one
+    reopens it)."""
     if not projects:
         return "The owner has no projects yet."
     active = [p for p in projects if p.archived is None]
@@ -134,10 +159,10 @@ def render_project_list(projects: Sequence[Project]) -> str:
     for p in active:
         modules = ", ".join(render_module(m) for m in p.modules) or "none"
         channel = f"<#{p.bound_channel}>" if p.bound_channel else "no channel"
-        lines.append(f"- {p.slug}: type {p.template}; modules: {modules}; channel: {channel}")
+        lines.append(f"- {model_name(p)}: type {p.template}; modules: {modules}; channel: {channel}")
     if closed:
         lines.append("Closed projects (their names stay taken; binding one to a channel reopens it):")
-        lines.extend(f"- {p.slug}: type {p.template}{_closed(p)}" for p in closed)
+        lines.extend(f"- {model_name(p)}: type {p.template}{_closed(p)}" for p in closed)
     return "\n".join(lines)
 
 
@@ -148,7 +173,10 @@ def render_open_proposal(draft: ProjectDraft) -> str:
     if isinstance(payload, NewProjectPayload):
         modules = ", ".join(render_module(m) for m in payload.modules) or "none"
         where = "with this channel as its workroom" if payload.channel is not None else "without a channel"
-        return (f"{head} a new project {draft.slug}, {where}; type {payload.project_type} (why: {payload.type_reason}); "
+        names = (f" titled {payload.title}" if payload.title else "") + (
+            f" (also called {', '.join(payload.aliases)})" if payload.aliases else "")
+        return (f"{head} a new project {draft.slug}{names}, {where}; type {payload.project_type} (why: "
+                f"{payload.type_reason}); "
                 f"modules: {modules} (why: {payload.modules_reason}); model: {render_model(payload.execution)} (why: "
                 f"{payload.model_reason}). Its Brief:\n{payload.brief}")
     if isinstance(payload, BindPayload):
@@ -170,4 +198,8 @@ def render_open_proposal(draft: ProjectDraft) -> str:
                 f"{draft.reason}; trade-off: {payload.trade_off}).")
     if isinstance(payload, UnbindPayload):
         return f"{head} unbind this channel from project {draft.slug} (why: {draft.reason})."
+    if isinstance(payload, RenamePayload):
+        aliases = ", ".join(payload.aliases) or "none"
+        return (f"{head} give project {draft.slug} the title {payload.title} and the aliases {aliases} (why: "
+                f"{draft.reason}).")
     return f"{head} a {draft.kind.value} of project {draft.slug} (why: {draft.reason})."

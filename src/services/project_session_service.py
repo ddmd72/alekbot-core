@@ -44,14 +44,16 @@ class ProjectSessionService:
         self._owner_allowed = owner_allowed
 
     async def create_project(self, user_id: str, slug: str, template: str, execution: ProjectExecutionSetting,
-                             state_snapshot: str = "", modules: Sequence[AttachedModule] = ()) -> Project:
+                             state_snapshot: str = "", modules: Sequence[AttachedModule] = (),
+                             title: Optional[str] = None, aliases: Sequence[str] = ()) -> Project:
         """The user's project `slug`, created with a freshly drawn provenance key (generation 0's), the first
-        generation's state snapshot and the attached `modules` (in attach order) when it does not exist yet; an
-        existing project is returned as stored (its key is never drawn again; the store draws the next generation's key
-        at each cut)."""
+        generation's state snapshot, the attached `modules` (in attach order) and the owner's `title` and `aliases`
+        when it does not exist yet; an existing project is returned as stored (its key is never drawn again; the store
+        draws the next generation's key at each cut)."""
         key = self._draw_key()
         project = Project(user_id=user_id, slug=slug, template=template, created_at=_now(), execution=execution,
-                          provenance_key=key, session=ProjectSessionState(generation_key=key), modules=list(modules))
+                          provenance_key=key, session=ProjectSessionState(generation_key=key), modules=list(modules),
+                          title=title, aliases=list(aliases))
         if await self._store.create_project(project, state_snapshot):
             logger.info("[ProjectSession] created %s (template %s)", project.record_id, template)
             return project
@@ -94,13 +96,15 @@ class ProjectSessionService:
 
     async def append_owner_turn(self, user_id: str, slug: str, *, turn_id: str, started_at: datetime, text: str,
                                 tool_activity: str, answer: str, prompt_tokens: Optional[int],
-                                prompt_text: Optional[str] = None) -> Optional[ProjectTurn]:
+                                prompt_text: Optional[str] = None,
+                                message_at: Optional[datetime] = None) -> Optional[ProjectTurn]:
         """Store an owner turn once per `turn_id` (the chat turn's id). `prompt_text` defaults to the tool activity
-        followed by the answer. A turn one store commit cannot hold raises `ProjectContentTooLarge` (the turn path
-        trims tool results and stores again — later slice)."""
+        followed by the answer; `message_at` is the instant the turn's live user message was stamped with (None:
+        unknown, the history then stamps the message with the turn's `created_at`). A turn one store commit cannot hold
+        raises `ProjectContentTooLarge` (the turn path trims tool results and stores again — later slice)."""
         return await self._append(user_id, slug, turn_id, ProjectTurnDraft(
             kind=TurnKind.OWNER, created_at=_now(), started_at=started_at, text=text, tool_activity=tool_activity,
-            answer=answer, prompt_tokens=prompt_tokens,
+            answer=answer, prompt_tokens=prompt_tokens, message_at=message_at,
             prompt_text=build_turn_prompt_text(tool_activity, answer) if prompt_text is None else prompt_text))
 
     async def append_unanswered_owner_turn(self, user_id: str, slug: str, *, turn_id: str, started_at: datetime,

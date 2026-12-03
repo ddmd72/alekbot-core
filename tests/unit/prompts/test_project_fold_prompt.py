@@ -6,6 +6,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 from src.agents.project_fold_agent import create_project_fold_agent
+from src.domain.project_draft import ProjectDraftKind
+from src.domain.project_draft_event import DraftEventResult, draft_event_frame
 from src.services.prompt_builder import PromptBuilder
 from src.services.prompt_v3.context_formatter import ContextFormatter
 from src.services.prompt_v3.prompt_assembly_service import PromptAssemblyService
@@ -52,3 +54,14 @@ async def test_the_fold_agent_gets_a_non_empty_instruction_with_the_token_from_t
     body = pv.ser.token_from_file(pv.token_path(TOKEN_ID).read_text(encoding="utf-8"))["content"]
     assert instruction.strip() and "output_format {" in instruction
     assert body.strip().split("\n")[0].strip() in instruction
+
+
+def test_the_owners_save_press_reads_as_his_yes_to_that_proposal_and_nothing_more():
+    """The turn after a draft's save (`domain.project_draft_event`) stores a system note naming the press; the fold
+    token reads that note as the owner's acceptance of exactly that proposal, never of the reply that answers it."""
+    static = pr.render_static(AGENT_TYPE)
+    assert "a note that says the owner pressed Save on a proposal records his press" in static
+    assert "his yes to exactly that proposal as he was shown it" in static
+    assert "and to nothing the agent said in the turn that answers the note" in static
+    assert "pressed Save on proposal" in draft_event_frame("garden-shed", "ab12", ProjectDraftKind.ATTACH,
+                                                           DraftEventResult.DONE)

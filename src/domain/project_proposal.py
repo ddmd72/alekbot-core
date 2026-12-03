@@ -1,5 +1,5 @@
 """A proposal of the projects specialist (alek-ops design `project_conversational_management.md`; the draft kinds
-`create`, `bind`, `attach`, `detach`, `model`, `unbind` and `archive` of `domain.project_draft`).
+`create`, `bind`, `attach`, `detach`, `model`, `unbind`, `archive` and `rename` of `domain.project_draft`).
 
 Where the owner talks decides what may be proposed (`ProjectPlace`): in his project's channel a change of that project
 (a module attached or removed, another model, the channel unbound), in an unbound channel that passes every BIND check
@@ -14,7 +14,8 @@ the channel and the reason; for a module change the module and the module list i
 refused when the list changed), and for a removal what stays and what goes; for a model the new and the current setting,
 the cost and the trade-off, and whether a fresh start is offered with it; for an unbind only the channel; for a close
 (`archive`, proposed in the project's channel or in the main chat) the outcome and the channel it was proposed in, if
-any; a bind of a closed project reopens it (`BindPayload.reopens`). Every draft also carries the place it was proposed
+any; for a rename (`rename`, likewise) the new title and aliases and the ones they replace; a bind of a closed project
+reopens it (`BindPayload.reopens`). A new project carries the title and aliases the owner will call it by. Every draft also carries the place it was proposed
 in (`origin`): the latest proposal of a place is the only one its save accepts, so a corrected proposal makes the
 earlier one stale.
 
@@ -28,6 +29,7 @@ Public interface:
     NewProjectPayload, BindPayload        the payloads of the `create` and `bind` drafts
     ModulePayload, ModelPayload, UnbindPayload   the payloads of `attach`/`detach`, `model` and `unbind`
     ArchivePayload                        the payload of `archive` (the owner's close of a project)
+    RenamePayload                         the payload of `rename` (the project's title and aliases)
     NewProject                            what the save of a `create` draft hands `$project`'s creation
     SMART_PROVIDERS_FROM                  the agent type whose allowed providers a project may run on
     new_project_problem(...) -> str?      the shape refusal of a new-project proposal, or None
@@ -106,6 +108,8 @@ class NewProjectPayload(BaseModel):
     model_reason: str
     cost_class: Optional[str] = None
     ratio: Optional[float] = None
+    title: Optional[str] = None            # what the owner calls it (`domain.project_names`); None: shown by its slug
+    aliases: List[str] = []
 
 
 class BindPayload(BaseModel):
@@ -164,14 +168,29 @@ class ArchivePayload(BaseModel):
     origin: str
 
 
+class RenamePayload(BaseModel):
+    """What a `rename` draft writes: the project's new title and aliases, the ones the proposal read (`previous_*`: the
+    save is refused when they changed meanwhile), the project's channel the rename was proposed in (None: proposed in
+    the owner's main chat), and the place. The slug, the files and the channel stay as they are."""
+    model_config = ConfigDict(extra="forbid")
+    title: str
+    aliases: List[str] = []
+    previous_title: Optional[str] = None
+    previous_aliases: List[str] = []
+    channel_id: Optional[str] = None
+    origin: str
+
+
 @dataclass(frozen=True)
 class NewProject:
     """A project the owner's save of a proposal creates: its type, its modules with their parameters, the body of its
-    owner-only section (the Brief) and its execution setting."""
+    owner-only section (the Brief), its execution setting and the names the owner calls it by."""
     project_type: str
     modules: Tuple[AttachedModule, ...]
     brief: str
     execution: ProjectExecutionSetting
+    title: Optional[str] = None
+    aliases: Tuple[str, ...] = ()
 
 
 def _text_problem(name: str, text: str, cap: int) -> Optional[str]:

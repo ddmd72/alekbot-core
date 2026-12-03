@@ -496,6 +496,11 @@ class GrokAdapter(LLMPort):
             for i, part in enumerate(message.parts):
                 if not part.text or USER_TURN_SYSTEM_ANCHOR not in part.text:
                     continue
+                if part.turn_local and part.text == USER_TURN_SYSTEM_ANCHOR:
+                    # A project turn sends the anchor as a turn-local part of its own: it moves whole; the other
+                    # turn-local parts stay ordinary trailing parts of the message.
+                    new_message = message.model_copy(update={"parts": message.parts[:i] + message.parts[i + 1:]})
+                    return messages[:idx] + [new_message] + messages[idx + 1:], USER_TURN_SYSTEM_ANCHOR
                 cleaned = part.text.replace(USER_TURN_SYSTEM_ANCHOR + "\n\n", "")
                 new_part = MessagePart(
                     text=cleaned,

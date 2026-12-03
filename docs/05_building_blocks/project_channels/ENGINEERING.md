@@ -32,6 +32,10 @@ covers:
   src/services/channel_session_handoff.py
   src/services/project_text_service.py
   src/services/project_draft_service.py
+  src/services/project_draft_event_sender.py
+  src/services/project_draft_event_task.py
+  src/domain/project_draft_event.py
+  src/domain/project_draft_event_texts.py
   src/services/project_close_reminders.py
   src/domain/project_close_reminders.py
   src/services/project_draft_save_choice.py
@@ -50,6 +54,7 @@ covers:
   src/domain/project_catalogue.py
   src/domain/project_cost_table.py
   src/domain/project_management_texts.py
+  src/domain/project_names.py
   src/skills/projects/
 -->
 # Project channels: engineering map
@@ -118,9 +123,11 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
    not into history); `claim_model_notice` clears the flag in a transaction so it is posted once; a failure is logged
    and the turn goes on.
 4. Smart (see the Smart map, Flow 6) returns the answer, this turn's tool activity as text
-   (`src/domain/project_tool_activity.py`), the prompt size of its last call and the request frame.
+   (`src/domain/project_tool_activity.py`), the prompt size of its last call, the request frame and the instant it
+   stamped the live user message with (`USER_MESSAGE_AT_METADATA_KEY`).
 5. `ConversationHandler._save_project_owner_turn` appends the owner turn (text, tool activity, answer, the prompt text
-   built from them) under the chat turn id, then saves the request frame stamped with the turn's seq, then
+   built from them, and that instant as `message_at`, which `turns_to_history` stamps the user message with) under the
+   chat turn id, then saves the request frame stamped with the turn's seq, then
    `ProjectFoldScheduler.after_owner_turn` enqueues the idle fold and, over the ceiling, the ceiling fold. A reply that
    is the fallback's is stored as an unanswered owner turn (the owner's message alone).
 6. Background writers aimed at the channel (`UserNotificationService.notify`, `notify_document_link`) store a
@@ -150,8 +157,9 @@ export or a log (`decisions/project_provenance_key_per_generation.md`).
 ### 3. The project prompt
 
 `ProjectPromptService.load` returns the current key, the setting and the project block
-(`src/domain/project_prompt.py::render_project_block`): the procedure (the type's `SKILL.md`, then each module's
-`AGENT.md`, from `project_skill_source`), the owner's `rules.md`, and the generation's state snapshot in the untrusted
+(`src/domain/project_prompt.py::render_project_block`): the procedure (the type's `SKILL.md`, then the common
+`common/SKILL.md`, then each module's `AGENT.md`, from `project_skill_source`; a function of the loaded texts, so the
+block is the same text on every rebuild), the owner's `rules.md`, and the generation's state snapshot in the untrusted
 wrapper, then the newest part of `log.md` (`recent_log`, `recent_log_tail`: whole `## Session` blocks, newest kept, up to
 `LOG_TAIL_MAX_CHARS` = 3000 characters; absent or empty log: no key). The fold is the log's only writer and ends by
 starting a new generation, so the tail changes only with the generation already in the stamp. The block is rebuilt only when the generation, the snapshot's revision (`snapshot_revision`, bumped by an
@@ -286,6 +294,15 @@ the specialist's catalogue names it as already attached and does not suggest it.
 it sits in `retired_catalogues`, which keeps its fixed prefix `SR` for the projects that have one. A project's modules
 are stored on its record, so a project created before keeps exactly the modules it has.
 
+The procedure is written in two layers. `src/skills/projects/common/SKILL.md` (`ProjectPackages.common_text`; the
+loader reads it, an unknown file beside it fails startup) holds what is the same in every type: the gates code keeps,
+the owner's word for decisions, drafting the owner-only section, the project's files, modules, looking things up and the
+batching rail, other people, requests beside the project, runs without the owner and the owner's rules. Each type's
+`SKILL.md` holds what differs by type: the room, what is said back for the fold, the ways of working, the first and
+later sessions. It comes first because it opens the room; a passage that reads differently by type stays in the type
+file. `FOLD.md` has no common layer: the two types' fold texts share sentences only inside paragraphs that name
+type-specific sections. Smart runs a project turn on its own prompt profile, `smart_project` (Smart map § Flows, 6).
+
 The type `SKILL.md` texts make the bot the project's lead (alek-ops design `project_lead_rails.md`): it holds the
 agenda, brings what this kind of work needs, explains why, and proposes concretely; the owner corrects. The gates are
 stated once as facts, since code keeps them: the Brief changes only on the owner's Save of a draft, the status only on
@@ -308,7 +325,9 @@ materials record, else a log line: the token's `keep`); the owner's own commitme
 who (the Goal Due view lists it from its chase day on, below); materials: texts under
 `materials/`, binaries under `files/`, drive files and URLs by ref, a materials row added when a material enters the
 work and grepped before asking again (catalogue `AGENT.md` / `FOLD.md`); "Looking things up" reads the log first for
-why and when.
+why and when, and ends with the batching rail: independent workspace operations go in one response, since every step
+re-reads the whole project context; the code side is the handler's session lock (`workspace_tools.py`), which applies
+one response's calls in emission order.
 
 The ways of working (alek-ops design `project_ways_of_working.md`): each type `SKILL.md` names the terms a work lead
 operates with, each with what it is for and where it lives (Goal: finish line, milestone with what counts as reached,
@@ -342,7 +361,7 @@ plan-level items; a connected board is read at reviews and never copied. What co
 (`src/domain/project_draft.py`): one store (`ProjectDraftRepository`, `{prefix}project_drafts`, id `{user_id}:{code}`,
 7-day `expires_at`, TTL registry; a draft is a `ProjectDraft` with a `kind` and the kind's `payload`; codes are drawn by
 the port's `store_draft`), one delivery (`PROJECT_DRAFT_DELIVERY`, `post_project_draft_to`: the kind's literal notice,
-then the command, with the Save button on Slack; shared by the chat turn's `DeliveryItem` and the fold's post), one
+then the command, with the Save button on Slack; shared by the chat turn's `DeliveryItem` and the fold's post; the notice's file upload is retried twice on a transient failure — `ChannelFileUploadTransient`, which the Slack adapter raises for a 5xx, timeout or lost connection — after 1 s and 3 s, and when it still fails the same text goes inline, literally, split in order by the channel, one WARNING logged, then the command as usual), one
 command (`$project save CODE`) and one button binding (`project_draft_save`, `ProjectDraftSaveChoice`), both ending in
 `ProjectDraftService.save`, which reads the draft under the owner's id and dispatches it to the applier of its kind
 (`build_project_drafts` wires the map; a kind with no applier is refused as unavailable). Kinds built: `brief` and
@@ -362,6 +381,26 @@ rules through `WorkspaceService.replace_owner_file` under the generation the dra
 conflict), then `ProjectStorePort.replace_state_snapshot`. `SAVED` takes effect from the next message,
 `SAVED_NEXT_FOLD` once the stored fold is cut.
 
+**The turn after a save** (`src/domain/project_draft_event.py`). Once the applier wrote, or refused for good,
+`ProjectDraftService.save` hands the result to `ProjectDraftEventSender`, which queues one `project_draft_event` worker
+task (`ProjectDraftEventTask`; answers, key and mark: `docs/07_deployment/SCHEDULERS.md`). The task starts one
+background Smart run through `notify` in the place the proposal was made (`ProjectDraftEvent.place()`: after a create
+or a bind there, the new workroom; an owner text, which has no place, in the project's workroom), so Smart answers the
+owner's press once and takes the step agreed before it, without waiting for his next message. Owner decisions: every
+kind but `unbind` and `archive`; no turn for a save with an option (a switch that starts fresh: its session is folded
+and the switch lands at the cut); a refusal only when it removes the button (`FINAL_REFUSALS`); `$project save CODE`
+the same as the button. The run's user part is the bare frame `draft_event_frame` (`[System: project <slug> — the
+owner pressed Save on proposal <code> (<kind>): <done|refused>]`), stored as a background turn in a workroom and as a
+pair elsewhere (the consolidator discards that pair: `CONSOLIDATION_POLICIES` `Domain_Scope.project_setup_event`); the
+fold reads the frame as the owner's yes to exactly that proposal (`OUTPUT_FORMAT_PROJECT_FOLD` `whose_words`). What
+the model reads besides is a `TurnEvent` (`src/domain/turn_event.py`): the keyed header of
+`project_draft_event_texts.render_event_header`, then the change lines and the owner's reply in English outside the key,
+appended by `SmartResponseAgent._with_turn_event` to the request only, never stored. The run is not interactive, so no
+proposal tool is offered in it (the event approves nothing new); it has the write tools of a reminder run. A done model
+switch posts `PROJECT_MODEL_FROM_NOW` before the run (`claim_model_notice`), since the run is the first on the new
+model. Cost: one Smart turn per such press, at the project's tier (the first read on a switched model moves from the
+owner's next message to this turn).
+
 ### 8. The projects specialist (`manage_project`)
 
 The owner describes the work in words; the specialist proposes the whole setup and the owner confirms with one click.
@@ -369,6 +408,14 @@ The owner describes the work in words; the specialist proposes the whole setup a
 the owner's interactive Slack turn, no call chain, and a place from `ProjectManagementService.place`: his project's
 channel (`PROJECT`), an unbound channel that passes every BIND check (`UNBOUND`, `bind_refusal` is None), or his
 primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself before any model call.
+
+- **The prompt** (profile `projects`: `COGNITIVE_PROCESS_PROJECTS`, `LANG_MIRROR`, `OUTPUT_FORMAT_PROJECTS`; blueprint
+  `projects_agent_v1` renders `policies`) carries the owner's response language: `LANG_MIRROR` is overridable, so his
+  language setting's `LANG_FIXED_*` replaces it. The Brief, the reasons and the note are written in that language
+  whatever language Smart relayed his words in; the Brief text is saved exactly as written, so which fields are
+  proposals goes into the note, and each field keeps its name and order on its own line, several items listed one per
+  line. The prefix before the cache boundary holds no per-call part, so `projects` is cacheable and multi-turn in
+  `PromptCacheStrategy`.
 
 - **What the model reads** (after `PROMPT_CACHE_BOUNDARY`): the place with its open proposal, if any
   (`open_proposal`, `render_open_proposal`: the place's current proposal, so a correction is built on it), the catalogue (`render_catalogue`: built types and
@@ -379,7 +426,9 @@ primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself 
 - **Tools** (`project_management_tools.declarations`): `get_project` and `list_projects` everywhere (`list_projects`
   answers only in the primary chat; in a project channel `get_project` reads only that project, with its session's
   turn count; in an unbound channel, which other people may read, it says only whether the project exists and its
-  type), `propose_new_project` in `UNBOUND` and `PRIMARY`, `propose_bind` in `UNBOUND`, and in `PROJECT` the changes of
+  type; elsewhere its view names the project's folder, each registry file by its path, as
+  `ProjectPackages.registry_paths` resolves it from the composed template, and the notes folder, so Smart reads an
+  exact count or list from the live file; the `manage_project` description says so), `propose_new_project` in `UNBOUND` and `PRIMARY`, `propose_bind` in `UNBOUND`, and in `PROJECT` the changes of
   that project: `propose_module_attach`, `propose_module_detach`, `propose_model`, `propose_unbind`; `propose_close` in
   `PROJECT` and, naming the project, in `PRIMARY` (§ 9).
 - **A proposal is a draft** of kind `create` (`NewProjectPayload`: type, modules, Brief, execution, the place's channel
@@ -417,6 +466,31 @@ primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself 
   queued switches at once and says the fresh start did not happen (`PROJECT_MODEL_SWITCHED_NOT_FRESH`); a plain
   switch meanwhile replaces it); `unbind_here` (OFF: the session is
   folded, then the channel unbound; the project and its files stay, nothing is deleted).
+- **Names** (`domain/project_names.py`). The slug is the project's id: its record, its folder, its session id and every
+  link; it never changes. Beside it the record holds a `title` (what the owner calls it, shown first) and `aliases`
+  (short names), both optional, so a record made before them reads `None` / `[]` and is shown and found by its slug,
+  byte for byte as before. `propose_new_project` takes `title` (required: its tool handler refuses a call without
+  one; the service accepts none, since `$project` creates untitled projects) and `aliases`; `NewProject` carries them into `ProjectSessionService.create_project`. The names of
+  all of an owner's projects, closed ones included, are one namespace compared after `normalize` (NFKC, case-folded,
+  `-`/`_` as spaces): `name_clash` refuses a new id, title or alias that is another project's name, at the proposal and
+  again at the save. A title is one line of at most 80 characters, an alias at most 40, at most 5 aliases, none with a
+  backtick, `<` or `>` (a Slack ping or link where the name is shown); both pass the security check as UNTRUSTED.
+  **Lookup:** `get_project`, `propose_bind` and `propose_close`/`propose_rename` in `PRIMARY` take the field `project`:
+  any name as the owner said it, never an id derived from it (`match_projects`): an exact normalized name is the project; anything else is
+  never resolved: in `PRIMARY` the near projects (containment or a word subset) are listed for Smart to ask which, in
+  `UNBOUND`, which others may read, the result only says to ask for the exact name. In `PROJECT` a given name must be
+  one of that project's. **Rename** is a draft kind (`rename`, `RenamePayload`: the new title and aliases, the ones
+  read at the proposal, the channel or none), proposed in the project's channel or, naming it, in the main chat; never
+  for a closed project; not blocked by a pending fold. The save re-checks shape and clashes and writes through
+  `ProjectStorePort.set_names` (one transaction: refused when the project is closed or its names are not the ones the
+  proposal read, `PROJECT_PROPOSAL_CHANGED`); it answers `PROJECT_RENAMED`; button "Rename". The project block
+  (`render_project_block`) renders `title:` and `also_called:` after `name:` when there is a title, and the names are
+  part of the block's key in `ProjectPromptService`, so a rename rebuilds it once. **Display:** the model reads
+  `model_name` ("Title (slug); also called …"); the owner reads `display_name` ("Title (`slug`)", or "`slug`") through
+  the field `{project}` of `PROJECT_LIST_ITEM`, `PROJECT_LIST_ARCHIVED_ITEM`, `PROJECT_STATUS`, `PROJECT_CREATED`,
+  `PROJECT_CREATED_NO_CHANNEL`, `PROJECT_BOUND`, `PROJECT_MOVED`, `PROJECT_REOPENED`, `PROJECT_CLOSED`,
+  `PROJECT_CLOSED_FOLD_NOT_QUEUED` and the create, bind, reopen and close notices; every other string keeps `{slug}` (paths, commands, refusals). A draft carries the project's `title`
+  for its notice. `$project <slug> <type>` stays slug-only and creates no title. The Passport's `name:` stays the slug.
 
 ### 9. Closing a project, and reopening it
 
@@ -460,6 +534,14 @@ taken, and nothing of it changes until it is reopened. Archive cleanup (deleting
 
 ## Invariants and traps
 
+- **The history is the next turn's cache prefix up to the previous owner message** (RFC §5.3, delta 2026-12-03). The
+  owner's own words lead the last user message and are what the store keeps; the anchor and the notes are
+  `MessagePart.turn_local` parts after them, never stored (the flag is excluded from every dump). The stored owner turn
+  carries the live stamp's instant (`message_at`, rounded as `local_moment` rounds): a turn stamped with its store
+  time renders another minute in about a third of turns and the next turn writes the whole history again. The
+  adapters key the cache on the mark: Claude puts a breakpoint on the own words, OpenAI sends the own words as their
+  own item with an explicit breakpoint and the previous user item with one too (`src/adapters/CLAUDE.md`). Anything
+  new added to a project turn's last user message goes after the own words and is marked turn-local.
 - **Two session ids.** `session_id` stays `{user}:{channel}` (a dozen consumers parse the channel out of it); the
   project history is `history_session_id`. Never put a `project:` id into `session_id`.
 - **The project session belongs to the binding's creator**, never to the sender. A member turn is not owner activity.

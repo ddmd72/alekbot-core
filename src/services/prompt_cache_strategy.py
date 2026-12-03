@@ -40,10 +40,14 @@ class PromptCacheStrategy(PromptCacheStrategyPort):
       the next fact read the cached prefix (FACT_PROFILE_RFC §4.3). Single user turn: no last-message cache.
     - Drive specialist: multi-turn (search, then report); the prefix is ~8 k tokens and the cache holds across the
       several commissions of one Smart turn (DRIVE_SPECIALIST_RFC §5.1 cost check).
+    - Projects specialist: multi-turn (a read or a proposal, then the note), over a 7-10 k token prefix of its prompt
+      and its tools. The prefix holds no per-call part: the place, the open proposal, the catalogue and the cost table
+      sit after the cache boundary (`ProjectsAgent._state`), the tools differ only by the kind of place.
     """
 
-    CACHEABLE_AGENTS: frozenset = frozenset({"consolidation", "smart", "quick", "websearch", "drive", "fact_profiler"})
-    MULTI_TURN_AGENTS: frozenset = frozenset({"consolidation", "smart", "drive"})
+    CACHEABLE_AGENTS: frozenset = frozenset({"consolidation", "smart", "quick", "websearch", "drive", "fact_profiler",
+                                             "projects"})
+    MULTI_TURN_AGENTS: frozenset = frozenset({"consolidation", "smart", "drive", "projects"})
 
     def resolve(
         self,

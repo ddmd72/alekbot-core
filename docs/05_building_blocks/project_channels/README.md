@@ -76,6 +76,13 @@ is done; if the fold fails, the project keeps its model and the assistant says s
 the first message after a switch the assistant says which model it now runs on. A module is offered once, when the work
 keeps returning to something a module would keep.
 
+A project has a fixed id, the short Latin name of its folder, and a title in the owner's own words, which he reads
+first wherever the project is named (the title, then the id in brackets), plus a few other names he uses for it. He can name
+a project by any of these from any chat; when his words fit no project exactly, the assistant asks which one he means
+instead of guessing. No two of his projects share a name, closed ones included. In the project's channel or the main
+chat he can ask for a new title or other names ("Rename"): only the names change, never the id, the files or the
+channel. Projects made before titles keep showing their id until he renames them.
+
 When the work is done, given up or no longer kept, the owner says so in the project's channel, or names the project in
 the main chat, and the specialist proposes to close it ("Close project"). A goal closes as reached or dropped, an area
 as closed; when the owner's words do not say which, the specialist asks. The click moves the project to the archive:

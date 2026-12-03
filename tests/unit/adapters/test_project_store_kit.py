@@ -1125,3 +1125,41 @@ async def test_an_open_projects_fold_is_stored_as_not_closing(kit):
     await kit.store.append_turn("u1", "demo-project", _owner(), "turn-1")
     require(await kit.store.save_pending_fold("u1", "demo-project", _fold("fold-a", [], 2)) is not None, "stored")
     assert (await kit.store.get_pending_fold("u1", "demo-project")).closing is False
+
+
+# ------------------------------------------------------------------------------------------------ title and aliases
+
+async def test_a_projects_title_and_aliases_round_trip_and_a_record_without_them_reads_none(kit):
+    await _seed(kit, slug="garden-shed", title="Garden shed", aliases=["shed", "Коїмбра"])
+    stored = await kit.store.get_project("u1", "garden-shed")
+    assert (stored.title, stored.aliases) == ("Garden shed", ["shed", "Коїмбра"])
+    assert (kit.records["u1:garden-shed"]["title"], kit.records["u1:garden-shed"]["aliases"]) == (
+        "Garden shed", ["shed", "Коїмбра"])
+    await _seed(kit)                                                   # made before titles
+    legacy = await kit.store.get_project("u1", "demo-project")
+    assert (legacy.title, legacy.aliases) == (None, [])
+
+
+async def test_names_are_set_only_over_the_names_the_caller_read_and_never_on_a_closed_project(kit):
+    from src.domain.project import NamesChange, ProjectArchive
+    await _seed(kit, bound_channel="C0PROJ1")
+    assert await kit.store.set_names("u1", "demo-project", "Garden shed", ["shed"], expected_title=None,
+                                     expected_aliases=[]) is NamesChange.SET
+    record = kit.records[REC]
+    assert (record["title"], record["aliases"], record["slug"], record["bound_channel"]) == (
+        "Garden shed", ["shed"], "demo-project", "C0PROJ1")         # the id and the binding stay
+    # The names read before that rename are stale now: nothing is written.
+    assert await kit.store.set_names("u1", "demo-project", "Tool hut", [], expected_title=None,
+                                     expected_aliases=[]) is NamesChange.CHANGED
+    assert await kit.store.set_names("u1", "demo-project", "Garden shed", [], expected_title="Garden shed",
+                                     expected_aliases=["hut"]) is NamesChange.CHANGED
+    assert (kit.records[REC]["title"], kit.records[REC]["aliases"]) == ("Garden shed", ["shed"])
+    assert await kit.store.set_names("u1", "demo-project", "Garden shed", [], expected_title="Garden shed",
+                                     expected_aliases=["shed"]) is NamesChange.SET
+    assert kit.records[REC]["aliases"] == []
+    await kit.store.archive_project("u1", "demo-project", ProjectArchive(outcome="reached", archived_at=CLOSED_AT))
+    assert await kit.store.set_names("u1", "demo-project", "Tool hut", [], expected_title="Garden shed",
+                                     expected_aliases=[]) is NamesChange.ARCHIVED
+    assert kit.records[REC]["title"] == "Garden shed"
+    assert await kit.store.set_names("u1", "missing", "Tool hut", [], expected_title=None,
+                                     expected_aliases=[]) is NamesChange.NO_PROJECT

@@ -46,3 +46,13 @@ def test_the_catalogue_names_the_modules_a_new_project_starts_with_and_suggests_
     assert text.count(started) == 2          # Goal and Area
     assert ("its ids then take the fixed prefix: glossary: GL.") in text
     assert "sources: SR" not in text and "materials: MA" not in text
+
+
+@pytest.mark.parametrize("heading", ["Brief", "Standard"])
+def test_the_one_line_shape_says_each_field_starts_its_own_line_in_the_owners_text(heading):
+    """The shape is joined with ' | ' to fit one catalogue line; a Brief proposed in that layout was unreadable."""
+    lines = render_catalogue(PACKAGES).splitlines()
+    shape = next(i for i, line in enumerate(lines) if line.startswith(f"  Its owner-only section is '{heading}'"))
+    assert lines[shape + 1] == (f"  ' | ' only separates the fields here. In the {heading} each field starts its own "
+                                "line with its name, in this order, and its content may run over several lines, "
+                                "several items listed one per line.")

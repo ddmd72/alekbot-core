@@ -34,9 +34,10 @@ def test_token_file_parses_with_the_provenance_class():
     assert DOC["token_id"] == pv.token_path(TOKEN_ID).stem
 
 
-# Smart and Quick, and Lelik's LELIK-mode profiles (the call-opening note, decisions/lelik_call_opening.md); the
+# Smart (its main-chat and project-turn profiles: a project turn's notes are keyed with the project's provenance key)
+# and Quick, and Lelik's LELIK-mode profiles (the call-opening note, decisions/lelik_call_opening.md); the
 # interpreter and tutor calls carry no keyed note and so no rule.
-ASSIGNING = {"smart", "quick", "lelik", "lelik_xai"}
+ASSIGNING = {"smart", "smart_project", "quick", "lelik", "lelik_xai"}
 
 
 @pytest.mark.parametrize("blueprint_id", ["universal_agent_v1", "lelik_agent_v1"])

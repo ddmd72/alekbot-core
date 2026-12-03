@@ -167,7 +167,8 @@ async def test_create_writes_the_files_the_record_and_the_binding_and_hands_off_
     reply = await world.run(f"project {SLUG} goal catalogue:kind=people,fields=role,contact learning")
     assert reply.messages() == (M.PROJECT_CREATED, M.PROJECT_MEMBERS, M.PROJECT_HISTORY_HANDED_OFF)
     assert fields(reply, M.PROJECT_CREATED) == {
-        "slug": SLUG, "template": f"goal + {MATERIALS_LABEL} + catalogue:kind=people,fields=role,contact + learning"}
+        "slug": SLUG, "project": f"`{SLUG}`",
+        "template": f"goal + {MATERIALS_LABEL} + catalogue:kind=people,fields=role,contact + learning"}
     assert fields(reply, M.PROJECT_MEMBERS) == {"count": "2"}
     assert fields(reply, M.PROJECT_HISTORY_HANDED_OFF) == {"count": "2"}
     folder = f"projects/{SLUG}/"
@@ -638,7 +639,8 @@ async def test_status_names_the_project_and_its_model(world):
     await _created(world, f"project {SLUG} goal learning")
     reply = await world.run("project")
     assert reply.messages() == (M.PROJECT_STATUS,)
-    assert fields(reply, M.PROJECT_STATUS) == {"slug": SLUG, "template": f"goal + {MATERIALS_LABEL} + learning",
+    assert fields(reply, M.PROJECT_STATUS) == {"slug": SLUG, "project": f"`{SLUG}`",
+                                               "template": f"goal + {MATERIALS_LABEL} + learning",
                                                "model": "claude · balanced · medium"}
 
 
@@ -651,8 +653,9 @@ async def test_list_in_the_primary_names_every_project_and_its_channel(world):
     assert reply.messages() == (M.PROJECT_LIST,)
     projects = fields(reply, M.PROJECT_LIST)["projects"]
     assert [dict(f) for _, f in projects.lines] == [
-        {"slug": SLUG, "template": f"goal + {MATERIALS_LABEL}", "channel": f"<#{P1}>"},
-        {"slug": "demo-project", "template": "area", "channel": M.PROJECT_LIST_NO_CHANNEL}]
+        {"slug": SLUG, "project": f"`{SLUG}`", "template": f"goal + {MATERIALS_LABEL}", "channel": f"<#{P1}>"},
+        {"slug": "demo-project", "project": "`demo-project`", "template": "area",
+         "channel": M.PROJECT_LIST_NO_CHANNEL}]
 
 
 async def test_list_with_no_project_is_empty_and_works_from_a_telegram_primary(world):
@@ -895,7 +898,8 @@ async def test_create_here_after_a_failed_binding_read_is_a_check_failure(world)
 async def test_create_unbound_creates_the_project_with_no_channel(world):
     applied = await world.service.create_unbound("u1", SLUG, new_project("area"))
     assert applied.done
-    assert applied.reply == ProjectReply.of(M.PROJECT_CREATED_NO_CHANNEL, slug=SLUG, template=f"area + {MATERIALS_LABEL}")
+    assert applied.reply == ProjectReply.of(M.PROJECT_CREATED_NO_CHANNEL, slug=SLUG, project=f"`{SLUG}`",
+                                            template=f"area + {MATERIALS_LABEL}")
     project = await world.store.get_project("u1", SLUG)
     assert (project.template, project.execution, project.bound_channel) == ("area", CHOSEN, None)
     assert BRIEF in world.files()[f"projects/{SLUG}/state.md"]
@@ -1172,7 +1176,8 @@ async def test_close_records_it_frees_the_channel_and_queues_the_last_fold(world
     await world.existing(bound_channel=P2)
     world.service._clock = lambda: CLOSED.archived_at
     applied = await world.service.close_project("u1", SLUG, "reached", channel_id=P2)
-    assert applied.done and applied.reply == ProjectReply.of(M.PROJECT_CLOSED, slug=SLUG, outcome="reached")
+    assert applied.done and applied.reply == ProjectReply.of(M.PROJECT_CLOSED, slug=SLUG, project=f"`{SLUG}`",
+                                                             outcome="reached")
     project = await world.store.get_project("u1", SLUG)
     assert (project.archived, project.bound_channel, await world.binding(P2)) == (CLOSED, None, None)
     assert [b["trigger"] for t, b in world.tasks.worker_tasks() if t == "project_fold"] == ["close"]
@@ -1221,9 +1226,10 @@ async def test_list_names_the_closed_projects_apart_after_the_others(world):
     reply = await world.run("project list", channel=DM)
     assert reply.messages() == (M.PROJECT_LIST, M.PROJECT_LIST_ARCHIVED)
     assert [dict(f) for _, f in fields(reply, M.PROJECT_LIST)["projects"].lines] == [
-        {"slug": SLUG, "template": f"goal + {MATERIALS_LABEL}", "channel": f"<#{P1}>"}]
+        {"slug": SLUG, "project": f"`{SLUG}`", "template": f"goal + {MATERIALS_LABEL}", "channel": f"<#{P1}>"}]
     assert [dict(f) for _, f in fields(reply, M.PROJECT_LIST_ARCHIVED)["projects"].lines] == [
-        {"slug": "demo-project", "template": "area", "outcome": "closed", "date": "2026-11-20"}]
+        {"slug": "demo-project", "project": "`demo-project`", "template": "area", "outcome": "closed",
+         "date": "2026-11-20"}]
 
 
 async def test_list_with_only_closed_projects_says_none_is_open(world):
@@ -1232,3 +1238,46 @@ async def test_list_with_only_closed_projects_says_none_is_open(world):
     reply = await world.run("project list", channel=DM)
     assert fields(reply, M.PROJECT_LIST)["projects"] is M.PROJECT_LIST_EMPTY
     assert reply.messages() == (M.PROJECT_LIST, M.PROJECT_LIST_ARCHIVED)
+
+
+# ------------------------------------------------------------------------------------------------ names (title first)
+
+CLOSED_AT = datetime(2026, 12, 3, 9, 0, tzinfo=timezone.utc)
+
+def _rendered(reply: ProjectReply) -> str:
+    from src.locales import en
+
+    def text(message: UIMessage, values) -> str:
+        return en.UI_STRINGS[message.value].format(**values)
+    return reply.render(text)
+
+
+async def test_a_titled_project_is_shown_title_first_and_an_untitled_one_by_its_id_alone(world):
+    from src.domain.project import ProjectArchive
+    from src.domain.project_proposal import NewProject
+    shed = NewProject(project_type="goal", modules=(), brief="Purpose: a dry garden shed.", execution=SETTING,
+                      title="Garden shed", aliases=("shed",))
+    made = await world.service.create_unbound("u1", "garden-shed", shed)
+    assert made.done and "Project Garden shed (`garden-shed`) (`goal + " in _rendered(made.reply)
+    stored = await world.store.get_project("u1", "garden-shed")
+    assert (stored.title, stored.aliases) == ("Garden shed", ["shed"])
+    await world.sessions.create_project("u1", "herb-bed", "area", SETTING)          # made before titles
+    trip = NewProject(project_type="goal", modules=(), brief="Purpose: a weekend away.", execution=SETTING,
+                      title="Weekend in Coimbra")
+    await world.service.create_unbound("u1", "coimbra-weekend", trip)
+    await world.store.archive_project("u1", "coimbra-weekend", ProjectArchive(outcome="reached", archived_at=CLOSED_AT))
+    listed = _rendered(await world.run("project list", channel=DM))
+    assert "- Garden shed (`garden-shed`) (`goal + " in listed
+    assert "- `herb-bed` (`area`) — " in listed                                    # byte for byte as before titles
+    assert "- Weekend in Coimbra (`coimbra-weekend`) (`goal + " in listed
+
+
+async def test_the_status_and_the_bind_reply_name_the_project_by_its_title(world):
+    from src.domain.project_proposal import NewProject
+    shed = NewProject(project_type="goal", modules=(), brief="Purpose: a dry garden shed.", execution=SETTING,
+                      title="Garden shed")
+    await world.service.create_unbound("u1", "garden-shed", shed)
+    bound = await world.service.bind_here("u1", "slack", P1, "channel", "garden-shed")
+    assert bound.done and "workroom of project Garden shed (`garden-shed`)" in _rendered(bound.reply)
+    assert "This channel is the workroom of project Garden shed (`garden-shed`) (" in _rendered(
+        await world.run("project"))

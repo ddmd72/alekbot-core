@@ -49,7 +49,7 @@ from ..ports.llm_port import (
     LLMRequest,
     PROMPT_CACHE_BOUNDARY,
 )
-from ..domain.llm import FinishReason, USER_TURN_SYSTEM_ANCHOR, build_persona_anchor
+from ..domain.llm import FinishReason, USER_TURN_SYSTEM_ANCHOR, build_persona_anchor, own_words_end
 from ..domain.memory_telemetry import payload_fields
 from ..domain.user import PerformanceTier
 from ..domain.drive_image_mime import VISION_MIME_TYPES
@@ -230,6 +230,8 @@ class OpenAIAdapter(LLMPort):
         # production traffic 2026-08-15.
         extracted_anchor = None
         messages_for_conversion = messages
+        # Read before the anchor moves: a project turn whose only turn-local part is the anchor is still laid out as one.
+        turn_local_at = self._turn_local_message(messages)
         for idx in range(len(messages) - 1, -1, -1):
             message = messages[idx]
             if message.role != "user":
@@ -238,6 +240,13 @@ class OpenAIAdapter(LLMPort):
             for i, part in enumerate(message.parts):
                 if not (part.text and USER_TURN_SYSTEM_ANCHOR in part.text):
                     continue
+                if part.turn_local and part.text == USER_TURN_SYSTEM_ANCHOR:
+                    # A project turn sends the anchor as a turn-local part of its own: it moves whole.
+                    extracted_anchor = USER_TURN_SYSTEM_ANCHOR
+                    new_msg = message.model_copy(update={"parts": message.parts[:i] + message.parts[i + 1:]})
+                    messages_for_conversion = messages[:idx] + [new_msg] + messages[idx + 1:]
+                    found = True
+                    break
                 cleaned_text = part.text.replace(USER_TURN_SYSTEM_ANCHOR + "\n\n", "")
                 extracted_anchor = USER_TURN_SYSTEM_ANCHOR
                 new_part = MessagePart(
@@ -256,8 +265,13 @@ class OpenAIAdapter(LLMPort):
             if found:
                 break
 
-        # Convert domain messages to Responses API input items
-        input_items = await self._convert_input(messages_for_conversion)
+        # Convert domain messages to Responses API input items. A project turn (turn-local parts after the owner's own
+        # words) also marks explicit cache breakpoints, on models that take them and with caching on.
+        input_items = await self._convert_input(
+            messages_for_conversion,
+            cache_breakpoints=bool(cache_config and cache_config.enabled and self._deprecates_retention(model_name)),
+            turn_local_at=turn_local_at,
+        )
 
         # Convert tools to Responses API format (internally-tagged, no nested function wrapper)
         api_tools = self._convert_tools(tools) if tools else []
@@ -535,9 +549,25 @@ class OpenAIAdapter(LLMPort):
     # Input conversion (domain Messages → Responses API input items)
     # ------------------------------------------------------------------
 
-    async def _convert_input(self, messages: List[Message]) -> List[dict]:
+    @staticmethod
+    def _turn_local_message(messages: List[Message]) -> Optional[int]:
+        """The index of the latest user message whose own words are followed by turn-local parts (a project turn), or
+        None. A tool-result message never counts."""
+        return max((i for i, m in enumerate(messages) if m.role == "user" and own_words_end(m) is not None
+                    and not any(p.tool_call or p.tool_response for p in m.parts)), default=None)
+
+    async def _convert_input(self, messages: List[Message], cache_breakpoints: bool = False,
+                             turn_local_at: Optional[int] = None) -> List[dict]:
         """
         Convert domain Message objects to Responses API input format.
+
+        A request with a message at `turn_local_at` (a project turn whose user message ends in turn-local parts,
+        PROJECT_CHANNELS_RFC §5.3; read by the caller before the anchor part moved out) is laid out for the cache: every user item carries list content (one form in every request of the project, so
+        the history's bytes do not change from turn to turn), the owner's own words are one item and the turn-local
+        parts a separate `user` item after it, and with `cache_breakpoints` the own words and the previous user text
+        item each carry `prompt_cache_breakpoint` on their last text block. The next turn re-sends the own words from
+        storage as its previous user item, with a breakpoint at the same position: OpenAI looks a cached prefix up
+        only at a breakpoint of the request itself. Any other request is converted as before.
 
         Responses API input is a list of items:
         - User messages:   {"role": "user", "content": "..."}
@@ -548,9 +578,24 @@ class OpenAIAdapter(LLMPort):
         System instruction is NOT included — it goes into the separate `instructions` parameter.
         """
         items: List[dict] = []
+        marked = turn_local_at
+        user_text_items: Dict[int, int] = {}   # message index -> its user content item (marked requests only)
 
         for idx, msg in enumerate(messages):
             role = "assistant" if msg.role == "model" else msg.role
+
+            if idx == marked:
+                own_end = own_words_end(msg) or len(msg.parts)   # the anchor alone was turn-local: all own words
+                own = self._user_content_blocks(msg.parts[:own_end])
+                local = self._user_content_blocks(msg.parts[own_end:])
+                if own:
+                    if cache_breakpoints:
+                        self._mark_breakpoint(own)
+                    items.append({"role": role, "content": own})
+                if local:
+                    single = len(local) == 1 and local[0].get("type") == "input_text"
+                    items.append({"role": role, "content": local[0]["text"] if single else local})
+                continue
 
             # Model messages with raw_content: pass output items through directly
             if msg.role == "model" and msg.raw_content is not None:
@@ -607,15 +652,43 @@ class OpenAIAdapter(LLMPort):
 
             # Build item
             if content_parts:
+                if marked is not None and role == "user":
+                    # A marked request: list content for every user item (docstring).
+                    if not any(p.tool_response for p in msg.parts):
+                        user_text_items[idx] = len(items)
+                    items.append({"role": role, "content": content_parts})
                 # Single text part → plain string content
-                if len(content_parts) == 1 and content_parts[0].get("type") == "input_text":
+                elif len(content_parts) == 1 and content_parts[0].get("type") == "input_text":
                     items.append({"role": role, "content": content_parts[0]["text"]})
                 else:
                     items.append({"role": role, "content": content_parts})
             if function_calls:
                 items.extend(function_calls)
 
+        if marked is not None and cache_breakpoints:
+            previous = max((i for i in user_text_items if i < marked), default=None)
+            if previous is not None:
+                self._mark_breakpoint(items[user_text_items[previous]]["content"])
         return items
+
+    def _user_content_blocks(self, parts: List[MessagePart]) -> List[dict]:
+        """The content blocks of a user message's text and file parts (a `ref` file part is a label only)."""
+        blocks: List[dict] = []
+        for part in parts:
+            if part.text:
+                blocks.append({"type": "input_text", "text": part.text})
+            elif part.file_data and "ref" not in part.file_data:
+                blocks.append(self._file_input_part(part.file_data))
+        return blocks
+
+    @staticmethod
+    def _mark_breakpoint(blocks: List[dict]) -> None:
+        """An explicit cache breakpoint on the last text block of `blocks` (GPT-5.6+ explicit prompt caching: OpenAI
+        writes the prefix up to it and looks a cached prefix up there on a later request)."""
+        for block in reversed(blocks):
+            if block.get("type") == "input_text":
+                block["prompt_cache_breakpoint"] = {"mode": "explicit"}
+                return
 
     def _find_call_id(
         self,

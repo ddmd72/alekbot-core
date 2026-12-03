@@ -58,8 +58,13 @@ def build_propose_project_text_declaration(brief_heading: str) -> Dict[str, Any]
                     "description": (
                         "The whole new text: for brief, the section's body without its '## ' heading, and no line of "
                         "it may start with '## '; for rules, the whole file. It replaces the current text whole, so "
-                        f"carry over every line that stays. At most {BRIEF_MAX_CHARS} characters for brief, "
-                        f"{RULES_MAX_CHARS} for rules."
+                        "carry over every line that stays. The owner gets it as a file and his save writes it exactly "
+                        "as it is, so it holds his text alone, in the language your answers to him are in: which "
+                        "parts are your proposals goes into the reason, and the text carries no mark of it. A brief "
+                        "keeps the fields of the section as it stands, with their names and in their order, each "
+                        "starting its own line with its name; a field with several items lists them under it, one "
+                        "per line starting with '- '. "
+                        f"At most {BRIEF_MAX_CHARS} characters for brief, {RULES_MAX_CHARS} for rules."
                     ),
                 },
                 "reason": {

@@ -7,15 +7,15 @@ stored output of a fold that has not committed yet, `TurnKind` / `ProjectTurnDra
 session, `ProjectSession` a project with the turns of its current generation and its state snapshot, `SessionCut` what
 a fold commits (with `FoldBaseline`, the registry texts a cut left), `AttachedModule` a module attached to the project
 (`ModuleAttach` what the store's attach came to, `ModuleDetach` what its detach came to), `ProjectArchive` the owner's
-close of the project (`ProjectArchiving` what the store's close came to), and `RequestFrame` the request of the last
-owner turn the fold resends. The large texts (the state
+close of the project (`ProjectArchiving` what the store's close came to), `NamesChange` what setting its title and
+aliases came to, and `RequestFrame` the request of the last owner turn the fold resends. The large texts (the state
 snapshot, a pending fold's output, the frame) are stored apart from the record, so the record stays small.
 
 The project history has its own id, `project:{user_id}:{slug}` (`project_session_id`), carried in the turn context
 under `HISTORY_SESSION_ID_KEY`; `message.context["session_id"]` keeps naming the channel's own session (§5.2).
 """
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple, Union
 
@@ -252,6 +252,16 @@ class ProjectArchiving(str, Enum):
     FOLD_PENDING = "fold_pending"
 
 
+class NamesChange(str, Enum):
+    """What setting a stored project's title and aliases came to (`ProjectStorePort.set_names`): set; no such project;
+    the project is closed (its names are frozen with it); or its names are not the ones the caller read (another
+    rename landed since)."""
+    SET = "set"
+    NO_PROJECT = "no_project"
+    ARCHIVED = "archived"
+    CHANGED = "changed"
+
+
 PendingFold.model_rebuild()   # `paths` names FoldPathRecord, defined after it
 
 
@@ -276,6 +286,10 @@ class Project(BaseModel):
     pending_execution: Optional[ProjectExecutionSetting] = None
     # The owner closed the project (`ProjectArchive`); None while it is active.
     archived: Optional[ProjectArchive] = None
+    # What the owner calls the project (`domain.project_names`): the title, shown first, and the short names it also
+    # answers to. The slug stays its id; a project made before titles has none and is shown and found by its slug.
+    title: Optional[str] = None
+    aliases: List[str] = Field(default_factory=list)
 
     @field_validator("slug")
     @classmethod
@@ -328,6 +342,11 @@ class ProjectTurnDraft(BaseModel):
     # reason, one of `UNANSWERED_REASONS`. Only an owner turn may be unanswered; the history shows the owner's message
     # alone. None (every turn stored before this field): answered.
     unanswered: Optional[str] = None
+    # The instant the turn's live user message was stamped with (the time the model reads in front of the owner's
+    # words). The history renders the stored message with it, so the next turn re-sends the same bytes and reads the
+    # provider cache through them (PROJECT_CHANNELS_RFC §5.3). None (turns stored before this field, turns whose live
+    # message is not known): `created_at` stands in.
+    message_at: Optional[datetime] = None
 
     @model_validator(mode="after")
     def _by_kind(self) -> "ProjectTurnDraft":
@@ -392,18 +411,27 @@ class RequestFrame(BaseModel):
     generation_key: str = Field(default="", repr=False)
 
 
+def message_instant(timestamp: float) -> datetime:
+    """The aware UTC instant of a live message's `created_at`, rounded to the microsecond exactly as the stamp renderer
+    rounds it (`local_moment`): a value a microsecond before a minute ends renders the next minute live, and must render
+    it again when the stored turn is read back."""
+    return datetime.fromtimestamp(timestamp, tz=timezone.utc)
+
+
 def turns_to_history(turns: List[ProjectTurn]) -> List[Message]:
     """The session's turns as conversation messages, in the given order: an owner or background turn is one user
     message (its text) and one model message (its prompt text), an unanswered owner turn the user message alone; a
     member turn is one user message (its prompt text).
-    Nothing else is added: no anchor, no note, no key (§5.3)."""
+    Nothing else is added: no anchor, no note, no key (§5.3). A user message carries the instant its live message was
+    stamped with when the turn stored one (`message_at`), else the turn's `created_at`."""
     messages: List[Message] = []
     for turn in turns:
         at = turn.created_at.timestamp()
+        said = turn.message_at.timestamp() if turn.message_at is not None else at
         if turn.kind is TurnKind.MEMBER:
-            messages.append(Message(role="user", parts=[MessagePart(text=turn.prompt_text)], created_at=at))
+            messages.append(Message(role="user", parts=[MessagePart(text=turn.prompt_text)], created_at=said))
             continue
-        messages.append(Message(role="user", parts=[MessagePart(text=turn.text)], created_at=at))
+        messages.append(Message(role="user", parts=[MessagePart(text=turn.text)], created_at=said))
         if turn.unanswered is None:
             messages.append(Message(role="model", parts=[MessagePart(text=turn.prompt_text)], created_at=at))
     return messages

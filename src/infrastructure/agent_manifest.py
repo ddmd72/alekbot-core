@@ -772,7 +772,10 @@ PROJECTS = AgentDescriptor(
             "wants it run, in full, and any correction he made to an earlier proposal. In a project's channel it proposes "
             "changes of that project: a module added or removed, another model, or the channel made ordinary again. "
             "For a change, write what the owner asked for in his own words and, for a module, what in the work keeps "
-            "calling for it."
+            "calling for it. A project's records live in registry files in its folder, which its state, a summary or "
+            "memory can lag behind and a search for its name can miss: for an exact count, list or record of a "
+            "project's contents, ask this specialist for the project, whose view names each registry by its path, and "
+            "read that file with the workspace tool; when it cannot be read, say so rather than give a precise figure."
         ),
     },
 )

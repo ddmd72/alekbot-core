@@ -66,6 +66,7 @@ from ..domain.project import (
     ProjectExecutionSetting,
 )
 from ..domain.project_draft_receipt import render_model, render_module
+from ..domain.project_names import display_name
 from ..domain.project_proposal import NewProject
 from ..domain.project_command import (
     ModuleArg,
@@ -207,7 +208,7 @@ class ProjectCommandService:
         """Create `slug` as `new` describes and bind this channel to it, as one BIND (module docstring)."""
         async def create() -> Union[Project, ProjectReply]:
             return await self._create_project(user_id, slug, new.project_type, list(new.modules),
-                                              self._fixed(new.execution), new.brief)
+                                              self._fixed(new.execution), new.brief, names=new)
         return await self._applied(self._bind_slug(user_id, platform, channel_id, channel_type, slug, create=create,
                                                    must_create=True))
 
@@ -217,10 +218,11 @@ class ProjectCommandService:
             return ProjectApplied(False, ProjectReply.of(UIMessage.PROJECT_PROPOSAL_EXISTS, slug=slug))
         # A fixed setting is never read, so nothing here raises _CheckFailed.
         made = await self._create_project(user_id, slug, new.project_type, list(new.modules),
-                                          self._fixed(new.execution), new.brief)
+                                          self._fixed(new.execution), new.brief, names=new)
         if isinstance(made, ProjectReply):
             return ProjectApplied(False, made)
         return ProjectApplied(True, ProjectReply.of(UIMessage.PROJECT_CREATED_NO_CHANNEL, slug=slug,
+                                                    project=display_name(slug, made.title),
                                                     template=render_template(made.template, made.modules)))
 
     async def bind_here(self, user_id: str, platform: str, channel_id: str, channel_type: str,
@@ -337,7 +339,8 @@ class ProjectCommandService:
             logger.info("[ProjectCommand] project %s of %s closed as %s (%s, fold queued=%s)", slug, user_id[:8],
                         closed_as, outcome_of.value, queued)
             message = UIMessage.PROJECT_CLOSED if queued else UIMessage.PROJECT_CLOSED_FOLD_NOT_QUEUED
-            return True, ProjectReply.of(message, slug=slug, outcome=closed_as)
+            return True, ProjectReply.of(message, slug=slug, project=display_name(slug, project.title),
+                                         outcome=closed_as)
         return await self._applied(close())
 
     async def _release(self, user_id: str, slug: str, channels: Set[str]) -> None:
@@ -530,7 +533,8 @@ class ProjectCommandService:
                     first = self._first_status(project)
                     if first is not None:
                         await self._set_passport_status(user_id, project, first)
-                    extra = extra.then(UIMessage.PROJECT_REOPENED, slug=slug)
+                    extra = extra.then(UIMessage.PROJECT_REOPENED, slug=slug,
+                                       project=display_name(slug, project.title))
                     logger.info("[ProjectCommand] project %s of %s reopened", slug, user_id[:8])
             if args_given:
                 extra = extra.then(UIMessage.PROJECT_ARGS_IGNORED, slug=slug,
@@ -550,11 +554,14 @@ class ProjectCommandService:
             if old is not None and old != channel_id:
                 moved = await self._bindings.unbind_if(old, kind=BINDING_KIND_PROJECT, owner=user_id, slug=slug)
             if created:
-                main = ProjectReply.of(UIMessage.PROJECT_CREATED, slug=slug, template=template)
+                main = ProjectReply.of(UIMessage.PROJECT_CREATED, slug=slug, template=template,
+                                       project=display_name(slug, project.title))
             elif moved:
-                main = ProjectReply.of(UIMessage.PROJECT_MOVED, slug=slug, template=template, old_channel=old or "")
+                main = ProjectReply.of(UIMessage.PROJECT_MOVED, slug=slug, template=template, old_channel=old or "",
+                                       project=display_name(slug, project.title))
             else:
-                main = ProjectReply.of(UIMessage.PROJECT_BOUND, slug=slug, template=template)
+                main = ProjectReply.of(UIMessage.PROJECT_BOUND, slug=slug, template=template,
+                                       project=display_name(slug, project.title))
             lost = await self._write_binding(user_id, slug, channel_id)
             if lost is not None:
                 if created or moved:
@@ -602,10 +609,12 @@ class ProjectCommandService:
         return await self._create_project(user_id, slug, command.project_type, attached, main_setting, None)
 
     async def _create_project(self, user_id: str, slug: str, project_type: str, attached: List[AttachedModule],
-                              setting_source: SettingSource, brief: Optional[str]) -> Union[Project, ProjectReply]:
+                              setting_source: SettingSource, brief: Optional[str],
+                              names: Optional[NewProject] = None) -> Union[Project, ProjectReply]:
         """Steps 6-8: the files, then the record. A crash between leaves files stamped `CREATE_ORIGIN`; the same
         command repeated reuses them and completes. `brief`, when given, is the body of the owner-only section of the
-        new `state.md` (a proposal's Brief); `setting_source` gives the execution setting, read after every check."""
+        new `state.md` (a proposal's Brief); `setting_source` gives the execution setting, read after every check;
+        `names` (a proposal's) the title and aliases the record is made with (none: the command's slug alone)."""
         types = self.usage_fields()["types"]
         if project_type not in {t.value for t in self._packages.types}:
             return ProjectReply.of(UIMessage.PROJECT_TYPE_UNKNOWN, type=project_type, types=types)
@@ -635,8 +644,9 @@ class ProjectCommandService:
                 return ProjectReply.of(UIMessage.PROJECT_CREATE_REFUSED, reason=str(e))
             if outcome is BackgroundWrite.TAKEN:
                 return ProjectReply.of(UIMessage.PROJECT_FOLDER_TAKEN, slug=slug)
-        project = await self._sessions.create_project(user_id, slug, project_type, setting,
-                                                      state_snapshot=files[folder + STATE_FILE], modules=attached)
+        project = await self._sessions.create_project(
+            user_id, slug, project_type, setting, state_snapshot=files[folder + STATE_FILE], modules=attached,
+            title=names.title if names is not None else None, aliases=names.aliases if names is not None else ())
         logger.info("[ProjectCommand] project %s of %s created (%s)", slug, user_id[:8],
                     render_template(project_type, attached))
         return project
@@ -801,6 +811,7 @@ class ProjectCommandService:
         if project is None:
             return ProjectReply.of(UIMessage.PROJECT_NOT_BOUND)
         return ProjectReply.of(UIMessage.PROJECT_STATUS, slug=project.slug,
+                               project=display_name(project.slug, project.title),
                                template=render_template(project.template, project.modules),
                                model=render_model(project.execution))
 
@@ -821,6 +832,7 @@ class ProjectCommandService:
             channel = (f"<#{project.bound_channel}>" if project.bound_channel
                        else UIMessage.PROJECT_LIST_NO_CHANNEL)
             items = items.then(UIMessage.PROJECT_LIST_ITEM, slug=project.slug,
+                               project=display_name(project.slug, project.title),
                                template=render_template(project.template, project.modules), channel=channel)
         fields = self.usage_fields()
         reply = ProjectReply.of(UIMessage.PROJECT_LIST, projects=items if active else UIMessage.PROJECT_LIST_EMPTY,
@@ -829,6 +841,7 @@ class ProjectCommandService:
         for project in projects:
             if project.archived is not None:
                 closed = closed.then(UIMessage.PROJECT_LIST_ARCHIVED_ITEM, slug=project.slug,
+                                     project=display_name(project.slug, project.title),
                                      template=render_template(project.template, project.modules),
                                      outcome=project.archived.outcome,
                                      date=project.archived.archived_at.date().isoformat())

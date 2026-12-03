@@ -13,6 +13,7 @@ from ..ports.account_repository import AccountRepository
 from ..ports.agent_note_port import AgentNotePort
 from ..ports.alert_sink import AlertSinkPort
 from ..ports.dedup_store import DedupStore
+from ..ports.project_store_port import ProjectStorePort
 from ..ports.user_repository import UserRepository
 from ..services.billing_daily_summary_task import BillingDailySummaryTask
 from ..services.background_empty_answer_reporter import BackgroundEmptyAnswerReporter
@@ -33,6 +34,7 @@ from ..services.memory_inbox_final_task import MemoryInboxFinalTask
 from ..services.memory_inbox_sweep_task import MemoryInboxSweepTask
 from ..services.memory_inbox_triage_task import MemoryInboxTriageTask
 from ..services.gmail_reconnect_flag import GmailReconnectFlag
+from ..services.project_draft_event_task import ProjectDraftEventTask
 from ..services.project_fold_task import ProjectFoldTask
 from ..services.provider_registry import ProviderRegistry
 from ..services.start_daily_email_review_task import StartDailyEmailReviewTask
@@ -62,12 +64,15 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
                        memory_inbox: Optional[MemoryInbox] = None,
                        effective_config: Optional[EffectiveFor] = None,
                        project_fold: Optional[ProjectFold] = None,
+                       project_store: Optional[ProjectStorePort] = None,
+                       draft_event_marks: Optional[DedupStore] = None,
                        ) -> Mapping[str, WorkerTask]:
     """Task type -> runner for every task served outside `WorkerHandler`. `geo_mark_turn` is the platform's runner of
     a queued `$geo` question (the Slack adapter's entry); None: the task answers 501. `external_tasks` None (no task
     queue): the three external task types answer 501; `workspace` None: a delivered result gets no workspace copy.
     `memory_inbox` None (no task queue) or `account_repo` None: the three memory inbox task types answer 501.
-    `project_fold` None (no workspace): the fold answers 501."""
+    `project_fold` None (no workspace): the fold answers 501. `project_store` or `draft_event_marks` None: the turn
+    after a project draft's save answers 501."""
     tasks: Dict[str, WorkerTask] = {}
     empty_answer_reporter = BackgroundEmptyAnswerReporter(alert_sink=alert_sink)
     if notes_port is None:
@@ -158,4 +163,11 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
             store=project_fold.store, files=project_fold.files, packages=project_fold.packages,
             run_fold=project_fold.run_fold, user_repo=user_repo, notifications=notification_service,
             agent_budget_s=project_fold.agent_budget_s, texts=project_fold.texts)
+    if project_store is None or draft_event_marks is None:
+        tasks["project_draft_event"] = DisabledTask(
+            "project_draft_event: projects not configured", 501, {"error": "projects not configured"})
+    else:
+        tasks["project_draft_event"] = ProjectDraftEventTask(
+            store=project_store, marks=draft_event_marks, users=user_repo, notification_service=notification_service,
+            ensure_agents=ensure_agents, empty_answer_reporter=empty_answer_reporter)
     return tasks

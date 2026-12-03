@@ -122,3 +122,13 @@ def test_long_lifetime_does_not_enable_caching_for_a_non_caching_provider(strate
 
 def test_long_lifetime_does_not_enable_caching_for_an_uncacheable_agent(strategy, caching_capabilities):
     assert strategy.resolve("router", caching_capabilities, CacheLifetime.LONG) is None
+
+
+def test_the_projects_specialist_caches_its_prefix_and_its_rolling_transcript(strategy, caching_capabilities,
+                                                                               non_caching_capabilities):
+    """The key is the manifest's agent type, the one `AgentContextBuilder` resolves with (a key that differs from it,
+    as `websearch` against `web_search`, is never cached)."""
+    from src.infrastructure.agent_manifest import PROJECTS
+    result = strategy.resolve(PROJECTS.agent_type, caching_capabilities)
+    assert result is not None and result.enabled is True and result.cache_last_message is True
+    assert strategy.resolve(PROJECTS.agent_type, non_caching_capabilities) is None

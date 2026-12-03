@@ -370,7 +370,7 @@ message — the way Smart already appends the running-jobs note (`RUNNING_JOBS_H
 project request. The note stays in the user message on OpenAI and Grok too: their adapters lift only the exact
 `USER_TURN_SYSTEM_ANCHOR` string into the `developer` item, which they insert first, before the history; that item
 must carry only stable text (the constant anchor and the persona block), or the whole history would follow a changed
-item.
+item. (As built, see the delta below: the note and the anchor are turn-local parts after the owner's own words.)
 
 **The provenance key is drawn once per generation** (owner decision, 2026-12-01): at create and again in the cut's
 transaction (`ProjectSessionState.generation_key`; `Project.provenance_key` is generation 0's), and stays where
@@ -394,6 +394,37 @@ write path. The owner-only Brief stays the owner's text, which the fold never wr
 Brief in the snapshot. The block is rebuilt when the generation, the snapshot's revision, the `rules.md` generation or
 the procedure text changes. The project
 variant of Smart's response schema makes `response_summary` a label only, since the full answer stays in view.
+
+**Delta as built (2026-12-03, the history across turns).** "The history before the note stays the same between turns"
+did not hold: the next turn re-sends the previous owner message from storage, and that message differed from what its
+own turn had sent in three places, so every turn wrote the history to the cache again from the previous user message
+on. Its own turn had sent it with the turn anchor prepended inside the owner's text, with the turn note (and the
+running-jobs and tool-result-choice notes) as further parts of the same message, and with a stamp of the minute the
+message was built, while the stored turn was stamped with the minute it was stored (a third of turns differed). As
+built now, in project mode only:
+- **The stamp.** Smart returns the instant it stamped the live message with (`USER_MESSAGE_AT_METADATA_KEY`); the
+  handler stores it on the owner turn (`ProjectTurnDraft.message_at`, rounded to the microsecond as the stamp renderer
+  rounds it), and `turns_to_history` stamps the user message with it. A turn stored before the field keeps its
+  `created_at`.
+- **The layout of the last user message.** The owner's own words are its leading part(s), the same bytes the next turn
+  re-sends from storage. The anchor (same wording, now a part of its own), the turn note, the running-jobs note and the
+  tool-result-choice note follow as parts marked turn-local (`MessagePart.turn_local`, in memory only, never dumped).
+  Nothing turn-local is stored.
+- **Claude.** A breakpoint on the last own-words block of the latest marked message; the persona block rides in the
+  anchor's part, after the own words. The next turn's previous-user breakpoint then lands on the same bytes and reads
+  through them. Breakpoints: system static, own words, previous user message, last block: four at most, one TTL.
+- **OpenAI.** The anchor still goes to the leading `developer` item. The own words are one `user` item with
+  `prompt_cache_breakpoint: {"mode": "explicit"}` on their last text block, the turn-local parts a separate `user`
+  item after it. The previous user text item carries a breakpoint too: OpenAI looks a cached prefix up only at the
+  request's own breakpoints, so the next turn needs one where this turn wrote. Every user item of such a request has
+  list content (one form for the history in every project request). Breakpoints only on models that take them
+  (GPT-5.6+) with caching on; `prompt_cache_key` and the cache options are unchanged.
+- **Grok and Gemini.** The turn-local parts are ordinary trailing parts (Grok lifts the anchor part whole).
+- **The main chat is unchanged**: the anchor is prepended inside the user's text, no part is marked, and every request
+  is the same bytes as before on every provider.
+A message with several parts (an attachment, a voice alert, a geo note) is stored as one joined text, so its prefix
+still differs at that message; a plain text message, the common case, is re-sent byte for byte. The fold sends the
+stored history, so its user messages now carry the live stamps too.
 
 **Tool list.** Owner turns are interactive, so their tool list is stable across a session. A background turn (a
 reminder run into the project) has no `interactive_delivery` and so a different list: it rebuilds the cache for itself
@@ -725,6 +756,26 @@ frame plus the message (the memory-review pair; the consolidator discards it by 
 owner's answer. Deleting a closed project's data is not built.
 Map: `docs/05_building_blocks/project_channels/ENGINEERING.md` § 9.
 
+**Delta as built (2026-12-03, the turn after a save).** The owner's press of a draft's Save button (or `$project save
+CODE`) used to change the project and re-draw the button while Smart heard of it only on his next message, so a step
+agreed before the press waited. Now, after the save has written or been refused for good, one worker task starts one
+background Smart turn in the place the proposal was made; it carries his choice, its result and what changed, and Smart
+answers once and goes on with the agreed step. History keeps a bare `[System: …]` frame naming the press (the
+consolidator discards the pair by its own rule; the fold reads it as the owner's yes to that proposal); the details
+reach the model keyed and turn-local. A redelivered event runs nothing (a mark per draft and outcome). The turn is not
+interactive, so it can propose nothing. No turn follows an unbind, a close, a switch that starts fresh, or a refusal
+that keeps the button. Cost: one Smart turn per such press. Map: `ENGINEERING.md` § 7, "The turn after a save".
+
+**Delta as built (2026-12-03, a project's title and aliases).** The slug was the project's only name, so the owner had
+to repeat an id the bot made up, in Latin, and a project he named his own way from another channel was not found. The
+slug stays the immutable id (record, folder, session, links); the record gains an editable `title`, shown first in
+lists, status, proposals and their replies ("Title (`slug`)"), and optional `aliases`. The specialist's lookups take
+any of these names; words that name no project exactly are never resolved: the owner is asked (the near projects are
+listed only in his main chat). The names of all his projects, closed ones included, are one namespace, so a name
+always leads to one project and a closed project is reopened by its name. A new draft kind `rename` changes only the
+names, never the id, files or binding, and is frozen while the project is closed. Existing projects are not offered a
+title: they keep showing their slug until the owner asks for a rename. Map: `ENGINEERING.md` § 8, "Names".
+
 ### 5.7 Templates: project types and modules
 
 **Why types, not topics.** A template named after a topic (an olympiad, a novel) fits one project and is rebuilt for
@@ -858,7 +909,8 @@ the project's template: the core with the type's pack, then each module's sectio
 type's log tags with the modules'; the modules' and the type's registries. The result has the shape the template spec
 reads (`parse_project_template`, `src/domain/project_template.py`), which already refuses an id prefix used twice
 across sections and ledgers, so a colliding composition is refused at creation or attach with the reason. The project
-block (§5.3) holds the type's `SKILL.md` followed by each module's agent rule lines; the fold instruction (§5.5) holds
+block (§5.3) holds the type's `SKILL.md`, then the procedure every type shares (`src/skills/projects/common/SKILL.md`),
+then each module's agent rule lines; the fold instruction (§5.5) holds
 the type's `FOLD.md`, each module's fold rule lines, and the registry lines and computed views described above. Where
 this RFC says the template's skill, fold instructions, section list or cap, it means these composed ones. Every rule
 line follows the prompt rule in `CLAUDE.md`: it says what the file is for and who reads it downstream before it says

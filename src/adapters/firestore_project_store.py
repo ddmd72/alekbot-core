@@ -44,6 +44,7 @@ from ..domain.project import (
     ModuleAttach,
     ModuleDetach,
     FoldPathRecord,
+    NamesChange,
     PendingFold,
     Project,
     ProjectArchive,
@@ -361,6 +362,27 @@ class FirestoreProjectStore(ProjectStorePort):
         logger.info("[ProjectStore] %s reopen: %s", project_record_id(user_id, slug),
                     "reopened" if cleared is not None else "not closed")
         return cleared
+
+    async def set_names(self, user_id: str, slug: str, title: str, aliases: Sequence[str], *,
+                        expected_title: Optional[str], expected_aliases: Sequence[str]) -> NamesChange:
+        ref = self._ref(user_id, slug)
+
+        @firestore.async_transactional
+        async def _set(transaction: Any) -> NamesChange:
+            snap = await self._read_record(ref, transaction)
+            if not snap.exists:
+                return NamesChange.NO_PROJECT
+            data = snap.to_dict()
+            if data.get("archived"):
+                return NamesChange.ARCHIVED
+            if (data.get("title"), list(data.get("aliases") or [])) != (expected_title, list(expected_aliases)):
+                return NamesChange.CHANGED
+            transaction.update(ref, {"title": title, "aliases": list(aliases)})
+            return NamesChange.SET
+
+        outcome: NamesChange = await _set(self._db.transaction())
+        logger.info("[ProjectStore] %s names: %s", project_record_id(user_id, slug), outcome.value)
+        return outcome
 
     async def set_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting, *,
                             announce: bool = False) -> bool:

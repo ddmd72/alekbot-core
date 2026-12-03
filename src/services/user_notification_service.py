@@ -14,6 +14,7 @@ Callers:
   - deep_research_failed worker (async research failure notice)
   - AgentWorkerHandler (async document delivery via notify_document_link / notify_file_bytes)
 """
+import asyncio
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Mapping, Optional, Protocol, Sequence, TYPE_CHECKING
@@ -25,12 +26,14 @@ from ..domain.drive_note_receipt import (
 )
 from ..domain.external_task_receipt import SEND_BUTTON_PLATFORMS, send_button
 from ..domain.external_task_receipt import render as render_external_task_receipt
+from ..domain.exceptions import ChannelFileUploadTransient
 from ..domain.language import LanguageCode
 from ..domain.literal_notice import LiteralNotice
 from ..domain.llm import Message, MessagePart
 from ..domain.messaging import MEDIA_CONTENT_TYPES, RichContent, SmartResponse, session_id_for
 from ..domain.notification_kind import NotificationKind
 from ..domain.notify_result import NotifyResult
+from ..domain.turn_event import TURN_EVENT_KEY, TurnEvent
 from ..domain.project_draft_receipt import SAVE_BUTTON_PLATFORMS as PROJECT_SAVE_BUTTON_PLATFORMS
 from ..domain.project_draft_receipt import button_label as project_button_label
 from ..domain.project_draft_receipt import render as render_project_draft
@@ -83,6 +86,28 @@ class _SLA(Protocol):
 
 _SLACK = "slack"
 
+# Waits before the 2nd and 3rd upload attempt of a draft's file (Slack's 5xx on an upload is transient, a retry usually
+# lands); a module constant so a test shortens it.
+_FILE_RETRY_DELAYS = (1.0, 3.0)
+
+
+async def _send_draft_file(channel: Any, notice: LiteralNotice, thread_id: Optional[str]) -> None:
+    """Upload the notice's file, retrying a transient failure (`ChannelFileUploadTransient`) after each wait of
+    `_FILE_RETRY_DELAYS`; a permanent error, or the last failed attempt, is raised."""
+    delays = iter(_FILE_RETRY_DELAYS)
+    while True:
+        try:
+            await channel.send_file(content=notice.content, filename=notice.filename, title=notice.title,
+                                    thread_id=thread_id)
+            return
+        except ChannelFileUploadTransient as e:
+            delay = next(delays, None)
+            if delay is None:
+                raise
+            logger.warning("⚠️ [ProjectDraft] the draft's file upload failed transiently, retrying in %ss: %s",
+                           delay, e)
+            await asyncio.sleep(delay)
+
 
 async def post_task_receipt_to(channel: Any, data: Mapping[str, Any], strings: Callable[[UIMessage], str],
                                buttons: Optional[InteractiveMessagePort], thread_id: Optional[str] = None) -> None:
@@ -126,12 +151,21 @@ async def post_project_draft_to(channel: Any, data: Mapping[str, Any], strings: 
     the command message carries one button labelled for its kind («Save», «Create project here», «Create without
     a channel», «Bind here» or «Reopen here», «Add module», «Remove module», «Switch», «Unbind», «Close project»;
     a model switch that offers it also «Switch and start fresh») whose press saves as the pasted command does; when
-    that post fails (logged) the command is sent alone. A failure of the notice is raised and no command is sent: the
-    owner never saves text they were not shown."""
+    that post fails (logged) the command is sent alone. The file is uploaded with up to two retries of a transient
+    failure (`_send_draft_file`); when it still fails, the same text is sent inline (a line saying so, then the text
+    literally, split across messages in order by the channel) and the delivery goes on. A failure of the notice
+    itself, inline text included, is raised and no command is sent: the owner never saves text they were not shown."""
     notice, command = render_project_draft(data, strings)
     if notice.text:
-        await channel.send_file(content=notice.content, filename=notice.filename, title=notice.title,
-                                thread_id=thread_id)
+        try:
+            await _send_draft_file(channel, notice, thread_id)
+        except Exception as e:
+            # The owner must see the exact text before saving it: when the file cannot be had, the same text goes
+            # inline, literally (the channel splits a long one across messages in order), and the draft stays saveable.
+            logger.warning("⚠️ [ProjectDraft] the draft's file did not upload, its text goes inline: %s: %s",
+                           type(e).__name__, e)
+            await channel.send_message(strings(UIMessage.PROJECT_DRAFT_FILE_FALLBACK), thread_id)
+            await channel.send_literal(notice.text, thread_id)
     await channel.send_literal(notice.message, thread_id)
     platform = getattr(channel, "platform", None)
     if buttons is not None and platform in PROJECT_SAVE_BUTTON_PLATFORMS:
@@ -630,6 +664,7 @@ class UserNotificationService:
         origin_detail: Optional[str] = None,
         fire_key: Optional[str] = None,
         project_slug: Optional[str] = None,
+        turn_event: Optional[TurnEvent] = None,
     ) -> NotifyResult:
         """
         Send a background notification to the user's channel.
@@ -670,6 +705,8 @@ class UserNotificationService:
                 daily-review tasks answer 5xx (Cloud Tasks retries) only when
                 ``turn_started`` is False; the deep-research notice only when
                 nothing was sent.
+            turn_event: what code tells the run about the event that started it, beyond the frame
+                (`domain.turn_event`): the orchestrator adds it to this turn's request, its header keyed; never stored.
             project_slug: the run is a project's own (a project reminder, PROJECT_CHANNELS_RFC §5.8): it fires in the
                 project's bound channel on the project session with the project's setting; with no channel it goes the
                 ordinary way (primary). A failed read of the project or its binding is not delivered and the turn never
@@ -776,6 +813,7 @@ class UserNotificationService:
                 # is built fresh per call, so an origin never leaks from the caller.
                 "run_origin": f"background:{origin_detail or kind.value}",
                 **({"run_fire_key": fire_key} if fire_key else {}),
+                **({TURN_EVENT_KEY: turn_event.to_context()} if turn_event is not None else {}),
                 # A reminder may end with no reply (its framing says so); the agent then keeps text beside an empty
                 # answer from becoming the reply and logs the empty end at INFO. No other kind may end silent.
                 **({"silence_allowed": True} if kind is NotificationKind.REMINDER else {}),

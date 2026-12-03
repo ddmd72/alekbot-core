@@ -20,7 +20,7 @@ from ..ports.workspace_store_port import WorkspaceStorePort
 from ..services.channel_binding_service import ChannelBindingService
 from ..services.project_close_reminders import ProjectCloseReminders
 from ..services.project_command_service import ProjectCommandService
-from ..services.project_draft_service import ProjectDraftApplier, ProjectDraftService
+from ..services.project_draft_service import ProjectDraftApplier, ProjectDraftEvents, ProjectDraftService
 from ..services.project_management_service import ProjectManagementService
 from ..services.project_text_service import ProjectTextService
 from ..services.workspace_service import WorkspaceService
@@ -52,9 +52,11 @@ class ProjectManagementDeps:
 
 def build_project_drafts(db_client: Any, env_config: EnvironmentConfig, projects: Projects, *,
                          workspace: Optional[WorkspaceService], workspace_store: Optional[WorkspaceStorePort],
-                         security: SecurityPort, management: Optional[ProjectManagementDeps] = None) -> ProjectDrafts:
+                         security: SecurityPort, management: Optional[ProjectManagementDeps] = None,
+                         events: Optional[ProjectDraftEvents] = None) -> ProjectDrafts:
     """One draft repository shared by the drafters and the save; `security` is the container's one shared stateless
-    port. A later kind adds its applier to the save's map here."""
+    port; `events` queues the turn after a save (None, no task queue: no such turn). A later kind adds its applier to
+    the save's map here."""
     if workspace is None or workspace_store is None:
         return ProjectDrafts()
     drafts = FirestoreProjectDraftRepository(db_client, env_config)
@@ -70,6 +72,7 @@ def build_project_drafts(db_client: Any, env_config: EnvironmentConfig, projects
             catalogue=management.catalogue, main_setting=management.main_setting,
             close_reminders=management.close_reminders)
         for kind in (ProjectDraftKind.CREATE, ProjectDraftKind.BIND, ProjectDraftKind.ATTACH, ProjectDraftKind.DETACH,
-                     ProjectDraftKind.MODEL, ProjectDraftKind.UNBIND, ProjectDraftKind.ARCHIVE):
+                     ProjectDraftKind.MODEL, ProjectDraftKind.UNBIND, ProjectDraftKind.ARCHIVE, ProjectDraftKind.RENAME):
             appliers[kind] = manager
-    return ProjectDrafts(texts=texts, service=ProjectDraftService(drafts, appliers=appliers), management=manager)
+    return ProjectDrafts(texts=texts, service=ProjectDraftService(drafts, appliers=appliers, events=events),
+                         management=manager)

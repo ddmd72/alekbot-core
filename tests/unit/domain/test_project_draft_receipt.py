@@ -123,7 +123,7 @@ def test_a_new_project_files_its_brief_and_lists_each_choice_with_its_reason_and
     notice, command = render(draft_data(_new(), "ef56", "Brief"), strings)
     assert notice.text == NEW_BRIEF and notice.filename == "herb-bed-brief.md"
     assert notice.message.split("\n") == [
-        strings(UIMessage.PROJECT_NEW_DRAFT_HERE).format(slug="herb-bed", heading="Brief"),
+        strings(UIMessage.PROJECT_NEW_DRAFT_HERE).format(slug="herb-bed", project="`herb-bed`", heading="Brief"),
         "Type: goal. Why: It ends with the bed planted.",
         "Modules: catalogue:kind=plants,fields=bed,sown. Why: You track each plant.",
         "Model: claude · eco · low; cost low, x0.5 the price of your main setting. Why: Routine notes need no large "
@@ -135,7 +135,8 @@ def test_a_new_project_files_its_brief_and_lists_each_choice_with_its_reason_and
 def test_a_new_project_without_a_channel_or_a_price_says_so():
     notice, _ = render(draft_data(_new(channel=None, ratio=None, cost_class=None), "ef56", "Brief"), strings)
     lines = notice.message.split("\n")
-    assert lines[0] == strings(UIMessage.PROJECT_NEW_DRAFT_NO_CHANNEL).format(slug="herb-bed", heading="Brief")
+    assert lines[0] == strings(UIMessage.PROJECT_NEW_DRAFT_NO_CHANNEL).format(slug="herb-bed", project="`herb-bed`",
+                                                                      heading="Brief")
     # An unknown ratio drops the ratio clause (PROJECT_RATIO_CLAUSE, f1ba9ea50) instead of showing "? the price".
     assert "; cost unknown. Why: " in lines[3] and "the price" not in lines[3] and "?" not in lines[3]
 
@@ -151,7 +152,7 @@ def test_a_bind_has_no_file_and_names_the_project_and_the_reason():
     notice, command = render(draft_data(_bind(), "gh78"), strings)
     assert notice.text == ""
     assert notice.message == strings(UIMessage.PROJECT_BIND_DRAFT).format(
-        slug="herb-bed", reason="You said this channel is for the herb bed.")
+        slug="herb-bed", project="`herb-bed`", reason="You said this channel is for the herb bed.")
     assert command == "`$project save gh78`"
 
 
@@ -313,7 +314,7 @@ def test_a_close_is_stored_by_its_kind_and_shows_its_outcome_and_a_close_button(
     notice, command = render(draft_data(draft, "ab12"), strings)
     assert notice.text == "" and command == "`$project save ab12`"
     assert notice.message.split("\n") == [
-        line.format(slug="garden-plan", outcome="reached", reason="The bed is planted.")
+        line.format(slug="garden-plan", project="`garden-plan`", outcome="reached", reason="The bed is planted.")
         for line in strings(UIMessage.PROJECT_CLOSE_DRAFT).split("\n")]
     assert draft_button_label(draft) is UIMessage.PROJECT_CLOSE_BUTTON is button_label("archive")
 
@@ -323,7 +324,49 @@ def test_a_bind_of_a_closed_project_is_shown_as_its_reopen():
     data = draft_data(_reopen_draft(), "cd34")
     notice, _ = render(data, strings)
     assert notice.message == text(UIMessage.PROJECT_REOPEN_DRAFT,
-                                  {"slug": "garden-plan", "reason": "This channel is for the garden."})
+                                  {"slug": "garden-plan", "project": "`garden-plan`",
+                                   "reason": "This channel is for the garden."})
     assert draft_button_label(_reopen_draft()) is UIMessage.PROJECT_REOPEN_BUTTON
     assert button_label("bind", True, data["reopens"]) is UIMessage.PROJECT_REOPEN_BUTTON
     assert button_label("bind") is UIMessage.PROJECT_BIND_HERE_BUTTON
+
+
+# --- names: the project as the owner knows it, and the rename -------------------------------------------------------
+
+from src.domain.project_proposal import RenamePayload  # noqa: E402
+
+
+def test_a_titled_project_is_named_title_first_and_a_new_ones_aliases_get_their_own_line():
+    titled = _new().model_copy(update={"title": "Herb bed", "payload": _new().payload.model_copy(
+        update={"title": "Herb bed", "aliases": ["herbs", "the bed"]})})
+    notice, _ = render(draft_data(titled, "ef56", "Brief"), strings)
+    lines = notice.message.split("\n")
+    assert lines[0].startswith("Proposal: a new project Herb bed (`herb-bed`), with this channel as its workroom.")
+    assert lines[-1] == "Also called: herbs, the bed"
+    bind = _bind().model_copy(update={"title": "Herb bed"})
+    notice, _ = render(draft_data(bind, "gh78"), strings)
+    assert notice.message.startswith("Proposal: make this channel the workroom of your project Herb bed (`herb-bed`).")
+    untitled, _ = render(draft_data(_bind(), "gh78"), strings)
+    assert untitled.message.startswith("Proposal: make this channel the workroom of your project `herb-bed`.")
+    assert "Also called" not in render(draft_data(_new(), "ef56", "Brief"), strings)[0].message
+
+
+def _rename(aliases=("shed",)) -> ProjectDraft:
+    return ProjectDraft(user_id="u1", slug="garden-shed", kind=ProjectDraftKind.RENAME, origin=DraftOrigin.MODEL,
+                        reason="You call it the tool shed now.", generation=2, title="Garden shed",
+                        payload=RenamePayload(title="Tool shed", aliases=list(aliases), previous_title="Garden shed",
+                                              previous_aliases=["shed"], channel_id=None, origin="slack:D0DM1"))
+
+
+def test_a_rename_shows_the_new_names_and_what_stays_with_a_rename_button():
+    draft = _rename()
+    assert ProjectDraft(**draft.model_dump()) == draft
+    notice, command = render(draft_data(draft, "ab12"), strings)
+    assert notice.text == "" and command == "`$project save ab12`"
+    assert notice.message.split("\n") == [
+        "Proposal: rename project Garden shed (`garden-shed`). Its title becomes «Tool shed»; the other names it "
+        "answers to: shed. Why: You call it the tool shed now.",
+        "Its id `garden-shed`, its files under `projects/garden-shed/` and its channel stay as they are. Nothing changes "
+        "until you press «Rename» or paste the command that follows."]
+    assert "the other names it answers to: none." in render(draft_data(_rename(()), "ab12"), strings)[0].message
+    assert draft_button_label(draft) is UIMessage.PROJECT_RENAME_BUTTON is button_label("rename")

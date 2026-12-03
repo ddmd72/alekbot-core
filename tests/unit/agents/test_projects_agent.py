@@ -27,6 +27,15 @@ from tests.support.scripted_llm import RoutedLLM, ScriptedLLM, execution_context
 from tests.support.tool_e2e import StubPromptBuilder
 from tests.support.tool_fields import unused
 
+# A model's new-project call carries a title: the tool refuses one without it. The service does not (a `$project`
+# command creates an untitled project), so `new_args` stays untitled for the direct service calls.
+TITLE = "Kitchen herbs"
+
+
+def model_args(**over: Any) -> Dict[str, Any]:
+    """`new_args` as the model sends them to propose_new_project: with a title."""
+    return new_args(**{"title": TITLE, **over})
+
 PROMPT = "PROJECTS SPECIALIST PROMPT"
 INSTRUCTION = "I want to plan a herb bed by May and remember what each herb needs."
 _KEEP = object()
@@ -155,12 +164,13 @@ async def test_a_correction_reads_the_places_open_proposal_where_the_turn_is(wor
 
 @pytest.mark.parametrize("channel, channel_type, bound, names", [
     (P1, "channel", False, ["get_project", "list_projects", "propose_new_project", "propose_bind"]),
-    # A project's close (ENGINEERING.md § 9) is offered in the main chat, by the project's name, and in its own channel.
-    (DM, "im", False, ["get_project", "list_projects", "propose_new_project", "propose_close"]),
+    # A project's close (ENGINEERING.md § 9) and its rename (§ 8 "Names") are offered in the main chat, by the project's
+    # name, and in its own channel, the rename last.
+    (DM, "im", False, ["get_project", "list_projects", "propose_new_project", "propose_close", "propose_rename"]),
     # S2-S5 (alek-ops design project_conversational_management.md): the project's own channel offers its four changes,
     # then its close.
     (P2, "channel", True, ["get_project", "list_projects", "propose_module_attach", "propose_module_detach",
-                           "propose_model", "propose_unbind", "propose_close"]),
+                           "propose_model", "propose_unbind", "propose_close", "propose_rename"]),
 ])
 async def test_a_place_offers_its_own_tools(world, channel, channel_type, bound, names):
     if bound:
@@ -173,7 +183,7 @@ async def test_a_place_offers_its_own_tools(world, channel, channel_type, bound,
 # ------------------------------------------------------------------------------------------------ the run
 
 async def test_a_proposal_is_stored_and_posted_and_the_answer_carries_every_result_and_the_note(world):
-    llm = ScriptedLLM([tools(("propose_new_project", new_args())), text("I proposed a herb-bed goal.")])
+    llm = ScriptedLLM([tools(("propose_new_project", model_args())), text("I proposed a herb-bed goal.")])
     response = await rig(llm, world).execute(message())
     [item] = response.delivery_items
     assert (item.type, item.data["code"], item.data["text"]) == (PROJECT_DRAFT_DELIVERY, "ab12", new_args()["brief"])
@@ -186,7 +196,7 @@ async def test_a_proposal_is_stored_and_posted_and_the_answer_carries_every_resu
 
 
 async def test_a_refused_proposal_reaches_the_model_and_posts_nothing(world):
-    llm = ScriptedLLM([tools(("propose_new_project", new_args(slug="Bad Name"))), text("The name was refused.")])
+    llm = ScriptedLLM([tools(("propose_new_project", model_args(slug="Bad Name"))), text("The name was refused.")])
     response = await rig(llm, world).execute(message())
     (_, result), = tool_results(llm)
     assert result.startswith("Tool note: proposal refused") and response.delivery_items == []
@@ -195,8 +205,8 @@ async def test_a_refused_proposal_reaches_the_model_and_posts_nothing(world):
 
 async def test_reads_and_a_bind_go_through_the_service(world):
     await world.existing(bound_channel=P2)
-    llm = ScriptedLLM([tools(("get_project", {"slug": SLUG}), ("list_projects", {})),
-                       tools(("propose_bind", {"slug": SLUG, "reason": "You said this channel is for it."})),
+    llm = ScriptedLLM([tools(("get_project", {"project": SLUG}), ("list_projects", {})),
+                       tools(("propose_bind", {"project": SLUG, "reason": "You said this channel is for it."})),
                        text("Proposed to bind.")])
     response = await rig(llm, world).execute(message())
     results = dict(tool_results(llm))
@@ -221,7 +231,7 @@ async def test_a_run_past_its_soft_deadline_answers_from_what_ran(world):
 
 
 async def test_a_model_error_after_a_proposal_still_posts_it(world):
-    llm = ScriptedLLM([tools(("propose_new_project", new_args())), RuntimeError("model down"),
+    llm = ScriptedLLM([tools(("propose_new_project", model_args())), RuntimeError("model down"),
                        RuntimeError("model down"), RuntimeError("model down")])
     response = await rig(llm, world).execute(message())
     assert [i.data["code"] for i in response.delivery_items] == ["ab12"]
@@ -235,14 +245,14 @@ def test_an_answer_with_nothing_in_it_says_so():
 # ------------------------------------------------------------------------------------------------ malformed calls, failing stores
 
 async def test_malformed_tool_arguments_are_refused_and_store_nothing(world):
-    llm = ScriptedLLM([tools(("propose_new_project", new_args(modules="learning")),
-                             ("propose_new_project", new_args(thinking_effort=3)),
-                             ("propose_bind", {"slug": SLUG, "reason": 7})),
+    llm = ScriptedLLM([tools(("propose_new_project", model_args(modules="learning")),
+                             ("propose_new_project", model_args(thinking_effort=3)),
+                             ("propose_bind", {"project": SLUG, "reason": 7})),
                        text("Nothing proposed.")])
     response = await rig(llm, world).execute(message())
     results = [r for _, r in tool_results(llm)]
     assert [r.startswith("Tool note: proposal refused") for r in results] == [True, True, True]
-    assert "modules a list" in results[0] and "thinking_effort" in results[1] and "slug and reason" in results[2]
+    assert "modules a list" in results[0] and "thinking_effort" in results[1] and "project and reason" in results[2]
     assert world.stored_drafts() == {} and response.delivery_items == []
 
 
@@ -255,9 +265,9 @@ async def test_a_store_or_read_that_fails_is_a_tool_error_not_a_proposal(world):
     world.drafts.create_draft = boom
     world.store.get_snapshot = boom
     world.service.project_view = boom
-    llm = ScriptedLLM([tools(("propose_new_project", new_args(slug="pond-plan")),
-                             ("propose_bind", {"slug": SLUG, "reason": "You said so."}),
-                             ("get_project", {"slug": SLUG})),
+    llm = ScriptedLLM([tools(("propose_new_project", model_args(slug="pond-plan")),
+                             ("propose_bind", {"project": SLUG, "reason": "You said so."}),
+                             ("get_project", {"project": SLUG})),
                        text("Something failed.")])
     response = await rig(llm, world).execute(message())
     assert [r for _, r in tool_results(llm)] == ["Tool error: the proposal could not be stored.",
@@ -277,7 +287,7 @@ async def test_the_projects_channel_offers_the_reads_and_the_changes_of_that_pro
     llm = ScriptedLLM([text("ok")])
     await rig(llm, world).execute(message(channel=P2))
     assert _tool_names(llm) == ["get_project", "list_projects", "propose_module_attach", "propose_module_detach",
-                                "propose_model", "propose_unbind", "propose_close"]
+                                "propose_model", "propose_unbind", "propose_close", "propose_rename"]
 
 
 async def test_each_change_is_stored_and_posted_with_its_kind(world):
@@ -329,7 +339,7 @@ async def test_a_change_the_store_cannot_keep_is_a_tool_error(world):
 # ------------------------------------------------------------------------------------------------ every tool field reaches the draft (P14)
 
 NEW_PROJECT_CALL: Dict[str, Any] = {
-    "slug": SLUG, "project_type": "goal",
+    "slug": SLUG, "title": TITLE, "project_type": "goal",
     "modules": [{"name": "catalogue", "params": [{"name": "kind", "values": ["herb"]},
                                                  {"name": "fields", "values": ["sun", "water"]}]}],
     "brief": "Purpose: a herb bed by May.\nDone when: the bed is planted.\nOut of scope: -\nConstraints: -",
@@ -337,7 +347,7 @@ NEW_PROJECT_CALL: Dict[str, Any] = {
     "type_reason": "It ends once the bed is planted.", "modules_reason": "You keep naming herbs and their needs.",
     "model_reason": "Short notes need no large model.",
 }
-BIND_CALL: Dict[str, Any] = {"slug": SLUG, "reason": "You said this channel is for the herb bed."}
+BIND_CALL: Dict[str, Any] = {"project": SLUG, "reason": "You said this channel is for the herb bed."}
 
 
 async def test_every_field_of_a_new_project_proposal_is_stored_in_its_draft(world):
@@ -367,7 +377,8 @@ async def test_every_field_of_a_bind_proposal_is_stored_in_its_draft(world):
 
 
 def test_the_scripted_calls_use_every_declared_field():
-    assert unused("projects", "propose_new_project", [NEW_PROJECT_CALL]) == []
+    # NAMED_PROJECT_CALL (names, below) sends the optional title and aliases NEW_PROJECT_CALL leaves out.
+    assert unused("projects", "propose_new_project", [NEW_PROJECT_CALL, NAMED_PROJECT_CALL]) == []
     assert unused("projects", "propose_bind", [BIND_CALL]) == []
 
 
@@ -433,7 +444,7 @@ async def test_a_close_is_offered_in_the_projects_channel_and_the_main_chat_only
         offered[channel] = "propose_close" in _tool_names(llm)
         if channel == DM:
             [close] = [t for t in llm.requests[0].tools if t["name"] == "propose_close"]
-            assert "slug" in close["parameters"]["required"]
+            assert "project" in close["parameters"]["required"]
     assert offered == {P2: True, DM: True, P1: False}
 
 
@@ -445,7 +456,7 @@ async def test_every_field_of_a_close_proposal_is_stored_in_its_draft(world):
     assert (draft["kind"], draft["slug"], draft["reason"]) == ("archive", SLUG, CLOSE_CALL["reason"])
     assert (draft["payload"]["outcome"], draft["payload"]["channel_id"]) == ("reached", P2)
     assert [i.data["kind"] for i in response.delivery_items] == ["archive"]
-    llm2 = ScriptedLLM([tools(("propose_close", {**CLOSE_CALL, "outcome": "dropped", "slug": SLUG})),
+    llm2 = ScriptedLLM([tools(("propose_close", {**CLOSE_CALL, "outcome": "dropped", "project": SLUG})),
                         text("Proposed.")])
     await rig(llm2, world).execute(message(channel=DM, channel_type="im"))
     [by_name] = [d for d in world.stored_drafts().values() if d["payload"]["outcome"] == "dropped"]
@@ -455,3 +466,62 @@ async def test_every_field_of_a_close_proposal_is_stored_in_its_draft(world):
 
 def test_the_close_call_uses_every_declared_field():
     assert unused("projects", "propose_close", [CLOSE_CALL]) == []
+
+
+# ------------------------------------------------------------------------------------------------ names (P14)
+
+NAMED_PROJECT_CALL: Dict[str, Any] = {**NEW_PROJECT_CALL, "slug": "garden-shed", "title": "Garden shed",
+                                      "aliases": ["shed", "the hut"]}
+RENAME_CALL: Dict[str, Any] = {"title": "Herb bed", "aliases": ["herbs"], "reason": "You call it the herb bed."}
+
+
+async def test_the_title_and_aliases_of_a_new_project_proposal_are_stored_in_its_draft(world):
+    llm = ScriptedLLM([tools(("propose_new_project", NAMED_PROJECT_CALL)), text("Proposed.")])
+    await rig(llm, world).execute(message())
+    draft = world.stored_drafts()["u1:ab12"]
+    assert (draft["slug"], draft["title"]) == ("garden-shed", NAMED_PROJECT_CALL["title"])
+    assert (draft["payload"]["title"], draft["payload"]["aliases"]) == (
+        NAMED_PROJECT_CALL["title"], NAMED_PROJECT_CALL["aliases"])
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+async def test_every_field_of_a_rename_proposal_is_stored_in_its_draft(world):
+    await world.existing(bound_channel=P2)
+    llm = ScriptedLLM([tools(("propose_rename", RENAME_CALL)), text("Proposed.")])
+    await rig(llm, world).execute(message(channel=P2))
+    [draft] = world.stored_drafts().values()
+    assert (draft["kind"], draft["slug"], draft["reason"]) == ("rename", SLUG, RENAME_CALL["reason"])
+    assert (draft["payload"]["title"], draft["payload"]["aliases"]) == (RENAME_CALL["title"], RENAME_CALL["aliases"])
+    assert (draft["payload"]["previous_title"], draft["payload"]["previous_aliases"]) == (None, [])
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+async def test_a_rename_is_offered_in_the_projects_channel_and_the_main_chat_only(world):
+    await world.existing(bound_channel=P2)
+    offered = {}
+    for channel, channel_type in ((P2, "channel"), (DM, "im"), (P1, "channel")):
+        llm = ScriptedLLM([text("ok")])
+        await rig(llm, world).execute(message(channel=channel, channel_type=channel_type))
+        offered[channel] = "propose_rename" in _tool_names(llm)
+        if channel == DM:
+            [rename] = [t for t in llm.requests[0].tools if t["name"] == "propose_rename"]
+            assert "project" in rename["parameters"]["required"]
+    assert offered == {P2: True, DM: True, P1: False}
+
+
+@pytest.mark.parametrize("call, line", [
+    ({**NAMED_PROJECT_CALL, "title": 7}, "title must be text"),
+    ({**NAMED_PROJECT_CALL, "aliases": "shed"}, "aliases must be a list of texts"),
+    ({k: v for k, v in NAMED_PROJECT_CALL.items() if k != "title"}, "title is missing: add the project's title"),
+    ({**NAMED_PROJECT_CALL, "title": "  "}, "title is missing: add the project's title"),
+])
+async def test_names_missing_or_of_the_wrong_type_are_refused_before_anything_is_stored(world, call, line):
+    llm = ScriptedLLM([tools(("propose_new_project", call)), text("Refused.")])
+    await rig(llm, world).execute(message())
+    assert world.stored_drafts() == {}
+    assert any(line in str(result) for _, result in tool_results(llm))
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+def test_the_rename_call_uses_every_declared_field():
+    assert unused("projects", "propose_rename", [RENAME_CALL]) == []

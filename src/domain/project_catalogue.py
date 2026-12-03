@@ -77,6 +77,11 @@ def _type_lines(name: str, package: TypePackage) -> List[str]:
     start = section_text(package.skeleton.get(_STATE_FILE, ""), pack.brief_heading)
     shape = f", which starts as: {' | '.join(start.splitlines())}" if start else ""
     lines.append(f"  Its owner-only section is '{pack.brief_heading}'{shape}.")
+    if start:
+        # The shape is joined into one line to fit the catalogue; a proposal copying that layout came out unreadable.
+        lines.append(f"  ' | ' only separates the fields here. In the {pack.brief_heading} each field starts its own "
+                     f"line with its name, in this order, and its content may run over several lines, several "
+                     f"items listed one per line.")
     started = {params.get(_KIND_PARAM) for _, params in pack.start_modules}
     if pack.start_modules:
         modules = "; ".join(_start_module(name, params) for name, params in pack.start_modules)

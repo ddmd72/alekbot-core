@@ -359,6 +359,10 @@ class UIMessage(Enum):
     PROJECT_REOPEN_DRAFT = "project_reopen_draft"
     PROJECT_REOPEN_BUTTON = "project_reopen_button"
     PROJECT_REOPENED = "project_reopened"
+    PROJECT_RENAME_DRAFT = "project_rename_draft"
+    PROJECT_RENAME_BUTTON = "project_rename_button"
+    PROJECT_RENAMED = "project_renamed"
+    PROJECT_NEW_ALIASES_LINE = "project_new_aliases_line"
     PROJECT_CLOSED_REMINDERS = "project_closed_reminders"
     PROJECT_CLOSED_REMINDER_ONCE = "project_closed_reminder_once"
     PROJECT_CLOSED_REMINDER_REPEATS = "project_closed_reminder_repeats"
@@ -379,6 +383,7 @@ class UIMessage(Enum):
     PROJECT_DRAFT_REJECTED = "project_draft_rejected"
     PROJECT_DRAFT_UNAVAILABLE = "project_draft_unavailable"
     PROJECT_DRAFT_DELIVERY_FAILED = "project_draft_delivery_failed"
+    PROJECT_DRAFT_FILE_FALLBACK = "project_draft_file_fallback"
     PROJECT_FOLD_WARN_DRAFT_DROPPED = "project_fold_warn_draft_dropped"
     # An owner turn in a project channel whose project record could not be read: no model runs (the project may pin
     # its execution), the owner is told and his message is kept unanswered.

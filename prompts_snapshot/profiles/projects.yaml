@@ -4,6 +4,9 @@ tokens:
   COGNITIVE_PROCESS_PROJECTS:
     non_overridable: true
     order: 10
+  LANG_MIRROR:
+    non_overridable: false
+    order: 300
   OUTPUT_FORMAT_PROJECTS:
     non_overridable: true
     order: 30
