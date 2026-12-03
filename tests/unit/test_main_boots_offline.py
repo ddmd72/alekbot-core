@@ -126,6 +126,10 @@ ENQUEUE_PAYLOADS: Dict[str, dict] = {
     # The turn after a save, as `ProjectDraftEventSender` enqueues it (ENGINEERING § 7 "The turn after a save").
     "project_draft_event": {"user_id": "u1", "code": "PRJ1", "kind": "brief", "slug": "demo-project", "result": "done",
                             "outcome": "saved", "channel": "slack:C1", "changes": [], "reply": "", "model": None},
+    # A cache keep-alive ping as `ProjectKeepaliveScheduler` enqueues it (decisions/project_cache_keepalive.md); the
+    # deadline lies far ahead, so the ping reaches the project check.
+    "project_keepalive": {"user_id": "u1", "slug": "demo-project", "generation": 0, "seq": 1, "provider": "claude",
+                          "model": "claude-opus-5-5", "interval_s": 3300, "deadline": 4102444800, "ping": 1},
 }
 
 # A retired type's body that a live scheduler job still posts though the script no longer names the job (it would bring
@@ -214,6 +218,10 @@ MATRIX: Dict[str, Expect] = {
     # blueprint is not seeded, so the started turn fails and is final (the mark stays, no retry, never a 503).
     "project_draft_event": Expect(200, {"status": "told"},
                                   log="[ProjectDraft] event told: brief of demo-project for u1 (done) outcome=failed_final"),
+    # The keep-alive runner passes the user check (u1 is seeded) and finds no stored project: nothing is sent.
+    "project_keepalive": Expect(200, {"status": "no_project"},
+                                log="[ProjectKeepalive] user=u1 slug=demo-project gen=0 seq=1 ping=1 provider=claude "
+                                    "status=no_project read=0 written=0 uncached=0 next=no"),
 }
 
 

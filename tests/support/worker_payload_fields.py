@@ -42,6 +42,7 @@ from src.domain.drive_task_keys import scope_payload
 from src.domain.fact_review_task_keys import review_payload
 from src.domain.memory_inbox_task_keys import task_payload as inbox_task_payload
 from src.domain.interactive_choice import INTERACTIVE_CHOICE_TASK, InteractiveChoice
+from src.domain.project_keepalive import KEEPALIVE_TASK, KeepalivePing
 from tests.support import worker_triggers as wt
 from tests.support.worker_triggers import ROOT, SLACK_EVENT_BRANCH, WORKER_HANDLER, ExtractorError
 
@@ -68,9 +69,10 @@ DELEGATES: Dict[str, Tuple[Fn, str]] = {
         "application_graph passes slack_adapter.handle_queued_event to WorkerHandler(slack_worker=)"),
 }
 # A call that validates the whole payload into a model: its fields are the keys, all required.
-MODELS: Dict[str, "type[BaseModel]"] = {"InteractiveChoice.from_payload": InteractiveChoice}
+MODELS: Dict[str, "type[BaseModel]"] = {"InteractiveChoice.from_payload": InteractiveChoice,
+                                        "KeepalivePing.from_payload": KeepalivePing}
 # `<variable>.to_payload()` as an enqueued payload: the model it serialises, by task type.
-TO_PAYLOAD: Dict[str, "type[BaseModel]"] = {INTERACTIVE_CHOICE_TASK: InteractiveChoice}
+TO_PAYLOAD: Dict[str, "type[BaseModel]"] = {INTERACTIVE_CHOICE_TASK: InteractiveChoice, KEEPALIVE_TASK: KeepalivePing}
 
 
 def _review_payload_keys(call: ast.Call, where: str) -> Dict[str, object]:
