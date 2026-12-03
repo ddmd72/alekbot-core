@@ -59,7 +59,6 @@ writes no facts.
   the drive through a per-call token. See
   [remote MCP server](../remote_mcp_server/README.md).
 - **Places.** The owner can share a position during a call. See [geo marks](../geo_marks/README.md).
-  See [geo marks](../geo_marks/README.md).
 
 ## How it works
 
