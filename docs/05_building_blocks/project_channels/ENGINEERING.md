@@ -563,11 +563,12 @@ come back.
    row carry agent type `project_keepalive`.
 5. A ping that read no more than it wrote or sent uncached (`is_cache_miss`) ends the chain: the prefix was gone or no
    longer matches, and a chain of misses would write the whole prefix at every ping.
-6. **The idle fold ends every chain early with the default knobs.** The idle fold is enqueued after the same owner turn
-   at `PROJECT_FOLD_IDLE_S` (3300 s) and its cut starts a new generation, whose first turn writes a new prefix whatever
-   was kept warm; every later ping answers `stale_generation`. So with the defaults a Claude chain's first ping lands
-   with the fold (the one-hour entry already covers the 55 minutes) and an OpenAI chain serves pauses of 30 to 55
-   minutes only. The two-hour span pays off only with a longer idle delay (an owner decision, not taken here).
+6. **The idle fold comes after the chain.** The idle fold is enqueued after the same owner turn at
+   `PROJECT_FOLD_IDLE_S` (7500 s, 2 h 05 min; owner decision 2026-12-03) and its cut starts a new generation, whose
+   first turn writes a new prefix whatever was kept warm; a ping after it answers `stale_generation`. With the defaults
+   the fold lands after the chain's two hours, so the keep-alive serves every pause up to two hours (Claude pings at 55
+   and 110 minutes, OpenAI every 25 minutes up to 100), and the fold reads the prefix the last ping kept warm. A lower
+   `PROJECT_FOLD_IDLE_S` cuts the chain at the fold.
 
 ## Invariants and traps
 

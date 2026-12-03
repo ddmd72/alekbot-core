@@ -61,14 +61,14 @@ one-hour TTL writes at 2x, $0.32. OpenAI gpt-6.1-sol ($2): a ping $0.004; a rewr
 two Claude pings or four OpenAI pings, $0.016 either way, so one saved rewrite pays for six (OpenAI) to twenty
 (Claude) chains.
 
-## The idle fold limits it
+## The idle fold comes after it
 
-The idle fold is enqueued after the same owner turn at `PROJECT_FOLD_IDLE_S` (55 minutes by default) and its cut starts
-a new generation; the turn after a cut writes a new prefix whatever was kept warm, and every later ping is skipped
-(`stale_generation`). With the default knobs the keep-alive therefore serves OpenAI pauses of 30 to 55 minutes and adds
-nothing for Claude (its one-hour entry already covers the 55 minutes; its first ping lands with the fold). The two-hour
-span pays off only if the idle delay is raised past it, which is the owner's call (the fold reads the same cache, so a
-later fold stays warm too); the keep-alive is built so that no other change is needed then.
+The idle fold is enqueued after the same owner turn at `PROJECT_FOLD_IDLE_S` and its cut starts a new generation; the
+turn after a cut writes a new prefix whatever was kept warm, and every later ping is skipped (`stale_generation`). At
+the earlier 55-minute default the fold ended every chain before it paid off. Owner decision (2026-12-03, "да, ставь
+2:05"): the default is 2 h 05 min (7500 s), past the two-hour span. The keep-alive now serves the whole two hours
+(Claude pings at 55 and 110 minutes, OpenAI every 25 minutes up to 100), and the fold that follows reads the prefix the
+last ping kept warm. A lower `PROJECT_FOLD_IDLE_S` cuts the chain at the fold again.
 
 ## Alternatives
 

@@ -395,7 +395,7 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   `PROJECT_MODEL_FROM_NOW` there (`claim_model_notice`).
 - **`project_fold`** is enqueued by `ProjectFoldScheduler` (`docs/10_rfcs/PROJECT_CHANNELS_RFC.md` §5.5, Triggers):
   after every stored owner turn of a project's workroom the `idle` fold, delayed by `PROJECT_FOLD_IDLE_S` (default
-  3300 s), and the `ceiling` fold at once when the prompt of the turn's last model call (every input leg) was above
+  7500 s, after the `project_keepalive` chain's two hours), and the `ceiling` fold at once when the prompt of the turn's last model call (every input leg) was above
   `PROJECT_FOLD_CEILING_TOKENS` (default 150000); the owner's `$new` / `$reset` in the workroom, and his "Switch and start
   fresh" click on a model proposal, enqueue `new` at once (and acknowledge it); `unbind` is reserved for `$project off`
   and the "Unbind" click on the projects specialist's proposal, which runs the same OFF; `close` is enqueued by the

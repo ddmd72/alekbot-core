@@ -476,9 +476,9 @@ breakpoint reads exactly that. It generates nothing (Claude `max_tokens` 1; Open
 with the turn's thinking setting, and its answer is discarded. Intervals are the adapters' (`LLMPort.cache_keepalive_s`:
 Claude 55 minutes for `long`, OpenAI 25 minutes on GPT-5.6+, none for the others). A ping is skipped when the project,
 its channel, its generation, its model or the owner turn changed, when a long turn runs, past the two hours, or with
-`PROJECT_CACHE_KEEPALIVE=0`; a ping that misses the cache ends the chain. The idle fold (§5.5, 55 minutes by default)
-cuts the session and with it every chain: with the default knobs the keep-alive serves OpenAI's 30-to-55-minute pauses
-and adds nothing for Claude. Decision record: `docs/04_solution_strategy/decisions/project_cache_keepalive.md`; map:
+`PROJECT_CACHE_KEEPALIVE=0`; a ping that misses the cache ends the chain. The idle fold (§5.5, 2 h 05 min by default, delta
+below) comes after the two hours, so the keep-alive serves every pause up to them and the fold reads a warm prefix; a
+lower `PROJECT_FOLD_IDLE_S` cuts every chain at the fold. Decision record: `docs/04_solution_strategy/decisions/project_cache_keepalive.md`; map:
 `docs/05_building_blocks/project_channels/ENGINEERING.md` § 10.
 
 ### 5.5 The fold
@@ -488,7 +488,7 @@ Every trigger enqueues the same `project_fold` task type; the payload names the 
 `unbind`), and the dedup key includes it: `"{project}:{generation}:{trigger}:{seq}"`. Only the idle trigger checks
 whether it was superseded.
 1. *Idle.* At the end of every owner turn the handler enqueues the task delayed by `PROJECT_FOLD_IDLE_S` (default
-   55 minutes, an `os.getenv` knob). On arrival the task re-reads the project record and returns `superseded` (200)
+   2 h 05 min, 7500 s, an `os.getenv` knob; delta below). On arrival the task re-reads the project record and returns `superseded` (200)
    when a later owner turn started or an owner turn is in progress, exactly as `MemoryInboxFinalTask` returns
    `not_due`. Activity is the start of an owner turn; member turns and background turns are not activity.
 2. *Ceiling.* At turn end, if the prompt size of the turn's last LLM call exceeds `PROJECT_FOLD_CEILING_TOKENS`
@@ -498,6 +498,13 @@ whether it was superseded.
 3. *Command.* `$new` in a project channel folds now (trigger `new`): `_new_topic_takes_effect` returns false for a
    project binding, and the command enqueues the fold instead of writing a new-topic marker. `$project off` folds
    before unbinding (trigger `unbind`).
+
+**Delta (2026-12-03, the idle delay).** The idle delay was 55 minutes (3300 s); owner decision 2026-12-03 moves it to
+2 h 05 min (7500 s). The cut starts a new generation, whose first turn writes a new prefix, so a fold at 55 minutes
+made the two-hour cache keep-alive (§5.4 delta) nearly useless: it ended every chain before its first Claude ping
+mattered and after OpenAI's second. At 2 h 05 min the fold comes after the chain's last ping, every pause up to two
+hours stays in one generation with a warm prefix, and the fold itself reads the prefix the last ping refreshed. The
+cost is that a session grows longer between idle folds; the ceiling fold (below) still bounds its size.
 
 **Correctness does not rest on the task queue.** A fold can be delivered twice (the worker claim fails open and is
 released on a 5xx or 429). Every fold carries a fold id (`"{project}:{generation}"`); every write it makes is stamped
