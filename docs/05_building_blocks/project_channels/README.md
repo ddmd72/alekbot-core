@@ -77,7 +77,7 @@ the first message after a switch the assistant says which model it now runs on. 
 keeps returning to something a module would keep.
 
 A project has a fixed id, the short Latin name of its folder, and a title in the owner's own words, which he reads
-first wherever the project is named ("Garden shed (`garden-shed`)"), plus a few other names he uses for it. He can name
+first wherever the project is named (the title, then the id in brackets), plus a few other names he uses for it. He can name
 a project by any of these from any chat; when his words fit no project exactly, the assistant asks which one he means
 instead of guessing. No two of his projects share a name, closed ones included. In the project's channel or the main
 chat he can ask for a new title or other names ("Rename"): only the names change, never the id, the files or the

@@ -24,8 +24,6 @@ covers:
   src/services/project_fold_task.py
   src/services/project_fold_scheduler.py
   src/domain/project_fold_task_keys.py
-  src/services/project_draft_event_task.py
-  src/services/project_draft_event_sender.py
   scripts/infrastructure/cloudbuild_scheduler_jobs.sh
   scripts/infrastructure/setup-daily-email-review-scheduler.sh
   src/services/background_empty_answer_reporter.py
