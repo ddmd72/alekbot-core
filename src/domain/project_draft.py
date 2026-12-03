@@ -10,7 +10,8 @@ Kinds today: `brief` and `rules`, the owner's texts (payload `OwnerTextPayload`,
 projects specialist's proposals (payloads in `domain.project_proposal`): `create`, a new project, and `bind`, a channel
 bound to an existing one (`NewProjectPayload`, `BindPayload`); `attach` and `detach`, a module added to or removed from
 a project (`ModulePayload`); `model`, the project's model switched (`ModelPayload`); `unbind`, the project's channel
-made an ordinary chat again (`UnbindPayload`); `archive`, the project closed by the owner (`ArchivePayload`). A new
+made an ordinary chat again (`UnbindPayload`); `archive`, the project closed by the owner (`ArchivePayload`); `rename`,
+the project's title and aliases set (`RenamePayload`). A new
 kind adds a member here, a payload model (in `_PAYLOADS`) and an applier; nothing else on the path changes.
 
 A save may carry an option the kind offers as a second button (`SAVE_OPTIONS`): a `model` draft's `fresh` switches and
@@ -44,6 +45,7 @@ from .project_proposal import (
     ModelPayload,
     ModulePayload,
     NewProjectPayload,
+    RenamePayload,
     UnbindPayload,
 )
 
@@ -52,7 +54,7 @@ class ProjectDraftKind(str, Enum):
     """What a draft changes. `brief` and `rules` replace one of the owner's texts (the values equal
     `OwnerTextTarget`'s); `create` makes a new project, `bind` binds a channel to an existing one; `attach` and `detach`
     add or remove a module; `model` switches the project's model; `unbind` makes its channel an ordinary chat again;
-    `archive` closes the project."""
+    `archive` closes the project; `rename` sets its title and aliases."""
     BRIEF = "brief"
     RULES = "rules"
     CREATE = "create"
@@ -62,6 +64,7 @@ class ProjectDraftKind(str, Enum):
     MODEL = "model"
     UNBIND = "unbind"
     ARCHIVE = "archive"
+    RENAME = "rename"
 
 
 class DraftOrigin(str, Enum):
@@ -91,13 +94,13 @@ class SaveOutcome(str, Enum):
 
 
 Payload = Union[OwnerTextPayload, NewProjectPayload, BindPayload, ModulePayload, ModelPayload, UnbindPayload,
-                ArchivePayload]
+                ArchivePayload, RenamePayload]
 _PAYLOADS: Dict[ProjectDraftKind, Type[BaseModel]] = {
     ProjectDraftKind.BRIEF: OwnerTextPayload, ProjectDraftKind.RULES: OwnerTextPayload,
     ProjectDraftKind.CREATE: NewProjectPayload, ProjectDraftKind.BIND: BindPayload,
     ProjectDraftKind.ATTACH: ModulePayload, ProjectDraftKind.DETACH: ModulePayload,
     ProjectDraftKind.MODEL: ModelPayload, ProjectDraftKind.UNBIND: UnbindPayload,
-    ProjectDraftKind.ARCHIVE: ArchivePayload,
+    ProjectDraftKind.ARCHIVE: ArchivePayload, ProjectDraftKind.RENAME: RenamePayload,
 }
 
 FRESH_START: Final[str] = "fresh"
@@ -107,7 +110,8 @@ SAVE_OPTIONS: Dict[ProjectDraftKind, FrozenSet[str]] = {ProjectDraftKind.MODEL: 
 
 class ProjectDraft(BaseModel):
     """A stored draft of one change to one project. `generation` is the project session's generation when it was
-    drafted (for the logs; 0 for a proposal made outside a project); `fold_id` names the fold that proposed it;
+    drafted (for the logs; 0 for a proposal made outside a project); `fold_id` names the fold that proposed it; `title`
+    is what the owner called the project then (or will call it, for a new one), so the notice names it as he knows it;
     `payload` is the kind's own data, read by the kind (`_PAYLOADS`): a payload of another kind's shape is refused."""
     model_config = ConfigDict(extra="forbid")
     user_id: str
@@ -118,6 +122,7 @@ class ProjectDraft(BaseModel):
     generation: int
     fold_id: Optional[str] = None
     payload: Payload
+    title: Optional[str] = None     # the project's title when drafted, for display only (None: shown by its slug)
 
     @model_validator(mode="before")
     @classmethod

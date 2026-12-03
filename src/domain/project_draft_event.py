@@ -46,7 +46,7 @@ from .project import is_valid_slug
 from .project_draft import ProjectDraft, ProjectDraftKind, SaveOutcome, SaveRefusal
 from .project_draft_receipt import render_model, render_module
 from .project_owner_text import OwnerTextPayload
-from .project_proposal import BindPayload, ModelPayload, ModulePayload, NewProjectPayload
+from .project_proposal import BindPayload, ModelPayload, ModulePayload, NewProjectPayload, RenamePayload
 
 # The `notify` origin of the event's turn: its context carries run_origin "background:project_draft_event".
 DRAFT_EVENT_ORIGIN: Final[str] = "project_draft_event"
@@ -136,6 +136,10 @@ def change_lines(draft: ProjectDraft, result: DraftEventResult, outcome: str) ->
     if isinstance(payload, ModelPayload):
         return [f"Project {slug} runs on {render_model(payload.execution)} instead of "
                 f"{render_model(payload.previous)}, from this turn on."]
+    if isinstance(payload, RenamePayload):
+        aliases = ", ".join(payload.aliases) or "none"
+        return [f"Project {slug} is now called {payload.title}; its other names: {aliases}. Its id, files and channel "
+                f"are unchanged."]
     if isinstance(payload, OwnerTextPayload):
         part = "rules" if draft.kind is ProjectDraftKind.RULES else payload.heading
         when = ("in force once the fold now running is cut" if outcome == SaveOutcome.SAVED_NEXT_FOLD.value

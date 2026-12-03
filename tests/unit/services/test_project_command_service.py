@@ -1232,3 +1232,46 @@ async def test_list_with_only_closed_projects_says_none_is_open(world):
     reply = await world.run("project list", channel=DM)
     assert fields(reply, M.PROJECT_LIST)["projects"] is M.PROJECT_LIST_EMPTY
     assert reply.messages() == (M.PROJECT_LIST, M.PROJECT_LIST_ARCHIVED)
+
+
+# ------------------------------------------------------------------------------------------------ names (title first)
+
+CLOSED_AT = datetime(2026, 12, 3, 9, 0, tzinfo=timezone.utc)
+
+def _rendered(reply: ProjectReply) -> str:
+    from src.locales import en
+
+    def text(message: UIMessage, values) -> str:
+        return en.UI_STRINGS[message.value].format(**values)
+    return reply.render(text)
+
+
+async def test_a_titled_project_is_shown_title_first_and_an_untitled_one_by_its_id_alone(world):
+    from src.domain.project import ProjectArchive
+    from src.domain.project_proposal import NewProject
+    shed = NewProject(project_type="goal", modules=(), brief="Purpose: a dry garden shed.", execution=SETTING,
+                      title="Garden shed", aliases=("shed",))
+    made = await world.service.create_unbound("u1", "garden-shed", shed)
+    assert made.done and "Project Garden shed (`garden-shed`) (`goal + " in _rendered(made.reply)
+    stored = await world.store.get_project("u1", "garden-shed")
+    assert (stored.title, stored.aliases) == ("Garden shed", ["shed"])
+    await world.sessions.create_project("u1", "herb-bed", "area", SETTING)          # made before titles
+    trip = NewProject(project_type="goal", modules=(), brief="Purpose: a weekend away.", execution=SETTING,
+                      title="Weekend in Coimbra")
+    await world.service.create_unbound("u1", "coimbra-weekend", trip)
+    await world.store.archive_project("u1", "coimbra-weekend", ProjectArchive(outcome="reached", archived_at=CLOSED_AT))
+    listed = _rendered(await world.run("project list", channel=DM))
+    assert "- Garden shed (`garden-shed`) (`goal + " in listed
+    assert "- `herb-bed` (`area`) — " in listed                                    # byte for byte as before titles
+    assert "- Weekend in Coimbra (`coimbra-weekend`) (`goal + " in listed
+
+
+async def test_the_status_and_the_bind_reply_name_the_project_by_its_title(world):
+    from src.domain.project_proposal import NewProject
+    shed = NewProject(project_type="goal", modules=(), brief="Purpose: a dry garden shed.", execution=SETTING,
+                      title="Garden shed")
+    await world.service.create_unbound("u1", "garden-shed", shed)
+    bound = await world.service.bind_here("u1", "slack", P1, "channel", "garden-shed")
+    assert bound.done and "workroom of project Garden shed (`garden-shed`)" in _rendered(bound.reply)
+    assert "This channel is the workroom of project Garden shed (`garden-shed`) (" in _rendered(
+        await world.run("project"))

@@ -59,6 +59,8 @@ def test_only_a_final_refusal_gets_its_turn(reason, told):
     (ProjectDraftKind.RULES, True, False,
      "Project garden-shed: the drafted rules text is saved, in force from this turn on."),
     (ProjectDraftKind.UNBIND, True, False, "The unbind proposal of project garden-shed was saved."),
+    (ProjectDraftKind.RENAME, True, False,
+     "Project garden-shed is now called Garden shed; its other names: shed. Its id, files and channel are unchanged."),
 ])
 def test_a_done_save_says_what_changed_in_code_built_lines(kind, here, reopens, line):
     outcome = SaveOutcome.SAVED.value if kind in (ProjectDraftKind.BRIEF, ProjectDraftKind.RULES) else "applied"

@@ -9,7 +9,8 @@ rebuilt only when one of them changes: a turn costs one project record read and 
 generation of `rules.md`), and the file texts are read again only on a change. A change to `state.md` between folds
 (a module attach) never reaches the block (the snapshot is a copy, refreshed at the next fold), except the owner's save
 of the Brief, which replaces the snapshot's Brief too and bumps the record's `snapshot_revision`, part of the key the
-block is held by; so a saved Brief or rules text is in the block from the next message.
+block is held by; so a saved Brief or rules text is in the block from the next message. The project's title and
+aliases (a saved rename) are part of that key too.
 
 The template skill text is an optional input: `skill_source(project)` returns `(version, body)` or None. Composition
 passes the project's type `SKILL.md` followed by its attached modules' `AGENT.md` (PROJECT_CHANNELS_RFC §5.7
@@ -75,7 +76,7 @@ class ProjectPromptService:
         rules_generation = max((e.generation for e in entries if e.live), default=0)
         skill = self._skill_source(project)
         stamp = (project.session.generation, project.session.snapshot_revision, rules_generation,
-                 skill[0] if skill else "")
+                 skill[0] if skill else "", project.title or "", tuple(project.aliases))
         async with self._lock:
             held = self._built.get((user_id, slug))
             if held is not None and held[0] == stamp:
@@ -86,7 +87,8 @@ class ProjectPromptService:
             snapshot = await self._store.get_state_snapshot(user_id, slug) or ""
             skill_text = skill[1] if skill else ""
             block = render_project_block(slug, skill_text, rules, snapshot, self._nonce_source(),
-                                         generation=project.session.generation, recent_log=log_tail)
+                                         generation=project.session.generation, recent_log=log_tail,
+                                         title=project.title, aliases=project.aliases)
             has_skill = bool(skill_text.strip())
             self._built[(user_id, slug)] = (stamp, block, has_skill)
             logger.info("[ProjectPrompt] block rebuilt project=%s generation=%s rules_generation=%s",

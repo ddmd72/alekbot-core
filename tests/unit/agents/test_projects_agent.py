@@ -455,3 +455,61 @@ async def test_every_field_of_a_close_proposal_is_stored_in_its_draft(world):
 
 def test_the_close_call_uses_every_declared_field():
     assert unused("projects", "propose_close", [CLOSE_CALL]) == []
+
+
+# ------------------------------------------------------------------------------------------------ names (P14)
+
+NAMED_PROJECT_CALL: Dict[str, Any] = {**NEW_PROJECT_CALL, "slug": "garden-shed", "title": "Garden shed",
+                                      "aliases": ["shed", "the hut"]}
+RENAME_CALL: Dict[str, Any] = {"title": "Herb bed", "aliases": ["herbs"], "reason": "You call it the herb bed."}
+
+
+async def test_the_title_and_aliases_of_a_new_project_proposal_are_stored_in_its_draft(world):
+    llm = ScriptedLLM([tools(("propose_new_project", NAMED_PROJECT_CALL)), text("Proposed.")])
+    await rig(llm, world).execute(message())
+    draft = world.stored_drafts()["u1:ab12"]
+    assert (draft["slug"], draft["title"]) == ("garden-shed", NAMED_PROJECT_CALL["title"])
+    assert (draft["payload"]["title"], draft["payload"]["aliases"]) == (
+        NAMED_PROJECT_CALL["title"], NAMED_PROJECT_CALL["aliases"])
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+async def test_every_field_of_a_rename_proposal_is_stored_in_its_draft(world):
+    await world.existing(bound_channel=P2)
+    llm = ScriptedLLM([tools(("propose_rename", RENAME_CALL)), text("Proposed.")])
+    await rig(llm, world).execute(message(channel=P2))
+    [draft] = world.stored_drafts().values()
+    assert (draft["kind"], draft["slug"], draft["reason"]) == ("rename", SLUG, RENAME_CALL["reason"])
+    assert (draft["payload"]["title"], draft["payload"]["aliases"]) == (RENAME_CALL["title"], RENAME_CALL["aliases"])
+    assert (draft["payload"]["previous_title"], draft["payload"]["previous_aliases"]) == (None, [])
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+async def test_a_rename_is_offered_in_the_projects_channel_and_the_main_chat_only(world):
+    await world.existing(bound_channel=P2)
+    offered = {}
+    for channel, channel_type in ((P2, "channel"), (DM, "im"), (P1, "channel")):
+        llm = ScriptedLLM([text("ok")])
+        await rig(llm, world).execute(message(channel=channel, channel_type=channel_type))
+        offered[channel] = "propose_rename" in _tool_names(llm)
+        if channel == DM:
+            [rename] = [t for t in llm.requests[0].tools if t["name"] == "propose_rename"]
+            assert "slug" in rename["parameters"]["required"]
+    assert offered == {P2: True, DM: True, P1: False}
+
+
+@pytest.mark.parametrize("call, line", [
+    ({**NAMED_PROJECT_CALL, "title": 7}, "title must be text"),
+    ({**NAMED_PROJECT_CALL, "aliases": "shed"}, "aliases must be a list of texts"),
+])
+async def test_names_of_the_wrong_type_are_refused_before_anything_is_stored(world, call, line):
+    llm = ScriptedLLM([tools(("propose_new_project", call)), text("Refused.")])
+    await rig(llm, world).execute(message())
+    assert world.stored_drafts() == {}
+    assert any(line in str(result) for _, result in tool_results(llm))
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+def test_the_names_calls_use_every_declared_field():
+    assert unused("projects", "propose_new_project", [NAMED_PROJECT_CALL]) == []
+    assert unused("projects", "propose_rename", [RENAME_CALL]) == []

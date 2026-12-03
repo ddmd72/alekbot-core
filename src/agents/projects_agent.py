@@ -57,6 +57,7 @@ from ..domain.project_management_texts import (
     PROPOSE_MODULE_ATTACH_TOOL,
     PROPOSE_MODULE_DETACH_TOOL,
     PROPOSE_NEW_PROJECT_TOOL,
+    PROPOSE_RENAME_TOOL,
     PROPOSE_UNBIND_TOOL,
     render_place,
 )
@@ -80,6 +81,7 @@ from ..infrastructure.project_management_tools import (
     make_propose_module_attach_handler,
     make_propose_module_detach_handler,
     make_propose_new_project_handler,
+    make_propose_rename_handler,
     make_propose_unbind_handler,
 )
 from ..ports.llm_port import AgentExecutionContext
@@ -266,7 +268,8 @@ class ProjectsAgent(BaseAgent):
                 user_id, place, slug=args["slug"], project_type=args["project_type"], modules=args["modules"],
                 brief=args["brief"], provider=args["provider"], tier=args["tier"],
                 thinking_effort=args.get("thinking_effort"), type_reason=args["type_reason"],
-                modules_reason=args["modules_reason"], model_reason=args["model_reason"])
+                modules_reason=args["modules_reason"], model_reason=args["model_reason"],
+                title=args.get("title"), aliases=args.get("aliases") or ())
 
         async def propose_bind(slug: str, reason: str) -> Any:
             return await service.propose_bind(user_id, place, slug=slug, reason=reason)
@@ -290,6 +293,10 @@ class ProjectsAgent(BaseAgent):
             return await service.propose_close(user_id, place, outcome=args["outcome"], reason=args["reason"],
                                                slug=args.get("slug"))
 
+        async def rename(args: Mapping[str, Any]) -> Any:
+            return await service.propose_rename(user_id, place, title=args["title"], aliases=args.get("aliases"),
+                                                reason=args["reason"], slug=args.get("slug"))
+
         async def read_one(slug: Optional[str]) -> str:
             return await service.project_view(user_id, place, slug)
 
@@ -306,6 +313,7 @@ class ProjectsAgent(BaseAgent):
             PROPOSE_MODEL_TOOL: make_propose_model_handler(model),
             PROPOSE_UNBIND_TOOL: make_propose_unbind_handler(unbind),
             PROPOSE_CLOSE_TOOL: make_propose_close_handler(close),
+            PROPOSE_RENAME_TOOL: make_propose_rename_handler(rename),
         }
 
     async def _run(self, engine_run: Any, deadline: float, user_id: str) -> Tuple[Optional[DelegationResult], bool]:

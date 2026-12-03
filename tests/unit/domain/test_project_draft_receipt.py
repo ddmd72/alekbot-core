@@ -327,3 +327,44 @@ def test_a_bind_of_a_closed_project_is_shown_as_its_reopen():
     assert draft_button_label(_reopen_draft()) is UIMessage.PROJECT_REOPEN_BUTTON
     assert button_label("bind", True, data["reopens"]) is UIMessage.PROJECT_REOPEN_BUTTON
     assert button_label("bind") is UIMessage.PROJECT_BIND_HERE_BUTTON
+
+
+# --- names: the project as the owner knows it, and the rename -------------------------------------------------------
+
+from src.domain.project_proposal import RenamePayload  # noqa: E402
+
+
+def test_a_titled_project_is_named_title_first_and_a_new_ones_aliases_get_their_own_line():
+    titled = _new().model_copy(update={"title": "Herb bed", "payload": _new().payload.model_copy(
+        update={"title": "Herb bed", "aliases": ["herbs", "the bed"]})})
+    notice, _ = render(draft_data(titled, "ef56", "Brief"), strings)
+    lines = notice.message.split("\n")
+    assert lines[0].startswith("Proposal: a new project Herb bed (`herb-bed`), with this channel as its workroom.")
+    assert lines[-1] == "Also called: herbs, the bed"
+    bind = _bind().model_copy(update={"title": "Herb bed"})
+    notice, _ = render(draft_data(bind, "gh78"), strings)
+    assert notice.message.startswith("Proposal: make this channel the workroom of your project Herb bed (`herb-bed`).")
+    untitled, _ = render(draft_data(_bind(), "gh78"), strings)
+    assert untitled.message.startswith("Proposal: make this channel the workroom of your project `herb-bed`.")
+    assert "Also called" not in render(draft_data(_new(), "ef56", "Brief"), strings)[0].message
+
+
+def _rename(aliases=("shed",)) -> ProjectDraft:
+    return ProjectDraft(user_id="u1", slug="garden-shed", kind=ProjectDraftKind.RENAME, origin=DraftOrigin.MODEL,
+                        reason="You call it the tool shed now.", generation=2, title="Garden shed",
+                        payload=RenamePayload(title="Tool shed", aliases=list(aliases), previous_title="Garden shed",
+                                              previous_aliases=["shed"], channel_id=None, origin="slack:D0DM1"))
+
+
+def test_a_rename_shows_the_new_names_and_what_stays_with_a_rename_button():
+    draft = _rename()
+    assert ProjectDraft(**draft.model_dump()) == draft
+    notice, command = render(draft_data(draft, "ab12"), strings)
+    assert notice.text == "" and command == "`$project save ab12`"
+    assert notice.message.split("\n") == [
+        "Proposal: rename project Garden shed (`garden-shed`). Its title becomes «Tool shed»; the other names it "
+        "answers to: shed. Why: You call it the tool shed now.",
+        "Its id `garden-shed`, its files under `projects/garden-shed/` and its channel stay as they are. Nothing changes "
+        "until you press «Rename» or paste the command that follows."]
+    assert "the other names it answers to: none." in render(draft_data(_rename(()), "ab12"), strings)[0].message
+    assert draft_button_label(draft) is UIMessage.PROJECT_RENAME_BUTTON is button_label("rename")

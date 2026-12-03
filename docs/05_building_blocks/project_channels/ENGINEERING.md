@@ -54,6 +54,7 @@ covers:
   src/domain/project_catalogue.py
   src/domain/project_cost_table.py
   src/domain/project_management_texts.py
+  src/domain/project_names.py
   src/skills/projects/
 -->
 # Project channels: engineering map
@@ -451,6 +452,31 @@ primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself 
   queued switches at once and says the fresh start did not happen (`PROJECT_MODEL_SWITCHED_NOT_FRESH`); a plain
   switch meanwhile replaces it); `unbind_here` (OFF: the session is
   folded, then the channel unbound; the project and its files stay, nothing is deleted).
+- **Names** (`domain/project_names.py`). The slug is the project's id: its record, its folder, its session id and every
+  link; it never changes. Beside it the record holds a `title` (what the owner calls it, shown first) and `aliases`
+  (short names), both optional, so a record made before them reads `None` / `[]` and is shown and found by its slug,
+  byte for byte as before. `propose_new_project` takes `title` (required in the declaration; a call without one is
+  stored untitled) and `aliases`; `NewProject` carries them into `ProjectSessionService.create_project`. The names of
+  all of an owner's projects, closed ones included, are one namespace compared after `normalize` (NFKC, case-folded,
+  `-`/`_` as spaces): `name_clash` refuses a new id, title or alias that is another project's name, at the proposal and
+  again at the save. A title is one line of at most 80 characters, an alias at most 40, at most 5 aliases, none with a
+  backtick, `<` or `>` (a Slack ping or link where the name is shown); both pass the security check as UNTRUSTED.
+  **Lookup:** `get_project`, `propose_bind` and `propose_close`/`propose_rename` in `PRIMARY` keep the field `slug`
+  but take any name as the owner said it (`match_projects`): an exact normalized name is the project; anything else is
+  never resolved: in `PRIMARY` the near projects (containment or a word subset) are listed for Smart to ask which, in
+  `UNBOUND`, which others may read, the result only says to ask for the exact name. In `PROJECT` a given name must be
+  one of that project's. **Rename** is a draft kind (`rename`, `RenamePayload`: the new title and aliases, the ones
+  read at the proposal, the channel or none), proposed in the project's channel or, naming it, in the main chat; never
+  for a closed project; not blocked by a pending fold. The save re-checks shape and clashes and writes through
+  `ProjectStorePort.set_names` (one transaction: refused when the project is closed or its names are not the ones the
+  proposal read, `PROJECT_PROPOSAL_CHANGED`); it answers `PROJECT_RENAMED`; button "Rename". The project block
+  (`render_project_block`) renders `title:` and `also_called:` after `name:` when there is a title, and the names are
+  part of the block's key in `ProjectPromptService`, so a rename rebuilds it once. **Display:** the model reads
+  `model_name` ("Title (slug); also called …"); the owner reads `display_name` ("Title (`slug`)", or "`slug`") through
+  the field `{project}` of `PROJECT_LIST_ITEM`, `PROJECT_LIST_ARCHIVED_ITEM`, `PROJECT_STATUS`, `PROJECT_CREATED`,
+  `PROJECT_CREATED_NO_CHANNEL`, `PROJECT_BOUND`, `PROJECT_REOPENED`, `PROJECT_CLOSED` and the create, bind, reopen and
+  close notices; every other string keeps `{slug}` (paths, commands, refusals). A draft carries the project's `title`
+  for its notice. `$project <slug> <type>` stays slug-only and creates no title. The Passport's `name:` stays the slug.
 
 ### 9. Closing a project, and reopening it
 
