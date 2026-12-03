@@ -94,13 +94,15 @@ class ProjectSessionService:
 
     async def append_owner_turn(self, user_id: str, slug: str, *, turn_id: str, started_at: datetime, text: str,
                                 tool_activity: str, answer: str, prompt_tokens: Optional[int],
-                                prompt_text: Optional[str] = None) -> Optional[ProjectTurn]:
+                                prompt_text: Optional[str] = None,
+                                message_at: Optional[datetime] = None) -> Optional[ProjectTurn]:
         """Store an owner turn once per `turn_id` (the chat turn's id). `prompt_text` defaults to the tool activity
-        followed by the answer. A turn one store commit cannot hold raises `ProjectContentTooLarge` (the turn path
-        trims tool results and stores again — later slice)."""
+        followed by the answer; `message_at` is the instant the turn's live user message was stamped with (None:
+        unknown, the history then stamps the message with the turn's `created_at`). A turn one store commit cannot hold
+        raises `ProjectContentTooLarge` (the turn path trims tool results and stores again — later slice)."""
         return await self._append(user_id, slug, turn_id, ProjectTurnDraft(
             kind=TurnKind.OWNER, created_at=_now(), started_at=started_at, text=text, tool_activity=tool_activity,
-            answer=answer, prompt_tokens=prompt_tokens,
+            answer=answer, prompt_tokens=prompt_tokens, message_at=message_at,
             prompt_text=build_turn_prompt_text(tool_activity, answer) if prompt_text is None else prompt_text))
 
     async def append_unanswered_owner_turn(self, user_id: str, slug: str, *, turn_id: str, started_at: datetime,

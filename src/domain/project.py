@@ -15,7 +15,7 @@ The project history has its own id, `project:{user_id}:{slug}` (`project_session
 under `HISTORY_SESSION_ID_KEY`; `message.context["session_id"]` keeps naming the channel's own session (§5.2).
 """
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple, Union
 
@@ -328,6 +328,11 @@ class ProjectTurnDraft(BaseModel):
     # reason, one of `UNANSWERED_REASONS`. Only an owner turn may be unanswered; the history shows the owner's message
     # alone. None (every turn stored before this field): answered.
     unanswered: Optional[str] = None
+    # The instant the turn's live user message was stamped with (the time the model reads in front of the owner's
+    # words). The history renders the stored message with it, so the next turn re-sends the same bytes and reads the
+    # provider cache through them (PROJECT_CHANNELS_RFC §5.3). None (turns stored before this field, turns whose live
+    # message is not known): `created_at` stands in.
+    message_at: Optional[datetime] = None
 
     @model_validator(mode="after")
     def _by_kind(self) -> "ProjectTurnDraft":
@@ -392,18 +397,27 @@ class RequestFrame(BaseModel):
     generation_key: str = Field(default="", repr=False)
 
 
+def message_instant(timestamp: float) -> datetime:
+    """The aware UTC instant of a live message's `created_at`, rounded to the microsecond exactly as the stamp renderer
+    rounds it (`local_moment`): a value a microsecond before a minute ends renders the next minute live, and must render
+    it again when the stored turn is read back."""
+    return datetime.fromtimestamp(timestamp, tz=timezone.utc)
+
+
 def turns_to_history(turns: List[ProjectTurn]) -> List[Message]:
     """The session's turns as conversation messages, in the given order: an owner or background turn is one user
     message (its text) and one model message (its prompt text), an unanswered owner turn the user message alone; a
     member turn is one user message (its prompt text).
-    Nothing else is added: no anchor, no note, no key (§5.3)."""
+    Nothing else is added: no anchor, no note, no key (§5.3). A user message carries the instant its live message was
+    stamped with when the turn stored one (`message_at`), else the turn's `created_at`."""
     messages: List[Message] = []
     for turn in turns:
         at = turn.created_at.timestamp()
+        said = turn.message_at.timestamp() if turn.message_at is not None else at
         if turn.kind is TurnKind.MEMBER:
-            messages.append(Message(role="user", parts=[MessagePart(text=turn.prompt_text)], created_at=at))
+            messages.append(Message(role="user", parts=[MessagePart(text=turn.prompt_text)], created_at=said))
             continue
-        messages.append(Message(role="user", parts=[MessagePart(text=turn.text)], created_at=at))
+        messages.append(Message(role="user", parts=[MessagePart(text=turn.text)], created_at=said))
         if turn.unanswered is None:
             messages.append(Message(role="model", parts=[MessagePart(text=turn.prompt_text)], created_at=at))
     return messages

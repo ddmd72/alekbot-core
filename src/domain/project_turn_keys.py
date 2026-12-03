@@ -8,6 +8,8 @@ the delegation engine; None when that call reported no usage);
 `FALLBACK_ANSWER_METADATA_KEY` is set by the handler itself on a reply that is the fallback's.
 `REQUEST_FRAME_METADATA_KEY` carries the `RequestFrame` of a project turn (set by Smart, §5.5): the handler saves it
 after an owner turn only, stamped with the stored turn's seq.
+`USER_MESSAGE_AT_METADATA_KEY` carries the `created_at` (epoch seconds) Smart stamped the turn's live user message with
+(set by Smart in project mode): the handler stores it on the owner turn, so the history renders the same stamp (§5.3).
 """
 PROJECT_EXECUTION_KEY = "project_execution"
 TOOL_ACTIVITY_METADATA_KEY = "tool_activity"
@@ -15,3 +17,4 @@ REQUEST_FRAME_METADATA_KEY = "request_frame"
 TOOL_ACTIVITY_PROMPT_METADATA_KEY = "tool_activity_prompt"   # the same activity with the model's short forms; set only when the selection is on
 LAST_PROMPT_TOKENS_METADATA_KEY = "last_prompt_tokens"
 FALLBACK_ANSWER_METADATA_KEY = "fallback_answer"   # on a response that is the fallback's, not the routed turn's
+USER_MESSAGE_AT_METADATA_KEY = "user_message_at"   # the live user message's stamp instant (epoch seconds); project mode

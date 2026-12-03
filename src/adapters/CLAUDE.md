@@ -80,6 +80,20 @@ mocks cannot detect translation regressions) + contract validators in
   `BaseAgent`) and `build_persona_anchor` reach OpenAI/Grok in one `developer` item. Claude has no
   `developer` role: the turn anchor stays in the user message and `ClaudeAdapter._add_persona_anchor` puts the
   persona block right after it (same channel, 2026-10-18). Gemini still gets the turn anchor only.
+- **Turn-local parts (project turns only, `MessagePart.turn_local`).** A project turn's last user message is the owner's
+  own words, then the anchor as a part of its own and the notes, all marked turn-local; the next turn re-sends the own
+  words from storage. ClaudeAdapter puts a breakpoint on the last own-words block of the latest marked message (system
+  static + own words + previous user + last block: four at most, one TTL), so the next turn's previous-user breakpoint
+  reads through the same bytes. OpenAIAdapter lifts the anchor part whole into the developer item, sends the own words
+  as one `user` item with `prompt_cache_breakpoint: {"mode": "explicit"}` on its last text block and the other
+  turn-local parts as a separate `user` item, and puts a breakpoint on the previous user text item too (OpenAI looks a
+  cached prefix up only at the request's own breakpoints); every user item of such a request has list content.
+  Breakpoints only with caching on and a model of `_DEPRECATED_RETENTION_PREFIXES`. Grok lifts the anchor part whole and
+  keeps the notes as trailing parts; Gemini renders them in order. A request with no mark is laid out as before.
+- **GPT-6.2+ puts top-level `instructions` after `input`**, beyond every cache breakpoint, billed uncached on every
+  request (OpenAI prompt-caching guide). OpenAIAdapter sends the system prompt as `instructions`: before a 6.2+ model
+  enters `MODEL_TIERS`, the system prompt must move to a leading `developer` item with an explicit breakpoint on its
+  static part, or every Smart request pays its whole system prompt uncached.
 - **ProviderRegistry** — runtime LLM provider selection (gemini/claude/grok).
 - **Adapter capability gates** — each adapter silently drops/clamps parameters the resolved model
   doesn't accept instead of forwarding and crashing on 400. ClaudeAdapter gates `thinking`,

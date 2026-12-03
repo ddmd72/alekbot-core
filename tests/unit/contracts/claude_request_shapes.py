@@ -186,6 +186,13 @@ def _build() -> dict[str, Shape]:
         cache_config=PromptCacheConfig(enabled=True, cache_last_message=True, lifetime=CacheLifetime.LONG),
         system_instruction=f"Static rules.{PROMPT_CACHE_BOUNDARY}Dynamic context.",
         messages=[_user("First."), _model("Reply."), _user("Second.")])
+    # --- a project turn: own words, then turn-local parts; the own words carry a breakpoint of their own
+    add("cache_last_message/turn_local_parts", "claude-sonnet-5-5",
+        cache_config=PromptCacheConfig(enabled=True, cache_last_message=True, lifetime=CacheLifetime.LONG),
+        system_instruction=f"Static rules.{PROMPT_CACHE_BOUNDARY}Dynamic context.",
+        messages=[_user("First."), _model("Reply."), Message(role="user", parts=[
+            MessagePart(text="Second."), MessagePart(text=USER_TURN_SYSTEM_ANCHOR, turn_local=True),
+            MessagePart(text="Turn note.", turn_local=True)])])
 
     # --- history: tool call and its result, parallel results, anchors
     add("history/tool_turn", "claude-sonnet-5-5", tools=[_tool()], messages=_tool_turn())

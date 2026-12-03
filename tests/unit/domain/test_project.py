@@ -176,3 +176,40 @@ def test_history_shows_an_unanswered_owner_turn_as_the_owners_message_alone():
     ]
     assert [(m.role, m.parts[0].text) for m in turns_to_history(turns)] == [
         ("user", "plan the week"), ("user", "again"), ("model", "Monday: topic alpha")]
+
+
+def test_history_stamps_a_user_message_with_the_instant_its_live_message_carried():
+    """The live message is stamped just before a minute ends and the turn is stored after it: the history renders the
+    live minute; a turn stored before the field (or with no known instant) keeps its `created_at`."""
+    from src.domain.local_time import local_stamp
+    from src.domain.project import message_instant
+
+    live = datetime(2026, 11, 2, 9, 59, 59, 600000, tzinfo=timezone.utc).timestamp()
+    stored_at = datetime(2026, 11, 2, 10, 0, 4, tzinfo=timezone.utc)
+    turns = [
+        ProjectTurn(seq=1, kind=TurnKind.OWNER, created_at=stored_at, started_at=T0, text="Alex wants the shed roof "
+                    "fixed before the rain", answer="Roof first.", prompt_text="Roof first.",
+                    message_at=message_instant(live)),
+        ProjectTurn(seq=2, kind=TurnKind.OWNER, created_at=stored_at, started_at=T0, text="the felt?",
+                    answer="Ordered.", prompt_text="Ordered."),
+    ]
+    history = turns_to_history(turns)
+
+    zone = "Europe/Lisbon"
+    assert local_stamp(history[0].created_at, zone) == local_stamp(live, zone) == "2026-11-02 Mon 09:59 WET"
+    assert history[1].created_at == history[2].created_at == stored_at.timestamp()   # the model message: stored time
+    assert history[2].role == "user" and local_stamp(history[2].created_at, zone) == "2026-11-02 Mon 10:00 WET"
+
+
+@pytest.mark.parametrize("seconds", [0.0, 30.5, 59.999999, 59.9999996, 59.9999994])
+def test_the_stored_instant_renders_the_minute_the_live_message_showed(seconds):
+    """Round trip: the live float, the instant stored, the float the history reads back: one rendered stamp, also a
+    fraction of a microsecond before a minute ends (the renderer rounds to the microsecond)."""
+    from src.domain.local_time import local_stamp
+    from src.domain.project import message_instant
+
+    live = datetime(2026, 11, 2, 9, 59, tzinfo=timezone.utc).timestamp() + seconds
+    instant = message_instant(live)
+    assert instant.tzinfo is not None and abs(instant.timestamp() - live) <= 1e-6
+    for zone in ("Europe/Lisbon", "Europe/Berlin", "America/New_York"):
+        assert local_stamp(instant.timestamp(), zone) == local_stamp(live, zone)

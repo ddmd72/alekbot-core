@@ -118,9 +118,11 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
    not into history); `claim_model_notice` clears the flag in a transaction so it is posted once; a failure is logged
    and the turn goes on.
 4. Smart (see the Smart map, Flow 6) returns the answer, this turn's tool activity as text
-   (`src/domain/project_tool_activity.py`), the prompt size of its last call and the request frame.
+   (`src/domain/project_tool_activity.py`), the prompt size of its last call, the request frame and the instant it
+   stamped the live user message with (`USER_MESSAGE_AT_METADATA_KEY`).
 5. `ConversationHandler._save_project_owner_turn` appends the owner turn (text, tool activity, answer, the prompt text
-   built from them) under the chat turn id, then saves the request frame stamped with the turn's seq, then
+   built from them, and that instant as `message_at`, which `turns_to_history` stamps the user message with) under the
+   chat turn id, then saves the request frame stamped with the turn's seq, then
    `ProjectFoldScheduler.after_owner_turn` enqueues the idle fold and, over the ceiling, the ceiling fold. A reply that
    is the fallback's is stored as an unanswered owner turn (the owner's message alone).
 6. Background writers aimed at the channel (`UserNotificationService.notify`, `notify_document_link`) store a
@@ -482,6 +484,14 @@ taken, and nothing of it changes until it is reopened. Archive cleanup (deleting
 
 ## Invariants and traps
 
+- **The history is the next turn's cache prefix up to the previous owner message** (RFC §5.3, delta 2026-12-03). The
+  owner's own words lead the last user message and are what the store keeps; the anchor and the notes are
+  `MessagePart.turn_local` parts after them, never stored (the flag is excluded from every dump). The stored owner turn
+  carries the live stamp's instant (`message_at`, rounded as `local_moment` rounds): a turn stamped with its store
+  time renders another minute in about a third of turns and the next turn writes the whole history again. The
+  adapters key the cache on the mark: Claude puts a breakpoint on the own words, OpenAI sends the own words as their
+  own item with an explicit breakpoint and the previous user item with one too (`src/adapters/CLAUDE.md`). Anything
+  new added to a project turn's last user message goes after the own words and is marked turn-local.
 - **Two session ids.** `session_id` stays `{user}:{channel}` (a dozen consumers parse the channel out of it); the
   project history is `history_session_id`. Never put a `project:` id into `session_id`.
 - **The project session belongs to the binding's creator**, never to the sender. A member turn is not owner activity.
