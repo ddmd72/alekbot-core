@@ -268,7 +268,13 @@ Microsoft To Do (Settings → Connections → Microsoft To Do):
 - Delete a fact: click "Delete" on any card → confirm → fact is permanently removed
 - Correct a fact: click "Edit" → enter the correction → copy the generated message → paste it to me in chat and I'll update the fact
 
+*Home tab* (the first screen of the Cabinet): a status overview (memory open or closed, questions waiting, drives, the next reminder, connections), the call button for Lelik and a link to the guide "How to work with me".
+
 *Settings tab* (groups: Account, Profile, Connections, Security, Voice, More)
+
+Memory from assistants (Settings → Connections → "Memory from assistants"): the AI assistants connected to my memory inbox, how often I sort what they sent (every day, 2 days, 3 days, a week) and "Revoke" to cut an app off at once; the items themselves wait in Cabinet → Memory → From your assistants.
+
+Security rows (Settings → Security): "Memory PIN" (above); "Devices" lists where you are signed in to the Cabinet and lets you log out all other devices or all devices; "Face ID and passkeys" adds a passkey that signs you in without Google and confirms a call to Lelik; "If a phone is lost" gives the steps to cut a lost phone off (send `$devices off`, remove it from your Apple or Google account, end its Telegram and Slack sessions).
 
 Timezone (Settings → Profile → Timezone):
 Pick from the list (organised by region: Europe, Americas, Asia & Pacific, UTC); it is saved as soon as you pick. Used for scheduling reminders, auto-indexing times, and interpreting time expressions. The "City" row (Profile) sets your city for weather, maps and local tips.
@@ -290,6 +296,8 @@ Language (Settings → Profile):
 2. Click "Copy link" and send it to them
 3. They open the link, complete signup, and join your account
 4. Monitor invite status in the list below (Active / Accepted / Expired)
+
+Deep research in two passes (Settings → More): when on, a critic checks the result of a deep research and improves it.
 
 Download my data: Cabinet → Settings → More → "Data & privacy" → "Download my data" gives one ZIP of JSON files (memory, conversations, reminders, mail and drive index), protected by your Memory PIN; "Restore from archive" in the same place gives back memory facts from an archive you downloaded.
 """.strip()

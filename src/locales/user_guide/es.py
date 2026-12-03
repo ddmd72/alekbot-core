@@ -810,7 +810,7 @@ _IMPROVE = GuideSection(id="improve", emoji="✨", title="Cómo notar que es hor
                        suggestion="Nombrar la fuente; si se repite, una habilidad «para preguntas sobre X, busca "
                                   "primero en Y»"),
             SignalCard(signal="El bot recordó algo falso sobre mí",
-                       suggestion="Cabinet → Memory: borrar o corregir el hecho"),
+                       suggestion="Cabinet → Memoria: borrar o corregir el hecho"),
             SignalCard(signal="Una habilidad se activa cuando no toca o no se activa",
                        suggestion="«Muestra la habilidad X y sugiere cómo corregir el activador»",
                        phrase="Muestra la habilidad X y sugiere cómo corregir el activador"),

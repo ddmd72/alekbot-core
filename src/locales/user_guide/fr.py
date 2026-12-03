@@ -835,7 +835,7 @@ _IMPROVE = GuideSection(id="improve", emoji="✨", title="Comment remarquer qu'i
                        suggestion="Nommer la source ; si cela se répète, une compétence « pour les questions sur X, "
                                   "cherche d'abord dans Y »"),
             SignalCard(signal="Le bot a retenu quelque chose de faux sur moi",
-                       suggestion="Cabinet → Memory : supprimer ou corriger le fait"),
+                       suggestion="Cabinet → Mémoire : supprimer ou corriger le fait"),
             SignalCard(signal="Une compétence se déclenche à tort ou ne se déclenche pas",
                        suggestion="« Montre la compétence X et propose comment corriger le déclencheur »",
                        phrase="Montre la compétence X et propose comment corriger le déclencheur"),
