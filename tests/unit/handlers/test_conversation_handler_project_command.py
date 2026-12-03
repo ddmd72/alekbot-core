@@ -202,6 +202,8 @@ FIELDS = {
                      "aliases": "beds, veg patch", "reason": "you call it the spring garden"},
     "RENAMED": {"slug": "garden-plan", "title": "Spring garden", "aliases": "beds, veg patch"},
     "NEW_ALIASES_LINE": {"aliases": "beds, veg patch"},
+    # `$project help`: the line that links the guide's projects section on its page.
+    "HELP_GUIDE": {"url": "https://bot.example.test/cabinet/help/guide?lang=en#projects"},
 }
 NEW_KEYS = [m for m in UIMessage if m.name.startswith("PROJECT_") and not m.name.startswith("PROJECT_FOLD_")
             and m is not M.PROJECT_CHANNEL_BINDING_LOCKED]
@@ -257,6 +259,9 @@ PROJECT_CLOSE_KEY_NAMES = {
 PROJECT_NAME_KEY_NAMES = {
     "PROJECT_RENAME_DRAFT", "PROJECT_RENAME_BUTTON", "PROJECT_RENAMED", "PROJECT_NEW_ALIASES_LINE",
 }
+# `$project help`: the line after the usage that links the guide's projects section, and its variant naming `$guide`
+# when no guide page is wired.
+PROJECT_HELP_KEY_NAMES = {"PROJECT_HELP_GUIDE", "PROJECT_HELP_GUIDE_FILE"}
 
 
 def test_the_new_keys_are_the_documented_ones():
@@ -266,19 +271,23 @@ def test_the_new_keys_are_the_documented_ones():
     # (S2-S5) and the 3 of the fresh-start fix and the ratio clause: 104, the 22 change keys pinned by name; 118 = those
     # 104 plus the 14 keys of a project's close and reopen, pinned by name; 119 = those 118 plus
     # PROJECT_DRAFT_FILE_FALLBACK (a draft whose file did not upload gets its text inline, fix 42c966fcf), pinned with
-    # the draft keys; 123 = those 119 plus the 4 keys of a project's names, pinned by name.
-    assert len(NEW_KEYS) == 123
+    # the draft keys; 123 = those 119 plus the 4 keys of a project's names, pinned by name; 125 = those 123 plus the 2
+    # keys of `$project help`, pinned by name.
+    assert len(NEW_KEYS) == 125
     assert "PROJECT_NOT_AVAILABLE_YET" not in UIMessage.__members__
     new_names = {m.name for m in NEW_KEYS}
     assert len(PROJECT_PROPOSAL_KEY_NAMES) == 21 and PROJECT_PROPOSAL_KEY_NAMES <= new_names
     assert len(PROJECT_CHANGE_KEY_NAMES) == 22 and PROJECT_CHANGE_KEY_NAMES <= new_names
     assert len(PROJECT_CLOSE_KEY_NAMES) == 14 and PROJECT_CLOSE_KEY_NAMES <= new_names
     assert len(PROJECT_NAME_KEY_NAMES) == 4 and PROJECT_NAME_KEY_NAMES <= new_names
+    assert len(PROJECT_HELP_KEY_NAMES) == 2 and PROJECT_HELP_KEY_NAMES <= new_names
     assert not PROJECT_CHANGE_KEY_NAMES & PROJECT_PROPOSAL_KEY_NAMES
     assert not PROJECT_CLOSE_KEY_NAMES & (PROJECT_PROPOSAL_KEY_NAMES | PROJECT_CHANGE_KEY_NAMES)
     assert not PROJECT_NAME_KEY_NAMES & (PROJECT_PROPOSAL_KEY_NAMES | PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES)
+    assert not PROJECT_HELP_KEY_NAMES & (PROJECT_PROPOSAL_KEY_NAMES | PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES
+                                         | PROJECT_NAME_KEY_NAMES)
     assert len(new_names - PROJECT_PROPOSAL_KEY_NAMES - PROJECT_CHANGE_KEY_NAMES - PROJECT_CLOSE_KEY_NAMES
-               - PROJECT_NAME_KEY_NAMES) == 62
+               - PROJECT_NAME_KEY_NAMES - PROJECT_HELP_KEY_NAMES) == 62
     # The 48th: the notice of an owner turn whose project record could not be read (no model runs). Each locale has its
     # own text, read from the locale module itself so a fallback to English cannot stand in for a missing one.
     from src.locales import en, es, fr, uk
@@ -294,9 +303,10 @@ def test_the_new_keys_are_the_documented_ones():
     assert all(mod.UI_STRINGS.get(UIMessage[name].value) for name in PROJECT_PROPOSAL_KEY_NAMES
                for mod in (en, uk, fr, es))
     assert {m.name for m in PROPOSAL_KEYS} == PROJECT_PROPOSAL_KEY_NAMES
-    # The 22 change keys, the 14 close keys and the 4 name keys: each present in every locale module itself, and each
-    # formats there with its documented fields (FIELDS) leaving no placeholder.
-    for name in sorted(PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES | PROJECT_NAME_KEY_NAMES):
+    # The 22 change keys, the 14 close keys, the 4 name keys and the 2 help keys: each present in every locale module
+    # itself, and each formats there with its documented fields (FIELDS) leaving no placeholder.
+    for name in sorted(PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES | PROJECT_NAME_KEY_NAMES
+                       | PROJECT_HELP_KEY_NAMES):
         for mod in (en, uk, fr, es):
             raw = mod.UI_STRINGS.get(UIMessage[name].value)
             assert raw, (name, mod.__name__)
