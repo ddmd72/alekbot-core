@@ -298,7 +298,7 @@ async def test_a_new_projects_listed_multi_line_brief_is_shown_and_created_exact
 async def test_saving_a_new_project_from_the_main_chat_creates_it_without_a_channel(world):
     await world.service.propose_new_project(U, primary(), **new_args())
     saved = await world.saves.save(U, "ab12")
-    assert saved.reply == ProjectReply.of(M.PROJECT_CREATED_NO_CHANNEL, slug=SLUG,
+    assert saved.reply == ProjectReply.of(M.PROJECT_CREATED_NO_CHANNEL, slug=SLUG, project=f"`{SLUG}`",
                                           template="goal + catalogue:kind=materials,fields=ref,use + learning")
     assert (await world.store.get_project(U, SLUG)).bound_channel is None
 
