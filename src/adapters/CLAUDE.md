@@ -96,7 +96,9 @@ mocks cannot detect translation regressions) + contract validators in
   2026-12-03) and skips `_MODEL_FALLBACK`; OpenAIAdapter sends
   `max_output_tokens` 16 (its minimum). Both keep the request's thinking setting: a change of it is a change of the
   cached prefix. `cache_keepalive_s(model, lifetime)`: Claude 3300 s for `long`, OpenAI 1500 s for
-  `_deprecates_retention` models, None elsewhere (the port default); proxies forward it.
+  `_deprecates_retention` models, None elsewhere (the port default); proxies forward it. Each interval is the cache
+  lifetime less `PING_LEAD_S` (`domain/project_cache_schedule.py`), which reads the lifetime back from it to time the
+  ping chain and the idle fold: a new interval must keep that form.
 - **GPT-6.2+ puts top-level `instructions` after `input`**, beyond every cache breakpoint, billed uncached on every
   request (OpenAI prompt-caching guide). OpenAIAdapter sends the system prompt as `instructions`: before a 6.2+ model
   enters `MODEL_TIERS`, the system prompt must move to a leading `developer` item with an explicit breakpoint on its

@@ -105,14 +105,14 @@ async def test_with_the_kill_switch_off_nothing_is_enqueued(world):
 async def test_the_chain_continues_at_the_same_interval_until_the_deadline(world):
     scheduler, client, _ = world
     now = datetime.now(timezone.utc)
-    first = KeepalivePing.first(user_id=USER, slug=SLUG, generation=1, seq=4, provider="claude",
-                                model="claude-opus-5-5", interval_s=3300, turn_at=now)
-    assert await scheduler.next_ping(first)          # 55 min from now is before now + 2 h
+    first = KeepalivePing.first(user_id=USER, slug=SLUG, generation=1, seq=4, provider="openai",
+                                model="gpt-6.1-sol", interval_s=1500, turn_at=now)
+    assert await scheduler.next_ping(first)          # 25 min from now is before now + 2 h
     second = first.next()
-    late = second.model_copy(update={"deadline": int(now.timestamp()) + 3300 - 5})
+    late = second.model_copy(update={"deadline": int(now.timestamp()) + 1500 - 5})
     assert await scheduler.next_ping(late) is False   # the next one would fall after the deadline
     [task] = _tasks(client)
-    assert task["body"]["ping"] == 2 and 3290 < task["delay"] <= 3300
+    assert task["body"]["ping"] == 2 and 1490 < task["delay"] <= 1500
 
 
 async def test_one_ping_index_of_one_owner_turn_is_one_task_name(world):
@@ -135,3 +135,17 @@ async def test_a_failed_enqueue_is_logged_and_never_raised(world, monkeypatch, c
     monkeypatch.setattr(client, "create_task", refuse)
     assert await scheduler.after_owner_turn(USER, SLUG, _turn(), _frame()) is False
     assert any("not enqueued" in r.getMessage() and r.levelname == "WARNING" for r in caplog.records)
+
+
+@pytest.mark.parametrize("adapter, model, last", [
+    (ClaudeAdapter(api_key="test-key"), "claude-opus-5-5", 1),     # one ping at 0:55 keeps the cache to 1:55
+    (OpenAIAdapter(api_key="test-key"), "gpt-6.1-sol", 4),         # 0:25, 0:50, 1:15, 1:40 keep it to 2:10
+])
+async def test_the_chain_ends_where_the_cache_schedule_ends_it(world, adapter, model, last):
+    scheduler, client, _ = world
+    interval = adapter.cache_keepalive_s(model, CacheLifetime.LONG)
+    ping = KeepalivePing.first(user_id=USER, slug=SLUG, generation=1, seq=4, provider="p", model=model,
+                               interval_s=interval, turn_at=datetime.now(timezone.utc))
+    chained = [await scheduler.next_ping(ping.model_copy(update={"ping": index})) for index in range(1, last + 2)]
+    assert chained == [True] * (last - 1) + [False, False]
+    assert [t["body"]["ping"] for t in _tasks(client)] == list(range(2, last + 1))
