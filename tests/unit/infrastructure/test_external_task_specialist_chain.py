@@ -80,7 +80,7 @@ def _chain(world: ExternalTaskWorld, specialist_llm: ScriptedLLM, notifications=
         _cache={USER_ID: {"_user_context": ctx, "_lazy_agent_ids": [], "last_used": time.time()}},
         _creation_locks={}, _LAZY_BUILDERS=UserAgentFactory._LAZY_BUILDERS,
         _LAZY_AGENT_IDS=UserAgentFactory._LAZY_AGENT_IDS, coordinator=coordinator, prompt_content_store=None,
-        quota_service=None, context_builder=context_builder, external_tasks=world.service,
+        quota_service=None, project_spend=None, context_builder=context_builder, external_tasks=world.service,
         notification_service=notifications)
     coordinator.set_agent_factory(_Factory(fake))
     return coordinator

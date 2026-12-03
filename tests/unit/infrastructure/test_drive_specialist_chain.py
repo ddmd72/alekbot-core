@@ -93,7 +93,7 @@ def _world(monkeypatch):
         _cache={USER: {"_user_context": ctx, "_lazy_agent_ids": [], "last_used": time.time()}},
         _creation_locks={}, _LAZY_BUILDERS=UserAgentFactory._LAZY_BUILDERS,
         _LAZY_AGENT_IDS=UserAgentFactory._LAZY_AGENT_IDS, coordinator=coordinator, prompt_content_store=None,
-        quota_service=None, context_builder=context_builder, file_conversion_service=conversion,
+        quota_service=None, project_spend=None, context_builder=context_builder, file_conversion_service=conversion,
         file_storage=MagicMock(), notification_service=notifier, user_drive_service=drive,
         localization=localization, language_service=None, drive_search_service=None,
         drive_note_service=None, drive_notes_enabled=True, alert_sink=None)

@@ -92,6 +92,7 @@ def _factory(registry: Optional[AgentRegistry] = None) -> UserAgentFactory:
     factory.user_repo = _UserRepo()
     factory.prompt_content_store = object()
     factory.quota_service = object()
+    factory.project_spend = None
     factory._cache = {}
     factory._cache_ttl = 3600
     factory._creation_locks = {}
