@@ -105,7 +105,7 @@ from ..domain.channel_binding import BINDING_KIND_AGENT, ChannelBinding
 from ..domain.session_mode import SessionMode
 from ..domain.project import (
     UNANSWERED_FALLBACK, HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, Project, ProjectTurn,
-    RequestFrame, message_instant, project_session_id,
+    RequestFrame, message_instant, owner_words, project_session_id,
 )
 from ..domain.project_fold_task_keys import FoldTrigger
 from ..domain.project_tool_activity import build_turn_prompt_text
@@ -1345,9 +1345,10 @@ class ConversationHandler(ConversationHandlerPort):
         if self._projects is None or mode.project_owner_id is None or mode.project_slug is None:
             return
         meta = response.metadata or {}
-        text = "\n\n".join(p.text for p in user_parts if p.text)
+        # The own words as the live message sent them: its text parts, with their boundaries (PROJECT_CHANNELS_RFC §5.3).
+        text, text_parts = owner_words([p.text for p in user_parts if p.text])
         if meta.get(FALLBACK_ANSWER_METADATA_KEY):
-            await self._save_unanswered_owner_message(mode, text, started_at, turn_id)
+            await self._save_unanswered_owner_message(mode, text, text_parts, started_at, turn_id)
             return
         tokens = meta.get(LAST_PROMPT_TOKENS_METADATA_KEY)
         # With the tool-result selection on, Smart sends the activity with the model's short forms: it makes the turn's
@@ -1364,7 +1365,7 @@ class ConversationHandler(ConversationHandlerPort):
                     started_at=started_at or datetime.now(timezone.utc), text=text,
                     tool_activity=meta.get(TOOL_ACTIVITY_METADATA_KEY) or "", answer=answer,
                     prompt_tokens=tokens if isinstance(tokens, int) else None, prompt_text=prompt_text,
-                    message_at=message_at),
+                    message_at=message_at, text_parts=text_parts),
                 label="Project turn save", max_attempts=3)
             self._log_project_turn("owner", mode.project_slug)
         except Exception as e:
@@ -1394,8 +1395,8 @@ class ConversationHandler(ConversationHandlerPort):
         except Exception:
             logger.error("[ProjectTurn] request frame not stored for %s", mode.project_slug, exc_info=True)
 
-    async def _save_unanswered_owner_message(self, mode: SessionMode, text: str, started_at: Optional[datetime],
-                                             turn_id: str) -> None:
+    async def _save_unanswered_owner_message(self, mode: SessionMode, text: str, text_parts: List[str],
+                                             started_at: Optional[datetime], turn_id: str) -> None:
         """The owner's message of a turn whose reply was the fallback's: an owner turn with no assistant part, so nothing
         the owner wrote is lost, the fallback's words never become the assistant's answer, and the owner keeps the
         authority of his own message."""
@@ -1404,7 +1405,8 @@ class ConversationHandler(ConversationHandlerPort):
         try:
             turn = await self._projects.append_unanswered_owner_turn(
                 mode.project_owner_id, mode.project_slug, turn_id=turn_id,
-                started_at=started_at or datetime.now(timezone.utc), text=text, reason=UNANSWERED_FALLBACK)
+                started_at=started_at or datetime.now(timezone.utc), text=text, reason=UNANSWERED_FALLBACK,
+                text_parts=text_parts)
             self._log_project_turn("owner_unanswered", mode.project_slug)
         except Exception:
             logger.error("[ProjectTurn] unanswered owner message not stored for %s", mode.project_slug, exc_info=True)

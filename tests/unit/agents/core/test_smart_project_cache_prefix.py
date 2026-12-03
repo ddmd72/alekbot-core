@@ -157,3 +157,42 @@ async def test_a_main_chat_turn_keeps_the_anchor_in_the_users_text_and_marks_not
     assert len(last.parts) == 2 and RUNNING_JOBS_HEADER in last.parts[1].text
     assert not any(p.turn_local for m in llm.requests[0].messages for p in m.parts)
     assert USER_MESSAGE_AT_METADATA_KEY not in response.metadata
+
+
+async def _turn_with_files(world: _World, own: str, labels, parts):
+    """An owner turn whose message carries attachments, as the chat handler builds it (the owner's text, then one part
+    per file: its label and its reference) and stores it (`owner_words` over the live text parts)."""
+    from src.domain.llm import MessagePart
+    from src.domain.project import owner_words
+
+    sent = [MessagePart(text=own)] + [
+        MessagePart(text=f'[File: "{name}" (12.0 KB)]', file_data={"ref": name, "mime_type": mime, "size_bytes": 12288})
+        for name, mime in labels]
+    llm = ScriptedLLM([tools(("deliver_response", {"response": "Both files are in."}))])
+    agent = smart_rig(llm, user_id=USER, prompt_builder=ProjectPromptBuilder(parts), session_store=world.reader,
+                      user_timezone=ZONE)
+    agent._project_prompts = world.prompts
+    response = await agent.execute(smart_message(
+        own, user_id=USER, account_id=ACCOUNT, session_id=CHANNEL, current_message_parts=sent,
+        **{HISTORY_SESSION_ID_KEY: project_session_id(USER, SLUG), HISTORY_WINDOW_KEY: HISTORY_WINDOW_FULL}))
+    assert response.status == AgentStatus.SUCCESS and llm.pending() == 0
+    world.seq += 1
+    text, text_parts = owner_words([p.text for p in sent if p.text])
+    await world.sessions.append_owner_turn(
+        USER, SLUG, turn_id=f"C0SHED:{world.seq}", started_at=STORE_CLOCK, text=text, text_parts=text_parts,
+        tool_activity=response.metadata.get(TOOL_ACTIVITY_METADATA_KEY) or "", answer=response.result.text,
+        prompt_tokens=None, message_at=message_instant(response.metadata[USER_MESSAGE_AT_METADATA_KEY]))
+    return llm.requests[0]
+
+
+async def test_a_message_with_attachments_is_resent_with_the_same_parts_and_boundaries(world):
+    first = await _turn_with_files(world, OWN[0], [("shed-plan.pdf", "application/pdf"),
+                                                   ("roof-photo.jpg", "image/jpeg")], PARTS[0])
+    _, second = await world.turn(OWN[1], PARTS[1])
+
+    cut = len(first.messages) - 1
+    sent_own = _own(first.messages[cut])
+    assert len(sent_own) == 3 and sent_own[0].endswith(OWN[0]) and sent_own[2].startswith('[File: "roof-photo.jpg"')
+    assert second.messages[cut].role == "user" and _texts(second.messages[cut]) == sent_own
+    assert not any(p.turn_local for p in second.messages[cut].parts)
+    assert [(m.role, _texts(m)) for m in second.messages[:cut]] == [(m.role, _texts(m)) for m in first.messages[:cut]]
