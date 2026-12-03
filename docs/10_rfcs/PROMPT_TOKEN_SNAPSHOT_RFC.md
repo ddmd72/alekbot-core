@@ -136,7 +136,7 @@ target collection + doc id from the file path, and upserts the token. It is the 
 
 | # | Decision | Rationale |
 |---|----------|-----------|
-| U1 | **Merge, not overwrite** — `set(doc, merge=True)`. | The snapshot strips top-level volatile keys (`created_at`/`updated_at`); a full `set()` would delete them from Firestore. Merge updates only the fields present in the file (e.g. the scrubbed `content`) and preserves the rest. |
+| U1 | **Merge, not overwrite** — `set(doc, merge=True)`. | The snapshot strips top-level volatile keys (`created_at`/`updated_at`); a full `set()` would delete them from Firestore. Merge updates only the fields present in the file (e.g. the scrubbed `content`) and preserves the rest. **Delta (2026-12-03):** a deep merge kept a token removed from a profile's `tokens` map live, so the maps `tokens` and `metadata` (profiles) and `metadata` (tokens) are now replaced whole; the rest still merges. |
 | U2 | **Dry-run by default; field-level diff before any write.** `--dry-run` (default) prints the per-field diff (current Firestore doc vs file-parsed doc) and writes nothing. | Direct answer to the history where blind uploads corrupted live tokens (R9A.6). You see exactly what changes before it changes. |
 | U3 | **`--apply` is human-only, hard-gated (Variant A).** `--apply` requires an interactive confirmation (`input()` echoing the exact doc id); in a non-interactive context it aborts on `EOFError` and writes nothing. AI may run `--dry-run`; AI must never run `--apply`. | Preserves the safety invariant behind `upload.py`'s AI-forbidden status while giving a clean, diff-gated tool. The TTY confirmation is a real mechanism — AI's non-interactive shell cannot satisfy it. |
 
