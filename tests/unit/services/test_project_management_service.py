@@ -298,7 +298,7 @@ async def test_a_new_projects_listed_multi_line_brief_is_shown_and_created_exact
 async def test_saving_a_new_project_from_the_main_chat_creates_it_without_a_channel(world):
     await world.service.propose_new_project(U, primary(), **new_args())
     saved = await world.saves.save(U, "ab12")
-    assert saved.reply == ProjectReply.of(M.PROJECT_CREATED_NO_CHANNEL, slug=SLUG,
+    assert saved.reply == ProjectReply.of(M.PROJECT_CREATED_NO_CHANNEL, slug=SLUG, project=f"`{SLUG}`",
                                           template="goal + catalogue:kind=materials,fields=ref,use + learning")
     assert (await world.store.get_project(U, SLUG)).bound_channel is None
 
@@ -891,3 +891,156 @@ async def test_a_bind_proposed_before_the_close_is_refused_at_the_click(closing)
         await closing.saves.save(U, bind.code)
     assert (refused.value.reason, refused.value.reply.messages()) == (SaveRefusal.STALE, (M.PROJECT_IS_ARCHIVED,))
     assert (await closing.store.get_project(U, SLUG)).archived is not None and await closing.adapter.get(P1) is None
+
+
+# ------------------------------------------------------------------------------------------------ names beside the id
+
+SHED, TRIP = "garden-shed", "coimbra-weekend"
+
+
+async def _titled(world, slug, title, aliases=(), *, bound_channel=None, closed=False):
+    """A project stored with names as given (no check: the checks are what the tests exercise)."""
+    from datetime import datetime, timezone
+    from src.domain.project import ProjectArchive
+    await world.sessions.create_project(U, slug, "goal", world.main, title=title, aliases=list(aliases))
+    if bound_channel is not None:
+        await world.adapter.save(project_binding(bound_channel, U, slug))
+        await world.store.set_bound_channel(U, slug, bound_channel)
+    if closed:
+        await world.store.archive_project(U, slug, ProjectArchive(
+            outcome="reached", archived_at=datetime(2026, 12, 3, tzinfo=timezone.utc)))
+
+
+async def _save(world, stored):
+    """The owner's save of a stored proposal through the service's own applier."""
+    draft = await world.drafts.get_draft(U, stored.code)
+    return await world.service.apply(draft, stored.code)
+
+
+async def test_a_new_project_carries_its_title_and_aliases_from_the_proposal_into_its_record(world):
+    stored, _ = await world.service.propose_new_project(U, primary(), **new_args(
+        slug=SHED, title="Garden shed", aliases=["shed", "Коїмбра"]))
+    assert stored.draft.title == "Garden shed"
+    assert (stored.draft.payload.title, stored.draft.payload.aliases) == ("Garden shed", ["shed", "Коїмбра"])
+    reply = await _save(world, stored)
+    assert reply.messages()[0] is M.PROJECT_CREATED_NO_CHANNEL
+    record = await world.store.get_project(U, SHED)
+    assert (record.slug, record.title, record.aliases) == (SHED, "Garden shed", ["shed", "Коїмбра"])
+
+
+@pytest.mark.parametrize("over, refusal", [
+    ({"title": "Coimbra"}, "'Coimbra' is already a name of project coimbra-weekend (closed; its names stay taken)"),
+    ({"title": "Garden shed", "aliases": ["weekend in coimbra"]}, "is already a name of project coimbra-weekend"),
+    ({"slug": "coimbra", "title": "Garden shed"}, "'coimbra' is already a name of project coimbra-weekend"),
+    ({"title": "`shed`"}, "title holds a line break, a backtick, '<' or '>'"),
+    ({"title": "Garden shed", "aliases": ["shed", "Shed"]}, "two aliases are the same name"),
+])
+async def test_a_new_projects_names_are_well_formed_and_no_name_of_another_project(world, over, refusal):
+    await _titled(world, TRIP, "Weekend in Coimbra", ["Coimbra"], closed=True)
+    with pytest.raises(ProjectDraftRejected) as refused:
+        await world.service.propose_new_project(U, primary(), **new_args(**{"slug": SHED, **over}))
+    assert refusal in str(refused.value)
+    assert world.stored_drafts() == {}
+
+
+async def test_a_name_another_project_took_after_the_proposal_refuses_the_save(world):
+    stored, _ = await world.service.propose_new_project(U, primary(), **new_args(slug=SHED, title="Garden shed"))
+    await _titled(world, TRIP, "Weekend in Coimbra", ["garden shed"])
+    with pytest.raises(ProjectDraftRefused) as refused:
+        await _save(world, stored)
+    assert refused.value.reason is SaveRefusal.STALE
+    assert refused.value.reply.messages() == (M.PROJECT_PROPOSAL_CHANGED,)
+    assert await world.store.get_project(U, SHED) is None
+
+
+async def test_a_project_is_found_by_its_title_or_an_alias_as_the_owner_says_it(world):
+    await _titled(world, SHED, "Garden shed", ["the hut"])
+    stored = await world.service.propose_bind(U, unbound(), slug="GARDEN SHED", reason="You said this is the shed.")
+    assert (stored.draft.slug, stored.draft.title) == (SHED, "Garden shed")
+    view = await world.service.project_view(U, primary(), "the hut")
+    assert view.startswith("Project Garden shed (garden-shed); also called the hut: type goal;")
+    assert "- Garden shed (garden-shed); also called the hut: type goal;" in await world.service.projects_view(U, primary())
+
+
+async def test_words_that_name_no_project_exactly_are_never_resolved_to_one(world):
+    await _titled(world, SHED, "Garden shed")
+    await _titled(world, "garden-beds", "Garden beds")
+    view = await world.service.project_view(U, primary(), "garden")
+    assert "no project is named exactly 'garden'" in view and "never pick one" in view
+    assert "Garden shed (garden-shed)" in view and "Garden beds (garden-beds)" in view
+    with pytest.raises(ProjectDraftRejected) as refused:          # others may read an unbound channel
+        await world.service.propose_bind(U, unbound(), slug="garden", reason="You said this is for the garden.")
+    assert "ask the owner for the project's exact name or title" in str(refused.value)
+    assert "garden-shed" not in str(refused.value) and "garden-beds" not in str(refused.value)
+    with pytest.raises(ProjectDraftRejected) as refused:
+        await world.service.propose_close(U, primary(), outcome="reached", reason="You said it is done.",
+                                          slug="garden")
+    assert "Ask him which one" in str(refused.value)
+    assert world.stored_drafts() == {}
+
+
+async def test_a_rename_in_the_projects_channel_changes_its_names_and_nothing_else(world):
+    await world.existing(bound_channel=P2)                                       # made before titles
+    stored = await world.service.propose_rename(U, in_project(channel=P2), title="Herb bed", aliases=["herbs"],
+                                                reason="You call it the herb bed.")
+    payload = stored.draft.payload
+    assert (stored.draft.kind, payload.title, payload.aliases, payload.previous_title, payload.channel_id) == (
+        ProjectDraftKind.RENAME, "Herb bed", ["herbs"], None, P2)
+    reply = await _save(world, stored)
+    assert reply.messages() == (M.PROJECT_RENAMED,)
+    assert reply.render(lambda m, f: en.UI_STRINGS[m.value].format(**f)) == (
+        f"Project `{SLUG}` is now called «Herb bed»; the other names it answers to: herbs. Its files and its channel "
+        "stay as they were.")
+    record = await world.store.get_project(U, SLUG)
+    assert (record.slug, record.title, record.aliases, record.bound_channel) == (SLUG, "Herb bed", ["herbs"], P2)
+    assert (await world.bindings.get(P2)).project_slug == SLUG
+
+
+async def test_a_rename_by_name_in_the_main_chat_keeps_the_aliases_left_out(world):
+    await _titled(world, SHED, "Garden shed", ["shed"])
+    stored = await world.service.propose_rename(U, primary(), title="Tool shed", aliases=None,
+                                                reason="You call it the tool shed now.", slug="shed")
+    await _save(world, stored)
+    record = await world.store.get_project(U, SHED)
+    assert (record.title, record.aliases) == ("Tool shed", ["shed"])
+
+
+@pytest.mark.parametrize("place, slug, title, refusal", [
+    ("unbound", None, "Tool shed", "never in a channel bound to nothing"),
+    ("primary", "weekend in coimbra", "Tool shed", "is closed; its names stay as they are"),
+    ("primary", "shed", "Garden shed", "already has exactly these names"),
+    ("primary", "shed", "Coimbra", "is already a name of project coimbra-weekend (closed; its names stay taken)"),
+    ("primary", None, "Tool shed", "name the project to rename"),
+])
+async def test_a_rename_is_refused_where_it_cannot_hold(world, place, slug, title, refusal):
+    await _titled(world, SHED, "Garden shed", ["shed"])
+    await _titled(world, TRIP, "Weekend in Coimbra", ["Coimbra"], closed=True)
+    where = unbound() if place == "unbound" else primary()
+    with pytest.raises(ProjectDraftRejected) as refused:
+        await world.service.propose_rename(U, where, title=title, aliases=None, reason="You asked to rename it.",
+                                           slug=slug)
+    assert refusal in str(refused.value)
+
+
+@pytest.mark.parametrize("between, reason", [
+    ("renamed", "the project's names changed since the proposal"),
+    ("closed", "the project was closed, and a closed project keeps its names"),
+])
+async def test_a_rename_saved_over_names_that_moved_on_is_refused_and_writes_nothing(world, between, reason):
+    from datetime import datetime, timezone
+    from src.domain.project import ProjectArchive
+    await _titled(world, SHED, "Garden shed", ["shed"])
+    stored = await world.service.propose_rename(U, primary(), title="Tool shed", aliases=["hut"],
+                                                reason="You call it the tool shed now.", slug=SHED)
+    if between == "renamed":
+        await world.store.set_names(U, SHED, "Shed", [], expected_title="Garden shed", expected_aliases=["shed"])
+    else:
+        await world.store.archive_project(U, SHED, ProjectArchive(
+            outcome="dropped", archived_at=datetime(2026, 12, 3, tzinfo=timezone.utc)))
+    before = await world.store.get_project(U, SHED)
+    with pytest.raises(ProjectDraftRefused) as refused:
+        await _save(world, stored)
+    assert refused.value.reason is SaveRefusal.STALE
+    assert dict(refused.value.reply.lines[0][1]) == {"reason": reason}
+    after = await world.store.get_project(U, SHED)
+    assert (after.title, after.aliases) == (before.title, before.aliases)

@@ -756,6 +756,26 @@ frame plus the message (the memory-review pair; the consolidator discards it by 
 owner's answer. Deleting a closed project's data is not built.
 Map: `docs/05_building_blocks/project_channels/ENGINEERING.md` § 9.
 
+**Delta as built (2026-12-03, the turn after a save).** The owner's press of a draft's Save button (or `$project save
+CODE`) used to change the project and re-draw the button while Smart heard of it only on his next message, so a step
+agreed before the press waited. Now, after the save has written or been refused for good, one worker task starts one
+background Smart turn in the place the proposal was made; it carries his choice, its result and what changed, and Smart
+answers once and goes on with the agreed step. History keeps a bare `[System: …]` frame naming the press (the
+consolidator discards the pair by its own rule; the fold reads it as the owner's yes to that proposal); the details
+reach the model keyed and turn-local. A redelivered event runs nothing (a mark per draft and outcome). The turn is not
+interactive, so it can propose nothing. No turn follows an unbind, a close, a switch that starts fresh, or a refusal
+that keeps the button. Cost: one Smart turn per such press. Map: `ENGINEERING.md` § 7, "The turn after a save".
+
+**Delta as built (2026-12-03, a project's title and aliases).** The slug was the project's only name, so the owner had
+to repeat an id the bot made up, in Latin, and a project he named his own way from another channel was not found. The
+slug stays the immutable id (record, folder, session, links); the record gains an editable `title`, shown first in
+lists, status, proposals and their replies ("Title (`slug`)"), and optional `aliases`. The specialist's lookups take
+any of these names; words that name no project exactly are never resolved: the owner is asked (the near projects are
+listed only in his main chat). The names of all his projects, closed ones included, are one namespace, so a name
+always leads to one project and a closed project is reopened by its name. A new draft kind `rename` changes only the
+names, never the id, files or binding, and is frozen while the project is closed. Existing projects are not offered a
+title: they keep showing their slug until the owner asks for a rename. Map: `ENGINEERING.md` § 8, "Names".
+
 ### 5.7 Templates: project types and modules
 
 **Why types, not topics.** A template named after a topic (an olympiad, a novel) fits one project and is rebuilt for

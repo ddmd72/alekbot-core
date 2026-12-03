@@ -7,8 +7,8 @@ stored output of a fold that has not committed yet, `TurnKind` / `ProjectTurnDra
 session, `ProjectSession` a project with the turns of its current generation and its state snapshot, `SessionCut` what
 a fold commits (with `FoldBaseline`, the registry texts a cut left), `AttachedModule` a module attached to the project
 (`ModuleAttach` what the store's attach came to, `ModuleDetach` what its detach came to), `ProjectArchive` the owner's
-close of the project (`ProjectArchiving` what the store's close came to), and `RequestFrame` the request of the last
-owner turn the fold resends. The large texts (the state
+close of the project (`ProjectArchiving` what the store's close came to), `NamesChange` what setting its title and
+aliases came to, and `RequestFrame` the request of the last owner turn the fold resends. The large texts (the state
 snapshot, a pending fold's output, the frame) are stored apart from the record, so the record stays small.
 
 The project history has its own id, `project:{user_id}:{slug}` (`project_session_id`), carried in the turn context
@@ -252,6 +252,16 @@ class ProjectArchiving(str, Enum):
     FOLD_PENDING = "fold_pending"
 
 
+class NamesChange(str, Enum):
+    """What setting a stored project's title and aliases came to (`ProjectStorePort.set_names`): set; no such project;
+    the project is closed (its names are frozen with it); or its names are not the ones the caller read (another
+    rename landed since)."""
+    SET = "set"
+    NO_PROJECT = "no_project"
+    ARCHIVED = "archived"
+    CHANGED = "changed"
+
+
 PendingFold.model_rebuild()   # `paths` names FoldPathRecord, defined after it
 
 
@@ -276,6 +286,10 @@ class Project(BaseModel):
     pending_execution: Optional[ProjectExecutionSetting] = None
     # The owner closed the project (`ProjectArchive`); None while it is active.
     archived: Optional[ProjectArchive] = None
+    # What the owner calls the project (`domain.project_names`): the title, shown first, and the short names it also
+    # answers to. The slug stays its id; a project made before titles has none and is shown and found by its slug.
+    title: Optional[str] = None
+    aliases: List[str] = Field(default_factory=list)
 
     @field_validator("slug")
     @classmethod

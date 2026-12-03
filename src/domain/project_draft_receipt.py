@@ -9,8 +9,9 @@ class and its ratio to the owner's main setting, and «Create project here» or 
 attached (`attach`, «Add module»), a module removed with what stays and what goes (`detach`, «Remove module»), another
 model with its cost, the trade-off and the one-time cost of the switch (`model`, «Switch», and «Switch and start fresh»
 when the proposal offers it: a second option on the same message, `option_id`), the channel unbound (`unbind`,
-«Unbind»), the project closed with its outcome and what stays and what changes (`archive`, «Close project»); a bind
-of a closed project is shown as its reopen («Reopen here»). Every kind but the owner texts answers its own save (the
+«Unbind»), the project closed with its outcome and what stays and what changes (`archive`, «Close project»), its new
+title and aliases with what stays (`rename`, «Rename»); a bind of a closed project is shown as its reopen («Reopen
+here»). A notice names the project as the owner knows it: its title, then its id (`display_name`). Every kind but the owner texts answers its own save (the
 `$project` replies of what it did) and carries that answer on the save's result or on its refusal (`saved_answer`,
 `refusal_answer`).
 
@@ -68,8 +69,10 @@ from .project_proposal import (
     ModelPayload,
     ModulePayload,
     NewProjectPayload,
+    RenamePayload,
     UnbindPayload,
 )
+from .project_names import display_name
 from .ui_messages import UIMessage
 
 PROJECT_DRAFT_DELIVERY: Final[str] = "project_draft"
@@ -101,7 +104,7 @@ def draft_data(draft: ProjectDraft, code: str, heading: str = "") -> Dict[str, A
     and the kind's payload (an owner text: the text and the section heading; a new project: its Brief as the text, the
     type's Brief `heading`, its type, modules, model, cost and reasons, and whether it binds a channel)."""
     data: Dict[str, Any] = {"slug": draft.slug, "kind": draft.kind.value, "origin": draft.origin.value,
-                            "reason": draft.reason, "code": code}
+                            "reason": draft.reason, "code": code, **({"title": draft.title} if draft.title else {})}
     payload = draft.payload
     if isinstance(payload, OwnerTextPayload):
         data.update(text=payload.text, heading=payload.heading)
@@ -110,7 +113,7 @@ def draft_data(draft: ProjectDraft, code: str, heading: str = "") -> Dict[str, A
                     modules=[render_module(m) for m in payload.modules], model=render_model(payload.execution),
                     cost_class=payload.cost_class, ratio=payload.ratio, type_reason=payload.type_reason,
                     modules_reason=payload.modules_reason, model_reason=payload.model_reason,
-                    channel=payload.channel is not None)
+                    channel=payload.channel is not None, **({"aliases": list(payload.aliases)} if payload.aliases else {}))
     elif isinstance(payload, ModulePayload):
         data.update(text="", module=render_module(payload.module), files=list(payload.files),
                     sections=list(payload.sections))
@@ -124,7 +127,16 @@ def draft_data(draft: ProjectDraft, code: str, heading: str = "") -> Dict[str, A
         data.update(text="", channel=True)
     elif isinstance(payload, ArchivePayload):
         data.update(text="", channel=True, outcome=payload.outcome)
+    elif isinstance(payload, RenamePayload):
+        data.update(text="", channel=payload.channel_id is not None, new_title=payload.title,
+                    aliases=list(payload.aliases))
     return data
+
+
+def _project(data: Mapping[str, Any]) -> str:
+    """The project as the owner knows it (`display_name`): its title, then its id; its id alone without a title."""
+    title = data.get("title")
+    return display_name(str(data.get("slug") or ""), str(title) if title else None)
 
 
 def part_label(data: Mapping[str, Any], strings: Strings) -> str:
@@ -147,7 +159,7 @@ def _file_name(slug: str, name: str) -> str:
 def _render_create(data: Mapping[str, Any], strings: Strings) -> LiteralNotice:
     slug = str(data.get("slug") or "")
     header_message = UIMessage.PROJECT_NEW_DRAFT_HERE if data.get("channel") else UIMessage.PROJECT_NEW_DRAFT_NO_CHANNEL
-    header = strings(header_message).format(slug=slug, heading=str(data.get("heading") or ""))
+    header = strings(header_message).format(slug=slug, project=_project(data), heading=str(data.get("heading") or ""))
     modules = ", ".join(str(m) for m in data.get("modules") or []) or strings(UIMessage.PROJECT_NEW_MODULES_NONE)
     ratio = data.get("ratio")
     lines: List[str] = [
@@ -162,14 +174,17 @@ def _render_create(data: Mapping[str, Any], strings: Strings) -> LiteralNotice:
                    if isinstance(ratio, (int, float)) else ""),     # an unknown ratio: no clause
             reason=str(data.get("model_reason") or "")),
     ]
+    if data.get("aliases"):
+        lines.append(strings(UIMessage.PROJECT_NEW_ALIASES_LINE).format(
+            aliases=", ".join(str(a) for a in data.get("aliases") or [])))
     filename = _file_name(slug, "brief")
     return render_literal_notice(header, str(data.get("text") or ""), filename=filename, title=filename, lines=lines)
 
 
 def _render_bind(data: Mapping[str, Any], strings: Strings) -> LiteralNotice:
     message = UIMessage.PROJECT_REOPEN_DRAFT if data.get("reopens") else UIMessage.PROJECT_BIND_DRAFT
-    header = strings(message).format(slug=str(data.get("slug") or ""),
-                                                          reason=str(data.get("reason") or ""))
+    header = strings(message).format(slug=str(data.get("slug") or ""), project=_project(data),
+                                     reason=str(data.get("reason") or ""))
     return render_literal_notice(header, "", filename="", title="")
 
 
@@ -187,7 +202,7 @@ def _listed(items: Any, strings: Strings) -> str:
 
 def _render_change(data: Mapping[str, Any], strings: Strings) -> LiteralNotice:
     kind = data.get("kind")
-    fields = {"slug": str(data.get("slug") or ""), "reason": str(data.get("reason") or ""),
+    fields = {"slug": str(data.get("slug") or ""), "project": _project(data), "reason": str(data.get("reason") or ""),
               "module": str(data.get("module") or ""), "outcome": str(data.get("outcome") or "")}
     if kind == ProjectDraftKind.ATTACH.value:
         return _no_file(strings(UIMessage.PROJECT_ATTACH_DRAFT), **fields)
@@ -205,12 +220,16 @@ def _render_change(data: Mapping[str, Any], strings: Strings) -> LiteralNotice:
                         trade_off=str(data.get("trade_off") or ""), **fields)
     if kind == ProjectDraftKind.ARCHIVE.value:
         return _no_file(strings(UIMessage.PROJECT_CLOSE_DRAFT), **fields)
+    if kind == ProjectDraftKind.RENAME.value:
+        aliases = ", ".join(str(a) for a in data.get("aliases") or []) or strings(UIMessage.PROJECT_NEW_MODULES_NONE)
+        return _no_file(strings(UIMessage.PROJECT_RENAME_DRAFT), title=str(data.get("new_title") or ""),
+                        aliases=aliases, **fields)
     return _no_file(strings(UIMessage.PROJECT_UNBIND_DRAFT), **fields)
 
 
 _CHANGES: FrozenSet[str] = frozenset(k.value for k in (ProjectDraftKind.ATTACH, ProjectDraftKind.DETACH,
                                                         ProjectDraftKind.MODEL, ProjectDraftKind.UNBIND,
-                                                        ProjectDraftKind.ARCHIVE))
+                                                        ProjectDraftKind.ARCHIVE, ProjectDraftKind.RENAME))
 
 
 def render(data: Mapping[str, Any], strings: Strings) -> Tuple[LiteralNotice, str]:
@@ -243,13 +262,14 @@ _LABELS: Mapping[str, UIMessage] = {
     ProjectDraftKind.MODEL.value: UIMessage.PROJECT_SWITCH_BUTTON,
     ProjectDraftKind.UNBIND.value: UIMessage.PROJECT_UNBIND_BUTTON,
     ProjectDraftKind.ARCHIVE.value: UIMessage.PROJECT_CLOSE_BUTTON,
+    ProjectDraftKind.RENAME.value: UIMessage.PROJECT_RENAME_BUTTON,
 }
 
 
 def button_label(kind: Optional[str], has_channel: bool = True, reopens: bool = False) -> UIMessage:
     """The label of a draft's button: «Create project here» / «Create without a channel» for a new project,
     «Bind here» («Reopen here» for a closed project), «Add module», «Remove module», «Switch», «Unbind»,
-    «Close project» by kind, «Save» for an owner text (and for a draft no longer found)."""
+    «Close project», «Rename» by kind, «Save» for an owner text (and for a draft no longer found)."""
     if kind == ProjectDraftKind.CREATE.value:
         return UIMessage.PROJECT_CREATE_HERE_BUTTON if has_channel else UIMessage.PROJECT_CREATE_NO_CHANNEL_BUTTON
     if kind == ProjectDraftKind.BIND.value and reopens:

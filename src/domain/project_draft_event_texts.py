@@ -1,0 +1,49 @@
+"""The code-written text of the turn that follows the owner's save of a project draft (`project_draft_event`): the
+header Smart reads keyed with the turn's key, before the change lines and the reply the owner was shown (those stay
+outside the key). English: the model reads it, never the owner.
+
+The text first says what the note is and why it arrives (the owner's press was already carried out by code; until now
+it reached the model only when he wrote again), then what to do with it, then its limits. What must hold beyond the
+words is held by code: the run is not the owner's interactive turn, so no proposal tool is offered in it.
+
+Public interface:
+    render_event_header(kind, slug, code, result) -> str
+"""
+from typing import Dict
+
+from .project_draft import ProjectDraftKind
+from .project_draft_event import DraftEventResult
+
+_WHAT: Dict[ProjectDraftKind, str] = {
+    ProjectDraftKind.CREATE: "the new project you proposed",
+    ProjectDraftKind.BIND: "the binding of a channel to the project you proposed",
+    ProjectDraftKind.ATTACH: "the module you proposed to add",
+    ProjectDraftKind.DETACH: "the module you proposed to remove",
+    ProjectDraftKind.MODEL: "the model switch you proposed",
+    ProjectDraftKind.BRIEF: "the new text of the project's owner-only section you drafted",
+    ProjectDraftKind.RULES: "the rules text you drafted",
+    ProjectDraftKind.RENAME: "the new title and aliases of the project you proposed",
+}
+
+_HEAD = (
+    "This note is about project {slug}. The owner has just pressed Save on proposal {code}, {what}, and code has "
+    "already carried out his choice; the lines below say what came of it and quote the reply he was shown beside the "
+    "button. You receive this note because his press used to reach you only when he wrote again, so a step you had "
+    "agreed with him waited for nothing. This turn exists so that you answer it once, now. ")
+_DONE = (
+    "His choice is in force. Tell him in a sentence or two, in the language of this conversation, what his press "
+    "did, without repeating the reply word for word; then take the next step the two of you agreed before the press, "
+    "if there was one, or say what comes next and stop. ")
+_REFUSED = (
+    "The save was refused and nothing changed. Say so plainly, with the reason the reply gives and what he can do "
+    "about it; never present the change as made. ")
+_LIMIT = (
+    "His press approved this one proposal and nothing more. Any further change to the project's setup or to its owner "
+    "texts goes to him as a new proposal on his own next message, the only turn where proposals can be made; do not "
+    "describe such a change as made or agreed.")
+
+
+def render_event_header(kind: ProjectDraftKind, slug: str, code: str, result: DraftEventResult) -> str:
+    """The keyed header of the event's turn: what the note is, what to do with it for this result, and its limits."""
+    head = _HEAD.format(slug=slug, code=code, what=_WHAT.get(kind, "your proposal"))
+    return head + (_DONE if result is DraftEventResult.DONE else _REFUSED) + _LIMIT

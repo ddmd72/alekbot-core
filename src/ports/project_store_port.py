@@ -8,6 +8,7 @@ from ..domain.project import (
     FoldBaseline,
     ModuleAttach,
     ModuleDetach,
+    NamesChange,
     PendingFold,
     Project,
     ProjectArchive,
@@ -94,6 +95,14 @@ class ProjectStorePort(ABC):
     async def reopen_project(self, user_id: str, slug: str) -> Optional[ProjectArchive]:
         """Clear `Project.archived` in one transaction with its read and return the close it cleared; None (nothing
         written) when the project is not closed or there is no such project."""
+
+    @abstractmethod
+    async def set_names(self, user_id: str, slug: str, title: str, aliases: Sequence[str], *,
+                        expected_title: Optional[str], expected_aliases: Sequence[str]) -> NamesChange:
+        """Set the project's `title` and `aliases`, in one transaction with the record read: `NO_PROJECT` when there is
+        no such project; `ARCHIVED` when it is closed (its names are frozen with it); `CHANGED` when its stored title
+        and aliases are not `expected_title` and `expected_aliases` (another rename landed since the caller read them);
+        else `SET`. Nothing is written on any other outcome; the slug, the files and the binding are never touched."""
 
     @abstractmethod
     async def set_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting, *,

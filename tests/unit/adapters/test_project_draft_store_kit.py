@@ -52,13 +52,16 @@ def draft(user_id: str = "u1", text: str = "Purpose: ship the garden plan.", **o
 
 
 async def test_create_stores_every_field_and_a_seven_day_expiry(store):
-    assert await store.repo.create_draft("u1", "ab12", draft()) is True
+    # The project's title (ENGINEERING.md § 8 "Names") is set, so its round trip is seen; untitled, it is stored None.
+    assert await store.repo.create_draft("u1", "ab12", draft(title="Garden plan")) is True
     assert store.docs == {"u1:ab12": {
         "user_id": "u1", "slug": "garden-plan", "kind": "brief", "reason": "The owner set the purpose today.",
-        "origin": "fold", "generation": 2, "fold_id": "fold-a",
+        "origin": "fold", "generation": 2, "fold_id": "fold-a", "title": "Garden plan",
         "payload": {"text": "Purpose: ship the garden plan.", "base": "3f2a", "heading": "Brief"},
         "created_at": NOW, "expires_at": NOW + timedelta(days=7)}}
-    assert await store.repo.get_draft("u1", "ab12") == draft()
+    assert await store.repo.get_draft("u1", "ab12") == draft(title="Garden plan")
+    assert await store.repo.create_draft("u1", "cd34", draft()) is True
+    assert store.docs["u1:cd34"]["title"] is None and await store.repo.get_draft("u1", "cd34") == draft()
 
 
 async def test_a_second_create_of_one_code_returns_false_and_keeps_the_first_draft(store):

@@ -143,26 +143,27 @@ FIELDS = {
     "CHANNEL_TAKEN": {"slug": "garden-plan", "other": "demo-project"},
     "TYPE_REQUIRED": {"slug": "garden-plan", "types": "`goal`"}, "TYPE_UNKNOWN": {"type": "work", "types": "`goal`"},
     "CREATE_REFUSED": {"reason": "modules: no module 'x'"}, "FOLDER_TAKEN": {"slug": "garden-plan"},
-    "CREATED": {"slug": "garden-plan", "template": "goal + learning"},
-    "BOUND": {"slug": "garden-plan", "template": "goal"},
-    "MOVED": {"slug": "garden-plan", "template": "goal", "old_channel": "C0PROJ2"},
+    "CREATED": {"slug": "garden-plan", "project": "`garden-plan`", "template": "goal + learning"},
+    "BOUND": {"slug": "garden-plan", "project": "`garden-plan`", "template": "goal"},
+    "MOVED": {"slug": "garden-plan", "project": "`garden-plan`", "template": "goal", "old_channel": "C0PROJ2"},
     "ALREADY_BOUND": {"slug": "garden-plan"}, "MEMBERS": {"count": "2"},
     "ARGS_IGNORED": {"slug": "garden-plan", "template": "goal"}, "HISTORY_HANDED_OFF": {"count": "4"},
-    "STATUS": {"slug": "garden-plan", "template": "goal", "model": "claude · balanced"},
+    "STATUS": {"slug": "garden-plan", "project": "`garden-plan`", "template": "goal", "model": "claude · balanced"},
     "LIST": {"projects": "- `garden-plan`", "types": "`goal`", "modules": "`learning`"},
-    "LIST_ITEM": {"slug": "garden-plan", "template": "goal", "channel": "<#C0PROJ1>"},
+    "LIST_ITEM": {"slug": "garden-plan", "project": "`garden-plan`", "template": "goal", "channel": "<#C0PROJ1>"},
     "ADD_FOLD_PENDING": {"slug": "garden-plan"}, "ADD_REFUSED": {"reason": "prefix clash"},
     "ADD_FILE_EXISTS": {"path": "review.md"},
     "MODULE_ADDED": {"module": "learning", "slug": "garden-plan", "files": "`review.md`"},
     "UNBOUND": {"slug": "garden-plan"}, "UNBOUND_FOLD_NOT_QUEUED": {"slug": "garden-plan"},
     "TALK_INSTEAD": {"word": "model"},
-    "NEW_DRAFT_HERE": {"slug": "garden-plan", "heading": "Brief"},
-    "NEW_DRAFT_NO_CHANNEL": {"slug": "garden-plan", "heading": "Standard"},
+    "NEW_DRAFT_HERE": {"slug": "garden-plan", "project": "`garden-plan`", "heading": "Brief"},
+    "NEW_DRAFT_NO_CHANNEL": {"slug": "garden-plan", "project": "`garden-plan`", "heading": "Standard"},
     "NEW_TYPE_LINE": {"type": "goal", "reason": "it ends"},
     "NEW_MODULES_LINE": {"modules": "learning", "reason": "the work keeps returning to sources"},
     "NEW_MODEL_LINE": {"model": "claude · eco", "cost": "low", "ratio": "x0.5", "reason": "short turns"},
-    "BIND_DRAFT": {"slug": "garden-plan", "reason": "this channel is for the garden"},
-    "CREATED_NO_CHANNEL": {"slug": "garden-plan", "template": "goal"}, "PROPOSAL_EXISTS": {"slug": "garden-plan"},
+    "BIND_DRAFT": {"slug": "garden-plan", "project": "`garden-plan`", "reason": "this channel is for the garden"},
+    "CREATED_NO_CHANNEL": {"slug": "garden-plan", "project": "`garden-plan`", "template": "goal"},
+    "PROPOSAL_EXISTS": {"slug": "garden-plan"},
     "PROPOSAL_NO_PROJECT": {"slug": "garden-plan"}, "PROPOSAL_CHANGED": {"reason": "the tier is not offered"},
     "ATTACH_DRAFT": {"slug": "garden-plan", "module": "learning", "reason": "you keep repeating the same mistakes"},
     "DETACH_DRAFT": {"slug": "garden-plan", "module": "learning", "files": "`review.md`, `mistakes.md`",
@@ -185,16 +186,22 @@ FIELDS = {
     "TEXT_SAVED_NEXT_FOLD": {"slug": "garden-plan", "part": "rules (rules.md)"},
     "TEXT_STALE": {"slug": "garden-plan", "part": "section Brief"}, "TEXT_NO_PROJECT": {"slug": "garden-plan"},
     "LIST_ARCHIVED": {"projects": "- `garden-plan`"},
-    "LIST_ARCHIVED_ITEM": {"slug": "garden-plan", "template": "goal", "date": "2026-11-30", "outcome": "reached"},
-    "CLOSE_DRAFT": {"slug": "garden-plan", "outcome": "reached", "reason": "you said the beds are planted"},
-    "CLOSED": {"slug": "garden-plan", "outcome": "reached"},
-    "CLOSED_FOLD_NOT_QUEUED": {"slug": "garden-plan", "outcome": "dropped"},
+    "LIST_ARCHIVED_ITEM": {"slug": "garden-plan", "project": "`garden-plan`", "template": "goal", "date": "2026-11-30",
+                           "outcome": "reached"},
+    "CLOSE_DRAFT": {"slug": "garden-plan", "project": "`garden-plan`", "outcome": "reached", "reason": "you said the beds are planted"},
+    "CLOSED": {"slug": "garden-plan", "project": "`garden-plan`", "outcome": "reached"},
+    "CLOSED_FOLD_NOT_QUEUED": {"slug": "garden-plan", "project": "`garden-plan`", "outcome": "dropped"},
     "IS_ARCHIVED": {"slug": "garden-plan"}, "PROPOSAL_ARCHIVED": {"slug": "garden-plan"},
-    "REOPEN_DRAFT": {"slug": "garden-plan", "reason": "you said this channel is for the garden again"},
-    "REOPENED": {"slug": "garden-plan"},
+    "REOPEN_DRAFT": {"slug": "garden-plan", "project": "`garden-plan`", "reason": "you said this channel is for the garden again"},
+    "REOPENED": {"slug": "garden-plan", "project": "`garden-plan`"},
     "CLOSED_REMINDERS": {"slug": "garden-plan", "reminders": "- water the seedlings: 2026-12-03 08:00, once"},
     "CLOSED_REMINDER_ONCE": {"text": "water the seedlings", "when": "2026-12-03 08:00"},
     "CLOSED_REMINDER_REPEATS": {"text": "check the frost cover", "when": "2026-12-04 07:00", "recurrence": "daily"},
+    # A project's names (ENGINEERING.md § 8 "Names"): the rename notice and answer, and a new project's aliases line.
+    "RENAME_DRAFT": {"slug": "garden-plan", "project": "Garden plan (`garden-plan`)", "title": "Spring garden",
+                     "aliases": "beds, veg patch", "reason": "you call it the spring garden"},
+    "RENAMED": {"slug": "garden-plan", "title": "Spring garden", "aliases": "beds, veg patch"},
+    "NEW_ALIASES_LINE": {"aliases": "beds, veg patch"},
 }
 NEW_KEYS = [m for m in UIMessage if m.name.startswith("PROJECT_") and not m.name.startswith("PROJECT_FOLD_")
             and m is not M.PROJECT_CHANNEL_BINDING_LOCKED]
@@ -245,6 +252,11 @@ PROJECT_CLOSE_KEY_NAMES = {
     "PROJECT_REOPEN_DRAFT", "PROJECT_REOPEN_BUTTON", "PROJECT_REOPENED", "PROJECT_CLOSED_REMINDERS",
     "PROJECT_CLOSED_REMINDER_ONCE", "PROJECT_CLOSED_REMINDER_REPEATS",
 }
+# A project's names (ENGINEERING.md § 8 "Names"): the rename notice, its button and its answer, and the aliases line of
+# a new-project notice.
+PROJECT_NAME_KEY_NAMES = {
+    "PROJECT_RENAME_DRAFT", "PROJECT_RENAME_BUTTON", "PROJECT_RENAMED", "PROJECT_NEW_ALIASES_LINE",
+}
 
 
 def test_the_new_keys_are_the_documented_ones():
@@ -254,16 +266,19 @@ def test_the_new_keys_are_the_documented_ones():
     # (S2-S5) and the 3 of the fresh-start fix and the ratio clause: 104, the 22 change keys pinned by name; 118 = those
     # 104 plus the 14 keys of a project's close and reopen, pinned by name; 119 = those 118 plus
     # PROJECT_DRAFT_FILE_FALLBACK (a draft whose file did not upload gets its text inline, fix 42c966fcf), pinned with
-    # the draft keys.
-    assert len(NEW_KEYS) == 119
+    # the draft keys; 123 = those 119 plus the 4 keys of a project's names, pinned by name.
+    assert len(NEW_KEYS) == 123
     assert "PROJECT_NOT_AVAILABLE_YET" not in UIMessage.__members__
     new_names = {m.name for m in NEW_KEYS}
     assert len(PROJECT_PROPOSAL_KEY_NAMES) == 21 and PROJECT_PROPOSAL_KEY_NAMES <= new_names
     assert len(PROJECT_CHANGE_KEY_NAMES) == 22 and PROJECT_CHANGE_KEY_NAMES <= new_names
     assert len(PROJECT_CLOSE_KEY_NAMES) == 14 and PROJECT_CLOSE_KEY_NAMES <= new_names
+    assert len(PROJECT_NAME_KEY_NAMES) == 4 and PROJECT_NAME_KEY_NAMES <= new_names
     assert not PROJECT_CHANGE_KEY_NAMES & PROJECT_PROPOSAL_KEY_NAMES
     assert not PROJECT_CLOSE_KEY_NAMES & (PROJECT_PROPOSAL_KEY_NAMES | PROJECT_CHANGE_KEY_NAMES)
-    assert len(new_names - PROJECT_PROPOSAL_KEY_NAMES - PROJECT_CHANGE_KEY_NAMES - PROJECT_CLOSE_KEY_NAMES) == 62
+    assert not PROJECT_NAME_KEY_NAMES & (PROJECT_PROPOSAL_KEY_NAMES | PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES)
+    assert len(new_names - PROJECT_PROPOSAL_KEY_NAMES - PROJECT_CHANGE_KEY_NAMES - PROJECT_CLOSE_KEY_NAMES
+               - PROJECT_NAME_KEY_NAMES) == 62
     # The 48th: the notice of an owner turn whose project record could not be read (no model runs). Each locale has its
     # own text, read from the locale module itself so a fallback to English cannot stand in for a missing one.
     from src.locales import en, es, fr, uk
@@ -279,9 +294,9 @@ def test_the_new_keys_are_the_documented_ones():
     assert all(mod.UI_STRINGS.get(UIMessage[name].value) for name in PROJECT_PROPOSAL_KEY_NAMES
                for mod in (en, uk, fr, es))
     assert {m.name for m in PROPOSAL_KEYS} == PROJECT_PROPOSAL_KEY_NAMES
-    # The 22 change keys and the 14 close keys: each present in every locale module itself, and each formats there with
-    # its documented fields (FIELDS) leaving no placeholder.
-    for name in sorted(PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES):
+    # The 22 change keys, the 14 close keys and the 4 name keys: each present in every locale module itself, and each
+    # formats there with its documented fields (FIELDS) leaving no placeholder.
+    for name in sorted(PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES | PROJECT_NAME_KEY_NAMES):
         for mod in (en, uk, fr, es):
             raw = mod.UI_STRINGS.get(UIMessage[name].value)
             assert raw, (name, mod.__name__)
@@ -363,12 +378,13 @@ def test_every_project_text_draft_string_formats_with_its_fields_in_every_langua
 
 PROPOSAL_FIELDS = {
     "TALK_INSTEAD": {"word": "model"},
-    "NEW_DRAFT_HERE": {"slug": "herb-bed", "heading": "Brief"},
-    "NEW_DRAFT_NO_CHANNEL": {"slug": "herb-bed", "heading": "Standard"},
+    "NEW_DRAFT_HERE": {"slug": "herb-bed", "project": "`herb-bed`", "heading": "Brief"},
+    "NEW_DRAFT_NO_CHANNEL": {"slug": "herb-bed", "project": "`herb-bed`", "heading": "Standard"},
     "NEW_TYPE_LINE": {"type": "goal", "reason": "it ends"}, "NEW_MODULES_LINE": {"modules": "learning", "reason": "r"},
     "NEW_MODEL_LINE": {"model": "claude · eco", "cost": "low", "ratio": "x0.5", "reason": "r"},
-    "BIND_DRAFT": {"slug": "herb-bed", "reason": "r"},
-    "CREATED_NO_CHANNEL": {"slug": "herb-bed", "template": "goal"}, "PROPOSAL_EXISTS": {"slug": "herb-bed"},
+    "BIND_DRAFT": {"slug": "herb-bed", "project": "`herb-bed`", "reason": "r"},
+    "CREATED_NO_CHANNEL": {"slug": "herb-bed", "project": "`herb-bed`", "template": "goal"},
+    "PROPOSAL_EXISTS": {"slug": "herb-bed"},
     "PROPOSAL_NO_PROJECT": {"slug": "herb-bed"}, "PROPOSAL_CHANGED": {"reason": "the tier is not offered"},
 }
 PROPOSAL_KEYS = [M.PROJECT_TALK_INSTEAD, M.PROJECT_NEW_DRAFT_HERE, M.PROJECT_NEW_DRAFT_NO_CHANNEL,

@@ -32,6 +32,10 @@ covers:
   src/services/channel_session_handoff.py
   src/services/project_text_service.py
   src/services/project_draft_service.py
+  src/services/project_draft_event_sender.py
+  src/services/project_draft_event_task.py
+  src/domain/project_draft_event.py
+  src/domain/project_draft_event_texts.py
   src/services/project_close_reminders.py
   src/domain/project_close_reminders.py
   src/services/project_draft_save_choice.py
@@ -50,6 +54,7 @@ covers:
   src/domain/project_catalogue.py
   src/domain/project_cost_table.py
   src/domain/project_management_texts.py
+  src/domain/project_names.py
   src/skills/projects/
 -->
 # Project channels: engineering map
@@ -376,6 +381,26 @@ rules through `WorkspaceService.replace_owner_file` under the generation the dra
 conflict), then `ProjectStorePort.replace_state_snapshot`. `SAVED` takes effect from the next message,
 `SAVED_NEXT_FOLD` once the stored fold is cut.
 
+**The turn after a save** (`src/domain/project_draft_event.py`). Once the applier wrote, or refused for good,
+`ProjectDraftService.save` hands the result to `ProjectDraftEventSender`, which queues one `project_draft_event` worker
+task (`ProjectDraftEventTask`; answers, key and mark: `docs/07_deployment/SCHEDULERS.md`). The task starts one
+background Smart run through `notify` in the place the proposal was made (`ProjectDraftEvent.place()`: after a create
+or a bind there, the new workroom; an owner text, which has no place, in the project's workroom), so Smart answers the
+owner's press once and takes the step agreed before it, without waiting for his next message. Owner decisions: every
+kind but `unbind` and `archive`; no turn for a save with an option (a switch that starts fresh: its session is folded
+and the switch lands at the cut); a refusal only when it removes the button (`FINAL_REFUSALS`); `$project save CODE`
+the same as the button. The run's user part is the bare frame `draft_event_frame` (`[System: project <slug> — the
+owner pressed Save on proposal <code> (<kind>): <done|refused>]`), stored as a background turn in a workroom and as a
+pair elsewhere (the consolidator discards that pair: `CONSOLIDATION_POLICIES` `Domain_Scope.project_setup_event`); the
+fold reads the frame as the owner's yes to exactly that proposal (`OUTPUT_FORMAT_PROJECT_FOLD` `whose_words`). What
+the model reads besides is a `TurnEvent` (`src/domain/turn_event.py`): the keyed header of
+`project_draft_event_texts.render_event_header`, then the change lines and the owner's reply in English outside the key,
+appended by `SmartResponseAgent._with_turn_event` to the request only, never stored. The run is not interactive, so no
+proposal tool is offered in it (the event approves nothing new); it has the write tools of a reminder run. A done model
+switch posts `PROJECT_MODEL_FROM_NOW` before the run (`claim_model_notice`), since the run is the first on the new
+model. Cost: one Smart turn per such press, at the project's tier (the first read on a switched model moves from the
+owner's next message to this turn).
+
 ### 8. The projects specialist (`manage_project`)
 
 The owner describes the work in words; the specialist proposes the whole setup and the owner confirms with one click.
@@ -441,6 +466,31 @@ primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself 
   queued switches at once and says the fresh start did not happen (`PROJECT_MODEL_SWITCHED_NOT_FRESH`); a plain
   switch meanwhile replaces it); `unbind_here` (OFF: the session is
   folded, then the channel unbound; the project and its files stay, nothing is deleted).
+- **Names** (`domain/project_names.py`). The slug is the project's id: its record, its folder, its session id and every
+  link; it never changes. Beside it the record holds a `title` (what the owner calls it, shown first) and `aliases`
+  (short names), both optional, so a record made before them reads `None` / `[]` and is shown and found by its slug,
+  byte for byte as before. `propose_new_project` takes `title` (required: its tool handler refuses a call without
+  one; the service accepts none, since `$project` creates untitled projects) and `aliases`; `NewProject` carries them into `ProjectSessionService.create_project`. The names of
+  all of an owner's projects, closed ones included, are one namespace compared after `normalize` (NFKC, case-folded,
+  `-`/`_` as spaces): `name_clash` refuses a new id, title or alias that is another project's name, at the proposal and
+  again at the save. A title is one line of at most 80 characters, an alias at most 40, at most 5 aliases, none with a
+  backtick, `<` or `>` (a Slack ping or link where the name is shown); both pass the security check as UNTRUSTED.
+  **Lookup:** `get_project`, `propose_bind` and `propose_close`/`propose_rename` in `PRIMARY` take the field `project`:
+  any name as the owner said it, never an id derived from it (`match_projects`): an exact normalized name is the project; anything else is
+  never resolved: in `PRIMARY` the near projects (containment or a word subset) are listed for Smart to ask which, in
+  `UNBOUND`, which others may read, the result only says to ask for the exact name. In `PROJECT` a given name must be
+  one of that project's. **Rename** is a draft kind (`rename`, `RenamePayload`: the new title and aliases, the ones
+  read at the proposal, the channel or none), proposed in the project's channel or, naming it, in the main chat; never
+  for a closed project; not blocked by a pending fold. The save re-checks shape and clashes and writes through
+  `ProjectStorePort.set_names` (one transaction: refused when the project is closed or its names are not the ones the
+  proposal read, `PROJECT_PROPOSAL_CHANGED`); it answers `PROJECT_RENAMED`; button "Rename". The project block
+  (`render_project_block`) renders `title:` and `also_called:` after `name:` when there is a title, and the names are
+  part of the block's key in `ProjectPromptService`, so a rename rebuilds it once. **Display:** the model reads
+  `model_name` ("Title (slug); also called …"); the owner reads `display_name` ("Title (`slug`)", or "`slug`") through
+  the field `{project}` of `PROJECT_LIST_ITEM`, `PROJECT_LIST_ARCHIVED_ITEM`, `PROJECT_STATUS`, `PROJECT_CREATED`,
+  `PROJECT_CREATED_NO_CHANNEL`, `PROJECT_BOUND`, `PROJECT_MOVED`, `PROJECT_REOPENED`, `PROJECT_CLOSED`,
+  `PROJECT_CLOSED_FOLD_NOT_QUEUED` and the create, bind, reopen and close notices; every other string keeps `{slug}` (paths, commands, refusals). A draft carries the project's `title`
+  for its notice. `$project <slug> <type>` stays slug-only and creates no title. The Passport's `name:` stays the slug.
 
 ### 9. Closing a project, and reopening it
 

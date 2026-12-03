@@ -34,6 +34,7 @@ from src.composition.agents_setup import Agents, build_agents
 from src.composition.background_jobs_setup import BackgroundJobs, build_background_jobs
 from src.composition.boot_setup import BootChecks, build_boot_checks
 from src.composition.config_admin_setup import build_config_admin
+from src.domain.project_draft_event import DRAFT_EVENT_MARK_TTL_S
 from src.domain.provider_catalogue import ProviderCatalogue
 from src.services.config_admin_service import ConfigAdminService
 from src.composition.external_task_setup import build_external_task_service, build_task_files, wake_own_hosts
@@ -63,6 +64,8 @@ from src.services.project_prompt_service import ProjectPromptService
 from src.services.project_session_service import ProjectSessionService
 from src.services.project_session_target import ProjectSessionTarget
 from src.composition.project_draft_setup import ProjectManagementDeps, build_project_drafts
+from src.services.project_draft_event_sender import ProjectDraftEventSender
+from src.services.project_draft_event_task import DRAFT_EVENT_KIND
 from src.services.project_draft_save_choice import ProjectDraftSaveChoice
 from src.services.project_draft_service import ProjectDraftService
 from src.composition.session_routing_setup import SessionRouting, build_session_routing
@@ -84,9 +87,11 @@ from src.config.environment import EnvironmentConfig, validate_telegram_config
 from src.handlers.agent_worker_handler import AgentWorkerHandler
 from src.handlers.worker_handler import WorkerHandler
 from src.infrastructure.agent_coordinator import AgentCoordinator
+from src.infrastructure.notification_sla import dispatch_deadline_s
 from src.infrastructure.agent_manifest import ALL_DESCRIPTORS
 from src.infrastructure.agent_registry import AgentRegistry
 from src.ports.cipher_port import CipherPort
+from src.ports.project_store_port import ProjectStorePort
 from src.ports.html_renderer_port import HtmlRendererPort
 from src.services.agent_fallback_service import AgentFallbackService
 from src.services.authentication_service import AuthenticationService
@@ -269,6 +274,9 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     drafts = build_project_drafts(
         db_client, env_config, projects, workspace=container.workspace_service,
         workspace_store=container.workspace_store, security=container.shared_security_port,
+        events=(ProjectDraftEventSender(ops.task_queue, languages.localization_port,
+                                        dispatch_deadline_s(DRAFT_EVENT_KIND))
+                if ops.task_queue is not None else None),
         management=ProjectManagementDeps(commands=project_commands, bindings=routing.channel_binding_service,
                                          notification_state=notifications.state_repo,
                                          catalogue=container.config_service.built_in.catalogue,
@@ -331,7 +339,8 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         db_client, env_config, container=container, identity=identity, ops=ops, delivery=delivery,
         notifications=notifications, jobs=jobs, companions=companions, agents=agents, integrations=integrations,
         memory=memory, video_registry=video_registry, languages=languages, slack_adapter=slack_adapter,
-        external_tasks=external_tasks, project_fold=_project_fold_task(container, projects, agents))
+        external_tasks=external_tasks, project_fold=_project_fold_task(container, projects, agents),
+        project_store=projects.store)
     telegram_adapter = _build_telegram(db_client, env_config, chat=chat, container=container, identity=identity,
                                        ops=ops, languages=languages, notifications=notifications,
                                        worker_handler=worker_handler)
@@ -492,7 +501,8 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
                           memory: Memory, video_registry: ProviderRegistry, languages: Languages,
                           slack_adapter: HTTPModeAdapter,
                           external_tasks: Optional[ExternalTaskService],
-                          project_fold: Optional[ProjectFold] = None) -> WorkerHandler:
+                          project_fold: Optional[ProjectFold] = None,
+                          project_store: Optional[ProjectStorePort] = None) -> WorkerHandler:
     """`/worker`: Cloud Tasks is at-least-once, so claims keyed by task name stop a redelivered task from running twice
     (a claim whose attempt died is taken over by the retry; the 1 h TTL is garbage collection and the done-window, not
     the liveness rule). Built after the Slack adapter, whose queued-event entry it takes."""
@@ -536,7 +546,11 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
             account_repo=identity.account_repo, geo_mark_turn=slack_adapter.handle_geo_mark_turn,
             external_tasks=external_tasks, workspace=container.workspace_service,
             memory_inbox=memory.memory_inbox, effective_config=container.config_service.effective_for,
-            project_fold=project_fold),
+            project_fold=project_fold, project_store=project_store,
+            # One turn per project draft and outcome; 7 days outlive the draft's own life.
+            draft_event_marks=FirestoreDedupStore(
+                db_client=db_client, collection_name=env_config.worker_task_dedup_collection,
+                ttl_seconds=DRAFT_EVENT_MARK_TTL_S)),
     )
 
 

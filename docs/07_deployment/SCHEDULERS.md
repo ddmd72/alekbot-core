@@ -91,6 +91,7 @@ All Scheduler jobs POST to the main service, with OIDC (`/health` keep-alive exc
 | `memory_inbox_sweep` | Scheduler | `MemoryInboxSweepTask` | Daily 08:30 Europe/Madrid: expires unanswered inbox candidates, enqueues `memory_inbox_triage` per user with new submissions (interval in owner-local days) and the final backstop (`MCP_MEMORY_SUBMISSIONS_RFC.md` §10.1); 501 without the inbox |
 | `memory_inbox_triage`, `memory_inbox_final` | Cloud Task | `MemoryInboxTriageTask`, `MemoryInboxFinalTask` | Triage under the account's memory-write lease (busy: one deferral task per account and 120 s bucket); the final pass one hour after the last "True", `not_due` when a later confirmation moved it (RFC §10.2, §10.3); 501 without the inbox |
 | `project_fold` | Cloud Task | `ProjectFoldTask` | Folds a project's session into its files and cuts the session (`PROJECT_CHANNELS_RFC.md` §5.5); see § Tasks without a Scheduler job; 501 without a workspace |
+| `project_draft_event` | Cloud Task | `ProjectDraftEventTask` | The turn that follows the owner's save of a project draft: one Smart run in the proposal's place (see § Tasks without a Scheduler job); 501 without the project store or its marks |
 | `billing_daily_summary` | Scheduler | `BillingDailySummaryTask` | Daily per-account usage report; 501 without the alert sink or account repo |
 | `deep_research_failed`, `geo_mark_turn` | Cloud Task | `DeepResearchFailedTask`, `GeoMarkTurnTask` | See below |
 | `external_task_timer` | Cloud Task | `ExternalTaskTimerTask` → `ExternalTaskService.on_timer` | Lease, deadline and hold timers of the external task queue; no Scheduler job; 501 without a task queue |
@@ -114,6 +115,7 @@ A task type whose budget can exceed 10 minutes must pass `deadline_seconds` to `
 | `external_task_deliver` | `src/domain/external_task_jobs.py::DELIVER_DEADLINE_S`, pinned by a test to `dispatch_deadline_s(EXTERNAL_TASK)` |
 | `drive_sync` (every enqueue) | `src/domain/drive_index_params.py::TICK_DEADLINE_S` |
 | `memory_inbox_triage`, `memory_inbox_final` (the sweep's enqueue, a deferral, a retry, the confirmation's own task) | `src/domain/memory_inbox_task_keys.py::INBOX_DEADLINE_S` (1800 s, the review's value); a deferral is delayed by `LEASE_BUSY_RETRY_DELAY_S` |
+| `project_draft_event` | `dispatch_deadline_s(EXTERNAL_TASK)`, the SLA kind its turn runs under (`project_draft_event_task.DRAFT_EVENT_KIND`), passed to `ProjectDraftEventSender` by composition |
 | `project_fold` (every trigger) | `src/domain/project_fold_task_keys.py::FOLD_DEADLINE_S` (1800 s); one fold call is made only while its agent budget plus `DEADLINE_RESERVE_S` (120 s) is left |
 | `fact_review` (janitor enqueue, the review's own deferral) | `src/domain/fact_review_task_keys.py::REVIEW_DEADLINE_S`; the `next` send released by an answer sets none (it takes no lease and makes no model call); the review's own deferral is delayed by `LEASE_BUSY_RETRY_DELAY_S` |
 | `consolidation` deferral, `geo_mark_turn` | `src/services/consolidation_service.py::_DEFERRAL_DEADLINE_S`, `src/services/geo_mark_service.py::TURN_DEADLINE_S` |
@@ -374,6 +376,18 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   counted from `X-CloudTasks-TaskRetryCount`, after which it answers 200 `gave_up`; 200 `refused` when the guard refuses
   the target or it answers 3xx/4xx: final, logged once, and one literal notice naming the worker's label and the closed
   code goes to the origin channel of its oldest queued task. The task stays queued in every case.
+- **`project_draft_event`** is enqueued by `ProjectDraftEventSender` from `ProjectDraftService.save`, after the applier
+  wrote or refused for good (`src/domain/project_draft_event.py`: every kind but `unbind` and `archive`, no save with an
+  option, a refusal only when it removes the button). Body: the `ProjectDraftEvent` (user, code, kind, slug, done or
+  refused and the outcome, the proposal's place, the change lines, the owner's reply in English, the model of a done
+  switch); dedup key `project_draft_event:<user>:<code>:<result>:<outcome>`. The runner takes a 7-day mark under the
+  same key (`FirestoreDedupStore` on `worker_task_dedup`, `DRAFT_EVENT_MARK_TTL_S`) before the turn, so a redelivery or
+  the same outcome queued again answers 200 `already`. It answers 400 on a malformed body, 200 `skipped` (no active
+  profile with an account), 503 when the turn never started (no channel, the project not read: the mark is released and
+  Cloud Tasks retries), else 200 `told`: once started, every outcome is final (an empty answer goes to the empty-answer
+  report). The turn runs through `notify` (kind `EXTERNAL_TASK`, run origin `background:project_draft_event`, Smart) in
+  the proposal's place, or the project's workroom for an owner text; a done model switch first posts
+  `PROJECT_MODEL_FROM_NOW` there (`claim_model_notice`).
 - **`project_fold`** is enqueued by `ProjectFoldScheduler` (`docs/10_rfcs/PROJECT_CHANNELS_RFC.md` §5.5, Triggers):
   after every stored owner turn of a project's workroom the `idle` fold, delayed by `PROJECT_FOLD_IDLE_S` (default
   3300 s), and the `ceiling` fold at once when the prompt of the turn's last model call (every input leg) was above
