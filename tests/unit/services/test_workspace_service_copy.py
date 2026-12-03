@@ -144,3 +144,43 @@ class TestCopyDestination:
             store.seed(USER, f"projects/f{i}.md", "x")
         r = await svc.run(_call(), "copy", {"source": "lease.pdf", "path": "binary_files/lease.pdf"})
         assert r.text == f"Tool note: workspace full ({ws.MAX_FILES_PER_USER} files); delete or merge first."
+
+
+class TestCopyNormalisesTheFileName:
+    """The owner's attachment name is turned into what the path rule accepts; the result names the path written."""
+
+    async def test_spaces_brackets_and_capitals_land_at_the_normalised_name(self):
+        svc, store = _svc(_conversion(b"%PDF-1.4 plan"))
+        r = await svc.run(_call(), "copy", {"source": "Shed Plan (1).pdf", "path": "projects/shed/files/Shed Plan (1).pdf"})
+        [e] = store.versions_of(USER, "projects/shed/files/shed-plan-1.pdf")
+        assert not r.failed
+        assert r.text.startswith("copied Shed Plan (1).pdf to workspace:projects/shed/files/shed-plan-1.pdf")
+        assert "adjusted" in r.text
+        assert dict(r.generations) == {"projects/shed/files/shed-plan-1.pdf": e.generation}
+
+    async def test_an_upper_case_extension_is_lowercased(self):
+        svc, store = _svc(_conversion(b"\xff\xd8\xff photo"))
+        r = await svc.run(_call(), "copy", {"source": "Roof Photo.JPG", "path": "binary_files/Roof Photo.JPG"})
+        assert not r.failed
+        assert dict(r.generations).keys() == {"binary_files/roof-photo.jpg"}
+
+    async def test_a_valid_name_is_unchanged_and_not_flagged(self):
+        svc, store = _svc(_conversion(b"%PDF-1.4 plan"))
+        r = await svc.run(_call(), "copy", {"source": "plan.pdf", "path": "workspace:binary_files/shed_plan-2.pdf"})
+        assert not r.failed
+        assert "adjusted" not in r.text
+        assert dict(r.generations).keys() == {"binary_files/shed_plan-2.pdf"}
+
+    async def test_a_bad_directory_segment_is_still_refused(self):
+        svc, store = _svc(_conversion(b"%PDF-1.4 plan"))
+        r = await svc.run(_call(), "copy", {"source": "plan.pdf", "path": "projects/Shed Plan/files/Shed Plan (1).pdf"})
+        assert r.failed
+        assert "invalid workspace path" in r.text
+        assert store.calls == []
+
+    async def test_an_existing_normalised_name_follows_the_exists_rule(self):
+        svc, store = _svc(_conversion(b"%PDF-1.4 plan"))
+        await svc.run(_call(), "copy", {"source": "a.pdf", "path": "binary_files/shed-plan-1.pdf"})
+        r = await svc.run(_call(), "copy", {"source": "b.pdf", "path": "binary_files/Shed Plan (1).pdf"})
+        assert r.failed
+        assert "binary_files/shed-plan-1.pdf exists" in r.text

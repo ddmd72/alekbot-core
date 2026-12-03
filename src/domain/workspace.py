@@ -209,6 +209,36 @@ def _parse_workspace_path(raw: object, *, allow_folder: bool = False) -> str:
     return path
 
 
+_NAME_JUNK = re.compile(r"[^a-z0-9._-]+")
+_NAME_REPEAT = re.compile(r"([-_.])\1+")
+
+
+def _clean_name_part(text: str) -> str:
+    text = _NAME_REPEAT.sub(r"\1", _NAME_JUNK.sub("-", text.lower()))
+    text = _NAME_REPEAT.sub(r"\1", re.sub(r"-{2,}", "-", text))
+    return text.strip("-_.")
+
+
+def normalize_copy_name(raw: object) -> str:
+    """The destination of a `copy` with its file name (the last segment) turned into what the path rule accepts.
+
+    A chat attachment keeps the name the owner's device gave it (`Shed Plan (1).pdf`); the rule takes lowercase letters,
+    digits, '-', '_' and '.', so such a name is lowercased, every other run of characters becomes one '-', repeated
+    separators collapse and the extension stays. Only the last segment changes: a bad folder segment, a missing
+    extension or an empty result is left as written, so `parse_workspace_path` refuses it as before."""
+    text = str(raw if raw is not None else "").strip()
+    prefix = WORKSPACE_REF_PREFIX if text.startswith(WORKSPACE_REF_PREFIX) else ""
+    path = text[len(prefix):]
+    head, sep, name = path.rpartition("/")
+    if not sep or not name or "." not in name:
+        return text
+    stem, _, ext = name.rpartition(".")
+    stem, ext = _clean_name_part(stem), _clean_name_part(ext)
+    if not stem or not ext:
+        return text
+    return f"{prefix}{head}/{stem}.{ext}"
+
+
 def workspace_kind(path: str) -> str:
     """`text` for the skill-file extensions (§6), else `binary`. UTF-8 is checked where the bytes are read."""
     return "text" if path.lower().endswith(TEXT_EXTENSIONS) else "binary"

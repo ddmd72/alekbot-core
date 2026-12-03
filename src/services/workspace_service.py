@@ -46,6 +46,7 @@ from ..domain.workspace import (
     BINARY_FOLDER,
     folder_of,
     is_binary_path,
+    normalize_copy_name,
     format_size,
     is_long_text,
     is_outside_written,
@@ -618,7 +619,11 @@ class WorkspaceService:
     # -- copy ----------------------------------------------------------------------------------------------------
 
     async def _copy(self, call: WorkspaceCall, args: Mapping[str, Any], log: _LogFields) -> WorkspaceResult:
-        dst = parse_workspace_path(args.get("path"), writable=True, by_model=True)
+        # A chat attachment's own name (`Shed Plan (1).pdf`) is normalised to the path rule instead of refused; the
+        # result names the path actually written, and that path is what the session records.
+        asked = str(args.get("path") or "").strip()
+        dst = parse_workspace_path(normalize_copy_name(asked), writable=True, by_model=True)
+        adjusted = dst != asked.removeprefix(WORKSPACE_REF_PREFIX)
         log.path = dst
         source = str(args.get("source") or "").strip().strip('"')
         data = await self._copy_source(call, source, dst)
@@ -641,7 +646,8 @@ class WorkspaceService:
             entry = await self._store.put(call.user_id, dst, data, self._meta(call), 0)
         log.gen = str(entry.generation)
         return WorkspaceResult(
-            text=f"copied {source} to workspace:{dst} · {format_size(len(data))} · generation {entry.generation}",
+            text=f"copied {source} to workspace:{dst} · {format_size(len(data))} · generation {entry.generation}"
+            + (" · the file name was adjusted to the path rule; use this path" if adjusted else ""),
             generations={dst: entry.generation},
         )
 
