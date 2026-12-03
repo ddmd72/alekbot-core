@@ -75,6 +75,7 @@ from ..agents.agent_runtime import AgentRuntime
 from ..agents.core.quick_response_agent import create_quick_response_agent
 from ..agents.core.smart_response_agent import create_smart_response_agent
 from ..agents.project_fold_agent import ProjectFoldAgent, create_project_fold_agent
+from ..agents.project_keepalive_agent import ProjectKeepaliveAgent, create_project_keepalive_agent
 from ..infrastructure.task_execution_resolver import TaskExecutionResolver
 from ..services.history_summary_service import HistorySummaryService
 from ..agents.core.router_agent import create_router_agent
@@ -894,6 +895,26 @@ class UserAgentFactory(AgentFactoryPort):
             user_id=user_id,
             execution_context=self.context_builder.build("smart", ctx.model_settings),
             prompt_builder=ctx.prompt_builder,
+            resolver=TaskExecutionResolver(self.context_builder),
+            user_config=ctx.model_settings,
+            sessions=sessions,
+            user_timezone=ctx.user_profile.config.timezone,
+        )
+        agent.bind_runtime(AgentRuntime(coordinator=self.coordinator, prompt_content_store=self.prompt_content_store,
+                                        quota_service=self.quota_service))
+        return agent
+
+    async def build_project_keepalive_agent(self, user_id: str,
+                                            sessions: ProjectSessionService) -> ProjectKeepaliveAgent:
+        """A keep-alive agent for one ping of a project's prompt cache (decisions/project_cache_keepalive.md), for the
+        `project_keepalive` worker task. Built as the fold agent is (`build_project_fold_agent`): never routed, not
+        cached, bound to the runtime so its call is billed and recorded under `agent_type = project_keepalive`, with
+        Smart's resolver and the user's settings. Raises when the user is unknown or inactive."""
+        cached = await self.ensure_agents_for_user(user_id)
+        ctx: _UserContext = cached["_user_context"]  # type: ignore[assignment]
+        agent = create_project_keepalive_agent(
+            user_id=user_id,
+            execution_context=self.context_builder.build("smart", ctx.model_settings),
             resolver=TaskExecutionResolver(self.context_builder),
             user_config=ctx.model_settings,
             sessions=sessions,

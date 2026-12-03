@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from ..services.memory_fact_service import MemoryFactService
     from ..services.project_command_service import ProjectCommandService
     from ..services.project_fold_scheduler import ProjectFoldScheduler
+    from ..services.project_keepalive_scheduler import ProjectKeepaliveScheduler
     from ..services.project_session_service import ProjectSessionService
     from ..services.project_draft_service import ProjectDraftService
     from ..services.skill_service import SkillService
@@ -40,6 +41,8 @@ class CommandServices:
     projects: Optional["ProjectSessionService"] = None   # project channels: the project session (PROJECT_CHANNELS_RFC §5.1)
     # The fold's triggers (§5.5): idle and ceiling after an owner turn, `$new` in the owner's project channel.
     project_folds: Optional["ProjectFoldScheduler"] = None
+    # The prompt-cache keep-alive's first ping after an owner turn (decisions/project_cache_keepalive.md).
+    project_keepalive: Optional["ProjectKeepaliveScheduler"] = None
     project_commands: Optional["ProjectCommandService"] = None   # `$project` (§5.6); None without working files
     # `$project save CODE`, the owner's save of a project draft of any kind (decision project_owner_texts_by_draft.md).
     project_drafts: Optional["ProjectDraftService"] = None

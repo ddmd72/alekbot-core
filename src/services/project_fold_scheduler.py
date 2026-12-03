@@ -1,9 +1,10 @@
 """Enqueues the project fold (docs/10_rfcs/PROJECT_CHANNELS_RFC.md §5.5, Triggers).
 
-- After every stored owner turn: the idle fold, delayed by `PROJECT_FOLD_IDLE_S` (default 3300 s); on arrival it
-  answers `superseded` when a later owner turn started. And, when the prompt of the turn's last model call was larger
-  than `PROJECT_FOLD_CEILING_TOKENS` (default 150000, below the price steps some providers apply to long prompts),
-  the ceiling fold at once, which never checks supersession.
+- After every stored owner turn: the idle fold, delayed by `PROJECT_FOLD_IDLE_S` (default 7500 s, 2 h 05 min: past
+  the two hours the cache keep-alive keeps the prefix warm, so a pause inside them stays in one generation and the fold
+  still reads a warm prefix); on arrival it answers `superseded` when a later owner turn started. And, when the prompt
+  of the turn's last model call was larger than `PROJECT_FOLD_CEILING_TOKENS` (default 150000, below the price steps
+  some providers apply to long prompts), the ceiling fold at once, which never checks supersession.
 - `$new` in the owner's project channel, and `$project off` before it unbinds (C2): a fold at once, keyed by the last
   allocated seq.
 
@@ -18,7 +19,7 @@ from ..ports.project_store_port import ProjectStorePort
 from ..ports.task_queue import TaskQueue
 from ..utils.logger import logger
 
-DEFAULT_IDLE_S = 3300
+DEFAULT_IDLE_S = 7500
 DEFAULT_CEILING_TOKENS = 150_000
 
 

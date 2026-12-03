@@ -36,6 +36,7 @@ from ..services.memory_inbox_triage_task import MemoryInboxTriageTask
 from ..services.gmail_reconnect_flag import GmailReconnectFlag
 from ..services.project_draft_event_task import ProjectDraftEventTask
 from ..services.project_fold_task import ProjectFoldTask
+from ..services.project_keepalive_task import ProjectKeepaliveTask
 from ..services.provider_registry import ProviderRegistry
 from ..services.start_daily_email_review_task import StartDailyEmailReviewTask
 from ..services.task_dispatch_service import TaskDispatchService
@@ -46,6 +47,7 @@ from ..services.workspace_service import WorkspaceService
 from ..domain.config_resolution import EffectiveFor
 from .memory_inbox_setup import MemoryInbox
 from .project_fold_setup import ProjectFold
+from .project_keepalive_setup import ProjectKeepalive
 
 
 def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRepository,
@@ -66,13 +68,14 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
                        project_fold: Optional[ProjectFold] = None,
                        project_store: Optional[ProjectStorePort] = None,
                        draft_event_marks: Optional[DedupStore] = None,
+                       project_keepalive: Optional[ProjectKeepalive] = None,
                        ) -> Mapping[str, WorkerTask]:
     """Task type -> runner for every task served outside `WorkerHandler`. `geo_mark_turn` is the platform's runner of
     a queued `$geo` question (the Slack adapter's entry); None: the task answers 501. `external_tasks` None (no task
     queue): the three external task types answer 501; `workspace` None: a delivered result gets no workspace copy.
     `memory_inbox` None (no task queue) or `account_repo` None: the three memory inbox task types answer 501.
     `project_fold` None (no workspace): the fold answers 501. `project_store` or `draft_event_marks` None: the turn
-    after a project draft's save answers 501."""
+    after a project draft's save answers 501. `project_keepalive` None (no task queue): the cache ping answers 501."""
     tasks: Dict[str, WorkerTask] = {}
     empty_answer_reporter = BackgroundEmptyAnswerReporter(alert_sink=alert_sink)
     if notes_port is None:
@@ -170,4 +173,11 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
         tasks["project_draft_event"] = ProjectDraftEventTask(
             store=project_store, marks=draft_event_marks, users=user_repo, notification_service=notification_service,
             ensure_agents=ensure_agents, empty_answer_reporter=empty_answer_reporter)
+    if project_keepalive is None:
+        tasks["project_keepalive"] = DisabledTask(
+            "project_keepalive: projects not configured", 501, {"error": "projects not configured"})
+    else:
+        tasks["project_keepalive"] = ProjectKeepaliveTask(
+            store=project_keepalive.store, users=user_repo, long_turns=project_keepalive.long_turns,
+            scheduler=project_keepalive.scheduler, run_ping=project_keepalive.run_ping)
     return tasks

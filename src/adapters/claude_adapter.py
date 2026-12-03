@@ -185,6 +185,13 @@ _CLAUDE_HAIKU_NATIVE_FORMATS = _CLAUDE_NATIVE_FORMATS[:-1] + (
     NativeFormat("application/pdf", _NATIVE_PDF_BYTES, 100),
 )
 
+# The project cache keep-alive (decisions/project_cache_keepalive.md): one hour, the `long` lifetime's TTL, less five
+# minutes for the task's queue delay and the read's own time ("a cache read refreshes the entry's timer", measured from
+# the request's start).
+_LONG_TTL_KEEPALIVE_S = 55 * 60
+# The output ceiling of a prefill-only request (the keep-alive's ping): the answer is discarded.
+_PREFILL_ONLY_MAX_TOKENS = 1
+
 
 class ClaudeAdapter(LLMPort):
     """
@@ -324,6 +331,12 @@ class ClaudeAdapter(LLMPort):
         force_tool_use = request.force_tool_use
         use_grounding = request.use_grounding
         max_tokens = request.max_tokens if request.max_tokens else 16_000
+        if request.prefill_only:
+            # The cache keep-alive: one output token on the ordinary streamed path, the smallest a streamed request
+            # takes (`max_tokens` 0 is refused with `stream`). Probed live 2026-12-03 on Opus 5.5 with adaptive thinking:
+            # accepted, and the prefix was read whole. The thinking setting stays the request's: it is rendered into
+            # the cached prefix.
+            max_tokens = _PREFILL_ONLY_MAX_TOKENS
 
         # ====================================================================
         # MODIFIED Provider Refactor Session 22.1: Fix tool validation
@@ -558,7 +571,8 @@ class ClaudeAdapter(LLMPort):
                 # propagates to the cross-provider failover. 4xx client errors are NOT caught
                 # here — real incompatibilities surface instead of being masked.
                 fallback_model = self._MODEL_FALLBACK.get(model_name)
-                if fallback_model is None:
+                if fallback_model is None or request.prefill_only:
+                    # A keep-alive on another model would write a cache nobody reads (caches are per model).
                     raise
                 logger.warning(
                     "[ClaudeAdapter] transient error on %s (%s) — retrying once on %s",
@@ -795,6 +809,14 @@ class ClaudeAdapter(LLMPort):
         if model_name.startswith("claude-"):
             return _CLAUDE_NATIVE_FORMATS
         return ()
+
+    def cache_keepalive_s(self, model_name: str, lifetime: CacheLifetime) -> Optional[int]:
+        """The `long` lifetime puts `ttl: "1h"` on every breakpoint and a read refreshes it: a keep-alive 55 minutes
+        after the last request. The standard five-minute entries get none (a ping every few minutes costs more than
+        the rewrite it saves)."""
+        if lifetime == CacheLifetime.LONG and model_name.startswith("claude-"):
+            return _LONG_TTL_KEEPALIVE_S
+        return None
 
     def get_capabilities(self) -> ProviderCapabilities:
         """

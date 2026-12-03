@@ -56,7 +56,7 @@ async def test_an_owner_turn_enqueues_the_idle_fold_after_the_default_delay(worl
     assert task["body"]["task_type"] == FOLD_TASK
     assert {k: task["body"][k] for k in ("user_id", "slug", "generation", "trigger", "seq")} == {
         "user_id": "u1", "slug": "demo-project", "generation": 0, "trigger": "idle", "seq": turn.seq}
-    assert 3290 < task["delay"] <= 3300 and task["deadline"] == FOLD_DEADLINE_S
+    assert 7490 < task["delay"] <= 7500 and task["deadline"] == FOLD_DEADLINE_S
 
 
 async def test_the_idle_delay_is_the_one_the_scheduler_was_built_with(world):
@@ -66,7 +66,7 @@ async def test_the_idle_delay_is_the_one_the_scheduler_was_built_with(world):
     await built.after_owner_turn("u1", "demo-project", await _turn(store))
     await default.after_owner_turn("u1", "demo-project", await _turn(store))
     first, second = _tasks(client)
-    assert 590 < first["delay"] <= 600 and 3290 < second["delay"] <= 3300
+    assert 590 < first["delay"] <= 600 and 7490 < second["delay"] <= 7500
 
 
 @pytest.mark.parametrize("tokens,ceiling_tokens,ceiling", [(150_001, None, True), (150_000, None, False),

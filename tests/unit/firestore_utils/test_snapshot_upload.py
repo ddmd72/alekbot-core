@@ -77,3 +77,94 @@ def test_confirm_requires_exact_id(monkeypatch):
     assert up._confirm("X") is True
     monkeypatch.setattr("builtins.input", lambda _: "wrong")
     assert up._confirm("X") is False
+
+
+class _FakeRef:
+    def __init__(self, store, key):
+        self._store, self._key = store, key
+
+    def set(self, doc, merge=False):
+        if merge:
+            _deep_merge(self._store.setdefault(self._key, {}), doc)
+        else:
+            self._store[self._key] = dict(doc)
+
+    def update(self, fields):
+        self._store[self._key].update(fields)
+
+
+def _deep_merge(target, src):
+    for k, v in src.items():
+        if isinstance(v, dict) and isinstance(target.get(k), dict):
+            _deep_merge(target[k], v)
+        else:
+            target[k] = v
+
+
+class _FakeBatch:
+    def __init__(self):
+        self._ops = []
+
+    def set(self, ref, doc, merge=False):
+        self._ops.append(lambda: ref.set(doc, merge=merge))
+
+    def update(self, ref, fields):
+        self._ops.append(lambda: ref.update(fields))
+
+    def commit(self):
+        for op in self._ops:
+            op()
+
+
+class _FakeDb:
+    def __init__(self, store):
+        self.store = store
+
+    def collection(self, name):
+        db = self
+
+        class _Col:
+            def document(self, doc_id):
+                return _FakeRef(db.store, (name, doc_id))
+
+        return _Col()
+
+    def batch(self):
+        return _FakeBatch()
+
+
+def test_apply_profile_drops_removed_token_and_keeps_firestore_only_fields():
+    store = {("profiles", "P"): {
+        "tokens": {"A": {"order": 1}, "GONE": {"order": 2}},
+        "updated_at": "ts", "uploaded_by": "local_script", "metadata": {"k": 1, "old": 2},
+    }}
+    new = {"tokens": {"A": {"order": 5}}, "metadata": {"k": 1}}
+    up.apply_doc(_FakeDb(store), "profiles", "P", "profiles", new, exists=True)
+    doc = store[("profiles", "P")]
+    assert doc["tokens"] == {"A": {"order": 5}}
+    assert doc["metadata"] == {"k": 1}
+    assert doc["updated_at"] == "ts" and doc["uploaded_by"] == "local_script"
+
+
+def test_apply_token_replaces_metadata_whole_and_blueprint_still_merges():
+    store = {("t", "X"): {"content": "c", "metadata": {"a": 1, "b": 2}, "updated_at": "ts"},
+             ("bp", "B"): {"class_order": ["Z"], "updated_at": "ts"}}
+    db = _FakeDb(store)
+    up.apply_doc(db, "t", "X", "tokens_system", {"content": "n", "metadata": {"a": 1}}, exists=True)
+    up.apply_doc(db, "bp", "B", "blueprints", {"class_order": ["Y"]}, exists=True)
+    assert store[("t", "X")] == {"content": "n", "metadata": {"a": 1}, "updated_at": "ts"}
+    assert store[("bp", "B")] == {"class_order": ["Y"], "updated_at": "ts"}
+
+
+def test_apply_new_doc_is_plain_set():
+    store = {}
+    up.apply_doc(_FakeDb(store), "profiles", "P", "profiles", {"tokens": {"A": {}}}, exists=False)
+    assert store[("profiles", "P")] == {"tokens": {"A": {}}}
+
+
+def test_diff_lists_removed_keys_of_replaced_map():
+    current = {"tokens": {"A": {"order": 1}, "POLICY_SYSTEM_PROVENANCE": {"order": 2}}}
+    new = {"tokens": {"A": {"order": 1}}}
+    lines = up.diff_doc(current, new, "profiles")
+    assert "  - tokens.POLICY_SYSTEM_PROVENANCE (removed)" in lines
+    assert not any("(removed)" in l for l in up.diff_doc(current, new, "blueprints"))

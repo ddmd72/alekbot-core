@@ -224,7 +224,8 @@ either history key is set.
    required array, the tool-result choices, when `PROJECT_TOOL_RESULT_SELECTION` is on.
 6. **Metadata out.** This turn's tool calls and results as text, the last call's prompt size (step 6 of the loop
    above), and the request frame (`SmartResponseAgent._request_frame`: provider, model, thinking effort, system prompt,
-   tools, response schema, generation and its key), which the handler stores after an owner turn for the fold to resend.
+   tools, response schema, generation and its key, and the provider's cache keep-alive interval for the model and
+   lifetime), which the handler stores after an owner turn for the fold and the cache keep-alive to resend.
 
 ## Invariants and traps
 

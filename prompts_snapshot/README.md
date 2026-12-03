@@ -63,7 +63,8 @@ python firestore_utils/snapshot_pull.py --check
    python firestore_utils/snapshot_upload.py prompts_snapshot/tokens/system/<id>.groovy
    ```
 3. Apply — **human only.** Writes to Firestore with `merge=True` (preserves fields not in the file,
-   e.g. timestamps). Requires typing each doc id to confirm; aborts in non-interactive shells:
+   e.g. timestamps), except a profile's `tokens` and the `metadata` maps, which are replaced whole (a key deleted
+   from the file is removed; the dry-run lists it as `removed`). Requires typing each doc id to confirm; aborts in non-interactive shells:
    ```bash
    python firestore_utils/snapshot_upload.py --apply prompts_snapshot/tokens/system/<id>.groovy ...
    ```

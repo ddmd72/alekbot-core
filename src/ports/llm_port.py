@@ -87,6 +87,17 @@ class LLMPort(ABC):
         """
         return ()
 
+    def cache_keepalive_s(self, model_name: str, lifetime: CacheLifetime) -> Optional[int]:
+        """Seconds after a request that reads or writes `model_name`'s prompt cache at which a request that reads the
+        same prefix again keeps it alive: the provider's cache lifetime for `lifetime` less a margin (the project cache
+        keep-alive, decisions/project_cache_keepalive.md). None: no keep-alive (no lifetime to extend, or one long
+        enough by itself).
+
+        Concrete and synchronous, like `native_formats`: "no keep-alive" is the safe default (a missing override sends
+        no ping), and the answer is a static property of the provider. Adapters override it; proxies forward it.
+        """
+        return None
+
     @abstractmethod
     def get_model_for_tier(self, tier: PerformanceTier) -> str:
         """

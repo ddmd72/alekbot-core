@@ -242,6 +242,7 @@ class ConversationHandler(ConversationHandlerPort):
         self._long_turns = long_turn_service
         self._projects = commands.projects   # project channels (PROJECT_CHANNELS_RFC §5.1)
         self._project_folds = commands.project_folds   # the fold's triggers (§5.5)
+        self._project_keepalive = commands.project_keepalive   # the prompt-cache keep-alive's pings
         self._project_commands = commands.project_commands   # `$project` (§5.6)
         self._project_drafts = commands.project_drafts   # `$project save` (decision project_owner_texts_by_draft.md)
         self._memory_facts = commands.memory_facts
@@ -1373,10 +1374,12 @@ class ConversationHandler(ConversationHandlerPort):
                          exc_info=True)
             return
         frame = meta.get(REQUEST_FRAME_METADATA_KEY)
+        stored: Optional[RequestFrame] = None
         if turn is not None and isinstance(frame, RequestFrame):
-            await self._save_request_frame(mode, frame.model_copy(
-                update={"owner_seq": turn.seq, "saved_at": datetime.now(timezone.utc)}))
+            stamped = frame.model_copy(update={"owner_seq": turn.seq, "saved_at": datetime.now(timezone.utc)})
+            stored = stamped if await self._save_request_frame(mode, stamped) else None
         await self._schedule_folds(mode, turn)
+        await self._schedule_keepalive(mode, turn, stored)
 
     async def _schedule_folds(self, mode: SessionMode, turn: Optional[ProjectTurn]) -> None:
         """The idle (and, past the ceiling, the ceiling) fold of a stored owner turn, after its frame is stored, inside
@@ -1385,15 +1388,27 @@ class ConversationHandler(ConversationHandlerPort):
             return
         await self._project_folds.after_owner_turn(mode.project_owner_id, mode.project_slug, turn)
 
-    async def _save_request_frame(self, mode: SessionMode, frame: RequestFrame) -> None:
-        """Keep the owner turn's request frame for the fold (PROJECT_CHANNELS_RFC §5.5). Only an owner turn's: member
-        turns never reach Smart and background turns are stored by notify, which keeps no frame. A failed write is
-        logged: the fold then rebuilds its frame (the cache is lost, nothing else)."""
+    async def _schedule_keepalive(self, mode: SessionMode, turn: Optional[ProjectTurn],
+                                  frame: Optional[RequestFrame]) -> None:
+        """The first prompt-cache keep-alive ping of a stored owner turn whose frame was stored
+        (decisions/project_cache_keepalive.md): the ping re-sends that frame. The scheduler never raises."""
+        if (self._project_keepalive is None or turn is None or frame is None or mode.project_owner_id is None
+                or mode.project_slug is None):
+            return
+        await self._project_keepalive.after_owner_turn(mode.project_owner_id, mode.project_slug, turn, frame)
+
+    async def _save_request_frame(self, mode: SessionMode, frame: RequestFrame) -> bool:
+        """Keep the owner turn's request frame for the fold (PROJECT_CHANNELS_RFC §5.5) and the cache keep-alive. Only
+        an owner turn's: member turns never reach Smart and background turns are stored by notify, which keeps no
+        frame. True when this frame is the stored one. A failed write is logged: the fold then rebuilds its frame (the
+        cache is lost, nothing else); a frame of an earlier turn than the kept one is not stored. False either way, and
+        no keep-alive is scheduled from it."""
         try:
-            await self._projects.save_request_frame(   # type: ignore[union-attr]
-                mode.project_owner_id, mode.project_slug, frame)
+            return bool(await self._projects.save_request_frame(   # type: ignore[union-attr]
+                mode.project_owner_id, mode.project_slug, frame))
         except Exception:
             logger.error("[ProjectTurn] request frame not stored for %s", mode.project_slug, exc_info=True)
+            return False
 
     async def _save_unanswered_owner_message(self, mode: SessionMode, text: str, text_parts: List[str],
                                              started_at: Optional[datetime], turn_id: str) -> None:

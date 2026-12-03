@@ -4,7 +4,7 @@
 storage, the prompt layout and cache lifetime, the fold, the Goal and Area types with the Catalogue and Learning modules, `$project`, a project's own
 reminders, the conversational management of §5.6 and §5.7); a `$project model` command, the Work and Case types, the
 last-resort cut, project data deletion and phase E not built. Where the text and the code differ, the code wins: see
-the "Delta as built" notes in §5.2, §5.3, §5.5, §5.6, §5.7, §5.8.
+the "Delta as built" notes in §5.2, §5.3, §5.4, §5.5, §5.6, §5.7, §5.8.
 Current shape: `docs/05_building_blocks/project_channels/README.md` and `ENGINEERING.md` next to it.
 **History:** a point-in-time design record. Product decisions are the owner's and binding (§2); this RFC turns them
 into a design. Open questions: one, switching a project's type (§11). Slices, file anchors and tests: the private delivery plan.
@@ -427,6 +427,8 @@ arrive) keeps them: the turn stores the parts (`ProjectTurnDraft.text_parts`, wi
 other reader) and the history re-sends them as separate parts, which the adapters send as separate content blocks, so
 the prefix holds through that message too (until then the joined text broke the cache one message early on every turn
 with an attachment). The fold sends the stored history, so its user messages now carry the live stamps and parts too.
+The cache keep-alive (§5.4 delta) re-sends the same history up to the last owner message's own words, so the
+prefix it keeps warm is the one this layout makes the next turn read.
 
 **Tool list.** Owner turns are interactive, so their tool list is stable across a session. A background turn (a
 reminder run into the project) has no `interactive_delivery` and so a different list: it rebuilds the cache for itself
@@ -463,6 +465,22 @@ Opus and Sonnet; OpenAI 30-minute write 1.25, 12-hour write 2.5, read 0.05–0.1
 the per-turn parts out of the system prompt (§5.3), and only because the project's model is fixed (caches are per
 model).
 
+**Delta as built (2026-12-03, the cache keep-alive).** A cache read refreshes a prefix's lifetime (Claude's one-hour
+entries; OpenAI's 30-minute life on GPT-5.6+, probed on gpt-6.1-sol: a prefix read at 25, 50 and 75 minutes was still
+read whole at 75, an unread one was gone by 50), at about 5% of the input price per token. So after each answered owner
+turn the main service pings the prefix the next turn will read, shortly before it would expire, for two hours after
+the turn (owner decision 2026-12-03). The ping is one request (`/worker` task `project_keepalive`,
+`ProjectKeepaliveAgent`) that re-sends the stored request frame and the history up to and including the last owner
+message's own words, with the turn anchor as a turn-local part and no turn note: the next turn's previous-user
+breakpoint reads exactly that. It generates nothing (Claude `max_tokens` 1; OpenAI its smallest output, 16)
+with the turn's thinking setting, and its answer is discarded. Intervals are the adapters' (`LLMPort.cache_keepalive_s`:
+Claude 55 minutes for `long`, OpenAI 25 minutes on GPT-5.6+, none for the others). A ping is skipped when the project,
+its channel, its generation, its model or the owner turn changed, when a long turn runs, past the two hours, or with
+`PROJECT_CACHE_KEEPALIVE=0`; a ping that misses the cache ends the chain. The idle fold (§5.5, 2 h 05 min by default, delta
+below) comes after the two hours, so the keep-alive serves every pause up to them and the fold reads a warm prefix; a
+lower `PROJECT_FOLD_IDLE_S` cuts every chain at the fold. Decision record: `docs/04_solution_strategy/decisions/project_cache_keepalive.md`; map:
+`docs/05_building_blocks/project_channels/ENGINEERING.md` § 10.
+
 ### 5.5 The fold
 
 **Triggers.**
@@ -470,7 +488,7 @@ Every trigger enqueues the same `project_fold` task type; the payload names the 
 `unbind`), and the dedup key includes it: `"{project}:{generation}:{trigger}:{seq}"`. Only the idle trigger checks
 whether it was superseded.
 1. *Idle.* At the end of every owner turn the handler enqueues the task delayed by `PROJECT_FOLD_IDLE_S` (default
-   55 minutes, an `os.getenv` knob). On arrival the task re-reads the project record and returns `superseded` (200)
+   2 h 05 min, 7500 s, an `os.getenv` knob; delta below). On arrival the task re-reads the project record and returns `superseded` (200)
    when a later owner turn started or an owner turn is in progress, exactly as `MemoryInboxFinalTask` returns
    `not_due`. Activity is the start of an owner turn; member turns and background turns are not activity.
 2. *Ceiling.* At turn end, if the prompt size of the turn's last LLM call exceeds `PROJECT_FOLD_CEILING_TOKENS`
@@ -480,6 +498,13 @@ whether it was superseded.
 3. *Command.* `$new` in a project channel folds now (trigger `new`): `_new_topic_takes_effect` returns false for a
    project binding, and the command enqueues the fold instead of writing a new-topic marker. `$project off` folds
    before unbinding (trigger `unbind`).
+
+**Delta (2026-12-03, the idle delay).** The idle delay was 55 minutes (3300 s); owner decision 2026-12-03 moves it to
+2 h 05 min (7500 s). The cut starts a new generation, whose first turn writes a new prefix, so a fold at 55 minutes
+made the two-hour cache keep-alive (§5.4 delta) nearly useless: it ended every chain before its first Claude ping
+mattered and after OpenAI's second. At 2 h 05 min the fold comes after the chain's last ping, every pause up to two
+hours stays in one generation with a warm prefix, and the fold itself reads the prefix the last ping refreshed. The
+cost is that a session grows longer between idle folds; the ceiling fold (below) still bounds its size.
 
 **Correctness does not rest on the task queue.** A fold can be delivered twice (the worker claim fails open and is
 released on a 5xx or 429). Every fold carries a fold id (`"{project}:{generation}"`); every write it makes is stamped

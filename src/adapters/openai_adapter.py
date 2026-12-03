@@ -49,7 +49,7 @@ from ..ports.llm_port import (
     LLMRequest,
     PROMPT_CACHE_BOUNDARY,
 )
-from ..domain.llm import FinishReason, USER_TURN_SYSTEM_ANCHOR, build_persona_anchor, own_words_end
+from ..domain.llm import CacheLifetime, FinishReason, USER_TURN_SYSTEM_ANCHOR, build_persona_anchor, own_words_end
 from ..domain.memory_telemetry import payload_fields
 from ..domain.user import PerformanceTier
 from ..domain.drive_image_mime import VISION_MIME_TYPES
@@ -71,6 +71,12 @@ from ..utils.logger import logger
 # An exhausted quota normally arrives as HTTP 429 and stays LLMRateLimitError; on any other 4xx these are
 # LLMAccountError — about the account, not the request.
 _ACCOUNT_ERROR_CODES = frozenset({"insufficient_quota", "billing_hard_limit_reached", "billing_not_active"})
+
+# The project cache keep-alive (decisions/project_cache_keepalive.md): the 30-minute prefix lifetime of the GPT-5.6+
+# models less five minutes for the task's queue delay and the read's own time.
+_RETENTION_30M_KEEPALIVE_S = 25 * 60
+# The smallest `max_output_tokens` the Responses API accepts (an integer of at least 16).
+_MIN_OUTPUT_TOKENS = 16
 
 
 # What OpenAI models read natively (EXTERNAL_FILES_RFC §4.3): the four image formats up to 5 MiB, a PDF up to 20 MiB.
@@ -360,7 +366,11 @@ class OpenAIAdapter(LLMPort):
         )
         if system_instruction:
             create_kwargs["instructions"] = system_instruction
-        if request.max_tokens:
+        if request.prefill_only:
+            # The cache keep-alive: the answer is discarded, so the smallest output the API takes. The reasoning setting
+            # stays the request's own (below), so the request differs from a real turn's only after the prefix.
+            create_kwargs["max_output_tokens"] = _MIN_OUTPUT_TOKENS
+        elif request.max_tokens:
             create_kwargs["max_output_tokens"] = request.max_tokens
         if api_tools:
             create_kwargs["tools"] = api_tools
@@ -509,6 +519,13 @@ class OpenAIAdapter(LLMPort):
 
     def supports_caching(self) -> bool:
         return False
+
+    def cache_keepalive_s(self, model_name: str, lifetime: CacheLifetime) -> Optional[int]:
+        """GPT-5.6+ keeps a prefix 30 minutes and a read extends it (probed 2026-12-03 on gpt-6.1-sol: a prefix read
+        at 25, 50 and 75 minutes was still read whole at 75; https://developers.openai.com/api/docs/guides/prompt-caching,
+        "Cache lifetime"): a keep-alive 25 minutes after the last request. Older models are sent the 24-hour retention:
+        none."""
+        return _RETENTION_30M_KEEPALIVE_S if self._deprecates_retention(model_name) else None
 
     def get_capabilities(self) -> ProviderCapabilities:
         return self.CAPABILITIES

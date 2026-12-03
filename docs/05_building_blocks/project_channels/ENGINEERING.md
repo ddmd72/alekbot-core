@@ -23,6 +23,7 @@ covers:
   src/adapters/filesystem_project_template_loader.py
   src/adapters/slack/channel_info_adapter.py
   src/agents/project_fold_agent.py
+  src/agents/project_keepalive_agent.py
   src/services/project_command_service.py
   src/services/project_fold_files.py
   src/services/project_owner_access.py
@@ -128,8 +129,9 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
 5. `ConversationHandler._save_project_owner_turn` appends the owner turn (text, tool activity, answer, the prompt text
    built from them, and that instant as `message_at`, which `turns_to_history` stamps the user message with) under the
    chat turn id, then saves the request frame stamped with the turn's seq, then
-   `ProjectFoldScheduler.after_owner_turn` enqueues the idle fold and, over the ceiling, the ceiling fold. A reply that
-   is the fallback's is stored as an unanswered owner turn (the owner's message alone).
+   `ProjectFoldScheduler.after_owner_turn` enqueues the idle fold and, over the ceiling, the ceiling fold, then, when
+   the frame was stored, `ProjectKeepaliveScheduler.after_owner_turn` enqueues the first cache keep-alive ping (§ 10). A
+   reply that is the fallback's is stored as an unanswered owner turn (the owner's message alone).
 6. Background writers aimed at the channel (`UserNotificationService.notify`, `notify_document_link`) store a
    background turn through `ProjectSessionTarget` when the channel is the caller's workroom. The last-active fallback
    of `UserNotificationService.resolve_channel` skips any workroom, and a failed read of the primary or of the last
@@ -532,6 +534,42 @@ taken, and nothing of it changes until it is reopened. Archive cleanup (deleting
   the pair (`CONSOLIDATION_POLICIES`, `Domain_Scope.closed_project_reminders`). A failure is logged and never changes
   the click's answer; a post that failed stores no pair. The repetition phrase is the recurrence port's, in English.
 
+### 10. The cache keep-alive
+
+`decisions/project_cache_keepalive.md`; RFC §5.4, delta 2026-12-03. A project turn reads its history from the provider's
+prompt cache; after a pause longer than the cache's lifetime the next turn writes the whole prefix again. A request
+that reads the prefix refreshes its lifetime, so after an owner turn the keep-alive pings it while the owner may still
+come back.
+
+1. The interval is the adapter's (`LLMPort.cache_keepalive_s(model, lifetime)`): Claude 3300 s for the `long`
+   lifetime (one-hour entries), OpenAI 1500 s on the models with the 30-minute retention (`_deprecates_retention`),
+   None elsewhere. Smart puts it on the request frame (`RequestFrame.keepalive_s`); a frame without one schedules no
+   ping.
+2. `ProjectKeepaliveScheduler` (the one enqueue site of `project_keepalive`) enqueues the first ping after the owner
+   turn and its frame are stored, and the next one after each ping that read the cache, at the same interval while it
+   falls before the chain's deadline: the owner turn's time plus `CHAIN_SPAN` (2 h). Task names: `KeepalivePing.dedup_key`.
+3. `ProjectKeepaliveTask` checks the switch, the deadline, the user (fresh), the project (gone, closed, unbound), the
+   generation, the owner turn (a later one stored or under way), a running long turn, then calls
+   `ProjectKeepaliveAgent` once. Statuses and the log line: `docs/07_deployment/SCHEDULERS.md`.
+4. `ProjectKeepaliveAgent` builds no prompt: it re-sends the stored frame (system, tools, schema, model, thinking
+   effort, key) and the session's turns up to and including the frame's owner turn, rendered as Smart renders the
+   history (`turns_to_history`, `_inject_timestamps`, `neutralize_history`, `sanitize_tool_history`), the answer of
+   that turn left out and the turn anchor appended as a turn-local part. That is the next turn's request up to the
+   previous owner message's own words, where the next turn's previous-user breakpoint reads (tested byte for byte, on
+   both wires). The provider is resolved as Smart's project turn resolves it; a frame that resolution would not produce
+   is refused with no call. `LLMRequest.prefill_only`: Claude sends `max_tokens` 1 on its ordinary streamed path (0 is
+   refused with `stream`; 1 with adaptive thinking was probed live and read the prefix whole) and skips its
+   same-provider model fallback; OpenAI sends its smallest `max_output_tokens` (16) with the frame's reasoning effort. No cross-provider failover. The answer is discarded; billing and the `prompt_content`
+   row carry agent type `project_keepalive`.
+5. A ping that read no more than it wrote or sent uncached (`is_cache_miss`) ends the chain: the prefix was gone or no
+   longer matches, and a chain of misses would write the whole prefix at every ping.
+6. **The idle fold comes after the chain.** The idle fold is enqueued after the same owner turn at
+   `PROJECT_FOLD_IDLE_S` (7500 s, 2 h 05 min; owner decision 2026-12-03) and its cut starts a new generation, whose
+   first turn writes a new prefix whatever was kept warm; a ping after it answers `stale_generation`. With the defaults
+   the fold lands after the chain's two hours, so the keep-alive serves every pause up to two hours (Claude pings at 55
+   and 110 minutes, OpenAI every 25 minutes up to 100), and the fold reads the prefix the last ping kept warm. A lower
+   `PROJECT_FOLD_IDLE_S` cuts the chain at the fold.
+
 ## Invariants and traps
 
 - **The history is the next turn's cache prefix up to the previous owner message** (RFC §5.3, delta 2026-12-03). The
@@ -544,7 +582,13 @@ taken, and nothing of it changes until it is reopened. Archive cleanup (deleting
   the same boundaries: joined into one text it differs from the live blocks and breaks the cache one message early. The
   adapters key the cache on the mark: Claude puts a breakpoint on the own words, OpenAI sends the own words as their
   own item with an explicit breakpoint and the previous user item with one too (`src/adapters/CLAUDE.md`). Anything
-  new added to a project turn's last user message goes after the own words and is marked turn-local.
+  new added to a project turn's last user message goes after the own words and is marked turn-local. The cache
+  keep-alive (§ 10) re-sends this prefix from the frame and the store: a change to how Smart renders the project history
+  must reach `ProjectKeepaliveAgent._messages` too, or every ping misses (the byte-for-byte test,
+  `tests/unit/agents/test_project_keepalive_agent.py`, fails first).
+- **A keep-alive ping's thinking setting is the turn's.** On Claude a change of thinking or effort invalidates the
+  cached messages, so a one-token `max_tokens` is what saves the output, never a lower effort; the same holds for OpenAI's
+  reasoning effort, kept equal although its effect on the prefix is not documented.
 - **Two session ids.** `session_id` stays `{user}:{channel}` (a dozen consumers parse the channel out of it); the
   project history is `history_session_id`. Never put a `project:` id into `session_id`.
 - **The project session belongs to the binding's creator**, never to the sender. A member turn is not owner activity.
@@ -593,6 +637,8 @@ levers.
 - `PROJECT_TOOL_RESULT_SELECTION`: read per turn (`src/infrastructure/project_flags.py::tool_result_selection_enabled`);
   on, Smart's project reply carries a keep-or-short-form choice per tool result and the stored prompt text is built
   from it (the full result stays in the turn). Off at launch.
+- `PROJECT_CACHE_KEEPALIVE`: read at every call (`src/infrastructure/project_flags.py::cache_keepalive_enabled`); on
+  unless `0`/`false`/`no`/`off`. Off, no owner turn schedules a ping and a ping already queued sends nothing.
 - The cache lifetime class `long` of a project execution is not a knob (`decisions/prompt_cache_lifetime_class.md`).
 
 ## Where to start reading
@@ -602,5 +648,7 @@ levers.
 - `src/handlers/conversation_handler.py::ConversationHandler._resolve_session_mode` — where a channel becomes a workroom.
 - `src/services/project_prompt_service.py::ProjectPromptService` — the project block and the key.
 - `src/agents/project_fold_agent.py::ProjectFoldAgent` and `src/services/project_fold_task.py::ProjectFoldTask` — the fold.
+- `src/agents/project_keepalive_agent.py::ProjectKeepaliveAgent` and `src/services/project_keepalive_task.py` — the cache
+  keep-alive.
 - `src/services/project_command_service.py::ProjectCommandService` — `$project`.
 - `src/domain/project_composition.py::compose_template` — types and modules into a template.

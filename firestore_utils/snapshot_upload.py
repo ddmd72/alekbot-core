@@ -6,7 +6,9 @@ Usage:
 
 Each <file> is a path under prompts_snapshot/. The script unwinds it via the round-trip serializer,
 derives the target collection + doc id from the path layout, and upserts with merge=True (so fields
-not present in the snapshot — e.g. server timestamps stripped on pull — are preserved).
+not present in the snapshot — e.g. server timestamps stripped on pull — are preserved). Merge deep-merges
+maps, so a key deleted from a map in the file would silently stay live; the maps in _REPLACE_WHOLE are
+therefore replaced whole (the file is their full content) and the dry-run lists every key that goes.
 
 ⚠️ --apply is human-only. It requires an interactive confirmation; non-interactive shells abort
 without writing. AI must only ever run the dry-run.
@@ -36,6 +38,15 @@ from src.config.environment import EnvironmentConfig  # noqa: E402
 
 _SNAPSHOT_DIR = os.path.join(_ROOT, "prompts_snapshot")
 _DATABASE = os.environ.get("FIRESTORE_DATABASE", "us-production")
+
+
+# Top-level map fields replaced whole on apply, per kind: a key missing from the file is removed in Firestore.
+# Everything else keeps merge=True semantics. Blueprints have no map fields (lists already replace whole).
+_REPLACE_WHOLE: dict[str, tuple[str, ...]] = {
+    "profiles": ("tokens", "metadata"),
+    "tokens_system": ("metadata",),
+    "tokens_user": ("metadata",),
+}
 
 
 def parse_file(path: str) -> tuple[str, str, dict]:
@@ -71,9 +82,10 @@ def _collection_name(cfg: "EnvironmentConfig", kind: str) -> str:
     }[kind]
 
 
-def diff_doc(current: dict, new: dict) -> list[str]:
-    """Per-field diff describing what `set(new, merge=True)` would change in Firestore."""
+def diff_doc(current: dict, new: dict, kind: str | None = None) -> list[str]:
+    """Per-field diff of what apply would change; `kind` lists the removed keys of replaced-whole maps."""
     lines: list[str] = []
+    replaced = _REPLACE_WHOLE.get(kind or "", ())
     for key in sorted(set(new) | set(current)):
         if key not in current:
             lines.append(f"  + {key}: (new) {new[key]!r}")
@@ -81,7 +93,24 @@ def diff_doc(current: dict, new: dict) -> list[str]:
             lines.append(f"  ~ {key}: not in file; merge keeps the Firestore value")
         elif current[key] != new[key]:
             lines.append(f"  M {key}:\n      - {current[key]!r}\n      + {new[key]!r}")
+            if key in replaced and isinstance(current[key], dict) and isinstance(new[key], dict):
+                for gone in sorted(set(current[key]) - set(new[key])):
+                    lines.append(f"  - {key}.{gone} (removed)")
     return lines
+
+
+def apply_doc(db, collection: str, doc_id: str, kind: str, new_doc: dict, exists: bool) -> None:
+    """Write `new_doc`: merge for the document, whole replacement for the _REPLACE_WHOLE maps (one atomic batch)."""
+    ref = db.collection(collection).document(doc_id)
+    if not exists:
+        ref.set(new_doc)
+        return
+    whole = {f: new_doc[f] for f in _REPLACE_WHOLE.get(kind, ()) if f in new_doc}
+    batch = db.batch()
+    batch.set(ref, new_doc, merge=True)
+    if whole:
+        batch.update(ref, whole)
+    batch.commit()
 
 
 def _confirm(doc_id: str) -> bool:
@@ -110,7 +139,7 @@ def main() -> int:
         snap = db.collection(collection).document(doc_id).get()
         current = snap.to_dict() if snap.exists else {}
         print(f"\n=== {collection}/{doc_id} (from {path}) ===")
-        lines = diff_doc(current, new_doc)
+        lines = diff_doc(current, new_doc, kind)
         if not lines:
             print("  (no changes)")
             continue
@@ -120,8 +149,8 @@ def main() -> int:
             print("  [dry-run] no write.")
             continue
         if _confirm(doc_id):
-            db.collection(collection).document(doc_id).set(new_doc, merge=True)
-            print(f"  ✓ applied (merge) to {collection}/{doc_id}")
+            apply_doc(db, collection, doc_id, kind, new_doc, snap.exists)
+            print(f"  ✓ applied (merge; {', '.join(_REPLACE_WHOLE.get(kind, ())) or 'no map'} replaced whole) to {collection}/{doc_id}")
         else:
             print("  skipped.")
     return 0

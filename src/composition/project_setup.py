@@ -1,7 +1,8 @@
 """Project channels (docs/10_rfcs/PROJECT_CHANNELS_RFC.md §5.2): the project store, the project session service and
 the history reader that serves `project:` ids from it and every other id from the session store, and the project type
 and module packages (§5.7), read from `src/skills/projects/` once at startup and never added to the skills catalog
-(a package that does not compose fails startup), and the fold's trigger scheduler (§5.5; None without a task queue).
+(a package that does not compose fails startup), the fold's trigger scheduler (§5.5) and the prompt-cache keep-alive's
+ping scheduler (decisions/project_cache_keepalive.md; both None without a task queue).
 Built after the `ServiceContainer` (the reader takes its session store). `build_project_commands` builds the `$project`
 service (§5.6) once the notifications exist (it reads their state store and posts nothing); `project_skill_source` is
 what the project block's procedure is read from (the type's `SKILL.md` and the modules' `AGENT.md`, §5.7)."""
@@ -17,6 +18,7 @@ from ..domain.llm import Message
 from ..domain.project import Project, ProjectExecutionSetting
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_template import TemplateError
+from ..infrastructure.project_flags import cache_keepalive_enabled
 from ..infrastructure.turn_key import draw_turn_key
 from ..ports.notification_state_port import NotificationStatePort
 from ..ports.session_store import SessionStore
@@ -28,6 +30,7 @@ from ..services.channel_binding_service import ChannelBindingService
 from ..services.channel_session_handoff import ChannelSessionHandoff
 from ..services.project_command_service import ProjectCommandService
 from ..services.project_fold_scheduler import DEFAULT_CEILING_TOKENS, DEFAULT_IDLE_S, ProjectFoldScheduler
+from ..services.project_keepalive_scheduler import ProjectKeepaliveScheduler
 from ..services.project_owner_access import ProjectOwnerAccess
 from ..services.project_prompt_service import SkillSource
 from ..services.project_session_service import ProjectSessionService
@@ -63,6 +66,8 @@ class Projects:
     history_reader: ProjectHistoryReader
     packages: ProjectPackages    # the type and module packages a project's template is composed from
     fold_scheduler: Optional[ProjectFoldScheduler] = None   # the fold's triggers; None without a task queue
+    # The prompt-cache keep-alive's pings (kill switch PROJECT_CACHE_KEEPALIVE, read at each call); None without a queue.
+    keepalive_scheduler: Optional[ProjectKeepaliveScheduler] = None
 
 
 def build_projects(db_client: Any, env_config: EnvironmentConfig, *, session_store: SessionStore,
@@ -80,7 +85,9 @@ def build_projects(db_client: Any, env_config: EnvironmentConfig, *, session_sto
                     fold_scheduler=ProjectFoldScheduler(
                         task_queue, store, idle_s=fold_knob(FOLD_IDLE_ENV, DEFAULT_IDLE_S),
                         ceiling_tokens=fold_knob(FOLD_CEILING_ENV, DEFAULT_CEILING_TOKENS))
-                    if task_queue is not None else None)
+                    if task_queue is not None else None,
+                    keepalive_scheduler=(ProjectKeepaliveScheduler(task_queue, cache_keepalive_enabled)
+                                         if task_queue is not None else None))
 
 
 def project_skill_source(packages: ProjectPackages) -> SkillSource:
