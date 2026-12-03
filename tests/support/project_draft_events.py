@@ -1,6 +1,6 @@
 """Examples and fakes for the turn after a project draft's save (`domain.project_draft_event`): one draft of every kind
-for the owner Alex Doe (`usr-1`, account `acc-1`) and his garden-shed project, worked in the channel `C0SHED1`, with his
-main chat the DM `D0ALEX1`; a recorder of the events the save hands over; a notification service that records the
+for the owner Alex Doe (`usr-1`, account `acc-1`) and Alex's garden-shed project, worked in the channel `C0SHED1`, with
+Alex's main chat the DM `D0ALEX1`; a recorder of the events the save hands over; a notification service that records the
 runs it is asked for and answers what a test scripts.
 """
 from dataclasses import dataclass, field
