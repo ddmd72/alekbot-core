@@ -309,7 +309,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         files=build_task_files(container.file_conversion_service, delivery.media_storage))
     agents = build_agents(config, db_client, env_config, container=container, coordinator=coordinator, boot=boot,
                           identity=identity, ops=ops, job_registry=job_registry, image_registry=image_registry,
-                          video_registry=video_registry,
+                          video_registry=video_registry, project_spend=projects.store,
                           notification_service=notifications.service, languages=languages, memory_search=memory_search,
                           external_tasks=external_tasks, projects=projects.sessions)
     coordinator.set_agent_factory(agents.factory)  # Enable lazy agent instantiation

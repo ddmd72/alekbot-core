@@ -11,6 +11,7 @@ import asyncio
 import contextlib
 from contextlib import contextmanager
 from abc import ABC, abstractmethod
+from datetime import datetime, timezone
 from typing import Any, ClassVar, Dict, Iterator, Optional, List, TYPE_CHECKING
 from ..domain.agent import AgentMessage, AgentResponse, AgentConfig
 from ..domain.billing import EMBEDDING_MODELS, TokenLedger, current_ledger, ledger_scope
@@ -30,7 +31,10 @@ from ..domain.exceptions import (
     TRANSIENT_RETRY_TYPES,
 )
 from ..domain.retry_policy import DEFAULT_RETRY_POLICY, NO_RETRY_POLICY, RetryPolicy
-from ..domain.project import parse_project_session_id
+from ..domain.project import HISTORY_SESSION_ID_KEY, parse_project_session_id
+from ..domain.project_spend import (
+    ProjectBillingTag, ProjectSpendKind, current_project_tag, project_billing_scope,
+)
 from ..domain.run_deadline import CURRENT_RUN_DEADLINE
 from ..domain.turn_clock import CURRENT_TURN_CLOCK
 from ..domain.llm import LLMResponse as _LLMResponse
@@ -197,6 +201,8 @@ class BaseAgent(ABC):
         self._prompt_content_store = None
         # Durable usage sink (QuotaService). Set by bind_runtime, like coordinator. None → billing skipped.
         self._quota_service = None
+        # The project spend record (ProjectSpendRecorder). Set by bind_runtime. None → no per-project record.
+        self._project_spend = None
         self._user_timezone: str = "UTC"  # overridden by subclasses that receive user_timezone
         # NOTE: token accumulators are deliberately NOT instance state — see
         # domain.billing's ledger ContextVar / _execution_billing_scope.
@@ -207,12 +213,13 @@ class BaseAgent(ABC):
         )
     
     def bind_runtime(self, runtime: "AgentRuntime") -> None:
-        """Bind the coordinator, the prompt-content store and the quota service. The composition root calls it before
-        registering the agent: once routable, its calls must be billed and captured. Each one left None turns its
-        feature off, as for an agent never bound."""
+        """Bind the coordinator, the prompt-content store, the quota service and the project spend recorder. The
+        composition root calls it before registering the agent: once routable, its calls must be billed and captured.
+        Each one left None turns its feature off, as for an agent never bound."""
         self.coordinator = runtime.coordinator
         self._prompt_content_store = runtime.prompt_content_store
         self._quota_service = runtime.quota_service
+        self._project_spend = runtime.project_spend
 
     @property
     def agent_id(self) -> str:
@@ -524,10 +531,23 @@ class BaseAgent(ABC):
         # started it (a Cloud Task, a scheduler, a background runner); a message without a user leaves the current one.
         # The message names the account; a run started inside a RequestContext without naming it (consolidation) bills
         # the context's account. Only the account: get_effective_account_id() would fall back to a user id.
-        with self._execution_billing_scope(message.context.get("account_id") or get_current_account_id()), \
+        # The project tag is outermost, so the flush inside the retry loop records under it; an execution inside a
+        # project's work (a delegated specialist) keeps the tag already current (domain.project_spend).
+        with project_billing_scope(self._project_billing_tag(message)), \
+                self._execution_billing_scope(message.context.get("account_id") or get_current_account_id()), \
                 request_user_scope(message.context.get("user_id")), \
                 memory_scope(SCOPE_AGENT_EXECUTION, self.config.agent_type):
             return await self._run_retry_loop(message)
+
+    def _project_billing_tag(self, message: AgentMessage) -> Optional[ProjectBillingTag]:
+        """The project whose work this execution is, when no project's work is current yet: a turn read from a
+        project's history (`history_session_id` is a project session id: owner, member and background turns in the
+        project) is `turn`; any other execution is no project's (None). Agents that run a project's own work outside a
+        turn (the fold, the keep-alive) override it."""
+        parsed = parse_project_session_id(message.context.get(HISTORY_SESSION_ID_KEY))
+        if parsed is None:
+            return None
+        return ProjectBillingTag(user_id=parsed[0], slug=parsed[1], kind=ProjectSpendKind.TURN)
 
     @contextmanager
     def _execution_billing_scope(self, account_id: Optional[str]) -> Iterator[TokenLedger]:
@@ -722,8 +742,9 @@ class BaseAgent(ABC):
         return [m for m in ledger.by_model if m not in EMBEDDING_MODELS] if ledger is not None else []
 
     async def _flush_billing(self) -> None:
-        """Durably record this execution's usage. No-op if quota_service/account_id
-        unset, no billing scope is open, or no tokens accrued.
+        """Durably record this execution's usage: the account's counters (skipped if
+        quota_service/account_id unset) and, under a project tag, the project's spend
+        record. No-op if no billing scope is open or no tokens accrued.
 
         Awaited, NOT fire-and-forget: the write must land while the request still
         holds CPU. On Cloud Run a task detached after the request returns is starved
@@ -732,20 +753,35 @@ class BaseAgent(ABC):
         service swallows write errors, so billing never breaks the agent response.
         """
         ledger = current_ledger()
-        if not self._quota_service or ledger is None or not ledger.account_id:
+        if ledger is None or ledger.is_empty:
             return
-        if ledger.is_empty:
+        cost = ledger.cost()
+        if self._quota_service and ledger.account_id:
+            # Priced per model by the ledger — NOT by the agent's default model. Smart
+            # resolves its tier per request and WebSearch downgrades fetch_url, so the
+            # default under-/over-reported whole executions (TD-7). `model` here is only
+            # a label for the port's signature; no implementation reads it.
+            await self._quota_service.record_usage(
+                account_id=ledger.account_id,
+                model=ledger.dominant_model or "unknown",
+                tokens=ledger.total_tokens,
+                cost=cost,
+            )
+        await self._record_project_spend(cost)
+
+    async def _record_project_spend(self, cost: float) -> None:
+        """Add this execution's cost to the current project's spend record (`domain.project_spend`), beside the
+        account counters, whenever the account's counters get it (tokens accrued; a model with no price row adds 0.0
+        there too). No-op without a current tag or a recorder. Best-effort like the quota service: a failed write is
+        logged and dropped, never breaking the response or the account record."""
+        tag = current_project_tag()
+        if tag is None or self._project_spend is None:
             return
-        # Priced per model by the ledger — NOT by the agent's default model. Smart
-        # resolves its tier per request and WebSearch downgrades fetch_url, so the
-        # default under-/over-reported whole executions (TD-7). `model` here is only
-        # a label for the port's signature; no implementation reads it.
-        await self._quota_service.record_usage(
-            account_id=ledger.account_id,
-            model=ledger.dominant_model or "unknown",
-            tokens=ledger.total_tokens,
-            cost=ledger.cost(),
-        )
+        try:
+            await self._project_spend.record(tag, cost, datetime.now(timezone.utc).date())
+        except Exception as e:
+            logger.error(f"❌ [{self.agent_id}] project spend of {tag.slug} ({tag.kind.value}) not recorded: {e}",
+                         exc_info=True)
 
     def _on_agent_error(self, error: Exception, context: str = "execute") -> None:
         """Lifecycle hook: called in the except block of execute().

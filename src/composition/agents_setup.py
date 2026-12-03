@@ -10,6 +10,7 @@ from anthropic import AsyncAnthropic
 from ..adapters.firestore_long_turn_registry import FirestoreLongTurnRegistry
 from ..config.environment import EnvironmentConfig
 from ..infrastructure.agent_coordinator import AgentCoordinator
+from ..ports.project_spend_recorder import ProjectSpendRecorder
 from ..services.external_task_service import ExternalTaskService
 from ..services.language_preference_service import LanguagePreferenceService
 from ..services.long_turn_service import LongTurnService
@@ -31,10 +32,16 @@ class Agents:
     language_preferences: LanguagePreferenceService
 
 
-def _with_external_tasks(services: Any, external_tasks: Optional[ExternalTaskService]) -> Any:
-    """The container's services plus the external task service, which only the graph holds (it needs the task queue, the
-    digest key and the account-lock check). Without one (no task queue) the container's own bundle goes through as is."""
-    return services if external_tasks is None else replace(services, external_tasks=external_tasks)
+def _with_graph_services(services: Any, external_tasks: Optional[ExternalTaskService],
+                         project_spend: Optional[ProjectSpendRecorder]) -> Any:
+    """The container's services plus what only the graph holds: the external task service (it needs the task queue, the
+    digest key and the account-lock check) and the project spend recorder (the project store, built with the projects).
+    One left None keeps the container's own value."""
+    if external_tasks is not None:
+        services = replace(services, external_tasks=external_tasks)
+    if project_spend is not None:
+        services = replace(services, project_spend=project_spend)
+    return services
 
 
 def build_agents(config: dict, db_client: Any, env_config: EnvironmentConfig, *, container: Any,
@@ -42,7 +49,8 @@ def build_agents(config: dict, db_client: Any, env_config: EnvironmentConfig, *,
                  job_registry: ProviderRegistry, image_registry: ProviderRegistry, video_registry: ProviderRegistry,
                  notification_service: Any, languages: Languages,
                  memory_search: MemorySearch, external_tasks: Optional[ExternalTaskService] = None,
-                 projects: Optional[ProjectSessionService] = None) -> Agents:
+                 projects: Optional[ProjectSessionService] = None,
+                 project_spend: Optional[ProjectSpendRecorder] = None) -> Agents:
     """One long-turn registry for the factory (Smart's running-jobs note, `cancel_long_turn`) and the service the chat
     adapters read; one Anthropic client for every deep-research runner agent (the agent does not build the SDK)."""
     long_turn_registry = FirestoreLongTurnRegistry(db_client, env_config.long_turns_collection)
@@ -59,7 +67,7 @@ def build_agents(config: dict, db_client: Any, env_config: EnvironmentConfig, *,
         deploy_topology=boot.deploy_topology,
         coordinator=coordinator,
         user_repo=identity.user_repo,
-        services=_with_external_tasks(container.agent_services(), external_tasks),
+        services=_with_graph_services(container.agent_services(), external_tasks, project_spend),
         job_registry=job_registry,
         image_registry=image_registry,
         video_registry=video_registry,

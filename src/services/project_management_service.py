@@ -44,6 +44,7 @@ around the model on both ends:
   (`ProjectCloseReminders`; none: no message), which never changes the save's answer.
 """
 import secrets
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from ..domain.billing import output_price
@@ -64,10 +65,12 @@ from ..domain.project_draft import (
 from ..domain.project_draft_receipt import render_module
 from ..domain.project_files import creation_files, module_skeleton_files, project_folder, with_brief
 from ..domain.project_management_texts import (
+    SPEND_UNREADABLE,
     render_open_proposal,
     render_project,
     render_project_files,
     render_project_list,
+    render_project_spend,
 )
 from ..domain.project_names import (
     ProjectMatch,
@@ -98,6 +101,7 @@ from ..domain.project_proposal import (
     proposal_key,
 )
 from ..domain.project_owner_text import REASON_MAX_CHARS
+from ..domain.project_spend import summarize_project_spend
 from ..domain.project_template import STATE_FILE, TemplateError
 from ..domain.prompt_v3.security import TrustZone
 from ..domain.provider_catalogue import ProviderCatalogue
@@ -218,7 +222,17 @@ class ProjectManagementService:
                 if row is not None and row.cost_class is not None and row.ratio is not None else "cost unknown")
         return render_project(project, snapshot_sections=sections, model_cost=cost,
                               show_channel=place.kind is ProjectPlaceKind.PRIMARY, here=place.channel_id,
-                              files=self._files(project))
+                              files=self._files(project), spend=await self._spend(user_id, slug))
+
+    async def _spend(self, user_id: str, slug: str) -> str:
+        """What the project cost (`render_project_spend`), as of today in UTC; a line saying it cannot be read now when
+        the read fails (logged)."""
+        try:
+            days = await self._store.get_spend(user_id, slug)
+        except Exception:
+            logger.error("[ProjectManage] spend of %s for %s not read", slug, user_id[:8], exc_info=True)
+            return SPEND_UNREADABLE
+        return render_project_spend(summarize_project_spend(days, datetime.now(timezone.utc).date()))
 
     def _files(self, project: Project) -> str:
         """Where the project's registries and notes live (`render_project_files`), from its composed template; a line

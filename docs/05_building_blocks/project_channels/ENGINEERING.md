@@ -56,6 +56,8 @@ covers:
   src/domain/project_cost_table.py
   src/domain/project_management_texts.py
   src/domain/project_names.py
+  src/domain/project_spend.py
+  src/ports/project_spend_recorder.py
   src/skills/projects/
 -->
 # Project channels: engineering map
@@ -83,7 +85,8 @@ there is no object store for turns. The record `{user_id}:{slug}` holds no large
 registry baseline, the pending fold and the request frame are their own documents, each text inline up to
 `CHUNK_BYTES` and chunked under a per-content version past it, and refused past `MAX_CUT_BYTES` (one commit's room)
 with `ProjectContentTooLarge` before anything is written. A closed project keeps its record with `archived`
-(`ProjectArchive`: the outcome and when; § 9); nothing of it is deleted.
+(`ProjectArchive`: the outcome and when; § 9); nothing of it is deleted. What the project cost is one more document
+under the record, `usage/summary` (§ 11).
 
 **Workspace files** (the versioned workspace bucket, `src/services/workspace_service.py`): `projects/<slug>/state.md`,
 `log.md`, `rules.md` (the owner's, never created by code), the registries and notes the type and modules declare, and
@@ -570,6 +573,40 @@ come back.
    and 110 minutes, OpenAI every 25 minutes up to 100), and the fold reads the prefix the last ping kept warm. A lower
    `PROJECT_FOLD_IDLE_S` cuts the chain at the fold.
 
+### 11. What a project costs (S6)
+
+RFC "Delta as built (2026-12-03, per-project spend, S6)". Display only: no cap, no budget, nothing gated.
+
+1. **The tag.** `domain/project_spend.py`: `ProjectBillingTag(user_id, slug, kind)`, kind `turn`, `fold` or
+   `keepalive`, held in a ContextVar beside the TokenLedger's. `BaseAgent.process` opens `project_billing_scope` outside
+   the ledger scope, with the tag `_project_billing_tag(message)` resolves: by default `turn` when the context's
+   `history_session_id` parses as a project session id (`parse_project_session_id`), else None. `ProjectFoldAgent` and
+   `ProjectKeepaliveAgent` override it (the payload's slug, the context's user; `fold`, `keepalive`).
+2. **Inheritance.** A tag already current is kept: a specialist delegated from a project turn (awaited inline, or
+   gathered: a Task copies the context) records under the turn's tag whatever its own context says, and the scope's
+   `reset` keeps an inline execution's tag from leaking to its caller. Every turn in the project's history carries the
+   project id: the owner's and members' turns (the chat handler, § 1) and every background run delivered into the
+   workroom (`UserNotificationService.notify` sets `history_session_id` for a project's own reminder and for any run
+   whose channel is a workroom, the draft event's included). A background run delivered elsewhere (a project reminder
+   whose project has no channel, a draft event answered in the main chat) is main-chat work and has no tag.
+3. **Recording.** `BaseAgent._flush_billing` records the execution's cost to the account (`QuotaService`, unchanged)
+   and, under a tag, through `ProjectSpendRecorder.record(tag, cost, day)` (`ports/project_spend_recorder.py`; the day
+   is today in UTC), whenever tokens accrued. Each execution flushes its own ledger, so nested executions never count
+   twice. A recorder error is logged at ERROR and dropped. The recorder is bound like the quota service:
+   `AgentRuntime.project_spend`, from `AgentServices.project_spend` (the project store, passed by
+   `build_application_graph` to `build_agents`); agents bound outside `UserAgentFactory` (the drive model runners,
+   the email classifier, the fact profiler, the companion extractors) get none, so their share of a project turn is
+   counted for the account only.
+4. **The document.** `FirestoreProjectStore` implements the recorder: `{prefix}projects/{user_id}:{slug}/usage/summary`,
+   one `set(merge=True)` of server-side `Increment`s with no read (lock-free, as the account counters): `total_usd`,
+   `by_kind.<kind>`, `by_day.<YYYY-MM-DD>.total` and `by_day.<YYYY-MM-DD>.<kind>`. `by_day` is never trimmed: its
+   first key is when counting began (the S6 deploy; no backfill). `ProjectStorePort.get_spend` reads the days back.
+5. **Display.** `summarize_project_spend(days, today)` gives the total, the rolling week (today and the 6 days before,
+   UTC) and both by kind. `$project` status adds one line, `PROJECT_SPEND` (or `PROJECT_SPEND_NONE`), with amounts from
+   `format_usd` (2 decimals, `<$0.01` under a cent) and the first day as ISO; a failed read leaves the line out.
+   `get_project` (`ProjectManagementService.project_view`) adds `render_project_spend`, in every place except a channel
+   bound to nothing.
+
 ## Invariants and traps
 
 - **The history is the next turn's cache prefix up to the previous owner message** (RFC §5.3, delta 2026-12-03). The
@@ -651,4 +688,5 @@ levers.
 - `src/agents/project_keepalive_agent.py::ProjectKeepaliveAgent` and `src/services/project_keepalive_task.py` — the cache
   keep-alive.
 - `src/services/project_command_service.py::ProjectCommandService` — `$project`.
+- `src/domain/project_spend.py` and `src/agents/base_agent.py::BaseAgent._flush_billing` — what a project costs.
 - `src/domain/project_composition.py::compose_template` — types and modules into a template.

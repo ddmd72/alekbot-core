@@ -369,6 +369,8 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.PROJECT_HISTORY_HANDOFF_FAILED.value: 'Los mensajes anteriores de este canal no se han podido pasar a tu memoria ahora mismo; se conservan. Envía aquí el mismo comando `$project` otra vez para reintentarlo.',
     UIMessage.PROJECT_NOT_BOUND.value: 'Este canal no es el espacio de trabajo de un proyecto. `$project list` muestra tus proyectos; `$project NAME` hace de este canal el espacio de trabajo de uno de ellos.',
     UIMessage.PROJECT_STATUS.value: 'Este canal es el espacio de trabajo del proyecto {project} (`{template}`). Sus archivos están en `projects/{slug}/` de tus archivos de trabajo. Funciona con `{model}`.',
+    UIMessage.PROJECT_SPEND.value: 'Gastado: {week} en los últimos 7 días, {total} desde el {since} (turnos {turns}, mantenimiento de caché {keepalive}, resúmenes {folds}).',
+    UIMessage.PROJECT_SPEND_NONE.value: 'Gastado: todavía no se ha contado nada para este proyecto.',
     UIMessage.PROJECT_LIST.value: 'Tus proyectos:\n{projects}\n\nTipos para un proyecto nuevo: {types}. Módulos: {modules}. Crea uno en un canal hecho para él: `$project NAME TYPE [MODULE ...]`.',
     UIMessage.PROJECT_LIST_ITEM.value: '- {project} (`{template}`) — {channel}',
     UIMessage.PROJECT_LIST_NO_CHANNEL.value: 'sin canal',

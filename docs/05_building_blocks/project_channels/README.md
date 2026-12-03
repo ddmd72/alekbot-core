@@ -101,6 +101,15 @@ project's own reminders, a finished outside task, a research notice) run on it, 
 the difficulty of a message, so its answers stay predictable and its cost follows the model the owner chose, until he
 switches it by a proposal. The model, the brief and the rules are not changed by a command: the owner says in the project's channel what he wants, and the assistant proposes it.
 
+What a project costs is counted apart from the rest of the owner's usage. The project command's status line in the
+workroom says how much the project spent in the last 7 days (today and the six days before, by the UTC calendar), how
+much since counting began, and how that splits into the work of its turns (the owner's and members' messages, its own
+reminders and other background runs in the channel, with everything they asked other specialists to do), the cache
+pings that keep its conversation warm between messages, and its folds. When nothing was counted yet it says so. The
+owner can also ask the assistant what a project costs, in its channel or in the main chat. Counting began when this was
+deployed: work done before was never counted, so for an older project "since" is that day, not its creation. The numbers
+only inform; nothing stops or slows a project for what it spends.
+
 Asking for a new topic in a project channel folds the session at once instead of starting a fresh history.
 
 A reminder the owner sets in the workroom about the project's work belongs to the project: it fires in the project's

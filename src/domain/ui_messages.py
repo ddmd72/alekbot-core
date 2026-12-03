@@ -282,6 +282,8 @@ class UIMessage(Enum):
     PROJECT_HISTORY_HANDOFF_FAILED = "project_history_handoff_failed"
     PROJECT_NOT_BOUND = "project_not_bound"
     PROJECT_STATUS = "project_status"
+    PROJECT_SPEND = "project_spend"
+    PROJECT_SPEND_NONE = "project_spend_none"
     PROJECT_LIST = "project_list"
     PROJECT_LIST_ITEM = "project_list_item"
     PROJECT_LIST_NO_CHANNEL = "project_list_no_channel"
