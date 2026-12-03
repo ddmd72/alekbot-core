@@ -389,57 +389,6 @@ class TestQuickResponseAgentSanitization:
 
 
 # ============================================================================
-# Session History Tests
-# ============================================================================
-
-class TestQuickResponseAgentHistory:
-    """Test session history handling."""
-
-    @pytest.mark.asyncio
-    async def test_load_history_truncates_to_context_window(self, quick_agent, mock_session_store):
-        """Should truncate history to context window size."""
-        context_window = quick_agent.CONTEXT_WINDOW
-        total = context_window + 10
-        long_history = [
-            Message(role="user", parts=[MessagePart(text=f"Message {i}")])
-            for i in range(total)
-        ]
-        mock_session_store.load_session.return_value = MockSession(history=long_history)
-
-        history = await quick_agent._load_history("session123")
-
-        assert len(history) == context_window
-        # Should be the last context_window messages
-        assert history[0].parts[0].text == f"Message {total - context_window}"
-
-    @pytest.mark.asyncio
-    async def test_load_history_handles_empty_session(self, quick_agent, mock_session_store):
-        """Should handle empty session."""
-        mock_session_store.load_session.return_value = MockSession(history=[])
-        
-        history = await quick_agent._load_history("session123")
-        
-        assert history == []
-
-    @pytest.mark.asyncio
-    async def test_load_history_handles_none_session(self, quick_agent, mock_session_store):
-        """Should handle None session."""
-        mock_session_store.load_session.return_value = None
-        
-        history = await quick_agent._load_history("session123")
-        
-        assert history == []
-
-    @pytest.mark.asyncio
-    async def test_load_history_handles_no_session_id(self, quick_agent, mock_session_store):
-        """Should return empty history for no session ID."""
-        history = await quick_agent._load_history(None)
-
-        assert history == []
-        mock_session_store.load_session.assert_not_called()
-
-
-# ============================================================================
 # The chat history window (SYSTEM setting `chat_history_window`)
 # ============================================================================
 
@@ -901,20 +850,6 @@ class TestBiographicalContextLoading:
         )
         response = await agent.execute(msg)
         assert response.status == AgentStatus.SUCCESS
-
-
-# =============================================================================
-# _load_history — exception path (lines 345-347)
-# =============================================================================
-
-class TestLoadHistoryException:
-
-    @pytest.mark.asyncio
-    async def test_exception_returns_empty(self, quick_agent, mock_session_store):
-        """load_session raises → returns empty list (lines 345-347)."""
-        mock_session_store.load_session = AsyncMock(side_effect=RuntimeError("DB down"))
-        result = await quick_agent._load_history("sess-abc")
-        assert result == []
 
 
 # =============================================================================

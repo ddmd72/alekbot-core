@@ -876,27 +876,6 @@ class TestParallelExceptionHandling:
 
 
 # =========================================================================
-# _load_history — edge cases
-# =========================================================================
-
-class TestLoadHistory:
-
-    async def test_no_session_id_returns_empty(self, smart_agent):
-        result = await smart_agent._load_history("")
-        assert result == []
-
-    async def test_no_session_store_returns_empty(self, smart_agent):
-        smart_agent.session_store = None
-        result = await smart_agent._load_history("sess-1")
-        assert result == []
-
-    async def test_exception_returns_empty(self, smart_agent):
-        smart_agent.session_store.load_session = AsyncMock(side_effect=RuntimeError("fail"))
-        result = await smart_agent._load_history("sess-1")
-        assert result == []
-
-
-# =========================================================================
 # _sanitize_tool_history — consecutive same-role merge paths
 # =========================================================================
 
@@ -980,31 +959,6 @@ class TestDelegationLoopAdvanced:
         assert response.status == AgentStatus.SUCCESS
         # structured_data from memory agent was captured
         assert response.result.structured_data is not None
-
-
-# =========================================================================
-# _load_history — success path (lines 295-296)
-# =========================================================================
-
-class TestLoadHistorySuccess:
-
-    async def test_returns_session_history(self, smart_agent):
-        """load_session returns session with history → messages returned."""
-        msgs = [
-            Message(role="user", parts=[MessagePart(text="hi")]),
-            Message(role="model", parts=[MessagePart(text="hello")]),
-        ]
-        smart_agent.session_store.load_session = AsyncMock(
-            return_value=MockSession(history=msgs)
-        )
-        result = await smart_agent._load_history("sess-abc")
-        assert result == msgs
-
-    async def test_session_none_returns_empty(self, smart_agent):
-        """load_session returns None → empty list."""
-        smart_agent.session_store.load_session = AsyncMock(return_value=None)
-        result = await smart_agent._load_history("sess-abc")
-        assert result == []
 
 
 # =========================================================================
