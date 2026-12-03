@@ -8,7 +8,7 @@ service (§5.6) once the notifications exist (it reads their state store and pos
 what the project block's procedure is read from (the type's `SKILL.md` and the modules' `AGENT.md`, §5.7)."""
 import os
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, List, Optional, Tuple, TypeVar, Union
 
 from ..adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
 from ..adapters.firestore_project_store import FirestoreProjectStore
@@ -29,7 +29,7 @@ from ..ports.workspace_store_port import WorkspaceStorePort
 from ..services.channel_binding_service import ChannelBindingService
 from ..services.channel_session_handoff import ChannelSessionHandoff
 from ..services.project_command_service import ProjectCommandService
-from ..services.project_fold_scheduler import DEFAULT_CEILING_TOKENS, DEFAULT_IDLE_S, ProjectFoldScheduler
+from ..services.project_fold_scheduler import DEFAULT_CEILING_TOKENS, ProjectFoldScheduler
 from ..services.project_keepalive_scheduler import ProjectKeepaliveScheduler
 from ..services.project_owner_access import ProjectOwnerAccess
 from ..services.project_prompt_service import SkillSource
@@ -40,21 +40,23 @@ from .project_history_reader import ProjectHistoryReader
 
 FOLD_IDLE_ENV = "PROJECT_FOLD_IDLE_S"
 FOLD_CEILING_ENV = "PROJECT_FOLD_CEILING_TOKENS"
+_Default = TypeVar("_Default", int, None)
 
 
-def fold_knob(name: str, default: int) -> int:
+def fold_knob(name: str, default: _Default) -> Union[int, _Default]:
     """An optional fold knob (`os.getenv`, read once when the graph is built): a whole number of 0 or more; unset,
-    empty, unparsable or negative is the default (the last two with one WARNING)."""
+    empty, unparsable or negative is the default (the last two with one WARNING). `PROJECT_FOLD_IDLE_S` is read with
+    the default None: unset, the idle fold's delay follows the cache schedule (`ProjectFoldScheduler.idle_delay_s`)."""
     raw = os.getenv(name)
     if raw is None or raw.strip() == "":
         return default
     try:
         value = int(raw)
     except ValueError:
-        logger.warning("[ProjectFold] %s=%r is not a whole number; %d is used", name, raw, default)
+        logger.warning("[ProjectFold] %s=%r is not a whole number; %s is used", name, raw, default)
         return default
     if value < 0:
-        logger.warning("[ProjectFold] %s=%d is negative; %d is used", name, value, default)
+        logger.warning("[ProjectFold] %s=%d is negative; %s is used", name, value, default)
         return default
     return value
 
@@ -83,8 +85,9 @@ def build_projects(db_client: Any, env_config: EnvironmentConfig, *, session_sto
                     history_reader=ProjectHistoryReader(session_store, sessions),
                     packages=load_project_packages(PROJECT_PACKAGES_ROOT),
                     fold_scheduler=ProjectFoldScheduler(
-                        task_queue, store, idle_s=fold_knob(FOLD_IDLE_ENV, DEFAULT_IDLE_S),
-                        ceiling_tokens=fold_knob(FOLD_CEILING_ENV, DEFAULT_CEILING_TOKENS))
+                        task_queue, store, idle_s=fold_knob(FOLD_IDLE_ENV, None),
+                        ceiling_tokens=fold_knob(FOLD_CEILING_ENV, DEFAULT_CEILING_TOKENS),
+                        keepalive_enabled=cache_keepalive_enabled)
                     if task_queue is not None else None,
                     keepalive_scheduler=(ProjectKeepaliveScheduler(task_queue, cache_keepalive_enabled)
                                          if task_queue is not None else None))

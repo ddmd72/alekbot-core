@@ -1380,15 +1380,17 @@ class ConversationHandler(ConversationHandlerPort):
         if turn is not None and isinstance(frame, RequestFrame):
             stamped = frame.model_copy(update={"owner_seq": turn.seq, "saved_at": datetime.now(timezone.utc)})
             stored = stamped if await self._save_request_frame(mode, stamped) else None
-        await self._schedule_folds(mode, turn)
+        await self._schedule_folds(mode, turn, stored)
         await self._schedule_keepalive(mode, turn, stored)
 
-    async def _schedule_folds(self, mode: SessionMode, turn: Optional[ProjectTurn]) -> None:
+    async def _schedule_folds(self, mode: SessionMode, turn: Optional[ProjectTurn],
+                              frame: Optional[RequestFrame] = None) -> None:
         """The idle (and, past the ceiling, the ceiling) fold of a stored owner turn, after its frame is stored, inside
-        this turn's request (PROJECT_CHANNELS_RFC §5.5). The scheduler never raises."""
+        this turn's request (PROJECT_CHANNELS_RFC §5.5). The stored frame (None when none was) sets the idle fold's
+        delay by the provider's cache schedule, as it sets the keep-alive's chain. The scheduler never raises."""
         if self._project_folds is None or turn is None or mode.project_owner_id is None or mode.project_slug is None:
             return
-        await self._project_folds.after_owner_turn(mode.project_owner_id, mode.project_slug, turn)
+        await self._project_folds.after_owner_turn(mode.project_owner_id, mode.project_slug, turn, frame)
 
     async def _schedule_keepalive(self, mode: SessionMode, turn: Optional[ProjectTurn],
                                   frame: Optional[RequestFrame]) -> None:

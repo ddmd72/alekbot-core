@@ -51,6 +51,7 @@ from ..ports.llm_port import (
 )
 from ..domain.llm import CacheLifetime, FinishReason, USER_TURN_SYSTEM_ANCHOR, build_persona_anchor, own_words_end
 from ..domain.memory_telemetry import payload_fields
+from ..domain.project_cache_schedule import PING_LEAD_S
 from ..domain.user import PerformanceTier
 from ..domain.drive_image_mime import VISION_MIME_TYPES
 from ..domain.document_limits import native_ceiling
@@ -73,8 +74,9 @@ from ..utils.logger import logger
 _ACCOUNT_ERROR_CODES = frozenset({"insufficient_quota", "billing_hard_limit_reached", "billing_not_active"})
 
 # The project cache keep-alive (decisions/project_cache_keepalive.md): the 30-minute prefix lifetime of the GPT-5.6+
-# models less five minutes for the task's queue delay and the read's own time.
-_RETENTION_30M_KEEPALIVE_S = 25 * 60
+# models less `PING_LEAD_S` (five minutes) for the task's queue delay and the read's own time; the fold's schedule reads
+# the lifetime back from this interval (`project_cache_schedule.cache_ttl_s`).
+_RETENTION_30M_KEEPALIVE_S = 30 * 60 - PING_LEAD_S
 # The smallest `max_output_tokens` the Responses API accepts (an integer of at least 16).
 _MIN_OUTPUT_TOKENS = 16
 

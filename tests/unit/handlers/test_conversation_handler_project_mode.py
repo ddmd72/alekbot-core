@@ -749,6 +749,18 @@ class TestFoldTriggers:
         await world.handler.handle_command("new", turn_context("$new"), Channel())
         assert client.create_task_requests == []
 
+    async def test_the_stored_frame_times_the_idle_fold_by_its_providers_cache(self, world):
+        import time
+        await world.bind()
+        client = self._folds(world)
+        frame = RequestFrame(owner_seq=0, provider="openai", model="gpt-6.1-sol", thinking_effort="high",
+                             system_prompt="SYSTEM", generation=0, generation_key="amber-falcon-river",
+                             saved_at=datetime(2026, 11, 2, tzinfo=timezone.utc), keepalive_s=1500)
+        world.response.metadata[REQUEST_FRAME_METADATA_KEY] = frame
+        await world.handler.handle_message(turn_context("plan the week"), Channel())
+        [request] = client.create_task_requests
+        assert 7190 < request["task"]["schedule_time"].seconds - time.time() <= 7200   # OpenAI: the fold at 2:00
+
 
 class TestCacheKeepalive:
     """The cache keep-alive's first ping from the chat path (decisions/project_cache_keepalive.md): the real
