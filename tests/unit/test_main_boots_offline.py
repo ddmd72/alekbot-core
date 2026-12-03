@@ -123,6 +123,9 @@ ENQUEUE_PAYLOADS: Dict[str, dict] = {
     "memory_inbox_final": {"user_id": "u1"},
     # The fold's payload as `ProjectFoldScheduler` enqueues it (PROJECT_CHANNELS_RFC §5.5).
     "project_fold": {"user_id": "u1", "slug": "demo-project", "generation": 0, "trigger": "idle", "seq": 1},
+    # The turn after a save, as `ProjectDraftEventSender` enqueues it (ENGINEERING § 7 "The turn after a save").
+    "project_draft_event": {"user_id": "u1", "code": "PRJ1", "kind": "brief", "slug": "demo-project", "result": "done",
+                            "outcome": "saved", "channel": "slack:C1", "changes": [], "reply": "", "model": None},
 }
 
 # A retired type's body that a live scheduler job still posts though the script no longer names the job (it would bring
@@ -207,6 +210,10 @@ MATRIX: Dict[str, Expect] = {
     # The fold runner (PROJECT_CHANNELS_RFC §5.5) passes the user check (u1 is seeded) and finds no stored project.
     "project_fold": Expect(200, {"status": "no_project"},
                            log="[ProjectFold] user=u1 slug=demo-project trigger=idle gen=0 status=no_project calls=0"),
+    # The turn after a save: u1 is active with an account, so the mark is taken and the Smart turn starts; Smart's
+    # blueprint is not seeded, so the started turn fails and is final (the mark stays, no retry, never a 503).
+    "project_draft_event": Expect(200, {"status": "told"},
+                                  log="[ProjectDraft] event told: brief of demo-project for u1 (done) outcome=failed_final"),
 }
 
 
