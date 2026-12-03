@@ -198,3 +198,52 @@ def _flattened_digest(section: GuideSection) -> str:
 def test_projects_text_was_moved_into_subsections_not_edited(lang):
     projects = next(s for s in GUIDES[lang].sections if s.id == PROJECTS_SECTION_ID)
     assert _flattened_digest(projects) == _PROJECTS_BEFORE_SPLIT[lang]
+
+
+# --- The "Connecting the bot" section. ---
+
+_CONNECT_SUBSECTIONS = ["slack-dm", "slack-channels", "slash-commands", "primary", "telegram", "problems"]
+
+
+def _connect(guide: UserGuide) -> GuideSection:
+    return next(s for s in guide.sections if s.id == "connect")
+
+
+def _connect_shape(guide: UserGuide) -> list[Any]:
+    """Per subsection of `connect`: its id, its block kinds and each block's item or row count."""
+    return [(sub.id, [(b.kind, len(getattr(b, "rows", getattr(b, "items", ())))) for b in sub.blocks])
+            for sub in _connect(guide).subsections()]
+
+
+@pytest.mark.parametrize("lang", _LANGUAGES)
+def test_connect_sits_between_why_and_memory_with_its_fixed_subsections(lang):
+    guide = GUIDES[lang]
+    ids = [s.id for s in guide.sections]
+    assert ids.index("connect") == ids.index("why") + 1 == ids.index("memory") - 1
+    connect = _connect(guide)
+    assert connect.summary.strip() and connect.parts
+    assert all(not isinstance(p, GuideGroup) for p in connect.parts)
+    assert [sub.id for sub in connect.subsections()] == _CONNECT_SUBSECTIONS
+    assert all(sub.title.strip() and sub.blocks for sub in connect.subsections())
+
+
+@pytest.mark.parametrize("lang", _LANGUAGES)
+def test_connect_has_the_english_structure_block_by_block(lang):
+    assert _connect_shape(GUIDES[lang]) == _connect_shape(_EN)
+
+
+@pytest.mark.parametrize("lang", _LANGUAGES)
+def test_the_quick_answer_on_adding_the_bot_to_a_channel_lands_on_its_subsection(lang):
+    guide = GUIDES[lang]
+    answers = [qa for qa in guide.quick_answers if qa.to == "connect/slack-channels"]
+    assert len(answers) == 1 and "/invite" in answers[0].answer
+    section, subsection = guide.target(answers[0].to)
+    assert section.id == "connect" and subsection is not None and subsection.id == "slack-channels"
+
+
+@pytest.mark.parametrize("lang", _LANGUAGES)
+def test_start_connects_the_bot_right_before_the_cabinet_step(lang):
+    targets = [link.to for link in GUIDES[lang].start]
+    assert targets.count("connect") == 1
+    assert targets.index("connect") + 1 == targets.index("commands")
+    assert render_markdown(GUIDES[lang]).count("🔌 ") >= 2   # the start step's target and the section heading
