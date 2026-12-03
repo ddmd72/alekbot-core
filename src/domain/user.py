@@ -224,6 +224,9 @@ class UserBotConfig(BaseModel):
     # Consolidation Overrides
     consolidation_threshold: Optional[int] = None
     consolidation_batch_size: Optional[int] = None
+    # The chat history window (setting_registry.CHAT_HISTORY_WINDOW): SYSTEM-only, so only the SYSTEM document stores
+    # it; the field keeps the level shape whole. None = not set (the built-in: the whole session).
+    chat_history_window: Optional[int] = None
 
     # Memory review (FACT_LIFECYCLE_RFC D6): days between reviews; None = the account default, then the system default.
     fact_review_interval_days: Optional[int] = None

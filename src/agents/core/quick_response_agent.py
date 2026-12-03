@@ -67,7 +67,6 @@ class QuickResponseAgent(BaseAgent):
     # The specialists it runs (the drive specialist) finish inside its own timeout (DRIVE_SPECIALIST_RFC §5.6).
     SETS_RUN_DEADLINE = True
 
-    CONTEXT_WINDOW = QUICK.context_window
     MAX_DELEGATION_TURNS = QUICK.max_delegation_turns
     MAX_AGENT_RETRIES = QUICK.max_agent_retries
     RETRY_BACKOFF_SECONDS = QUICK.retry_backoff_seconds
@@ -105,6 +104,7 @@ class QuickResponseAgent(BaseAgent):
         coordinator: "AgentCoordinator" = None,  # type: ignore
         model_name: Optional[str] = None,
         history_recent_full_turns: int = 2,
+        chat_history_window: Optional[int] = None,
         history_summary_service: Optional[HistorySummaryService] = None,
         user_timezone: str = "UTC",
         turn_key_source: Optional[TurnKeySource] = None,
@@ -122,6 +122,8 @@ class QuickResponseAgent(BaseAgent):
             coordinator: AgentCoordinator for billing/logging (optional)
             model_name: Model override; defaults to execution_context.model_name.
             history_recent_full_turns: Number of recent model turns to keep at full text.
+            chat_history_window: The SYSTEM setting `chat_history_window`: the last N session messages a turn sends;
+                None = the whole session.
             history_summary_service: Optional service for generating compact history summaries
             user_timezone: IANA timezone for message timestamps (e.g. "Europe/Madrid")
             turn_key_source: Draws the key of each execution (SYSTEM_TURN_FINGERPRINT_RFC §4.8);
@@ -138,6 +140,7 @@ class QuickResponseAgent(BaseAgent):
         self.coordinator = coordinator
         self.model_name = model_name or execution_context.model_name
         self.history_recent_full_turns = history_recent_full_turns
+        self.chat_history_window = chat_history_window
         self.history_summary_service = history_summary_service
         self._user_timezone = user_timezone
         self._turn_key_source: TurnKeySource = turn_key_source or draw_turn_key
@@ -231,7 +234,7 @@ class QuickResponseAgent(BaseAgent):
                 session_store=self.session_store,
                 session_id=session_id,
                 current_message_parts=current_message_parts,
-                context_window=self.CONTEXT_WINDOW
+                context_window=self.chat_history_window
             )
             conversation_history, neutralised = neutralize_history(conversation_history)
             if neutralised:
@@ -362,9 +365,10 @@ class QuickResponseAgent(BaseAgent):
         session_store: SessionStore,
         session_id: str,
         current_message_parts: List[MessagePart],
-        context_window: int
+        context_window: Optional[int]
     ) -> List[Message]:
-        """Load and prepare conversation context. A failed session load answers without history."""
+        """Load and prepare conversation context: the last `context_window` session messages (None: the whole
+        session), tiered. A failed session load answers without history."""
         try:
             session = await session_store.load_session(session_id)
         except Exception as e:
@@ -374,7 +378,8 @@ class QuickResponseAgent(BaseAgent):
                 raise
             logger.warning(f"⚠️ [QuickResponseAgent] session load failed, answering without history: {e}")
             session = None
-        history = session.history[-context_window:] if session and session.history else []
+        stored = list(session.history) if session and session.history else []
+        history = stored if context_window is None else stored[-context_window:]
 
         # Apply tiered loading: recent turns use full_text, older turns use summary
         history = self._apply_history_tier(history, self.history_recent_full_turns)
@@ -384,31 +389,6 @@ class QuickResponseAgent(BaseAgent):
         history.append(current_msg)
 
         return self._inject_timestamps(history)
-
-    async def _load_history(self, session_id: str) -> List[Message]:
-        """
-        Load session history from store.
-        
-        Args:
-            session_id: Session identifier
-            
-        Returns:
-            List of messages (truncated to context window)
-        """
-        if not session_id or not self.session_store:
-            return []
-        
-        try:
-            session = await self.session_store.load_session(session_id)
-            history = session.history if session else []
-            
-            # Truncate to context window
-            return history[-self.CONTEXT_WINDOW:]
-            
-        except Exception as e:
-            logger.warning(f"⚠️ Failed to load session history: {e}")
-            return []
-    
 
     async def _get_quick_tool_declarations(self, user_id: Optional[str]) -> List[Dict[str, Any]]:
         """Build tool declarations from AgentRegistry (all non-internal intents the user's profile has on). The
@@ -467,6 +447,7 @@ def create_quick_response_agent(
     user_id: Optional[str] = None,
     model_name: Optional[str] = None,
     history_recent_full_turns: int = 2,
+    chat_history_window: Optional[int] = None,
     history_summary_service: Optional[HistorySummaryService] = None,
     user_timezone: str = "UTC",
 ) -> QuickResponseAgent:
@@ -507,6 +488,7 @@ def create_quick_response_agent(
         coordinator=coordinator,
         model_name=model_name,
         history_recent_full_turns=history_recent_full_turns,
+        chat_history_window=chat_history_window,
         history_summary_service=history_summary_service,
         user_timezone=user_timezone,
     )

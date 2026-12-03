@@ -5,8 +5,8 @@ import pytest
 
 from src.domain.config_resolution import BuiltInConfig
 from src.domain.setting_registry import (
-    MEMORY_AND_CONTEXT, REGISTRY, VOICE_AND_LIMITS, Invalid, Level, MemberFormat, SettingKind, Storage, ValueKind,
-    declaration,
+    MEMORY_AND_CONTEXT, REGISTRY, VOICE_AND_LIMITS, AppliesWhen, Effect, Invalid, Level, MemberFormat, SettingKind,
+    Storage, ValueKind, declaration,
 )
 from src.domain.billing import BillingAccount
 from src.domain.settings import DEFAULT_FACT_REVIEW_INTERVAL_DAYS, ConsolidationSettings, SearchConfig
@@ -19,6 +19,9 @@ BUILT_IN = BuiltInConfig(intent_access=system_intent_defaults(ALL_DESCRIPTORS))
 # The families whose members default to "none chosen" (None): thinking effort, model pin, Smart's complexity thinking
 # and provider. Every other family's built-in names a value.
 UNSET_BY_DEFAULT = {"agent_thinking", "model_overrides", "complexity_thinking", "complexity_provider"}
+# The scalars whose built-in is "not set" (None): the chat history window, where no count means the whole session
+# (decisions/chat_history_window_whole_session.md). Every other scalar's built-in is a value of its type.
+SCALARS_UNSET_BY_DEFAULT = {"chat_history_window"}
 
 
 @pytest.mark.parametrize("decl", REGISTRY, ids=lambda d: d.key)
@@ -41,7 +44,10 @@ class TestEveryDeclaration:
                     assert type(value) is decl.value_type
                     assert decl.allowed_values is None or value in decl.allowed_values
         elif decl.kind is SettingKind.SCALAR:
-            assert type(decl.built_in) is decl.value_type
+            if decl.key in SCALARS_UNSET_BY_DEFAULT:
+                assert decl.built_in is None and BUILT_IN.value(decl) is None
+            else:
+                assert type(decl.built_in) is decl.value_type
         else:
             assert decl.built_in is None and decl.member_format is not None
 
@@ -113,13 +119,13 @@ def test_set_members_are_normalized_and_paths_follow_the_storage():
 # ------------------------------------------------------------------------------------- memory and context (S3)
 
 ACCOUNT_RESOURCE = {"biographical_cache_limit", "principles_cache_limit"}
-SYSTEM_ONLY = {"consolidation_threshold", "consolidation_batch_size"}
+SYSTEM_ONLY = {"consolidation_threshold", "consolidation_batch_size", "chat_history_window"}
 
 
-def test_the_memory_group_declares_the_seven_settings_of_its_slice():
+def test_the_memory_group_declares_the_eight_settings_of_its_slice():
     assert [d.key for d in MEMORY_AND_CONTEXT] == [
         "semantic_search_limit", "biographical_cache_limit", "principles_cache_limit", "history_recent_full_turns",
-        "consolidation_threshold", "consolidation_batch_size", "fact_review_interval_days"]
+        "consolidation_threshold", "consolidation_batch_size", "chat_history_window", "fact_review_interval_days"]
     assert all(d in REGISTRY and d.group == "admin.group.memory" for d in MEMORY_AND_CONTEXT)
 
 
@@ -153,6 +159,7 @@ def test_the_memory_built_ins_are_the_codes_constants():
         "history_recent_full_turns": search.DEFAULT_HISTORY_RECENT_FULL_TURNS,
         "consolidation_threshold": ConsolidationSettings().threshold,
         "consolidation_batch_size": ConsolidationSettings().batch_size,
+        "chat_history_window": None,                                    # no count: the whole session
         "fact_review_interval_days": DEFAULT_FACT_REVIEW_INTERVAL_DAYS,
     }
 
@@ -171,6 +178,17 @@ def test_the_editor_accepts_integers_of_at_least_one_and_removal(decl, value, in
 @pytest.mark.parametrize("key", sorted(ACCOUNT_RESOURCE))
 def test_a_biography_limit_is_refused_at_the_user_level(key):
     assert declaration(key).validate(Level.USER, None, 40) is Invalid.LEVEL_NOT_ACCEPTED
+
+
+def test_the_chat_history_window_is_a_system_only_count_whose_built_in_is_no_count():
+    # Unset = the whole session (no cut by count); a value N = the last N messages, at least one.
+    window = declaration("chat_history_window")
+    assert window in MEMORY_AND_CONTEXT and window.group == "admin.group.memory"
+    assert (window.value_kind, window.minimum, set(window.levels)) == (ValueKind.INTEGER, 1, {Level.SYSTEM})
+    assert window.built_in is None and BUILT_IN.value(window) is None
+    assert window.effects == (Effect.EVICT_AGENT_SNAPSHOT,) and window.applies_when is AppliesWhen.NEXT_AGENT_BUILD
+    assert [window.validate(Level.SYSTEM, None, v) for v in (1, 40, None, 0)] == [None, None, None, Invalid.BAD_VALUE]
+    assert {window.validate(level, None, 40) for level in (Level.ACCOUNT, Level.USER)} == {Invalid.LEVEL_NOT_ACCEPTED}
 
 
 @pytest.mark.parametrize("key", sorted(SYSTEM_ONLY))

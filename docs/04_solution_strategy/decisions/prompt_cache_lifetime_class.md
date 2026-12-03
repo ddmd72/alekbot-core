@@ -45,10 +45,11 @@ over a session with pauses.
   agent (REQ-ARCH-13).
 - **A per-provider idle timer** (fold every 25 minutes on one provider, every hour on another). The product would
   behave differently per provider, and a half-hour pause in live work would be cut. One timer; the cache life serves it.
-- **A one-hour life for every Smart execution.** Useless in an ordinary channel, whose sliding window and history tier
-  change the start of the history every turn, and the one-hour write costs more.
+- **A one-hour life for every Smart execution.** An ordinary channel's turns are mostly further apart than an hour or
+  within five minutes, so the one-hour write premium costs more than the reads it buys (measured on `prompt_content`).
 - **Mixing lifetimes inside one Claude request** (an hour on the static prompt, five minutes on the rolling marks).
-  Rejected by the API's ordering rule; the contract rule pins it.
+  The API allows it (a longer-lived breakpoint must come before a shorter one), but in an ordinary channel it only
+  breaks even, so one lifetime per request stays and the contract rule pins it.
 
 ## Triggers to revisit
 

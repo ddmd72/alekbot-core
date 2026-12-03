@@ -526,6 +526,28 @@ class TestMemoryAndContext:
             assert refused.preview.changes[0].invalid is Invalid.LEVEL_NOT_ACCEPTED
             assert THRESHOLD not in {r.ref for r in (await world.service.view(target)).rows}
 
+    async def test_the_chat_history_window_is_system_only_unset_by_default_and_evicts_every_snapshot(self, world):
+        window = SettingRef("chat_history_window")
+        row = {r.ref: r for r in (await world.service.view(AdminTarget.system())).rows}[window]
+        assert (row.built_in, row.effective, row.source) == (None, None, Source.BUILT_IN)   # the whole session
+
+        preview = await world.service.preview(AdminTarget.system(), [SettingChange(window, 40)])
+        (line,) = preview.changes
+        assert (line.old, line.new, line.source_new) == (None, 40, Source.SYSTEM)
+        assert [(e.effect, e.users) for e in line.effects] == [(Effect.EVICT_AGENT_SNAPSHOT, 3)]
+        result = await world.service.apply(world.owner, AdminTarget.system(), [SettingChange(window, 40)],
+                                           preview.expected)
+
+        assert result.applied and world.agents.cached == set()
+        assert world.system.entries["chat_history_window"] == SystemEntry(40, None)
+        assert (await world.configuration.effective_for(ALEX)).chat_history_window == 40
+
+        assert (await world.apply(AdminTarget.system(), SettingChange(window, None))).applied     # reset
+        assert (await world.configuration.effective_for(ALEX)).chat_history_window is None
+        for target in (AdminTarget.user(ALEX), AdminTarget.account("acct-alex")):
+            refused = await world.apply(target, SettingChange(window, 30))
+            assert refused.preview.changes[0].invalid is Invalid.LEVEL_NOT_ACCEPTED
+
     async def test_a_numeric_row_carries_its_kind_minimum_and_levels_and_a_boolean_row_its_kind(self, world):
         user_rows = {r.ref: r for r in (await world.service.view(AdminTarget.user(ALEX))).rows}
         account_rows = {r.ref: r for r in (await world.service.view(AdminTarget.account("acct-alex"))).rows}

@@ -25,8 +25,8 @@ from .complexity_settings import ComplexitySettings
 from .model_settings import CodePin, as_name, as_tier, default_tier
 from .provider_catalogue import ProviderCatalogue
 from .setting_registry import (
-    AGENT_PROVIDERS, AGENT_THINKING, AGENT_TIERS, BIOGRAPHICAL_CACHE_LIMIT, COMPLEXITY_PROVIDER, COMPLEXITY_THINKING,
-    COMPLEXITY_TIER, CONSOLIDATION_BATCH_SIZE, CONSOLIDATION_THRESHOLD, DAILY_COST_LIMIT, EXTERNAL_TASKS_ENABLED,
+    AGENT_PROVIDERS, AGENT_THINKING, AGENT_TIERS, BIOGRAPHICAL_CACHE_LIMIT, CHAT_HISTORY_WINDOW, COMPLEXITY_PROVIDER,
+    COMPLEXITY_THINKING, COMPLEXITY_TIER, CONSOLIDATION_BATCH_SIZE, CONSOLIDATION_THRESHOLD, DAILY_COST_LIMIT, EXTERNAL_TASKS_ENABLED,
     FACT_REVIEW_INTERVAL_DAYS, HISTORY_RECENT_FULL_TURNS, INTENT_ACCESS, MAX_VIDEO_DURATION_S, MODEL_PINS,
     PRINCIPLES_CACHE_LIMIT, REGISTRY, SEMANTIC_SEARCH_LIMIT, VOICE_FACT_DOMAINS, VOICE_PROVIDER, Level,
     SettingDeclaration, SettingKind, SettingRef, Source,
@@ -206,6 +206,12 @@ class EffectiveConfig:
     @property
     def consolidation_batch_size(self) -> int:
         return self._count(CONSOLIDATION_BATCH_SIZE)
+
+    @property
+    def chat_history_window(self) -> Optional[int]:
+        """How many of the session's latest messages Smart and Quick send; None = the whole session (SYSTEM-only)."""
+        value = self._scalar(CHAT_HISTORY_WINDOW)
+        return None if value is None else int(value)
 
     @property
     def fact_review_interval_days(self) -> int:

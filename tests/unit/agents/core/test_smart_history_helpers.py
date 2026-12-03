@@ -74,10 +74,10 @@ _NOW = [MessagePart(text="now")]
 async def test_a_full_window_sends_the_whole_history_with_no_tier(agent, monkeypatch):
     tiered = []
     monkeypatch.setattr(agent, "_apply_history_tier", lambda h, n: tiered.append(h) or h)
-    history = _turns(agent.CONTEXT_WINDOW)  # twice the window in messages
+    history = _turns(30)  # twice the window in messages
     store = _RecordingSessions({"s": history})
 
-    sent = await agent._load_conversation_context(store, "s", _NOW, agent.CONTEXT_WINDOW,
+    sent = await agent._load_conversation_context(store, "s", _NOW, 30,
                                                   history_window=HISTORY_WINDOW_FULL)
 
     assert len(sent) == len(history) + 1 and tiered == []
@@ -92,11 +92,57 @@ async def test_an_empty_full_window_is_just_the_current_message(agent):
 async def test_without_a_window_the_history_is_cut_and_tiered_as_before(agent, monkeypatch):
     tiered = []
     monkeypatch.setattr(agent, "_apply_history_tier", lambda h, n: tiered.append(h) or h)
-    store = _RecordingSessions({"s": _turns(agent.CONTEXT_WINDOW)})
+    store = _RecordingSessions({"s": _turns(30)})
 
-    sent = await agent._load_conversation_context(store, "s", _NOW, agent.CONTEXT_WINDOW)
+    sent = await agent._load_conversation_context(store, "s", _NOW, 30)
 
-    assert len(sent) == agent.CONTEXT_WINDOW + 1 and len(tiered) == 1
+    assert len(sent) == 30 + 1 and len(tiered) == 1
+
+
+def _sent_texts(llm: ScriptedLLM) -> List[str]:
+    return [" ".join(part.text or "" for part in message.parts) for message in llm.requests[0].messages]
+
+
+async def test_an_ordinary_turn_sends_the_whole_session_by_default_with_older_turns_as_summaries():
+    # The SYSTEM setting `chat_history_window` unset: no cut by count, so every message not yet handed to consolidation
+    # is in view; the history tier still sends the older model turns as their summaries.
+    history = _turns(40)                                               # 80 messages
+    llm = ScriptedLLM([text("done")])
+    rig = smart_rig(llm, session_store=_RecordingSessions({"u1:C1": history}), history_recent_full_turns=2)
+
+    await rig.execute(smart_message("go on"))
+
+    sent = _sent_texts(llm)
+    assert rig.chat_history_window is None and len(sent) == len(history) + 1
+    assert "Topic alpha question 0" in sent[0] and sent[1] == "short 0"
+    assert sent[79] == "long answer 39"
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+async def test_an_ordinary_turn_with_a_window_sends_only_the_last_n_messages_still_tiered():
+    llm = ScriptedLLM([text("done")])
+    rig = smart_rig(llm, session_store=_RecordingSessions({"u1:C1": _turns(40)}), history_recent_full_turns=1)
+    rig.chat_history_window = 6                                        # what the factory passes for a SYSTEM value
+
+    await rig.execute(smart_message("go on"))
+
+    sent = _sent_texts(llm)
+    assert len(sent) == 7 and "Topic alpha question 37" in sent[0]
+    assert sent[1:6:2] == ["short 37", "long answer 38", "long answer 39"]
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+async def test_a_project_turn_ignores_the_window():
+    llm = ScriptedLLM([text("done")])
+    store = _RecordingSessions({"project:u1:demo-project": _turns(40), "u1:C1": []})
+    rig = smart_rig(llm, session_store=store, project_prompts=FixedProjectPrompts())
+    rig.chat_history_window = 6
+
+    await rig.execute(smart_message("go on", **{HISTORY_SESSION_ID_KEY: "project:u1:demo-project",
+                                                HISTORY_WINDOW_KEY: HISTORY_WINDOW_FULL}))
+
+    assert len(llm.requests[0].messages) == 81
+    assert llm.unanswered == 0 and llm.pending() == 0
 
 
 async def test_a_turn_reads_the_history_session_when_the_context_names_one():

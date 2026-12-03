@@ -12,6 +12,8 @@ app.agent_factory.project_management._commands._channel_info  # off-in-prod PROJ
 AuthConfig.firebase_service_account  # optional-knob GOOGLE_APPLICATION_CREDENTIALS is not in the deploy (config/auth.py:62, Cloud Run uses ADC)
 ClaudeDeepResearchAdapter._model_override  # optional-knob CLAUDE_DEEP_RESEARCH_MODEL via os.getenv (application_graph.py deep research block)
 SmartResponseAgent._default_thinking_effort  # optional-knob UserBotConfig.agent_thinking is unset for the seeded user (user_agent_factory.py:407)
+SmartResponseAgent.chat_history_window  # optional-knob the SYSTEM setting chat_history_window is unset in the seeded graph, and its built-in None means the whole session, no cut by count (setting_registry.py CHAT_HISTORY_WINDOW, user_agent_factory.py effective.chat_history_window, decisions/chat_history_window_whole_session.md)
+QuickResponseAgent.chat_history_window  # optional-knob the SYSTEM setting chat_history_window is unset in the seeded graph, and its built-in None means the whole session, no cut by count (setting_registry.py CHAT_HISTORY_WINDOW, user_agent_factory.py effective.chat_history_window, decisions/chat_history_window_whole_session.md)
 
 # ---- lazy clients and caches, built on first use
 PlaywrightHtmlRenderer._browser  # lazy Chromium starts on the first widget request (playwright_html_renderer.py:35)
