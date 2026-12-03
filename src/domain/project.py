@@ -418,6 +418,10 @@ class RequestFrame(BaseModel):
     saved_at: datetime
     generation: Optional[int] = None
     generation_key: str = Field(default="", repr=False)
+    # The provider's cache keep-alive interval for this request's model and cache lifetime (`LLMPort.cache_keepalive_s`;
+    # decisions/project_cache_keepalive.md): the owner turn schedules its pings with it. None: no keep-alive (the
+    # provider offers none, or a frame stored before the field).
+    keepalive_s: Optional[int] = None
 
 
 def message_instant(timestamp: float) -> datetime:

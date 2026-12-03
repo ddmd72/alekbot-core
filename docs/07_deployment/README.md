@@ -788,6 +788,10 @@ deploy key unless stated; set one by hand only for a test, a lasting value goes 
   (`src/composition/project_setup.py::fold_knob`, passed into `ProjectFoldScheduler`, so a change needs a new revision;
   an unparsable or negative value is the default with one WARNING; no deploy key). The fold itself:
   `docs/07_deployment/SCHEDULERS.md` § Tasks without a Scheduler job.
+- **Project cache keep-alive.** `PROJECT_CACHE_KEEPALIVE` (main service; on unless `0`/`false`/`no`/`off`;
+  `src/infrastructure/project_flags.py::cache_keepalive_enabled`, read at every call; no deploy key): the kill switch of the pings that
+  keep a project's prompt cache alive for two hours after an owner turn (`decisions/project_cache_keepalive.md`). Off,
+  no owner turn schedules a ping and a ping already queued sends nothing (`disabled`).
 - **Project channel visibility check.** `PROJECT_CHANNEL_VISIBILITY_CHECK` (main service; **off** unless exactly `1`):
   when `1`, `$project` binding reads the channel from Slack (`conversations.info`; scopes `channels:read`,
   `groups:read`, `mpim:read`, `im:read`), refuses a public, group or outside-shared channel (and a failed lookup) and

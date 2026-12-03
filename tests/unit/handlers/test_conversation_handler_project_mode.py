@@ -750,6 +750,62 @@ class TestFoldTriggers:
         assert client.create_task_requests == []
 
 
+class TestCacheKeepalive:
+    """The cache keep-alive's first ping from the chat path (decisions/project_cache_keepalive.md): the real
+    `ProjectKeepaliveScheduler` over the real `GcpTaskQueue` on the dedup Cloud Tasks client; scheduled from the stored
+    owner turn and its stored frame only."""
+
+    @staticmethod
+    def _keepalive(world: World):
+        from src.services.project_keepalive_scheduler import ProjectKeepaliveScheduler
+        from tests.support.recording_task_queue import make_task_queue
+        queue, client = make_task_queue()
+        world.handler._project_keepalive = ProjectKeepaliveScheduler(queue, lambda: True)
+        return client
+
+    @staticmethod
+    def _pings(client) -> List[Any]:
+        return [(body["seq"], body["ping"], body["interval_s"], body["generation"])
+                for task_type, body in client.worker_tasks() if task_type == "project_keepalive"]
+
+    @staticmethod
+    def _frame(world: World, keepalive_s: Optional[int] = 3300) -> None:
+        world.response.metadata[REQUEST_FRAME_METADATA_KEY] = RequestFrame(
+            owner_seq=0, provider="claude", model="model-perf", thinking_effort="high", system_prompt="SYSTEM",
+            generation=0, generation_key="amber-falcon-river", keepalive_s=keepalive_s,
+            saved_at=datetime(2026, 11, 2, tzinfo=timezone.utc))
+
+    async def test_a_stored_owner_turn_with_a_stored_frame_enqueues_its_first_ping(self, world):
+        await world.bind()
+        client = self._keepalive(world)
+        self._frame(world)
+        await world.handler.handle_message(turn_context("plan the shed roof"), Channel())
+        assert self._pings(client) == [(1, 1, 3300, 0)]
+
+    async def test_a_frame_without_an_interval_enqueues_nothing(self, world):
+        await world.bind()
+        client = self._keepalive(world)
+        self._frame(world, keepalive_s=None)
+        await world.handler.handle_message(turn_context("plan the shed roof"), Channel())
+        assert self._pings(client) == []
+
+    async def test_a_turn_without_a_frame_or_whose_frame_was_not_stored_enqueues_nothing(self, world, monkeypatch):
+        await world.bind()
+        client = self._keepalive(world)
+        await world.handler.handle_message(turn_context("plan the shed roof", turn_id="ev-1"), Channel())
+        self._frame(world)
+        monkeypatch.setattr(world.projects, "save_request_frame", AsyncMock(side_effect=RuntimeError("boom")))
+        await world.handler.handle_message(turn_context("and the door", turn_id="ev-2"), Channel())
+        assert len(await world.turns()) == 2 and self._pings(client) == []
+
+    async def test_a_member_message_enqueues_nothing(self, world):
+        await world.bind()
+        client = self._keepalive(world)
+        self._frame(world)
+        await world.handler.handle_message(turn_context("the venue changed", MEMBER), Channel())
+        assert self._pings(client) == []
+
+
 class _LiteralChannel(Channel):
     async def send_literal(self, text, thread_id=None):
         self.sent.append(text)

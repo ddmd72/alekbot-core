@@ -49,6 +49,7 @@ from src.composition.memory_setup import Memory, build_memory
 from src.composition.notification_setup import Notifications, build_notifications
 from src.composition.operations_setup import Operations, build_billing_agent, build_operations
 from src.composition.project_fold_setup import ProjectFold, build_project_fold
+from src.composition.project_keepalive_setup import ProjectKeepalive, build_project_keepalive
 from src.composition.project_setup import (
     Projects,
     batch_size_source,
@@ -60,6 +61,7 @@ from src.composition.project_setup import (
 from src.services.project_close_reminders import ProjectCloseReminders
 from src.services.project_command_service import ProjectCommandService
 from src.services.project_fold_scheduler import ProjectFoldScheduler
+from src.services.project_keepalive_scheduler import ProjectKeepaliveScheduler
 from src.services.project_prompt_service import ProjectPromptService
 from src.services.project_session_service import ProjectSessionService
 from src.services.project_session_target import ProjectSessionTarget
@@ -334,13 +336,15 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                        agents=agents, memory=memory, device_sessions=device_sessions,
                                        facts_pin=device_auth.facts_pin, external_tasks=external_tasks,
                                        projects=projects.sessions, project_folds=projects.fold_scheduler,
+                                       project_keepalive=projects.keepalive_scheduler,
                                        project_commands=project_commands, project_drafts=drafts.service)
     worker_handler = _build_worker_handler(
         db_client, env_config, container=container, identity=identity, ops=ops, delivery=delivery,
         notifications=notifications, jobs=jobs, companions=companions, agents=agents, integrations=integrations,
         memory=memory, video_registry=video_registry, languages=languages, slack_adapter=slack_adapter,
         external_tasks=external_tasks, project_fold=_project_fold_task(container, projects, agents),
-        project_store=projects.store)
+        project_store=projects.store,
+        project_keepalive=build_project_keepalive(projects=projects, factory=agents.factory))
     telegram_adapter = _build_telegram(db_client, env_config, chat=chat, container=container, identity=identity,
                                        ops=ops, languages=languages, notifications=notifications,
                                        worker_handler=worker_handler)
@@ -437,6 +441,7 @@ def _build_slack(config: dict, db_client: Any, *, container: ServiceContainer, c
                  external_tasks: Optional[ExternalTaskService] = None,
                  projects: Optional[ProjectSessionService] = None,
                  project_folds: Optional[ProjectFoldScheduler] = None,
+                 project_keepalive: Optional[ProjectKeepaliveScheduler] = None,
                  project_commands: Optional[ProjectCommandService] = None,
                  project_drafts: Optional[ProjectDraftService] = None) -> Tuple[ChatServices, HTTPModeAdapter]:
     """The ConversationHandler dependencies both platforms share, held once, and the Slack adapter over them and the
@@ -475,6 +480,7 @@ def _build_slack(config: dict, db_client: Any, *, container: ServiceContainer, c
         guide_page_url=boot.deploy_topology.cabinet_guide_url,
         projects=projects,
         project_folds=project_folds,
+        project_keepalive=project_keepalive,
         project_commands=project_commands,
         project_drafts=project_drafts,
     )
@@ -502,7 +508,8 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
                           slack_adapter: HTTPModeAdapter,
                           external_tasks: Optional[ExternalTaskService],
                           project_fold: Optional[ProjectFold] = None,
-                          project_store: Optional[ProjectStorePort] = None) -> WorkerHandler:
+                          project_store: Optional[ProjectStorePort] = None,
+                          project_keepalive: Optional[ProjectKeepalive] = None) -> WorkerHandler:
     """`/worker`: Cloud Tasks is at-least-once, so claims keyed by task name stop a redelivered task from running twice
     (a claim whose attempt died is taken over by the retry; the 1 h TTL is garbage collection and the done-window, not
     the liveness rule). Built after the Slack adapter, whose queued-event entry it takes."""
@@ -550,7 +557,8 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
             # One turn per project draft and outcome; 7 days outlive the draft's own life.
             draft_event_marks=FirestoreDedupStore(
                 db_client=db_client, collection_name=env_config.worker_task_dedup_collection,
-                ttl_seconds=DRAFT_EVENT_MARK_TTL_S)),
+                ttl_seconds=DRAFT_EVENT_MARK_TTL_S),
+            project_keepalive=project_keepalive),
     )
 
 

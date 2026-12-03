@@ -533,15 +533,17 @@ class SmartResponseAgent(BaseAgent):
 
     @staticmethod
     def _request_frame(request: LLMRequest, eff: _EffectiveExecution, generation: int) -> RequestFrame:
-        """The parts of a project turn's request the fold must send unchanged for its prefix to match the cache: the
-        provider and model that ran, the thinking effort, the system prompt, the tools and the response schema, with
-        the generation and its key (the key the system prompt carries). `owner_seq` is 0: the handler stamps the
+        """The parts of a project turn's request the fold and the cache keep-alive must send unchanged for their prefix
+        to match the cache: the provider and model that ran, the thinking effort, the system prompt, the tools and the
+        response schema, with the generation and its key (the key the system prompt carries), and the provider's
+        keep-alive interval for this model and lifetime. `owner_seq` is 0: the handler stamps the
         stored turn's seq. Copies, so a later change to the turn's objects never reaches the frame."""
         return RequestFrame(
             owner_seq=0, provider=eff.ctx.provider_name, model=request.model_name, thinking_effort=request.thinking,
             system_prompt=request.system_instruction or "", tools=copy.deepcopy(request.tools or []),
             response_schema=copy.deepcopy(request.response_schema), saved_at=datetime.now(timezone.utc),
-            generation=generation, generation_key=request.turn_key or "")
+            generation=generation, generation_key=request.turn_key or "",
+            keepalive_s=eff.ctx.provider.cache_keepalive_s(request.model_name, eff.cache_lifetime))
 
     async def _project_context(self, history_session_id: Optional[str]):
         """The project of a `project:` history id (None for any other turn). A project turn with no project prompt

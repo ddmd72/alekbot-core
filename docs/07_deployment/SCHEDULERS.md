@@ -24,6 +24,9 @@ covers:
   src/services/project_fold_task.py
   src/services/project_fold_scheduler.py
   src/domain/project_fold_task_keys.py
+  src/services/project_keepalive_task.py
+  src/services/project_keepalive_scheduler.py
+  src/domain/project_keepalive.py
   scripts/infrastructure/cloudbuild_scheduler_jobs.sh
   scripts/infrastructure/setup-daily-email-review-scheduler.sh
   src/services/background_empty_answer_reporter.py
@@ -91,6 +94,7 @@ All Scheduler jobs POST to the main service, with OIDC (`/health` keep-alive exc
 | `memory_inbox_sweep` | Scheduler | `MemoryInboxSweepTask` | Daily 08:30 Europe/Madrid: expires unanswered inbox candidates, enqueues `memory_inbox_triage` per user with new submissions (interval in owner-local days) and the final backstop (`MCP_MEMORY_SUBMISSIONS_RFC.md` §10.1); 501 without the inbox |
 | `memory_inbox_triage`, `memory_inbox_final` | Cloud Task | `MemoryInboxTriageTask`, `MemoryInboxFinalTask` | Triage under the account's memory-write lease (busy: one deferral task per account and 120 s bucket); the final pass one hour after the last "True", `not_due` when a later confirmation moved it (RFC §10.2, §10.3); 501 without the inbox |
 | `project_fold` | Cloud Task | `ProjectFoldTask` | Folds a project's session into its files and cuts the session (`PROJECT_CHANNELS_RFC.md` §5.5); see § Tasks without a Scheduler job; 501 without a workspace |
+| `project_keepalive` | Cloud Task | `ProjectKeepaliveTask` | One read of a project's prompt cache that keeps it alive between owner turns (`decisions/project_cache_keepalive.md`); see § Tasks without a Scheduler job; 501 without a task queue |
 | `project_draft_event` | Cloud Task | `ProjectDraftEventTask` | The turn that follows the owner's save of a project draft: one Smart run in the proposal's place (see § Tasks without a Scheduler job); 501 without the project store or its marks |
 | `billing_daily_summary` | Scheduler | `BillingDailySummaryTask` | Daily per-account usage report; 501 without the alert sink or account repo |
 | `deep_research_failed`, `geo_mark_turn` | Cloud Task | `DeepResearchFailedTask`, `GeoMarkTurnTask` | See below |
@@ -117,6 +121,7 @@ A task type whose budget can exceed 10 minutes must pass `deadline_seconds` to `
 | `memory_inbox_triage`, `memory_inbox_final` (the sweep's enqueue, a deferral, a retry, the confirmation's own task) | `src/domain/memory_inbox_task_keys.py::INBOX_DEADLINE_S` (1800 s, the review's value); a deferral is delayed by `LEASE_BUSY_RETRY_DELAY_S` |
 | `project_draft_event` | `dispatch_deadline_s(EXTERNAL_TASK)`, the SLA kind its turn runs under (`project_draft_event_task.DRAFT_EVENT_KIND`), passed to `ProjectDraftEventSender` by composition |
 | `project_fold` (every trigger) | `src/domain/project_fold_task_keys.py::FOLD_DEADLINE_S` (1800 s); one fold call is made only while its agent budget plus `DEADLINE_RESERVE_S` (120 s) is left |
+| `project_keepalive` | `src/domain/project_keepalive.py::KEEPALIVE_DEADLINE_S` (300 s): one prefill-only call, cut at 120 s (`PROJECT_KEEPALIVE.call_timeout_s`) |
 | `fact_review` (janitor enqueue, the review's own deferral) | `src/domain/fact_review_task_keys.py::REVIEW_DEADLINE_S`; the `next` send released by an answer sets none (it takes no lease and makes no model call); the review's own deferral is delayed by `LEASE_BUSY_RETRY_DELAY_S` |
 | `consolidation` deferral, `geo_mark_turn` | `src/services/consolidation_service.py::_DEFERRAL_DEADLINE_S`, `src/services/geo_mark_service.py::TURN_DEADLINE_S` |
 | anything else | what its enqueue method sets (`GcpTaskQueue`), else 600 s |
@@ -419,6 +424,23 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   owner texts the output proposes (`owner_drafts`) are drafted and posted once (a redelivery after the cut answers
   `stale` and posts nothing; `decisions/project_owner_texts_by_draft.md`). Every owner notice of the fold (cannot fold,
   stuck, warnings, drafts) goes to the project's bound channel; only a project with no channel reaches the main chat.
+- **`project_keepalive`** is enqueued by `ProjectKeepaliveScheduler` (`decisions/project_cache_keepalive.md`): after a
+  stored, answered owner turn of a project's workroom whose request frame was stored, the first ping, delayed by the
+  frame's `keepalive_s` (the provider's interval for the turn's model and cache lifetime, `LLMPort.cache_keepalive_s`:
+  Claude's one-hour entries 3300 s, OpenAI's 30-minute retention 1500 s, none for Gemini, Grok, older OpenAI models and
+  five-minute entries, which get no ping); after a ping that read the cache, the next one at the same interval while it
+  falls before the chain's deadline (the owner turn's time plus 2 h, `CHAIN_SPAN`). Body `{user_id, slug, generation,
+  seq, provider, model, interval_s, deadline, ping}` (`KeepalivePing`), never the generation's key; dedup key
+  `project_keepalive:<user>:<slug>:<generation>:<seq>:<ping>`, so a redelivered ping does not enqueue its successor
+  twice (the deadline and the stored owner turn bound the chain whatever a name does). A failed enqueue is logged at
+  WARNING (a lost ping costs one cache rewrite). The runner answers 400 on a malformed body, else 200 with one
+  `[ProjectKeepalive]` INFO line and a status: `disabled` (`PROJECT_CACHE_KEEPALIVE=0`), `past_deadline`,
+  `user_inactive`, `no_project`, `archived`, `unbound`, `stale_generation` (a cut ran), `superseded` (a later owner
+  turn is stored or under way: it scheduled its own chain), `long_turn_active` (the next turn's tools carry
+  `cancel_long_turn`), `stale_frame` (the frame is not this turn's, the project's provider or model changed, no key),
+  `failed` (the call failed: no retry, the chain ends), `missed` (the ping read no more than it wrote or sent uncached:
+  the chain ends) or `pinged`. The call is `ProjectKeepaliveAgent` (agent type `project_keepalive`: its own billing
+  and `prompt_content` row); its answer is discarded and nothing is stored or delivered.
 - **`geo_mark_turn`** is enqueued by `GeoMarkService.redeem_link` (`POST /geo/<link_id>`) when the owner wrote text after
   `$geo`; a failed enqueue appends the question and the mark to the session instead. `GeoMarkTurnTask` hands the payload
   to the Slack adapter's turn runner, which re-authorizes the user and runs the turn: 400 on a missing key or another

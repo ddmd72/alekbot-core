@@ -319,6 +319,12 @@ class LLMRequest(BaseModel):
     # (Claude 120s read, Grok 60s, Gemini per-request).
     # All paths translate to LLMTimeoutError on expiry.
     timeout: Optional[int] = None
+    # Run the prompt for its cache only (the project cache keep-alive, decisions/project_cache_keepalive.md): the
+    # answer is discarded, so the adapter generates as little as its provider allows with the request's thinking
+    # setting unchanged (the setting is part of the cached prefix). Claude: `max_tokens` 0 (prefill only, sent without
+    # streaming, which the API requires for it); OpenAI: the smallest `max_output_tokens`. Other adapters ignore it and
+    # keep `max_tokens`.
+    prefill_only: bool = False
     # The orchestrator's key for this execution attempt (SYSTEM_TURN_FINGERPRINT_RFC §4.8): the Claude and Gemini
     # adapters key the turn anchor with it. None (specialists, consolidation, Lelik) = no keying. Never in a repr.
     turn_key: Optional[str] = Field(default=None, repr=False)

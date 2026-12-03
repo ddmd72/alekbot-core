@@ -185,6 +185,11 @@ _CLAUDE_HAIKU_NATIVE_FORMATS = _CLAUDE_NATIVE_FORMATS[:-1] + (
     NativeFormat("application/pdf", _NATIVE_PDF_BYTES, 100),
 )
 
+# The project cache keep-alive (decisions/project_cache_keepalive.md): one hour, the `long` lifetime's TTL, less five
+# minutes for the task's queue delay and the read's own time ("a cache read refreshes the entry's timer", measured from
+# the request's start).
+_LONG_TTL_KEEPALIVE_S = 55 * 60
+
 
 class ClaudeAdapter(LLMPort):
     """
@@ -324,6 +329,10 @@ class ClaudeAdapter(LLMPort):
         force_tool_use = request.force_tool_use
         use_grounding = request.use_grounding
         max_tokens = request.max_tokens if request.max_tokens else 16_000
+        if request.prefill_only:
+            # The cache keep-alive: prefill only, nothing generated and no output billed (the API's cache pre-warm).
+            # The thinking setting stays the request's: it is rendered into the cached prefix.
+            max_tokens = 0
 
         # ====================================================================
         # MODIFIED Provider Refactor Session 22.1: Fix tool validation
@@ -465,6 +474,10 @@ class ClaudeAdapter(LLMPort):
                 "type": "json_schema",
                 "schema": _make_strict(_nullable_to_union(response_schema)),
             }
+            if request.prefill_only:
+                # `max_tokens` 0 is refused with a structured-output format, and dropping the format would change the
+                # prefix the keep-alive must read. Project requests carry tools (the deliver path), never this.
+                raise ValueError("a prefill-only request cannot carry a structured-output format")
             create_kwargs["output_config"] = _oc
             # Citations and output_config.format are mutually exclusive (HTTP 400): a PDF read for
             # structured output (the drive reader, USER_DRIVE_INDEXING_RFC §24.2) goes without them.
@@ -498,6 +511,9 @@ class ClaudeAdapter(LLMPort):
             async def _attempt(kwargs: dict) -> Any:
                 """Run one streamed request, mapping SDK errors to typed LLMError."""
                 async def _do_stream() -> Any:
+                    if request.prefill_only:
+                        # `max_tokens` 0 is refused on a streamed request; streaming is transport, not prefix.
+                        return await self.client.messages.create(**kwargs)
                     async with self.client.messages.stream(**kwargs) as stream:
                         return await stream.get_final_message()
                 try:
@@ -558,7 +574,8 @@ class ClaudeAdapter(LLMPort):
                 # propagates to the cross-provider failover. 4xx client errors are NOT caught
                 # here — real incompatibilities surface instead of being masked.
                 fallback_model = self._MODEL_FALLBACK.get(model_name)
-                if fallback_model is None:
+                if fallback_model is None or request.prefill_only:
+                    # A keep-alive on another model would write a cache nobody reads (caches are per model).
                     raise
                 logger.warning(
                     "[ClaudeAdapter] transient error on %s (%s) — retrying once on %s",
@@ -795,6 +812,14 @@ class ClaudeAdapter(LLMPort):
         if model_name.startswith("claude-"):
             return _CLAUDE_NATIVE_FORMATS
         return ()
+
+    def cache_keepalive_s(self, model_name: str, lifetime: CacheLifetime) -> Optional[int]:
+        """The `long` lifetime puts `ttl: "1h"` on every breakpoint and a read refreshes it: a keep-alive 55 minutes
+        after the last request. The standard five-minute entries get none (a ping every few minutes costs more than
+        the rewrite it saves)."""
+        if lifetime == CacheLifetime.LONG and model_name.startswith("claude-"):
+            return _LONG_TTL_KEEPALIVE_S
+        return None
 
     def get_capabilities(self) -> ProviderCapabilities:
         """

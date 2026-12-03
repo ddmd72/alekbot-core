@@ -4,7 +4,7 @@
 storage, the prompt layout and cache lifetime, the fold, the Goal and Area types with the Catalogue and Learning modules, `$project`, a project's own
 reminders, the conversational management of §5.6 and §5.7); a `$project model` command, the Work and Case types, the
 last-resort cut, project data deletion and phase E not built. Where the text and the code differ, the code wins: see
-the "Delta as built" notes in §5.2, §5.3, §5.5, §5.6, §5.7, §5.8.
+the "Delta as built" notes in §5.2, §5.3, §5.4, §5.5, §5.6, §5.7, §5.8.
 Current shape: `docs/05_building_blocks/project_channels/README.md` and `ENGINEERING.md` next to it.
 **History:** a point-in-time design record. Product decisions are the owner's and binding (§2); this RFC turns them
 into a design. Open questions: one, switching a project's type (§11). Slices, file anchors and tests: the private delivery plan.
@@ -427,6 +427,8 @@ arrive) keeps them: the turn stores the parts (`ProjectTurnDraft.text_parts`, wi
 other reader) and the history re-sends them as separate parts, which the adapters send as separate content blocks, so
 the prefix holds through that message too (until then the joined text broke the cache one message early on every turn
 with an attachment). The fold sends the stored history, so its user messages now carry the live stamps and parts too.
+The cache keep-alive (§5.4 delta) re-sends the same history up to the last owner message's own words, so the
+prefix it keeps warm is the one this layout makes the next turn read.
 
 **Tool list.** Owner turns are interactive, so their tool list is stable across a session. A background turn (a
 reminder run into the project) has no `interactive_delivery` and so a different list: it rebuilds the cache for itself
@@ -462,6 +464,22 @@ Provider list-price multipliers (input = 1): Claude 5-minute write 1.25, one-hou
 Opus and Sonnet; OpenAI 30-minute write 1.25, 12-hour write 2.5, read 0.05–0.1. The cross-turn read works only with
 the per-turn parts out of the system prompt (§5.3), and only because the project's model is fixed (caches are per
 model).
+
+**Delta as built (2026-12-03, the cache keep-alive).** A cache read refreshes a prefix's lifetime (Claude's one-hour
+entries; OpenAI's 30-minute life on GPT-5.6+, probed on gpt-6.1-sol: a prefix read at 25, 50 and 75 minutes was still
+read whole at 75, an unread one was gone by 50), at about 5% of the input price per token. So after each answered owner
+turn the main service pings the prefix the next turn will read, shortly before it would expire, for two hours after
+the turn (owner decision 2026-12-03). The ping is one request (`/worker` task `project_keepalive`,
+`ProjectKeepaliveAgent`) that re-sends the stored request frame and the history up to and including the last owner
+message's own words, with the turn anchor as a turn-local part and no turn note: the next turn's previous-user
+breakpoint reads exactly that. It generates nothing (Claude `max_tokens` 0, unstreamed; OpenAI its smallest output)
+with the turn's thinking setting, and its answer is discarded. Intervals are the adapters' (`LLMPort.cache_keepalive_s`:
+Claude 55 minutes for `long`, OpenAI 25 minutes on GPT-5.6+, none for the others). A ping is skipped when the project,
+its channel, its generation, its model or the owner turn changed, when a long turn runs, past the two hours, or with
+`PROJECT_CACHE_KEEPALIVE=0`; a ping that misses the cache ends the chain. The idle fold (§5.5, 55 minutes by default)
+cuts the session and with it every chain: with the default knobs the keep-alive serves OpenAI's 30-to-55-minute pauses
+and adds nothing for Claude. Decision record: `docs/04_solution_strategy/decisions/project_cache_keepalive.md`; map:
+`docs/05_building_blocks/project_channels/ENGINEERING.md` § 10.
 
 ### 5.5 The fold
 

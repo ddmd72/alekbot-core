@@ -90,6 +90,13 @@ mocks cannot detect translation regressions) + contract validators in
   cached prefix up only at the request's own breakpoints); every user item of such a request has list content.
   Breakpoints only with caching on and a model of `_DEPRECATED_RETENTION_PREFIXES`. Grok lifts the anchor part whole and
   keeps the notes as trailing parts; Gemini renders them in order. A request with no mark is laid out as before.
+- **Prefill-only requests and keep-alive intervals (the project cache keep-alive,
+  `decisions/project_cache_keepalive.md`).** `LLMRequest.prefill_only`: ClaudeAdapter sends `max_tokens` 0 through
+  `messages.create` (never streamed: the API refuses 0 with `stream`, with `output_config.format` — raised as
+  `ValueError` before sending — and with a forced `tool_choice`) and skips `_MODEL_FALLBACK`; OpenAIAdapter sends
+  `max_output_tokens` 16 (its minimum). Both keep the request's thinking setting: a change of it is a change of the
+  cached prefix. `cache_keepalive_s(model, lifetime)`: Claude 3300 s for `long`, OpenAI 1500 s for
+  `_deprecates_retention` models, None elsewhere (the port default); proxies forward it.
 - **GPT-6.2+ puts top-level `instructions` after `input`**, beyond every cache breakpoint, billed uncached on every
   request (OpenAI prompt-caching guide). OpenAIAdapter sends the system prompt as `instructions`: before a 6.2+ model
   enters `MODEL_TIERS`, the system prompt must move to a leading `developer` item with an explicit breakpoint on its

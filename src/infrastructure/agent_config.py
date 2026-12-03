@@ -402,6 +402,18 @@ class ProjectFoldAgentConfig:
     max_tokens: int = 32_000
 
 
+# ProjectKeepaliveAgent (decisions/project_cache_keepalive.md): one request that reads a project's cached prefix and
+# generates nothing (`LLMRequest.prefill_only`), run by the project_keepalive worker task (never on the chat path).
+@dataclass
+class ProjectKeepaliveAgentConfig:
+    # A read of the cached prefix with no output: seconds. Under the task's own deadline (KEEPALIVE_DEADLINE_S).
+    call_timeout_s: int = 120
+    timeout_ms: int = 150_000
+    # The output ceiling for an adapter that ignores `prefill_only` (Claude sends 0, OpenAI its minimum, 16). Not part
+    # of the cached prefix.
+    max_tokens: int = 16
+
+
 @dataclass
 class DriveTranscriberAgentConfig:
     """Batch transcription of one audio window (USER_DRIVE_INDEXING_RFC §27.5). Not a `_call_llm` agent: no timeout or
@@ -447,6 +459,7 @@ DRIVE_PASSAGES = DrivePassageAgentConfig()
 FACT_PROFILER = FactProfilerAgentConfig()
 EMAIL_CARD = EmailCardAgentConfig()
 PROJECT_FOLD = ProjectFoldAgentConfig()
+PROJECT_KEEPALIVE = ProjectKeepaliveAgentConfig()
 DRIVE_TRANSCRIBER = DriveTranscriberAgentConfig()
 
 
