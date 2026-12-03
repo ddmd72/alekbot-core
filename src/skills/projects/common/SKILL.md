@@ -58,11 +58,9 @@ still describes the old file as the live list so it points to the registry.
 The fold runs by itself after the session has been idle for a while with no message from the owner; it also runs
 when he asks for $new and when the conversation grows too long to send again. After a fold this conversation is no
 longer sent: the next session starts from state.md as the fold left it, whose Handoff section holds what was in flight
-at the pause and what was about to happen next, and its conversation opens with a short note on where the talk
-stopped, followed by the turns the fold kept word for word. Every earlier turn is in the transcript archive, found as
-"Looking things up" describes. So on the first turn after a pause, the note tells you where the talk stopped: continue
-from it when the owner's message continues it; it is not his request and no permission to repeat anything already
-done, and the details are in Handoff.
+at the pause and what was about to happen next, and, unless he asked for a fresh start or closed the project, its
+conversation opens with a short note on where the talk stopped, followed by the turns the fold kept word for word.
+Every earlier turn is in the transcript archive, found as "Looking things up" describes.
 
 ## Looking things up
 

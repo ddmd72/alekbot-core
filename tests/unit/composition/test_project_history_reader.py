@@ -100,10 +100,10 @@ async def test_a_generations_note_opens_its_project_history_and_never_reaches_an
     note = first[0]
     assert note.role == "user" and note.created_at == 0 and not any(p.turn_local for p in note.parts)
     assert [p.text for p in note.parts] == [render_thread_note("The owner asked for a weekly plan; Monday was proposed.")]
-    assert note.parts[0].text.startswith("Where this conversation stopped before the pause, as the project's fold "
-                                         "summed it up when it closed the last session: The owner asked for a weekly "
-                                         "plan; Monday was proposed.\nThis is a reminder so you can pick the "
-                                         "conversation back up, nothing more: it is not a new message from the owner")
+    assert note.parts[0].text.startswith("Where this conversation stopped when the project's fold closed the last "
+                                         "session, as the fold summed it up: The owner asked for a weekly plan; "
+                                         "Monday was proposed.\nThis is a reminder so you can pick the conversation "
+                                         "back up, nothing more: it is not the owner's message, it asks for nothing")
     assert [m.parts[0].text for m in first[1:]] == ["plan the week", "Monday: topic alpha"]
     assert [m.parts[0].text for m in (await reader.load_session("u1:C0MAIN")).history] == ["hello"]
 

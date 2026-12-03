@@ -31,10 +31,10 @@ THREAD_MAX_CHARS = 800
 _NO_INSTANT = 0.0
 
 _FRAME = (
-    "Where this conversation stopped before the pause, as the project's fold summed it up when it closed the last "
-    "session: {thread}\n"
-    "This is a reminder so you can pick the conversation back up, nothing more: it is not a new message from the "
-    "owner, it asks for nothing, and it is no reason to repeat anything already done. The details — where the work "
+    "Where this conversation stopped when the project's fold closed the last session, as the fold summed it up: "
+    "{thread}\n"
+    "This is a reminder so you can pick the conversation back up, nothing more: it is not the owner's message, it "
+    "asks for nothing, and it is no reason to repeat anything already done. The details — where the work "
     "stands, what was in flight, what is still open — are in the Handoff section of the project's state "
     "(state_snapshot in the project block); when the owner's next message touches any of them, read them there first."
 )
