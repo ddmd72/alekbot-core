@@ -19,6 +19,7 @@ from ..ports.embedding_service import EmbeddingService
 from ..ports.fact_lifecycle_counters_port import FactLifecycleCountersPort
 from ..ports.file_storage_port import FileStoragePort
 from ..ports.indexed_email_repository import IndexedEmailRepository
+from ..ports.project_spend_recorder import ProjectSpendRecorder
 from ..ports.prompt_content_store import PromptContentStore
 from ..ports.recurrence_port import RecurrencePort
 from ..ports.repository import FactRepository
@@ -77,3 +78,4 @@ class AgentServices:
     project_texts: Optional[Any] = None   # Smart's `propose_project_text` (decision project_owner_texts_by_draft.md)
     project_management: Optional[Any] = None   # Smart's `manage_project` offer and the projects specialist (design S1)
     history_reader: Optional[Any] = None   # where the chat agents read history (PROJECT_CHANNELS_RFC §5.2); None: the session store
+    project_spend: Optional[ProjectSpendRecorder] = None   # every agent's per-project spend record (the project store); set by the graph

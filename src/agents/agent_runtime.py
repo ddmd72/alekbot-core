@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Optional
 
+from ..ports.project_spend_recorder import ProjectSpendRecorder
 from ..ports.prompt_content_store import PromptContentStore
 from ..ports.quota_service import QuotaService
 
@@ -19,8 +20,10 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class AgentRuntime:
-    """coordinator: delegation to other agents; prompt_content_store: LLM content capture; quota_service: billing."""
+    """coordinator: delegation to other agents; prompt_content_store: LLM content capture; quota_service: billing;
+    project_spend: the per-project spend record beside the account's (a project's turns, fold and keep-alive)."""
 
     coordinator: Optional[AgentCoordinator] = None
     prompt_content_store: Optional[PromptContentStore] = None
     quota_service: Optional[QuotaService] = None
+    project_spend: Optional[ProjectSpendRecorder] = None

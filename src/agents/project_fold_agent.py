@@ -42,7 +42,8 @@ from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, 
 from ..domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentResponse
 from ..domain.complexity_settings import ComplexitySettings
 from ..domain.llm import PROMPT_CACHE_BOUNDARY, CacheLifetime, LLMRequest, LLMResponse, Message, MessagePart, UsageMetadata
-from ..domain.project import ProjectSession, RequestFrame, turns_to_history
+from ..domain.project import ProjectSession, RequestFrame, is_valid_slug, turns_to_history
+from ..domain.project_spend import ProjectBillingTag, ProjectSpendKind
 from ..domain.project_fold import FoldOutput, parse_fold_output
 from ..domain.project_fold_request import (
     CODE_BLOCKS,
@@ -115,6 +116,13 @@ class ProjectFoldAgent(BaseAgent):
 
     async def can_handle(self, message: AgentMessage) -> bool:
         return bool(message.payload.get("slug")) and bool(message.context.get("user_id"))
+
+    def _project_billing_tag(self, message: AgentMessage) -> Optional[ProjectBillingTag]:
+        """The fold is its project's work of kind `fold`: the payload's slug, the context's user."""
+        user_id, slug = message.context.get("user_id"), message.payload.get("slug")
+        if not user_id or not is_valid_slug(slug):
+            return None
+        return ProjectBillingTag(user_id=str(user_id), slug=str(slug), kind=ProjectSpendKind.FOLD)
 
     async def execute(self, message: AgentMessage) -> AgentResponse:
         """One fold call. A refusal or invalid answers return a failure whose error starts with a `FOLD_*` code; a

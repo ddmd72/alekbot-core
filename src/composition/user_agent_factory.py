@@ -243,6 +243,7 @@ class UserAgentFactory(AgentFactoryPort):
         self.file_storage = services.file_storage
         self.prompt_content_store = services.prompt_content_store
         self.quota_service = quota_service
+        self.project_spend = services.project_spend
         self.skill_service = services.skill_service
         self.memory_fact_service = services.memory_fact_service
         self.workspace_service = services.workspace_service
@@ -704,7 +705,7 @@ class UserAgentFactory(AgentFactoryPort):
         # The query-slots agents are helpers of the router and the memory agent, never routable, so
         # they are wired here but not registered: their LLM calls are billed and recorded like any other.
         runtime = AgentRuntime(coordinator=self.coordinator, prompt_content_store=self.prompt_content_store,
-                               quota_service=self.quota_service)
+                               quota_service=self.quota_service, project_spend=self.project_spend)
         for agent in [*agents_to_register, router_slots_agent, slots_agent]:
             if agent is not None:
                 agent.bind_runtime(runtime)
@@ -860,7 +861,7 @@ class UserAgentFactory(AgentFactoryPort):
 
                 agent.bind_runtime(AgentRuntime(coordinator=self.coordinator,
                                                 prompt_content_store=self.prompt_content_store,
-                                                quota_service=self.quota_service))
+                                                quota_service=self.quota_service, project_spend=self.project_spend))
                 try:
                     self.coordinator.register_agent(agent)
                 except ValueError:
@@ -905,7 +906,7 @@ class UserAgentFactory(AgentFactoryPort):
             user_timezone=ctx.user_profile.config.timezone,
         )
         agent.bind_runtime(AgentRuntime(coordinator=self.coordinator, prompt_content_store=self.prompt_content_store,
-                                        quota_service=self.quota_service))
+                                        quota_service=self.quota_service, project_spend=self.project_spend))
         return agent
 
     async def build_project_keepalive_agent(self, user_id: str,
@@ -925,7 +926,7 @@ class UserAgentFactory(AgentFactoryPort):
             user_timezone=ctx.user_profile.config.timezone,
         )
         agent.bind_runtime(AgentRuntime(coordinator=self.coordinator, prompt_content_store=self.prompt_content_store,
-                                        quota_service=self.quota_service))
+                                        quota_service=self.quota_service, project_spend=self.project_spend))
         return agent
 
     # -- Builder methods: one per lazy agent type -----------------------

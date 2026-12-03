@@ -803,6 +803,16 @@ always leads to one project and a closed project is reopened by its name. A new 
 names, never the id, files or binding, and is frozen while the project is closed. Existing projects are not offered a
 title: they keep showing their slug until the owner asks for a rename. Map: `ENGINEERING.md` § 8, "Names".
 
+**Delta as built (2026-12-03, per-project spend, S6).** The RFC counts a project's cost only as the model it runs on;
+the owner could not see what one cost. Every execution that is a project's work now also adds its cost to the
+project's own spend record, beside the account's counters: by kind (`turn`: the turns in the project's history with
+every specialist they call, owner, member and background; `fold`; `keepalive`), per UTC day. The kind is a tag the
+outermost execution sets (from its `history_session_id`, or the fold and keep-alive agents' own) and every execution
+under it keeps. `$project` status adds the last 7 days, the total since counting began and the split by kind, and the
+projects specialist's `get_project` carries the same facts. Owner decisions: the breakdown by kind; "since" is the
+deploy of this slice (no backfill); the week rolls (today and the 6 days before); display only, no caps. Map:
+`ENGINEERING.md` § 11.
+
 ### 5.7 Templates: project types and modules
 
 **Why types, not topics.** A template named after a topic (an olympiad, a novel) fits one project and is rebuilt for

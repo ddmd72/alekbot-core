@@ -400,6 +400,8 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.PROJECT_HISTORY_HANDOFF_FAILED.value: "Попередні повідомлення цього каналу зараз не вдалося передати до твоєї пам'яті; вони збережені. Надішли тут ту саму команду `$project` ще раз, щоб повторити.",
     UIMessage.PROJECT_NOT_BOUND.value: 'Цей канал не є робочим простором проєкту. `$project list` показує твої проєкти; `$project NAME` робить цей канал робочим простором одного з них. `$project help` пояснює, як працюють проєкти.',
     UIMessage.PROJECT_STATUS.value: 'Цей канал — робочий простір проєкту {project} (`{template}`). Його файли лежать у `projects/{slug}/` у твоїх робочих файлах. Він працює на `{model}`.',
+    UIMessage.PROJECT_SPEND.value: 'Витрачено: {week} за останні 7 днів, {total} з {since} (репліки {turns}, підтримка кешу {keepalive}, підсумки сесії {folds}).',
+    UIMessage.PROJECT_SPEND_NONE.value: 'Витрачено: для цього проєкту ще нічого не пораховано.',
     UIMessage.PROJECT_LIST.value: 'Твої проєкти:\n{projects}\n\nТипи для нового проєкту: {types}. Модулі: {modules}. Створи проєкт у каналі, зробленому для нього: `$project NAME TYPE [MODULE ...]`.',
     UIMessage.PROJECT_LIST_ITEM.value: '- {project} (`{template}`) — {channel}',
     UIMessage.PROJECT_LIST_NO_CHANNEL.value: 'без каналу',

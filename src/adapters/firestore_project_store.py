@@ -12,7 +12,8 @@ Layout under the collection `{prefix}projects`:
   its `run_inputs` and `note_paths`, and `path_docs`: the paths that have a record), `folds/pending/paths/
   {sha256(path)[:32]}` (one small record per path the fold wrote or skipped), `folds/blocked` (the "cannot fold"
   notices claimed for one generation: `generation`, `kinds`), `frames/last_owner` (the request frame of the last owner
-  turn).
+  turn), `usage/summary` (what the project cost, `ProjectSpendRecorder`: `total_usd`, `by_kind.<kind>` and
+  `by_day.<YYYY-MM-DD>.total` / `.<kind>`, in USD; days are never trimmed, so the first one is when counting began).
 
 A text is inline in `payload` when it fits in `chunk_bytes` (UTF-8), else split into `<doc>/chunks/{version}.{n}`
 (`data`), with `version` and `chunks` = n on the document. The version is fixed for one content (a turn is never
@@ -29,7 +30,7 @@ loser re-runs on the new `next_seq`. One commit holds at most 10 MiB: a text ove
 import hashlib
 import json
 import secrets
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from google.cloud import firestore
@@ -60,7 +61,9 @@ from ..domain.project import (
     TurnKind,
     project_record_id,
 )
+from ..domain.project_spend import DaySpend, ProjectBillingTag, ProjectSpendKind
 from ..domain.system_fingerprint import WORDS
+from ..ports.project_spend_recorder import ProjectSpendRecorder
 from ..ports.project_store_port import ProjectStorePort
 from ..utils.logger import logger
 
@@ -134,8 +137,9 @@ def _turn_meta(turn: ProjectTurn) -> Dict[str, Any]:
     return meta
 
 
-class FirestoreProjectStore(ProjectStorePort):
-    """`ProjectStorePort` on Firestore (module docstring). `chunk_bytes` is the inline limit of one text."""
+class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
+    """`ProjectStorePort` on Firestore (module docstring), and the project's spend record (`ProjectSpendRecorder`):
+    the one owner of everything under a project's record. `chunk_bytes` is the inline limit of one text."""
 
     def __init__(self, db_client: Any, collection: str, chunk_bytes: int = CHUNK_BYTES,
                  draw_key: Callable[[], str] = _draw_key) -> None:
@@ -175,6 +179,10 @@ class FirestoreProjectStore(ProjectStorePort):
     @staticmethod
     def _frame_ref(record: Any) -> Any:
         return record.collection("frames").document("last_owner")
+
+    @staticmethod
+    def _spend_ref(record: Any) -> Any:
+        return record.collection("usage").document("summary")
 
     async def _read_record(self, ref: Any, transaction: Any) -> Any:
         """The record read inside a transaction: every read-modify-write of the record starts here."""
@@ -904,6 +912,37 @@ class FirestoreProjectStore(ProjectStorePort):
             logger.error("[ProjectStore] %s: frame replaced on every read", frame_ref.id)
             raise RuntimeError("the request frame kept changing while it was read")
         return RequestFrame(**{k: data[k] for k in _FRAME_META}, **json.loads(text))
+
+    # ------------------------------------------------------------------------------------------------ spend
+
+    async def record(self, tag: ProjectBillingTag, cost_usd: float, day: date) -> None:
+        """Lock-free, as the account's usage counters (`FirestoreAccountRepository.increment_account_usage`): every
+        execution of a project turn flushes at once (a gathered batch of specialists), and a read-modify-write
+        transaction would make them abort each other. Server-side increments in one merge write, no read; the
+        document is created by the first one."""
+        kind = tag.kind.value
+        await self._spend_ref(self._ref(tag.user_id, tag.slug)).set({
+            "total_usd": firestore.Increment(cost_usd),
+            "by_kind": {kind: firestore.Increment(cost_usd)},
+            "by_day": {day.isoformat(): {"total": firestore.Increment(cost_usd), kind: firestore.Increment(cost_usd)}},
+        }, merge=True)
+
+    async def get_spend(self, user_id: str, slug: str) -> Dict[date, DaySpend]:
+        snap = await self._spend_ref(self._ref(user_id, slug)).get()
+        if not snap.exists:
+            return {}
+        known = {kind.value: kind for kind in ProjectSpendKind}
+        days: Dict[date, DaySpend] = {}
+        for key, bucket in ((snap.to_dict() or {}).get("by_day") or {}).items():
+            try:
+                day = date.fromisoformat(key)
+            except ValueError:
+                logger.warning("[ProjectStore] %s:%s spend: day key %r is not a day; left out", user_id[:8], slug, key)
+                continue
+            bucket = bucket or {}
+            days[day] = DaySpend(total=float(bucket.get("total") or 0.0),
+                                 by_kind={known[k]: float(v or 0.0) for k, v in bucket.items() if k in known})
+        return days
 
 
 def _path_record(data: Dict[str, Any]) -> FoldPathRecord:

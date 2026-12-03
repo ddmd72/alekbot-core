@@ -1,7 +1,7 @@
 """Port: the projects of project channels and their sessions (docs/10_rfcs/PROJECT_CHANNELS_RFC.md §4, §5.2, §5.5)."""
 from abc import ABC, abstractmethod
-from datetime import datetime
-from typing import Callable, List, Optional, Sequence
+from datetime import date, datetime
+from typing import Callable, Dict, List, Optional, Sequence
 
 from ..domain.project import (
     AttachedModule,
@@ -21,6 +21,7 @@ from ..domain.project import (
     SessionCut,
     SnapshotReplace,
 )
+from ..domain.project_spend import DaySpend
 
 
 class ProjectStorePort(ABC):
@@ -252,3 +253,9 @@ class ProjectStorePort(ABC):
     @abstractmethod
     async def get_request_frame(self, user_id: str, slug: str) -> Optional[RequestFrame]:
         """The stored frame, or None."""
+
+    @abstractmethod
+    async def get_spend(self, user_id: str, slug: str) -> Dict[date, DaySpend]:
+        """The project's recorded spend, one bucket per UTC day a cost was recorded on (`ProjectSpendRecorder.record`
+        writes it); empty when nothing was recorded or there is no such project. A kind the reader does not know counts
+        in its day's total only; a key that is not a day is left out (logged)."""

@@ -57,6 +57,7 @@ AgentDescriptor.dispatch_deadline_s*  # by-design only ASYNC agents declare a Cl
 
 # ---- agents that make no LLM call: no execution context, usage sink, content store or coordinator to inject
 BillingAgent._agent_execution_context  # by-design no _call_llm, usage goes straight to the quota service (billing_agent.py)
+BillingAgent._project_spend  # by-design no _call_llm, its ledger never accrues tokens so _flush_billing records no project spend (billing_agent.py; operations_setup.py builds it without bind_runtime)
 BillingAgent._prompt_content_store  # by-design no _call_llm, nothing to capture (the bind_runtime loop in user_agent_factory.py:619-623 skips it)
 BillingAgent._quota_service  # by-design no _call_llm, it is the usage writer itself (billing_agent.py)
 BillingAgent.coordinator  # by-design no _call_llm, nothing to bill (user_agent_factory.py:619-623 binds per-user agents only)

@@ -5,6 +5,7 @@ shipped packages, a recording hand-off route and an in-memory channel lookup. As
 
 Default world: `u1`'s primary is the DM `D0DM1`; `C0PROJ1` and `C0PROJ2` are private channels with 4 members.
 """
+import datetime as _dt
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Dict, List, Optional
@@ -23,6 +24,7 @@ from src.domain.llm import Message, MessagePart
 from src.domain.project import AttachedModule, PendingFold, ProjectExecutionSetting
 from src.domain.project_command import ProjectReply, parse_project_command
 from src.domain.project_files import ATTACH_ORIGIN, CODE_VIEW_PLACEHOLDER, CREATE_ORIGIN
+from src.domain.project_spend import ProjectBillingTag, ProjectSpendKind
 from src.domain.ui_messages import UIMessage
 from src.domain.user import PerformanceTier
 from src.ports.chat_channel_info_port import ChatChannelInfoPort
@@ -638,10 +640,77 @@ async def test_off_keeps_a_record_that_names_another_channel(world):
 async def test_status_names_the_project_and_its_model(world):
     await _created(world, f"project {SLUG} goal learning")
     reply = await world.run("project")
-    assert reply.messages() == (M.PROJECT_STATUS,)
+    # The status now always ends with its spend line (design S6); nothing is counted for a project just created.
+    assert reply.messages() == (M.PROJECT_STATUS, M.PROJECT_SPEND_NONE)
     assert fields(reply, M.PROJECT_STATUS) == {"slug": SLUG, "project": f"`{SLUG}`",
                                                "template": f"goal + {MATERIALS_LABEL} + learning",
                                                "model": "claude · balanced · medium"}
+
+
+SPEND_TODAY = _dt.datetime(2026, 12, 10, 12, 0, tzinfo=_dt.timezone.utc)
+date = _dt.date
+
+
+def _render(reply: ProjectReply, lang: str) -> str:
+    from src.locales import en, es, fr, uk
+    strings = {"en": en, "uk": uk, "fr": fr, "es": es}[lang].UI_STRINGS
+    return reply.render(lambda message, f: strings[message.value].format(**f))
+
+
+async def _spend(world, kind: ProjectSpendKind, amount: float, day: date) -> None:
+    await world.store.record(ProjectBillingTag("u1", SLUG, kind), amount, day)
+
+
+async def test_status_with_nothing_counted_yet_says_so(world):
+    await _created(world)
+    world.service._clock = lambda: SPEND_TODAY
+    reply = await world.run("project")
+    assert reply.messages() == (M.PROJECT_STATUS, M.PROJECT_SPEND_NONE)
+
+
+async def test_status_shows_the_week_the_total_since_counting_began_and_each_kind(world):
+    await _created(world)
+    world.service._clock = lambda: SPEND_TODAY
+    await _spend(world, ProjectSpendKind.TURN, 2.0, date(2026, 12, 10))
+    await _spend(world, ProjectSpendKind.KEEPALIVE, 0.5, date(2026, 12, 4))
+    await _spend(world, ProjectSpendKind.FOLD, 1.0, date(2026, 12, 1))       # before the 7 days
+    reply = await world.run("project")
+    assert reply.messages() == (M.PROJECT_STATUS, M.PROJECT_SPEND)
+    assert fields(reply, M.PROJECT_SPEND) == {"week": "$2.50", "total": "$3.50", "since": "2026-12-01",
+                                              "turns": "$2.00", "keepalive": "$0.50", "folds": "$1.00"}
+
+
+async def test_status_shows_a_tiny_nonzero_amount_as_under_a_cent(world):
+    await _created(world)
+    world.service._clock = lambda: SPEND_TODAY
+    await _spend(world, ProjectSpendKind.KEEPALIVE, 0.001, date(2026, 12, 10))
+    assert fields(await world.run("project"), M.PROJECT_SPEND) == {
+        "week": "<$0.01", "total": "<$0.01", "since": "2026-12-10", "turns": "$0.00", "keepalive": "<$0.01",
+        "folds": "$0.00"}
+
+
+async def test_status_without_a_readable_spend_still_answers(world, monkeypatch, caplog):
+    await _created(world)
+
+    async def broken(user_id, slug):
+        raise RuntimeError("firestore down")
+    monkeypatch.setattr(world.store, "get_spend", broken)
+    assert (await world.run("project")).messages() == (M.PROJECT_STATUS,)
+    assert "spend of garden-plan for u1 not read" in caplog.text
+
+
+@pytest.mark.parametrize("lang", ["en", "uk", "fr", "es"])
+async def test_the_status_spend_line_renders_in_every_language(world, lang):
+    await _created(world)
+    world.service._clock = lambda: SPEND_TODAY
+    none = _render(await world.run("project"), lang)
+    await _spend(world, ProjectSpendKind.TURN, 2.0, date(2026, 12, 10))
+    await _spend(world, ProjectSpendKind.FOLD, 0.001, date(2026, 12, 1))
+    text = _render(await world.run("project"), lang)
+    assert none.count("\n\n") == 1 and "{" not in none and "$" not in none.split("\n\n")[1]
+    spend = text.split("\n\n")[1]
+    assert "{" not in spend and "2026-12-01" in spend
+    assert [spend.count(amount) for amount in ("$2.00", "<$0.01", "$0.00")] == [3, 1, 1]
 
 
 # ------------------------------------------------------------------------------------------------ list, not yet

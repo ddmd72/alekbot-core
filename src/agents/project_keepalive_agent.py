@@ -36,12 +36,13 @@ its own agent id and its `prompt_content` row and span carry `agent_type = proje
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, List, Mapping
+from typing import TYPE_CHECKING, Any, List, Mapping, Optional
 
 from ..domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentResponse
 from ..domain.complexity_settings import ComplexitySettings
 from ..domain.llm import USER_TURN_SYSTEM_ANCHOR, CacheLifetime, LLMRequest, Message, MessagePart, UsageMetadata
-from ..domain.project import ProjectSession, RequestFrame, turns_to_history
+from ..domain.project import ProjectSession, RequestFrame, is_valid_slug, turns_to_history
+from ..domain.project_spend import ProjectBillingTag, ProjectSpendKind
 from ..domain.project_keepalive import (
     KEEPALIVE_NO_FRAME,
     KEEPALIVE_NO_PROJECT,
@@ -91,6 +92,13 @@ class ProjectKeepaliveAgent(BaseAgent):
 
     async def can_handle(self, message: AgentMessage) -> bool:
         return bool(message.payload.get("slug")) and bool(message.context.get("user_id"))
+
+    def _project_billing_tag(self, message: AgentMessage) -> Optional[ProjectBillingTag]:
+        """The keep-alive ping is its project's work of kind `keepalive`: the payload's slug, the context's user."""
+        user_id, slug = message.context.get("user_id"), message.payload.get("slug")
+        if not user_id or not is_valid_slug(slug):
+            return None
+        return ProjectBillingTag(user_id=str(user_id), slug=str(slug), kind=ProjectSpendKind.KEEPALIVE)
 
     async def execute(self, message: AgentMessage) -> AgentResponse:
         """One ping. A refusal returns a failure whose error starts with a `KEEPALIVE_*` code; a provider error

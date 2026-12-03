@@ -1,9 +1,15 @@
 """ProjectManagementService (alek-ops design project_conversational_management.md, slice S1): where a turn is, the reads,
 the proposals of a new project and of a bind, and the owner's save of them, in the world of
 `tests/support/project_management_world.py`. Assertions are on what is stored and what the owner is answered."""
+from datetime import date, datetime, timezone
+
 import pytest
 
+import src.services.project_management_service as management_module
 from src.domain.channel_binding import ChannelBinding
+from src.domain.project_management_texts import SPEND_UNREADABLE
+from src.domain.project_spend import ProjectBillingTag, ProjectSpendKind
+from tests.support.clock_instants import pin_datetime
 from src.domain.exceptions import ProjectDraftRefused, ProjectDraftRejected
 from src.domain.interactive_binding import InteractiveBinding
 from src.domain.interactive_choice import InteractiveChoice
@@ -83,6 +89,40 @@ async def test_a_project_reads_with_its_cost_and_its_state_and_names_its_channel
     assert [part in elsewhere for part in (P2, "channel:", "model:", "Brief", "Passport", "Next step", "next step")] == [
         False] * 7
     assert "channel: this channel;" in await world.service.project_view(U, in_project(channel=P2), None)
+
+
+async def test_a_project_reads_with_what_it_cost_except_where_other_people_may_read(world, monkeypatch):
+    pin_datetime(monkeypatch, management_module, datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc))
+    await world.existing(bound_channel=P2)
+    assert "Spend: nothing has been counted for this project yet." in await world.service.project_view(
+        U, primary(), SLUG)
+    await world.store.record(ProjectBillingTag(U, SLUG, ProjectSpendKind.TURN), 2.0, date(2026, 12, 10))
+    await world.store.record(ProjectBillingTag(U, SLUG, ProjectSpendKind.FOLD), 1.0, date(2026, 11, 20))
+    for place in (primary(), in_project(channel=P2)):
+        view = await world.service.project_view(U, place, SLUG)
+        assert "counted since 2026-11-20" in view
+        assert "$3.00 in all, $2.00 in the last 7 days" in view
+        assert "folds, which summarise the session into the project's state, $1.00 in all, $0.00 in the last 7 days" \
+            in view
+    assert "Spend" not in await world.service.project_view(U, unbound(), SLUG)
+
+
+async def test_a_spend_under_a_cent_reads_as_under_a_cent(world, monkeypatch):
+    pin_datetime(monkeypatch, management_module, datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc))
+    await world.existing(bound_channel=P2)
+    await world.store.record(ProjectBillingTag(U, SLUG, ProjectSpendKind.KEEPALIVE), 0.001, date(2026, 12, 10))
+    view = await world.service.project_view(U, primary(), SLUG)
+    assert "<$0.01 in all, <$0.01 in the last 7 days (today and the 6 days before it, UTC)" in view
+
+
+async def test_a_spend_that_cannot_be_read_says_so_and_the_rest_of_the_view_stands(world, monkeypatch):
+    await world.existing(bound_channel=P2)
+
+    async def broken(user_id, slug):
+        raise RuntimeError("firestore down")
+    monkeypatch.setattr(world.store, "get_spend", broken)
+    view = await world.service.project_view(U, primary(), SLUG)
+    assert view.startswith(f"Project {SLUG}: type goal;") and SPEND_UNREADABLE in view
 
 
 async def test_the_state_sections_come_from_the_snapshot(world):

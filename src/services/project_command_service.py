@@ -68,6 +68,7 @@ from ..domain.project import (
 from ..domain.project_draft_receipt import render_model, render_module
 from ..domain.project_names import display_name
 from ..domain.project_proposal import NewProject
+from ..domain.project_spend import ProjectSpendKind, format_usd, summarize_project_spend
 from ..domain.project_command import (
     ModuleArg,
     ProjectApplied,
@@ -810,10 +811,29 @@ class ProjectCommandService:
         project = await self._store.get_project(user_id, own.project_slug or "")
         if project is None:
             return ProjectReply.of(UIMessage.PROJECT_NOT_BOUND)
-        return ProjectReply.of(UIMessage.PROJECT_STATUS, slug=project.slug,
-                               project=display_name(project.slug, project.title),
-                               template=render_template(project.template, project.modules),
-                               model=render_model(project.execution))
+        status = ProjectReply.of(UIMessage.PROJECT_STATUS, slug=project.slug,
+                                 project=display_name(project.slug, project.title),
+                                 template=render_template(project.template, project.modules),
+                                 model=render_model(project.execution))
+        return status + await self._spend(user_id, project.slug)
+
+    async def _spend(self, user_id: str, slug: str) -> ProjectReply:
+        """The status's spend line: the last 7 days, the total since counting began and its breakdown by kind; that
+        nothing was counted yet when nothing was. A failed read leaves the line out (logged): the status still answers."""
+        try:
+            days = await self._store.get_spend(user_id, slug)
+        except Exception:
+            logger.error("[ProjectCommand] spend of %s for %s not read", slug, user_id[:8], exc_info=True)
+            return ProjectReply(())
+        spend = summarize_project_spend(days, self._clock().date())
+        if spend.since is None:
+            return ProjectReply.of(UIMessage.PROJECT_SPEND_NONE)
+        kinds = spend.all_time.by_kind
+        return ProjectReply.of(UIMessage.PROJECT_SPEND, week=format_usd(spend.last_week.total),
+                               total=format_usd(spend.all_time.total), since=spend.since.isoformat(),
+                               turns=format_usd(kinds[ProjectSpendKind.TURN]),
+                               keepalive=format_usd(kinds[ProjectSpendKind.KEEPALIVE]),
+                               folds=format_usd(kinds[ProjectSpendKind.FOLD]))
 
     async def _list(self, user_id: str, platform: str, channel_id: str) -> ProjectReply:
         try:

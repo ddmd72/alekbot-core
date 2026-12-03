@@ -9,6 +9,7 @@ Public interface:
     ANSWER_CUT_BEFORE_ANY_TOOL, ANSWER_RESULTS_HEAD, ANSWER_NOTE_HEAD, ERROR_FAILED
     render_place(place) -> str                       the state block's line on where the turn is
     render_project(project, view) -> str             one project as get_project returns it
+    render_project_spend(spend) -> str               what the project cost, for that view
     render_project_files(project, ...) -> str        where its registries and notes live, for that view
     render_project_list(projects) -> str             the owner's projects as list_projects returns them
     render_open_proposal(draft) -> str               the place's open proposal, in the state block
@@ -23,6 +24,7 @@ from .project_draft import ProjectDraft, ProjectDraftKind
 from .project_draft_receipt import render_model, render_module
 from .project_files import project_folder
 from .project_names import model_name
+from .project_spend import ProjectSpend, ProjectSpendKind, format_usd
 from .project_proposal import (
     ArchivePayload,
     BindPayload,
@@ -113,11 +115,11 @@ def render_project_files(project: Project, own: Sequence[str], per_module: Seque
 
 
 def render_project(project: Project, *, snapshot_sections: Sequence[Tuple[str, str]], model_cost: str, show_channel: bool,
-                   here: Optional[str] = None, files: str = "") -> str:
+                   here: Optional[str] = None, files: str = "", spend: str = "") -> str:
     """One project: its names (`model_name`), type, modules, model with its cost, channel (named only where
     `show_channel`), folds so far, the
-    turns of the current session, whether a fold is running, then `files` (`render_project_files`) when given, then the
-    named sections of the state as the current session started from it."""
+    turns of the current session, whether a fold is running, then `spend` (`render_project_spend`) and `files`
+    (`render_project_files`) when given, then the named sections of the state as the current session started from it."""
     modules = ", ".join(render_module(m) for m in project.modules) or "none"
     lines = [
         f"Project {model_name(project)}{_closed(project)}: type {project.template}; modules: {modules}; model: "
@@ -127,11 +129,39 @@ def render_project(project: Project, *, snapshot_sections: Sequence[Tuple[str, s
         f"{'yes' if project.pending_fold_id is not None else 'no'}. Turns in the current session: "
         f"{_session_turns(project)}.",
     ]
+    if spend:
+        lines.append(spend)
     if files:
         lines.append(files)
     for heading, body in snapshot_sections:
         lines.append(f"{heading} (as this session started):\n{body if body else '-'}")
     return "\n".join(lines)
+
+
+SPEND_UNREADABLE = "Spend: it could not be read now; say so if the owner asks what the project cost."
+
+
+def render_project_spend(spend: ProjectSpend) -> str:
+    """What the project cost, for the reader who answers the owner's question about it. The amounts are what the
+    project's own model calls cost in US dollars, counted from the first day anything was recorded (the day counting
+    began: work before it was never counted, so the figure is not the project's whole lifetime when the project is
+    older); the week is a rolling one in UTC. The kinds say where the money went."""
+    if spend.since is None:
+        return ("Spend: nothing has been counted for this project yet. Counting covers the project's own model calls "
+                "from the day it was turned on; work before that was never counted.")
+    total, week = spend.all_time.by_kind, spend.last_week.by_kind
+
+    def both(kind: ProjectSpendKind) -> str:
+        return f"{format_usd(total[kind])} in all, {format_usd(week[kind])} in the last 7 days"
+
+    return (f"Spend, in US dollars, of this project's own model calls, counted since {spend.since.isoformat()} (the day "
+            f"counting began; earlier work was never counted): {format_usd(spend.all_time.total)} in all, "
+            f"{format_usd(spend.last_week.total)} in the last 7 days (today and the 6 days before it, UTC). By kind: "
+            f"turns in the project (the owner's and members' turns in its channel and its background runs, with the "
+            f"specialists they called) {both(ProjectSpendKind.TURN)}; prompt-cache keep-alive pings, which keep the "
+            f"project's cached history warm between turns, {both(ProjectSpendKind.KEEPALIVE)}; folds, which summarise "
+            f"the session into the project's state, {both(ProjectSpendKind.FOLD)}. An amount shown as <$0.01 is "
+            f"above zero but under a cent.")
 
 
 def _session_turns(project: Project) -> int:
