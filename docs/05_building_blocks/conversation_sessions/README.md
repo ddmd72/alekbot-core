@@ -61,10 +61,11 @@ pipeline must never have to know about platforms, threads or retries.
    meanwhile, so the same messages are never queued twice under different shapes. The window size is a setting of the
    whole system (see [configuration hierarchy](../configuration_hierarchy/README.md)).
 5. **A safety valve exists.** If hand-offs fail every time, the session would grow without limit. Past a ceiling the
-   oldest messages are cut without a hand-off and the cut is logged loudly. This is the only path on which messages are
-   lost to memory. It exists so one broken queue cannot make a chat unusable.
-6. **No clock.** A channel that never fills its window is never consolidated by time. A session idle for a very long
-   time is dropped on its next load. The owner has a command to force consolidation by hand.
+   oldest messages are cut without a hand-off and the cut is logged loudly. Messages cut this way are lost to memory.
+   It exists so one broken queue cannot make a chat unusable.
+6. **No clock.** A channel that never fills its window is never consolidated by time. A session idle for about three
+   months is dropped on its next load without a hand-off, so whatever it held that never reached consolidation is lost
+   to memory. The owner has a command to force consolidation by hand.
 7. **Channels bound to an agent** behave differently on purpose. A channel bound to a specialist skips the
    orchestrator, writes no session and reads its context from the platform's own channel history.
    A channel bound to a project is the exception to one history per channel: its history is the project's session,

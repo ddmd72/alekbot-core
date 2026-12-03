@@ -49,8 +49,11 @@ writes no facts.
   is declared by each provider adapter and by a profile, never branched on.
 - **Alek.** A trip to Alek goes through a gateway that hands the request to the owner's normal Smart orchestrator, so
   the answer has memory behind it. See [Smart orchestrator](../smart_orchestrator/README.md).
-- **Memory and chat.** A companion call leaves one note in the primary chat history, which memory consolidation reads
-  like any other message. Nothing else is written. See [conversation sessions](../conversation_sessions/README.md) and
+- **Memory and chat.** A companion call writes one summary note in the primary chat history, which memory consolidation
+  reads like any other message. More can reach the chat afterwards: answers from trips to Alek that the caller never
+  heard are posted once after the call ends, and errands the caller asked to send to chat are posted there by Alek. No
+  fact is written from a call; whatever reaches memory goes through chat and consolidation. See
+  [conversation sessions](../conversation_sessions/README.md) and
   [consolidation](../consolidation/README.md).
 - **Drive.** When that feature is switched on, a companion call on the default provider can reach a read-only slice of
   the drive through a per-call token. See
@@ -97,8 +100,9 @@ tutor web pages can also keep the call's text as a file.
 
 - **Lelik is light, Alek is deep.** Capability lives in one place; the voice only delegates to it.
 - **The interpreter holds nothing dangerous.** The rule does not depend on any switch.
-- **The system never writes memory from a call.** A call leaves one summary note in chat; consolidation decides the rest.
-  Only the companion call leaves it; interpreter and tutor are tools, not conversations to remember.
+- **The system never writes memory from a call.** The call writes one summary note in chat, and late answers and
+  errands may add their own messages there; consolidation decides what becomes memory. Only the companion call leaves
+  the summary; interpreter and tutor are tools, not conversations to remember.
 - **A late answer reaches chat once; a late failure never.** This is an owner rule.
 - **Never end a call by accident.** Several provider events end the call if they arrive wrongly: asking for a reply while
   one is already running, cancelling when nothing is running, deleting an item that is not there. The loop keeps a single

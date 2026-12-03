@@ -56,7 +56,8 @@ The editing side is a part of the [Cabinet](../user_cabinet/README.md) that only
    registry does not know is not a setting and is ignored at every level. The owner's screens are generated from the
    registry, so a new setting is one declaration and not a new screen.
 2. **Levels have different reach.** Most settings can be set at all three editable levels. Some are only meaningful for
-   a whole account, such as how much biography a cache keeps, or the cost alert. Some belong to the whole system only,
+   a whole account, such as how much biography a cache keeps. The cost alert can be set for
+   the system or for an account, never for one person. Some belong to the whole system only,
    such as the access list and the size of the session window. Personal consents are the person's alone and the owner's
    screens show them read-only.
 3. **A resolver walks the levels.** For each setting it takes the person's value if present, then the account's, then the

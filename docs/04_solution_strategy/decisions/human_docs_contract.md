@@ -15,8 +15,8 @@ and why, not what the code does. Two layers:
 
 Human pages stay current by four mechanisms: a lint (forbidden content, links resolve); a `Human docs:` line in every
 new decision record naming the human page it changes (or `none — <reason>`), which must change in the same PR; the
-"system grew" test (every service, agent, adapter and service package and web app is named by some `about:` or
-`covers:`); a monthly newcomer audit (questions answered from the pages alone, checked against code). Engineering
+"system grew" test (every service, agent, adapter and service package and web app is named by the `about:` of some
+human page; a `covers:` line of an engineering reference does not count, owner 2026-12-03); a monthly newcomer audit (questions answered from the pages alone, checked against code). Engineering
 references keep `covers:`, the per-PR check and the two-weekly audit. Agent traps go to the narrowest `src/`
 `CLAUDE.md`.
 

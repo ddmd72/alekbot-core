@@ -26,9 +26,10 @@ The code is public. That is a constraint on every line written, not only on secr
 - **Every example is invented.** Examples in documents, tests, fixtures, prompts, comments and commit messages come
   from an invented cast of people and places. Nothing is taken from the owner's real life, his memory or his
   conversations, even when it would make a better example.
-- **A personal-data gate checks every change.** A private list of words that must never appear is checked on every
-  commit and every pull request, and before anything is pushed a local review reads the change for anything personal.
-  The private list never enters the repository.
+- **A personal-data gate watches every change.** A private list of words that must never appear is checked in CI on
+  every pull request, and a developer can turn the same check on locally for commits. Before anything is pushed, a
+  review of the meaning is a required step of the working procedure, run by hand; no automation enforces it. The
+  private list never enters the repository.
 - **Secrets and infrastructure details stay outside.** Keys, service addresses, project and account identifiers live
   in local settings or in the cloud's secret store, never in a tracked file.
 - **Personal skills stay private.** Skills shipped with the system are general; anything tailored to the owner's life
