@@ -2,7 +2,10 @@
 served revalidated, the content route answers every registered language and English for an unknown code, the script
 builds DOM nodes (never an HTML string), has a renderer for every block kind of the domain model, and the Cabinet
 Home links to the page with its own language."""
+import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -86,3 +89,83 @@ def test_the_cabinet_home_links_to_the_guide_with_its_language():
         assert f'id="{sel[1:]}"' in _CABINET_HTML
     for lang in LANGS:
         assert _dict(lang)["home.guide_title"] and _dict(lang)["home.guide_sub"], lang
+
+
+# ── The docs-centre page (USER_GUIDE_DOCS_CENTRE_RFC §5-§6) ──
+
+def test_the_router_handles_a_section_and_a_subsection_hash():
+    body = _SCRIPT[_SCRIPT.index("function route()"):_SCRIPT.index("// ── The drawer")]
+    assert "location.hash" in body and 'split("/")' in body
+    assert "SECTIONS[sectionId]" in body and "viewHome()" in body
+    assert '"sub-" + known' in body
+
+
+def test_chrome_placeholders_are_substituted_and_labels_come_from_the_json():
+    assert 'fill(chrome.found, { n: hits.length })' in _SCRIPT
+    assert 'fill(chrome.nothing_found, { q: query })' in _SCRIPT
+    for key in ("in_short", "start_here", "i_want", "all_sections", "on_this_page", "common_commands", "expand_all",
+                "collapse_all", "previous", "next", "quick_answer", "ask_bot", "copy_question", "try_shorter", "home", "lead"):
+        assert f"chrome.{key}" in _SCRIPT, key
+
+
+def test_the_page_holds_no_label_of_its_own():
+    for label in ("In short", "Start here", "I want to", "On this page", "Common commands", "Коротко", "Почни тут"):
+        assert label not in _PAGE, label
+    assert "GROUPS" not in _SCRIPT
+
+
+# The search functions sit between two markers and touch no DOM, so node can run them.
+_CORE = _SCRIPT[_SCRIPT.index("// <search-core>"):_SCRIPT.index("// </search-core>")]
+
+
+def _run_core(expression: str):
+    script = f"const core = new Function({json.dumps(_CORE + '; return {norm, stems, rank, matchUnit, blockText};')})();\n" \
+             f"process.stdout.write(JSON.stringify({expression}));"
+    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30, check=True).stdout
+    return json.loads(out)
+
+
+def test_the_search_region_is_pure():
+    assert "document" not in _CORE and "window" not in _CORE and "GUIDE" not in _CORE
+
+
+_INDEX = [
+    {"to": "a/x", "title": "Ключові слова проєкту", "text": "Опис без збігу."},
+    {"to": "b/y", "title": "Plain heading", "text": "A reminder fires on Sunday. The reminder repeats."},
+    {"to": "c", "title": "Commands", "text": "$new starts a fresh chat. $help lists commands."},
+    {"to": "d", "title": "Other", "text": "Remind me: nothing about weekly runs, only a reminder."},
+    {"to": "e", "title": "Reminders", "text": "No body match here."},
+]
+
+
+def _hits(query: str) -> list[str]:
+    return [h["u"]["to"] for h in _run_core(f"core.rank({json.dumps(_INDEX)}, {json.dumps(query)}).hits")]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_inflected_and_prefix_forms_meet():
+    assert _hits("проєкт") == ["a/x"]
+    assert "b/y" in _hits("reminders")
+    assert _hits("Reminder's") == _hits("reminder")  # apostrophes fold, case folds
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_stems_drop_two_letters_from_long_words_and_one_from_four_letter_words():
+    assert _run_core('core.stems("projects chat a $new")') == ["projec", "cha", "$ne"]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_every_word_must_match():
+    assert _hits("reminder sunday") == ["b/y"]
+    assert _hits("reminder zzzz") == []
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_a_title_hit_outranks_a_body_only_hit():
+    assert _hits("reminder")[0] == "e"
+    assert set(_hits("reminder")) == {"b/y", "d", "e"}
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_a_command_is_found_by_its_dollar_name():
+    assert _hits("$new") == ["c"]
