@@ -46,7 +46,7 @@ administration area.
 It is one page with a few sections: a home with a status line per area, memory, drives, reminders and settings. It is
 built from plain static files with no build step, behind a set of JSON routes that other pages, like the voice call page,
 reuse only for their session check. Home also links a public guide page, "How to work with the bot", which needs no session;
-it shows the same guide the bot sends when asked for the guide, in the reader's language.
+it shows the same guide the bot sends when asked for the guide, in the reader's language, as a small docs centre with sections, subsections and search.
 
 The site's root address is the public front door. A visitor without a session sees a static page about the project,
 with the privacy and terms pages beside it; an owner who is signed in goes straight to the Cabinet. Nothing on the

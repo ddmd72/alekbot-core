@@ -1,10 +1,13 @@
 """The user guide in English: the full text, never shortened (the model and its rules: `src/domain/user_guide.py`)."""
 from src.domain.user_guide import (
-    Bullets, CaseDiagram, Command, CommandList, GuideChrome, GuideSection, Paragraph, PlaceCard, PlaceCards,
-    SignalCard, SignalCards, Steps, Table, UserGuide,
+    Bullets, CaseDiagram, Command, CommandList, GuideChrome, GuideGroup, GuideLink, GuideSection, GuideSubsection,
+    Paragraph, PlaceCard, PlaceCards, QuickAnswer, SignalCard, SignalCards, Steps, Table, UserGuide,
 )
 
-_WHY = GuideSection(id="why", emoji="🧭", title="Why this page", blocks=(
+_WHY = GuideSection(id="why", emoji="🧭", title="Why this page", summary=(
+    "The bot does not start from zero each time: it remembers you and keeps your work in a few places. Once you "
+    "know what lives where, you can do more than ask questions — you can suggest how to organise the work. If "
+    "you explain something to the bot a second time, that is the sign the flow can be improved."), blocks=(
     Paragraph(
         "The bot is not a chat that starts from scratch every time. It has five “places where things are kept” and several ways "
         "of working: memory about you, the history of each chat, working files (the workspace), saved procedures "
@@ -19,7 +22,10 @@ _WHY = GuideSection(id="why", emoji="🧭", title="Why this page", blocks=(
         "commands."),
 ))
 
-_MEMORY = GuideSection(id="memory", emoji="🧠", title="How memory works: where things are kept", blocks=(
+_MEMORY = GuideSection(id="memory", emoji="🧠", title="How memory works: where things are kept", summary=(
+    "The bot has two kinds of memory. **Chat history** is short, and every chat has its own. **Long memory** "
+    "(facts about you) is shared by all chats, but it fills only from your own words and only after a few hours. "
+    "A wrong fact is fixed in the Cabinet."), blocks=(
     Paragraph(
         "The bot has two kinds of memory, and mixing them up is the main source of disappointment. **Chat history** "
         "is short, and each chat has its own. **Long-term memory** (facts about you) is shared by all chats, but it "
@@ -58,7 +64,10 @@ _MEMORY = GuideSection(id="memory", emoji="🧠", title="How memory works: where
     )),
 ))
 
-_CHATS = GuideSection(id="chats", emoji="💬", title="Chats: how a chat's history works", blocks=(
+_CHATS = GuideSection(id="chats", emoji="💬", title="Chats: how a chat's history works", summary=(
+    "Each chat sees only its own messages, and a Slack thread is not a separate topic. The bot keeps your words "
+    "as written and its own old replies only as a retelling. What must live for months goes into a "
+    "working file."), blocks=(
     Paragraph(
         "A chat keeps the context of the conversation for the next few days; what must live for months goes into a "
         "workspace file."),
@@ -86,13 +95,14 @@ _CHATS = GuideSection(id="chats", emoji="💬", title="Chats: how a chat's histo
         "memory**. The list of agents is `$agent list`; to unbind the chat, send `$agent off`."),
 ))
 
-_PROJECTS = GuideSection(id="projects", emoji="📌", title="Projects: how to run long work with the bot", blocks=(
-    Paragraph("**The main rule**"),
+_PROJECTS_RULE = GuideSubsection(id="rule", title="The main rule", blocks=(
     Paragraph(
         "**There is one way to change something in a project: say it in words in the project's channel.** The bot "
         "will send a proposal with a button. Until you press it, nothing changes. The `$project` commands themselves "
         "are needed only for a few things: to create, bind, unbind and look."),
-    Paragraph("**Why you need a project**"),
+))
+
+_PROJECTS_WHY = GuideSubsection(id="why", title="Why you need a project", blocks=(
     Paragraph(
         "An ordinary chat is a short memory. The bot sees the last few dozen messages, remembers its own old replies "
         "only as a retelling, and what has left the window turns into short facts about you. For “what's the weather "
@@ -111,7 +121,9 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Projects: how to ru
     Paragraph(
         "When you don't need a project: a one-off question, a short task for one evening, small talk. An ordinary "
         "chat is enough for that."),
-    Paragraph("**Where things are kept and how long they live**"),
+))
+
+_PROJECTS_STORAGE = GuideSubsection(id="storage", title="Where things are kept and how long they live", blocks=(
     Table(
         headers=("Where", "What is there", "How long it lives", "Who writes"),
         rows=(
@@ -150,7 +162,9 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Projects: how to ru
     )),
     Paragraph(
         "If everything went fine, the bot writes nothing. It tells you only about what did not fix itself."),
-    Paragraph("**Two types of project**"),
+))
+
+_PROJECTS_TYPES = GuideSubsection(id="types", title="Two types of project", blocks=(
     Paragraph("The type is chosen by the shape of the work, not by its topic."),
     Table(
         headers=("Type", "What for", "What the bot keeps there", "Example"),
@@ -168,7 +182,9 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Projects: how to ru
     Paragraph(
         "If work with an end appears inside an area (for example, “rebuild the north bed by spring”), the bot will "
         "suggest making it a separate goal."),
-    Paragraph("**Modules: what you can add to any type**"),
+))
+
+_PROJECTS_MODULES = GuideSubsection(id="modules", title="Modules: what you can add to any type", blocks=(
     Paragraph("A module is one more kind of record the project keeps between conversations."),
     Table(
         headers=("Module", "What for", "When to ask for it"),
@@ -189,15 +205,18 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Projects: how to ru
     Paragraph(
         "The bot will notice by itself when the work needs a module and will suggest it once. If you stay silent, "
         "that is an answer too, and it won't suggest it again."),
-    Paragraph("**Before the first project: once**"),
+))
+
+_PROJECTS_BEFORE = GuideSubsection(id="before", title="Before the first project: once", blocks=(
     Steps((
         "Choose the main chat where reminders, morning summaries and alerts will arrive. Usually it is your direct "
         "messages with the bot. Send `$primary` there. Without it a project won't be created: other people can come "
         "into a project's channel, and your personal notifications must not land there.",
         "Projects live only in Slack. There are none in Telegram.",
     )),
-    Paragraph("**How to start a project**"),
-    Paragraph("**By talking (the simplest way)**"),
+))
+
+_PROJECTS_BY_TALKING = GuideSubsection(id="by-talking", title="By talking (the simplest way)", blocks=(
     Steps((
         "Create a new **private** channel in Slack for this work. Not a public one, not one shared with another "
         "organisation, and not a group conversation.",
@@ -214,7 +233,9 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Projects: how to ru
         "You can also do it in the main chat: “I want to start a project about the shed”. Then the bot will offer "
         "“Create without a channel”. You create the channel yourself later and say in it: “this channel is for the "
         "shed project”."),
-    Paragraph("**By command (if you know what you want)**"),
+))
+
+_PROJECTS_BY_COMMAND = GuideSubsection(id="by-command", title="By command (if you know what you want)", blocks=(
     Paragraph("In a new private channel the bot is invited to:"),
     Bullets((
         "`$project garden-shed goal`: a goal;",
@@ -229,7 +250,9 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Projects: how to ru
     Paragraph(
         "If the channel already had messages before the project, they will go into your ordinary memory, as from any "
         "chat. Everything you write after the binding stays in the project."),
-    Paragraph("**What the bot does as the project's lead**"),
+))
+
+_PROJECTS_LEAD = GuideSubsection(id="lead", title="What the bot does as the project's lead", blocks=(
     Paragraph("You come with an intention, not with a plan. The plan is the bot's job."),
     Paragraph(
         "**The first conversation.** The bot will suggest how to set up the work itself and will ask only what you "
@@ -267,7 +290,9 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Projects: how to ru
         "**A reminder from the project's channel** about this work fires in the project's channel and continues its "
         "conversation. For example: “every Sunday at 10 hold a project review with me”. Other reminders arrive in the "
         "main chat."),
-    Paragraph("**The brief and the rules: the “Save” button**"),
+))
+
+_PROJECTS_BRIEF = GuideSubsection(id="brief", title="The brief and the rules: the “Save” button", blocks=(
     Paragraph(
         "The **brief** (in an area it is called the “Standard”) is what the bot checks every next conversation "
         "against: the result, the “done” criterion, the starting point, the resources. The **rules** (`rules.md`) "
@@ -290,7 +315,9 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Projects: how to ru
         "the brief is up to 4000 characters, the rules up to 8000;",
         "everyone in the channel sees the draft, but only you can save it.",
     )),
-    Paragraph("**The model and what it costs**"),
+))
+
+_PROJECTS_MODEL = GuideSubsection(id="model", title="The model and what it costs", blocks=(
     Paragraph(
         "A project has one model for its whole life. When it is created by talking, the bot names the model in the "
         "proposal together with its price. When it is created by command, it takes the setting your main bot has at "
@@ -315,7 +342,9 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Projects: how to ru
         "About the price in general: every reply of the bot rereads the whole current conversation of the project. "
         "The longer the conversation, the more each reply costs. `$new` sums up and makes the conversation short "
         "again."),
-    Paragraph("**Status: where we are now**"),
+))
+
+_PROJECTS_STATUS = GuideSubsection(id="status", title="Status: where we are now", blocks=(
     Bullets((
         "`$project` in the project's channel shows which project it is, its type and modules, where the files are "
         "and which model it works on.",
@@ -325,7 +354,9 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Projects: how to ru
         "Ask about the content in words in the project's channel: “where did we stop?”, “what's next?”, “what have "
         "you planned for the project?”, “what's urgent this week?”.",
     )),
-    Paragraph("**All the commands**"),
+))
+
+_PROJECTS_COMMANDS = GuideSubsection(id="commands", title="All the commands", blocks=(
     Paragraph(
         "A command is a separate message that starts with `$`. Only you can send it; the bot can only tell you "
         "which one."),
@@ -358,7 +389,9 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Projects: how to ru
         "**Not** done by command, only in words: removing a module, changing the model, the brief or the rules, "
         "renaming, closing or reopening a project. To `$project model`, `$project brief` or `$project rules` the bot "
         "will answer that this is not a command and will ask you to say it in words."),
-    Paragraph("**How to finish**"),
+))
+
+_PROJECTS_FINISH = GuideSubsection(id="finish", title="How to finish", blocks=(
     Table(
         headers=("What you want", "What to do", "What happens"),
         rows=(
@@ -388,7 +421,9 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Projects: how to ru
     Paragraph(
         "To open it again: create a channel, invite the bot and say “this channel is for the shed project”. The bot "
         "will offer the “Reopen here” button. A closed project cannot be deleted."),
-    Paragraph("**Other people in the channel**"),
+))
+
+_PROJECTS_PEOPLE = GuideSubsection(id="people", title="Other people in the channel", blocks=(
     Paragraph(
         "You can invite a helper, a neighbour or a family member to the channel. What you need to know:"),
     Bullets((
@@ -397,7 +432,9 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Projects: how to ru
         "people's words are information for it, not your decision;",
         "to stop a person from writing to the project, remove them from the channel.",
     )),
-    Paragraph("**What to tell the bot**"),
+))
+
+_PROJECTS_PHRASES = GuideSubsection(id="phrases", title="What to tell the bot", blocks=(
     SignalCards(
         headers=("Signal", "What to suggest to the bot"),
         cards=(
@@ -443,8 +480,9 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Projects: how to ru
                        suggestion="“Close the project, the goal is reached” / “…, I'm dropping it”"),
         ),
     ),
-    Paragraph("**Recipes**"),
-    Paragraph("**A shed in the garden: a goal from zero to the first step**"),
+))
+
+_PROJECTS_RECIPE_SHED = GuideSubsection(id="recipe-shed", title="A shed in the garden: a goal from zero to the first step", blocks=(
     Steps((
         "In the main chat send `$primary`, if you haven't yet.",
         "Create a private channel “garden-shed” and invite the bot.",
@@ -457,14 +495,18 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Projects: how to ru
         "When the bot sends a draft of the brief, read it and press “Save”.",
         "Agree on the first step: “on Saturday morning check the prices of roofing felt, 10 m²”.",
     )),
-    Paragraph("**Coming back after a break**"),
+))
+
+_PROJECTS_RECIPE_RETURN = GuideSubsection(id="recipe-return", title="Coming back after a break", blocks=(
     Steps((
         "Write in the project's channel: “where did we stop?”.",
         "The bot will answer from the files: the next step, what is urgent, what we are waiting for from others.",
         "If something has changed (“the roofing felt is already ordered”), just say so. The bot will write it down "
         "at the next summing-up.",
     )),
-    Paragraph("**The community garden: an area with the neighbours**"),
+))
+
+_PROJECTS_RECIPE_GARDEN = GuideSubsection(id="recipe-garden", title="The community garden: an area with the neighbours", blocks=(
     Steps((
         "Create a private channel “community-garden”, invite the bot and send `$project community-garden area`.",
         "Say: “this is our community garden with Kim and Jordan. Here is the plan for the 2026/27 season: the north "
@@ -476,13 +518,17 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Projects: how to ru
         "you.",
         "Say: “every Monday at 9 check with me what needs doing in the garden”.",
     )),
-    Paragraph("**Changing the model**"),
+))
+
+_PROJECTS_RECIPE_MODEL = GuideSubsection(id="recipe-model", title="Changing the model", blocks=(
     Steps((
         "In the project's channel say: “suggest a stronger model for this project”.",
         "Compare the price class and how many times it differs from your usual setting.",
         "If the conversation is long, press “Switch and start fresh”, otherwise “Switch”.",
     )),
-    Paragraph("**Closing and opening again**"),
+))
+
+_PROJECTS_RECIPE_CLOSE = GuideSubsection(id="recipe-close", title="Closing and opening again", blocks=(
     Steps((
         "In the project's channel say: “close the project, the goal is reached”, and press “Close project”.",
         "In the main chat answer what to do with the project's remaining reminders.",
@@ -491,8 +537,40 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Projects: how to ru
     )),
 ))
 
+_PROJECTS = GuideSection(id="projects", emoji="📌", title="Projects: how to run long work with the bot", summary=(
+    "A project is a private Slack channel for one long piece of work. Nothing is cut there: the bot sees the "
+    "whole conversation, sums it up into the project's files by itself and leads the work. To change anything, "
+    "say it in words in the channel and press the button the bot sends."), blocks=(), parts=(
+    _PROJECTS_RULE,
+    _PROJECTS_WHY,
+    _PROJECTS_STORAGE,
+    _PROJECTS_TYPES,
+    _PROJECTS_MODULES,
+    _PROJECTS_BEFORE,
+    GuideGroup(title="How to start a project", subsections=(
+        _PROJECTS_BY_TALKING, _PROJECTS_BY_COMMAND,
+    )),
+    _PROJECTS_LEAD,
+    _PROJECTS_BRIEF,
+    _PROJECTS_MODEL,
+    _PROJECTS_STATUS,
+    _PROJECTS_COMMANDS,
+    _PROJECTS_FINISH,
+    _PROJECTS_PEOPLE,
+    _PROJECTS_PHRASES,
+    GuideGroup(title="Recipes", subsections=(
+        _PROJECTS_RECIPE_SHED,
+        _PROJECTS_RECIPE_RETURN,
+        _PROJECTS_RECIPE_GARDEN,
+        _PROJECTS_RECIPE_MODEL,
+        _PROJECTS_RECIPE_CLOSE,
+    )),
+))
 
-_SKILLS = GuideSection(id="skills", emoji="🛠", title="Skills: procedures you don't have to explain again", blocks=(
+
+_SKILLS = GuideSection(id="skills", emoji="🛠", title="Skills: procedures you don't have to explain again", summary=(
+    "A skill is a saved instruction for one kind of task. When you explain the same steps a second time, say "
+    "“make this a skill”, read the draft and save it with `$skill save CODE`."), blocks=(
     Paragraph(
         "A skill is a saved instruction “how to do tasks like this”. It has a trigger line (when it applies) and a "
         "body (what to do, step by step). The bot sees only the list of names with their triggers; when your request "
@@ -527,7 +605,9 @@ _SKILLS = GuideSection(id="skills", emoji="🛠", title="Skills: procedures you 
     )),
 ))
 
-_WORKSPACE = GuideSection(id="workspace", emoji="📂", title="Workspace: the bot's working files", blocks=(
+_WORKSPACE = GuideSection(id="workspace", emoji="📂", title="Workspace: the bot's working files", summary=(
+    "The workspace is the bot's folder of working files: plans, logs, checklists — everything that must outlive "
+    "the chat history. Every version is kept. Paired with a reminder, a file keeps itself up to date."), blocks=(
     Paragraph(
         "The workspace is a folder of files the bot keeps for its work: a plan, a log, a checklist, the rules of a "
         "case. It is the place for everything that must **outlive the chat history**. The files don't get into "
@@ -555,7 +635,9 @@ _WORKSPACE = GuideSection(id="workspace", emoji="📂", title="Workspace: the bo
         "date."),
 ))
 
-_CASES = GuideSection(id="cases", emoji="🗂", title="The case practice: how to keep track of something for months", blocks=(
+_CASES = GuideSection(id="cases", emoji="🗂", title="The case practice: how to keep track of something for months", summary=(
+    "A matter that lasts months runs on three things: a case file with its rules, status and log; one skill “how "
+    "to run cases”; and, if you like, a reminder. After that you just talk about the matter in any chat."), blocks=(
     Paragraph(
         "A case is anything that stretches over time and has its own rules: getting into university, renovating a "
         "room, preparing for a competition, buying a laptop. This practice has already been tested in real life. It "
@@ -604,7 +686,9 @@ _CASES = GuideSection(id="cases", emoji="🗂", title="The case practice: how to
 ))
 
 _WORKERS = GuideSection(
-    id="workers", emoji="🤝", title="External workers: when the work is done by someone other than the bot", blocks=(
+    id="workers", emoji="🤝", title="External workers: when the work is done by someone other than the bot", summary=(
+        "A long task (hours, many sources) goes to an external worker, for example deep research. You see the "
+        "exact text before it leaves and confirm it; the result comes back as a file in the same chat."), blocks=(
         Paragraph(
             "A worker is an outside helper (another AI agent, a script, an automation) that the bot hands a task "
             "to, and then the bot brings you the result. A typical example is **deep research**: a long search "
@@ -638,7 +722,9 @@ _WORKERS = GuideSection(
         )),
     ))
 
-_SEARCH = GuideSection(id="search", emoji="🔎", title="Search: where the bot looks and how to steer it", blocks=(
+_SEARCH = GuideSection(id="search", emoji="🔎", title="Search: where the bot looks and how to steer it", summary=(
+    "The bot chooses where to look: memory, the chat, the workspace, your drive, your mail or the web. Name the "
+    "place and give a clue — who, when, which folder — and the answer gets sharper."), blocks=(
     Paragraph(
         "The bot has several sources, and it chooses where to look by itself. Most of the time it guesses right, but "
         "if you name the source explicitly, the answer will be more accurate and faster."),
@@ -673,7 +759,9 @@ _SEARCH = GuideSection(id="search", emoji="🔎", title="Search: where the bot l
     )),
 ))
 
-_IMPROVE = GuideSection(id="improve", emoji="✨", title="How to notice it's time to improve your flow", blocks=(
+_IMPROVE = GuideSection(id="improve", emoji="✨", title="How to notice it's time to improve your flow", summary=(
+    "When something annoys you, that is a signal. Below, each signal comes with the phrase to say to the bot: a "
+    "skill, a file, a case or a reminder."), blocks=(
     Paragraph(
         "The best moment to improve something is when it annoys you. The bot sometimes suggests making a skill "
         "itself, but mostly it doesn't rebuild its own work: a skill or a file appears when you ask for it. That's why "
@@ -713,7 +801,9 @@ _IMPROVE = GuideSection(id="improve", emoji="✨", title="How to notice it's tim
         "decision stays yours."),
 ))
 
-_COMMANDS = GuideSection(id="commands", emoji="⌨️", title="Command cheat sheet", blocks=(
+_COMMANDS = GuideSection(id="commands", emoji="⌨️", title="Command cheat sheet", summary=(
+    "A command is a separate message that starts with `$`. It runs at once, without the model, and only you can "
+    "send it. Settings live in the Cabinet."), blocks=(
     Paragraph(
         "A command is a separate message that starts with `$`. It runs immediately, without the model; the bot can't "
         "send a command for you, it can only tell you which one."),
@@ -764,5 +854,57 @@ GUIDE = UserGuide(
         copy="Copy",
         copied="Copied",
         file_link_line="The same guide as a page, easier to read: {url}",
+        home="Home",
+        search="Search the guide",
+        lead="Answers on how to use the bot. Start with four steps, or find your case below or with the search.",
+        start_here="Start here",
+        i_want="I want…",
+        all_sections="All sections",
+        in_short="In short",
+        on_this_page="On this page",
+        common_commands="Common commands",
+        expand_all="Expand all",
+        collapse_all="Collapse all",
+        previous="Previous",
+        next="Next",
+        found="Found: {n}",
+        quick_answer="quick answer",
+        nothing_found="Nothing found for “{q}”.",
+        ask_bot="Ask the bot: it knows this guide and understands a question by its meaning, not by its words.",
+        copy_question="Copy the question for the bot",
+        try_shorter="Or try a shorter word.",
     ),
+    start=(
+        GuideLink(to="why", title="What this bot is",
+                  text="Not a chat that starts from zero: it remembers you and keeps your work going."),
+        GuideLink(to="memory", title="Two kinds of memory",
+                  text="A chat remembers briefly; long memory fills only from your words, and not at once."),
+        GuideLink(to="workspace", title="Ask it to keep things",
+                  text="“Write this in a file”, “every Sunday, remind me…” — in plain words."),
+        GuideLink(to="commands", title="Set it up in the Cabinet",
+                  text="Language, time zone, mail, drive, and a look at what the bot remembers."),
+    ),
+    quick_answers=(
+        QuickAnswer(to="memory", question="The bot to remember something about me",
+                    answer=("Just say it in your own words. It reaches long memory within a few hours; in a hurry, "
+                            "send `$consolidate`.")),
+        QuickAnswer(to="memory", question="To fix what the bot remembered",
+                    answer="Open the Cabinet, the Memory tab: delete the fact or correct it."),
+        QuickAnswer(to="projects/why", question="To run a long piece of work for weeks",
+                    answer="Start a project: a private Slack channel and “I want a project about…”."),
+        QuickAnswer(to="skills", question="To stop explaining the same thing",
+                    answer="After the first time, say “make this a skill”."),
+        QuickAnswer(to="workspace", question="A reminder that does the work",
+                    answer=("“Every Sunday open my training file and write me a plan”: a reminder runs a task, it is "
+                            "not just an alarm.")),
+        QuickAnswer(to="search", question="To find a document, an email or a photo",
+                    answer="Say where to look — “on my drive”, “in my mail” — and give a clue."),
+        QuickAnswer(to="workers", question="Research that takes hours",
+                    answer="“Send this to deep research: …”, then confirm the text."),
+        QuickAnswer(to="projects/recipe-return", question="To pick a project up after a break",
+                    answer="Write “where did we stop?” in the project's channel."),
+        QuickAnswer(to="improve", question="To understand why the bot annoys me",
+                    answer="The list of signals: what to say to the bot for each one."),
+    ),
+    common_commands=("$help", "$guide", "$consolidate", "$skill list", "$new", "$primary"),
 )

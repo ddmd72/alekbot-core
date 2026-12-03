@@ -1,13 +1,16 @@
 """The user guide's content per language (`src/locales/user_guide/`): every registered language has English's
 structure, so the three renderings (chat file, help answer, web page) show the same guide in each language."""
+import hashlib
+import json
 import re
-from dataclasses import fields, is_dataclass
+from dataclasses import asdict, fields, is_dataclass
 from typing import Any, Iterator
 
 import pytest
 
 from src.domain.user_guide import (
-    SECTION_IDS, CaseDiagram, CommandList, PlaceCards, SignalCards, Table, UserGuide, render_markdown,
+    PROJECTS_SECTION_ID, SECTION_IDS, CaseDiagram, CommandList, GuideGroup, GuideSection, Paragraph, PlaceCards,
+    SignalCards, Table, UserGuide, render_markdown,
 )
 from src.locales.user_guide import GUIDES, available_languages, guide_for
 
@@ -102,3 +105,96 @@ def test_guide_for_picks_the_language_case_insensitively_with_english_fallback(c
 @pytest.mark.parametrize("lang", _LANGUAGES)
 def test_guide_for_returns_each_registered_language(lang):
     assert guide_for(lang.upper()) is GUIDES[lang]
+
+
+# --- Subsections, the home view's texts and the Projects split. ---
+
+def _structure(guide: UserGuide) -> list[Any]:
+    """Per section its parts (subsection ids, groups with their subsection ids), then every link target and the
+    common commands."""
+    parts = [(s.id, [("group", tuple(sub.id for sub in p.subsections)) if isinstance(p, GuideGroup)
+                     else ("subsection", p.id) for p in s.parts]) for s in guide.sections]
+    return [parts, [link.to for link in guide.start], [qa.to for qa in guide.quick_answers], guide.common_commands]
+
+
+def test_english_splits_projects_into_its_fixed_subsections_and_two_groups():
+    projects = next(s for s in _EN.sections if s.id == PROJECTS_SECTION_ID)
+    assert [s.id for s in projects.subsections()] == [
+        "rule", "why", "storage", "types", "modules", "before", "by-talking", "by-command", "lead", "brief", "model",
+        "status", "commands", "finish", "people", "phrases", "recipe-shed", "recipe-return", "recipe-garden",
+        "recipe-model", "recipe-close"]
+    assert [p.title for p in projects.parts if isinstance(p, GuideGroup)] == ["How to start a project", "Recipes"]
+    assert projects.blocks == ()
+    assert all(not s.parts for s in _EN.sections if s.id != PROJECTS_SECTION_ID)
+    assert _EN.common_commands == ("$help", "$guide", "$consolidate", "$skill list", "$new", "$primary")
+
+
+@pytest.mark.parametrize("lang", _LANGUAGES)
+def test_every_language_has_the_english_subsections_groups_targets_and_common_commands(lang):
+    assert _structure(GUIDES[lang]) == _structure(_EN)
+
+
+@pytest.mark.parametrize("lang", _LANGUAGES)
+def test_every_section_has_a_summary_and_the_home_view_its_texts(lang):
+    guide = GUIDES[lang]
+    assert len(guide.start) == 4 and len(guide.quick_answers) == len(_EN.quick_answers) > 0
+    texts = ([s.summary for s in guide.sections] + [x for link in guide.start for x in (link.title, link.text)]
+             + [x for qa in guide.quick_answers for x in (qa.question, qa.answer)])
+    for text in texts:
+        assert text.strip(), f"{lang}: an empty home or summary text"
+        assert not re.search(r"[#\[<|]", text), f"{lang}: {text!r}"
+        assert text.count("`") % 2 == 0 and text.count("**") % 2 == 0, f"{lang}: {text!r}"
+        assert "*" not in text.replace("**", ""), f"{lang}: {text!r}"
+
+
+@pytest.mark.parametrize("lang", _LANGUAGES)
+def test_search_labels_carry_their_placeholders(lang):
+    chrome = GUIDES[lang].chrome
+    assert "{n}" in chrome.found and chrome.found.format(n=3) != chrome.found
+    assert "{q}" in chrome.nothing_found and "word" in chrome.nothing_found.format(q="word")
+
+
+_HEADING = re.compile(r"^\*\*[^*]+\*\*$")
+
+
+@pytest.mark.parametrize("lang", _LANGUAGES)
+def test_no_body_keeps_a_heading_shaped_paragraph(lang):
+    """A bold-only paragraph is a heading, and a heading must be a subsection; a bold lead-in ending in a full stop
+    ("**After that, every time.**") is a paragraph."""
+    for section in GUIDES[lang].sections:
+        bodies = [section.blocks] + [sub.blocks for sub in section.subsections()]
+        for block in (b for body in bodies for b in body):
+            if isinstance(block, Paragraph):
+                assert not (_HEADING.match(block.text) and not block.text.endswith(".**")), (lang, block.text)
+
+
+# The Projects section of each language before the split (origin/main, 2026-12-03), as a SHA-256 of its block list.
+# A hash, not a copy of the text: the four texts already live in the locale files, and a second copy in the tests would
+# be one more place to keep in step. A deliberate edit of a Projects text changes the hash: regenerate it with
+# `_flattened_digest` and say so in the change.
+_PROJECTS_BEFORE_SPLIT = {
+    "en": "ca2b1210a5fa82a161439f7a610bb2a6002287802ea36d02c423eabf380f3612",
+    "uk": "abefea3e87707e7bd476af1381f7c5b7f89273f50290191b43c350ab547aff35",
+    "fr": "6cbb6413d9f2ba5aa41612eeff9df9fe9f1daef34a14d73d1bf9e361ce0b3bf5",
+    "es": "9017bbdd34d899c98154c1172c9e981d8b9b8785b1c53134454a9cfa98819f06",
+}
+
+
+def _flattened_digest(section: GuideSection) -> str:
+    """The section as one flat block list (each group and subsection title put back as a `Paragraph("**title**")` where
+    it stood), hashed over each block's class name and fields."""
+    blocks: list[Any] = list(section.blocks)
+    for part in section.parts:
+        if isinstance(part, GuideGroup):
+            blocks.append(Paragraph(f"**{part.title}**"))
+        for sub in (part.subsections if isinstance(part, GuideGroup) else (part,)):
+            blocks.append(Paragraph(f"**{sub.title}**"))
+            blocks.extend(sub.blocks)
+    data = json.dumps([[type(b).__name__, asdict(b)] for b in blocks], ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(data.encode("utf-8")).hexdigest()
+
+
+@pytest.mark.parametrize("lang", sorted(_PROJECTS_BEFORE_SPLIT))
+def test_projects_text_was_moved_into_subsections_not_edited(lang):
+    projects = next(s for s in GUIDES[lang].sections if s.id == PROJECTS_SECTION_ID)
+    assert _flattened_digest(projects) == _PROJECTS_BEFORE_SPLIT[lang]
