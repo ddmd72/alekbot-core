@@ -81,8 +81,7 @@ class RouterAgentConfig:
 
 @dataclass
 class QuickAgentConfig:
-    # LLM history window (smaller = faster + cheaper)
-    context_window: int = 30
+    # The history window is the SYSTEM setting `chat_history_window` (setting_registry), not a constant here.
     # Specialist delegation loop limit
     max_delegation_turns: int = 8
     # Retries when a specialist agent call fails
@@ -101,7 +100,7 @@ class QuickAgentConfig:
 
 @dataclass
 class SmartAgentConfig:
-    context_window: int = 30
+    # The history window is the SYSTEM setting `chat_history_window` (setting_registry), not a constant here.
     max_delegation_turns: int = 15
     max_agent_retries: int = 2
     retry_backoff_seconds: float = 1.0

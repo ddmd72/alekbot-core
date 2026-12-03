@@ -110,6 +110,18 @@ async def test_a_user_value_wins_and_a_stored_zero_inherits():
     assert cached["quick_agent"].history_recent_full_turns == 6
 
 
+async def test_the_chat_history_window_reaches_smart_and_quick_from_the_system_level_only():
+    # SYSTEM-only: a value an account or a user stores is not read; with no SYSTEM value the built-in is no count.
+    user = UserBotConfig(chat_history_window=3)
+    account = UserBotConfig(chat_history_window=5)
+
+    unset = await build_agents(configuration(system={}, account=account, user=user), user)
+    set_ = await build_agents(configuration(system={"chat_history_window": 40}, account=account, user=user), user)
+
+    assert (unset["smart_agent"].chat_history_window, unset["quick_agent"].chat_history_window) == (None, None)
+    assert (set_["smart_agent"].chat_history_window, set_["quick_agent"].chat_history_window) == (40, 40)
+
+
 # -------------------------------------------------------------------------- the biography: one value on both paths
 
 async def test_the_consolidator_and_every_other_rebuild_read_the_same_biography_limits():

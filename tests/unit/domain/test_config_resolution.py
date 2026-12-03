@@ -4,7 +4,9 @@ import itertools
 
 import pytest
 
-from src.domain.config_resolution import BuiltInConfig, EffectiveConfig, SystemEntry, SystemLevel, drift, resolve
+from src.domain.config_resolution import (
+    BuiltInConfig, EffectiveConfig, ResolvedValue, SystemEntry, SystemLevel, drift, resolve,
+)
 from src.domain.setting_registry import MEMORY_AND_CONTEXT, Level, SettingRef, Source, declaration
 from src.domain.user import UserBotConfig
 
@@ -188,6 +190,18 @@ class TestMemoryAndContext:
         system = SystemLevel({key: SystemEntry(40, set_over=70)})
         got = resolve(SYSTEM, UserBotConfig(**{key: 20}), UserBotConfig(**{key: 10}), system).get(SettingRef(key))
         assert (got.value, got.source) == (40, Source.SYSTEM)
+
+    def test_the_chat_history_window_is_the_whole_session_unless_the_system_level_sets_a_count(self):
+        lower = (UserBotConfig(chat_history_window=5), UserBotConfig(chat_history_window=3))   # not read: SYSTEM-only
+        unset = resolve(SYSTEM, *lower)
+        assert unset.chat_history_window is None
+        assert unset.get(SettingRef("chat_history_window")) == ResolvedValue(None, Source.BUILT_IN)
+
+        counted = resolve(SYSTEM, *lower, SystemLevel({"chat_history_window": SystemEntry(40, set_over=None)}))
+        assert counted.chat_history_window == 40
+
+        below_minimum = resolve(SYSTEM, None, None, SystemLevel({"chat_history_window": SystemEntry(0, set_over=None)}))
+        assert below_minimum.chat_history_window is None                    # skipped: the built-in applies
 
     def test_the_consolidation_built_ins_are_the_processs_and_drift_follows_them(self):
         production = BuiltInConfig(intent_access={}, scalars={"consolidation_threshold": 50,

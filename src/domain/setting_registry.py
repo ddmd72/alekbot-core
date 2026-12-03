@@ -315,9 +315,10 @@ _MEMORY_GROUP = "admin.group.memory"
 _SYSTEM_AND_ACCOUNT = frozenset({Level.SYSTEM, Level.ACCOUNT})
 
 
-def _count(key: str, *, levels: FrozenSet[Level], built_in: int, effects: Tuple[Effect, ...],
+def _count(key: str, *, levels: FrozenSet[Level], built_in: Optional[int], effects: Tuple[Effect, ...],
            applies_when: AppliesWhen) -> SettingDeclaration:
-    """An integer setting of the memory group, stored under its own key in the level maps; at least 1."""
+    """An integer setting of the memory group, stored under its own key in the level maps; at least 1. A built-in of
+    None means no count applies until a level sets one (the chat history window: the whole session)."""
     return SettingDeclaration(
         key=key, kind=SettingKind.SCALAR, field=key, value_type=int, group=_MEMORY_GROUP,
         title_key=f"admin.{key}.title", hint_key=f"admin.{key}.hint",
@@ -358,6 +359,14 @@ CONSOLIDATION_BATCH_SIZE = _count(
     "consolidation_batch_size", levels=_SYSTEM_ONLY, built_in=_CONSOLIDATION.batch_size,
     effects=(), applies_when=AppliesWhen.NEXT_CONSOLIDATION_CHECK)
 
+# SYSTEM-only: how many of the session's latest messages Smart and Quick send with each turn. The built-in is None, no
+# count: the whole session, so every message not yet handed to consolidation stays in view (the session itself is
+# bounded by the consolidation threshold). A value N sends the last N. Read once per agent build from the user's resolved
+# configuration (which carries the SYSTEM level), like `history_recent_full_turns`: the eviction makes it the next turn.
+CHAT_HISTORY_WINDOW = _count(
+    "chat_history_window", levels=_SYSTEM_ONLY, built_in=None,
+    effects=(Effect.EVICT_AGENT_SNAPSHOT,), applies_when=AppliesWhen.NEXT_AGENT_BUILD)
+
 # Read fresh by the janitor's run for the account's owner.
 FACT_REVIEW_INTERVAL_DAYS = _count(
     "fact_review_interval_days", levels=_ALL_LEVELS, built_in=DEFAULT_FACT_REVIEW_INTERVAL_DAYS,
@@ -365,7 +374,7 @@ FACT_REVIEW_INTERVAL_DAYS = _count(
 
 MEMORY_AND_CONTEXT: Tuple[SettingDeclaration, ...] = (
     SEMANTIC_SEARCH_LIMIT, BIOGRAPHICAL_CACHE_LIMIT, PRINCIPLES_CACHE_LIMIT, HISTORY_RECENT_FULL_TURNS,
-    CONSOLIDATION_THRESHOLD, CONSOLIDATION_BATCH_SIZE, FACT_REVIEW_INTERVAL_DAYS,
+    CONSOLIDATION_THRESHOLD, CONSOLIDATION_BATCH_SIZE, CHAT_HISTORY_WINDOW, FACT_REVIEW_INTERVAL_DAYS,
 )
 
 

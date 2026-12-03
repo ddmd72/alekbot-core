@@ -154,7 +154,6 @@ class SmartResponseAgent(BaseAgent):
     # The specialists it runs (the drive specialist) finish inside its own timeout (DRIVE_SPECIALIST_RFC §5.6).
     SETS_RUN_DEADLINE = True
 
-    CONTEXT_WINDOW = SMART.context_window
     MAX_DELEGATION_TURNS = SMART.max_delegation_turns
     MAX_AGENT_RETRIES = SMART.max_agent_retries
     RETRY_BACKOFF_SECONDS = SMART.retry_backoff_seconds
@@ -299,6 +298,7 @@ class SmartResponseAgent(BaseAgent):
         coordinator: "AgentCoordinator" = None,  # type: ignore
         model_name: Optional[str] = None,
         history_recent_full_turns: int = 5,
+        chat_history_window: Optional[int] = None,
         history_summary_service: Optional[HistorySummaryService] = None,
         user_timezone: str = "UTC",
         thinking_effort: Optional[str] = None,
@@ -330,6 +330,9 @@ class SmartResponseAgent(BaseAgent):
         self.coordinator = coordinator
         self.model_name = model_name or execution_context.model_name
         self.history_recent_full_turns = history_recent_full_turns
+        # The SYSTEM setting `chat_history_window`, read once by the factory when it builds this snapshot: the last N
+        # session messages an ordinary turn sends; None = the whole session.
+        self.chat_history_window = chat_history_window
         self.history_summary_service = history_summary_service
         self._user_timezone = user_timezone
         self._default_thinking_effort = thinking_effort
@@ -666,7 +669,7 @@ class SmartResponseAgent(BaseAgent):
                 session_store=self.session_store,
                 session_id=history_session_id or session_id,
                 current_message_parts=current_message_parts,
-                context_window=self.CONTEXT_WINDOW,
+                context_window=self.chat_history_window,
                 history_window=history_window,
             )
             # The instant the live user message is stamped with: a project turn stores it, so the next turn's history
@@ -1044,36 +1047,24 @@ class SmartResponseAgent(BaseAgent):
             logger.warning("🧩 [SmartResponseAgent] Skills unavailable this request: %s", e)
             return []
 
-    async def _load_history(self, session_id: str) -> List[Message]:
-        """Load session history and return list of messages."""
-        if not session_id or not self.session_store:
-            return []
-
-        try:
-            session = await self.session_store.load_session(session_id)
-            history = session.history if session else []
-            return history[-self.CONTEXT_WINDOW:]
-        except Exception as e:
-            logger.warning(f"⚠️ Failed to load session history: {e}")
-            return []
-
     async def _load_conversation_context(
         self,
         session_store: SessionStore,
         session_id: str,
         current_message_parts: List[MessagePart],
-        context_window: int,
+        context_window: Optional[int],
         history_window: Optional[str] = None,
     ) -> List[Message]:
-        """Load and prepare conversation context. A full history window (project mode) sends the whole history:
-        no cut by count, no history tier."""
+        """Load and prepare conversation context. An ordinary turn sends the last `context_window` session messages
+        (None: the whole session) with the history tier applied. A full history window (project mode) sends the whole
+        history: no cut by count, no history tier."""
         # Load session and extract history
         session = await session_store.load_session(session_id)
-        full = history_window == HISTORY_WINDOW_FULL
-        if full:
-            history = list(session.history) if session and session.history else []
+        stored = list(session.history) if session and session.history else []
+        if history_window == HISTORY_WINDOW_FULL:
+            history = stored
         else:
-            raw_history = session.history[-context_window:] if session and session.history else []
+            raw_history = stored if context_window is None else stored[-context_window:]
             # Apply tiered loading: recent turns use full_text, older turns use summary
             history = self._apply_history_tier(raw_history, self.history_recent_full_turns)
 
@@ -1185,6 +1176,7 @@ def create_smart_response_agent(
     user_id: Optional[str] = None,
     model_name: Optional[str] = None,
     history_recent_full_turns: int = 5,
+    chat_history_window: Optional[int] = None,
     history_summary_service: Optional[HistorySummaryService] = None,
     user_timezone: str = "UTC",
     thinking_effort: Optional[str] = None,
@@ -1224,6 +1216,7 @@ def create_smart_response_agent(
         coordinator=coordinator,
         model_name=model_name,
         history_recent_full_turns=history_recent_full_turns,
+        chat_history_window=chat_history_window,
         history_summary_service=history_summary_service,
         user_timezone=user_timezone,
         thinking_effort=thinking_effort,

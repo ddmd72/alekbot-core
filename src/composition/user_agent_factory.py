@@ -436,12 +436,14 @@ class UserAgentFactory(AgentFactoryPort):
         facts_limit = effective.biographical_cache_limit
         principles_limit = effective.principles_cache_limit
         history_recent_full_turns = effective.history_recent_full_turns
+        chat_history_window = effective.chat_history_window   # SYSTEM-only; None = the whole session
 
         logger.info(
             f"🔍 [UserAgentFactory] Creating agents for user {user_id[:8]}... "
             f"semantic_limit={semantic_limit}, facts_limit={facts_limit}, "
             f"principles_limit={principles_limit}, "
-            f"history_recent_full_turns={history_recent_full_turns}"
+            f"history_recent_full_turns={history_recent_full_turns}, "
+            f"chat_history_window={chat_history_window or 'session'}"
         )
 
         from ..domain.settings import SearchConfig
@@ -468,6 +470,7 @@ class UserAgentFactory(AgentFactoryPort):
             user_id=user_id,
             model_name=quick_context.model_name,
             history_recent_full_turns=history_recent_full_turns,
+            chat_history_window=chat_history_window,
             history_summary_service=history_summary_service,
             user_timezone=user_timezone,
         )
@@ -484,6 +487,7 @@ class UserAgentFactory(AgentFactoryPort):
             user_id=user_id,
             model_name=smart_context.model_name,
             history_recent_full_turns=history_recent_full_turns,
+            chat_history_window=chat_history_window,
             history_summary_service=history_summary_service,
             user_timezone=user_timezone,
             thinking_effort=effective.agent_thinking("smart"),

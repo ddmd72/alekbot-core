@@ -434,9 +434,61 @@ class TestQuickResponseAgentHistory:
     async def test_load_history_handles_no_session_id(self, quick_agent, mock_session_store):
         """Should return empty history for no session ID."""
         history = await quick_agent._load_history(None)
-        
+
         assert history == []
         mock_session_store.load_session.assert_not_called()
+
+
+# ============================================================================
+# The chat history window (SYSTEM setting `chat_history_window`)
+# ============================================================================
+
+def _session_of(pairs: int) -> list:
+    """`pairs` user/model turns; a model message stores a summary (`text`) and the full reply (`full_text`)."""
+    history = []
+    for i in range(pairs):
+        history.append(Message(role="user", parts=[MessagePart(text=f"message {i}")]))
+        history.append(Message(role="model", parts=[MessagePart(text=f"summary {i}", full_text=f"reply {i}")]))
+    return history
+
+
+def _sent_texts(mock_llm_port) -> list:
+    request = mock_llm_port.generate_content.call_args.kwargs["request"]
+    return [" ".join(part.text or "" for part in message.parts) for message in request.messages]
+
+
+class TestQuickChatHistoryWindow:
+    """Quick sends the last `chat_history_window` session messages, the whole session when it is None (the default);
+    the older model turns still go as their summaries."""
+
+    async def test_by_default_the_whole_session_is_sent_with_older_turns_as_summaries(
+            self, quick_agent, mock_llm_port, mock_session_store):
+        mock_session_store.load_session.return_value = MockSession(history=_session_of(40))   # 80 messages
+
+        response = await quick_agent.execute(create_query_message("go on"))
+
+        assert response.status == AgentStatus.SUCCESS and quick_agent.chat_history_window is None
+        sent = _sent_texts(mock_llm_port)
+        assert len(sent) == 81                                    # every stored message, then the current one
+        assert "message 0" in sent[0] and sent[1] == "summary 0"  # the oldest turn is in, as its summary
+        assert sent[79] == "reply 39"                             # the latest turn is in full
+
+    async def test_a_window_sends_only_the_last_n_messages(
+            self, mock_llm_port, mock_session_store, mock_prompt_builder):
+        mock_session_store.load_session.return_value = MockSession(history=_session_of(40))
+        execution_context = AgentExecutionContext(
+            agent_type="quick", provider=mock_llm_port, model_name="gemini-3-flash-preview", tier=PerformanceTier.ECO,
+            capabilities=ProviderCapabilities(), resilience_port=InMemoryProviderResilience())
+        agent = create_quick_response_agent(
+            execution_context=execution_context, session_store=mock_session_store,
+            prompt_builder=mock_prompt_builder, history_recent_full_turns=1, chat_history_window=6)
+
+        await agent.execute(create_query_message("go on"))
+
+        sent = _sent_texts(mock_llm_port)
+        assert len(sent) == 7
+        assert "message 37" in sent[0]                            # messages 74..79 of the session, then the current
+        assert sent[1:6:2] == ["summary 37", "reply 38", "reply 39"]   # the tier still applies inside the window
 
 
 # ============================================================================
