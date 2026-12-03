@@ -88,3 +88,30 @@ def test_the_channel_visibility_check_is_off_unless_the_knob_is_1(monkeypatch, k
 def test_the_knob_1_wires_the_slack_channel_info_adapter(monkeypatch):
     from src.adapters.slack.channel_info_adapter import SlackChannelInfoAdapter
     assert isinstance(_commands(monkeypatch, "1")._channel_info, SlackChannelInfoAdapter)
+
+
+@pytest.mark.parametrize("env, delay", [
+    ({}, 6300),                                     # Claude, keep-alive on: the fold at 1:45
+    ({"PROJECT_CACHE_KEEPALIVE": "0"}, 3000),       # the kill switch reaches the scheduler: the fold at 0:50
+    ({FOLD_IDLE_ENV: "600"}, 600),                  # the manual lever wins over the cache schedule
+])
+async def test_the_built_scheduler_times_the_idle_fold_by_the_frame_the_switch_and_the_lever(monkeypatch, env, delay):
+    from src.domain.project import RequestFrame
+    for name in (FOLD_IDLE_ENV, FOLD_CEILING_ENV, "PROJECT_CACHE_KEEPALIVE"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    queue, client = make_task_queue()
+    projects = build_projects(EvalDb(), EnvironmentConfig(), session_store=object(), task_queue=queue)
+    await projects.sessions.create_project("u1", "demo-project", "goal", ProjectExecutionSetting(
+        provider="claude", tier=PerformanceTier.PERFORMANCE))
+    turn = await projects.store.append_turn("u1", "demo-project", ProjectTurnDraft(
+        kind=TurnKind.OWNER, created_at=T0, started_at=T0, text="Owner message 1", answer="ok", prompt_text="ok"),
+        "turn-1")
+    frame = RequestFrame(owner_seq=1, provider="claude", model="claude-opus-5-5", thinking_effort="high",
+                         system_prompt="SYSTEM", saved_at=T0, generation=0, generation_key="amber-falcon-river",
+                         keepalive_s=3300)
+    assert projects.fold_scheduler is not None
+    await projects.fold_scheduler.after_owner_turn("u1", "demo-project", turn, frame)
+    [request] = client.create_task_requests
+    assert delay - 10 < request["task"]["schedule_time"].seconds - time.time() <= delay

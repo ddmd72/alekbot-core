@@ -8,7 +8,8 @@ from typing import Any, Dict, List
 import pytest
 
 from src.adapters.firestore_project_store import FirestoreProjectStore
-from src.domain.project import Project, ProjectExecutionSetting, ProjectTurnDraft, TurnKind
+from src.domain.llm import CacheLifetime
+from src.domain.project import Project, ProjectExecutionSetting, ProjectTurnDraft, RequestFrame, TurnKind
 from src.domain.project_fold_task_keys import FOLD_DEADLINE_S, FOLD_TASK, FoldTrigger
 from src.domain.user import PerformanceTier
 from src.services.project_fold_scheduler import ProjectFoldScheduler
@@ -142,3 +143,43 @@ async def test_the_delay_and_the_ceiling_are_the_constructor_values(world):
     tasks = _tasks(client)
     assert [t["body"]["trigger"] for t in tasks] == ["idle", "ceiling", "idle"]
     assert 590 < tasks[0]["delay"] <= 600 and tasks[1]["delay"] == 0
+
+
+def _frame(adapter_name: str | None, model: str = "", generation: int | None = 0) -> RequestFrame:
+    """The turn's stored frame, its keep-alive interval the real adapter's for the model (Claude's `long` lifetime)."""
+    from src.adapters.claude_adapter import ClaudeAdapter
+    from src.adapters.gemini_adapter import GeminiAdapter
+    from src.adapters.openai_adapter import OpenAIAdapter
+    adapters = {"claude": lambda: ClaudeAdapter(api_key="test-key"),
+                "openai": lambda: OpenAIAdapter(api_key="test-key"),
+                "gemini": lambda: object.__new__(GeminiAdapter)}
+    interval = adapters[adapter_name]().cache_keepalive_s(model, CacheLifetime.LONG) if adapter_name else None
+    return RequestFrame(owner_seq=1, provider=adapter_name or "claude", model=model or "claude-opus-5-5",
+                        thinking_effort="high", system_prompt="SYSTEM", saved_at=T0, generation=generation,
+                        generation_key="amber-falcon-river", keepalive_s=interval)
+
+
+@pytest.mark.parametrize("frame, keepalive_on, delay", [
+    (_frame("claude", "claude-opus-5-5"), True, 6300),     # one ping at 0:55, warm to 1:55, fold at 1:45
+    (_frame("openai", "gpt-6.1-sol"), True, 7200),         # pings to 1:40, warm to 2:10, fold at 2:00
+    (_frame("claude", "claude-opus-5-5"), False, 3000),    # no ping: warm to 1:00 from the turn, fold at 0:50
+    (_frame("openai", "gpt-6.1-sol"), False, 1200),        # no ping: warm to 0:30, fold at 0:20
+    (_frame("claude", "claude-opus-5-5", generation=None), True, 3000),   # a frame no chain starts from: no ping
+    (_frame("gemini", "gemini-3-pro"), True, 7500),        # no keep-alive interval: the default
+    (_frame("openai", "gpt-5.4-mini"), True, 7500),        # 24-hour retention: no interval, the default
+    (None, True, 7500),                                    # no stored frame: the default
+])
+async def test_the_idle_fold_runs_by_the_providers_cache_schedule(world, frame, keepalive_on, delay):
+    store, scheduler, client = world
+    scheduler = ProjectFoldScheduler(scheduler._queue, store, keepalive_enabled=lambda: keepalive_on)
+    await scheduler.after_owner_turn("u1", "demo-project", await _turn(store), frame)
+    [task] = _tasks(client)
+    assert task["body"]["trigger"] == "idle" and delay - 10 < task["delay"] <= delay
+
+
+async def test_the_idle_override_wins_over_the_cache_schedule(world):
+    store, scheduler, client = world
+    scheduler = ProjectFoldScheduler(scheduler._queue, store, idle_s=600, keepalive_enabled=lambda: True)
+    await scheduler.after_owner_turn("u1", "demo-project", await _turn(store), _frame("claude", "claude-opus-5-5"))
+    [task] = _tasks(client)
+    assert 590 < task["delay"] <= 600

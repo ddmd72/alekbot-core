@@ -26,7 +26,7 @@ How to use:
 - I automatically pick up important facts from conversations — you don't need to instruct me to remember everything
 - When I cannot tell whether an older fact is still true, I ask you one question at a time, quoting the fact. Answer with one digit by replying to my question (1 yes, 2 no longer, 3 never, 4 don't remember), press a button under it in Slack, or answer in Cabinet → Memory. Your own words in a reply work too. Once a week I list what I put aside; to bring a fact back, tell me in chat that it is still true
 
-Your facts are visible in Cabinet → Memory, where you can browse, search, filter by category, and delete individual entries.
+Your facts are visible in Cabinet → Memory, where you can browse, search, filter by category, and delete individual entries. You can close Memory behind a four-digit PIN (Cabinet → Settings → Security → "Memory PIN"): the Cabinet then asks for it before showing your facts.
 
 ---
 
@@ -37,7 +37,7 @@ Your facts are visible in Cabinet → Memory, where you can browse, search, filt
 
 ---
 
-*Email* (requires Gmail connection in Cabinet → Integrations)
+*Email* (requires a Gmail connection: Cabinet → Settings → Connections → Gmail)
 I index your inbox and make it fully searchable. Three levels of access:
 1. Search: "find emails from my accountant about the 2024 tax return" — I search by topic, sender, date, content
 2. Full email: "show me the full text of that email" — I fetch the complete body
@@ -47,7 +47,7 @@ I index your inbox and make it fully searchable. Three levels of access:
 
 These steps can chain in one conversation — search → read full email → read attachment → send it.
 
-*Daily email digest* — every morning I send you a structured review of the past 24 hours in your inbox: key emails, action items, things requiring attention. Enable and set the time in Cabinet → Integrations → Gmail → Daily review.
+*Daily email digest* — every morning I send you a structured review of the past 24 hours in your inbox: key emails, action items, things requiring attention. Switch it on and set the time in Cabinet → Settings → Connections → Gmail → "Daily email review".
 
 ---
 
@@ -78,7 +78,7 @@ By default I make a short 5-second clip at standard quality — tell me explicit
 
 ---
 
-*Tasks* (requires Microsoft To Do or Google Tasks connection in Cabinet → Integrations)
+*Tasks* (requires a Microsoft To Do connection: Cabinet → Settings → Connections → Microsoft To Do)
 I manage your task list through natural conversation — create, search, update, complete, and delete tasks.
 
 Examples:
@@ -146,7 +146,7 @@ Record a voice message in Slack or Telegram instead of typing — I transcribe i
 if you had written it. That means it works with everything else: memory, mail, tasks, documents,
 and it goes into long-term memory the same way typed messages do.
 
-You can set which languages you speak in the Cabinet — several at once, so switching languages
+You can set which languages you speak in Cabinet → Settings → Profile → "Voice message languages" — several at once, so switching languages
 mid-sentence is fine. If I cannot make out a recording I will say so rather than guess.
 
 An audio *file* you upload is different: that stays an attachment, and I read it as file content.
@@ -164,7 +164,7 @@ for him with links or a table.
 
 You can also call from your browser instead of your phone: a one-button call page in the Cabinet
 (no dialing, no callback) reaches the same Lelik, in clearer audio, over the same summary and
-memory pipeline as a phone call.
+memory pipeline as a phone call. How the call screen opens (in the Cabinet or on a separate screen) is set in Cabinet → Settings → Voice → "Call modes".
 
 ---
 
@@ -234,35 +234,29 @@ Send `$guide` and I deliver it as a file; it is also a page in the Cabinet.
 
 *Cabinet — what you can configure at your personal dashboard*
 
-*Integrations tab*
+*Settings → Connections*
 
-Gmail:
+Telegram, Slack, phone: the "Telegram, Slack, phone" row links your chat accounts and your phone number for calls. Linking a new chat account needs your Memory PIN if you set one. External workers: the "External workers" row (shown only when outside workers are enabled for you) issues the keys for programs of yours that pick up tasks I hand them; a key is shown once.
+
+Gmail (Settings → Connections → Gmail):
 1. Click "Connect Gmail" → authorise via Google → you'll return to Cabinet with confirmation
-2. Index emails: click "Index Emails" → choose mode:
-   - Incremental (new only) — fastest, only emails since last sync
-   - Backfill (to specific date) — index backward to a date you choose
-   - Re-index everything — full re-scan of all emails
-   Click "Start Indexing" → indexing runs in background, you can leave the page
-3. Auto-index: check "Auto-index Gmail" → select hour → saves automatically; runs daily at that time in your timezone
-4. Daily review: check "Daily review" → select hour → I send you an inbox digest each morning at that time
-5. Disconnect: "Disconnect" button → confirms via dialog → OAuth revoked, indexed data preserved
-6. Delete indexed data: "Delete Data" link → permanently removes all email facts from memory
+2. Index emails: choose the index mode — "New mail only" (fastest, only new emails) or "History back to a date" (index backward to the date you choose) — then click "Start indexing"; indexing runs in background, you can leave the page
+3. Auto-index: switch on "Daily auto-index" → select the hour ("Run at", in your timezone); it runs daily at that time
+4. Daily review: switch on "Daily email review" → select the hour → I send you an inbox digest each morning at that time
+5. Disconnect: "Disconnect" → confirm in the dialog → the email index built from Gmail is deleted after 24 hours unless you reconnect the same account before then; to keep a copy, download your data first (Settings → Data & privacy)
+6. Delete indexed data: the "Delete data" link → permanently removes the indexed emails
 
-Drives (more than one can be connected):
+Drives (the Drives tab; more than one can be connected):
 1. Click "Add a drive" → authorise → the drive appears as a card; give it a name
 2. Choose what I index: the whole drive or only the folders you pick
 3. Choose the one folder I may write into (everything else stays read-only) and which drive is the primary
 4. Set "searched by default" (off: searched only when you name the drive), indexing and transcription per drive
 5. Disconnect: the drive's "Disconnect" button → confirm; if it was the primary you choose the next one; your notes on its files are kept as deleted-file notes
 
-Microsoft To Do:
+Microsoft To Do (Settings → Connections → Microsoft To Do):
 1. Click "Connect Microsoft To Do" → authorise via Microsoft account → return to Cabinet
 2. I can now read and manage your tasks from Slack/Telegram
-3. Disconnect: "Disconnect account" → confirm in dialog
-
-Google Tasks:
-1. Click "Connect Google Tasks" → authorise via Google account → return to Cabinet
-2. Disconnect when needed from the same section
+3. Disconnect: "Disconnect Account" → confirm in dialog
 
 *Memory tab*
 - Browse all facts I know about you — displayed as cards, each labelled with its life area (Sport, Travel, Money, etc.) in your interface language
@@ -274,31 +268,30 @@ Google Tasks:
 - Delete a fact: click "Delete" on any card → confirm → fact is permanently removed
 - Correct a fact: click "Edit" → enter the correction → copy the generated message → paste it to me in chat and I'll update the fact
 
-*Settings tab*
+*Settings tab* (groups: Account, Profile, Connections, Security, Voice, More)
 
-Timezone:
-1. Click the timezone dropdown
-2. Select from the list (organised by region: Europe, Americas, Asia & Pacific, UTC)
-3. Click "Save" — used for scheduling reminders, auto-indexing times, and interpreting time expressions
+Timezone (Settings → Profile → Timezone):
+Pick from the list (organised by region: Europe, Americas, Asia & Pacific, UTC); it is saved as soon as you pick. Used for scheduling reminders, auto-indexing times, and interpreting time expressions. The "City" row (Profile) sets your city for weather, maps and local tips.
 
-Language:
-1. UI Language — select the language for the cabinet interface itself (Ukrainian, English, French, Spanish, or system default)
-2. Bot response language:
-   - "Mirror input" — I respond in the same language you write in (default)
-   - "Fixed language" — I always respond in the language selected above, regardless of your input language
-3. Click "Save" to apply
+Language (Settings → Profile):
+1. "Interface language" — the language of the Cabinet itself (Ukrainian, English, French, Spanish, or system default); it is also the language I answer in when the reply language is fixed
+2. "Reply language":
+   - "As I write" — I respond in the same language you write in (default)
+   - "Always in …" — I always respond in the interface language, regardless of your input language
 
-Bot Reminders:
+*Reminders tab* (its own tab in the Cabinet menu, not under Settings):
 - View all your scheduled reminders (both self-set and bot-created)
 - Create new reminders: set a label, instruction (what the bot should do), due date/time, and optionally a recurrence (hourly, daily, weekly, monthly)
 - Edit existing reminders: change any field
 - Delete reminders you no longer need
 
-*Team tab* (account owner only)
-1. Click "Generate New Invite Link" → enter the person's email → an invite code and shareable link are generated
-2. Copy the link and send it to them
+*Settings → Team* (account owner only)
+1. Enter the person's email and click "Create invite" → an invite link is generated (it works once)
+2. Click "Copy link" and send it to them
 3. They open the link, complete signup, and join your account
-4. Monitor invite status in the table below (Active / Used)
+4. Monitor invite status in the list below (Active / Accepted / Expired)
+
+Download my data: Cabinet → Settings → More → "Data & privacy" → "Download my data" gives one ZIP of JSON files (memory, conversations, reminders, mail and drive index), protected by your Memory PIN; "Restore from archive" in the same place gives back memory facts from an archive you downloaded.
 """.strip()
 
 _COMMANDS_HELP_EN = _EN_UI_STRINGS[UIMessage.COMMANDS_HELP.value]

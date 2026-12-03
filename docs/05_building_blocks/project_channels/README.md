@@ -170,7 +170,8 @@ Types and modules are not built ahead of use; a further one is added only when a
 
 ## The fold
 
-The fold runs after about two hours of the owner's silence, when the owner asks for a new topic, when the owner leaves
+The fold runs after up to about two hours of the owner's silence (just before the provider's cache of the last turn
+would go cold: a quarter to two on Claude, two hours on OpenAI), when the owner asks for a new topic, when the owner leaves
 the channel, or at once when the session grows close to the size where long prompts get expensive. It is one call to
 the same model that ran the session, over the same prompt, so the provider's cache from the last turn is read instead
 of paid again. The model proposes edits: new short text for the sections that are rewritten each time, additions,

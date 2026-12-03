@@ -782,8 +782,11 @@ deploy key unless stated; set one by hand only for a test, a lasting value goes 
   carries `tool_result_choices`, the model's keep-full or short-form choice per tool result, and the stored turn's prompt
   text is built from it (the full results stay in the turn). Off, the schema and the stored text are as before
   (`docs/10_rfcs/PROJECT_CHANNELS_RFC.md` §5.2 "Trimming tool results"). Turn it on only after measuring the fold.
-- **Project fold triggers.** `PROJECT_FOLD_IDLE_S` (main service; default 7500 s, 2 h 05 min, after the cache keep-alive's two hours) delays the idle fold enqueued after
-  each owner turn of a workroom; `PROJECT_FOLD_CEILING_TOKENS` (default 150000) is the prompt size of a turn's last model
+- **Project fold triggers.** `PROJECT_FOLD_IDLE_S` (main service; unset by default) is a manual lever: set, it delays
+  the idle fold enqueued after each owner turn of a workroom by that many seconds for every provider; unset, the delay
+  follows the cache schedule the keep-alive's pings follow (`src/domain/project_cache_schedule.py`: Claude 1 h 45,
+  OpenAI 2 h 00, 0 h 50 / 0 h 20 with `PROJECT_CACHE_KEEPALIVE=0`, 7500 s for a provider without a keep-alive;
+  `decisions/project_cache_keepalive.md`); `PROJECT_FOLD_CEILING_TOKENS` (default 150000) is the prompt size of a turn's last model
   call, every input leg, above which the ceiling fold is enqueued at once. Both are read once when the graph is built
   (`src/composition/project_setup.py::fold_knob`, passed into `ProjectFoldScheduler`, so a change needs a new revision;
   an unparsable or negative value is the default with one WARNING; no deploy key). The fold itself:
@@ -791,7 +794,8 @@ deploy key unless stated; set one by hand only for a test, a lasting value goes 
 - **Project cache keep-alive.** `PROJECT_CACHE_KEEPALIVE` (main service; on unless `0`/`false`/`no`/`off`;
   `src/infrastructure/project_flags.py::cache_keepalive_enabled`, read at every call; no deploy key): the kill switch of the pings that
   keep a project's prompt cache alive for two hours after an owner turn (`decisions/project_cache_keepalive.md`). Off,
-  no owner turn schedules a ping and a ping already queued sends nothing (`disabled`).
+  no owner turn schedules a ping and a ping already queued sends nothing (`disabled`); the idle fold of a turn made
+  while it is off runs ten minutes before the turn's own cache cools (Claude 0 h 50, OpenAI 0 h 20).
 - **Project channel visibility check.** `PROJECT_CHANNEL_VISIBILITY_CHECK` (main service; **off** unless exactly `1`):
   when `1`, `$project` binding reads the channel from Slack (`conversations.info`; scopes `channels:read`,
   `groups:read`, `mpim:read`, `im:read`), refuses a public, group or outside-shared channel (and a failed lookup) and

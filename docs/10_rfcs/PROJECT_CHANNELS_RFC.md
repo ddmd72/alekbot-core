@@ -476,9 +476,10 @@ breakpoint reads exactly that. It generates nothing (Claude `max_tokens` 1; Open
 with the turn's thinking setting, and its answer is discarded. Intervals are the adapters' (`LLMPort.cache_keepalive_s`:
 Claude 55 minutes for `long`, OpenAI 25 minutes on GPT-5.6+, none for the others). A ping is skipped when the project,
 its channel, its generation, its model or the owner turn changed, when a long turn runs, past the two hours, or with
-`PROJECT_CACHE_KEEPALIVE=0`; a ping that misses the cache ends the chain. The idle fold (§5.5, 2 h 05 min by default, delta
-below) comes after the two hours, so the keep-alive serves every pause up to them and the fold reads a warm prefix; a
-lower `PROJECT_FOLD_IDLE_S` cuts every chain at the fold. Decision record: `docs/04_solution_strategy/decisions/project_cache_keepalive.md`; map:
+`PROJECT_CACHE_KEEPALIVE=0`; a ping that misses the cache ends the chain. One rule (`domain/project_cache_schedule.py`,
+second delta of §5.5) times both the pings and the idle fold: pings go until the cache stays warm to 1 h 50 or later
+(Claude one ping, OpenAI four), and the fold runs ten minutes before it cools; `PROJECT_FOLD_IDLE_S` overrides the
+fold's delay by hand. Decision record: `docs/04_solution_strategy/decisions/project_cache_keepalive.md`; map:
 `docs/05_building_blocks/project_channels/ENGINEERING.md` § 10.
 
 ### 5.5 The fold
@@ -487,8 +488,9 @@ lower `PROJECT_FOLD_IDLE_S` cuts every chain at the fold. Decision record: `docs
 Every trigger enqueues the same `project_fold` task type; the payload names the trigger (`idle`, `ceiling`, `new`,
 `unbind`), and the dedup key includes it: `"{project}:{generation}:{trigger}:{seq}"`. Only the idle trigger checks
 whether it was superseded.
-1. *Idle.* At the end of every owner turn the handler enqueues the task delayed by `PROJECT_FOLD_IDLE_S` (default
-   2 h 05 min, 7500 s, an `os.getenv` knob; delta below). On arrival the task re-reads the project record and returns `superseded` (200)
+1. *Idle.* At the end of every owner turn the handler enqueues the task delayed by the turn's cache schedule (Claude
+   1 h 45, OpenAI 2 h 00, 7500 s for a provider without a keep-alive; `PROJECT_FOLD_IDLE_S`, an `os.getenv` knob,
+   overrides it; deltas below). On arrival the task re-reads the project record and returns `superseded` (200)
    when a later owner turn started or an owner turn is in progress, exactly as `MemoryInboxFinalTask` returns
    `not_due`. Activity is the start of an owner turn; member turns and background turns are not activity.
 2. *Ceiling.* At turn end, if the prompt size of the turn's last LLM call exceeds `PROJECT_FOLD_CEILING_TOKENS`
@@ -505,6 +507,15 @@ made the two-hour cache keep-alive (§5.4 delta) nearly useless: it ended every 
 mattered and after OpenAI's second. At 2 h 05 min the fold comes after the chain's last ping, every pause up to two
 hours stays in one generation with a warm prefix, and the fold itself reads the prefix the last ping refreshed. The
 cost is that a session grows longer between idle folds; the ceiling fold (below) still bounds its size.
+
+**Delta (2026-12-03, the fold at the cache's end).** 2 h 05 min was a second number beside the chain's two hours, and
+the two drifted: Claude's second ping (1 h 50) kept the cache to 2 h 50 for a fold already run at 2 h 05, and OpenAI's
+fold had five minutes before the cache cooled at 2 h 10. Owner decision 2026-12-03: one rule computes both
+(`domain/project_cache_schedule.py`; window 2 h, margin 10 min): ping while the cache would cool before 1 h 50, and run
+the fold 10 minutes before the last read's cache cools. Claude: one ping at 0:55, the fold at 1:45; OpenAI: pings at
+0:25, 0:50, 1:15, 1:40, the fold at 2:00; keep-alive off: the fold at 0:50 / 0:20; a provider without a keep-alive
+interval: 7500 s. The delay is chosen from the turn's stored request frame when the turn schedules the fold.
+`PROJECT_FOLD_IDLE_S` stays as a manual override. Decision record: `decisions/project_cache_keepalive.md`.
 
 **Correctness does not rest on the task queue.** A fold can be delivered twice (the worker claim fails open and is
 released on a 5xx or 429). Every fold carries a fold id (`"{project}:{generation}"`); every write it makes is stamped

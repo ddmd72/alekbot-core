@@ -5,8 +5,10 @@ The one enqueue site of `project_keepalive`. Two callers:
   (`after_owner_turn`): the first ping, `frame.keepalive_s` after now. A frame without an interval (a provider with
   no cache lifetime to extend: Gemini, Grok, an older OpenAI model on 24-hour retention, Claude's five-minute
   entries) schedules nothing;
-- the ping's runner, after a ping (`next_ping`): the next one at the same interval, while it still falls before the
-  chain's deadline (the owner turn's time plus `CHAIN_SPAN`).
+- the ping's runner, after a ping (`next_ping`): the next one at the same interval while the turn's cache schedule
+  holds one more (`KeepalivePing.has_next`, from `domain/project_cache_schedule.py`, the rule the idle fold's delay
+  comes from too: Claude stops after its first ping, OpenAI after its fourth) and it still falls before the chain's
+  deadline (the owner turn's time plus `CHAIN_SPAN`, a backstop).
 
 The kill switch is a function composition passes in (`project_flags.cache_keepalive_enabled`, read at every call, so
 REQ-ARCH-17 keeps the environment read out of this service); off, nothing is enqueued. Every enqueue carries the
@@ -17,6 +19,7 @@ from datetime import datetime, timezone
 from typing import Callable, Optional
 
 from ..domain.project import ProjectTurn, RequestFrame
+from ..domain.project_cache_schedule import cache_ttl_s, project_cache_schedule
 from ..domain.project_keepalive import KEEPALIVE_DEADLINE_S, KEEPALIVE_TASK, KeepalivePing
 from ..ports.task_queue import TaskQueue
 from ..utils.logger import logger
@@ -41,8 +44,12 @@ class ProjectKeepaliveScheduler:
                                frame: Optional[RequestFrame]) -> bool:
         """The first ping of a stored, answered owner turn whose frame is `frame` (the one the handler just stored for
         it); True when enqueued (or already queued). No frame, a frame without its generation (stored before the
-        field) or without an interval, or the switch off: nothing."""
+        field) or without an interval, a schedule with no ping (a lifetime that outlasts the window by itself), or the
+        switch off: nothing."""
         if frame is None or not frame.keepalive_s or frame.generation is None or not self._enabled():
+            return False
+        schedule = project_cache_schedule(cache_ttl_s(frame.keepalive_s), frame.keepalive_s, keepalive_on=True)
+        if not schedule.ping_offsets_s:
             return False
         ping = KeepalivePing.first(user_id=user_id, slug=slug, generation=frame.generation, seq=turn.seq,
                                    provider=frame.provider, model=frame.model, interval_s=frame.keepalive_s,
@@ -50,8 +57,9 @@ class ProjectKeepaliveScheduler:
         return await self._enqueue(ping)
 
     async def next_ping(self, ping: KeepalivePing) -> bool:
-        """The ping after `ping`, `interval_s` from now, when it still falls before the deadline; True when enqueued."""
-        if not self._enabled() or not ping.due_before_deadline(_now()):
+        """The ping after `ping`, `interval_s` from now, when the schedule holds it and it still falls before the
+        deadline; True when enqueued."""
+        if not self._enabled() or not ping.has_next() or not ping.due_before_deadline(_now()):
             return False
         return await self._enqueue(ping.next())
 
