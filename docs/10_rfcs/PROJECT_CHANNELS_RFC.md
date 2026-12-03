@@ -422,9 +422,11 @@ built now, in project mode only:
 - **Grok and Gemini.** The turn-local parts are ordinary trailing parts (Grok lifts the anchor part whole).
 - **The main chat is unchanged**: the anchor is prepended inside the user's text, no part is marked, and every request
   is the same bytes as before on every provider.
-A message with several parts (an attachment, a voice alert, a geo note) is stored as one joined text, so its prefix
-still differs at that message; a plain text message, the common case, is re-sent byte for byte. The fold sends the
-stored history, so its user messages now carry the live stamps too.
+A message with several parts (a geo note, an attachment's label, an alert about a file or a voice message that did not
+arrive) keeps them: the turn stores the parts (`ProjectTurnDraft.text_parts`, with `text` their joined form for every
+other reader) and the history re-sends them as separate parts, which the adapters send as separate content blocks, so
+the prefix holds through that message too (until then the joined text broke the cache one message early on every turn
+with an attachment). The fold sends the stored history, so its user messages now carry the live stamps and parts too.
 
 **Tool list.** Owner turns are interactive, so their tool list is stable across a session. A background turn (a
 reminder run into the project) has no `interactive_delivery` and so a different list: it rebuilds the cache for itself

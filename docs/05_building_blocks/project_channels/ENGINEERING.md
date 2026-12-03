@@ -538,7 +538,10 @@ taken, and nothing of it changes until it is reopened. Archive cleanup (deleting
   owner's own words lead the last user message and are what the store keeps; the anchor and the notes are
   `MessagePart.turn_local` parts after them, never stored (the flag is excluded from every dump). The stored owner turn
   carries the live stamp's instant (`message_at`, rounded as `local_moment` rounds): a turn stamped with its store
-  time renders another minute in about a third of turns and the next turn writes the whole history again. The
+  time renders another minute in about a third of turns and the next turn writes the whole history again. A message
+  sent in several parts (a geo note, the text, each attachment's label, an alert) is stored as those parts
+  (`text_parts`, `domain/project.py::owner_words`; `text` is their joined form for every other reader) and re-sent with
+  the same boundaries: joined into one text it differs from the live blocks and breaks the cache one message early. The
   adapters key the cache on the mark: Claude puts a breakpoint on the own words, OpenAI sends the own words as their
   own item with an explicit breakpoint and the previous user item with one too (`src/adapters/CLAUDE.md`). Anything
   new added to a project turn's last user message goes after the own words and is marked turn-local.
