@@ -167,7 +167,8 @@ Decision records (`docs/04_solution_strategy/decisions/`): `fact_s1_defects.md`,
 ### 1.1 The cycle
 
 1. The owner talks in a chat channel. Every message and every bot reply is appended to that channel's session.
-2. Smart answers from the session's recent messages, the **baseline** (facts in every prompt, §4.1), the Router's
+2. Smart answers from the session's messages (all of them unless the SYSTEM setting `chat_history_window` sets a
+   count), the **baseline** (facts in every prompt, §4.1), the Router's
    **prefetch** (facts searched for this message, §4.4) and, when it asks, **`search_memory`** (§4.5).
 3. When a session grows past a threshold, its oldest messages are queued as a **batch** and cut from the session
    (§3 steps 2–3).
@@ -446,6 +447,9 @@ lowered by `load_settings` only for the `is_production` environment, which is no
 `consolidation_batch_size` of the user only sizes the `$consolidate` cut (§5.4). The append is stored whole; a batch leaves the session
 only after it was queued (step 3). The values are read at every append, but a batch keeps the boundaries it was formed
 with (step 3), so a changed threshold or batch size applies to the messages after the batches already formed.
+The threshold also bounds what the chat sees: with the SYSTEM setting `chat_history_window` unset (its built-in),
+Smart and Quick send every message the session holds, so a message is in the chat's history until its batch is queued
+(`docs/05_building_blocks/smart_orchestrator/ENGINEERING.md` § Owned data).
 
 - **No time trigger.** A channel that never passes the threshold is never consolidated on its own; a session idle for 90
   days is deleted on its next load, unconsolidated messages included (`FirestoreSessionStore.load_session`).
@@ -918,7 +922,8 @@ is the Cabinet's restore of facts from the owner's own data export (§5.8).
    **user/model pair** to the origin session (the user part "[System: the owner reviewed and confirmed these facts …]" plus
    one line per fact) and only then deletes the draft. A failed append keeps the draft for a retry.
 4. From there the pair is an ordinary pair of messages: it becomes facts at the channel's next overflow (§7). Until then
-   `search_memory` cannot find them; Smart sees the pair only while it is among its history window.
+   `search_memory` cannot find them; Smart sees the pair while it is in the session (and, when `chat_history_window`
+   sets a count, among the last that many messages).
 
 ### 5.2 Cabinet invalidate
 
@@ -1419,9 +1424,12 @@ to `src/services/memory_restore_service.py::MemoryRestoreService`).
 ## 7. Timelines
 
 **A fact told today.**
-1. *Seconds:* it is in the session. Smart sees it while it is within the history window it still holds. An overflow cuts the
-   oldest batch, so a recent message can leave Smart's history before its batch is consolidated; once out of it and not yet
-   in memory, nothing finds it.
+1. *Seconds:* it is in the session. Smart sees every message the session holds: the chat history window
+   (`chat_history_window`, SYSTEM-only) is unset by default, so no count cuts it
+   (`decisions/chat_history_window_whole_session.md`). A message leaves Smart's history only when its batch is queued
+   (step 2), so the one gap is the minutes between the queueing and the run that writes its facts (step 3). A SYSTEM
+   value N narrows the history to the last N messages; a message older than that and not yet in memory is found by
+   nothing.
 2. *Consolidated:* at the channel's next overflow after which it is among the oldest `batch_size` messages. With the live threshold
    and batch size a message waits for roughly 20–70 more messages in the same channel (notifications count). A quiet channel
    may wait days; one that stays under the threshold never consolidates on its own (`$consolidate`).

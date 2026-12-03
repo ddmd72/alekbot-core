@@ -32,8 +32,8 @@ and it does not own provider and model tables
 
 ## Owned data
 
-The block stores nothing. It reads the models group of the user's resolved configuration and produces these
-message-context keys.
+The block stores nothing. It reads the models group and the chat history window of the user's resolved configuration
+and produces these message-context keys.
 
 **Read from the user's resolved configuration** (`EffectiveConfig`, USER → ACCOUNT → SYSTEM → built-in;
 `docs/10_rfcs/CONFIG_OVERRIDE_HIERARCHY_RFC.md` §5 S4): Smart's tier, thinking effort and provider override per
@@ -49,6 +49,15 @@ administration area evicts the affected users' snapshots, so it reaches Smart on
 outside it reaches Smart on the first turn after the snapshot passes its maximum age (one hour from its build), or
 at once after `$admin_cache_reset` as a command (see Invariants). A blank `tier`, `thinking_effort` or `provider_override` is coerced to `None` (`ComplexitySettings`
 validators), so a blank console field inherits.
+
+**The chat history window** (`chat_history_window`, SYSTEM-only, memory and context group of
+`src/domain/setting_registry.py`): how many of the session's latest messages Smart and Quick send with an ordinary
+turn (`_load_conversation_context` of each). Unset, its built-in, it sends the whole session: the session itself is cut
+at the consolidation threshold, so every message not yet handed to consolidation stays in view
+(`decisions/chat_history_window_whole_session.md`). A value N sends the last N. Inside what is sent,
+`_apply_history_tier` still sends the model turns older than `history_recent_full_turns` as their summaries. The
+factory reads it with the rest of the resolved configuration (`EffectiveConfig.chat_history_window`) and passes it to
+both agents; a SYSTEM edit evicts every snapshot. A project turn (`history_window = "full"`) ignores it.
 
 **Written by the router into the routed message's context** (`RouterAgent.execute`): `classification` (the raw triage
 dict), `routing` (`RoutingMetadata.to_dict()`), `task_complexity` (the enum's string value, so it survives a Cloud
@@ -189,10 +198,11 @@ either history key is set.
    override loses to it). An unreadable setting fails the turn rather than run on another model. A provider rotation
    rebuilds the context with the same lifetime (`AgentContextBuilder.resolve_next_provider`). The pin covers Smart
    only: the Quick fallback of a failed project turn runs on Quick's own fixed context over the project history cut to
-   Quick's window (an open question in the RFC, §11). A turn whose project record the handler cannot read never reaches
+   the chat history window (the whole history unless the SYSTEM setting sets a count) and tiered (an open question in
+   the RFC, §11). A turn whose project record the handler cannot read never reaches
    Smart or the fallback (`ConversationHandler._unreadable_project_notice`).
 2. **History.** `_load_conversation_context` reads `history_session_id or session_id`; with `"full"` it skips the
-   `context_window` cut and `_apply_history_tier`, so every stored model turn is sent with its full text. A past turn
+   chat history window's cut and `_apply_history_tier`, so every stored model turn is sent with its full text. A past turn
    is one user message and one model message whose text is that turn's tool activity followed by its answer: no
    provider tool parts, so rotation between turns keeps working.
 3. **Static prompt.** `ProjectPromptService.load` gives the project block, appended as one `extra_static_blocks` entry

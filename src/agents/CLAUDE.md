@@ -35,7 +35,8 @@ conventions and per-agent traps. What an agent does lives in `docs/` (map below)
 - Structured-output agents follow the Agent Output Format Standards in [`src/adapters/CLAUDE.md`](../adapters/CLAUDE.md)
   (OUTPUT_FORMAT token, `_parse_response`, retry).
 - Tunables live in `src/infrastructure/agent_config.py` as typed dataclasses read as class constants
-  (`CONTEXT_WINDOW = QUICK.context_window`); provider selection is separate (`AgentProviderStrategy` in
+  (`MAX_DELEGATION_TURNS = QUICK.max_delegation_turns`); the chat history window is not one of them but the SYSTEM
+  setting `chat_history_window`, passed by the factory; provider selection is separate (`AgentProviderStrategy` in
   `src/services/agent_context_builder.py`).
 - **The breaker counts raises, not failure answers:** `BaseAgent._run_retry_loop` calls `record_success` whenever
   `execute` returns, an `AgentResponse.failure` included. An agent that turns its own errors into a failure response

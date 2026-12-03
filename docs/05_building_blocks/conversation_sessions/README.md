@@ -52,7 +52,9 @@ pipeline must never have to know about platforms, threads or retries.
    thread inside a channel is not modelled: a thread reply is simply the next message in the feed.
 2. **A turn is saved as a pair.** The user's words are kept as written. The bot's answer is kept twice: in full, and as
    a short summary written for the purpose. Recent turns are shown to the model in full and older ones as summaries, so
-   the window stays cheap and still useful. If the summary cannot be made, the full text is kept instead.
+   the window stays cheap and still useful. If the summary cannot be made, the full text is kept instead. With each new
+   message the bot reads the whole session again, so every message that has not yet been handed to memory is in view;
+   the system can narrow this to a number of latest messages, but by default it does not.
 3. **Everything the bot says in a channel counts.** Reminders, the morning mail review, call summaries and saved memory
    notes are messages in the same session, because the user will refer to them in their next sentence.
 4. **The window slides.** When a session grows past its threshold, the oldest messages form a batch. The batch is queued
