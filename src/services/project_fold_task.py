@@ -480,7 +480,7 @@ class ProjectFoldTask:
         for ledger in template.registries():
             text = registry_texts[ledger.path]
             registry_defects += check_registry(text, ledger, seen=fold.baseline.texts.get(ledger.path),
-                                               today=fold.fold_date)
+                                               today=fold.fold_date, live_paths=fold.project_paths)
             records[ledger.path] = tuple((r.record_id, r.fields) for r in read_registry(text, ledger)
                                          if r.fields is not None)
         views = code_views(state_text, template, None, fold.fold_date, records, fold.slug)

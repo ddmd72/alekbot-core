@@ -37,8 +37,9 @@ duplicates.
 - Update a record by replacing its line in place, never by adding a second line with its id.
 - Status is the word active while the thing matters to the work and the word inactive once it no longer does,
   lower-case and alone; the merged form is code's, written only by a merge at the fold. Never delete a record:
-  code puts a deleted line back. When you find two records of one thing, keep using the older id and leave both
-  lines; the fold merges them.
+  code puts a deleted line back. A record goes only together with its file, on the owner's request, as "Looking
+  things up" in the project's common text describes. When you find two records of one thing, keep using the older id
+  and leave both lines; the fold merges them.
 - Wherever else the project's files mention a catalogued thing - a note, another record - give its id next to its
   name, so the record stays the one place its details live. In what you say to the owner, ids are not needed.
 

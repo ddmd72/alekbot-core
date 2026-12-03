@@ -17,7 +17,10 @@ record a check flagged (a line that does not parse, a repeated id, a review date
 Ids are canonical (`CH1`, never `CH01`); `-` written as a value means empty, as it reads back.
 
 `seen` is the file as the previous fold left it (None before the first fold); it is what "since the previous fold"
-means. A record seen then and gone now is restored with a warning. An append-only row edited since is restored and is
+means. A record seen then and gone now is restored with a warning, except a catalogue record whose `workspace:` ref
+names a file that is no longer in the project's folder (`live_paths`): the agent deleted the file on the owner's
+request and removed its record with it, so the record stays removed, with no warning (`gone_file_ids`; None for
+`live_paths` restores every record as before). An append-only row edited since is restored and is
 a violation until a row new since the previous fold `corrects` it: the violation quotes the edit, so the fold can add
 that correcting row (§5.7: a correction is a new row). Fields code owns (review's box, due, lapses) always come from
 the seen record and the code step: whatever the agent or the fold wrote there is replaced with the seen value (a
@@ -33,7 +36,7 @@ leads another line. A defect the fold's own edits would bring is a violation.
 
 Checks on the result (`check_registry`): every non-blank line that is not a `#` heading is a record; ids unique and
 canonical; every record line parses in the declared fields; a `merged→` id names another live record (no chains, no
-cycles); no seen id vanished and no append-only row changed (code guards); no review dated after the fold; a
+cycles); no seen id vanished (but a record that went with its file) and no append-only row changed (code guards); no review dated after the fold; a
 catalogue record new since the previous fold whose name or alias (aliases split at `;` or `,`) equals another live
 record's is a likely duplicate (merge it); a chronology row's `corrects`/`contradicts` (any case) names an existing row.
 
@@ -43,7 +46,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date
 from enum import Enum
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Collection, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from .project_checks import FoldCheck, FoldViolation, warning
 from .project_template import (
@@ -69,6 +72,8 @@ from .project_views import LEITNER_INTERVALS_DAYS, Record, leitner_step
 from .ui_messages import UIMessage
 
 ALIAS_SEPARATOR = "; "
+REF_FIELD = "ref"
+WORKSPACE_REF = "workspace:"
 INACTIVE_STATUS = "inactive"
 REVIEW_RESULT_FIELDS = ("last_reviewed", "last_result")
 _RECORD_ID = re.compile(r"[A-Z]{1,3}[1-9]\d*")
@@ -169,10 +174,11 @@ def read_registry(text: str, ledger: LedgerFile) -> List[RegistryRecord]:
 
 
 def apply_registries(template: ProjectTemplate, inputs: Mapping[str, RegistryInput], edits: Sequence[RecordEdit],
-                     fold_date: date) -> RegistryResult:
+                     fold_date: date, *, live_paths: Optional[Collection[str]] = None) -> RegistryResult:
     """Apply the fold's record edits to every registry of the template (those with fields), with the code repairs,
     the Leitner step and the checks. Raises ValueError when a registry of the template has no input: the runner must
-    pass every one, or an edit would be applied to an empty file and overwrite the real one."""
+    pass every one, or an edit would be applied to an empty file and overwrite the real one. `live_paths`: the live
+    files of the project's folder (`gone_file_ids`); None restores every removed record."""
     violations: List[FoldViolation] = []
     warnings: List[FoldViolation] = []
     routed: Dict[str, List[RecordEdit]] = {}
@@ -202,9 +208,10 @@ def apply_registries(template: ProjectTemplate, inputs: Mapping[str, RegistryInp
         current, moved = _quarantine(given.current.split("\n"), ledger, seen, warnings)
         log_lines.extend(template.log_line_format.render(fold_date, QUARANTINED_TAG, f"{ledger.path}: {line}")
                          for line in moved)
-        lines = _apply_one(ledger, current, seen, routed.get(ledger.path, []), fold_date, violations, warnings)
+        lines = _apply_one(ledger, current, seen, routed.get(ledger.path, []), fold_date, violations, warnings,
+                           live_paths)
         text = "\n".join(lines)
-        violations.extend(check_registry(text, ledger, seen=seen, today=fold_date))
+        violations.extend(check_registry(text, ledger, seen=seen, today=fold_date, live_paths=live_paths))
         if text != given.current:
             texts[ledger.path] = text
         records[ledger.path] = tuple((r.record_id, r.fields) for r in read_registry(text, ledger)
@@ -214,9 +221,9 @@ def apply_registries(template: ProjectTemplate, inputs: Mapping[str, RegistryInp
 
 
 def check_registry(text: str, ledger: LedgerFile, *, seen: Optional[str] = None,
-                   today: Optional[date] = None) -> List[FoldViolation]:
+                   today: Optional[date] = None, live_paths: Optional[Collection[str]] = None) -> List[FoldViolation]:
     """The checks of one registry text (see the module docstring); `seen` as for `RegistryInput`; `today` (the fold
-    day) bounds a review's date."""
+    day) bounds a review's date; `live_paths` as for `apply_registries` (a record gone with its file never vanished)."""
     violations: List[FoldViolation] = []
     path = ledger.path
     pattern = ledger.record_pattern()
@@ -264,9 +271,10 @@ def check_registry(text: str, ledger: LedgerFile, *, seen: Optional[str] = None,
                         FoldCheck.CHRONOLOGY_REF_UNKNOWN,
                         f"{path}: {record.record_id} names {target}, which is not a row of this file"))
     if seen is not None:
-        seen_lines = _first_lines(read_registry(seen, ledger))
+        seen_records = read_registry(seen, ledger)
+        seen_lines = _first_lines(seen_records)
         now_lines = _first_lines(records)
-        for record_id in sorted(set(seen_lines) - set(now_lines)):
+        for record_id in sorted(set(seen_lines) - set(now_lines) - gone_file_ids(seen_records, ledger, live_paths)):
             violations.append(FoldViolation(
                 FoldCheck.REGISTRY_ID_VANISHED, f"{path}: {record_id} was there at the previous fold and is gone; "
                 "a record is never deleted"))
@@ -279,6 +287,23 @@ def check_registry(text: str, ledger: LedgerFile, *, seen: Optional[str] = None,
     if ledger.role is RegistryRole.CATALOGUE:
         violations.extend(_duplicate_names(records, ledger, seen))
     return violations
+
+
+def gone_file_ids(seen_records: Sequence["RegistryRecord"], ledger: LedgerFile,
+                  live_paths: Optional[Collection[str]]) -> Set[str]:
+    """The ids of the records as the previous fold left them whose `workspace:` ref names a file that is not among
+    `live_paths` (the live files of the project's folder): a record removed together with its deleted file stays
+    removed. Empty when `live_paths` is None (no listing: every removed record is restored) or the registry has no
+    `ref` field; a ref to anything else (a drive file, a web page) never counts."""
+    if live_paths is None or ledger.field(REF_FIELD) is None:
+        return set()
+    live = set(live_paths)
+    gone: Set[str] = set()
+    for record in seen_records:
+        ref = (record.fields or {}).get(REF_FIELD, "").strip()
+        if ref.startswith(WORKSPACE_REF) and ref[len(WORKSPACE_REF):].strip() not in live:
+            gone.add(record.record_id)
+    return gone
 
 
 def chronology_references(line: str, ledger: LedgerFile) -> List[Tuple[str, str]]:
@@ -468,7 +493,8 @@ def _canonical_seen(seen_text: Optional[str], ledger: LedgerFile) -> Optional[st
 
 
 def _apply_one(ledger: LedgerFile, current: List[str], seen_text: Optional[str], edits: Sequence[RecordEdit],
-               fold_date: date, violations: List[FoldViolation], warnings: List[FoldViolation]) -> List[str]:
+               fold_date: date, violations: List[FoldViolation], warnings: List[FoldViolation],
+               live_paths: Optional[Collection[str]] = None) -> List[str]:
     seen_records = read_registry(seen_text, ledger) if seen_text is not None else []
     lines_by_id = _first_lines(seen_records)
     seen_values: Dict[str, List[str]] = {}
@@ -477,7 +503,8 @@ def _apply_one(ledger: LedgerFile, current: List[str], seen_text: Optional[str],
         if values is not None:
             seen_values[record_id] = values
     seen = _Seen(lines=lines_by_id, values=seen_values)
-    lines, edited = _restore(current, ledger, seen.lines, warnings)
+    lines, edited = _restore(current, ledger, seen.lines, warnings,
+                             gone_file_ids(seen_records, ledger, live_paths))
     flagged = _flagged(lines, ledger, fold_date)
     for edit in edits:
         lines = _apply_edit(lines, ledger, edit, fold_date, seen, flagged, violations)
@@ -490,13 +517,16 @@ def _apply_one(ledger: LedgerFile, current: List[str], seen_text: Optional[str],
     return lines
 
 
-def _restore(lines: List[str], ledger: LedgerFile, seen: Mapping[str, str],
-             warnings: List[FoldViolation]) -> Tuple[List[str], Dict[str, List[str]]]:
-    """Put back a record removed since the previous fold (a warning) and an edited append-only row (its edit is
-    returned, to be corrected by a new row)."""
+def _restore(lines: List[str], ledger: LedgerFile, seen: Mapping[str, str], warnings: List[FoldViolation],
+             gone: Collection[str] = ()) -> Tuple[List[str], Dict[str, List[str]]]:
+    """Put back a record removed since the previous fold (a warning), except one in `gone` (removed with its deleted
+    file: it stays removed, no warning), and an edited append-only row (its edit is returned, to be corrected by a new
+    row)."""
     edited: Dict[str, List[str]] = {}
     for record_id, seen_line in seen.items():
         positions = _positions(lines, ledger, record_id)
+        if not positions and record_id in gone:
+            continue
         if not positions:
             lines.insert(_insert_at(lines, ledger), seen_line)
             warnings.append(warning(

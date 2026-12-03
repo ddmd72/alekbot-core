@@ -32,8 +32,9 @@ word for word has to survive word for word, and the conversation does not: after
 Save it as a file with the workspace tool, under materials/, and name its path in your answer, so the fold links it;
 the notes' folder holds the notes only, since the fold may append to any file there.
 
-Keep every file of the project where it is, under its name: the project's records and its archive refer to files by
-path, so a deleted or renamed file breaks them.
+Keep every file of the project where it is, under its name, unless the owner asks for its deletion ("Looking things
+up" says how): the project's records and its archive refer to files by path, so a file deleted or renamed on your own
+initiative breaks them.
 
 ## When the work calls for a module
 
@@ -89,6 +90,15 @@ next response, all of them in it, because a row names the path its copy reported
 row. The workspace carries out the calls of one response in the order you wrote them, so two edits of one file both
 land, the second on the result of the first; a line number counts the lines as you last saw them, so an insert by line
 number comes before any other edit of that file.
+
+The owner may ask in this channel to delete a file of the project he no longer wants, and his word is enough: a stale
+file only misleads later sessions. Only a file under materials/ or files/ can go; the files code keeps for itself
+refuse it, and a name that fits more than one file is a question for him, never a guess. A deleted file takes its
+record in the materials catalogue with it, so the catalogue never offers a material that is gone; code keeps such a
+record removed. The deletes follow the rule above: all of them in one response, the records in the next, and a delete
+that was refused keeps its record and is reported to him as failed. The transcript archive keeps its links as they
+are, since it is the record of what was said. A deleted file can be brought back with the workspace tool's history and
+restore.
 
 ## Other people in the channel
 

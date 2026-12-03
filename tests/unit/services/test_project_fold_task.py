@@ -1191,6 +1191,27 @@ async def test_a_material_ref_to_no_file_fails_its_check_and_the_fold_answers_ag
     assert await world.store.get_pending_fold(U, SLUG) is None
 
 
+async def test_a_material_removed_with_its_deleted_file_stays_removed_and_one_whose_file_lives_comes_back(kit_db):
+    """The owner had a material deleted and its record removed: the next fold keeps it removed and warns no one. A
+    record removed while its file still exists is put back, with the warning, as before."""
+    world = await _world(kit_db, modules=(MATERIALS_MODULE,))
+    world.ws.seed(U, BASE + "materials/one.md", "Text one.\n")
+    world.ws.seed(U, BASE + "materials/two.md", "Text two.\n")
+    two = _material_row(BASE + "materials/two.md").replace("MA1 · Material one", "MA2 · Material two")
+    world.ws.seed(U, MATERIALS, MATERIAL_HEADING + _material_row(BASE + "materials/one.md") + two)
+    world.answers = [_quiet()]
+    assert (await world.deliver())[0]["status"] == "folded"
+
+    world.ws.drop_live(BASE + "materials/one.md")              # deleted on the owner's request, row removed with it
+    world.ws.seed(U, MATERIALS, MATERIAL_HEADING)               # MA2 removed while its file lives
+    await world.turns(1, at=T0 + timedelta(minutes=30))
+    world.answers = [_quiet()]
+    assert (await world.deliver())[0]["status"] == "folded"
+    assert world.live(MATERIALS) == MATERIAL_HEADING + two
+    [(kind, fields)] = [(m, f) for m, f in world.notices if m is UIMessage.PROJECT_FOLD_WARNINGS]
+    assert "MA2" in str(fields) and "MA1" not in str(fields)
+
+
 async def test_without_a_ref_field_the_project_folder_is_not_listed(kit_db, monkeypatch):
     world = await _world(kit_db)
     listed: List[str] = []

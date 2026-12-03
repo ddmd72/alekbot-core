@@ -242,6 +242,12 @@ anything landed, the baseline at the cut): `decisions/project_fold_data_safety.m
   previous fold (`seen`), must name a live file of the project's folder (`MATERIAL_REF_MISSING`). The fold task lists
   the folder (`ProjectFoldFiles.live_paths`) only when a catalogue has a `ref` field, at the call and again at a
   re-apply (not stored on the pending fold): a file removed in between fails the re-apply's base check.
+- *A material deleted with its record.* Code restores a registry record removed since the previous fold, except a
+  catalogue record whose `workspace:` ref (as the previous fold left it) names no file of that same listing: the owner
+  had the file deleted and the agent removed its record with it (`project_registry.gone_file_ids`), so it stays
+  removed, with no warning and no `REGISTRY_ID_VANISHED`; the `views` pre-check uses the same listing. No extra read:
+  no listing (no `ref` field) restores every record as before; a drive or web ref is always restored. The procedure is
+  in `common/SKILL.md` ("Looking things up"); the archive keeps its links.
 
 **Owner notices.** A successful fold posts nothing into the workroom unless it has something to tell. Notices go
 through `UserNotificationService.notify_ui_notice` with the project's bound channel as the override (read with the

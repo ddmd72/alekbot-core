@@ -108,6 +108,8 @@ from .project_owner_text import OwnerTextProposal, parse_owner_drafts
 from .project_thread_note import THREAD_MAX_CHARS
 from .ui_messages import UIMessage
 from .project_registry import (
+    REF_FIELD,
+    WORKSPACE_REF,
     RecordEdit,
     RegistryInput,
     apply_registries,
@@ -160,8 +162,6 @@ DECISION_TAG = "decision"
 ACCEPTED_PROPOSAL = "accepted your proposal:"
 BASIS_FIELD = "basis"
 HUB_NOTE_FIELD = "note"
-REF_FIELD = "ref"
-WORKSPACE_REF = "workspace:"
 NOTE_BATCH_STAMP = "### {date} (fold)"
 # The owner's words quoted in a decision's basis: straight, curly, guillemet or low-high quotation marks.
 _QUOTED = re.compile(r'"([^"]+)"|\u201c([^\u201d]+)\u201d|\u00ab([^\u00bb]+)\u00bb'
@@ -285,7 +285,7 @@ def apply_fold(previous_state: str, fold: FoldOutput, template: ProjectTemplate,
     `project_paths` the workspace paths of the live files of the project's folder, which a `workspace:` ref names. None
     leaves the check that reads it out (a caller with no session or no listing). `closing` marks the fold that follows
     the owner's close: any other fold may not propose a status of the template's `close_statuses`."""
-    registry = apply_registries(template, registries or {}, fold.records, fold_date)
+    registry = apply_registries(template, registries or {}, fold.records, fold_date, live_paths=project_paths)
 
     def views(state_text: str) -> Dict[str, str]:
         return _view_texts(state_text, template, fold.status, fold_date, registry.records,
