@@ -107,7 +107,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
 - `$skill delete NAME` — supprime une de tes compétences.
 
 ## Drive
-- `$drive-notes erase-all` — efface définitivement tout ce que tu m'as dit sur tes fichiers, avec son historique. Je réponds d'abord par une commande de confirmation ; renvoie-la pour effacer. Pour que j'oublie ce que tu as dit sur un seul fichier, demande-le-moi simplement : j'envoie la commande de confirmation pour ce fichier de la même façon.
+- `$drive-notes erase-all` — efface définitivement tout ce que tu m'as dit sur tes fichiers, avec son historique. Je réponds d'abord par une commande de confirmation ; renvoie-la pour effacer. Pour que j'oublie ce que tu as dit sur un seul fichier, demande-le-moi simplement : j'envoie la commande de confirmation pour ce fichier de la même façon. Pour confirmer l'effacement d'un seul fichier, renvoie `$drive-notes erase CODE`.
 
 ## Chats et notifications
 - `$primary` — fait de ce chat celui où arrivent les rappels, les revues quotidiennes et les alertes. Utilise-la quand ils arrivent au mauvais endroit. Un chat lié à un agent ou à un projet ne peut pas être principal.
@@ -122,6 +122,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
 - Modules, à la création (`$project NAME TYPE MODULE ...`) ou plus tard (`$project add MODULE`) : `catalogue:kind=people,fields=role,contact` tient une fiche par chose nommée d'un même genre (personnes, sources, termes) avec les champs que tu choisis ; `learning` tient le matériel à réviser et les erreurs à ne plus faire.
 - `$project` — quel projet ce canal contient ; `$project list` (dans ton chat principal) — tes projets, les types et les modules.
 - `$project help` — dans n'importe quel chat, Telegram compris : la courte liste des commandes `$project` et un lien vers la section du guide sur les projets, qui les explique pas à pas.
+- `$project save CODE` — enregistre un changement de projet que j'ai proposé (un nouveau texte du brief ou des règles du projet, par exemple) ; le code vient avec ma proposition, et rien ne change tant que tu ne l'envoies pas.
 - `$project NAME` dans un autre canal — y déplace un projet ; la conversation continue.
 - `$project off` — le canal redevient un chat ordinaire ; le projet et ses fichiers restent. Dans un canal de projet, `$new` verse la conversation jusqu'ici dans les fichiers du projet et commence une nouvelle étape.
 - Un projet a d'abord besoin de ton chat principal : envoie-y `$primary` (tes messages directs avec moi, par exemple). Les rappels, les revues quotidiennes et les alertes y vont, jamais dans un canal de projet, que lisent les personnes que tu invites.
