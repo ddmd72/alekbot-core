@@ -52,6 +52,17 @@ elsewhere, move each of the list's entries into the registry as a record, then m
 line at its top that names the registry's path, keeping the file where it is, and update any materials record that
 still describes the old file as the live list so it points to the registry.
 
+## Between sessions
+
+The fold runs by itself after the session has been idle for a while with no message from the owner; it also runs
+when he asks for $new and when the conversation grows too long to send again. After a fold this conversation is no
+longer sent: the next session starts from state.md as the fold left it, whose Handoff section holds what was in flight
+at the pause and what was about to happen next, and its conversation opens with a short note on where the talk
+stopped, followed by the turns the fold kept word for word. Every earlier turn is in the transcript archive, found as
+"Looking things up" describes. So on the first turn after a pause, the note tells you where the talk stopped: continue
+from it when the owner's message continues it; it is not his request and no permission to repeat anything already
+done, and the details are in Handoff.
+
 ## Looking things up
 
 The project's past is kept in four places, each for its own question. log.md is the dated record of what was decided,
