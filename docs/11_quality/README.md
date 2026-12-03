@@ -92,10 +92,11 @@ reads that result together with the providers' changelogs and notices.
 ## The personal-data gate on a public repository
 
 The repository is public, and the system is a personal exocortex. So every example in code, tests, prompts and
-documents is invented, taken from an invented cast of people and places. A gate checks every commit and every pull
-request for personal data. In CI it runs a private denylist that never enters the repository and prints only counts.
-A model-based review of the meaning runs locally before every push, and its findings stay local; nothing is pushed
-until it is clean.
+documents is invented, taken from an invented cast of people and places. CI checks every pull request for personal data
+against a private denylist that never enters the repository and prints only counts. On commits the same check runs
+only as an optional local hook that a developer turns on. A model-based review of the meaning is a required step of the
+working procedure before every push; it is run by hand locally, no hook enforces it, and its findings stay local.
+Nothing is pushed until it is clean.
 
 ## Documentation kept current
 
@@ -107,11 +108,12 @@ symbol such a document names exists. Every two weeks an audit picks the engineer
 since their last audit, plus the one audited longest ago; a writer rewrites each and an independent verifier checks
 every claim against the code ([decision](../04_solution_strategy/decisions/living_docs_contract.md)).
 
-Human pages, like this one, name what they are about but are not checked on every pull request, because the ideas
-they carry change more slowly than code. Other checks keep them honest. A lint keeps them human: no code, file paths,
-model ids or prices outside the final reading list. Their links must resolve. A "the system grew" check computes the
-major units of the code (entry points, agents, adapter and service packages, web apps) and fails when one of them is
-named by no page, so a new part of the system cannot arrive without a page that explains it. And a new decision record
+Human pages, like this one, name what they are about, but a code change is not required to change them, because the
+ideas they carry change more slowly than code. Other checks run on every pull request, docs-only ones included, and keep
+them honest. A lint keeps them human: no code, file paths, model ids or prices outside the final reading list. Their
+links must resolve. A "the system grew" check computes the major units of the code (entry points, agents, adapter and
+service packages, web apps) and fails when one of them is named by no human page and no engineering reference, so a new
+part of the system cannot go unmentioned in the documentation. And a new decision record
 must name the human page it changes, changed in the same pull request, or say that it touches none and why. Last, the
 meaning of the pages can drift while every word still passes these checks, so once a month a reader who knows only the
 human pages answers a fixed set of the owner's questions, an independent verifier checks each answer against the code,

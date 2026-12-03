@@ -98,8 +98,9 @@ to the whole drive restarts the enumeration.
 
 **Detaching.** The connection ends first. The primary passes to a drive the person names as heir, or becomes empty;
 the system never picks one. Then the drive's notes are archived, the grant is removed, but only if no other live
-connection uses it, and the index is purged by the indexer. Every step after the first can be repeated, so an
-interrupted detach finishes on the next run. **Removed:** the index and the grant. **Archived, not deleted:** the
+connection uses it. The indexer deletes the index when the 24-hour window ends. Every step after the first can be
+repeated, so an interrupted detach finishes on the next run. **Removed at once:** the grant.
+**Archived, not deleted:** the
 notes, which stay findable through the deleted-files search. **Kept for 24 hours, then deleted:** the index and the
 transcripts that belong to the drive (see the next paragraph). **Kept:** the note history, and of course everything on
 the drive itself.
