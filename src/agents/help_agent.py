@@ -53,7 +53,10 @@ def _addresses(page_url: str, lang: Optional[str]) -> str:
     guide = guide_for("en")
     base = f"{page_url}?lang={lang}" if lang else page_url
     lines = [f"- {guide.title}: {base}"]
-    lines.extend(f"- {section.title}: {base}#{section.id}" for section in guide.sections)
+    for section in guide.sections:
+        lines.append(f"- {section.title}: {base}#{section.id}")
+        # One address per subsection (a group label has none), so an answer can link the exact place.
+        lines.extend(f"- {section.title} › {sub.title}: {base}#{section.id}/{sub.id}" for sub in section.subsections())
     return "\n".join(lines)
 
 

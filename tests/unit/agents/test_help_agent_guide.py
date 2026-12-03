@@ -3,7 +3,7 @@ from unittest.mock import MagicMock
 
 from src.agents.help_agent import HelpAgent
 from src.domain.agent import AgentConfig, AgentIntent, AgentMessage
-from src.domain.user_guide import SECTION_IDS
+from src.domain.user_guide import SECTION_IDS, GuideGroup
 from src.locales.user_guide import guide_for
 from src.utils.capabilities import CAPABILITIES_TEXT
 
@@ -80,3 +80,18 @@ async def test_an_unknown_or_missing_language_adds_no_lang_parameter():
 
 async def test_a_lang_without_a_page_adds_nothing():
     assert "?lang=" not in await _result_in("uk", page_url=None)
+
+
+async def test_every_subsection_has_its_own_address_after_its_section_and_no_group_has_one():
+    text = await _result_in("fr")
+    guide = guide_for("en")
+    lines = text.splitlines()
+    for section in guide.sections:
+        section_line = lines.index(f"- {section.title}: {_PAGE}?lang=fr#{section.id}")
+        expected = [f"- {section.title} › {sub.title}: {_PAGE}?lang=fr#{section.id}/{sub.id}"
+                    for sub in section.subsections()]
+        assert lines[section_line + 1:section_line + 1 + len(expected)] == expected
+    projects = next(s for s in guide.sections if s.id == "projects")
+    assert len(projects.subsections()) == 21
+    for group in (p for p in projects.parts if isinstance(p, GuideGroup)):
+        assert f"› {group.title}:" not in text
