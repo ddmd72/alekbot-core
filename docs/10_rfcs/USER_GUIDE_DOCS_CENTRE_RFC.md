@@ -1,6 +1,6 @@
 # RFC: The user guide as a docs centre — sections with subsections, a home view and search
 
-**Status:** Proposed (2026-12-03)
+**Status:** Implemented (2026-12-03)
 **History:** a point-in-time design record; the guide's single-source decision: `decisions/user_guide_single_source.md`
 Approved mockup (owner, 2026-12-03): a clickable prototype on the guide's real text; its layout, search and home view
 are the spec of §5–§6. Slices and file anchors: the private delivery plan.
