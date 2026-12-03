@@ -45,9 +45,9 @@ an empty database.
 ## Levels have different reach
 
 Not every setting makes sense at every level. Some belong to the whole system only, such as the access list or the size
-of a conversation window. Some are only meaningful for a whole account, such as the cost alert. And some are a person's
-own decision, such as their personal consents and languages: they are outside this hierarchy, and nobody else may write
-them.
+of a conversation window. Some can be set only for the system or a whole account, never for one person, such as the
+cost alert. And some are a person's own decision, such as their personal consents and languages: they are outside this
+hierarchy, and nobody else may write them.
 
 Prompts and system skills have their own storage and their own override rules (see
 [prompts as data](prompts_as_data.md)); they are not part of this hierarchy.

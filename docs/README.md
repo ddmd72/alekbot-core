@@ -58,8 +58,8 @@ describes, or when a decision changes a principle and the page is not told.
 - **Decision records name the page they touch.** A new decision record carries a line saying which human page it
   changes, or why it changes none, and the named page must change in the same pull request.
 - **The system-grew check** computes the major parts of the system from the repository (each service, each agent,
-  each adapter and service package, each web app) and fails when a part is named by no page, so a new part cannot
-  arrive without a home in these pages.
+  each adapter and service package, each web app) and fails when a part is named by no human page and no
+  engineering reference, so a new part cannot go unmentioned in the documentation.
 - **A monthly newcomer audit**: a reader with no prior context tries to answer a set of the owner's questions from the
   human pages alone, the answers are checked against the code, and the pages that failed are rewritten
   ([the procedure](./11_quality/NEWCOMER_AUDIT.md)).
