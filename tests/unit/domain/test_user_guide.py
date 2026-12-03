@@ -17,13 +17,13 @@ _DIAGRAM = CaseDiagram(
 
 
 def _guide() -> UserGuide:
-    one = GuideSection(id="one", emoji="🅰", title="Section one", blocks=(
+    one = GuideSection(id="one", emoji="🅰", title="Section one", summary="Summary one", blocks=(
         Paragraph("Text with **bold** and `code`."),
         Bullets(("Item A", "Item B")),
         Steps(("Step A", "Step B", "Step C")),
         Table(headers=("H1", "H2"), rows=(("Cell A", "Cell B"), ("Cell C", "Cell D"))),
     ))
-    two = GuideSection(id="two", emoji="🅱", title="Section two", blocks=(
+    two = GuideSection(id="two", emoji="🅱", title="Section two", summary="Summary two", blocks=(
         PlaceCards(headers=("P1", "P2", "P3", "P4"),
                    cards=(PlaceCard(name="Place A", holds="Holds A", lifetime="Life A", writer="Writer A",
                                     emoji="📦"),)),
@@ -35,8 +35,14 @@ def _guide() -> UserGuide:
         _DIAGRAM,
     ))
     chrome = GuideChrome(back_to_cabinet="Back", contents="Contents", copy="Copy", copied="Copied",
-                         file_link_line="Page: {url}")
-    return UserGuide(language="xx", title="Guide title", sections=(one, two), chrome=chrome)
+                         file_link_line="Page: {url}", home="Home", search="Search", lead="Lead",
+                         start_here="Start here", i_want="I want", all_sections="All sections", in_short="In short",
+                         on_this_page="On this page", common_commands="Common commands", expand_all="Expand all",
+                         collapse_all="Collapse all", previous="Previous", next="Next", found="Found: {n}",
+                         quick_answer="quick answer", nothing_found="Nothing for {q}", ask_bot="Ask the bot",
+                         copy_question="Copy the question", try_shorter="Try shorter")
+    return UserGuide(language="xx", title="Guide title", sections=(one, two), chrome=chrome,
+                     start=(), quick_answers=(), common_commands=())
 
 
 def test_markdown_lays_out_title_sections_and_list_blocks():
