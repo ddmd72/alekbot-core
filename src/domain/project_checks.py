@@ -92,6 +92,8 @@ class FoldCheck(str, Enum):
     AGENDA_RETIRE_NO_REASON = "agenda_retire_no_reason"
     # --- a final status comes only from the owner's close
     STATUS_SET_BY_CLOSE_ONLY = "status_set_by_close_only"
+    # --- the note on where the conversation stopped: sent with every message of the next generation
+    THREAD_TOO_LONG = "thread_too_long"
 
 
 @dataclass(frozen=True)

@@ -1245,3 +1245,48 @@ async def test_a_fold_whose_call_spans_the_close_stores_nothing(kit_db):
     project = await world.project()
     assert (project.pending_fold_id, project.session.generation) == (None, 0)
     assert world.fold_versions(STATE) == []
+
+
+# --- the thread: where the conversation stopped, the next generation's note -------------------------------------------
+
+THREAD = "The owner said the venue changed; the bot updated D1. Whether to tell the members is open."
+
+
+async def test_the_cut_stores_the_folds_thread_for_the_next_generation_and_a_fold_without_one_clears_it(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold(thread=f" {THREAD} ")]
+    assert (await world.deliver())[0]["status"] == "folded"
+    project = await world.project()
+    assert (project.session.generation, project.session.thread) == (1, THREAD)
+    assert THREAD not in world.live(STATE) and THREAD not in world.live(LOG)
+
+    await world.turns(1, at=T0 + timedelta(minutes=30))
+    world.answers = [_quiet()]                                 # a fold of a token that writes no thread yet
+    assert (await world.deliver())[0]["status"] == "folded"
+    project = await world.project()
+    assert (project.session.generation, project.session.thread) == (2, "")
+
+
+async def test_the_next_fold_never_reads_the_note_as_the_owners_words(kit_db):
+    """The note opens the next generation's history, but it is no turn: a decision quoting it is refused like a quote
+    of nobody, and the folded turns are the owner's turns alone."""
+    world = await _world(kit_db)
+    world.answers = [_fold(thread=THREAD)]
+    assert (await world.deliver())[0]["status"] == "folded"
+    await world.turns(1, at=T0 + timedelta(minutes=30))
+    quote = _quiet(items=[{"op": "add", "id": "D2",
+                           "text": 'tell the members · 2026-11-02 · "Whether to tell the members is open"'}],
+                   log=["- 2026-11-02 [decision] D2 tell the members"])
+    world.answers = [quote, quote]
+    assert await world.deliver() == ({"status": "retry"}, 503)
+    assert world.calls[1]["seqs"] == [3]
+    assert "decision_quote_not_owners" in world.calls[2]["blocks"]["check_failures"]
+
+
+async def test_a_closing_fold_stores_no_thread(kit_db):
+    world = await _world(kit_db)
+    await world.store.archive_project(U, SLUG, _closed("dropped"))
+    world.answers = [_fold(status="active", thread=THREAD)]
+    assert await world.deliver("close") == ({"status": "folded"}, 200)
+    project = await world.project()
+    assert (project.session.generation, project.session.thread) == (1, "")

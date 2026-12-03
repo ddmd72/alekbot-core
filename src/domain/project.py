@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .llm import Message, MessagePart
+from .project_thread_note import thread_note_message
 from .user import PerformanceTier
 
 PROJECT_SESSION_PREFIX = "project:"
@@ -109,6 +110,10 @@ class ProjectSessionState(BaseModel):
     # Bumped each time the owner's save of the Brief replaces this generation's snapshot between folds
     # (`ProjectStorePort.replace_state_snapshot`), so the project block is rebuilt from the next message.
     snapshot_revision: int = 0
+    # Where the conversation stopped when the previous generation was cut: the fold's `thread`, written by the cut
+    # that started this generation (every cut writes it, "" when the fold wrote none), rendered as the first message
+    # of this generation's history (`generation_history`, `project_thread_note`). No turn: no seq, no owner mark.
+    thread: str = ""
 
     def current_seqs(self) -> List[int]:
         """The seqs of the current generation in order: the kept turns, then `active_from_seq` .. `next_seq - 1`."""
@@ -396,6 +401,8 @@ class SessionCut(BaseModel):
     kept_seqs: List[int] = Field(default_factory=list)
     state_snapshot: str = ""
     registry_baseline: Dict[str, str] = Field(default_factory=dict)
+    # The next generation's note on where the conversation stopped (`ProjectSessionState.thread`); "" for none.
+    thread: str = ""
 
 
 class RequestFrame(BaseModel):
@@ -437,6 +444,14 @@ def owner_words(parts: Sequence[str]) -> Tuple[str, List[str]]:
     the history reads, and the parts the turn keeps for the history, none when there is one (the text is that part)."""
     kept = [part for part in parts if part]
     return OWN_WORDS_JOIN.join(kept), (kept if len(kept) > 1 else [])
+
+
+def generation_history(thread: str, turns: List[ProjectTurn]) -> List[Message]:
+    """The history of a generation as every request of it sends it (Smart, the fold, the keep-alive): the note on where
+    the conversation stopped (`thread`, the generation's `ProjectSessionState.thread`) first, when there is one, then
+    the turns (`turns_to_history`). The note is no turn: it is never stored, numbered or read as the owner's words."""
+    note = thread_note_message(thread)
+    return ([note] if note is not None else []) + turns_to_history(turns)
 
 
 def turns_to_history(turns: List[ProjectTurn]) -> List[Message]:

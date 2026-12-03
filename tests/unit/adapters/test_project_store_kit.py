@@ -276,6 +276,30 @@ async def test_cut_is_compare_and_set_on_generation(kit):
     assert await kit.store.commit_cut("u1", "missing", cut) is False
 
 
+async def test_each_cut_writes_the_next_generations_thread_and_a_cut_without_one_clears_it(kit):
+    """The note on where the conversation stopped belongs to the generation its cut starts: stored on the session
+    record by the cut, read back with the session, and replaced by the next cut, "" included, so it never outlives
+    its generation. It is no turn: seqs and owner marks are untouched."""
+    await _three_turns(kit)
+    marks = {k: kit.records[REC]["session"].get(k) for k in ("next_seq", "last_owner_seq")}
+    require(await kit.store.save_pending_fold("u1", "demo-project", _fold("u1:demo-project:0", [], 4)) is not None,
+            "the first fold is stored")
+    assert await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id="u1:demo-project:0", expected_generation=0, active_from_seq=4, state_snapshot="# State v1",
+        thread="The owner asked for the venue list; three options went out.")) is True
+    session = await kit.store.load_session("u1", "demo-project")
+    assert session.project.session.thread == "The owner asked for the venue list; three options went out."
+    assert {k: kit.records[REC]["session"].get(k) for k in ("next_seq", "last_owner_seq")} == marks
+    assert session.turns == []
+
+    require(await kit.store.save_pending_fold("u1", "demo-project", _fold("u1:demo-project:1", [], 4,
+                                                                           generation=1)) is not None,
+            "the second fold is stored")
+    assert await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id="u1:demo-project:1", expected_generation=1, active_from_seq=4, state_snapshot="# State v2")) is True
+    assert (await kit.store.load_session("u1", "demo-project")).project.session.thread == ""
+
+
 async def test_an_append_racing_a_cut_lands_in_the_new_generation(kit):
     """A turn appended while the fold commits its cut: both read the record before either commits; the turn keeps its
     own seq, after the folded range, so it is in the new generation and in no fold."""

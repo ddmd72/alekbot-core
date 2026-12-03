@@ -849,6 +849,8 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                 "session.generation_key": self._draw_key(),    # a new generation, a new provenance key (§5.3)
                 "session.active_from_seq": cut.active_from_seq,
                 "session.kept_seqs": sorted(set(cut.kept_seqs)),
+                # Written by every cut, "" included, so a note never outlives the generation it was written for.
+                "session.thread": cut.thread,
                 "pending_fold_id": None,
             }
             switch = snap.to_dict().get("pending_execution")
