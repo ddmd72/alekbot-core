@@ -6,16 +6,18 @@ Why it exists. A project turn reads its history from the provider's prompt cache
 pause longer than the cache's lifetime the next turn writes the whole prefix again (system, tools, history). A request
 that READS the cached prefix refreshes its lifetime (Claude's 1-hour entries, OpenAI's 30-minute ones), for about 5% of
 the input price per token. So after an owner turn the keep-alive pings: one request that re-sends the last owner turn's
-prefix, shortly before the cache would expire, again at the same interval while the chain is before its deadline (the
-owner turn's time plus `CHAIN_SPAN`). The interval is the provider's own (`LLMPort.cache_keepalive_s`, carried by the
-request frame); a provider with none gets no ping.
+prefix, shortly before the cache would expire, again at the same interval for as many pings as the turn's cache
+schedule holds (`project_cache_schedule`: the rule the idle fold's delay comes from too), and never past the chain's
+deadline (the owner turn's time plus `CHAIN_SPAN`, a backstop). The interval is the provider's own
+(`LLMPort.cache_keepalive_s`, carried by the request frame); a provider with none gets no ping.
 
 One concept, several public names (the payload, its key, the answers), waived on purpose from the one-public-class
 rule, as `project_fold_task_keys` does.
 
 Public interface:
     KEEPALIVE_TASK, KEEPALIVE_DEADLINE_S, CHAIN_SPAN, KEEPALIVE_*  failure codes of the ping agent
-    KeepaliveStatus, KeepalivePing (.first(...), .from_payload(body), .next(), .dedup_key(), .to_payload())
+    KeepaliveStatus, KeepalivePing (.first(...), .from_payload(body), .has_next(), .next(), .dedup_key(),
+                                    .to_payload())
     is_cache_miss(read, written, uncached) -> bool
 """
 from datetime import datetime, timedelta, timezone
@@ -25,13 +27,15 @@ from typing import Any, Dict, Final, Mapping, Optional
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from .project import is_valid_slug, project_record_id
+from .project_cache_schedule import CACHE_WINDOW_S, cache_ttl_s, project_cache_schedule
 
 KEEPALIVE_TASK: Final[str] = "project_keepalive"
 # One read of a cached prefix: seconds, not minutes. Far below the Cloud Tasks default; set so a stuck call is cut.
 KEEPALIVE_DEADLINE_S: Final[int] = 300
-# How long after the last owner turn the chain keeps the cache warm (owner decision 2026-12-03: "2 hours of pause
-# covers 99 percent of the cases"). A ping is sent only while it falls before this deadline.
-CHAIN_SPAN: Final[timedelta] = timedelta(hours=2)
+# The window after the last owner turn the chain keeps the cache warm in (owner decision 2026-12-03: "2 hours of pause
+# covers 99 percent of the cases"; `project_cache_schedule.CACHE_WINDOW_S`). The schedule ends the chain inside it; the
+# deadline is the backstop: no ping is sent after it.
+CHAIN_SPAN: Final[timedelta] = timedelta(seconds=CACHE_WINDOW_S)
 
 # Why the ping agent sent nothing: the start of its failed response's error, as the fold's codes are.
 KEEPALIVE_NO_PROJECT = "keepalive_no_project"
@@ -102,6 +106,12 @@ class KeepalivePing(BaseModel):
 
     def past_deadline(self, now: datetime) -> bool:
         return now.timestamp() > self.deadline
+
+    def has_next(self) -> bool:
+        """True when the owner turn's cache schedule (`project_cache_schedule`, keep-alive on) holds a ping after this
+        one: the same rule that sets the idle fold's delay, so the chain ends where the fold expects the cache warm."""
+        schedule = project_cache_schedule(cache_ttl_s(self.interval_s), self.interval_s, keepalive_on=True)
+        return self.ping < len(schedule.ping_offsets_s)
 
     def next(self) -> "KeepalivePing":
         return self.model_copy(update={"ping": self.ping + 1})

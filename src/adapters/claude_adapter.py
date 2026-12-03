@@ -18,6 +18,7 @@ from ..ports.llm_port import (
     PROMPT_CACHE_BOUNDARY,
 )
 from ..domain.llm import CacheLifetime, FinishReason, USER_TURN_SYSTEM_ANCHOR, build_persona_anchor, own_words_end
+from ..domain.project_cache_schedule import PING_LEAD_S
 from ..domain.system_fingerprint import wrap_system
 from ..domain.user import PerformanceTier
 from ..domain.drive_image_mime import MAX_VISION_IMAGE_BYTES, VISION_MIME_TYPES
@@ -185,10 +186,11 @@ _CLAUDE_HAIKU_NATIVE_FORMATS = _CLAUDE_NATIVE_FORMATS[:-1] + (
     NativeFormat("application/pdf", _NATIVE_PDF_BYTES, 100),
 )
 
-# The project cache keep-alive (decisions/project_cache_keepalive.md): one hour, the `long` lifetime's TTL, less five
-# minutes for the task's queue delay and the read's own time ("a cache read refreshes the entry's timer", measured from
-# the request's start).
-_LONG_TTL_KEEPALIVE_S = 55 * 60
+# The project cache keep-alive (decisions/project_cache_keepalive.md): one hour, the `long` lifetime's TTL, less
+# `PING_LEAD_S` (five minutes) for the task's queue delay and the read's own time ("a cache read refreshes the entry's
+# timer", measured from the request's start). The lead is the domain's: the fold's schedule reads the lifetime back
+# from this interval (`project_cache_schedule.cache_ttl_s`).
+_LONG_TTL_KEEPALIVE_S = 60 * 60 - PING_LEAD_S
 # The output ceiling of a prefill-only request (the keep-alive's ping): the answer is discarded.
 _PREFILL_ONLY_MAX_TOKENS = 1
 

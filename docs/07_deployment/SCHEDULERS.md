@@ -27,6 +27,7 @@ covers:
   src/services/project_keepalive_task.py
   src/services/project_keepalive_scheduler.py
   src/domain/project_keepalive.py
+  src/domain/project_cache_schedule.py
   scripts/infrastructure/cloudbuild_scheduler_jobs.sh
   scripts/infrastructure/setup-daily-email-review-scheduler.sh
   src/services/background_empty_answer_reporter.py
@@ -394,8 +395,12 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   the proposal's place, or the project's workroom for an owner text; a done model switch first posts
   `PROJECT_MODEL_FROM_NOW` there (`claim_model_notice`).
 - **`project_fold`** is enqueued by `ProjectFoldScheduler` (`docs/10_rfcs/PROJECT_CHANNELS_RFC.md` §5.5, Triggers):
-  after every stored owner turn of a project's workroom the `idle` fold, delayed by `PROJECT_FOLD_IDLE_S` (default
-  7500 s, after the `project_keepalive` chain's two hours), and the `ceiling` fold at once when the prompt of the turn's last model call (every input leg) was above
+  after every stored owner turn of a project's workroom the `idle` fold, delayed by the turn's cache schedule
+  (`src/domain/project_cache_schedule.py`, the rule the `project_keepalive` chain follows too: ten minutes before the
+  cache the last ping, or the turn itself with the keep-alive off, kept warm cools; from the stored frame's provider,
+  Claude 6300 s or 3000 s with the keep-alive off, OpenAI 7200 s or 1200 s; 7500 s for a turn without a frame or a
+  provider without a keep-alive interval). `PROJECT_FOLD_IDLE_S`, when set, overrides that delay (a manual lever).
+  And the `ceiling` fold at once when the prompt of the turn's last model call (every input leg) was above
   `PROJECT_FOLD_CEILING_TOKENS` (default 150000); the owner's `$new` / `$reset` in the workroom, and his "Switch and start
   fresh" click on a model proposal, enqueue `new` at once (and acknowledge it); `unbind` is reserved for `$project off`
   and the "Unbind" click on the projects specialist's proposal, which runs the same OFF; `close` is enqueued by the
@@ -428,8 +433,11 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   stored, answered owner turn of a project's workroom whose request frame was stored, the first ping, delayed by the
   frame's `keepalive_s` (the provider's interval for the turn's model and cache lifetime, `LLMPort.cache_keepalive_s`:
   Claude's one-hour entries 3300 s, OpenAI's 30-minute retention 1500 s, none for Gemini, Grok, older OpenAI models and
-  five-minute entries, which get no ping); after a ping that read the cache, the next one at the same interval while it
-  falls before the chain's deadline (the owner turn's time plus 2 h, `CHAIN_SPAN`). Body `{user_id, slug, generation,
+  five-minute entries, which get no ping); after a ping that read the cache, the next one at the same interval while the
+  turn's cache schedule holds one more (`KeepalivePing.has_next`, `src/domain/project_cache_schedule.py`: pings until
+  the cache stays warm to 1 h 50 or later, so Claude stops after its first ping at 0:55, OpenAI after its fourth at
+  1:40) and it falls before the chain's deadline (the owner turn's time plus 2 h, `CHAIN_SPAN`, a backstop). The
+  `[ProjectKeepalive]` line's `next=no` after a ping that read the cache is the schedule's end. Body `{user_id, slug, generation,
   seq, provider, model, interval_s, deadline, ping}` (`KeepalivePing`), never the generation's key; dedup key
   `project_keepalive:<user>:<slug>:<generation>:<seq>:<ping>`, so a redelivered ping does not enqueue its successor
   twice (the deadline and the stored owner turn bound the chain whatever a name does). A failed enqueue is logged at

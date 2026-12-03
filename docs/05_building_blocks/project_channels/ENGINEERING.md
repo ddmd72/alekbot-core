@@ -132,7 +132,8 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
 5. `ConversationHandler._save_project_owner_turn` appends the owner turn (text, tool activity, answer, the prompt text
    built from them, and that instant as `message_at`, which `turns_to_history` stamps the user message with) under the
    chat turn id, then saves the request frame stamped with the turn's seq, then
-   `ProjectFoldScheduler.after_owner_turn` enqueues the idle fold and, over the ceiling, the ceiling fold, then, when
+   `ProjectFoldScheduler.after_owner_turn` enqueues the idle fold (its delay from the stored frame's provider, § 10)
+   and, over the ceiling, the ceiling fold, then, when
    the frame was stored, `ProjectKeepaliveScheduler.after_owner_turn` enqueues the first cache keep-alive ping (§ 10). A
    reply that is the fallback's is stored as an unanswered owner turn (the owner's message alone).
 6. Background writers aimed at the channel (`UserNotificationService.notify`, `notify_document_link`) store a
@@ -551,15 +552,24 @@ come back.
 
 1. The interval is the adapter's (`LLMPort.cache_keepalive_s(model, lifetime)`): Claude 3300 s for the `long`
    lifetime (one-hour entries), OpenAI 1500 s on the models with the 30-minute retention (`_deprecates_retention`),
-   None elsewhere. Smart puts it on the request frame (`RequestFrame.keepalive_s`); a frame without one schedules no
-   ping.
-2. `ProjectKeepaliveScheduler` (the one enqueue site of `project_keepalive`) enqueues the first ping after the owner
-   turn and its frame are stored, and the next one after each ping that read the cache, at the same interval while it
-   falls before the chain's deadline: the owner turn's time plus `CHAIN_SPAN` (2 h). Task names: `KeepalivePing.dedup_key`.
-3. `ProjectKeepaliveTask` checks the switch, the deadline, the user (fresh), the project (gone, closed, unbound), the
+   None elsewhere; each is the cache's lifetime less `PING_LEAD_S` (5 min), so the lifetime is read back from the
+   interval (`cache_ttl_s`). Smart puts it on the request frame (`RequestFrame.keepalive_s`); a frame without one
+   schedules no ping.
+2. **One rule times the pings and the idle fold** (`src/domain/project_cache_schedule.py::project_cache_schedule`,
+   from the owner turn, window W 2 h, margin M 10 min): the turn's read leaves the cache warm to its lifetime; while
+   that falls before W − M (1 h 50), one more ping goes an interval after the last read and moves it to the ping's
+   time plus the lifetime; the idle fold runs M before the last warm moment. Claude: one ping at 0:55, warm to 1:55,
+   fold at 1:45. OpenAI: pings at 0:25, 0:50, 1:15, 1:40, warm to 2:10, fold at 2:00. Keep-alive off: no ping, the
+   fold at 0:50 (Claude) or 0:20 (OpenAI). A turn without a stored frame or a provider without an interval: the fold
+   at `DEFAULT_IDLE_S` (7500 s).
+3. `ProjectKeepaliveScheduler` (the one enqueue site of `project_keepalive`) enqueues the first ping after the owner
+   turn and its frame are stored, and the next one after each ping that read the cache, at the same interval while the
+   schedule holds one more (`KeepalivePing.has_next`) and it falls before the chain's deadline, the owner turn's time
+   plus `CHAIN_SPAN` (2 h, a backstop). Task names: `KeepalivePing.dedup_key`.
+4. `ProjectKeepaliveTask` checks the switch, the deadline, the user (fresh), the project (gone, closed, unbound), the
    generation, the owner turn (a later one stored or under way), a running long turn, then calls
    `ProjectKeepaliveAgent` once. Statuses and the log line: `docs/07_deployment/SCHEDULERS.md`.
-4. `ProjectKeepaliveAgent` builds no prompt: it re-sends the stored frame (system, tools, schema, model, thinking
+5. `ProjectKeepaliveAgent` builds no prompt: it re-sends the stored frame (system, tools, schema, model, thinking
    effort, key) and the session's turns up to and including the frame's owner turn, rendered as Smart renders the
    history (`turns_to_history`, `_inject_timestamps`, `neutralize_history`, `sanitize_tool_history`), the answer of
    that turn left out and the turn anchor appended as a turn-local part. That is the next turn's request up to the
@@ -569,14 +579,14 @@ come back.
    refused with `stream`; 1 with adaptive thinking was probed live and read the prefix whole) and skips its
    same-provider model fallback; OpenAI sends its smallest `max_output_tokens` (16) with the frame's reasoning effort. No cross-provider failover. The answer is discarded; billing and the `prompt_content`
    row carry agent type `project_keepalive`.
-5. A ping that read no more than it wrote or sent uncached (`is_cache_miss`) ends the chain: the prefix was gone or no
+6. A ping that read no more than it wrote or sent uncached (`is_cache_miss`) ends the chain: the prefix was gone or no
    longer matches, and a chain of misses would write the whole prefix at every ping.
-6. **The idle fold comes after the chain.** The idle fold is enqueued after the same owner turn at
-   `PROJECT_FOLD_IDLE_S` (7500 s, 2 h 05 min; owner decision 2026-12-03) and its cut starts a new generation, whose
-   first turn writes a new prefix whatever was kept warm; a ping after it answers `stale_generation`. With the defaults
-   the fold lands after the chain's two hours, so the keep-alive serves every pause up to two hours (Claude pings at 55
-   and 110 minutes, OpenAI every 25 minutes up to 100), and the fold reads the prefix the last ping kept warm. A lower
-   `PROJECT_FOLD_IDLE_S` cuts the chain at the fold.
+7. **The idle fold comes at the chain's end.** `ProjectFoldScheduler.after_owner_turn` takes the frame the handler
+   just stored for the turn (the one the keep-alive starts from) and sets the idle fold's delay by the schedule of
+   point 2 (`idle_delay_s`; the kill switch read at that turn, a frame without a generation counts as no ping). The
+   fold resends that frame, so it reads the prefix the last ping kept warm; its cut starts a new generation, and a
+   ping after it answers `stale_generation`. `PROJECT_FOLD_IDLE_S`, when set, overrides the delay for every provider
+   (a manual lever; a value below the schedule's cuts the chain at the fold, one above it reads a cold cache).
 
 ### 11. What a project costs (S6)
 
@@ -675,7 +685,8 @@ RFC "Delta as built (2026-12-03, per-project spend, S6)". Display only: no cap, 
 All optional, read with `os.getenv`, no deploy key; values and defaults in `docs/07_deployment/README.md` § Standing
 levers.
 - `PROJECT_FOLD_IDLE_S`, `PROJECT_FOLD_CEILING_TOKENS`: read once when the graph is built
-  (`src/composition/project_setup.py::fold_knob`) and passed into `ProjectFoldScheduler`.
+  (`src/composition/project_setup.py::fold_knob`) and passed into `ProjectFoldScheduler`. `PROJECT_FOLD_IDLE_S` unset
+  (the default), the idle fold's delay follows the cache schedule (§ 10, point 2); set, it overrides it.
 - `PROJECT_TOOL_RESULT_SELECTION`: read per turn (`src/infrastructure/project_flags.py::tool_result_selection_enabled`);
   on, Smart's project reply carries a keep-or-short-form choice per tool result and the stored prompt text is built
   from it (the full result stays in the turn). Off at launch.
