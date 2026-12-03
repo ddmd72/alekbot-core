@@ -6,8 +6,10 @@ nothing (which reopens a closed project), the changes of a project (a module att
 channel unbound) in that project's own channel, and its close or rename in its own channel or in the main chat.
 
 A project has an id (its slug: the folder, the record, every link; it never changes) and the names the owner calls it
-by: a title and a few aliases (`domain.project_names`). Wherever a tool takes `slug` to name a project, it takes any of
-these names, as the owner said it; words that name no project exactly are never resolved to a guess.
+by: a title and a few aliases (`domain.project_names`). The tools that find a project (`get_project`, `propose_bind`,
+and `propose_close` / `propose_rename` in the main chat) take it in the field `project`: any of these names, as the
+owner said it; words that name no project exactly are never resolved to a guess. Only `propose_new_project` takes a
+`slug`, the id it creates.
 
 The reads change nothing. A proposal changes nothing either: it is checked and stored as a project draft, and the tool
 returns the delivery item the chat handler posts after the answer (the notice with the Brief as a file, the reasons and
@@ -61,9 +63,10 @@ ProposeChange = Callable[[Mapping[str, Any]], Awaitable[ProjectDraftStored]]
 
 _REASON = (f"At most {REASON_MAX_CHARS} characters, in the owner's response language (the output-language rule of your "
            "instructions), whatever language the instruction came in: he reads it next to the proposal.")
-_NAMED = ("The project as the owner names it: its id, its title or one of its aliases. Code finds the project whose "
-          "name this is exactly; when none is, the result says so and, in the main chat, lists the near ones, so you "
-          "ask the owner which he means instead of choosing.")
+_NAMED = ("The project's name exactly as the owner said it, in his words and his script: its title, one of its "
+          "aliases, or its id. Do not translate or transliterate it into an id: code compares his words with every "
+          "name of every project of his, and only an exact name finds one. When none matches, the result says so and, "
+          "in the main chat, lists the near ones, so you ask the owner which he means instead of choosing.")
 _TITLE = (f"What the owner calls the project, shown to him first wherever the project is named and the name he finds "
           f"it by from any chat: in his response language and his own words where he gave them, short and telling the "
           f"work apart from his other projects. One line, at most {TITLE_MAX_CHARS} characters, without backticks, '<' "
@@ -91,7 +94,7 @@ def build_get_project_declaration(place_kind: ProjectPlaceKind) -> Dict[str, Any
         ),
         "parameters": {
             "type": "object",
-            "properties": {"slug": {"type": "string", "description": _NAMED}},
+            "properties": {"project": {"type": "string", "description": _NAMED}},
             "required": [],
         },
     }
@@ -320,7 +323,7 @@ def build_propose_unbind_declaration() -> Dict[str, Any]:
 def build_propose_close_declaration(place_kind: ProjectPlaceKind) -> Dict[str, Any]:
     """In the main chat the project is named; in a project's channel it is that channel's project."""
     which = ("This channel's project is the one closed." if place_kind is ProjectPlaceKind.PROJECT else
-             "Name the project with slug, by any of its names as the owner said it.")
+             "Name the project in the field project, by any of its names as the owner said it.")
     properties: Dict[str, Any] = {
         "outcome": {"type": "string", "description": (
             "How the project ended, in the owner's own words mapped to one of its type's closing statuses: for a Goal "
@@ -332,8 +335,8 @@ def build_propose_close_declaration(place_kind: ProjectPlaceKind) -> Dict[str, A
     }
     required = ["outcome", "reason"]
     if place_kind is ProjectPlaceKind.PRIMARY:
-        properties["slug"] = {"type": "string", "description": _NAMED}
-        required.append("slug")
+        properties["project"] = {"type": "string", "description": _NAMED}
+        required.append("project")
     return {
         "name": PROPOSE_CLOSE_TOOL,
         "description": (
@@ -353,7 +356,7 @@ def build_propose_close_declaration(place_kind: ProjectPlaceKind) -> Dict[str, A
 def build_propose_rename_declaration(place_kind: ProjectPlaceKind) -> Dict[str, Any]:
     """In the main chat the project is named; in a project's channel it is that channel's project."""
     which = ("This channel's project is the one renamed." if place_kind is ProjectPlaceKind.PROJECT else
-             "Name the project with slug, by any of its names as the owner said it.")
+             "Name the project in the field project, by any of its names as the owner said it.")
     properties: Dict[str, Any] = {
         "title": {"type": "string", "description": _TITLE},
         "aliases": {"type": "array", "items": {"type": "string"}, "description": (
@@ -364,8 +367,8 @@ def build_propose_rename_declaration(place_kind: ProjectPlaceKind) -> Dict[str, 
     }
     required = ["title", "reason"]
     if place_kind is ProjectPlaceKind.PRIMARY:
-        properties["slug"] = {"type": "string", "description": _NAMED}
-        required.append("slug")
+        properties["project"] = {"type": "string", "description": _NAMED}
+        required.append("project")
     return {
         "name": PROPOSE_RENAME_TOOL,
         "description": (
@@ -392,18 +395,18 @@ def build_propose_bind_declaration() -> Dict[str, Any]:
         "parameters": {
             "type": "object",
             "properties": {
-                "slug": {"type": "string", "description": _NAMED},
+                "project": {"type": "string", "description": _NAMED},
                 "reason": {"type": "string", "description": (
                     "Which of the owner's words this follows from, in one sentence. " + _REASON)},
             },
-            "required": ["slug", "reason"],
+            "required": ["project", "reason"],
         },
     }
 
 
 def make_get_project_handler(read: ReadOne) -> LocalToolHandler:
     async def handle(tool_call: ToolCall) -> ToolResult:
-        slug = (tool_call.args or {}).get("slug")
+        slug = (tool_call.args or {}).get("project")
         return await _read(tool_call, lambda: read(slug if isinstance(slug, str) and slug else None))
     return handle
 
@@ -461,9 +464,9 @@ def make_propose_new_project_handler(propose: ProposeNew) -> LocalToolHandler:
 def make_propose_bind_handler(propose: ProposeBind) -> LocalToolHandler:
     async def handle(tool_call: ToolCall) -> ToolResult:
         args = tool_call.args or {}
-        slug, reason = args.get("slug"), args.get("reason")
+        slug, reason = args.get("project"), args.get("reason")
         if not isinstance(slug, str) or not isinstance(reason, str):
-            return _rejected(tool_call, "slug and reason must be text")
+            return _rejected(tool_call, "project and reason must be text")
         try:
             stored = await propose(slug, reason)
         except ProjectDraftRejected as e:
@@ -519,9 +522,9 @@ def _change_handler(propose: ProposeChange) -> LocalToolHandler:
         texts = _CHANGE_TEXTS[tool_call.name]
         if not all(isinstance(args.get(k), str) for k in texts):
             return _rejected(tool_call, f"{', '.join(texts)} must be text")
-        if (tool_call.name in (PROPOSE_CLOSE_TOOL, PROPOSE_RENAME_TOOL) and args.get("slug") is not None
-                and not isinstance(args["slug"], str)):
-            return _rejected(tool_call, "slug must be text")
+        if (tool_call.name in (PROPOSE_CLOSE_TOOL, PROPOSE_RENAME_TOOL) and args.get("project") is not None
+                and not isinstance(args["project"], str)):
+            return _rejected(tool_call, "project must be text")
         if tool_call.name == PROPOSE_RENAME_TOOL and _names_shape(args) is not None:
             return _rejected(tool_call, str(_names_shape(args)))
         if tool_call.name == PROPOSE_MODULE_ATTACH_TOOL and not isinstance(args.get("module"), dict):

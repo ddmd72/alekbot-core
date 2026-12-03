@@ -291,11 +291,11 @@ class ProjectsAgent(BaseAgent):
 
         async def close(args: Mapping[str, Any]) -> Any:
             return await service.propose_close(user_id, place, outcome=args["outcome"], reason=args["reason"],
-                                               slug=args.get("slug"))
+                                               slug=args.get("project"))
 
         async def rename(args: Mapping[str, Any]) -> Any:
             return await service.propose_rename(user_id, place, title=args["title"], aliases=args.get("aliases"),
-                                                reason=args["reason"], slug=args.get("slug"))
+                                                reason=args["reason"], slug=args.get("project"))
 
         async def read_one(slug: Optional[str]) -> str:
             return await service.project_view(user_id, place, slug)
