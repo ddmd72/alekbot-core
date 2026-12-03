@@ -48,7 +48,8 @@ def _guide() -> UserGuide:
 
 def test_markdown_lays_out_title_sections_and_list_blocks():
     md = render_markdown(_guide())
-    assert md.startswith("# Guide title\n\n## 🅰 Section one\n\nText with **bold** and `code`.\n\n")
+    assert md.startswith("# Guide title\n\n## 🅰 Section one\n\n**In short:** Summary one\n\n"
+                         "Text with **bold** and `code`.\n\n")
     assert "- Item A\n- Item B" in md
     assert "1. Step A\n2. Step B\n3. Step C" in md
     assert md.index("## 🅰 Section one") < md.index("## 🅱 Section two")
