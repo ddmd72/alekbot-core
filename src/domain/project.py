@@ -17,7 +17,7 @@ under `HISTORY_SESSION_ID_KEY`; `message.context["session_id"]` keeps naming the
 import re
 from datetime import datetime, timedelta, timezone
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -30,6 +30,7 @@ HISTORY_WINDOW_KEY = "history_window"           # context key: how much of the h
 HISTORY_WINDOW_FULL = "full"                    # no cut by count, no history tier
 UNANSWERED_FALLBACK = "fallback"                # an owner turn whose reply was the fallback's: stored with no answer
 UNANSWERED_REASONS = frozenset({UNANSWERED_FALLBACK})
+OWN_WORDS_JOIN = "\n\n"   # between the parts of an owner's message in its stored `text` (`owner_words`)
 
 MAX_SLUG_LENGTH = 64
 # One Firestore commit holds at most 10 MiB: a cut stores the state snapshot and the registry baseline in one
@@ -347,9 +348,17 @@ class ProjectTurnDraft(BaseModel):
     # provider cache through them (PROJECT_CHANNELS_RFC §5.3). None (turns stored before this field, turns whose live
     # message is not known): `created_at` stands in.
     message_at: Optional[datetime] = None
+    # The owner's own words as the parts the live message sent them in, when there were several (the text, a geo note,
+    # each attachment's label, an alert about a file or a voice message that did not arrive): the history re-sends
+    # them with the same part boundaries, which the adapters send as separate content blocks, so the next turn's
+    # prefix holds through this message (§5.3). `text` is these parts joined (`owner_words`) and is what every
+    # other reader reads. Empty: one part, which is `text` (and every turn stored before this field).
+    text_parts: List[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _by_kind(self) -> "ProjectTurnDraft":
+        if self.text_parts and (len(self.text_parts) < 2 or owner_words(self.text_parts) != (self.text, self.text_parts)):
+            raise ValueError("text_parts holds two or more non-empty parts and `text` is them joined")
         if self.unanswered is not None and (self.kind is not TurnKind.OWNER or self.unanswered not in UNANSWERED_REASONS):
             raise ValueError("only an owner turn may be unanswered, for one of the known reasons")
         if self.kind is TurnKind.MEMBER and not (self.author_user_id and self.author_display_name):
@@ -418,10 +427,18 @@ def message_instant(timestamp: float) -> datetime:
     return datetime.fromtimestamp(timestamp, tz=timezone.utc)
 
 
+def owner_words(parts: Sequence[str]) -> Tuple[str, List[str]]:
+    """The stored form of the owner's own words that the live message sent as `parts` (its text parts in order; an
+    empty one is skipped, as the adapters skip it): the text, the parts joined by a blank line, which every reader but
+    the history reads, and the parts the turn keeps for the history, none when there is one (the text is that part)."""
+    kept = [part for part in parts if part]
+    return OWN_WORDS_JOIN.join(kept), (kept if len(kept) > 1 else [])
+
+
 def turns_to_history(turns: List[ProjectTurn]) -> List[Message]:
     """The session's turns as conversation messages, in the given order: an owner or background turn is one user
-    message (its text) and one model message (its prompt text), an unanswered owner turn the user message alone; a
-    member turn is one user message (its prompt text).
+    message (its text, as the parts it was sent in when it kept them: `text_parts`) and one model message (its prompt
+    text), an unanswered owner turn the user message alone; a member turn is one user message (its prompt text).
     Nothing else is added: no anchor, no note, no key (§5.3). A user message carries the instant its live message was
     stamped with when the turn stored one (`message_at`), else the turn's `created_at`."""
     messages: List[Message] = []
@@ -431,7 +448,8 @@ def turns_to_history(turns: List[ProjectTurn]) -> List[Message]:
         if turn.kind is TurnKind.MEMBER:
             messages.append(Message(role="user", parts=[MessagePart(text=turn.prompt_text)], created_at=said))
             continue
-        messages.append(Message(role="user", parts=[MessagePart(text=turn.text)], created_at=said))
+        said_parts = [MessagePart(text=text) for text in (turn.text_parts or [turn.text])]
+        messages.append(Message(role="user", parts=said_parts, created_at=said))
         if turn.unanswered is None:
             messages.append(Message(role="model", parts=[MessagePart(text=turn.prompt_text)], created_at=at))
     return messages

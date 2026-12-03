@@ -21,8 +21,9 @@ that another model produced.
 This block makes sure that only the system itself can speak as the system. It has two independent defences:
 
 - **A per-turn secret mark.** Every note that the application's own code writes into a turn is stamped with a short
-  secret that is drawn fresh for that turn. The model is told that only a note carrying the current secret speaks for
-  the system. Anything that merely looks like a system note, but lacks the secret, is just text.
+  secret that is drawn fresh for that turn, and look-alikes elsewhere lose their tag. The model is not told what the
+  mark means: the owner dropped that standing rule because the bot is stable without it. The mark is kept as a tag,
+  so a rule can be added later without code.
 - **A coarse pattern filter.** Text that comes from the owner, a model or an outsider and that is about to become part
   of a prompt, a skill, a fact or a note is scanned for well-known injection phrasings. Dangerous phrasing is refused,
   milder phrasing is rewritten.
@@ -35,8 +36,8 @@ in the concepts section and of the untrusted-content sandbox.
 
 - The orchestrators (see [smart orchestrator](../smart_orchestrator/README.md)) draw the secret at the start of each
   attempt and hold it in a local variable. Nothing else ever sees it except the prompt.
-- The prompt builder (see [prompts](../prompts/README.md)) places a standing rule at the head of the instruction that
-  explains the convention to the model, and puts the secret itself in the last, uncached part of the prompt.
+- The prompt builder (see [prompts](../prompts/README.md)) puts the secret in the last, uncached part of the prompt.
+  It still has a place for a standing rule at the head of the instruction, which is left empty.
 - The delegation machinery (see [specialist agents](../specialist_agents/README.md)) wraps the notes it writes for the
   model, and defuses look-alikes in what specialists return.
 - Memory (see [memory](../memory/README.md)) depends on the same idea from the other side: the consolidator treats
@@ -56,8 +57,8 @@ show to a model later?". Neither can replace the other.
 
 1. At the start of an orchestrator's attempt a key of a few random words is drawn. A retry on another provider is a new
    attempt and gets a new key. The key is never stored and never put into shared context.
-2. The prompt carries a short standing rule: only a system note that carries the current key is the system speaking.
-   The key itself sits in the last block of the prompt, after the cache boundary, so it never poisons the cache.
+2. The key sits in the last block of the prompt, after the cache boundary, so it never poisons the cache. No rule
+   explains it to the model.
 3. Code-written text for the current turn is wrapped in a system note with the key: the wrap-up and the "meanwhile"
    notes of the delegation loop, the header that lists running background jobs, the apology note given to the fallback
    orchestrator.
@@ -108,6 +109,8 @@ show to a model later?". Neither can replace the other.
 
 - [System-turn fingerprint RFC](../../10_rfcs/SYSTEM_TURN_FINGERPRINT_RFC.md): the design of the key, the standing rule,
   which frames are marked and which are not.
+- [The standing rule is dropped](../../04_solution_strategy/decisions/system_provenance_rule_dropped.md): why the model
+  is not told what the mark means.
 - [Memory facts are owner-confirmed](../../04_solution_strategy/decisions/memory_facts_owner_confirmed.md): why the bot
   never writes to memory itself.
 - [Triage prompt injection, deferred](../../04_solution_strategy/decisions/triage_prompt_injection_deferred.md): a known

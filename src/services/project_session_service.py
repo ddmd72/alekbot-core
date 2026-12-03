@@ -97,23 +97,28 @@ class ProjectSessionService:
     async def append_owner_turn(self, user_id: str, slug: str, *, turn_id: str, started_at: datetime, text: str,
                                 tool_activity: str, answer: str, prompt_tokens: Optional[int],
                                 prompt_text: Optional[str] = None,
-                                message_at: Optional[datetime] = None) -> Optional[ProjectTurn]:
+                                message_at: Optional[datetime] = None,
+                                text_parts: Sequence[str] = ()) -> Optional[ProjectTurn]:
         """Store an owner turn once per `turn_id` (the chat turn's id). `prompt_text` defaults to the tool activity
         followed by the answer; `message_at` is the instant the turn's live user message was stamped with (None:
-        unknown, the history then stamps the message with the turn's `created_at`). A turn one store commit cannot hold
-        raises `ProjectContentTooLarge` (the turn path trims tool results and stores again — later slice)."""
+        unknown, the history then stamps the message with the turn's `created_at`); `text_parts` are the own words as
+        the live message's parts when there were several, `text` being them joined (`owner_words`). A turn one store
+        commit cannot hold raises `ProjectContentTooLarge` (the turn path trims tool results and stores again — later
+        slice)."""
         return await self._append(user_id, slug, turn_id, ProjectTurnDraft(
             kind=TurnKind.OWNER, created_at=_now(), started_at=started_at, text=text, tool_activity=tool_activity,
-            answer=answer, prompt_tokens=prompt_tokens, message_at=message_at,
+            answer=answer, prompt_tokens=prompt_tokens, message_at=message_at, text_parts=list(text_parts),
             prompt_text=build_turn_prompt_text(tool_activity, answer) if prompt_text is None else prompt_text))
 
     async def append_unanswered_owner_turn(self, user_id: str, slug: str, *, turn_id: str, started_at: datetime,
-                                           text: str, reason: str) -> Optional[ProjectTurn]:
+                                           text: str, reason: str,
+                                           text_parts: Sequence[str] = ()) -> Optional[ProjectTurn]:
         """Store an owner turn that has no assistant part (its reply was the fallback's, `reason` one of
         `UNANSWERED_REASONS`) once per `turn_id`. It is an owner turn like any other: it ends the start mark it carries and
-        the history shows the owner's message alone."""
+        the history shows the owner's message alone (`text_parts` as in `append_owner_turn`)."""
         return await self._append(user_id, slug, turn_id, ProjectTurnDraft(
-            kind=TurnKind.OWNER, created_at=_now(), started_at=started_at, text=text, unanswered=reason))
+            kind=TurnKind.OWNER, created_at=_now(), started_at=started_at, text=text, unanswered=reason,
+            text_parts=list(text_parts)))
 
     async def append_member_turn(self, user_id: str, slug: str, *, turn_id: str, author_user_id: str,
                                  author_display_name: str, text: str, prompt_text: str) -> Optional[ProjectTurn]:

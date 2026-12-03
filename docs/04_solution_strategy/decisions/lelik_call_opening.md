@@ -7,7 +7,8 @@ Status (2026-11-21): decided, built.
 instructions as `session_key`. The relay sends it as the first user item and then no pickup note. The rule that reads
 the key is `POLICY_SYSTEM_PROVENANCE` in the `lelik` and `lelik_xai` profiles (`provenance` first in the Lelik
 blueprint) — a snapshot fact, not uploaded, as for Smart (`SYSTEM_TURN_FINGERPRINT_RFC.md` §7): the note says itself that
-it is the system's, and a probe without the rule opened the same way. Interpreter and tutor get no key and no note; a config without the note keeps the pickup note; a resumed call
+it is the system's, and a probe without the rule opened the same way. The rule was dropped from the snapshot too on
+2026-12-03 (`system_provenance_rule_dropped.md`); the keyed note stays. Interpreter and tutor get no key and no note; a config without the note keeps the pickup note; a resumed call
 gets neither. `VOICE_WEB_CALLER_OPENING=off` (relay) makes web calls ignore the note.
 
 **Why.** A call has no user turn and its history holds summaries of earlier, mostly silent calls, so the model took the

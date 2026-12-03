@@ -32,7 +32,12 @@ from src.ports.channel_binding_port import ChannelBindingPort
 from src.services.channel_binding_service import ChannelBindingService
 from src.services.localization_service import LocalizationService
 from src.services.project_session_service import ProjectSessionService
+from src.domain.messaging import FileAttachment
+from src.services.file_conversion_service import FileConversionService
+from src.utils.file_conversion import download_alert, storage_unavailable_alert, transcription_alert
+from tests.support.drive_access_stub import allow_access
 from tests.support.firestore_eval import EvalDb
+from tests.unit.services.test_file_conversion_service_audio import MemoryStorage, RecordingTranscriber
 
 OWNER, MEMBER, SLUG, CHANNEL = "u1", "u2", "demo-project", "C0PROJ1"
 SETTING = ProjectExecutionSetting(provider="claude", tier=PerformanceTier.PERFORMANCE)
@@ -771,3 +776,155 @@ class TestModelNotice:
         await world.store.set_execution(OWNER, SLUG, SETTING, announce=True)
         await world.handler.handle_message(turn_context("plan the week"), Channel())     # no send_literal: it fails
         assert len(world.contexts) == 1 and "model notice for demo-project not posted" in caplog.text
+
+
+# --- the own words as sent: the message kinds a project channel takes ---------------------------------------------
+
+OWN = "Alex wants the shed roof fixed before the rain"
+GEO = "[Geo mark: 12 Oak Street, Springfield]"
+SPOKEN = "Alex says the roofing felt is ordered"
+
+
+class FileChannel(Channel):
+    """A response channel whose downloads land in `paths` by url; a url it does not know does not download."""
+
+    def __init__(self, paths: Dict[str, str]) -> None:
+        super().__init__()
+        self.paths = paths
+
+    async def download_file(self, url: str, mime_type: Optional[str] = None) -> Optional[str]:
+        return self.paths.get(url)
+
+
+class BrokenStorage(MemoryStorage):
+    async def upload(self, data: bytes, filename: str, user_id: str, content_type: str) -> str:
+        raise RuntimeError("503 storage")
+
+
+def attachment(name: str, mime: str, *, voice: bool = False) -> FileAttachment:
+    return FileAttachment(url=f"https://files.test/{name}", mime_type=mime, filename=name, is_voice_message=voice)
+
+
+@pytest.fixture
+def files(tmp_path):
+    paths: Dict[str, str] = {}
+    for name in ("shed-plan.pdf", "roof-photo.jpg", "audio_message.m4a"):
+        path = tmp_path / name
+        path.write_bytes(b"%PDF-1.7 shed" if name.endswith(".pdf") else b"bytes of " + name.encode())
+        paths[f"https://files.test/{name}"] = str(path)
+    return paths
+
+
+async def _round_trip(world: World, channel: Channel, context) -> tuple:
+    """The live own-words texts (what Smart sends as content blocks), the reloaded history's, and the stored turn."""
+    await world.bind()
+    await world.handler.handle_message(context, channel)
+    live = [p.text for p in world.contexts[0]["current_message_parts"] if p.text]
+    history = await world.projects.load_history(f"project:{OWNER}:{SLUG}")
+    assert history is not None and history[0].role == "user"
+    [turn] = await world.turns()
+    return live, [p.text for p in history[0].parts], turn
+
+
+def _world(*, storage=None, transcriber=None) -> World:
+    world = World()
+    world.handler._file_conversion_service = FileConversionService(
+        storage=storage or MemoryStorage({}), access=allow_access())
+    world.handler.audio_service = transcriber
+    return world
+
+
+class TestOwnWordsAsSent:
+    """The owner turn is stored exactly as it was sent (PROJECT_CHANNELS_RFC §5.3): the next turn re-sends the own words
+    from storage, and its cache prefix holds through that message only if the reloaded parts are the live parts, byte
+    for byte and with the same boundaries (the adapters send each part as its own content block). The real handler
+    builds the live parts of each message kind; the coordinator records what Smart would send."""
+
+    async def test_a_text_message_is_one_part_and_the_turn_keeps_no_parts(self, files):
+        world = _world()
+        live, reloaded, turn = await _round_trip(world, FileChannel(files), turn_context(OWN))
+        assert live == reloaded == [OWN]
+        assert (turn.text, turn.text_parts) == (OWN, [])
+
+    async def test_text_with_attachments_is_reloaded_as_the_same_parts_with_the_same_boundaries(self, files):
+        world = _world()
+        context = turn_context(OWN)
+        context.attachments = [attachment("shed-plan.pdf", "application/pdf"), attachment("roof-photo.jpg", "image/jpeg")]
+
+        live, reloaded, turn = await _round_trip(world, FileChannel(files), context)
+
+        assert len(live) == 3 and live[0] == OWN and live[1].startswith('[File: "shed-plan.pdf"')
+        assert live[2].startswith('[File: "roof-photo.jpg"')
+        assert reloaded == live
+        assert turn.text_parts == live and turn.text == "\n\n".join(live)
+
+    async def test_attachments_without_text_keep_the_fallback_prompt_and_the_labels_as_sent(self, files):
+        world = _world()
+        context = turn_context("")
+        context.attachments = [attachment("shed-plan.pdf", "application/pdf"), attachment("roof-photo.jpg", "image/jpeg")]
+
+        live, reloaded, _ = await _round_trip(world, FileChannel(files), context)
+
+        assert len(live) == 3 and reloaded == live
+
+    async def test_a_transcribed_voice_message_joins_the_text_and_stays_one_part(self, files):
+        world = _world(transcriber=RecordingTranscriber(SPOKEN))
+        context = turn_context(OWN)
+        context.attachments = [attachment("audio_message.m4a", "audio/mp4", voice=True)]
+
+        live, reloaded, turn = await _round_trip(world, FileChannel(files), context)
+
+        assert live == reloaded == [f"{OWN}\n\n{SPOKEN}"]
+        assert turn.text_parts == []
+
+    async def test_a_lost_voice_message_alert_follows_the_text_as_its_own_part(self, files):
+        world = _world(transcriber=RecordingTranscriber(""))
+        context = turn_context(OWN)
+        context.attachments = [attachment("audio_message.m4a", "audio/mp4", voice=True)]
+
+        live, reloaded, _ = await _round_trip(world, FileChannel(files), context)
+
+        assert live == reloaded == [OWN, transcription_alert("audio_message.m4a")]
+
+    async def test_a_geo_note_leads_the_text_as_its_own_part(self, files):
+        world = _world()
+        context = turn_context(OWN)
+        context.geo_mark_note = GEO
+
+        live, reloaded, _ = await _round_trip(world, FileChannel(files), context)
+
+        assert live == reloaded == [GEO, OWN]
+
+    async def test_an_attachment_that_did_not_download_keeps_its_alert_as_its_own_part(self, files):
+        world = _world()
+        context = turn_context(OWN)
+        context.attachments = [attachment("shed-plan.pdf", "application/pdf"), attachment("lost-sketch.pdf", "application/pdf")]
+
+        live, reloaded, _ = await _round_trip(world, FileChannel(files), context)
+
+        assert len(live) == 3 and live[2] == download_alert("lost-sketch.pdf")
+        assert reloaded == live
+
+    async def test_an_attachment_that_could_not_be_stored_keeps_its_note_as_its_own_part(self, files):
+        world = _world(storage=BrokenStorage({}))
+        context = turn_context(OWN)
+        context.attachments = [attachment("shed-plan.pdf", "application/pdf")]
+
+        live, reloaded, _ = await _round_trip(world, FileChannel(files), context)
+
+        assert live == reloaded == [OWN, storage_unavailable_alert("shed-plan.pdf")]
+
+    async def test_an_unanswered_turn_with_attachments_keeps_its_parts_too(self, files):
+        world = _world()
+        fallback = MagicMock()
+        fallback.try_quick_fallback = AsyncMock(return_value=AgentResponse.success(
+            task_id="t1", agent_id="quick", result=SmartResponse(text="Sorry, try again.")))
+        world.handler._fallback_service = fallback
+        world.response = AgentResponse.failure(task_id="t1", agent_id="smart", error="provider down")
+        context = turn_context(OWN)
+        context.attachments = [attachment("roof-photo.jpg", "image/jpeg")]
+
+        live, reloaded, turn = await _round_trip(world, FileChannel(files), context)
+
+        assert (turn.kind, turn.unanswered) == (TurnKind.OWNER, "fallback")
+        assert len(live) == 2 and reloaded == live
