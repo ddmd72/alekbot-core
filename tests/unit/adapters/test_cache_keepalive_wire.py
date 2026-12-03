@@ -2,10 +2,9 @@
 decisions/project_cache_keepalive.md), per provider, at the SDK boundary.
 
 What must hold: the request differs from the same request sent as a turn only in what is not part of the cached prefix.
-- Claude (the real SDK over `httpx.MockTransport`): `max_tokens` 0 on a non-streamed request (the API refuses 0 with
-  `stream`); the thinking and effort settings, tools, system and messages unchanged; the empty answer is read with its
-  usage; no same-provider model fallback (another model's cache is not this one); a request that would need
-  `output_config.format` is refused before anything is sent (0 is refused with it).
+- Claude (the real SDK over `httpx.MockTransport`): `max_tokens` 1 on the one streamed call site (0 is refused with
+  `stream`); the thinking and effort settings, tools, system and messages unchanged; the cut answer is read with its
+  usage; no same-provider model fallback (another model's cache is not this one).
 - OpenAI (`client.responses.create`): the smallest `max_output_tokens`; everything else, reasoning included, unchanged.
 - Adapters that ignore the flag keep the request's own `max_tokens`."""
 import copy
@@ -36,10 +35,17 @@ LONG = PromptCacheConfig(enabled=True, cache_last_message=True, lifetime=CacheLi
 SCHEMA = {"type": "object", "properties": {"full_response": {"type": "string"}}, "required": ["full_response"]}
 TOOL = {"name": "lookup", "description": "Look a thing up.",
         "parameters": {"type": "object", "properties": {"q": {"type": "string"}}, "required": ["q"]}}
-EMPTY_ANSWER = {"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-5-5", "content": [],
-                "stop_reason": "max_tokens", "stop_sequence": None,
-                "usage": {"input_tokens": 12, "output_tokens": 0, "cache_read_input_tokens": 41_000,
-                          "cache_creation_input_tokens": 40}}
+_EVENTS = [
+    {"type": "message_start", "message": {
+        "id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-5-5", "content": [],
+        "stop_reason": None, "stop_sequence": None,
+        "usage": {"input_tokens": 12, "output_tokens": 1, "cache_read_input_tokens": 41_000,
+                  "cache_creation_input_tokens": 40}}},
+    {"type": "message_delta", "delta": {"stop_reason": "max_tokens", "stop_sequence": None},
+     "usage": {"output_tokens": 1}},
+    {"type": "message_stop"},
+]
+CUT_ANSWER = "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in _EVENTS)
 OVERLOADED = {"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}
 REJECTED = {"type": "error", "error": {"type": "invalid_request_error", "message": "captured by the test"}}
 
@@ -80,13 +86,14 @@ async def _claude(request: LLMRequest, answers: List[httpx.Response]) -> tuple:
 
 
 class TestClaude:
-    async def test_the_keepalive_sends_max_tokens_zero_unstreamed_and_otherwise_the_turns_request(self):
+    async def test_the_keepalive_sends_one_output_token_streamed_and_otherwise_the_turns_request(self):
         [turn], _ = await _claude(_request(), [])
-        [ping], response = await _claude(_request(prefill_only=True), [httpx.Response(200, json=EMPTY_ANSWER)])
+        [ping], response = await _claude(_request(prefill_only=True), [httpx.Response(
+            200, text=CUT_ANSWER, headers={"content-type": "text/event-stream"})])
 
-        assert ping["max_tokens"] == 0 and not ping.get("stream")
+        assert ping["max_tokens"] == 1 and ping["stream"] is True
         assert turn["stream"] is True and turn["max_tokens"] == 16_000
-        drop = ("max_tokens", "stream")
+        drop = ("max_tokens",)
         assert {k: v for k, v in ping.items() if k not in drop} == {k: v for k, v in turn.items() if k not in drop}
         assert ping["thinking"] == turn["thinking"] and ping["output_config"] == turn["output_config"]
 
@@ -101,10 +108,6 @@ class TestClaude:
         sent, error = await _claude(_request(), [httpx.Response(529, json=OVERLOADED)])
         assert isinstance(error, LLMClientError) and [b["model"] for b in sent] == ["claude-opus-5-5",
                                                                                     "claude-sonnet-5-5"]
-
-    async def test_a_keepalive_that_would_need_a_structured_output_format_is_refused_before_sending(self):
-        sent, error = await _claude(_request(prefill_only=True, tools=None), [])
-        assert isinstance(error, ValueError) and sent == []
 
     def test_only_the_long_lifetime_gets_a_keepalive_interval(self):
         adapter = ClaudeAdapter(api_key="x")

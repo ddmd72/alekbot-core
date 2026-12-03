@@ -472,7 +472,7 @@ turn the main service pings the prefix the next turn will read, shortly before i
 the turn (owner decision 2026-12-03). The ping is one request (`/worker` task `project_keepalive`,
 `ProjectKeepaliveAgent`) that re-sends the stored request frame and the history up to and including the last owner
 message's own words, with the turn anchor as a turn-local part and no turn note: the next turn's previous-user
-breakpoint reads exactly that. It generates nothing (Claude `max_tokens` 0, unstreamed; OpenAI its smallest output)
+breakpoint reads exactly that. It generates nothing (Claude `max_tokens` 1; OpenAI its smallest output, 16)
 with the turn's thinking setting, and its answer is discarded. Intervals are the adapters' (`LLMPort.cache_keepalive_s`:
 Claude 55 minutes for `long`, OpenAI 25 minutes on GPT-5.6+, none for the others). A ping is skipped when the project,
 its channel, its generation, its model or the owner turn changed, when a long turn runs, past the two hours, or with

@@ -189,6 +189,8 @@ _CLAUDE_HAIKU_NATIVE_FORMATS = _CLAUDE_NATIVE_FORMATS[:-1] + (
 # minutes for the task's queue delay and the read's own time ("a cache read refreshes the entry's timer", measured from
 # the request's start).
 _LONG_TTL_KEEPALIVE_S = 55 * 60
+# The output ceiling of a prefill-only request (the keep-alive's ping): the answer is discarded.
+_PREFILL_ONLY_MAX_TOKENS = 1
 
 
 class ClaudeAdapter(LLMPort):
@@ -330,9 +332,11 @@ class ClaudeAdapter(LLMPort):
         use_grounding = request.use_grounding
         max_tokens = request.max_tokens if request.max_tokens else 16_000
         if request.prefill_only:
-            # The cache keep-alive: prefill only, nothing generated and no output billed (the API's cache pre-warm).
-            # The thinking setting stays the request's: it is rendered into the cached prefix.
-            max_tokens = 0
+            # The cache keep-alive: one output token on the ordinary streamed path, the smallest a streamed request
+            # takes (`max_tokens` 0 is refused with `stream`). Probed live 2026-12-03 on Opus 5.5 with adaptive thinking:
+            # accepted, and the prefix was read whole. The thinking setting stays the request's: it is rendered into
+            # the cached prefix.
+            max_tokens = _PREFILL_ONLY_MAX_TOKENS
 
         # ====================================================================
         # MODIFIED Provider Refactor Session 22.1: Fix tool validation
@@ -474,10 +478,6 @@ class ClaudeAdapter(LLMPort):
                 "type": "json_schema",
                 "schema": _make_strict(_nullable_to_union(response_schema)),
             }
-            if request.prefill_only:
-                # `max_tokens` 0 is refused with a structured-output format, and dropping the format would change the
-                # prefix the keep-alive must read. Project requests carry tools (the deliver path), never this.
-                raise ValueError("a prefill-only request cannot carry a structured-output format")
             create_kwargs["output_config"] = _oc
             # Citations and output_config.format are mutually exclusive (HTTP 400): a PDF read for
             # structured output (the drive reader, USER_DRIVE_INDEXING_RFC §24.2) goes without them.
@@ -511,9 +511,6 @@ class ClaudeAdapter(LLMPort):
             async def _attempt(kwargs: dict) -> Any:
                 """Run one streamed request, mapping SDK errors to typed LLMError."""
                 async def _do_stream() -> Any:
-                    if request.prefill_only:
-                        # `max_tokens` 0 is refused on a streamed request; streaming is transport, not prefix.
-                        return await self.client.messages.create(**kwargs)
                     async with self.client.messages.stream(**kwargs) as stream:
                         return await stream.get_final_message()
                 try:

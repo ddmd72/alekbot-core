@@ -35,16 +35,24 @@ percent of the cases", and the first saved rewrite pays for about ten such chain
   the next turn byte for byte, as the model request and on both wires. The ping writes nothing the next turn needs
   except, on Claude, the anchor's small block.
 - The thinking setting is the turn's: on Claude a change of thinking or effort invalidates the cached messages. Output
-  is cut instead: Claude `max_tokens` 0 (prefill only, no output billed; the API refuses it with `stream`, so the ping
-  is sent unstreamed, and with structured output or a forced tool choice, which project turns do not use); OpenAI
-  `max_output_tokens` 16, its minimum, with the turn's reasoning effort (whether reasoning is part of the prefix is not
-  documented; equal is safe). No failover to another model or provider: their caches are not this one.
+  is cut instead: Claude `max_tokens` 1 on the adapter's ordinary streamed path (`max_tokens` 0, the API's pre-warm
+  form, is refused with `stream` and would need a second SDK call site); OpenAI `max_output_tokens` 16, its minimum,
+  with the turn's reasoning effort (whether reasoning is part of the prefix is not documented; equal is safe). No failover to another model or provider: their caches are not this one.
 - Skipped, with one INFO line: the switch off, past the deadline, the user inactive, the project gone, closed or
   unbound, a cut since (new generation), a later owner turn stored or under way, a running long turn (the next turn's
   tools carry `cancel_long_turn`), a frame that is not this turn's or whose model is no longer the project's. A ping
   that failed or read no more than it wrote ends the chain, so a systematic mismatch costs one write, not one per ping.
 - Its own agent type (`project_keepalive`): billed to the account, recorded in `prompt_content` under that type, never
   stored in the session, delivered or consolidated.
+
+## Probe of the ping (2026-12-03, live, $0.08 in all)
+
+A turn of the project layout (about 7 400 prefix tokens of invented filler, thinking adaptive at effort high) wrote the
+cache; the ping then sent the same frame and history up to the owner's own words. Claude Opus 5.5, streamed with
+`max_tokens` 1: accepted, read 7 154 (the prefix through the own words), wrote 221 (the anchor's block, once per
+chain), 1 output token, $0.0032. The same ping as `max_tokens` 0 through a non-streamed call read the same prefix and
+was chosen against only because it needs a second SDK call site. OpenAI gpt-6.1-sol, `max_output_tokens` 16 at the
+turn's effort: read 4 422 of 4 425, wrote nothing new, $0.0006.
 
 ## Cost
 

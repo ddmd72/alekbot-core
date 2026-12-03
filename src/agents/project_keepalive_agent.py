@@ -22,8 +22,8 @@ Why it is built this way. The ping must READ the cache entry the next owner turn
   it out as a project turn (OpenAI lifts the anchor into the leading developer item, which every turn's prefix starts
   with; Claude keeps it after the own words, after the breakpoint). No turn note, no other turn-local part.
 - The thinking setting is the frame's: on Claude a change of thinking or effort invalidates the cached messages, and on
-  OpenAI it is kept equal for the same reason. The request is `prefill_only`: Claude sends `max_tokens` 0, OpenAI its
-  smallest output.
+  OpenAI it is kept equal for the same reason. The request is `prefill_only`: Claude sends `max_tokens` 1, OpenAI its
+  smallest output (16).
 - The provider is resolved as Smart's project turn resolves it (the project's setting as a pinned override with the
   long cache lifetime, through the "smart" strategy entry), and a frame that resolution would not produce now (the
   setting, a pin, the frame's key or its generation changed) is refused with no call: its cache cannot be read. There

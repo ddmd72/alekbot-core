@@ -557,10 +557,9 @@ come back.
    that turn left out and the turn anchor appended as a turn-local part. That is the next turn's request up to the
    previous owner message's own words, where the next turn's previous-user breakpoint reads (tested byte for byte, on
    both wires). The provider is resolved as Smart's project turn resolves it; a frame that resolution would not produce
-   is refused with no call. `LLMRequest.prefill_only`: Claude sends `max_tokens` 0 without streaming (the API refuses
-   0 with `stream`, structured output or a forced tool choice, so a request needing `output_config.format` raises
-   before sending) and skips its same-provider model fallback; OpenAI sends its smallest `max_output_tokens` (16) with
-   the frame's reasoning effort. No cross-provider failover. The answer is discarded; billing and the `prompt_content`
+   is refused with no call. `LLMRequest.prefill_only`: Claude sends `max_tokens` 1 on its ordinary streamed path (0 is
+   refused with `stream`; 1 with adaptive thinking was probed live and read the prefix whole) and skips its
+   same-provider model fallback; OpenAI sends its smallest `max_output_tokens` (16) with the frame's reasoning effort. No cross-provider failover. The answer is discarded; billing and the `prompt_content`
    row carry agent type `project_keepalive`.
 5. A ping that read no more than it wrote or sent uncached (`is_cache_miss`) ends the chain: the prefix was gone or no
    longer matches, and a chain of misses would write the whole prefix at every ping.
@@ -587,7 +586,7 @@ come back.
   must reach `ProjectKeepaliveAgent._messages` too, or every ping misses (the byte-for-byte test,
   `tests/unit/agents/test_project_keepalive_agent.py`, fails first).
 - **A keep-alive ping's thinking setting is the turn's.** On Claude a change of thinking or effort invalidates the
-  cached messages, so `max_tokens` 0 is what saves the output, never a lower effort; the same holds for OpenAI's
+  cached messages, so a one-token `max_tokens` is what saves the output, never a lower effort; the same holds for OpenAI's
   reasoning effort, kept equal although its effect on the prefix is not documented.
 - **Two session ids.** `session_id` stays `{user}:{channel}` (a dozen consumers parse the channel out of it); the
   project history is `history_session_id`. Never put a `project:` id into `session_id`.

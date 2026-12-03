@@ -227,7 +227,7 @@ class TestThePingIsTheNextTurnsPrefix:
             [next_wire], _ = await _claude(nxt, [])
             for field in ("model", "system", "tools", "thinking", "output_config", "tool_choice"):
                 assert ping_wire.get(field) == next_wire.get(field), field
-            assert ping_wire["max_tokens"] == 0 and not ping_wire.get("stream")
+            assert ping_wire["max_tokens"] == 1 and ping_wire["stream"] is True
             pm, nm = ping_wire["messages"], next_wire["messages"]
             assert [{**m, "content": _without(m["content"], "cache_control")} for m in pm[:cut]] == [
                 {**m, "content": _without(m["content"], "cache_control")} for m in nm[:cut]]
