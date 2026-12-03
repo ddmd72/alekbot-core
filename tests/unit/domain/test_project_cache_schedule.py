@@ -34,7 +34,13 @@ def test_a_lifetime_that_reaches_the_window_by_itself_gets_no_ping():
 
 
 def test_the_adapters_intervals_give_back_their_lifetimes():
-    assert (cache_ttl_s(55 * MIN), cache_ttl_s(25 * MIN)) == (60 * MIN, 30 * MIN)
+    from src.adapters.claude_adapter import ClaudeAdapter
+    from src.adapters.openai_adapter import OpenAIAdapter
+    from src.domain.llm import CacheLifetime
+    claude = ClaudeAdapter(api_key="test-key").cache_keepalive_s("claude-opus-5-5", CacheLifetime.LONG)   # 1-hour entry
+    openai = OpenAIAdapter(api_key="test-key").cache_keepalive_s("gpt-6.1-sol", CacheLifetime.LONG)      # 30-min retention
+    assert claude is not None and openai is not None
+    assert (cache_ttl_s(claude), cache_ttl_s(openai)) == (3600, 1800)
 
 
 @pytest.mark.parametrize("ttl, interval", [(30 * MIN, 30 * MIN), (30 * MIN, 31 * MIN), (30 * MIN, 0)])

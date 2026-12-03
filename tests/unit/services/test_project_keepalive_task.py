@@ -136,8 +136,8 @@ async def test_a_ping_of_the_last_owner_turn_is_sent_and_the_next_one_is_enqueue
 async def test_a_hit_whose_next_ping_would_fall_after_the_deadline_ends_the_chain(world):
     seq = await world.owner_turn()
     world.answers = [HIT]
-    deadline = int(time.time()) + 3300 - 10
-    body, _ = await world.task(world.ping(seq, deadline=deadline, ping=2), {})
+    deadline = int(time.time()) + 1500 - 10                            # the schedule holds ping 3; the deadline ends it
+    body, _ = await world.task(world.ping(seq, deadline=deadline, ping=2, **OPENAI), {})
     assert body == {"status": "pinged"} and world.enqueued() == []
 
 
