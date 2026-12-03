@@ -9,9 +9,12 @@ deliberate waiver of the one-public-class-per-file convention.
 from dataclasses import dataclass, fields, is_dataclass
 from typing import Any, ClassVar, Optional, Union
 
+# The anchor of the projects section: `$project help` links the guide's page at it.
+PROJECTS_SECTION_ID = "projects"
+
 # The fixed ASCII anchors of the guide's sections, identical in every language and in this order.
 SECTION_IDS: tuple[str, ...] = (
-    "why", "memory", "chats", "skills", "workspace", "cases", "workers", "search", "improve", "commands",
+    "why", "memory", "chats", PROJECTS_SECTION_ID, "skills", "workspace", "cases", "workers", "search", "improve", "commands",
 )
 
 

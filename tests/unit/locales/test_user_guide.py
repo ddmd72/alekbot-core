@@ -53,8 +53,8 @@ def _shape(guide: UserGuide) -> list[Any]:
 
 
 def test_section_ids_are_the_fixed_anchors_in_order():
-    assert SECTION_IDS == ("why", "memory", "chats", "skills", "workspace", "cases", "workers", "search", "improve",
-                           "commands")
+    assert SECTION_IDS == ("why", "memory", "chats", "projects", "skills", "workspace", "cases", "workers", "search",
+                           "improve", "commands")
 
 
 @pytest.mark.parametrize("lang", _LANGUAGES)

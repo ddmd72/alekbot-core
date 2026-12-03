@@ -269,6 +269,11 @@ Grammar: `src/domain/project_command.py`. Flows: `ProjectCommandService` (the ha
 - **SAVE** (`$project save CODE`): the owner's save of a draft of the project's Brief or `rules.md`, from any chat
   (`ConversationHandler._project_save` over `ProjectDraftService.save`; the Save button's click ends in the same call
   through `ProjectDraftSaveChoice`). See § 7.
+- **HELP** (`$project help`, words after it ignored): answered by `ConversationHandler._project_help`, never by the
+  service, before the channel id and platform checks, so it works in any chat, Telegram included: `PROJECT_USAGE`, then
+  `PROJECT_HELP_GUIDE` with the guide page's address plus `#projects` (`PROJECTS_SECTION_ID` of
+  `src/domain/user_guide.py`; the page scrolls to the section with that id), or `PROJECT_HELP_GUIDE_FILE` (names
+  `$guide`) when no page is wired. `help` is a reserved word, so no project can be named `help`.
 - `model`, `brief`, `rules` are reserved words that answer "tell me in the project's channel what you want; I'll
   propose it" (`PROJECT_TALK_INSTEAD`): changes are proposed by the projects specialist (§ 8); `save` is reserved too.
 - The BIND and create steps, ADD, OFF and the model switch are also public methods (`bind_refusal`, `create_here`,

@@ -202,6 +202,8 @@ FIELDS = {
                      "aliases": "beds, veg patch", "reason": "you call it the spring garden"},
     "RENAMED": {"slug": "garden-plan", "title": "Spring garden", "aliases": "beds, veg patch"},
     "NEW_ALIASES_LINE": {"aliases": "beds, veg patch"},
+    # `$project help`: the line that links the guide's projects section on its page.
+    "HELP_GUIDE": {"url": "https://bot.example.test/cabinet/help/guide?lang=en#projects"},
 }
 NEW_KEYS = [m for m in UIMessage if m.name.startswith("PROJECT_") and not m.name.startswith("PROJECT_FOLD_")
             and m is not M.PROJECT_CHANNEL_BINDING_LOCKED]
@@ -257,6 +259,9 @@ PROJECT_CLOSE_KEY_NAMES = {
 PROJECT_NAME_KEY_NAMES = {
     "PROJECT_RENAME_DRAFT", "PROJECT_RENAME_BUTTON", "PROJECT_RENAMED", "PROJECT_NEW_ALIASES_LINE",
 }
+# `$project help`: the line after the usage that links the guide's projects section, and its variant naming `$guide`
+# when no guide page is wired.
+PROJECT_HELP_KEY_NAMES = {"PROJECT_HELP_GUIDE", "PROJECT_HELP_GUIDE_FILE"}
 
 
 def test_the_new_keys_are_the_documented_ones():
@@ -266,19 +271,23 @@ def test_the_new_keys_are_the_documented_ones():
     # (S2-S5) and the 3 of the fresh-start fix and the ratio clause: 104, the 22 change keys pinned by name; 118 = those
     # 104 plus the 14 keys of a project's close and reopen, pinned by name; 119 = those 118 plus
     # PROJECT_DRAFT_FILE_FALLBACK (a draft whose file did not upload gets its text inline, fix 42c966fcf), pinned with
-    # the draft keys; 123 = those 119 plus the 4 keys of a project's names, pinned by name.
-    assert len(NEW_KEYS) == 123
+    # the draft keys; 123 = those 119 plus the 4 keys of a project's names, pinned by name; 125 = those 123 plus the 2
+    # keys of `$project help`, pinned by name.
+    assert len(NEW_KEYS) == 125
     assert "PROJECT_NOT_AVAILABLE_YET" not in UIMessage.__members__
     new_names = {m.name for m in NEW_KEYS}
     assert len(PROJECT_PROPOSAL_KEY_NAMES) == 21 and PROJECT_PROPOSAL_KEY_NAMES <= new_names
     assert len(PROJECT_CHANGE_KEY_NAMES) == 22 and PROJECT_CHANGE_KEY_NAMES <= new_names
     assert len(PROJECT_CLOSE_KEY_NAMES) == 14 and PROJECT_CLOSE_KEY_NAMES <= new_names
     assert len(PROJECT_NAME_KEY_NAMES) == 4 and PROJECT_NAME_KEY_NAMES <= new_names
+    assert len(PROJECT_HELP_KEY_NAMES) == 2 and PROJECT_HELP_KEY_NAMES <= new_names
     assert not PROJECT_CHANGE_KEY_NAMES & PROJECT_PROPOSAL_KEY_NAMES
     assert not PROJECT_CLOSE_KEY_NAMES & (PROJECT_PROPOSAL_KEY_NAMES | PROJECT_CHANGE_KEY_NAMES)
     assert not PROJECT_NAME_KEY_NAMES & (PROJECT_PROPOSAL_KEY_NAMES | PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES)
+    assert not PROJECT_HELP_KEY_NAMES & (PROJECT_PROPOSAL_KEY_NAMES | PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES
+                                         | PROJECT_NAME_KEY_NAMES)
     assert len(new_names - PROJECT_PROPOSAL_KEY_NAMES - PROJECT_CHANGE_KEY_NAMES - PROJECT_CLOSE_KEY_NAMES
-               - PROJECT_NAME_KEY_NAMES) == 62
+               - PROJECT_NAME_KEY_NAMES - PROJECT_HELP_KEY_NAMES) == 62
     # The 48th: the notice of an owner turn whose project record could not be read (no model runs). Each locale has its
     # own text, read from the locale module itself so a fallback to English cannot stand in for a missing one.
     from src.locales import en, es, fr, uk
@@ -294,9 +303,10 @@ def test_the_new_keys_are_the_documented_ones():
     assert all(mod.UI_STRINGS.get(UIMessage[name].value) for name in PROJECT_PROPOSAL_KEY_NAMES
                for mod in (en, uk, fr, es))
     assert {m.name for m in PROPOSAL_KEYS} == PROJECT_PROPOSAL_KEY_NAMES
-    # The 22 change keys, the 14 close keys and the 4 name keys: each present in every locale module itself, and each
-    # formats there with its documented fields (FIELDS) leaving no placeholder.
-    for name in sorted(PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES | PROJECT_NAME_KEY_NAMES):
+    # The 22 change keys, the 14 close keys, the 4 name keys and the 2 help keys: each present in every locale module
+    # itself, and each formats there with its documented fields (FIELDS) leaving no placeholder.
+    for name in sorted(PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES | PROJECT_NAME_KEY_NAMES
+                       | PROJECT_HELP_KEY_NAMES):
         for mod in (en, uk, fr, es):
             raw = mod.UI_STRINGS.get(UIMessage[name].value)
             assert raw, (name, mod.__name__)
@@ -404,3 +414,60 @@ def test_every_proposal_text_is_in_each_locale_and_formats_with_its_fields(lang,
     raw = module.UI_STRINGS[message.value]
     text = raw.format(**PROPOSAL_FIELDS.get(message.name[len("PROJECT_"):], {}))
     assert text and "{" not in text and "}" not in text
+
+
+# --- `$project help`: the command list and the guide's projects section, in any chat -------------------------------
+
+_GUIDE_PAGE = "https://bot.example.test/cabinet/help/guide"
+
+
+def _help_handler(commands: Any, page: Optional[str] = _GUIDE_PAGE, binding: Any = "default") -> ConversationHandler:
+    if binding == "default":
+        binding = ChannelBindingService(FakeChannelBindings())
+    return ConversationHandler(coordinator=MagicMock(), agent_factory=MagicMock(), localization=_LOC,
+                               commands=CommandServices(project_commands=commands, guide_page_url=page),
+                               channel_binding_service=binding)
+
+
+@pytest.mark.parametrize("platform, channel, channel_type, binding", [
+    ("slack", "C0PROJ1", "channel", "default"),    # a project's channel (the service is never asked which)
+    ("slack", "C0FREE1", "group", "default"),      # an unbound private channel
+    ("slack", "D0DM1", "im", "default"),           # the main chat: direct messages with the bot
+    ("telegram", "777", "private", None),          # Telegram, where projects do not live
+    ("slack", None, "channel", "default"),         # no channel id at all: no check runs for help
+], ids=["project-channel", "unbound-channel", "main-chat-dm", "telegram", "no-channel-id"])
+@pytest.mark.parametrize("lang", ["en", "uk", "fr", "es"])
+async def test_help_answers_in_every_place_with_the_usage_and_the_sections_link(platform, channel, channel_type,
+                                                                                binding, lang):
+    commands = Commands()
+    reply = await _reply(_help_handler(commands, binding=binding), "project help", platform=platform,
+                         channel=channel, channel_type=channel_type, lang=lang)
+    url = f"{_GUIDE_PAGE}?lang={lang}#projects"
+    assert reply == (_text(lang, M.PROJECT_USAGE, types="`goal`", modules="`learning`") + "\n\n"
+                     + _text(lang, M.PROJECT_HELP_GUIDE, url=url))
+    assert commands.calls == []
+
+
+async def test_the_help_link_lands_on_the_guides_projects_section():
+    from src.domain.user_guide import PROJECTS_SECTION_ID, SECTION_IDS
+    from src.locales.user_guide import guide_for
+    reply = await _reply(_help_handler(Commands()), "project help", lang="fr")
+    anchor = reply.rsplit("#", 1)[1]
+    assert anchor == PROJECTS_SECTION_ID and anchor in SECTION_IDS
+    assert any(s.id == anchor for s in guide_for("fr").sections)
+
+
+async def test_without_a_guide_page_help_names_the_guide_command_instead_of_a_link():
+    reply = await _reply(_help_handler(Commands(), page=None), "project help", platform="telegram", channel="777")
+    assert reply.endswith("\n\n" + _text("en", M.PROJECT_HELP_GUIDE_FILE))
+    assert "`$guide`" in reply and "http" not in reply
+
+
+async def test_without_the_service_help_is_unavailable_like_every_form():
+    assert await _reply(_help_handler(None), "project help") == _text("en", M.PROJECT_UNAVAILABLE)
+
+
+@pytest.mark.parametrize("lang", ["en", "uk", "fr", "es"])
+def test_the_dead_end_and_the_help_reference_point_to_project_help(lang):
+    assert "`$project help`" in _text(lang, M.PROJECT_NOT_BOUND)
+    assert "`$project help`" in _text(lang, M.COMMANDS_HELP)

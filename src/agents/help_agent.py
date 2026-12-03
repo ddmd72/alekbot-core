@@ -24,8 +24,9 @@ from ..utils.capabilities import CAPABILITIES_TEXT
 # used, and what the user can do themselves; the addresses sentence exists only when addresses are wired.
 _PREFACE_BASE = (
     "Above is the catalog of what the assistant can do: each feature, how it is switched on in the Cabinet, and the "
-    "chat commands. Below is a guide to working well with those features: how memory, chats as projects, skills, "
-    "working files, cases, outside workers and search fit together, and what the user can say to set each of them up. "
+    "chat commands. Below is a guide to working well with those features: how memory, chats, projects (a Slack channel for "
+    "one long piece of work), skills, working files, cases, outside workers and search fit together, and what the user "
+    "can say to set each of them up. "
     "The catalog answers whether something exists and how to turn it on; the guide answers how to organise work with "
     "it; a question may need either part or both. Both are written for the user and run far longer than a chat reply, "
     "so they are material to answer from, not text to pass on: answer the question that was asked, in your own words, "
