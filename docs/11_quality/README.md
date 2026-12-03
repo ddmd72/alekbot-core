@@ -112,8 +112,8 @@ Human pages, like this one, name what they are about, but a code change is not r
 ideas they carry change more slowly than code. Other checks run on every pull request, docs-only ones included, and keep
 them honest. A lint keeps them human: no code, file paths, model ids or prices outside the final reading list. Their
 links must resolve. A "the system grew" check computes the major units of the code (entry points, agents, adapter and
-service packages, web apps) and fails when one of them is named by no human page and no engineering reference, so a new
-part of the system cannot go unmentioned in the documentation. And a new decision record
+service packages, web apps) and fails when one of them is named by no human page, so a new part of the system cannot
+arrive without a page that explains it; a mention in an engineering reference does not count. And a new decision record
 must name the human page it changes, changed in the same pull request, or say that it touches none and why. Last, the
 meaning of the pages can drift while every word still passes these checks, so once a month a reader who knows only the
 human pages answers a fixed set of the owner's questions, an independent verifier checks each answer against the code,
