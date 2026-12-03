@@ -19,7 +19,9 @@ from src.domain.project_registry import (
     read_registry,
 )
 from src.domain.project_template import parse_project_template
-from tests.unit.domain.project_type_fixtures import CASE_TEMPLATE, GOAL_TEMPLATE, character, event, mistake, review
+from tests.unit.domain.project_type_fixtures import (
+    CASE_TEMPLATE, GOAL, GOAL_TEMPLATE, character, compose, event, mistake, review,
+)
 
 FOLD_DAY = date(2026, 11, 2)
 CHARACTERS = "# Characters\n\n" + character(1, "Name one", "Alias one") + "\n" + character(2, "Name two") + "\n"
@@ -191,6 +193,56 @@ def test_a_record_removed_since_the_previous_fold_is_restored_with_a_warning():
     assert not result.violations, result.violations
     assert [w.check for w in result.warnings] == [FoldCheck.REGISTRY_RECORD_RESTORED]
     assert _lines(result, "characters.md") == [character(2, "Name two"), character(1, "Name one", "Alias one")]
+
+
+MATERIALS_TEMPLATE = compose(GOAL, ("catalogue", {"kind": "materials", "fields": ("ref", "use")}))
+_HEAD = "# Materials\n\n"
+MA_FILE = ("MA1 · Material one · - · workspace:projects/demo-project/materials/one.md · Use one · - · active · "
+           "2026-11-01 · - · owner")
+MA_DRIVE = "MA2 · Material two · - · drive:od1:item-2 · Use two · - · active · 2026-11-01 · - · owner"
+MA_PAGE = "MA3 · Material three · - · https://example.org/page · Use three · - · active · 2026-11-01 · - · owner"
+SEEN_MATERIALS = _HEAD + "\n".join((MA_FILE, MA_DRIVE, MA_PAGE)) + "\n"
+
+
+def _materials(current: str, live_paths: Any) -> RegistryResult:
+    return apply_registries(MATERIALS_TEMPLATE, {"materials.md": RegistryInput(current, seen=SEEN_MATERIALS)}, (),
+                            FOLD_DAY, live_paths=live_paths)
+
+
+def test_a_record_removed_with_its_deleted_file_stays_removed_with_no_warning():
+    """The owner asked for the file to be deleted, and the agent removed its record with it: the record whose
+    `workspace:` ref names no live file of the project's folder is not put back, and nothing is reported."""
+    result = _materials(_HEAD + MA_DRIVE + "\n" + MA_PAGE + "\n", live_paths=["projects/demo-project/state.md"])
+    assert not result.violations and not result.warnings, (result.violations, result.warnings)
+    assert result.texts == {}                                   # the file stays as the agent left it
+    assert [record_id for record_id, _ in result.records["materials.md"]] == ["MA2", "MA3"]
+    assert check_registry(_HEAD + MA_DRIVE + "\n" + MA_PAGE + "\n", MATERIALS_TEMPLATE.registries()[0],
+                          seen=SEEN_MATERIALS, live_paths=[]) == []
+
+
+def test_a_record_removed_while_its_file_still_exists_is_restored_with_a_warning():
+    result = _materials(_HEAD + MA_DRIVE + "\n" + MA_PAGE + "\n",
+                        live_paths=["projects/demo-project/materials/one.md"])
+    assert not result.violations, result.violations
+    assert [w.check for w in result.warnings] == [FoldCheck.REGISTRY_RECORD_RESTORED]
+    assert _lines(result, "materials.md") == [MA_DRIVE, MA_PAGE, MA_FILE]
+
+
+@pytest.mark.parametrize("removed, kept", [(MA_DRIVE, (MA_FILE, MA_PAGE)), (MA_PAGE, (MA_FILE, MA_DRIVE))],
+                         ids=["drive-ref", "web-ref"])
+def test_a_removed_record_whose_ref_is_not_a_workspace_file_is_restored(removed, kept):
+    result = _materials(_HEAD + "\n".join(kept) + "\n", live_paths=["projects/demo-project/materials/one.md"])
+    assert not result.violations, result.violations
+    assert [w.check for w in result.warnings] == [FoldCheck.REGISTRY_RECORD_RESTORED]
+    assert _lines(result, "materials.md") == [*kept, removed]
+
+
+def test_without_a_listing_every_removed_record_is_restored():
+    result = _materials(_HEAD + MA_DRIVE + "\n" + MA_PAGE + "\n", live_paths=None)
+    assert [w.check for w in result.warnings] == [FoldCheck.REGISTRY_RECORD_RESTORED]
+    assert _lines(result, "materials.md") == [MA_DRIVE, MA_PAGE, MA_FILE]
+    assert [v.check for v in check_registry(_HEAD + MA_DRIVE + "\n", MATERIALS_TEMPLATE.registries()[0],
+                                            seen=SEEN_MATERIALS)] == [FoldCheck.REGISTRY_ID_VANISHED] * 2
 
 
 def test_an_edited_chronology_row_is_restored_and_the_edit_quoted():

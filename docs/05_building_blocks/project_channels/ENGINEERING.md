@@ -57,6 +57,7 @@ covers:
   src/domain/project_management_texts.py
   src/domain/project_names.py
   src/domain/project_spend.py
+  src/domain/project_thread_note.py
   src/ports/project_spend_recorder.py
   src/skills/projects/
 -->
@@ -149,6 +150,12 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
    read runs nothing and retries. A post in the workroom opens with the owner's Slack mention (their `slack` platform
    identity); the primary fallback and ordinary reminders carry none. In a workroom a change to another project's reminder is refused with a `Tool note:`;
    a `workspace_file` naming a project's `log.md` is refused at set time (RFC §5.8, delta C3).
+8. The reminder notices of a project turn (set, updated, deleted) go to the workroom: `NotesAgent` passes the turn's
+   `origin_channel_id` / `origin_platform` as `notify_raw`'s override when the context's `history_session_id` is a
+   project session of this user (`_ProjectRun.channel`). That covers an owner turn (the conversation handler sets the
+   origin) and a background run into the workroom, a reminder editing itself included (`notify` sets the origin and the
+   history id); delegation copies the context whole. Any other turn passes no override, and `resolve_channel` decides
+   as before (primary, then last active).
 
 ### 2. Generations and the provenance key
 
@@ -159,6 +166,19 @@ inside `commit_cut`'s transaction; `Project.current_key` is what Smart and the f
 request frame records the generation and key of the turn it came from, and the fold keys its final message with the
 frame's key, never the record's (a cut may have rotated it). The key never reaches a stored turn, the archive, the
 export or a log (`decisions/project_provenance_key_per_generation.md`).
+
+**The note on where the conversation stopped** (`ProjectSessionState.thread`, `src/domain/project_thread_note.py`). The
+fold's optional `thread` (two or three sentences on where the talk stopped) is stored by `commit_cut` on the record of
+the generation the cut starts; every cut writes the field, "" included (a fold that wrote none, a closing fold), so a
+note never outlives its generation. `generation_history(thread, turns)` renders it as the first message of that
+generation's history, in a fixed English frame (a reminder, not the owner's message, the details in Handoff), as one
+user message with `created_at` 0, so no time stamp and the same bytes on every request: Smart (through
+`ProjectSessionService.load_history`), the fold and the keep-alive all render the history through it, so the cached
+prefix holds. It is no turn: no seq, no owner mark, no `turns` block line, not among the owner texts a decision quote is
+checked against. Before the owner's first message of the generation it is one user message more, so the history
+hygiene (`sanitize_tool_history`) joins it to that message, as it joins a member's message: the note is that user
+message's first part. About 100 tokens per request; capped at `THREAD_MAX_CHARS` (800) by a fold check
+(`THREAD_TOO_LONG`).
 
 ### 3. The project prompt
 
@@ -198,7 +218,8 @@ runner is `ProjectFoldTask`; its module docstring is the authoritative flow. In 
 5. The checked output is stored as the pending fold (`save_pending_fold`, first fold of a generation wins; on a closed
    project only an output marked `closing`, so a fold whose call began before the close stores nothing), then the
    writes: `state.md`, the registries, the notes, `log.md` last, then the archive, then `commit_cut` with the new
-   snapshot and the registry baseline, then the folded turns' documents are deleted.
+   snapshot, the registry baseline and the fold's `thread` (§ 2; none on a closing fold), then the folded turns'
+   documents are deleted.
 
 The data-safety design (one answer per generation, recompute from the inputs read, log last, abandon only before
 anything landed, the baseline at the cut): `decisions/project_fold_data_safety.md`.
@@ -222,6 +243,12 @@ anything landed, the baseline at the cut): `decisions/project_fold_data_safety.m
   previous fold (`seen`), must name a live file of the project's folder (`MATERIAL_REF_MISSING`). The fold task lists
   the folder (`ProjectFoldFiles.live_paths`) only when a catalogue has a `ref` field, at the call and again at a
   re-apply (not stored on the pending fold): a file removed in between fails the re-apply's base check.
+- *A material deleted with its record.* Code restores a registry record removed since the previous fold, except a
+  catalogue record whose `workspace:` ref (as the previous fold left it) names no file of that same listing: the owner
+  had the file deleted and the agent removed its record with it (`project_registry.gone_file_ids`), so it stays
+  removed, with no warning and no `REGISTRY_ID_VANISHED`; the `views` pre-check uses the same listing. No extra read:
+  no listing (no `ref` field) restores every record as before; a drive or web ref is always restored. The procedure is
+  in `common/SKILL.md` ("Looking things up"); the archive keeps its links.
 
 **Owner notices.** A successful fold posts nothing into the workroom unless it has something to tell. Notices go
 through `UserNotificationService.notify_ui_notice` with the project's bound channel as the override (read with the
@@ -637,7 +664,9 @@ RFC "Delta as built (2026-12-03, per-project spend, S6)". Display only: no cap, 
   new added to a project turn's last user message goes after the own words and is marked turn-local. The cache
   keep-alive (§ 10) re-sends this prefix from the frame and the store: a change to how Smart renders the project history
   must reach `ProjectKeepaliveAgent._messages` too, or every ping misses (the byte-for-byte test,
-  `tests/unit/agents/test_project_keepalive_agent.py`, fails first).
+  `tests/unit/agents/test_project_keepalive_agent.py`, fails first). The three renderings share
+  `generation_history` (the generation's note, then the turns); the long-turn service's "what arrived meanwhile" read
+  uses `turns_to_history` alone, since the note did not arrive during a turn.
 - **A keep-alive ping's thinking setting is the turn's.** On Claude a change of thinking or effort invalidates the
   cached messages, so a one-token `max_tokens` is what saves the output, never a lower effort; the same holds for OpenAI's
   reasoning effort, kept equal although its effect on the prefix is not documented.

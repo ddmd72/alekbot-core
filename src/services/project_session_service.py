@@ -20,8 +20,8 @@ from ..domain.project import (
     ProjectTurnDraft,
     RequestFrame,
     TurnKind,
+    generation_history,
     parse_project_session_id,
-    turns_to_history,
 )
 from ..domain.project_tool_activity import build_turn_prompt_text
 from ..ports.project_store_port import ProjectStorePort
@@ -74,13 +74,14 @@ class ProjectSessionService:
         return await self._store.load_session(user_id, slug)
 
     async def load_history(self, session_id: str) -> Optional[List[Message]]:
-        """The current generation of a `project:` history id as conversation messages; None for any other id or a
-        project that does not exist."""
+        """The current generation of a `project:` history id as conversation messages, opened by the generation's note
+        on where the conversation stopped when it has one (`generation_history`); None for any other id or a project
+        that does not exist."""
         parsed = parse_project_session_id(session_id)
         if parsed is None:
             return None
         session = await self._store.load_session(*parsed)
-        return None if session is None else turns_to_history(session.turns)
+        return None if session is None else generation_history(session.project.session.thread, session.turns)
 
     async def provenance_key(self, user_id: str, slug: str) -> Optional[str]:
         """The provenance key of the project's current generation; None when there is no such project."""

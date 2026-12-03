@@ -21,6 +21,7 @@ from src.domain.project_fold import (
     section_body,
 )
 from src.domain.project_registry import RegistryInput, check_registry
+from src.domain.project_thread_note import THREAD_MAX_CHARS
 from src.domain.project_template import ProjectTemplate, parse_project_template
 from tests.unit.domain.project_type_fixtures import (
     AREA_TEMPLATE,
@@ -744,6 +745,14 @@ CHECK_CASES += [
 ]
 
 
+CHECK_CASES += [
+    ("thread_too_long",
+     lambda: list(apply_fold(STATE, parse_fold_output(json.dumps(_fold(thread="x" * (THREAD_MAX_CHARS + 1)))),
+                             TEMPLATE, SESSION, FOLD_DAY).violations),
+     {FoldCheck.THREAD_TOO_LONG}, f"thread is {THREAD_MAX_CHARS + 1} characters, over the cap of {THREAD_MAX_CHARS}"),
+]
+
+
 @pytest.mark.parametrize("case, expected, fragment", [c[1:] for c in CHECK_CASES], ids=[c[0] for c in CHECK_CASES])
 def test_each_check_fires(case: Case, expected: Set[FoldCheck], fragment: str):
     violations = case()
@@ -1189,6 +1198,34 @@ def test_a_malformed_owner_draft_fails_the_parse_naming_the_entry(drafts, error)
     with pytest.raises(ValueError, match="owner_drafts") as raised:
         parse_fold_output(json.dumps(_fold(owner_drafts=drafts)))
     assert error in str(raised.value)
+
+
+# --- the thread: where the conversation stopped, for the next generation's note --------------------------------------
+# Optional on purpose: the token that asks for it ships after the code, so a fold without it is valid.
+
+def test_the_thread_is_optional_parsed_when_present_and_never_merged_into_the_state():
+    thread = "The owner asked for the venue list; the bot sent three options. Which one he prefers is open."
+    with_thread = parse_fold_output(json.dumps(_fold(thread=f"  {thread}\n")))
+    assert with_thread.thread == thread
+    assert parse_fold_output(json.dumps(_fold())).thread is None
+    assert parse_fold_output(json.dumps(_fold(thread=" "))).thread is None
+    assert parse_fold_output(json.dumps(_fold(thread=None))).thread is None
+    result = apply_fold(STATE, with_thread, TEMPLATE, SESSION, FOLD_DAY)
+    assert result.ok, result.violations
+    assert "venue list" not in result.state_text and not any("venue list" in line for line in result.log_lines)
+
+
+@pytest.mark.parametrize("thread, error", [(3, "'thread' must be text"), (["a"], "'thread' must be text"),
+                                           ("a b", "thread holds a line break other than")])
+def test_a_thread_that_is_not_text_fails_the_parse(thread, error):
+    with pytest.raises(ValueError, match="thread") as raised:
+        parse_fold_output(json.dumps(_fold(thread=thread)))
+    assert error in str(raised.value)
+
+
+def test_a_thread_at_the_cap_passes():
+    fold = parse_fold_output(json.dumps(_fold(thread="x" * THREAD_MAX_CHARS)))
+    assert apply_fold(STATE, fold, TEMPLATE, SESSION, FOLD_DAY).ok
 
 
 def test_a_section_body_is_read_and_replaced_alone():

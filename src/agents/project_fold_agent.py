@@ -13,7 +13,8 @@ provider's cache of that turn (Claude keeps it for an hour, §5.4) is read inste
 if its request is byte-identical to the last owner turn's up to the final message. So nothing is rebuilt: the agent
 sends the stored request frame (`RequestFrame`, saved by the chat handler after each owner turn) — its system prompt
 with the project block and the generation's key, its tools, its response schema, model and thinking effort — and the
-session's turns rendered exactly as Smart reads them (`turns_to_history`, the history reader's rendering, then the
+session's turns rendered exactly as Smart reads them (`generation_history`: the generation's note on where the
+conversation stopped, then the turns; the history reader's rendering, then the
 same timestamps, look-alike neutralising and tool-history hygiene Smart applies). Only one user message is added: the
 `OUTPUT_FORMAT_PROJECT_FOLD` token with the blocks code builds (`render_fold_message`), keyed with the FRAME's
 generation key — a cut may have rotated the record's key since, and the model trusts only the key its system prompt
@@ -42,7 +43,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, 
 from ..domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentResponse
 from ..domain.complexity_settings import ComplexitySettings
 from ..domain.llm import PROMPT_CACHE_BOUNDARY, CacheLifetime, LLMRequest, LLMResponse, Message, MessagePart, UsageMetadata
-from ..domain.project import ProjectSession, RequestFrame, is_valid_slug, turns_to_history
+from ..domain.project import ProjectSession, RequestFrame, generation_history, is_valid_slug
 from ..domain.project_spend import ProjectBillingTag, ProjectSpendKind
 from ..domain.project_fold import FoldOutput, parse_fold_output
 from ..domain.project_fold_request import (
@@ -216,7 +217,9 @@ class ProjectFoldAgent(BaseAgent):
         missing = sorted(wanted - {t.seq for t in turns})
         if missing:
             raise _FoldFailure(FOLD_TURNS_MISSING, f"turns {missing} are not in the session")
-        history = self._inject_timestamps(turns_to_history(turns))
+        # The generation's note opens the history as on every Smart request of it (the cached prefix); it is no turn,
+        # so the turns block below numbers the turns only and the owner's words are read from the turns alone.
+        history = self._inject_timestamps(generation_history(session.project.session.thread, turns))
         history, neutralised = neutralize_history(history)
         if neutralised:
             logger.warning("[ProjectFold] neutralised %d system-tag look-alikes in history", neutralised)

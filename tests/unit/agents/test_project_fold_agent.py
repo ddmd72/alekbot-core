@@ -24,6 +24,7 @@ from src.domain.project import (
     HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, PendingFold, ProjectExecutionSetting, SessionCut,
     project_session_id,
 )
+from src.domain.project_thread_note import render_thread_note
 from src.domain.project_fold_request import (
     FOLD_BAD_INPUT, FOLD_INVALID_OUTPUT, FOLD_NO_FRAME, FOLD_NO_PROJECT, FOLD_PROMPT_UNAVAILABLE, FOLD_STALE_FRAME,
     FOLD_TURNS_MISSING, FoldCallResult,
@@ -230,6 +231,25 @@ class TestTheRequestIsTheOwnerTurnsPrefix:
         await run_fold(world, llm)
         prefix = len(second.messages) - 1
         assert llm.requests[0].messages[:prefix] == second.messages[:prefix]
+        assert llm.unanswered == 0 and llm.pending() == 0
+
+    async def test_a_generations_note_opens_the_fold_request_as_it_opens_the_turn_and_is_no_numbered_turn(self, world):
+        """The note on where the conversation stopped opens every request of its generation, the fold's included (the
+        cached prefix); it is no turn, so the turns block numbers the three seeded turns and the owner's alone."""
+        thread = "The owner planned topic alpha; the bot noted it. Topic beta is next."
+        record = world.store._db.collection("eval_projects").docs[f"u1:{SLUG}"]
+        record["session"] = {**record["session"], "thread": thread}
+        owner = await world.owner_turn()
+        llm = ScriptedLLM([envelope(FOLD)])
+        response, _ = await run_fold(world, llm)
+        assert response.status == AgentStatus.SUCCESS
+        [fold] = llm.requests
+        prefix = len(owner.messages) - 1
+        assert fold.messages[:prefix] == owner.messages[:prefix]
+        assert fold.messages[0].parts[0].text == owner.messages[0].parts[0].text == render_thread_note(thread)
+        turns_block = final_text(fold).split("turns {\n", 1)[1].split("\n}", 1)[0]
+        assert [line.strip().split(" · ")[0] for line in turns_block.split("\n")] == ["1", "2", "3", "4"]
+        assert thread not in turns_block
         assert llm.unanswered == 0 and llm.pending() == 0
 
     async def test_the_provider_is_resolved_like_smarts_project_turn(self, world):

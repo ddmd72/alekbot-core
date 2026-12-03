@@ -1191,6 +1191,27 @@ async def test_a_material_ref_to_no_file_fails_its_check_and_the_fold_answers_ag
     assert await world.store.get_pending_fold(U, SLUG) is None
 
 
+async def test_a_material_removed_with_its_deleted_file_stays_removed_and_one_whose_file_lives_comes_back(kit_db):
+    """The owner had a material deleted and its record removed: the next fold keeps it removed and warns no one. A
+    record removed while its file still exists is put back, with the warning, as before."""
+    world = await _world(kit_db, modules=(MATERIALS_MODULE,))
+    world.ws.seed(U, BASE + "materials/one.md", "Text one.\n")
+    world.ws.seed(U, BASE + "materials/two.md", "Text two.\n")
+    two = _material_row(BASE + "materials/two.md").replace("MA1 · Material one", "MA2 · Material two")
+    world.ws.seed(U, MATERIALS, MATERIAL_HEADING + _material_row(BASE + "materials/one.md") + two)
+    world.answers = [_quiet()]
+    assert (await world.deliver())[0]["status"] == "folded"
+
+    world.ws.drop_live(BASE + "materials/one.md")              # deleted on the owner's request, row removed with it
+    world.ws.seed(U, MATERIALS, MATERIAL_HEADING)               # MA2 removed while its file lives
+    await world.turns(1, at=T0 + timedelta(minutes=30))
+    world.answers = [_quiet()]
+    assert (await world.deliver())[0]["status"] == "folded"
+    assert world.live(MATERIALS) == MATERIAL_HEADING + two
+    [(kind, fields)] = [(m, f) for m, f in world.notices if m is UIMessage.PROJECT_FOLD_WARNINGS]
+    assert "MA2" in str(fields) and "MA1" not in str(fields)
+
+
 async def test_without_a_ref_field_the_project_folder_is_not_listed(kit_db, monkeypatch):
     world = await _world(kit_db)
     listed: List[str] = []
@@ -1245,3 +1266,56 @@ async def test_a_fold_whose_call_spans_the_close_stores_nothing(kit_db):
     project = await world.project()
     assert (project.pending_fold_id, project.session.generation) == (None, 0)
     assert world.fold_versions(STATE) == []
+
+
+# --- the thread: where the conversation stopped, the next generation's note -------------------------------------------
+
+THREAD = "The owner said the venue changed; the bot updated D1. Whether to tell the members is open."
+
+
+async def test_the_cut_stores_the_folds_thread_for_the_next_generation_and_a_fold_without_one_clears_it(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold(thread=f" {THREAD} ")]
+    assert (await world.deliver())[0]["status"] == "folded"
+    project = await world.project()
+    assert (project.session.generation, project.session.thread) == (1, THREAD)
+    assert THREAD not in world.live(STATE) and THREAD not in world.live(LOG)
+
+    await world.turns(1, at=T0 + timedelta(minutes=30))
+    world.answers = [_quiet()]                                 # a fold of a token that writes no thread yet
+    assert (await world.deliver())[0]["status"] == "folded"
+    project = await world.project()
+    assert (project.session.generation, project.session.thread) == (2, "")
+
+
+async def test_the_next_fold_never_reads_the_note_as_the_owners_words(kit_db):
+    """The note opens the next generation's history, but it is no turn: a decision quoting it is refused like a quote
+    of nobody, and the folded turns are the owner's turns alone."""
+    world = await _world(kit_db)
+    world.answers = [_fold(thread=THREAD)]
+    assert (await world.deliver())[0]["status"] == "folded"
+    await world.turns(1, at=T0 + timedelta(minutes=30))
+    quote = _quiet(items=[{"op": "add", "id": "D2",
+                           "text": 'tell the members · 2026-11-02 · "Whether to tell the members is open"'}],
+                   log=["- 2026-11-02 [decision] D2 tell the members"])
+    world.answers = [quote, quote]
+    assert await world.deliver() == ({"status": "retry"}, 503)
+    assert world.calls[1]["seqs"] == [3]
+    assert "decision_quote_not_owners" in world.calls[2]["blocks"]["check_failures"]
+
+
+async def test_a_fresh_start_fold_stores_no_thread(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold(thread=THREAD)]
+    assert (await world.deliver("new"))[0]["status"] == "folded"
+    project = await world.project()
+    assert (project.session.generation, project.session.thread) == (1, "")
+
+
+async def test_a_closing_fold_stores_no_thread(kit_db):
+    world = await _world(kit_db)
+    await world.store.archive_project(U, SLUG, _closed("dropped"))
+    world.answers = [_fold(status="active", thread=THREAD)]
+    assert await world.deliver("close") == ({"status": "folded"}, 200)
+    project = await world.project()
+    assert (project.session.generation, project.session.thread) == (1, "")
