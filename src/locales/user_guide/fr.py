@@ -64,8 +64,8 @@ _MEMORY = GuideSection(id="memory", emoji="🧠", title="Comment fonctionne la m
         "**La mémoire ne se remplit pas tout de suite.** Les messages passent dans la mémoire quand l'historique du "
         "chat déborde, et ils sont traités en arrière-plan : des heures, pas des secondes. Si tu veux qu'un autre "
         "chat ou Lelik, le compagnon vocal, apprenne plus vite ce que tu as dit, envoie `$consolidate`.",
-        "**Une erreur dans la mémoire se corrige dans le Cabinet** (l'onglet Memory) : supprime le fait, ou clique "
-        "sur Edit et envoie au bot le texte généré.",
+        "**Une erreur dans la mémoire se corrige dans le Cabinet** (l'onglet Mémoire) : supprime le fait, ou clique "
+        "sur Modifier et envoie au bot le texte généré.",
     )),
 ))
 
@@ -835,7 +835,7 @@ _IMPROVE = GuideSection(id="improve", emoji="✨", title="Comment remarquer qu'i
                        suggestion="Nommer la source ; si cela se répète, une compétence « pour les questions sur X, "
                                   "cherche d'abord dans Y »"),
             SignalCard(signal="Le bot a retenu quelque chose de faux sur moi",
-                       suggestion="Cabinet → Memory : supprimer ou corriger le fait"),
+                       suggestion="Cabinet → Mémoire : supprimer ou corriger le fait"),
             SignalCard(signal="Une compétence se déclenche à tort ou ne se déclenche pas",
                        suggestion="« Montre la compétence X et propose comment corriger le déclencheur »",
                        phrase="Montre la compétence X et propose comment corriger le déclencheur"),
@@ -942,7 +942,7 @@ GUIDE = UserGuide(
                     answer=("Dis-le simplement avec tes mots. Ça arrive dans la mémoire à long terme en quelques "
                             "heures ; si tu es pressé, envoie `$consolidate`.")),
         QuickAnswer(to="memory", question="Corriger ce que le bot a retenu",
-                    answer="Ouvre le Cabinet, l'onglet Memory : supprime le fait ou corrige-le."),
+                    answer="Ouvre le Cabinet, l'onglet Mémoire : supprime le fait ou corrige-le."),
         QuickAnswer(to="projects/why", question="Mener un long travail pendant des semaines",
                     answer="Lance un projet : un canal Slack privé et « je veux un projet sur… »."),
         QuickAnswer(to="skills", question="Ne plus expliquer la même chose",
