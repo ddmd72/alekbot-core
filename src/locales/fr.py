@@ -459,7 +459,6 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
     UIMessage.PROJECT_TEXT_PART_RULES.value: 'règles (rules.md)',
     UIMessage.PROJECT_DRAFT_SAVE_BUTTON.value: 'Enregistrer',
     UIMessage.PROJECT_TEXT_SAVED.value: "Enregistré : {part} du projet `{slug}` s'applique dès ton prochain message.",
-    UIMessage.PROJECT_TEXT_SAVED_NEXT_FOLD.value: "Enregistré dans les fichiers du projet `{slug}` : {part}. Une synthèse du projet est en cours ; je suivrai le nouveau texte dès qu'elle sera terminée.",
     UIMessage.PROJECT_DRAFT_NOT_FOUND.value: 'Aucun brouillon avec ce code : il a déjà été enregistré, il a expiré, ou le code est erroné.',
     UIMessage.PROJECT_TEXT_STALE.value: "Non enregistré : {part} du projet `{slug}` a changé après ce brouillon. Demande-m'en un nouveau.",
     UIMessage.PROJECT_TEXT_NO_PROJECT.value: "Non enregistré : le projet `{slug}` n'a pas de canal en ce moment. Ouvre-le avec `$project {slug}` dans son canal, puis redemande le brouillon.",

@@ -157,13 +157,13 @@ def render_project_files(project: Project, own: Sequence[str], per_module: Seque
             f"is now: open it by that path; when it cannot be read, say so instead of giving a precise figure.")
 
 
-def render_project(project: Project, *, snapshot_sections: Sequence[Tuple[str, str]], model_cost: str, show_channel: bool,
+def render_project(project: Project, *, state_sections: Sequence[Tuple[str, str]], model_cost: str, show_channel: bool,
                    here: Optional[str] = None, files: str = "", spend: str = "") -> str:
     """One project: its names (`model_name`), type, modules, model with its cost, channel (named only where
     `show_channel`), folds so far, the
     turns of the current session, whether a fold is running, then its description (`render_description`), then
     `spend` (`render_project_spend`) and `files` (`render_project_files`) when given, then the named sections of the
-    state as the current session started from it."""
+    live state file as it stands now."""
     modules = ", ".join(render_module(m) for m in project.modules) or "none"
     lines = [
         f"Project {model_name(project)}{_closed(project)}: type {project.template}; modules: {modules}; model: "
@@ -178,8 +178,9 @@ def render_project(project: Project, *, snapshot_sections: Sequence[Tuple[str, s
         lines.append(spend)
     if files:
         lines.append(files)
-    for heading, body in snapshot_sections:
-        lines.append(f"{heading} (as this session started):\n{body if body else '-'}")
+    for heading, body in state_sections:
+        lines.append(f"{heading} (state.md as it stands now: a saved Brief at once, the rest as of the last fold):\n"
+                     f"{body if body else '-'}")
     return "\n".join(lines)
 
 

@@ -1,11 +1,13 @@
 """The `project_draft_event` `/worker` task: the turn that follows the owner's save of a project draft
 (`domain.project_draft_event`; ENGINEERING § 7 "The turn after a save").
 
-The owner pressed Save (or sent `$project save CODE`); the save wrote, or refused for good, and queued this task. It
+The owner pressed Save (or sent `$project save CODE`); the save wrote, or refused for good, and queued this task; or
+he attached a module with `$project add`, and the command queued it (`command_event`). It
 starts one background Smart turn through `UserNotificationService.notify`, the way a fired reminder or a delivered
 external task does, in the place the proposal was made in (`ProjectDraftEvent.place()`; an owner text's in the
-project's workroom, `project_slug`). The turn's user part is the bare frame `draft_event_frame`, which history keeps;
-the keyed header (`render_event_header`) and the change lines and reply reach the model as a turn-local `TurnEvent`.
+project's workroom, `project_slug`). The turn's user part is the frame `draft_event_frame` (with a saved owner text, or
+an attached or removed module's procedure, quoted in it), which history keeps as sent; the keyed header (`render_event_header`) and the change lines and reply
+reach the model as a turn-local `TurnEvent`.
 The run is not the owner's interactive turn, so Smart offers no proposal tool in it: the event approves nothing new.
 
 A done model switch first posts the one-time line naming the model this turn runs on (`PROJECT_MODEL_FROM_NOW`,
@@ -31,8 +33,6 @@ from ..domain.project_draft_event import (
     DRAFT_EVENT_ORIGIN,
     DraftEventResult,
     ProjectDraftEvent,
-    draft_event_frame,
-    draft_event_label,
 )
 from ..domain.project_draft_event_texts import render_event_header
 from ..domain.turn_event import TurnEvent
@@ -74,7 +74,10 @@ class ProjectDraftEventTask:
                 "user_id": payload.get("user_id"), "code": payload.get("code"), "kind": payload.get("kind"),
                 "slug": payload.get("slug"), "result": payload.get("result"), "outcome": payload.get("outcome"),
                 "channel": payload.get("channel"), "changes": payload.get("changes") or [],
-                "reply": payload.get("reply") or "", "model": payload.get("model")})
+                "reply": payload.get("reply") or "", "model": payload.get("model"),
+                "saved_text": payload.get("saved_text"), "heading": payload.get("heading") or "",
+                "module": payload.get("module") or "", "module_text": payload.get("module_text"),
+                "command": payload.get("command") or ""})
         except ValidationError as exc:
             logger.warning("[ProjectDraft] event payload refused: %d problems", exc.error_count())
             return {"error": "not a project draft event"}, 400
@@ -104,14 +107,13 @@ class ProjectDraftEventTask:
 
     async def _turn(self, event: ProjectDraftEvent, account_id: str) -> NotifyResult:
         lines = (*event.changes, *((f"The reply the owner was shown: {event.reply}",) if event.reply else ()))
-        turn_event = TurnEvent(header=render_event_header(event.kind, event.slug, event.code, event.result),
-                               lines=tuple(lines))
+        header = render_event_header(event.kind, event.slug, event.code, event.result, event.command)
+        turn_event = TurnEvent(header=header, lines=tuple(lines))
         place = event.place()
         where: dict[str, Any] = ({"channel_id_override": place[1], "platform_override": place[0]} if place is not None
                                  else {"project_slug": event.slug})
         return await self._notification.notify(
-            event.user_id, account_id, draft_event_label(event.slug, event.code, event.kind, event.result),
-            system_alert_history=draft_event_frame(event.slug, event.code, event.kind, event.result),
+            event.user_id, account_id, event.label(), system_alert_history=event.frame(),
             framing_suffix="", turn_event=turn_event,
             kind=DRAFT_EVENT_KIND, agent_id_override=f"smart_response_agent_{event.user_id}",
             # A whole-execution retry re-runs every tool call of the turn; `_call_llm`'s per-call retry covers a blip.

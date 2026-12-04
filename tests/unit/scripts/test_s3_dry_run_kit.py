@@ -79,7 +79,7 @@ def memory_dir(tmp_path, monkeypatch):
 
 _LIVE_WRITES = frozenset({
     "add_fact", "write_superseding", "update_fact_fields", "stale_due_fact",
-    "save_biographical_context_cache", "count_owner_removal",
+    "save_biographical_context_cache",
 })
 assert _LIVE_WRITES <= FactRepository.__abstractmethods__
 
@@ -152,11 +152,10 @@ async def test_a_create_a_version_a_merge_and_an_invalidate_leave_the_live_store
     assert live_state(store) == before
     # Reviewer edit (facts S4, T2c): the Cabinet delete is CabinetFactService over the kit's repository, so it is
     # recorded as the port writes it makes: the in-place write on the fact and the cache refresh after it.
-    # Reviewer edit (project prefix per generation): a Cabinet delete is an owner removal, so the delete then counts it
-    # on the account's cache document (`count_owner_removal`, after the refresh); the kit records it, never forwards it.
+    # Reviewer edit (C2, owner rule 2026-12-04): the owner's removals reach a project at its fold, so the removal
+    # counter and its write (`count_owner_removal`) are gone; the delete is the field write and the refresh alone.
     assert [w["kind"] for w in repo.writes] == [
         "add_fact", "write_superseding", "write_superseding", "update_fact_fields", "refresh_biographical_context_cache",
-        "count_owner_removal",
     ]
     assert repo.writes[3]["fact_id"] == fourth
     assert repo.writes[1]["replaced"] == [first] and repo.writes[1]["new_id"] == versioned["fact_id"]

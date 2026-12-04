@@ -30,7 +30,7 @@ from src.domain.user import PerformanceTier
 from src.ports.chat_channel_info_port import ChatChannelInfoPort
 from src.services.channel_binding_service import ChannelBindingService
 from src.services.channel_session_handoff import ChannelSessionHandoff
-from src.services.project_command_service import ProjectCommandService
+from src.services.project_command_service import ProjectCommandQueues, ProjectCommandService
 from src.services.project_fold_scheduler import ProjectFoldScheduler
 from src.services.project_session_service import ProjectSessionService
 from src.services.workspace_service import WorkspaceService
@@ -109,7 +109,7 @@ class World:
         self.service = ProjectCommandService(
             store=self.store, sessions=self.sessions, packages=PACKAGES, bindings=self.bindings,
             workspace=self.workspace, workspace_store=self.ws,
-            folds=ProjectFoldScheduler(queue, self.store) if folds else None,
+            queues=ProjectCommandQueues(folds=ProjectFoldScheduler(queue, self.store) if folds else None),
             handoff=ChannelSessionHandoff(self.chat_sessions, self._route, self._batch),
             notification_state=self.state, channel_info=self.lookup, main_setting=self._setting,
             new_id=lambda: "n1")

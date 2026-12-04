@@ -53,30 +53,36 @@ async def test_rules_and_the_template_skill_are_in_the_block():
     assert block == render_project_block(SLUG, "Procedure: keep the log.", "Answer in short lines.", "Topic alpha: open", "n0nce1234", generation=0)
 
 
-async def test_the_block_is_the_same_object_while_nothing_changed(world):
+async def test_the_block_is_the_same_object_within_a_generation_and_costs_no_workspace_read(world):
     world.workspace.seed("u1", project_rules_path(SLUG), "Rule one.")
     first = await world.service.load("u1", SLUG)
     world.workspace.calls.clear()
     second = await world.service.load("u1", SLUG)
-    assert first.block is second.block
-    assert [c[0] for c in world.workspace.calls] == ["list"]    # one metadata read, no file read
+    assert first.block is second.block and first.stamp == second.stamp
+    assert world.workspace.calls == []                          # the stamp is the generation: no workspace read at all
 
 
-async def test_a_changed_rules_file_rebuilds_the_block(world):
+async def test_a_changed_rules_file_reaches_the_block_at_the_next_generation_only(world):
     world.workspace.seed("u1", project_rules_path(SLUG), "Rule one.")
-    first = (await world.service.load("u1", SLUG)).block
+    first = await world.service.load("u1", SLUG)
     world.workspace.seed("u1", project_rules_path(SLUG), "Rule two.")
+    held = await world.service.load("u1", SLUG)
+    assert held.block is first.block and held.stamp == first.stamp and "Rule two." not in held.block
+    await _cut(world)
     second = (await world.service.load("u1", SLUG)).block
-    assert "Rule one." in first and "Rule two." in second and "Rule one." not in second
+    assert "Rule one." in first.block and "Rule two." in second and "Rule one." not in second
 
 
-async def test_a_new_template_version_rebuilds_the_block():
+async def test_a_new_template_version_reaches_the_block_at_the_next_generation_only():
     w = World(skill=("v1", "Procedure one."))
     await w.create()
-    first = (await w.service.load("u1", SLUG)).block
+    first = await w.service.load("u1", SLUG)
     w.skill = ("v2", "Procedure two.")
+    held = await w.service.load("u1", SLUG)
+    assert held.block is first.block and held.stamp == first.stamp and "Procedure two." not in held.block
+    await _cut(w)
     second = (await w.service.load("u1", SLUG)).block
-    assert "Procedure one." in first and "Procedure two." in second
+    assert "Procedure one." in first.block and "Procedure two." in second and "Procedure one." not in second
 
 
 async def test_the_state_snapshot_changes_only_with_a_new_generation(world):
@@ -182,7 +188,7 @@ def _shipped():
     return load_project_packages(PROJECT_PACKAGES_ROOT)
 
 
-async def test_the_skill_source_receives_the_project_and_an_attach_rebuilds_the_block():
+async def test_the_skill_source_receives_the_project_and_an_attach_reaches_the_block_at_the_next_generation():
     from src.composition.project_setup import project_skill_source
     from src.domain.project import AttachedModule
 
@@ -203,10 +209,13 @@ async def test_the_skill_source_receives_the_project_and_an_attach_rebuilds_the_
     bare_goal = packages.types["goal"].skill_text + "\n\n" + packages.common_text
     assert first.block == render_project_block(SLUG, bare_goal, "", "Topic alpha: open", "n0nce1234", generation=0)
     await w.store.attach_module("u1", SLUG, AttachedModule(name="learning"), expected_count=0)
+    held = await w.service.load("u1", SLUG)
+    assert held.block is first.block and held.stamp == first.stamp and seen == [SLUG]   # not even asked again
+    await _cut(w)
     second = await w.service.load("u1", SLUG)
-    assert second.block != first.block
+    assert seen == [SLUG, SLUG] and second.block != first.block
     assert second.block == render_project_block(SLUG, packages.skill_text("goal", ["learning"]), "",
-                                                "Topic alpha: open", "n0nce1234", generation=0)
+                                                "Topic beta: done", "n0nce1234", generation=1)
 
 
 def test_the_composed_source_is_the_type_then_the_module_texts():
@@ -284,16 +293,19 @@ async def test_the_log_tail_is_rebuilt_on_a_new_generation_only(world):
     assert "recent_log" not in first and "Chose the cedar boards." in second
 
 
-async def test_a_saved_rename_rebuilds_the_block_with_the_title_beside_the_fixed_id(world):
-    before = (await world.service.load("u1", SLUG)).block
-    assert "title:" not in before and "also_called" not in before        # made before titles: as it always was
+async def test_a_saved_rename_reaches_the_block_at_the_next_generation_with_the_title_beside_the_fixed_id(world):
+    before = await world.service.load("u1", SLUG)
+    assert "title:" not in before.block and "also_called" not in before.block   # made before titles: as it always was
     await world.store.set_names("u1", SLUG, "Garden shed", ["shed"], expected_title=None, expected_aliases=[])
+    held = await world.service.load("u1", SLUG)
+    assert held.block is before.block and held.stamp == before.stamp          # the rename waits for the fold
+    await _cut(world)
     after = (await world.service.load("u1", SLUG)).block
-    assert after == render_project_block(SLUG, "", "", "Topic alpha: open", "n0nce1234", generation=0,
+    assert after == render_project_block(SLUG, "", "", "Topic beta: done", "n0nce1234", generation=1,
                                          title="Garden shed", aliases=["shed"])
     assert f"    name: {SLUG}\n    title: Garden shed\n    also_called: shed\n" in after
     assert "name is the project's fixed id" in after
-    assert (await world.service.load("u1", SLUG)).block is after                 # held until the names change again
+    assert (await world.service.load("u1", SLUG)).block is after                 # held for the rest of the generation
 
 
 # --- the block's nonce: derived from the stamp under the server's key, the same in every process (§5.3) ------------
@@ -320,13 +332,18 @@ async def test_two_processes_with_the_same_key_build_the_same_block_and_another_
     assert other_nonce != nonce and other.replace(other_nonce, nonce) == one
 
 
-async def test_the_nonce_is_never_the_projects_key_and_changes_with_the_stamp(world):
+async def test_the_nonce_is_never_the_projects_key_and_changes_with_the_generation_only(world):
     service = ProjectPromptService(world.store, world.workspace, nonce_key=DIGEST_KEY)
     before = await service.load("u1", SLUG)
     await world.store.set_names("u1", SLUG, "Garden shed", [], expected_title=None, expected_aliases=[])
+    world.workspace.seed("u1", project_rules_path(SLUG), "Rule one.")
+    fresh = await ProjectPromptService(world.store, world.workspace, nonce_key=DIGEST_KEY).load("u1", SLUG)
+    assert _nonces(fresh.block) == _nonces(before.block)          # a save between folds: the same nonce, any process
+    await _cut(world)
     after = await service.load("u1", SLUG)
     [first], [second] = _nonces(before.block), _nonces(after.block)
-    assert first != second and before.provenance_key not in (first, second)
+    assert first != second
+    assert before.provenance_key not in (first, second) and after.provenance_key not in (first, second)
 
 
 def test_a_service_with_neither_a_key_nor_a_nonce_source_is_refused():

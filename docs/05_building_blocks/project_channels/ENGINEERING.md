@@ -222,41 +222,43 @@ generation's `active_from_seq` (the owner turn ran across a fold cut) is dropped
 block is the same text on every rebuild), the owner's `rules.md`, and the generation's state snapshot in the untrusted
 wrapper, then the newest part of `log.md` (`recent_log`, `recent_log_tail`: whole `## Session` blocks, newest kept, up to
 `LOG_TAIL_MAX_CHARS` = 3000 characters; absent or empty log: no key). The fold is the log's only writer and ends by
-starting a new generation, so the tail changes only with the generation already in the stamp. The block is rebuilt only when the generation, the snapshot's revision (`snapshot_revision`, bumped by an
-owner's Brief save), the `rules.md` generation or the procedure text changes: one record read and one workspace listing
-per turn. The live `state.md` never reaches the prompt between folds; an owner's Brief save replaces that section in
-the snapshot too (`replace_state_snapshot`, refused while a fold's output is stored: that fold's cut carries it).
+starting a new generation. The block's stamp is the generation alone (owner rule: a project session's prefix never
+changes mid-session, every change reaches it at the fold), so the block is built once per generation, from the files
+as they are then (at the fold's cut or `$new`): one record read per turn, the files read only when a generation's
+block is built. Nothing saved between folds rebuilds it: not a `rules.md` or Brief save, a module attach or detach, or
+a rename. The live `state.md` never reaches the prompt between folds, and nothing replaces the generation's snapshot
+but the close's status line (`replace_state_snapshot`); a saved Brief or `rules.md` reaches the model at once through
+the turn after its save, which quotes it (§ 7), and the block at the next generation. A process that builds the block
+later in a generation (a restart, a second instance) reads the files as they are then, and its candidate is answered
+with the generation's stored prefix of the same key.
 While the record's generation is 0 (the project was never folded) the block carries one comment line saying this is
 the project's first session, nothing is set up beyond what it was created with, and the first session in
-`project_skill` applies (`render_project_block(..., generation=)`, keyword-only). The generation is part of the stamp
-the block is held by, so the line leaves with the first cut and the block stays one cached unit per generation.
+`project_skill` applies (`render_project_block(..., generation=)`, keyword-only). The generation is the stamp the
+block is held by, so the line leaves with the first cut and the block stays one cached unit per generation.
 
 **The nonce of the marked bodies** (`state_snapshot`, `recent_log`, one nonce for both) is derived, never drawn:
 `project_prompt_service.block_nonce` is `keyed_digest(SECRET_DIGEST_KEY, "project_block_nonce", …)` of the user, the
-slug, the project's creation instant and the stamp, cut to 16 hex characters; composition passes the key
-(`ProjectPromptService(nonce_key=…)`), a test may pass a fixed `nonce_source`, and a service with neither is refused.
-So every process (a deploy, a second instance) builds the same block for one stamp, and the keep-alive's stored frame
-and a rebuilt block agree; a random nonce per process broke every project's cache on each new instance. The marking
-keeps its strength: the wrapped texts are written before the stamp they are shown under exists (the fold that starts
-the generation, the owner's save that bumps the snapshot revision), and the key is server-only, never
+slug, the project's creation instant and the stamp (the generation), cut to 16 hex characters; composition passes the
+key (`ProjectPromptService(nonce_key=…)`), a test may pass a fixed `nonce_source`, and a service with neither is
+refused. So every process (a deploy, a second instance) builds the same nonce for one generation; a random nonce per
+process broke every project's cache on each new instance. The marking keeps its strength: the wrapped texts are written
+before the generation they are shown in exists (the fold that starts it), and the key is server-only, never
 `project.current_key` or anything else a model sees.
 
 **The generation's prefix** (`decisions/project_prefix_frozen_per_generation.md`). Smart builds the tools, the system
 prompt and the response schema on every project run, as a candidate frame, and sends what
 `ProjectPrefixService.prefix_for` (`src/services/project_prefix_service.py`) returns: the frame stored in the
 record's `frames/prefix` while its `prefix_key` (`domain/project.py::prefix_key`: generation, block stamp, provider,
-model, thinking effort, `PREFIX_VERSION`, the account's count of the owner's own fact removals, and one digest of the
-prompt tokens' text, the tools and the response schema) equals the candidate's; otherwise the candidate, stored by
+model, thinking effort, `PREFIX_VERSION`, and one digest of the prompt tokens' text, the tools and the response schema)
+equals the candidate's; otherwise the candidate, stored by
 `claim_prefix_frame` (one transaction over the record and that document: the first writer of a key wins and a
 concurrent writer of the same key gets the winner's frame back; another key replaces it). The returned frame is
-also the request frame the handler stores for the fold and the keep-alive (§ 10). So within one generation and one
-block stamp, everything the account adds to the system prompt (life facts, standing directives, location, the
-skills catalog) is what the stamp's first request read; what the main chat learns later reaches the project when
-the stamp changes: a fold, `$new`, a module attach or detach, a Brief or `rules.md` save. Two exceptions reach it at
-the next request instead. A fact the owner removed himself (a Cabinet delete, a review answer that sets it aside)
-bumps `owner_removals` on the account's baseline document after its refresh (memory ENGINEERING § 5.2), which Smart
-reads with the facts in one read (`get_biographical_context_and_removals`). A token upload, a tool or intent switched,
-or a schema change alters the digest: the token text comes from the assembly's cached static template
+also the request frame the handler stores for the fold and the keep-alive (§ 10). So within one generation,
+everything the account adds to the system prompt (life facts, standing directives, location, the skills catalog) is
+what the generation's first request read; what the main chat learns later reaches the project at the next fold or
+`$new`, and so does a fact the owner removed himself (a Cabinet delete, a review answer that sets it aside): no count of
+removals keys the prefix. What still rebuilds the prefix mid-generation is a change the key holds: a model or
+thinking-effort switch, and a token upload, a tool or intent switched, or a schema change, which alter the digest: the token text comes from the assembly's cached static template
 (`build_for_agent(template_out=…)`: no fact, no extra read). A request whose facts or skills could not be read
 (`degraded`) sends the stored prefix of the same generation, stamp, provider, model, thinking and version whatever its
 content, and never stores its own. A store error or a missing
@@ -513,8 +515,9 @@ and stores the draft (payload: the text, its base, the section heading). The not
 `ProjectTextService.apply` (the project and its channel, the security check again, then):
 rules through `WorkspaceService.replace_owner_file` under the generation the draft was based on; the Brief through
 `replace_background` of `state.md` with only that section replaced (`replace_section_body`, one retry on a generation
-conflict), then `ProjectStorePort.replace_state_snapshot`. `SAVED` takes effect from the next message,
-`SAVED_NEXT_FOLD` once the stored fold is cut.
+conflict). Either save is `SAVED` and leaves the running session's prompt as it is (§ 3): the turn after the save
+quotes the saved text (below), the fold's cut builds the next snapshot from the live `state.md`, and the next block
+reads the live `rules.md`.
 
 **The turn after a save** (`src/domain/project_draft_event.py`). Once the applier wrote, or refused for good,
 `ProjectDraftService.save` hands the result to `ProjectDraftEventSender`, which queues one `project_draft_event` worker
@@ -524,10 +527,25 @@ or a bind there, the new workroom; an owner text, which has no place, in the pro
 owner's press once and takes the step agreed before it, without waiting for his next message. Owner decisions: every
 kind but `unbind` and `archive`; no turn for a save with an option (a switch that starts fresh: its session is folded
 and the switch lands at the cut); a refusal only when it removes the button (`FINAL_REFUSALS`); `$project save CODE`
-the same as the button. The run's user part is the bare frame `draft_event_frame` (`[System: project <slug> — the
-owner pressed Save on proposal <code> (<kind>): <done|refused>]`), stored as a background turn in a workroom and as a
-pair elsewhere (the consolidator discards that pair: `CONSOLIDATION_POLICIES` `Domain_Scope.project_setup_event`); the
-fold reads the frame as the owner's yes to exactly that proposal (`OUTPUT_FORMAT_PROJECT_FOLD` `whose_words`). What
+the same as the button. The run's user part is the frame `draft_event_frame` (`[System: project <slug> — the
+owner pressed Save on proposal <code> (<kind>): <done|refused>]`), stored as sent as a background turn in a workroom and
+as a pair elsewhere (the consolidator discards that pair: `CONSOLIDATION_POLICIES` `Domain_Scope.project_setup_event`);
+the fold reads the frame as the owner's yes to exactly that proposal (`OUTPUT_FORMAT_PROJECT_FOLD` `whose_words`). A
+done `rules` or `brief` save carries its text (`ProjectDraftEvent.saved_text`, `heading`), and the frame goes on after
+the press line, inside its brackets, with why the text is quoted (the project block keeps the text the session began
+with until the next fold) and which text is in force (this one), then the saved text in a `'''` value, escaped as the
+block escapes the project's own text (`project_prompt.own_text`). A done `attach` or `detach` whose module name enters or
+leaves the project goes the same way (`module_procedure`, the sender holding the loaded packages; `module`,
+`module_text`): the frame quotes the module's agent text, on an attach as part of the procedure in force for the rest
+of the session, on a detach as the part of `project_skill` no longer followed. A module the owner attaches with
+`$project add` (no draft; the command and its reply never enter the conversation) gets the same turn: the command
+service, given the same sender (`events`), queues `command_event` once the attach is done, under a fresh code, in the
+channel the command ran in; the frame names the command instead of a press (`[System: project <slug> — the owner ran
+the command `$project add <module>`: done]`, `ProjectDraftEvent.command`), the header says the command and its reply
+never reach the conversation, and both tokens read that frame too (the consolidator discards it, the fold records the
+command as the owner's decision). There is no command that removes a module. Being the turn's own words, stored as
+sent, the frame is re-sent by every later request of the generation: the model reads the text at once without the
+prefix changing; the consolidation rule names the continuation as part of the same discarded event. What
 the model reads besides is a `TurnEvent` (`src/domain/turn_event.py`): the keyed header of
 `project_draft_event_texts.render_event_header`, then the change lines and the owner's reply in English outside the key,
 appended by `SmartResponseAgent._with_turn_event` to the request only, never stored. The run is not interactive, so no
@@ -563,7 +581,8 @@ primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself 
 - **Tools** (`project_management_tools.declarations`): `get_project` and `list_projects` everywhere (`list_projects`
   answers only in the primary chat; in a project channel `get_project` reads only that project, with its session's
   turn count; in an unbound channel, which other people may read, it says only whether the project exists and its
-  type; elsewhere its view names the project's folder, each registry file by its path, as
+  type; elsewhere its view shows the Passport, the Brief and the next step of the live `state.md` (a tool result, not
+  the cached prompt, so a Brief saved mid-session shows at once), names the project's folder, each registry file by its path, as
   `ProjectPackages.registry_paths` resolves it from the composed template, and the notes folder, so Smart reads an
   exact count or list from the live file; the `manage_project` description says so), `propose_new_project` in `UNBOUND` and `PRIMARY`, `propose_bind` in `UNBOUND`, and in `PROJECT` the changes of
   that project: `propose_module_attach`, `propose_module_detach`, `propose_model`, `propose_unbind`; `propose_close` in
@@ -790,8 +809,8 @@ the store, the delivery, the sending (item 7) and the board in the main chat (it
    wait. Never stored: the project block, the frame and the stored history are untouched, and a turn with no items
    carries nothing.
 4. **Recorded in the model message.** Smart puts `inbox_note` (`Inbox note:` lines, the sender's text still wrapped) at
-   the head of the turn's `tool_activity` (and of the short-form activity when the tool-result selection is on), so
-   it heads the stored model message, which the next turn writes to the cache anyway and the keep-alive leaves out.
+   the head of the turn's `tool_activity`, so it heads the stored model message, which the next turn writes to the
+   cache anyway and the keep-alive leaves out.
    It returns `InboxShown` (the shown ids, the generation, the note) under `INBOX_SHOWN_METADATA_KEY`. The owner turn's
    `text` stays his own words, so the fold's quote check (owner turns' `text` only) refuses a decision quoting an item;
    `OUTPUT_FORMAT_PROJECT_FOLD` says what an inbox note is (`whose_words`; token upload).
@@ -943,9 +962,6 @@ levers.
 - `PROJECT_FOLD_IDLE_S`, `PROJECT_FOLD_CEILING_TOKENS`: read once when the graph is built
   (`src/composition/project_setup.py::fold_knob`) and passed into `ProjectFoldScheduler`. `PROJECT_FOLD_IDLE_S` unset
   (the default), the idle fold's delay follows the cache schedule (§ 10, point 2); set, it overrides it.
-- `PROJECT_TOOL_RESULT_SELECTION`: read per turn (`src/infrastructure/project_flags.py::tool_result_selection_enabled`);
-  on, Smart's project reply carries a keep-or-short-form choice per tool result and the stored prompt text is built
-  from it (the full result stays in the turn). Off at launch.
 - `PROJECT_CACHE_KEEPALIVE`: read at every call (`src/infrastructure/project_flags.py::cache_keepalive_enabled`); on
   unless `0`/`false`/`no`/`off`. Off, no owner turn schedules a ping and a ping already queued sends nothing.
 - The cache lifetime class `long` of a project execution is not a knob (`decisions/prompt_cache_lifetime_class.md`).

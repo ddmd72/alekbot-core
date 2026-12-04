@@ -487,7 +487,6 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.PROJECT_TEXT_PART_RULES.value: 'правила (rules.md)',
     UIMessage.PROJECT_DRAFT_SAVE_BUTTON.value: 'Зберегти',
     UIMessage.PROJECT_TEXT_SAVED.value: 'Збережено ({part}, проєкт `{slug}`): новий текст діє з твого наступного повідомлення.',
-    UIMessage.PROJECT_TEXT_SAVED_NEXT_FOLD.value: 'Збережено у файлах проєкту `{slug}`: {part}. Зараз іде підсумок проєкту, тож новий текст діятиме, щойно він завершиться.',
     UIMessage.PROJECT_DRAFT_NOT_FOUND.value: 'Чернетки з таким кодом немає: її вже збережено, строк минув або код хибний.',
     UIMessage.PROJECT_TEXT_STALE.value: 'Не збережено: після цієї чернетки змінено {part} проєкту `{slug}`. Попроси мене про нову.',
     UIMessage.PROJECT_TEXT_NO_PROJECT.value: 'Не збережено: у проєкту `{slug}` зараз немає каналу. Відкрий його командою `$project {slug}` у його каналі й попроси чернетку знову.',

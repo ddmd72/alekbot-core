@@ -459,7 +459,6 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.PROJECT_TEXT_PART_RULES.value: 'reglas (rules.md)',
     UIMessage.PROJECT_DRAFT_SAVE_BUTTON.value: 'Guardar',
     UIMessage.PROJECT_TEXT_SAVED.value: 'Guardado: {part} del proyecto `{slug}` rige desde tu próximo mensaje.',
-    UIMessage.PROJECT_TEXT_SAVED_NEXT_FOLD.value: 'Guardado en los archivos del proyecto `{slug}`: {part}. Ahora mismo se está haciendo el resumen del proyecto; seguiré el texto nuevo en cuanto termine.',
     UIMessage.PROJECT_DRAFT_NOT_FOUND.value: 'No hay ningún borrador con este código: ya se guardó, caducó o el código es incorrecto.',
     UIMessage.PROJECT_TEXT_STALE.value: 'No guardado: {part} del proyecto `{slug}` cambió después de este borrador. Pídeme uno nuevo.',
     UIMessage.PROJECT_TEXT_NO_PROJECT.value: 'No guardado: el proyecto `{slug}` no tiene canal ahora. Ábrelo con `$project {slug}` en su canal y vuelve a pedirme el borrador.',

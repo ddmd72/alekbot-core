@@ -17,7 +17,6 @@ the store would give the next turn, read with the history's turns (`GenerationHi
 PROJECT_EXECUTION_KEY = "project_execution"
 TOOL_ACTIVITY_METADATA_KEY = "tool_activity"
 REQUEST_FRAME_METADATA_KEY = "request_frame"
-TOOL_ACTIVITY_PROMPT_METADATA_KEY = "tool_activity_prompt"   # the same activity with the model's short forms; set only when the selection is on
 LAST_PROMPT_TOKENS_METADATA_KEY = "last_prompt_tokens"
 FALLBACK_ANSWER_METADATA_KEY = "fallback_answer"   # on a response that is the fallback's, not the routed turn's
 USER_MESSAGE_AT_METADATA_KEY = "user_message_at"   # the live user message's stamp instant (epoch seconds); project mode

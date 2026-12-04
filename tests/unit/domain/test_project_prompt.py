@@ -40,7 +40,9 @@ def test_rules_and_state_name_the_live_state_file_and_only_the_state_is_data():
 def test_the_skill_clause_only_when_a_skill_is_present():
     with_skill = project_turn_note_header(SLUG, has_skill=True)
     assert with_skill == ("This turn's context (project demo-project). "
-                          "The procedure in force for this project is project_skill in your instructions.")
+                          "The procedure in force for this project is project_skill in your instructions, together "
+                          "with any module procedure a system note in this conversation quoted as added since, and "
+                          "without any it quoted as removed.")
     assert "project_skill" not in project_turn_note_header(SLUG, has_skill=False)
 
 
@@ -80,19 +82,6 @@ def test_a_triple_quote_in_the_rules_cannot_end_the_value_or_plant_a_session_key
 def test_the_skill_text_is_escaped_the_same_way():
     block = render_project_block(SLUG, "Keep ''' the log.", "", "", NONCE, generation=1)
     assert block.count("'''") == 2 and "Keep \\'\\'\\' the log." in block
-
-
-def test_the_tool_result_choice_note_is_in_the_header_only_when_asked():
-    from src.domain.project_tool_activity import TOOL_RESULT_CHOICES_NOTE
-    plain = project_turn_note_header(SLUG, has_skill=False)
-    with_note = project_turn_note_header(SLUG, has_skill=False, tool_result_choices=True)
-    assert "tool_result_choices" not in plain
-    assert with_note == f"{plain} {TOOL_RESULT_CHOICES_NOTE}"
-    assert "Below:" not in with_note   # the note is not one of the parts the header lists
-    with_all = project_turn_note_header(SLUG, has_skill=True,
-                                        tool_result_choices=True)
-    assert with_all.startswith(project_turn_note_header(SLUG, has_skill=True))
-    assert with_all.endswith(TOOL_RESULT_CHOICES_NOTE)
 
 
 # --- the first session: a project never folded is told it is new (the lead rails) -----------------------------------

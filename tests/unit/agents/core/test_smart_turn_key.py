@@ -213,11 +213,19 @@ async def test_the_system_prompt_and_the_history_are_the_same_on_two_turns_with_
     assert last_user_parts(first)[-1] != last_user_parts(second)[-1]
 
 
-async def test_the_project_block_changes_when_rules_md_changes(project):
+async def test_a_rules_md_change_reaches_the_project_block_at_the_next_generation_only(project):
     _, before, _, _ = await project.turn([])
     project.workspace.seed("u1", f"projects/{PROJECT_SLUG}/rules.md", "Answer in short lines.")
+    _, held, _, _ = await project.turn([])
+    assert system_text(held) == system_text(before) and "Answer in short lines." not in system_text(held)
+    seqs_before = (await project.sessions.load_session("u1", PROJECT_SLUG)).project.session.next_seq
+    await project.store.save_pending_fold("u1", PROJECT_SLUG, PendingFold(
+        fold_id="f1", generation=0, active_from_seq=seqs_before, kept_seqs=[], output={},
+        stored_at=datetime(2026, 11, 2, tzinfo=timezone.utc)))
+    assert await project.store.commit_cut("u1", PROJECT_SLUG, SessionCut(
+        fold_id="f1", expected_generation=0, active_from_seq=seqs_before, state_snapshot="Topic alpha: open"))
     _, after, _, _ = await project.turn([])
-    assert "Answer in short lines." not in system_text(before) and "Answer in short lines." in system_text(after)
+    assert "Answer in short lines." in system_text(after)
 
 
 async def test_the_project_key_is_scrubbed_from_the_reply(project):

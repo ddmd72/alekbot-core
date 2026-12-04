@@ -67,11 +67,6 @@ def test_a_done_save_says_what_changed_in_code_built_lines(kind, here, reopens, 
     assert change_lines(draft(kind, here=here, reopens=reopens), DraftEventResult.DONE, outcome) == [line]
 
 
-def test_a_brief_saved_while_a_fold_runs_says_when_it_takes_effect():
-    lines = change_lines(draft(ProjectDraftKind.BRIEF), DraftEventResult.DONE, SaveOutcome.SAVED_NEXT_FOLD.value)
-    assert lines == ["Project garden-shed: the drafted Brief text is saved, in force once the fold now running is cut."]
-
-
 def test_a_refused_save_says_nothing_changed_and_why():
     assert change_lines(draft(ProjectDraftKind.ATTACH), DraftEventResult.REFUSED, "stale") == [
         "Nothing changed: the save of this proposal was refused (stale)."]

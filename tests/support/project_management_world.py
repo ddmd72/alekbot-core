@@ -30,7 +30,7 @@ from src.domain.provider_catalogue import ProviderCatalogue
 from src.domain.user import PerformanceTier
 from src.services.channel_binding_service import ChannelBindingService
 from src.services.channel_session_handoff import ChannelSessionHandoff
-from src.services.project_command_service import ProjectCommandService
+from src.services.project_command_service import ProjectCommandQueues, ProjectCommandService
 from src.services.project_draft_service import ProjectDraftService
 from src.services.project_management_service import ProjectManagementService
 from src.services.project_session_service import ProjectSessionService
@@ -83,7 +83,7 @@ class ManagementWorld:
         self.routed: List[List[str]] = []
         self.commands = ProjectCommandService(
             store=self.store, sessions=self.sessions, packages=PACKAGES, bindings=self.bindings,
-            workspace=WorkspaceService(self.ws), workspace_store=self.ws, folds=None,
+            workspace=WorkspaceService(self.ws), workspace_store=self.ws, queues=ProjectCommandQueues(),
             handoff=ChannelSessionHandoff(self.chat_sessions, self._route, self._batch),
             notification_state=self.state, channel_info=None, main_setting=self._main)
         self.drafts = FirestoreProjectDraftRepository(self.db, SimpleNamespace(project_drafts_collection=DRAFTS))

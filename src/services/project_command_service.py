@@ -45,13 +45,20 @@ of a project; `bind_here` with `reopen` clears the close (`reopen_project`), set
 type's first, and binds. A repeated save finishes what a crash left: the close stands and the steps after it run again.
 LIST names the closed projects apart, after the others.
 
+A module the command attached (never one a proposal's save attached: that save queues its own turn) is told to
+Smart in one background turn in this channel, the same `project_draft_event` turn a saved attach proposal gets
+(`domain.project_draft_event.command_event`, through `events`): the command and its reply never enter the
+conversation, and the block's procedure takes the module's agent text only at the next fold, so the turn quotes that
+text as in force for the rest of the session. There is no command that removes a module.
+
 ADD adopts a file the module would write that is already in the project's folder (left by a removed module of the same
 shape) when it is one of the module's registries and reads as one (`check_registry`); any other file there refuses the
 attach, naming the file and, for a registry that does not read, the first reason.
 """
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Awaitable, Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
+from typing import TYPE_CHECKING, Awaitable, Callable, Dict, List, Optional, Protocol, Sequence, Set, Tuple, Union
 
 from ..domain.channel_binding import BINDING_KIND_PROJECT, ChannelBinding
 from ..domain.chat_channel import ChannelInfo, ChannelVisibility
@@ -145,29 +152,58 @@ def render_spec(spec: ModuleSpec) -> str:
 SettingSource = Callable[[], Awaitable[ProjectExecutionSetting]]
 
 
+class ProjectCommandEvents(Protocol):
+    """Queues the turn that follows a module attached by `$project add` (`ProjectDraftEventSender.module_added`).
+    Backend errors propagate."""
+
+    async def module_added(self, user_id: str, code: str, slug: str, channel: str, module: AttachedModule,
+                           before: Sequence[AttachedModule], command: str, reply: ProjectReply) -> None: ...
+
+
+@dataclass(frozen=True)
+class ProjectCommandQueues:
+    """The background work a project change queues, built in composition: the fold scheduler (the folds an unbind, a
+    close and a fresh model switch request; None: no fold is queued) and the turn after a module the command attached
+    (`events`; None: no such turn)."""
+    folds: Optional["ProjectFoldScheduler"] = None
+    events: Optional[ProjectCommandEvents] = None
+
+
 class ProjectCommandService:
     """See the module docstring."""
 
     def __init__(self, *, store: ProjectStorePort, sessions: "ProjectSessionService", packages: ProjectPackages,
                  bindings: "ChannelBindingService", workspace: "WorkspaceService",
-                 workspace_store: WorkspaceStorePort, folds: Optional["ProjectFoldScheduler"],
+                 workspace_store: WorkspaceStorePort, queues: ProjectCommandQueues,
                  handoff: "ChannelSessionHandoff", notification_state: NotificationStatePort,
                  channel_info: Optional[ChatChannelInfoPort],
                  main_setting: Callable[[str], Awaitable[ProjectExecutionSetting]],
                  new_id: Callable[[], str] = _new_id) -> None:
+        """`queues`: the folds a change requests and the turn after a module the command attached (module
+        docstring)."""
         self._store = store
         self._sessions = sessions
         self._packages = packages
         self._bindings = bindings
         self._workspace = workspace
         self._workspace_store = workspace_store
-        self._folds = folds
+        self._folds = queues.folds
         self._handoff = handoff
         self._notification_state = notification_state
         self._channel_info = channel_info
         self._main_setting = main_setting
         self._new_id = new_id
+        self._events = queues.events
         self._clock: Callable[[], datetime] = _utcnow     # when a close is recorded (tests set it)
+
+    async def live_state(self, user_id: str, slug: str) -> str:
+        """The project's live `state.md` as it stands now; "" when the file is absent (the projects specialist's
+        project view reads it)."""
+        try:
+            blob = await self._workspace_store.read(user_id, project_folder(slug) + STATE_FILE)
+        except FileNotFoundError:
+            return ""
+        return blob.data.decode("utf-8", errors="replace")
 
     def usage_fields(self) -> Dict[str, str]:
         """The `types` and `modules` fields of the usage and list texts, from the loaded packages."""
@@ -189,7 +225,7 @@ class ProjectCommandService:
             if command.kind is ProjectCommandKind.OFF:
                 return await self._off(user_id, channel_id)
             if command.kind is ProjectCommandKind.ADD:
-                return await self._add(user_id, channel_id, command.modules[0])
+                return await self._add(user_id, platform, channel_id, command.modules[0])
             return await self._bind(user_id, platform, channel_id, channel_type, command)
         except _CheckFailed:
             return ProjectReply.of(UIMessage.PROJECT_CHECK_FAILED)
@@ -688,7 +724,7 @@ class ProjectCommandService:
 
     # ---------------------------------------------------------------------------------------------- ADD
 
-    async def _add(self, user_id: str, channel_id: str, arg: ModuleArg) -> ProjectReply:
+    async def _add(self, user_id: str, platform: str, channel_id: str, arg: ModuleArg) -> ProjectReply:
         own = await self._own_project(user_id, channel_id)
         if isinstance(own, ProjectReply):
             return own
@@ -703,8 +739,20 @@ class ProjectCommandService:
                                       params=module_params(self._packages.module_package(arg.name).spec, arg))
         except TemplateError as e:
             return ProjectReply.of(UIMessage.PROJECT_ADD_REFUSED, reason=str(e))
-        _, reply = await self._attach(user_id, project, attached)
+        done, reply = await self._attach(user_id, project, attached)
+        if done and self._events is not None:
+            await self._tell_added(self._events, user_id, project, f"{platform}:{channel_id}", attached, reply)
         return reply
+
+    async def _tell_added(self, events: ProjectCommandEvents, user_id: str, project: Project, channel: str,
+                          attached: AttachedModule, reply: ProjectReply) -> None:
+        """Queue the turn after the command's attach; a failure is logged at ERROR and the command's reply stands."""
+        try:
+            await events.module_added(user_id, self._new_id(), project.slug, channel, attached, project.modules,
+                                      f"`$project add {render_module(attached)}`", reply)
+        except Exception as e:
+            logger.error("[ProjectCommand] the turn after module %s attached to %s for %s was not queued: %s: %s",
+                         attached.name, project.slug, user_id[:8], type(e).__name__, e)
 
     async def _attach(self, user_id: str, project: Project, attached: AttachedModule) -> Tuple[bool, ProjectReply]:
         """ADD of `attached` to `project` as read (module docstring): `(done, reply)`."""

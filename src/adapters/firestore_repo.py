@@ -38,9 +38,6 @@ _gcp_retry_logger.setLevel(_logging.DEBUG)
 _VECTOR_FIELDS = ("vector", "tags_vector", "metadata_vector")
 # The profile's label vector (fact profile RFC §2.1): stored as a Vector, written only by write_fact_profile.
 _LABEL_VECTOR = "label_vector"
-# The account's cache document's count of the owner's own fact removals (`count_owner_removal`): a project prefix is
-# keyed with it (decisions/project_prefix_frozen_per_generation.md).
-_OWNER_REMOVALS = "owner_removals"
 _ALL_VECTOR_FIELDS = (*_VECTOR_FIELDS, _LABEL_VECTOR)
 # What profile classification and the profiler read of a current fact (list_profile_states); no vectors.
 _PROFILE_STATE_FIELDS = [
@@ -914,32 +911,19 @@ class FirestoreFactRepository(FactRepository):
         if not owner_id:
             logger.warning("⚠️ [Cache] No owner_id available")
             return []
-        cached, _ = await self._read_biographical_cache(owner_id)
-        return cached
-
-    async def get_biographical_context_and_removals(self, owner_id: str) -> Tuple[List[Dict[str, Any]], int]:
-        """The cached context and the owner-removal count, from one read (FactRepository port)."""
         return await self._read_biographical_cache(owner_id)
 
-    async def count_owner_removal(self, owner_id: str) -> None:
-        """One more owner removal on the account's cache document: a field-level server increment, merged, no read
-        (FactRepository port). `save_biographical_context_cache` merges its own fields, so a refresh keeps the count."""
-        await self.user_context_col.document(owner_id).set({_OWNER_REMOVALS: firestore.Increment(1)}, merge=True)
-        logger.info(f"[Cache] owner removal counted for {owner_id[:8]}")
-
-    async def _read_biographical_cache(self, owner_id: str) -> Tuple[List[Dict[str, Any]], int]:
-        """The account's cache document read once: its facts, principles and directives as one sanitized list, and
-        the owner-removal count. A missing document is ([], 0); a backend failure is logged and raised."""
+    async def _read_biographical_cache(self, owner_id: str) -> List[Dict[str, Any]]:
+        """The account's cache document read once: its facts, principles and directives as one sanitized list. A
+        missing document is []; a backend failure is logged and raised."""
         try:
             doc = await self.user_context_col.document(owner_id).get()
 
             if not doc.exists:
                 logger.warning(f"⚠️ [Cache] No cache found for {owner_id[:12]}...")
-                return [], 0
+                return []
 
             data = doc.to_dict()
-            removals = data.get(_OWNER_REMOVALS)
-            removals = removals if isinstance(removals, int) and not isinstance(removals, bool) else 0
             
             # Load facts, principles, directives (v3+ cache structure)
             facts = data.get("biographical_facts", [])
@@ -951,7 +935,7 @@ class FirestoreFactRepository(FactRepository):
             
             if not combined:
                 logger.warning(f"⚠️ [Cache] Empty cache for {owner_id[:12]}...")
-                return [], removals
+                return []
             
             # Sanitize dates (Firestore timestamps → ISO strings)
             sanitized = []
@@ -972,7 +956,7 @@ class FirestoreFactRepository(FactRepository):
             )
 
             # SESSION 2026-02-08: Return FULL cache (limits applied during cache refresh)
-            return sanitized, removals
+            return sanitized
 
         except Exception as e:
             logger.error(f"❌ [Cache] Error reading biographical context: {e}", exc_info=True)

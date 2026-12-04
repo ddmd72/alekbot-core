@@ -9,8 +9,8 @@ around the model on both ends:
 - Where the turn is (`place`): the owner's primary chat, his project's channel, or a channel bound to nothing that passes
   every BIND check (`ProjectCommandService.bind_refusal`); anywhere else nothing is offered. Smart reads it to offer the
   specialist at all, the specialist reads it again before it runs.
-- Reads: one project (`project_view`: its record, its cost, the Passport, the Brief and the next step of its state
-  snapshot; another project's channel is named only in the primary chat, in a project's channel only that project is
+- Reads: one project (`project_view`: its record, its cost, the Passport, the Brief and the next step of its live
+  `state.md` — a tool result, not the project's cached prompt, so a Brief the owner saved mid-session shows at once; another project's channel is named only in the primary chat, in a project's channel only that project is
   read, and in a channel bound to nothing, which other people may read, only whether it exists and its type), the list
   of all projects (`projects_view`, the primary chat only: it names every project and its channel), and the place's
   open proposal (`open_proposal`: the one the owner has not taken yet, which a correction builds on). Smart reads the
@@ -168,7 +168,8 @@ class ProjectManagementService:
     def __init__(self, *, store: ProjectStorePort, packages: ProjectPackages, drafts: ProjectDraftRepository,
                  commands: "ProjectCommandService", bindings: "ChannelBindingService",
                  notification_state: NotificationStatePort, security: SecurityPort, catalogue: ProviderCatalogue,
-                 main_setting: MainSetting, code_source: Callable[[], str] = _draw_code,
+                 main_setting: MainSetting,
+                 code_source: Callable[[], str] = _draw_code,
                  close_reminders: Optional["ProjectCloseReminders"] = None,
                  inbox: Optional[ProjectInboxPort] = None) -> None:
         """`inbox`: the projects' inbox the sending tools write (None: every send is refused as unavailable)."""
@@ -245,16 +246,21 @@ class ProjectManagementService:
             closed = " It is closed; binding it here reopens it." if project.archived is not None else ""
             return (f"Project {model_name(project)}: type {project.template}. In a channel bound to nothing only that "
                     f"it exists and its type are read.{closed}")
-        snapshot = await self._store.get_state_snapshot(user_id, slug) or ""
+        state = await self._live_state(user_id, slug)
         brief_heading = self._brief_heading(project.template)
-        sections = [(h, section_text(snapshot, h) or "") for h in (PASSPORT_HEADING, brief_heading, NEXT_STEP_HEADING)]
+        sections = [(h, section_text(state, h) or "") for h in (PASSPORT_HEADING, brief_heading, NEXT_STEP_HEADING)]
         table = await self.cost_table(user_id)
         row = table.row(project.execution.provider, project.execution.tier)
         cost = (f"cost {row.cost_class.value.replace('_', ' ')}, {render_ratio(row.ratio)} the main setting's price"
                 if row is not None and row.cost_class is not None and row.ratio is not None else "cost unknown")
-        return render_project(project, snapshot_sections=sections, model_cost=cost,
+        return render_project(project, state_sections=sections, model_cost=cost,
                               show_channel=place.kind is ProjectPlaceKind.PRIMARY, here=place.channel_id,
                               files=self._files(project), spend=await self._spend(user_id, slug))
+
+    async def _live_state(self, user_id: str, slug: str) -> str:
+        """The live `state.md` (the owner's saved Brief is there at once; the generation's snapshot takes it only at the
+        fold), read through the `$project` service, which writes it; "" when the file is absent."""
+        return await self._commands.live_state(user_id, slug)
 
     async def _spend(self, user_id: str, slug: str) -> str:
         """What the project cost (`render_project_spend`), as of today in UTC; a line saying it cannot be read now when

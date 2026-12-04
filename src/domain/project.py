@@ -116,8 +116,8 @@ class ProjectSessionState(BaseModel):
     # that leaked into a prompt record or a log is valid for one generation only. "" on a record written before the
     # field existed: `Project.provenance_key` (generation 0's key) stands in until the first cut.
     generation_key: str = Field(default="", repr=False)
-    # Bumped each time the owner's save of the Brief replaces this generation's snapshot between folds
-    # (`ProjectStorePort.replace_state_snapshot`), so the project block is rebuilt from the next message.
+    # Bumped each time this generation's snapshot is replaced between folds (`ProjectStorePort.replace_state_snapshot`:
+    # the close's status line). Not part of the project block's stamp: the block is held per generation.
     snapshot_revision: int = 0
     # Where the conversation stopped when the previous generation was cut: the fold's `thread`, written by the cut
     # that started this generation (every cut writes it, "" when the fold wrote none), rendered as the first message
@@ -458,8 +458,8 @@ class RequestFrame(BaseModel):
     # provider offers none, or a frame stored before the field).
     keepalive_s: Optional[int] = None
     # What the prefix was built from (decisions/project_prefix_frozen_per_generation.md): the stamp of the project block
-    # (`ProjectPromptContext.stamp`: generation, snapshot revision, rules generation, skill version, title, aliases)
-    # and the code's `PREFIX_VERSION` (`project_prefix_service`). With the generation, the provider, the model and the
+    # (`ProjectPromptContext.stamp`: the generation; a frame stored under the earlier, longer stamp no longer
+    # matches and is rebuilt once) and the code's `PREFIX_VERSION` (`project_prefix_service`). With the generation, the provider, the model and the
     # thinking effort they make the prefix's key (`prefix_key`). "" / 0: a frame stored before the fields.
     block_stamp: str = ""
     prefix_version: int = 0
@@ -467,10 +467,6 @@ class RequestFrame(BaseModel):
     # template: the token text alone, no fact, directive, location, skill or project block), so an uploaded token
     # reaches an open project at its next request. "": a frame stored before the field, or a template not known.
     template_digest: str = ""
-    # The account's count of the owner's own removals of facts (a Cabinet delete, a review answer that sets a fact
-    # aside) when the system prompt was built: one more removal rebuilds the prefix, so a fact the owner removed
-    # leaves a project at its next request, not at its next fold. 0: none counted, or a frame stored before the field.
-    owner_removals: int = 0
 
 
 def text_digest(text: str) -> str:
@@ -488,14 +484,13 @@ def prefix_base_key(frame: RequestFrame) -> str:
 
 def prefix_key(frame: RequestFrame) -> str:
     """What decides whether a stored frame is the prefix of a request (decisions/project_prefix_frozen_per_generation.md):
-    the base key (`prefix_base_key`), the owner's removal count and one digest of what the code and the tokens put in
-    the prefix: the token template's digest, the tools and the response schema. Two frames with one key send the same
-    system prompt, tools and schema up to the account's parts, which stay frozen; the key holds no secret (the
-    generation key is left out: one generation has one key)."""
+    the base key (`prefix_base_key`) and one digest of what the code and the tokens put in the prefix: the token
+    template's digest, the tools and the response schema. Two frames with one key send the same system prompt, tools
+    and schema up to the account's parts, which stay frozen, the owner's own fact removals included (they reach a
+    project at its next fold); the key holds no secret (the generation key is left out: one generation has one key)."""
     content = json.dumps([frame.template_digest, frame.tools, frame.response_schema], ensure_ascii=False,
                          sort_keys=True)
-    return json.dumps([json.loads(prefix_base_key(frame)), frame.owner_removals, text_digest(content)],
-                      ensure_ascii=False)
+    return json.dumps([json.loads(prefix_base_key(frame)), text_digest(content)], ensure_ascii=False)
 
 
 def message_instant(timestamp: float) -> datetime:

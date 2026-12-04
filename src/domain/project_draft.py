@@ -86,10 +86,9 @@ class SaveRefusal(str, Enum):
 
 
 class SaveOutcome(str, Enum):
-    """A save that wrote: in force from the next message, or written to the files while a fold runs (its cut carries
-    the new Brief, or the next fold does); or applied by a kind that answers with its own reply (`create`, `bind`)."""
+    """A save that wrote: an owner text, in force from the next message (`SAVED`); or applied by a kind that answers
+    with its own reply (`create`, `bind`)."""
     SAVED = "saved"
-    SAVED_NEXT_FOLD = "saved_next_fold"
     APPLIED = "applied"
 
 

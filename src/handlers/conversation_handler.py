@@ -111,11 +111,9 @@ from ..domain.project import (
 )
 from ..domain.project_fold_task_keys import FoldTrigger
 from ..domain.project_inbox import OWNER_TEXT_KEY, PROJECT_INBOX_KEY, InboxShown, items_to_context, shown_from_metadata
-from ..domain.project_tool_activity import build_turn_prompt_text
 from ..domain.project_turn_keys import (
     FALLBACK_ANSWER_METADATA_KEY, HISTORY_MARK_METADATA_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY,
-    REQUEST_FRAME_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY, TOOL_ACTIVITY_PROMPT_METADATA_KEY,
-    USER_MESSAGE_AT_METADATA_KEY,
+    REQUEST_FRAME_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY,
 )
 from ..utils.telemetry import get_trace_ids
 
@@ -1375,10 +1373,6 @@ class ConversationHandler(ConversationHandlerPort):
             await self._save_unanswered_owner_message(mode, text, text_parts, started_at, turn_id)
             return
         tokens = meta.get(LAST_PROMPT_TOKENS_METADATA_KEY)
-        # With the tool-result selection on, Smart sends the activity with the model's short forms: it makes the turn's
-        # prompt text; the full `tool_activity` is stored beside it unchanged. Absent -> the service's default.
-        prompt_activity = meta.get(TOOL_ACTIVITY_PROMPT_METADATA_KEY)
-        prompt_text = build_turn_prompt_text(prompt_activity, answer) if isinstance(prompt_activity, str) else None
         # The stamp Smart put on the live user message: stored, so the next turn's history renders the same bytes.
         said = meta.get(USER_MESSAGE_AT_METADATA_KEY)
         message_at = message_instant(said) if isinstance(said, (int, float)) and not isinstance(said, bool) else None
@@ -1392,8 +1386,7 @@ class ConversationHandler(ConversationHandlerPort):
                     mode.project_owner_id, mode.project_slug, turn_id=turn_id,
                     started_at=started_at or datetime.now(timezone.utc), text=text,
                     tool_activity=meta.get(TOOL_ACTIVITY_METADATA_KEY) or "", answer=answer,
-                    prompt_tokens=tokens if isinstance(tokens, int) else None, prompt_text=prompt_text,
-                    message_at=message_at, text_parts=text_parts, history_mark=history_mark),
+                    prompt_tokens=tokens if isinstance(tokens, int) else None, message_at=message_at, text_parts=text_parts, history_mark=history_mark),
                 label="Project turn save", max_attempts=3)
             self._log_project_turn("owner", mode.project_slug)
         except Exception as e:

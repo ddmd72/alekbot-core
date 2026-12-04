@@ -17,39 +17,66 @@ Where the turn runs (`ProjectDraftEvent.channel`): a proposal of the projects sp
 (`origin`), which after a create or a bind there is the project's workroom; an owner text (Brief, rules), which has no
 place, in the project's workroom (`notify(project_slug=)`).
 
-What history keeps is the bare frame `draft_event_frame` (the consolidator discards the pair by its own rule,
+What history keeps is the frame `draft_event_frame` (the consolidator discards the pair by its own rule,
 `CONSOLIDATION_POLICIES` `Domain_Scope.project_setup_event`, which quotes the frame; the fold reads a background turn as
 the system's, and its token reads this frame as the owner's press). What the turn's model reads besides is the keyed
 header (`project_draft_event_texts`) and the lines here, turn-local.
 
+A saved owner text (a done `rules` or `brief` save) is quoted in full in that frame (`ProjectDraftEvent.saved_text`),
+as saved. The running session's prompt never changes before the fold (owner rule 2026-12-04; ProjectPromptService):
+its project block keeps the text the session began with, so the frame is where the saved text reaches the model at
+once, in this turn and, as stored history, in every later request of the session, while the fold's next block takes it
+in. The frame is the turn's own words, stored as sent (`sent_text`), so every later request re-sends the same bytes.
+
+A module attached or removed between folds goes the same way (`ProjectDraftEvent.module_text`): the block's procedure
+(`project_skill`) takes a module's agent text only at the next fold, so the frame of a done `attach` quotes the agent
+text the module adds as in force for the rest of the session, and the frame of a done `detach` quotes the text that no
+longer applies, so the model can tell which part of `project_skill` to set aside. Only when the module's name enters or
+leaves the project: a second module of a name already attached adds no text (the block holds one per name), and a
+removal that leaves another of its name keeps it in force.
+
+A module the owner attaches with the `$project add` command (no draft: the command and its reply never enter the
+conversation) gets the same event and turn (`command_event`, queued by the command service through the same sender): a
+fresh code, the project's channel as its place, and a frame that names the command instead of a press
+(`ProjectDraftEvent.command`). There is no command that removes a module; a removal is always a proposal's save.
+
 Public interface:
-    DRAFT_EVENT_ORIGIN, DRAFT_EVENT_MARK_TTL_S
+    DRAFT_EVENT_ORIGIN, DRAFT_EVENT_MARK_TTL_S, COMMAND_OUTCOME
     EVENT_KINDS, FINAL_REFUSALS
     emits_on_save(kind, option) -> bool, emits_on_refusal(kind, reason, option) -> bool
     DraftEventResult                done or refused
     ProjectDraftEvent               the worker task's payload; `.key`, `.place()`
-    draft_event(draft, code, result, outcome, reply, model) -> ProjectDraftEvent
+    draft_event(draft, code, result, outcome, reply, packages=None) -> ProjectDraftEvent
+    command_event(user_id, code, slug, channel, module, before, command, reply, packages) -> ProjectDraftEvent
+    module_procedure(draft, packages), procedure_change(kind, module, before, packages) -> agent text or None
     change_lines(draft, result, outcome) -> list of str
-    draft_event_label(slug, code, kind, result) -> str     what the frame says
-    draft_event_frame(slug, code, kind, result) -> str     `[System: <label>]`
+    draft_event_label(slug, code, kind, result, saved_text=None, heading="", *, module="", module_text=None,
+                      command="") -> str
+    draft_event_frame(... the same ...) -> str     `[System: <label>]`
+    ProjectDraftEvent.label() / .frame()           the two of an event's own fields
 
 The module holds the small types of one concept (the save's event) on purpose, waiving the one-public-class rule.
 """
 from __future__ import annotations
 
 from enum import Enum
-from typing import Final, FrozenSet, List, Optional, Tuple
+from typing import Final, FrozenSet, List, Optional, Sequence, Tuple
 
 from pydantic import BaseModel, ConfigDict
 
-from .project import is_valid_slug
-from .project_draft import ProjectDraft, ProjectDraftKind, SaveOutcome, SaveRefusal
+from .project import AttachedModule, is_valid_slug
+from .project_draft import ProjectDraft, ProjectDraftKind, SaveRefusal
 from .project_draft_receipt import render_model, render_module
 from .project_owner_text import OwnerTextPayload
+from .project_packages import ProjectPackages
+from .project_prompt import own_text
+from .project_template import TemplateError
 from .project_proposal import BindPayload, ModelPayload, ModulePayload, NewProjectPayload, RenamePayload
 
 # The `notify` origin of the event's turn: its context carries run_origin "background:project_draft_event".
 DRAFT_EVENT_ORIGIN: Final[str] = "project_draft_event"
+# The outcome of a done `$project add` command's event (`command_event`): no draft, so no `SaveOutcome`.
+COMMAND_OUTCOME: Final[str] = "added"
 # How long a turn's mark keeps a redelivered or re-queued event from running again: a draft lives 7 days.
 DRAFT_EVENT_MARK_TTL_S: Final[int] = 7 * 24 * 3600
 
@@ -78,7 +105,10 @@ class ProjectDraftEvent(BaseModel):
     """What the worker task is given: whose draft (`user_id`, `code`), its kind and project, whether the save was done
     or refused and the outcome's own value (a `SaveOutcome` or a `SaveRefusal`), the place the proposal was made in
     (`platform:channel_id`, None: the project's workroom), the code-built change lines, the reply the owner was shown
-    (in English, for the model), and the model a switch now runs on (for the one-time notice)."""
+    (in English, for the model), the model a switch now runs on (for the one-time notice), for a done owner-text save
+    the text saved and the heading of the section it replaced (the Brief's; "" for the rules), and for a done attach or
+    detach whose module name enters or leaves the project the module (rendered) and its agent text; for the event of a
+    `$project add` command (`command_event`) the command as it reads, else ""."""
     model_config = ConfigDict(extra="forbid", frozen=True)
     user_id: str
     code: str
@@ -90,6 +120,11 @@ class ProjectDraftEvent(BaseModel):
     changes: List[str] = []
     reply: str = ""
     model: Optional[str] = None
+    saved_text: Optional[str] = None
+    heading: str = ""
+    module: str = ""
+    module_text: Optional[str] = None
+    command: str = ""
 
     @property
     def key(self) -> str:
@@ -103,16 +138,75 @@ class ProjectDraftEvent(BaseModel):
         platform, channel_id = self.channel.split(":", 1)
         return (platform, channel_id) if platform and channel_id else None
 
+    def label(self) -> str:
+        """`draft_event_label` of this event."""
+        return draft_event_label(self.slug, self.code, self.kind, self.result, self.saved_text, self.heading,
+                                 module=self.module, module_text=self.module_text, command=self.command)
 
-def draft_event(draft: ProjectDraft, code: str, result: DraftEventResult, outcome: str, reply: str) -> ProjectDraftEvent:
-    """The event of the save of `draft` (`code`): its place, its change lines and, for a done model switch, the model."""
+    def frame(self) -> str:
+        """`draft_event_frame` of this event."""
+        return f"[System: {self.label()}]"
+
+
+def draft_event(draft: ProjectDraft, code: str, result: DraftEventResult, outcome: str, reply: str,
+                packages: Optional[ProjectPackages] = None) -> ProjectDraftEvent:
+    """The event of the save of `draft` (`code`): its place, its change lines, for a done model switch the model, for
+    a done owner-text save the text saved with its section's heading, and for a done attach or detach the module's agent
+    text from `packages` (`module_procedure`)."""
     payload = draft.payload
-    model = (render_model(payload.execution)
-             if isinstance(payload, ModelPayload) and result is DraftEventResult.DONE else None)
+    done = result is DraftEventResult.DONE
+    model = render_model(payload.execution) if isinstance(payload, ModelPayload) and done else None
+    saved = payload if isinstance(payload, OwnerTextPayload) and done else None
+    module_text = module_procedure(draft, packages) if done and packages is not None else None
     return ProjectDraftEvent(
         user_id=draft.user_id, code=code, kind=draft.kind, slug=draft.slug, result=result, outcome=outcome,
         channel=getattr(payload, "origin", None), changes=change_lines(draft, result, outcome), reply=reply,
-        model=model)
+        model=model, saved_text=saved.text if saved is not None else None,
+        heading=saved.heading if saved is not None and draft.kind is ProjectDraftKind.BRIEF else "",
+        module=render_module(payload.module) if module_text is not None and isinstance(payload, ModulePayload) else "",
+        module_text=module_text)
+
+
+def command_event(user_id: str, code: str, slug: str, channel: str, module: AttachedModule,
+                  before: Sequence[AttachedModule], command: str, reply: str,
+                  packages: ProjectPackages) -> ProjectDraftEvent:
+    """The event of a done `$project add` (`command`, as the owner's command reads in canonical form) of `module` to
+    `slug` in `channel` (`platform:channel_id`), the project's modules having been `before`: the same turn as a saved
+    attach proposal, under a fresh `code`, with the module's agent text when its name enters the project."""
+    module_text = procedure_change(ProjectDraftKind.ATTACH, module, before, packages)
+    return ProjectDraftEvent(
+        user_id=user_id, code=code, kind=ProjectDraftKind.ATTACH, slug=slug, result=DraftEventResult.DONE,
+        outcome=COMMAND_OUTCOME, channel=channel,
+        changes=[f"Module {render_module(module)} is attached to project {slug}."], reply=reply,
+        module=render_module(module) if module_text is not None else "", module_text=module_text, command=command)
+
+
+def module_procedure(draft: ProjectDraft, packages: ProjectPackages) -> Optional[str]:
+    """`procedure_change` of a module proposal's save; None for any other kind."""
+    payload = draft.payload
+    if not isinstance(payload, ModulePayload):
+        return None
+    return procedure_change(draft.kind, payload.module, payload.expected, packages)
+
+
+def procedure_change(kind: ProjectDraftKind, module: AttachedModule, before: Sequence[AttachedModule],
+                     packages: ProjectPackages) -> Optional[str]:
+    """The agent text an `attach` of `module` adds to the block's procedure, or a `detach` takes from it, the
+    project's modules having been `before`: only when the module's name enters or leaves the project (the procedure
+    holds one text per name), and only a text that says something. None otherwise, for any other kind, and for a
+    module no package holds."""
+    if kind not in (ProjectDraftKind.ATTACH, ProjectDraftKind.DETACH):
+        return None
+    others = list(before)
+    if kind is ProjectDraftKind.DETACH and module in others:
+        others.remove(module)
+    if any(m.name == module.name for m in others):
+        return None
+    try:
+        text = packages.module_package(module.name).agent_text
+    except TemplateError:
+        return None
+    return text if text.strip() else None
 
 
 def change_lines(draft: ProjectDraft, result: DraftEventResult, outcome: str) -> List[str]:
@@ -142,19 +236,64 @@ def change_lines(draft: ProjectDraft, result: DraftEventResult, outcome: str) ->
                 f"are unchanged."]
     if isinstance(payload, OwnerTextPayload):
         part = "rules" if draft.kind is ProjectDraftKind.RULES else payload.heading
-        when = ("in force once the fold now running is cut" if outcome == SaveOutcome.SAVED_NEXT_FOLD.value
-                else "in force from this turn on")
-        return [f"Project {slug}: the drafted {part} text is saved, {when}."]
+        return [f"Project {slug}: the drafted {part} text is saved, in force from this turn on."]
     return [f"The {draft.kind.value} proposal of project {slug} was saved."]
 
 
-def draft_event_label(slug: str, code: str, kind: ProjectDraftKind, result: DraftEventResult) -> str:
-    """What the frame says: which press, on which proposal of which project, and whether it was done."""
+def draft_event_label(slug: str, code: str, kind: ProjectDraftKind, result: DraftEventResult,
+                      saved_text: Optional[str] = None, heading: str = "", *, module: str = "",
+                      module_text: Optional[str] = None, command: str = "") -> str:
+    """What the frame says: which press, on which proposal of which project, and whether it was done; with
+    `saved_text` (a done `rules` or `brief` save; `heading` names the Brief's section) the text saved follows, and with
+    `module_text` (a done `attach` or `detach` of `module`) the module's procedure, each quoted with why it is here and
+    what is in force (module docstring). With `command` the act was the owner's `$project` command, not a press."""
     if not is_valid_slug(slug):
         raise ValueError(f"not a project name: {slug!r}")
-    return f"project {slug} — the owner pressed Save on proposal {code} ({kind.value}): {result.value}"
+    label = (f"project {slug} — the owner ran the command {command}: {result.value}" if command
+             else f"project {slug} — the owner pressed Save on proposal {code} ({kind.value}): {result.value}")
+    if saved_text is not None:
+        return label + _saved_text_note(kind, heading, saved_text)
+    if module_text is not None:
+        return label + _module_note(kind, module, module_text)
+    return label
 
 
-def draft_event_frame(slug: str, code: str, kind: ProjectDraftKind, result: DraftEventResult) -> str:
-    """The user part history keeps: the system wrote it, the owner never typed it; it says what his press was."""
-    return f"[System: {draft_event_label(slug, code, kind, result)}]"
+def draft_event_frame(slug: str, code: str, kind: ProjectDraftKind, result: DraftEventResult,
+                      saved_text: Optional[str] = None, heading: str = "", *, module: str = "",
+                      module_text: Optional[str] = None, command: str = "") -> str:
+    """The user part history keeps: the system wrote it, the owner never typed it; it says what his press was, and
+    quotes the owner text it saved or the module procedure it added or removed."""
+    label = draft_event_label(slug, code, kind, result, saved_text, heading, module=module, module_text=module_text,
+                              command=command)
+    return f"[System: {label}]"
+
+
+def _saved_text_note(kind: ProjectDraftKind, heading: str, text: str) -> str:
+    """Why the saved text is quoted here and which text binds the rest of this stretch of the conversation, then the
+    text (model-facing)."""
+    what = ("the project's rules (rules.md)" if kind is ProjectDraftKind.RULES
+            else f"the project's {heading or 'Brief'} (its section of state.md)")
+    return (f"\nHe saved this new text of {what}, quoted below as saved. It is here in the conversation because your "
+            f"instructions take it only when this stretch of the conversation is folded into the project's files: "
+            f"until then the project block in them still shows {what} as this stretch of the conversation began, and "
+            f"the fold puts this text in its place. So for the rest of this stretch of the conversation the text below "
+            f"is {what} in force, until a later note like this one quotes a newer text of it; where it differs from "
+            f"the block, follow it."
+            f"\n'''\n{own_text(text)}\n'''")
+
+
+def _module_note(kind: ProjectDraftKind, module: str, text: str) -> str:
+    """Why a module's procedure is quoted here and what the rest of the session follows, then the text
+    (model-facing)."""
+    if kind is ProjectDraftKind.ATTACH:
+        note = (f"\nThe procedure module {module} adds to this project is quoted below, as the project block will carry "
+                f"it inside project_skill from the next fold. It is here in the conversation because your instructions "
+                f"take it only when this stretch of the conversation is folded into the project's files: until then "
+                f"project_skill in them does not hold it. So for the rest of this stretch of the conversation this "
+                f"procedure is part of the project's procedure in force; follow it together with project_skill.")
+    else:
+        note = (f"\nThe procedure module {module} added to this project no longer applies. It is quoted below so you "
+                f"can tell which part it is: your instructions still carry it inside project_skill until this stretch "
+                f"of the conversation is folded into the project's files, when the block drops it. So for the rest of "
+                f"this stretch of the conversation do not follow that part of project_skill.")
+    return note + f"\n'''\n{own_text(text)}\n'''"

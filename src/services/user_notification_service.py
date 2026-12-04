@@ -41,12 +41,10 @@ from ..domain.project_draft_receipt import save_button_message as project_save_b
 from ..domain.project_close_reminders import CloseReminder, close_reminders_frame, render_close_reminders
 from ..domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, PROJECT_RUN_SLUG_KEY
 from ..domain.project_turn_keys import (
-    LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, TOOL_ACTIVITY_METADATA_KEY,
-    TOOL_ACTIVITY_PROMPT_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY,
+    LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, TOOL_ACTIVITY_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY,
 )
 from ..domain.fact_review_task import SYSTEM_FRAME_PREFIX
 from ..domain.project import message_instant
-from ..domain.project_tool_activity import build_turn_prompt_text
 from ..domain.request_context import RequestContext
 from ..domain.ui_messages import UIMessage
 from ..domain.user import PerformanceTier
@@ -894,9 +892,7 @@ class UserNotificationService:
                             message_at=message_instant(said) if isinstance(said, (int, float))
                             and not isinstance(said, bool) else None,
                             tool_activity=meta.get(TOOL_ACTIVITY_METADATA_KEY) or "",
-                            prompt_tokens=meta.get(LAST_PROMPT_TOKENS_METADATA_KEY),
-                            prompt_text=(build_turn_prompt_text(meta[TOOL_ACTIVITY_PROMPT_METADATA_KEY], text)
-                                         if isinstance(meta.get(TOOL_ACTIVITY_PROMPT_METADATA_KEY), str) else None))
+                            prompt_tokens=meta.get(LAST_PROMPT_TOKENS_METADATA_KEY))
                         if workroom is not None:
                             logger.info("[ProjectTurn] background turn stored for %s (%s)", workroom.slug,
                                         origin_detail or kind.value)

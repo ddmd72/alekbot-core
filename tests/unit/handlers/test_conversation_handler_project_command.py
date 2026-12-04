@@ -14,7 +14,7 @@ from src.handlers.command_services import CommandServices
 from src.handlers.conversation_handler import ConversationHandler
 from src.services.channel_binding_service import ChannelBindingService
 from src.services.localization_service import LocalizationService
-from src.services.project_command_service import ProjectCommandService
+from src.services.project_command_service import ProjectCommandQueues, ProjectCommandService
 from tests.support.fact_review_world import FakeChannelBindings
 
 _LOC = LocalizationService(FileLocalizationAdapter())
@@ -131,7 +131,7 @@ async def test_a_bind_typed_in_a_dm_is_refused():
     bindings = ChannelBindingService(FakeChannelBindings())
     service = ProjectCommandService(
         store=MagicMock(), sessions=MagicMock(), packages=MagicMock(), bindings=bindings, workspace=MagicMock(),
-        workspace_store=MagicMock(), folds=None, handoff=MagicMock(), notification_state=MagicMock(),
+        workspace_store=MagicMock(), queues=ProjectCommandQueues(), handoff=MagicMock(), notification_state=MagicMock(),
         channel_info=MagicMock(), main_setting=AsyncMock())
     reply = await _reply(_handler(service, bindings), "project garden-plan goal", channel="D0DM1", channel_type="im")
     assert reply == _text("en", M.PROJECT_DM_REFUSED)
@@ -183,7 +183,6 @@ FIELDS = {
     "TEXT_DRAFT_FOLD": {"slug": "garden-plan", "part": "section Brief"},
     "TEXT_REASON_LINE": {"reason": "the goal moved to spring"}, "TEXT_PART_BRIEF": {"heading": "Brief"},
     "TEXT_SAVED": {"slug": "garden-plan", "part": "rules (rules.md)"},
-    "TEXT_SAVED_NEXT_FOLD": {"slug": "garden-plan", "part": "rules (rules.md)"},
     "TEXT_STALE": {"slug": "garden-plan", "part": "section Brief"}, "TEXT_NO_PROJECT": {"slug": "garden-plan"},
     "LIST_ARCHIVED": {"projects": "- `garden-plan`"},
     "LIST_ARCHIVED_ITEM": {"slug": "garden-plan", "project": "`garden-plan`", "template": "goal", "date": "2026-11-30",
@@ -225,7 +224,7 @@ def test_every_project_text_formats_with_its_documented_fields(lang, message):
 
 PROJECT_DRAFT_KEYS = [
     M.PROJECT_TEXT_DRAFT_TURN, M.PROJECT_TEXT_DRAFT_FOLD, M.PROJECT_TEXT_REASON_LINE, M.PROJECT_TEXT_PART_BRIEF,
-    M.PROJECT_TEXT_PART_RULES, M.PROJECT_DRAFT_SAVE_BUTTON, M.PROJECT_TEXT_SAVED, M.PROJECT_TEXT_SAVED_NEXT_FOLD,
+    M.PROJECT_TEXT_PART_RULES, M.PROJECT_DRAFT_SAVE_BUTTON, M.PROJECT_TEXT_SAVED,
     M.PROJECT_DRAFT_NOT_FOUND, M.PROJECT_TEXT_STALE, M.PROJECT_TEXT_NO_PROJECT, M.PROJECT_DRAFT_REJECTED,
     M.PROJECT_DRAFT_UNAVAILABLE, M.PROJECT_DRAFT_DELIVERY_FAILED, M.PROJECT_DRAFT_FILE_FALLBACK,
 ]
@@ -286,9 +285,12 @@ def test_the_new_keys_are_the_documented_ones():
     # the draft keys; 123 = those 119 plus the 4 keys of a project's names, pinned by name; 125 = those 123 plus the 2
     # keys of `$project help`, pinned by name; 127 = those 125 plus the 2 keys of the status's spend line, pinned by name;
     # 128 = those 127 plus PROJECT_DESCRIPTION_LINE (a project's one-sentence description), pinned with the names keys;
-    # 129 = those 128 plus the status's inbox line (PROJECT_INBOX_RFC A1), pinned by name.
-    assert len(NEW_KEYS) == 129
+    # 129 = those 128 plus the status's inbox line (PROJECT_INBOX_RFC A1), pinned by name; 128 = those 129 less
+    # PROJECT_TEXT_SAVED_NEXT_FOLD (a Brief save no longer touches the generation's snapshot, so no save waits for a
+    # fold: decisions/project_prefix_frozen_per_generation.md, owner rule 2026-12-04).
+    assert len(NEW_KEYS) == 128
     assert "PROJECT_NOT_AVAILABLE_YET" not in UIMessage.__members__
+    assert "PROJECT_TEXT_SAVED_NEXT_FOLD" not in UIMessage.__members__
     new_names = {m.name for m in NEW_KEYS}
     assert len(PROJECT_PROPOSAL_KEY_NAMES) == 21 and PROJECT_PROPOSAL_KEY_NAMES <= new_names
     assert len(PROJECT_CHANGE_KEY_NAMES) == 22 and PROJECT_CHANGE_KEY_NAMES <= new_names
@@ -307,17 +309,17 @@ def test_the_new_keys_are_the_documented_ones():
     assert not PROJECT_INBOX_KEY_NAMES & (PROJECT_PROPOSAL_KEY_NAMES | PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES
                                           | PROJECT_NAME_KEY_NAMES | PROJECT_HELP_KEY_NAMES | PROJECT_SPEND_KEY_NAMES)
     assert len(new_names - PROJECT_PROPOSAL_KEY_NAMES - PROJECT_CHANGE_KEY_NAMES - PROJECT_CLOSE_KEY_NAMES
-               - PROJECT_NAME_KEY_NAMES - PROJECT_HELP_KEY_NAMES - PROJECT_SPEND_KEY_NAMES - PROJECT_INBOX_KEY_NAMES) == 62
+               - PROJECT_NAME_KEY_NAMES - PROJECT_HELP_KEY_NAMES - PROJECT_SPEND_KEY_NAMES - PROJECT_INBOX_KEY_NAMES) == 61
     # The 48th: the notice of an owner turn whose project record could not be read (no model runs). Each locale has its
     # own text, read from the locale module itself so a fallback to English cannot stand in for a missing one.
     from src.locales import en, es, fr, uk
     assert M.PROJECT_SETTINGS_UNREADABLE in NEW_KEYS
     texts = [mod.UI_STRINGS[M.PROJECT_SETTINGS_UNREADABLE.value] for mod in (en, uk, fr, es)]
     assert all(texts) and len(set(texts)) == 4
-    # The 49th to the 62nd: a project draft's notice, its Save button and every outcome of the save (decision
+    # The 49th to the 61st: a project draft's notice, its Save button and every outcome of the save (decision
     # project_owner_texts_by_draft.md), plus the line before a draft's text sent inline when its file did not upload,
-    # each present in every locale module itself.
-    assert all(key in NEW_KEYS for key in PROJECT_DRAFT_KEYS) and len(set(PROJECT_DRAFT_KEYS)) == 15
+    # each present in every locale module itself; PROJECT_TEXT_SAVED_NEXT_FOLD is gone with the outcome it answered.
+    assert all(key in NEW_KEYS for key in PROJECT_DRAFT_KEYS) and len(set(PROJECT_DRAFT_KEYS)) == 14
     assert all(mod.UI_STRINGS.get(key.value) for key in PROJECT_DRAFT_KEYS for mod in (en, uk, fr, es))
     # The 21 proposal keys: each present in every locale module itself, and each in the per-locale format check below.
     assert all(mod.UI_STRINGS.get(UIMessage[name].value) for name in PROJECT_PROPOSAL_KEY_NAMES
@@ -369,14 +371,10 @@ async def test_save_answers_what_the_save_came_to_from_any_platform():
     from src.domain.exceptions import ProjectDraftRefused
     from src.domain.project_draft import ProjectDraftSaved, SaveOutcome, SaveRefusal
     brief = _text("en", M.PROJECT_TEXT_PART_BRIEF, heading="Brief")
-    rules = _text("en", M.PROJECT_TEXT_PART_RULES)
     saved = Drafts(ProjectDraftSaved(outcome=SaveOutcome.SAVED, draft=_draft()))
     assert await _reply(_drafts_handler(saved), "project save ab12", platform="telegram", channel="777") == _text(
         "en", M.PROJECT_TEXT_SAVED, slug="garden-plan", part=brief)
     assert saved.saves == [("u1", "ab12")]
-    later = Drafts(ProjectDraftSaved(outcome=SaveOutcome.SAVED_NEXT_FOLD, draft=_draft("rules")))
-    assert await _reply(_drafts_handler(later), "project save ab12") == _text(
-        "en", M.PROJECT_TEXT_SAVED_NEXT_FOLD, slug="garden-plan", part=rules)
     stale = Drafts(ProjectDraftRefused(SaveRefusal.STALE, _draft()))
     assert await _reply(_drafts_handler(stale), "project save ab12") == _text(
         "en", M.PROJECT_TEXT_STALE, slug="garden-plan", part=brief)

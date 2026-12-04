@@ -6,10 +6,6 @@ reminders, the conversational management of §5.6 and §5.7); a `$project model`
 last-resort cut, project data deletion and phase E not built. Where the text and the code differ, the code wins: see
 the "Delta as built" notes in §5.1, §5.2, §5.3, §5.4, §5.5, §5.6, §5.7, §5.8.
 Current shape: `docs/05_building_blocks/project_channels/README.md` and `ENGINEERING.md` next to it.
-**Superseded in part, on implementation:** `NATIVE_PROJECT_HISTORY_RFC.md` (accepted 2026-12-04) replaces the tool
-activity as text and its trimming (§5.2), the per-request prompt and history layout (§5.3 deltas), the stored request
-frames of the keep-alive and the fold (§5.4, §5.5), kept turns, and provider rotation and the Quick fallback in a
-project turn: a session becomes one frozen head and a history stored natively.
 **History:** a point-in-time design record. Product decisions are the owner's and binding (§2); this RFC turns them
 into a design. Open questions: one, switching a project's type (§11). Slices, file anchors and tests: the private delivery plan.
 
@@ -296,7 +292,8 @@ history is sent back, a past turn is one user message and one model message whos
 by the answer. No provider tool parts are stored, so provider rotation keeps working, and a past turn reads as a record
 of what was done. Results are kept in full (owner rule).
 
-**Trimming tool results (behind a switch, off at launch).** With `PROJECT_TOOL_RESULT_SELECTION` on, Smart's answer in
+**Trimming tool results (behind a switch, off at launch; never turned on, and the switch and its code were deleted
+on 2026-12-04).** With `PROJECT_TOOL_RESULT_SELECTION` on, Smart's answer in
 a project turn carries one more field: for each of this turn's tool results, keep it word for word in the session, or
 drop it with one line saying what it was and what mattered in it. Code builds the turn's prompt text from that choice;
 the full result stays in the turn object and later in the archive, and the agent can open it there. The choice is

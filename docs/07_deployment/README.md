@@ -778,11 +778,6 @@ deploy key unless stated; set one by hand only for a test, a lasting value goes 
   mail stays unconsolidated, nothing is lost). Indexes: `make deploy-indexes` skips vector indexes, so the card vector
   index is created by `scripts/infrastructure/create_email_card_vector_index.sh` (without it the meaning list is skipped
   with one WARNING per search and only the key lists answer); the consolidation composite comes with `make deploy-indexes`.
-- **Project tool-result selection.** `PROJECT_TOOL_RESULT_SELECTION` (main service; off unless `1`/`true`/`yes`/`on`;
-  `src/infrastructure/project_flags.py::tool_result_selection_enabled`; no deploy key): in a project turn Smart's reply
-  carries `tool_result_choices`, the model's keep-full or short-form choice per tool result, and the stored turn's prompt
-  text is built from it (the full results stay in the turn). Off, the schema and the stored text are as before
-  (`docs/10_rfcs/PROJECT_CHANNELS_RFC.md` §5.2 "Trimming tool results"). Turn it on only after measuring the fold.
 - **Project fold triggers.** `PROJECT_FOLD_IDLE_S` (main service; unset by default) is a manual lever: set, it delays
   the idle fold enqueued after each owner turn of a workroom by that many seconds for every provider; unset, the delay
   follows the cache schedule the keep-alive's pings follow (`src/domain/project_cache_schedule.py`: Claude 1 h 45,

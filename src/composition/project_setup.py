@@ -31,7 +31,7 @@ from ..ports.whitelist_repository import WhitelistRepository
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..services.channel_binding_service import ChannelBindingService
 from ..services.channel_session_handoff import ChannelSessionHandoff
-from ..services.project_command_service import ProjectCommandService
+from ..services.project_command_service import ProjectCommandEvents, ProjectCommandQueues, ProjectCommandService
 from ..services.project_fold_scheduler import DEFAULT_CEILING_TOKENS, ProjectFoldScheduler
 from ..services.project_keepalive_scheduler import ProjectKeepaliveScheduler
 from ..services.project_owner_access import ProjectOwnerAccess
@@ -160,7 +160,8 @@ def build_project_commands(projects: Projects, *, workspace: Optional[WorkspaceS
                            batch_size: Callable[[], Awaitable[int]], notification_state: NotificationStatePort,
                            slack_client: Any = None,
                            main_setting: Callable[[str], Awaitable[ProjectExecutionSetting]],
-                           users: Optional[UserRepository] = None) -> Optional[ProjectCommandService]:
+                           users: Optional[UserRepository] = None,
+                           events: Optional[ProjectCommandEvents] = None) -> Optional[ProjectCommandService]:
     """The `$project` service; None without working files (a project's files live there). The channel-visibility check
     (`conversations.info`) is built but off: the Slack adapter is wired only when `PROJECT_CHANNEL_VISIBILITY_CHECK` is
     "1" (owner decision: out of project scope; a general channel-visibility feature will follow)."""
@@ -170,6 +171,7 @@ def build_project_commands(projects: Projects, *, workspace: Optional[WorkspaceS
                     if os.getenv(VISIBILITY_CHECK_KNOB) == "1" and slack_client is not None else None)
     return ProjectCommandService(
         store=projects.store, sessions=projects.sessions, packages=projects.packages, bindings=bindings,
-        workspace=workspace, workspace_store=workspace_store, folds=projects.fold_scheduler,
+        workspace=workspace, workspace_store=workspace_store,
+        queues=ProjectCommandQueues(folds=projects.fold_scheduler, events=events),
         handoff=ChannelSessionHandoff(session_store, route, batch_size, users), notification_state=notification_state,
         channel_info=channel_info, main_setting=main_setting)

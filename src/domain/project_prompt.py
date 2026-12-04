@@ -8,14 +8,14 @@ the message, the blueprint tail) travel in a keyed turn note at the end of the l
 Public interface:
     PROJECT_RULES_FILE, project_rules_path(slug), project_state_path(slug), project_log_path(slug)
     recent_log_tail(log_text, max_chars=LOG_TAIL_MAX_CHARS) -> str
+    own_text(text) -> str                         # the project's own text made safe inside a `'''` value
     render_project_block(slug, skill_text, rules_text, state_snapshot, nonce, *, generation, recent_log="", title=None,
                          aliases=()) -> str
-    project_turn_note_header(slug, *, has_skill, tool_result_choices=False) -> str     # the text the provenance key wraps
+    project_turn_note_header(slug, *, has_skill) -> str     # the text the provenance key wraps
 """
 import re
 from typing import List, Optional, Sequence
 
-from .project_tool_activity import TOOL_RESULT_CHOICES_NOTE
 from .untrusted_text import neutralize_system_tag, wrap_untrusted
 
 PROJECT_RULES_FILE = "rules.md"
@@ -85,9 +85,10 @@ def _indented(text: str) -> str:
     return "\n".join(f"        {line}" if line.strip() else "" for line in text.split("\n"))
 
 
-def _own_text(text: str) -> str:
-    """Text the block shows as the project's own (the skill, the owner's rules), outside the wrapper: the system tag word
-    is neutralised, and every quote of a run of three or more is escaped, so the text cannot end its `'''` value."""
+def own_text(text: str) -> str:
+    """Text shown as the project's own (the skill and the owner's rules in the block, a saved owner text in the turn
+    after its save), outside the wrapper: the system tag word is neutralised, and every quote of a run of three or more
+    is escaped, so the text cannot end its `'''` value."""
     clean, _ = neutralize_system_tag(text.strip())
     return re.sub(r"'{3,}", lambda m: "\\'" * len(m.group()), clean)
 
@@ -154,9 +155,9 @@ def render_project_block(slug: str, skill_text: str, rules_text: str, state_snap
         if aliases:
             lines.append(f"    also_called: {', '.join(aliases)}")
     if has_skill:
-        lines.append(f"    project_skill: '''\n{_indented(_own_text(skill_text))}\n    '''")
+        lines.append(f"    project_skill: '''\n{_indented(own_text(skill_text))}\n    '''")
     if has_rules:
-        lines.append(f"    rules: '''\n{_indented(_own_text(rules_text))}\n    '''")
+        lines.append(f"    rules: '''\n{_indented(own_text(rules_text))}\n    '''")
     if has_state:
         lines.append(f"    state_snapshot:\n{_file_body(state_path, state_snapshot, nonce)}")
     if has_log:
@@ -165,14 +166,13 @@ def render_project_block(slug: str, skill_text: str, rules_text: str, state_snap
     return "\n".join(lines)
 
 
-def project_turn_note_header(slug: str, *, has_skill: bool, tool_result_choices: bool = False) -> str:
-    """The code-written heading of the turn note, the one text the provenance key wraps. It names the project, mentions
-    the project skill only when the block holds one, and with `tool_result_choices` (the Claude tools path with the
-    tool-result selection on) adds that field's note, so the turn has one keyed note, not two. A project turn carries
-    no reminders and no facts found for the message (the main chat's, PROJECT_CHANNELS_RFC §5.1), so it names none."""
+def project_turn_note_header(slug: str, *, has_skill: bool) -> str:
+    """The code-written heading of the turn note, the one text the provenance key wraps. It names the project and
+    mentions the project skill only when the block holds one. A project turn carries no reminders and no facts found for
+    the message (the main chat's, PROJECT_CHANNELS_RFC §5.1), so it names none."""
     text = f"This turn's context (project {slug})."
     if has_skill:
-        text += " The procedure in force for this project is project_skill in your instructions."
-    if tool_result_choices:
-        text += " " + TOOL_RESULT_CHOICES_NOTE
+        text += (" The procedure in force for this project is project_skill in your instructions, together with any "
+                 "module procedure a system note in this conversation quoted as added since, and without any it quoted "
+                 "as removed.")
     return text

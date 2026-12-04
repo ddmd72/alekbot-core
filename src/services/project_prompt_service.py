@@ -2,35 +2,33 @@
 provenance key, its execution setting and the project block.
 
 The block holds the template skill, the owner's `rules.md`, the state snapshot of the current generation and the
-newest part of `log.md` (`recent_log_tail`). The log has one writer, the fold (a model command is refused on it, the
-module attach writes `state.md` only), and the fold ends by starting a new generation, so the log's tail changes only
-with a generation, which is already part of the key the block is held by. It is
-rebuilt only when one of them changes: a turn costs one project record read and one workspace metadata read (the
-generation of `rules.md`), and the file texts are read again only on a change. A change to `state.md` between folds
-(a module attach) never reaches the block (the snapshot is a copy, refreshed at the next fold), except the owner's save
-of the Brief, which replaces the snapshot's Brief too and bumps the record's `snapshot_revision`, part of the key the
-block is held by; so a saved Brief or rules text is in the block from the next message. The project's title and
-aliases (a saved rename) are part of that key too.
+newest part of `log.md` (`recent_log_tail`), rendered as they are when the block is built. Its stamp, the key it is
+held by, is the session generation alone (decisions/project_prefix_frozen_per_generation.md, owner rule 2026-12-04: a
+project session's prefix never changes mid-session, every change reaches it at the fold). So nothing saved between
+folds rebuilds it: a saved `rules.md` or Brief, a module attach or detach, a rename. Each reaches the model at once
+another way (the saved owner text is quoted in the stored turn after the save, `project_draft_event`), and the block
+at the next generation, built at the fold's cut or at `$new`. A turn costs one project record read; the files are read
+only when a generation's block is built. The generation's prefix is the stored frame (`ProjectPrefixService`): a
+process that builds the block later in the generation (a restart, a second instance) may read newer files, and its
+candidate is still answered with the frame stored first, of the same key.
 
 The template skill text is an optional input: `skill_source(project)` returns `(version, body)` or None. Composition
 passes the project's type `SKILL.md` followed by its attached modules' `AGENT.md` (PROJECT_CHANNELS_RFC §5.7
-"Composition"); the version is the text itself, so attaching a module rebuilds the block at the next turn. Without a
-source the block holds the rules and the snapshot.
+"Composition"). Without a source the block holds the rules and the snapshot.
 
 The nonce that marks the block's file bodies (`state_snapshot`, `recent_log`) is derived, never drawn: it is the keyed
 digest (`keyed_digest`, purpose `PROJECT_BLOCK_NONCE_PURPOSE`) of what the block is held by (the user, the project's
-slug and creation instant, and the stamp: generation, snapshot revision, rules generation, skill version, title and
-aliases), under the server's digest key, cut to 16 hex characters. So every process (a deploy, a second instance)
-builds the same block for the same stamp, and every request of one generation sends the same system prompt, whoever
-runs it (PROJECT_CHANNELS_RFC §5.3). A random nonce per process broke the prompt cache of every project on each new
-instance.
+slug and creation instant, and the stamp: the generation), under the server's digest key, cut to 16 hex characters. So
+every process (a deploy, a second instance) builds the same nonce for the same generation, and every request of one
+generation sends the same system prompt, whoever runs it (PROJECT_CHANNELS_RFC §5.3). A random nonce per process broke
+the prompt cache of every project on each new instance.
 
 Why the marking keeps its strength: the nonce exists so text inside a marked body cannot forge its closing tag. The
-texts it wraps are written before the stamp they are shown under exists — the snapshot and the log tail by the fold
-that starts the generation, a saved Brief by the owner's save that bumps the snapshot revision — and the key the
-digest is taken under is server-only (never `project.current_key` or anything else a model sees), so no writer of
-those texts could know the nonce they would be wrapped in. Within one stamp the nonce is as stable as the in-memory
-block of a single process always was.
+texts it wraps are written before the generation they are shown in exists — the snapshot and the log tail by the fold
+that starts it (nothing replaces the snapshot between folds but the close's code-written status line) — and the key
+the digest is taken under is server-only (never `project.current_key` or anything else a model sees), so no writer of
+those texts could know the nonce they would be wrapped in. Within one generation the nonce is as stable as the
+in-memory block of a single process always was.
 """
 import asyncio
 import json
@@ -83,8 +81,8 @@ class ProjectPromptContext:
     has_skill: bool
     generation: int = 0
     project_type: str = ""     # the project's type (a type package's name): its owner-only heading for the tools
-    # What the block is held by (`ProjectPromptService.load`'s stamp, as JSON): part of the prefix's key, so a new
-    # generation, a saved Brief or rules, a module attach or a new title builds the next prefix (§5.3).
+    # What the block is held by (`ProjectPromptService.load`'s stamp, as JSON: the generation alone): part of the
+    # prefix's key, so a new generation builds the next prefix and nothing saved between folds does (§5.3).
     stamp: str = ""
     # The generation's one prefix (`ProjectPrefixService`): Smart sends its system prompt, tools and schema on every
     # run of the project. None (a prompt service built without it): Smart sends what it assembled.
@@ -121,18 +119,17 @@ class ProjectPromptService:
         project = await self._store.get_project(user_id, slug)
         if project is None:
             return None
-        rules_path = project_rules_path(slug)
-        entries = await self._workspace.list(user_id, rules_path)
-        rules_generation = max((e.generation for e in entries if e.live), default=0)
-        skill = self._skill_source(project)
-        stamp = (project.session.generation, project.session.snapshot_revision, rules_generation,
-                 skill[0] if skill else "", project.title or "", tuple(project.aliases))
+        stamp = (project.session.generation,)
         async with self._lock:
             held = self._built.get((user_id, slug))
             if held is not None and held[0] == stamp:
                 return ProjectPromptContext(slug, project.current_key, project.execution, held[1], held[2],
                                             project.session.generation, project.template, _stamp_text(stamp),
                                             self._prefixes)
+            rules_path = project_rules_path(slug)
+            entries = await self._workspace.list(user_id, rules_path)
+            rules_generation = max((e.generation for e in entries if e.live), default=0)
+            skill = self._skill_source(project)
             rules = await self._read_rules(user_id, rules_path) if rules_generation else ""
             log_tail = recent_log_tail(await self._read_text(user_id, project_log_path(slug)))
             snapshot = await self._store.get_state_snapshot(user_id, slug) or ""

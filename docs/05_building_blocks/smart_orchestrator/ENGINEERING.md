@@ -234,10 +234,9 @@ either history key is set.
    deploys. **The generation's prefix:** once the tools and the schema are built, Smart hands the candidate frame to
    `ProjectPrefixService.prefix_for` (through `ProjectPromptContext.prefixes`) and sends the frame it returns: the
    generation's stored prefix while its key (generation, block stamp, provider, model, thinking effort, prefix
-   version, the account's owner-removal count, a digest of the tokens' text, the tools and the schema) matches, so
-   account parts of the system prompt (facts, directives, location, skills) stay as the stamp's first request read
-   them (project channels ENGINEERING § 3). In project mode Smart reads the facts with the removal count
-   (`get_biographical_context_and_removals`), takes the tokens' text through `build_for_agent(template_out=…)`, and
+   version, a digest of the tokens' text, the tools and the schema) matches, so account parts of the system prompt
+   (facts, directives, location, skills) stay as the generation's first request read them (project channels
+   ENGINEERING § 3). In project mode Smart takes the tokens' text through `build_for_agent(template_out=…)`, and
    passes `degraded` when the facts or the skills could not be read. Without the service (a test's context) the
    built frame is sent as before.
 4. **Per-turn parts move into the last user message.** Smart passes `turn_parts_out` to the prompt build, and
@@ -269,8 +268,7 @@ either history key is set.
    runs (the running-jobs note stays turn-local; with none running a call finds no job). The internal intents: step 1
    of the loop above. Gates left as they are, being equal across runs: `use_skill` and `draft_skill` follow the user's
    skills (a skills-store failure means none that request), `workspace` the wired service. The response schema is the project variant
-   (`_PROJECT_RESPONSE_SCHEMA`: `response_summary` is only a label, the full answer stays in view), with one more
-   required array, the tool-result choices, when `PROJECT_TOOL_RESULT_SELECTION` is on.
+   (`_PROJECT_RESPONSE_SCHEMA`: `response_summary` is only a label, the full answer stays in view).
 6. **Metadata out.** This turn's tool calls and results as text, the last call's prompt size (step 6 of the loop
    above), the history mark, and the request frame (the generation's prefix frame when the service is wired, else
    `SmartResponseAgent._request_frame`: provider, model, thinking effort, system prompt,

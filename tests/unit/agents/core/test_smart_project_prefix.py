@@ -235,22 +235,6 @@ class TestDrift:
         assert stored is not None and stored.system_prompt == rebuilt.system_instruction
         await _assert_same_prefix("claude", rebuilt, await world.run("project_reminder"))
 
-    async def test_a_fact_the_owner_removed_leaves_the_prefix_at_the_next_request(self):
-        """A removal by the owner (a Cabinet delete, a review answer that sets the fact aside) is counted on the account:
-        the next request rebuilds the prefix, and the fact is gone from it, mid-generation (owner default: privacy
-        first). An ordinary fact added before it changed nothing."""
-        world = await PrefixWorld().create()
-        first = await world.owner_turn(OWN[0])
-        removed = world.account.facts[0]
-        assert removed in first.system_instruction
-        world.account.facts.append("Alex ordered the roofing felt")              # an ordinary add: no rebuild
-        await _assert_same_prefix("claude", first, await world.owner_turn(OWN[1]))
-        world.account.facts.remove(removed)
-        world.account.removals += 1                                      # the owner's removal, counted after the refresh
-        after = await world.run("project_reminder")
-        assert removed not in after.system_instruction and "Alex ordered the roofing felt" in after.system_instruction
-        await _assert_same_prefix("claude", after, await world.owner_turn(OWN[2]))
-
     async def test_a_failed_account_read_sends_the_stored_prefix_and_stores_nothing(self, monkeypatch):
         """A request whose facts could not be read would build a prefix without them: it sends the stored one instead
         (same generation, stamp, model and version), and the stored one stays."""
@@ -260,8 +244,8 @@ class TestDrift:
 
         async def down(owner_id):
             raise RuntimeError("cache unreadable")
-        monkeypatch.setattr(world_module._Facts, "get_biographical_context_and_removals",
-                            lambda self, owner_id: down(owner_id))
+        monkeypatch.setattr(world_module._Facts, "get_biographical_context_cached",
+                            lambda self, owner_id, limit=100: down(owner_id))
         world.account.tokens = "SYSTEM v2"                              # even a token change waits for a full read
         degraded = await world.owner_turn(OWN[1])
         await _assert_same_prefix("claude", first, degraded)

@@ -88,7 +88,6 @@ class Account:
     skills: List[Tuple[str, str]] = field(default_factory=lambda: [("shed-check", "When the shed is checked")])
     parts: List[str] = field(default_factory=lambda: ["active_reminders { shed check }"])
     tokens: str = "SYSTEM"          # the prompt tokens' text (the assembly's static template)
-    removals: int = 0               # the owner's own fact removals counted on the account
 
 
 class AccountPromptBuilder(StubPromptBuilder):
@@ -156,9 +155,6 @@ class _Facts:
 
     async def get_biographical_context_cached(self, owner_id: str, limit: int = 100):
         return [{"content": fact} for fact in self.account.facts]
-
-    async def get_biographical_context_and_removals(self, owner_id: str):
-        return await self.get_biographical_context_cached(owner_id), self.account.removals
 
 
 class _Channel:
