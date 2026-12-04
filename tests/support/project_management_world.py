@@ -94,7 +94,7 @@ class ManagementWorld:
         self.service = ProjectManagementService(
             store=self.store, packages=PACKAGES, drafts=self.drafts, commands=self.commands, bindings=self.bindings,
             notification_state=self.state, security=CompositeAdapter([RegexSecurityAdapter()]), catalogue=CATALOGUE,
-            main_setting=self._main, code_source=lambda: self.codes.pop(0), inbox=self.inbox)
+            main_setting=self._main, workspace_store=self.ws, code_source=lambda: self.codes.pop(0), inbox=self.inbox)
         self.saves = ProjectDraftService(self.drafts, {ProjectDraftKind.CREATE: self.service,
                                                        ProjectDraftKind.BIND: self.service})
 
