@@ -1154,7 +1154,7 @@ class ClaudeAdapter(LLMPort):
         # Anthropic limit is 4. A project turn uses the fourth slot for BP_own
         # (below); no other request does.
         #
-        # A request-local message (`Message.request_local`: the fold's final message and its repair rounds,
+        # A request-local message (`Message.request_local`: the fold's final message,
         # PROJECT_CHANNELS_RFC §5.5) is never re-sent by a later request, so a write on it is never read: it is left
         # out, and BP_new/BP_prev go on the last two user messages before it — the positions the owner's turns already
         # wrote, which this request then only reads. `claude_messages` is one entry per message, in order.
