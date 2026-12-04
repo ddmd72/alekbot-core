@@ -13,7 +13,6 @@ from src.domain.project_fold_inputs import (
     next_free_ids,
     passport_heading,
     project_file_path,
-    render_check_failures,
     render_fold_rules,
     render_log_append,
     render_pre_fold_views,
@@ -152,12 +151,6 @@ def test_pre_fold_views_show_defects_of_rows_written_since_the_last_fold():
     assert "defects found now:\n- registry_id_duplicate: review.md: Q3 leads 2 lines" in body
     assert body.startswith("<") and f'nonce="{NONCE}"' in body
     assert render_pre_fold_views({"Passport": "x"}, [], "demo-project", NONCE, passport="Passport") == ""
-
-
-def test_check_failures_list_each_violation_wrapped():
-    body = render_check_failures([FoldViolation(FoldCheck.ID_VANISHED, "item D1 left state.md")], NONCE)
-    assert "- id_vanished: item D1 left state.md" in body and f'nonce="{NONCE}"' in body
-    assert render_check_failures([], NONCE) == ""
 
 
 def test_archive_turns_map_kinds_and_use_full_tool_activity():

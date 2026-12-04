@@ -268,11 +268,6 @@ class _Fold:
                           project_paths=self.project_paths, closing=self.closing)
 
 
-def _owner_texts(turns: Sequence[ProjectTurn], seqs: Sequence[int]) -> Tuple[str, ...]:
-    """The texts of the owner turns among the folded ones."""
-    return tuple(_owner_turns_by_seq(turns, seqs).values())
-
-
 def _owner_turns_by_seq(turns: Sequence[ProjectTurn], seqs: Sequence[int]) -> Dict[int, str]:
     """The texts of the owner turns among the folded ones, by turn number (a decision's basis points at one)."""
     folded = set(seqs)

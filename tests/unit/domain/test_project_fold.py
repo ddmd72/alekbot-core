@@ -1370,12 +1370,12 @@ def test_a_decision_needs_its_date_and_basis():
 
 def test_a_decision_quoting_an_inbox_item_shown_in_an_owner_turn_is_not_the_owners_word():
     # PROJECT_INBOX_RFC §4.6, R2: the item's text sits in the turn's model message (its `Inbox note:`), never in the
-    # owner turn's `text`, which is all the fold checks a quote against (`_owner_texts`).
+    # owner turn's `text`, which is all the fold checks a quote against (`_owner_turns_by_seq`).
     from datetime import datetime, timezone
 
     from src.domain.project import ProjectTurn, TurnKind
     from src.domain.project_inbox_texts import inbox_note
-    from src.services.project_fold_task import _owner_texts
+    from src.services.project_fold_task import _owner_turns_by_seq
     from tests.support.project_inbox_items import inbox_item
 
     note = inbox_note([inbox_item("decision three holds", quote="decision three holds")], lambda: "abcdef0123456789")
@@ -1383,7 +1383,7 @@ def test_a_decision_quoting_an_inbox_item_shown_in_an_owner_turn_is_not_the_owne
     turn = ProjectTurn(kind=TurnKind.OWNER, created_at=at, started_at=at, seq=4, text="What came in for the shed?",
                        tool_activity=note, answer="The felt order came in.", prompt_text=f"{note}\n\nThe felt order.")
     result = _k_apply(K_BARE, items=[_k_add('Decision three · 2026-11-02 · "decision three holds"')],
-                      log=(K_LOG, K_D3_LOG), owner_turns=_owner_texts([turn], [4]))
+                      log=(K_LOG, K_D3_LOG), owner_turns=tuple(_owner_turns_by_seq([turn], [4]).values()))
     assert [v.check for v in result.violations] == [FoldCheck.DECISION_QUOTE_NOT_OWNERS]
 
 

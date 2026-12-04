@@ -33,7 +33,6 @@ async def test_an_answer_refused_by_its_checks_fails_with_200_after_one_call(kit
     world.answers = [_fold(status="won"), _fold()]
     assert await world.deliver(retry=0) == ({"status": "failed"}, 200)
     assert len(world.calls) == 1 and await world.store.get_pending_fold(U, SLUG) is None
-    assert "check_failures" not in world.calls[0]["blocks"]
     assert all(world.fold_versions(p) == [] for p in (STATE, LOG, REVIEW))
 
 

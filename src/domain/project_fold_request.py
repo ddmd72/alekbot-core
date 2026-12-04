@@ -16,8 +16,6 @@ Blocks, in this order (`FOLD_BLOCK_ORDER`); a block with no body is left out:
   refused), so it sits in the untrusted wrapper.
 - `rules`: rendered by the fold task: the project's current `rules.md`, in the untrusted wrapper; left out when there
   is none. The fold proposes the whole new `rules.md` (`owner_drafts`), so it must see the lines that stay.
-- `check_failures`: what each failed check found, for an answer asked for again. Last, after everything it refers to.
-  Not sent today: the fold makes one call per delivery and never asks again.
 
 The fold call's result (`FoldCallResult`) and its failure codes (`FOLD_*`, the prefix of the failed response's error,
 so the fold task can branch on them) live here too: one concept, waived on purpose from the one-public-class rule.
@@ -40,8 +38,7 @@ from .project_prompt import project_state_path
 from .system_fingerprint import wrap_system
 from .untrusted_text import wrap_untrusted
 
-FOLD_BLOCK_ORDER = ("fold_rules", "template", "session", "turns", "state", "rules", "registry_lines", "views",
-                    "check_failures")
+FOLD_BLOCK_ORDER = ("fold_rules", "template", "session", "turns", "state", "rules", "registry_lines", "views")
 TURN_KIND_LABELS = {TurnKind.OWNER: "owner", TurnKind.MEMBER: "member", TurnKind.BACKGROUND: "system note"}
 CODE_BLOCKS = frozenset({"turns", "state"})   # built by the fold agent itself, never given
 

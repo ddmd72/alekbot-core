@@ -615,8 +615,8 @@ fresh and skips an inactive user (`tests/unit/test_locked_user_entry_points.py`)
 - *One heavy call per delivery (2026-12-04).* An answer that fails a check, or is no fold object (a tool call
   included), stores and writes nothing and answers 200 `failed` at once; it is never asked for again, in the delivery
   or by a redelivery, since either pays the whole session's input again, blind to what was wrong. 503 under the
-  delivery cap (`MAX_FOLD_DELIVERIES`) is left to a provider error or a timeout. The `check_failures` block is no longer
-  sent (its renderer and its place in `FOLD_BLOCK_ORDER` remain, unused).
+  delivery cap (`MAX_FOLD_DELIVERIES`) is left to a provider error or a timeout. There is no `check_failures` block
+  any more: nothing asks the model again.
 - *Code writes the strict lines (variant B).* The model gives an item as `fields` (`{name: value}`) and code writes its
   line; a decision's `basis` may point at the owner turn (`{"turn", "quote"}`) and code copies the owner's own words
   from it (the closest window of the turn, no similarity threshold, refused only when the quote shares no word with
