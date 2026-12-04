@@ -91,8 +91,8 @@ class LongTurnService:
     def _is_project(self, session_id: str) -> bool:
         return self._projects is not None and parse_project_session_id(session_id) is not None
 
-    async def _append_project_pair(self, session_id: str, turn_id: str, text: str, answer: str,
-                                   tool_activity: str = "") -> Optional[ProjectTurn]:
+    async def _append_project_pair(self, session_id: str, turn_id: str, text: str,
+                                   answer: str) -> Optional[ProjectTurn]:
         """A pair into a project session: a background turn (not owner activity), stored once per `turn_id`; the
         stored turn is returned (None for a project that is gone)."""
         parsed = parse_project_session_id(session_id)
@@ -101,8 +101,7 @@ class LongTurnService:
         user_id, slug = parsed
         turn: Optional[ProjectTurn] = await retry_store_write(
             lambda: self._projects.append_background_turn(  # type: ignore[union-attr]
-                user_id, slug, turn_id=turn_id, text=text, tool_activity=tool_activity, answer=answer,
-                prompt_tokens=None),
+                user_id, slug, turn_id=turn_id, text=text, tool_activity="", answer=answer, prompt_tokens=None),
             label="Project long-turn save",
         )
         return turn
@@ -156,15 +155,14 @@ class LongTurnService:
             logger.error("❌ [LongTurnService] finish(%s, %s) failed: %s", turn_id, status.value, e)
 
     async def save_late_answer(self, *, session_id: str, owner_id: str, note_text: str,
-                               history_text: str, full_text: str, turn_id: Optional[str] = None,
-                               inbox_note: str = "") -> Optional[ProjectTurn]:
-        """The pair that closes a long turn's question. In a project session it is the `late:` background turn,
-        returned once stored, so the handler can take the inbox items the turn showed by its seq; `inbox_note` (the
-        `Inbox note:` record Smart wrote, PROJECT_INBOX_RFC §4.6) is stored as the pair's tool activity, so it heads the
-        pair's model text as it heads an owner turn's. Any other session: the user/model pair, and None."""
+                               history_text: str, full_text: str,
+                               turn_id: Optional[str] = None) -> Optional[ProjectTurn]:
+        """The pair that closes a long turn's question. In a project session it is the `late:` background turn of a
+        long turn that failed, was cancelled or was lost (an answer is stored as the owner turn by the handler, inbox
+        note and take included), returned once stored. Any other session: the user/model pair, and None."""
         if self._is_project(session_id):
             return await self._append_project_pair(
-                session_id, f"late:{turn_id or uuid.uuid4().hex}", note_text, full_text, tool_activity=inbox_note)
+                session_id, f"late:{turn_id or uuid.uuid4().hex}", note_text, full_text)
         messages = [
             Message(role="user", parts=[MessagePart(text=note_text)]),
             Message(role="model", parts=[MessagePart(text=history_text, full_text=full_text)]),

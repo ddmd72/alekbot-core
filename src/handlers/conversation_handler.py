@@ -107,7 +107,7 @@ from ..domain.channel_binding import BINDING_KIND_AGENT, ChannelBinding
 from ..domain.session_mode import SessionMode
 from ..domain.project import (
     UNANSWERED_FALLBACK, HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, Project, ProjectTurn,
-    RequestFrame, message_instant, owner_words, parse_project_session_id, project_session_id,
+    RequestFrame, message_instant, owner_words, project_session_id,
 )
 from ..domain.project_fold_task_keys import FoldTrigger
 from ..domain.project_inbox import PROJECT_INBOX_KEY, InboxShown, items_to_context, shown_from_metadata
@@ -1723,15 +1723,10 @@ class ConversationHandler(ConversationHandlerPort):
                     mode, context, response, self._clean_user_parts(user_parts or []), full_text,
                     owner_started_at, lt.turn_id)
             else:
-                inbox_shown = shown_from_metadata(response.metadata)
-                late_turn = await self._close_long_turn_in_session(
+                await self._close_long_turn_in_session(
                     context, long_turns, link, history_text,
                     full_text=full_text, session_id=lt.history_session_id,
-                    inbox_note=inbox_shown.note if inbox_shown is not None else "",
                 )
-                owner_slug = parse_project_session_id(lt.history_session_id)
-                if late_turn is not None and owner_slug is not None:
-                    await self._take_inbox(*owner_slug, lt.turn_id, inbox_shown, late_turn)
             try:
                 await response_channel.send_late_answer(
                     shown, prefix, origin, link_list=link_list or None, link=link)
@@ -1792,14 +1787,13 @@ class ConversationHandler(ConversationHandlerPort):
 
     async def _close_long_turn_in_session(self, context, long_turns, link: Optional[str],
                                           model_text: str, *, full_text: Optional[str] = None,
-                                          session_id: Optional[str] = None,
-                                          inbox_note: str = "") -> Optional[ProjectTurn]:
+                                          session_id: Optional[str] = None) -> Optional[ProjectTurn]:
         """Append the late-answer pair that closes a long turn's question in the session.
 
         Used for every outcome — answer, failure, cancel, lost — so history never ends on an
         open question. Best effort: a failed write is logged, the user still gets the post.
-        `inbox_note` (a project turn that showed inbox items) heads the pair's model text. Returns the stored
-        project turn of the pair (None for a chat session or a failed write).
+        A project owner turn's answer never comes here (`_finish_long_turn` stores it as the owner turn, with its
+        inbox note and take). Returns the stored project turn of the pair (None for a chat session or a failed write).
         """
         asked_at = _local_hhmm(
             context.metadata.get("event_time") or time.time(),
@@ -1808,7 +1802,6 @@ class ConversationHandler(ConversationHandlerPort):
             return await long_turns.save_late_answer(
                 session_id=session_id or context.session_id, owner_id=context.user_id,
                 **({"turn_id": context.metadata.get("turn_id")} if session_id else {}),
-                **({"inbox_note": inbox_note} if inbox_note else {}),
                 note_text=render_late_answer_note(context.text or "", asked_at, link),
                 history_text=model_text,
                 full_text=full_text if full_text is not None else model_text,
