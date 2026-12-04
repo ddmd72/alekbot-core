@@ -161,7 +161,7 @@ class TestTwoProcesses:
 
 
 class TestDrift:
-    """The account changes between two runs of one generation (decision «А», 2026-12-04)."""
+    """The account changes between two runs of one generation (owner decision 2026-12-04)."""
 
     @pytest.mark.parametrize("change", ["fact", "directive", "skill", "location"])
     async def test_a_change_mid_generation_leaves_the_prefix_and_the_next_generation_takes_it(self, change):

@@ -34,7 +34,7 @@ owner turn). What remained had four sources:
 
 ## Decision
 
-Owner decision «А» (2026-12-04): life facts, standing directives, location and the skills catalog are frozen per
+Owner decision (2026-12-04): life facts, standing directives, location and the skills catalog are frozen per
 generation. They refresh when the block stamp changes: a fold, `$new`, a module attach or detach, a Brief or `rules.md`
 save.
 
