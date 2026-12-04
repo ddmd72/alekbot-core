@@ -78,6 +78,10 @@ def test_a_request_lelik_offers_to_pass_on_and_his_yes_are_both_his_words_and_no
     # One run of his lines, the call ending on Lelik's line: that run.
     ([{"role": "user", "text": "The door hinge snapped."}, {"role": "lelik", "text": "I'll pass that on."}],
      "The door hinge snapped."),
+    # Two earlier runs and the call ending on Lelik's line: the trailing run is empty, so only the run before it.
+    ([{"role": "user", "text": "How are the roses?"}, {"role": "lelik", "text": "Pruned in March."},
+      {"role": "user", "text": "The door hinge snapped."}, {"role": "lelik", "text": "I'll pass that on."}],
+     "The door hinge snapped."),
     # Lelik speaks twice in a row: still one line not his between his two runs.
     ([{"role": "user", "text": "The door hinge snapped."}, {"role": "lelik", "text": "Noted."},
       {"role": "lelik", "text": "Shall I tell the garden-shed project?"}, {"role": "user", "text": "Yes."}],
