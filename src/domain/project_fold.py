@@ -54,7 +54,12 @@ there (a plan for an item not yet added) would otherwise "vanish" at the next fo
 satisfy the check; such ids are reported as warnings instead.
 
 Only code writes `[retired]` lines; a model log line dated outside the session (by default: other than the fold's date)
-is a violation. Known limit: an id retired in an EARLIER fold can be added again unless the caller passes the ids
+is a violation. A log entry is a line in the template's format or an object `{date, tag, text}` (`LogEntry`), which
+code renders in that format (`render_log`) before any check reads it, so the format is never the model's to get wrong;
+the tag and the date range are checked on the rendered line as on any other.
+
+The shape is code's where code can hold it. An item's `text` is the line after its id: a copy of its own id the model
+put at its start (`D3 · …`) is taken off when the output is parsed, not refused. Known limit: an id retired in an EARLIER fold can be added again unless the caller passes the ids
 retired so far (`retired_ids`, read from the log history; the fold runner owns that read).
 
 Types and modules (§5.7, slice C1). A composed template (`project_composition`) adds, and the fold applies:
@@ -99,7 +104,7 @@ import unicodedata
 from dataclasses import dataclass, field, replace
 from datetime import date
 from enum import Enum
-from typing import Any, Callable, Collection, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Collection, Dict, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 from .project_checks import FoldCheck as FoldCheck
 from .project_checks import FoldViolation as FoldViolation
@@ -129,6 +134,7 @@ from .project_template import (
     StateSection,
     canonical_id,
     is_canonical_id,
+    parse_iso_date,
     read_fields,
     split_fields,
 )
@@ -196,6 +202,25 @@ class ItemEdit:
 
 
 @dataclass(frozen=True)
+class LogEntry:
+    """A log line the model gave as its parts (`{"date", "tag", "text"}`); `render_log` renders it in the template's
+    line format."""
+
+    day: date
+    tag: str
+    text: str
+
+
+LogLine = Union[str, LogEntry]
+
+
+def render_log(entries: Sequence[LogLine], template: ProjectTemplate) -> Tuple[str, ...]:
+    """The fold's log entries as lines of the template's format: a line as given, an entry rendered."""
+    line_format = template.log_line_format
+    return tuple(e if isinstance(e, str) else line_format.render(e.day, e.tag, e.text) for e in entries)
+
+
+@dataclass(frozen=True)
 class FoldOutput:
     """The fold JSON: regenerated section texts by heading, item edits, log lines, kept and off-topic turn numbers;
     and for a typed template the proposed status, the registry edits and the lines appended to notes by path; the
@@ -204,7 +229,7 @@ class FoldOutput:
 
     sections: Mapping[str, str]
     items: Tuple[ItemEdit, ...]
-    log: Tuple[str, ...]
+    log: Tuple[LogLine, ...]       # read through `render_log`, which renders the entries given as objects
     keep: Tuple[int, ...]
     off_topic: Tuple[int, ...]
     status: Optional[str] = None
@@ -295,7 +320,7 @@ def apply_fold(previous_state: str, fold: FoldOutput, template: ProjectTemplate,
     state_text, retired_lines, merge_violations, warnings = _merge(
         previous_state, fold, template, fold_date, session_turns=len(session_seqs), views=views, dropped=dropped)
     model_log = _check_model_log(fold, template, session_start or fold_date, fold_date)
-    log_lines = tuple(fold.log) + tuple(retired_lines) + registry.log_lines
+    log_lines = render_log(fold.log, template) + tuple(retired_lines) + registry.log_lines
     checks = check_fold(previous_state, state_text, log_lines, fold, template, session_seqs, retired_ids=retired_ids,
                         note_paths=note_paths, dropped=dropped, owner_turns=owner_turns, closing=closing)
     contradictions, flagged = _check_contradictions(fold, template, registries or {}, registry.records)
@@ -579,7 +604,7 @@ def _check_decisions_logged(fold: FoldOutput, template: ProjectTemplate) -> List
     """Each added decision has a `[decision]` log line naming its id: the log keeps why it was taken."""
     if _decision_section(template) is None:
         return []
-    texts = [parsed[2] for line in fold.log
+    texts = [parsed[2] for line in render_log(fold.log, template)
              if (parsed := template.log_line_format.match(line)) is not None and parsed[1] == DECISION_TAG]
     violations: List[FoldViolation] = []
     for edit in fold.items:
@@ -606,13 +631,20 @@ def _check_item_fields(fold: FoldOutput, template: ProjectTemplate) -> List[Fold
             continue
         if read_fields(edit.text, section.fields) is None:
             violations.append(FoldViolation(
-                FoldCheck.ITEM_FIELDS_INVALID, f"item {edit.item_id}: {edit.text!r} does not parse as "
-                f"{_item_shape(section)}"))
+                FoldCheck.ITEM_FIELDS_INVALID, f"item {edit.item_id}: text {edit.text!r} does not parse as "
+                f"'{_text_shape(section)}' (text holds the fields that follow the id, in this order; code writes the "
+                "id)"))
     return violations
 
 
 def _item_shape(section: StateSection) -> str:
+    """The shape of an item LINE as `state.md` holds it, the id first (the owner's notice of an unreadable line)."""
     return "<id>" + "".join(" · " + spec.spec_text() for spec in section.fields)
+
+
+def _text_shape(section: StateSection) -> str:
+    """The shape of an item edit's `text`: the fields after the id, which code writes in front of them."""
+    return " · ".join(spec.spec_text() for spec in section.fields)
 
 
 def _note_path_ok(path: str, template: ProjectTemplate) -> bool:
@@ -684,7 +716,7 @@ def _check_contradictions(fold: FoldOutput, template: ProjectTemplate, inputs: M
     `contradicts` another needs such a line naming it."""
     flagged: List[FoldViolation] = []
     logged: List[str] = []
-    for line in fold.log:
+    for line in render_log(fold.log, template):
         parsed = template.log_line_format.match(line)
         if parsed is not None and parsed[1] == CONTRADICTION_TAG:
             flagged.append(warning(FoldCheck.CONTRADICTION_FLAGGED, f"flagged by the fold: {parsed[2]}",
@@ -835,9 +867,18 @@ def _parse_items(raw: Any) -> Tuple[ItemEdit, ...]:
         elif "reason" in entry:
             raise ValueError(f"{where}: only a retire edit carries a reason")
         else:
-            text = _one_line(text, f"{where}.text")
+            text = _without_own_id(_one_line(text, f"{where}.text"), item_id)
         edits.append(ItemEdit(op=op, item_id=item_id, text=None if op is ItemOp.RETIRE else text, reason=reason))
     return tuple(edits)
+
+
+def _without_own_id(text: str, item_id: str) -> str:
+    """An item's text without a leading copy of its own id and the field separator after it (`D3 · x` -> `x`): the
+    text is the line after the id, and code writes the id in front of it. A text that is nothing but the id stays."""
+    found = re.match(rf"\s*{re.escape(item_id)}\s*·\s*", text)
+    if found is None or not text[found.end():].strip():
+        return text
+    return text[found.end():]
 
 
 def _one_line(value: Any, where: str) -> str:
@@ -863,12 +904,30 @@ def _parse_appends(raw: Any) -> Dict[str, Tuple[str, ...]]:
     return appends
 
 
-def _parse_log(raw: Any) -> Tuple[str, ...]:
-    if not isinstance(raw, list) or not all(isinstance(line, str) for line in raw):
-        raise ValueError("fold output: 'log' must be a list of text lines")
-    for index, line in enumerate(raw):
-        _no_other_breaks(line, f"fold output: log[{index}]")
-    return tuple(raw)
+_LOG_ENTRY_KEYS = frozenset({"date", "tag", "text"})
+
+
+def _parse_log(raw: Any) -> Tuple[LogLine, ...]:
+    """Each entry a line in the template's format (text) or an object of exactly `date`, `tag` and `text` (a
+    `LogEntry`, rendered later): the date ISO `YYYY-MM-DD`, the tag and the text one line each. Whether the tag is the
+    template's and the date within the session is checked on the rendered line."""
+    if not isinstance(raw, list) or not all(isinstance(entry, (str, dict)) for entry in raw):
+        raise ValueError("fold output: 'log' must be a list of text lines or {date, tag, text} objects")
+    entries: List[LogLine] = []
+    for index, entry in enumerate(raw):
+        where = f"fold output: log[{index}]"
+        if isinstance(entry, str):
+            _no_other_breaks(entry, where)
+            entries.append(entry)
+            continue
+        if set(entry) != _LOG_ENTRY_KEYS:
+            raise ValueError(f"{where} must hold exactly date, tag and text")
+        day = parse_iso_date(entry["date"]) if isinstance(entry["date"], str) else None
+        if day is None:
+            raise ValueError(f"{where}.date must be an ISO date YYYY-MM-DD")
+        entries.append(LogEntry(day=day, tag=_one_line(entry["tag"], f"{where}.tag").strip(),
+                                text=_one_line(entry["text"], f"{where}.text").strip()))
+    return tuple(entries)
 
 
 def _parse_turns(raw: Any, name: str) -> Tuple[int, ...]:
@@ -889,7 +948,7 @@ def _check_model_log(fold: FoldOutput, template: ProjectTemplate, earliest: date
     """The model's own log lines: never `[retired]` or `[quarantined]` (code writes those), dated within the
     session."""
     violations: List[FoldViolation] = []
-    for line in fold.log:
+    for line in render_log(fold.log, template):
         parsed = template.log_line_format.match(line)
         if parsed is None:
             continue  # reported by check_fold
