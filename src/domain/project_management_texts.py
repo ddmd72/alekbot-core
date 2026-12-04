@@ -101,7 +101,8 @@ _PLACES = {
         "This run is the owner's request relayed from a voice call with him; nobody else hears or reads it. Here you "
         "can hand information to the inbox of one of his projects, withdraw an item still waiting there when he asks, "
         "and list his projects to find the one he means. Code marks an item from a call as resting on his own words "
-        "and quotes his own lines on the call for it; whatever your text adds beyond them the project puts to him "
+        "and quotes his last lines on the call for it: the request that started this errand, and his answer to "
+        "Lelik's offer to pass it on, if there was one; whatever your text adds beyond them the project puts to him "
         "first. Nothing is proposed or read in detail here: a project's setup and its changes are made in his chats, "
         "so say so in your note when that is what he asked for."),
     ProjectPlaceKind.BACKGROUND: (
@@ -306,7 +307,7 @@ def render_inbox_sent(item: InboxItem, project: Project, why: str, this_turn: Se
                       repeated: bool) -> str:
     """The result of a send: the item's label and the project, how it is marked and why, where it waits, and the items
     this turn already sent there (so the model does not send one twice in other words). An item sent from a call is
-    withdrawn by its label in the owner's main chat, where he can read the label."""
+    withdrawn on that call, or later by its label in the owner's main chat, where he can read the label."""
     head = ("Tool note: already sent. An item with the same text (resting on the same quoted words of the owner, when "
             "it rests on any) was stored earlier in this turn, and it is not stored twice: " if repeated
             else "Tool note: Done. ")
@@ -316,11 +317,12 @@ def render_inbox_sent(item: InboxItem, project: Project, why: str, this_turn: Se
              if project.bound_channel else
              "The project has no channel now, so it waits until the project has a channel again and the owner "
              "writes there.")
-    where = " in his main chat" if item.source.kind is InboxSourceKind.VOICE else ""
+    withdrawn = ("it can be withdrawn while it waits: on this call when he asks, or later by its label in his main "
+                 "chat" if item.source.kind is InboxSourceKind.VOICE else "it can be withdrawn by its label while it "
+                 "waits")
     return (f"{head}Item {item.label} is in the inbox of project {model_name(project)}, {mark} ({why}). {waits} "
             f"Items this turn has sent to that project: {_inbox_items(this_turn)}. The orchestrator tells the owner in "
-            f"one line where it went, under which label and how it is marked; it can be withdrawn by its label"
-            f"{where} while it waits.")
+            f"one line where it went, under which label and how it is marked; {withdrawn}.")
 
 
 def render_inbox_not_resent(item: InboxItem, project: Project) -> str:
@@ -331,7 +333,7 @@ def render_inbox_not_resent(item: InboxItem, project: Project) -> str:
         return (f"Tool note: not sent again. Item {item.label}, with this same text, was withdrawn from the inbox of "
                 f"project {name} earlier in this turn, and a withdrawn item is not sent again in the same turn: "
                 f"nothing was stored, and the project will not see it. If the owner wants it sent after all, it is "
-                f"sent from his next message.")
+                f"sent from his next message, or from his next request on a call.")
     if item.state is InboxState.TAKEN:
         return (f"Tool note: not sent again. Item {item.label}, with this same text, was sent earlier in this turn "
                 f"and project {name} has already shown it to the owner: nothing was stored again.")

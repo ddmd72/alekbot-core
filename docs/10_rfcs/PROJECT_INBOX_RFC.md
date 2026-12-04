@@ -202,8 +202,9 @@ so "say it in the main chat, the bot puts it in the project" keeps working until
   `current_message_parts`, whose code-written parts would let a quote of a label pass. Not found: the item is stored as
   `sender_judgement` and the result says so (a paraphrase must not lose the owner's item).
 - `voice` (`is_voice_call`): `owner_words` (A2), with `quoted_owner_words` = only the owner's own lines on the call: the
-  trailing run of `user`-role exchanges of the structured call context (the request that started this errand, at most
-  `CALL_OWNER_WORDS_MAX_CHARS`, its end kept), which the Alek gateway joins in code and puts on the routed
+  last two runs of `user`-role exchanges of the structured call context (a run ends where a line not his begins: the
+  request that started this errand and his answer to Lelik's offer to pass it on, or the one run when there is one; at
+  most `CALL_OWNER_WORDS_MAX_CHARS`, its end kept), which the Alek gateway joins in code and puts on the routed
   run's context (`CALL_OWNER_WORDS_KEY`, `voice_errand.call_owner_words`); with no line of his, Lelik's request alone
   (timestamp stripped), still as his words. Lelik's lines, the gateway's header and caveat and "Lelik's note" never count.
 - `background` (a `notify` run: `run_origin` starts with `background:`): always `sender_judgement`, never a quote (A4).

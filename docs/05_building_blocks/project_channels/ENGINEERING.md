@@ -743,8 +743,9 @@ gate (S5).
    background run in a workroom, or a project's own reminder), `voice` or `background` (its `run_origin`); `owner_words`
    only when the quote, normalised as a decision quote, is found in `OWNER_TEXT_KEY` (`MessageContext.text`, set by the
    chat handler; never `current_message_parts`, whose labels would pass), on a call always, with only his own lines as
-   the quote (`CALL_OWNER_WORDS_KEY`: the Alek gateway joins the trailing run of `user`-role exchanges of the
-   structured call context, after the last line not his, or with none passes Lelik's request alone, capped at
+   the quote (`CALL_OWNER_WORDS_KEY`: the Alek gateway joins his last two runs of `user`-role exchanges of the
+   structured call context, so a request followed by Lelik's offer and his "yes" keeps the request, or the one run when
+   there is one, or with none passes Lelik's request alone, capped at
    `CALL_OWNER_WORDS_MAX_CHARS` with only the end kept; never the commission's header, caveat, Lelik's lines or note, nor
    a model's quote), and never for a background run. `OWNER_TEXT_KEY` is taken before the handler writes a file prompt
    or a transcription alert in the owner's place (a transcript stays his). The sending turn is `turn_id`, else

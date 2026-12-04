@@ -29,27 +29,36 @@ VOICE_RUN_ORIGINS: FrozenSet[str] = frozenset({ASK_ALEK_RUN_ORIGIN, SEND_TO_CHAT
 # specialist stores it as the quote of an item that rests on his words. A model never writes it.
 CALL_OWNER_WORDS_KEY = "call_owner_words"
 # The longest quote taken from a call. Past it only the last characters are kept, from the first whole word, behind
-# `_CUT_MARK`: the end of what he said is the request itself.
+# `_CUT_MARK`: the end of what he said is his request and his answer to Lelik's offer.
 CALL_OWNER_WORDS_MAX_CHARS = 1_000
 _CUT_MARK = "… "
 _OWNER_ROLE = "user"
 
 
 def call_owner_words(request: str, call_context: Sequence[Any]) -> str:
-    """The owner's own words that started this delegation: the texts of the trailing run of the call context's
-    `user`-role exchanges (after the last line that is not his), one per line, in call order; earlier lines answered
-    something else. With none, Lelik's request (`request`, already stripped of the delegation timestamp) stands in,
-    still as his words. Never the gateway's header, the caveat line, Lelik's lines or Lelik's note: none of them is
-    his. Capped at `CALL_OWNER_WORDS_MAX_CHARS` (see there)."""
-    run: List[str] = []
+    """The owner's own words behind this delegation: his last two runs of `user`-role lines in the call context (a run
+    ends where a line not his begins), one line each, in call order. A call often goes: he states what he wants,
+    Lelik offers to pass it on, he says yes; the trailing run alone would be only that yes, so the run before Lelik's
+    last line comes with it, and earlier lines answered something else. With one run, that run; with none, Lelik's
+    request (`request`, already stripped of the delegation timestamp) stands in, still as his words. Never the
+    gateway's header, the caveat line, Lelik's lines or Lelik's note: none of them is his. Capped at
+    `CALL_OWNER_WORDS_MAX_CHARS` (see there)."""
+    runs: List[List[str]] = [[]]
+    his_last = True
     for exchange in call_context:
         if not isinstance(exchange, Mapping) or exchange.get("role") != _OWNER_ROLE:
-            run = []
+            his_last = False
             continue
+        if not his_last:
+            runs.append([])
+        his_last = True
         line = str(exchange.get("text") or "").strip()
         if line:
-            run.append(line)
-    words = "\n".join(run) if run else request.strip()
+            runs[-1].append(line)
+    if not his_last:
+        runs.append([])       # the call ends with a line not his: the trailing run is empty
+    lines = [line for run in runs[-2:] for line in run]
+    words = "\n".join(lines) if lines else request.strip()
     if len(words) <= CALL_OWNER_WORDS_MAX_CHARS:
         return words
     tail = words[len(words) - (CALL_OWNER_WORDS_MAX_CHARS - len(_CUT_MARK)):]

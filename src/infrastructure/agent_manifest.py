@@ -783,8 +783,9 @@ PROJECTS = AgentDescriptor(
             "something into a project from the owner's main chat, another project's channel, a call or a run code "
             "started: it hands information to that project's inbox, and the project takes it up when the owner next "
             "writes in its channel. For that, write which project, as he or the request names it, and what to hand "
-            "over, complete enough to be read there without this conversation. Proposals are posted only in Slack; on "
-            "a call or in another chat it only reads and hands items over."
+            "over, complete enough to be read there without this conversation. Proposals are posted only in Slack. "
+            "In his main chat outside Slack it reads projects and hands items over; on a call it only lists his "
+            "projects and hands items over; in a run code started it only hands items over."
         ),
     },
     # PROJECT_INBOX_RFC §4.4: read by code from the payload (`ProjectsAgent`), never through the specialist's model.

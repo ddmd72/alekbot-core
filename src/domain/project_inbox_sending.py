@@ -125,8 +125,9 @@ def provenance(sender: InboxSender, quoted: str) -> InboxProvenance:
         said = sender.owner_text.strip()
         if said:
             return InboxProvenance(InboxWhose.OWNER_WORDS, said,
-                                   "a request the owner made on a call is his words; his own lines on the call are "
-                                   "the quote")
+                                   "a request the owner made on a call is his words; his last lines on the call (the "
+                                   "request that started this errand, and his answer to Lelik's offer, if there was "
+                                   "one) are the quote")
         return InboxProvenance(InboxWhose.SENDER_JUDGEMENT, "", "the call passed none of his own words to quote")
     words = quoted.strip()
     if not words:
