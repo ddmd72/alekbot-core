@@ -25,13 +25,21 @@ import pytest
 import src.agents.core.smart_response_agent as smart_module
 import src.services.project_session_service as session_module
 import tests.unit.agents.core.project_prefix_world as world_module
+from src.domain.agent import AgentStatus
 from src.domain.llm import LLMRequest
+from src.domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, project_session_id
+from src.domain.project_turn_keys import PROJECT_EXECUTION_KEY
+from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
 from src.services import project_prefix_service
 from src.services.project_prefix_service import PREFIX_VERSION, ProjectPrefixService
 from tests.support.clock_instants import NEW_YORK, UTC_MIDNIGHT, UTC_MIDNIGHT_LOCAL, pin_datetime, transition
 from tests.support.firestore_eval import EvalDb
+from tests.support.scripted_llm import ScriptedLLM, tool_results, tools
+from tests.support.tool_e2e import smart_message
 from tests.unit.adapters.test_cache_keepalive_wire import _claude, _openai
-from tests.unit.agents.core.project_prefix_world import OWN, SLUG, USER, PrefixWorld, Process
+from tests.unit.agents.core.project_prefix_world import (
+    ACCOUNT, ANSWER, CHANNEL, OWN, ROOM, SLUG, USER, PrefixWorld, Process,
+)
 from tests.unit.test_project_run_kinds import smart_run_kinds
 
 PROVIDERS = ["claude", "openai"]
@@ -185,6 +193,33 @@ class TestDrift:
         await world.cut()                                                   # the fold starts the next generation
         nxt = await world.owner_turn(OWN[2])
         assert marker in nxt.system_instruction and nxt.system_instruction != first.system_instruction
+
+    async def test_a_failed_skills_read_keeps_the_declared_use_skill_and_answers_the_name_as_unknown(self, monkeypatch):
+        """The prefix was stored while the account had `shed-check`, so it declares `use_skill`. A deleted skill would
+        change the tools and rebuild the prefix; a failed skills read instead sends the stored one (degraded). The
+        declared tools stay as they were and the model's call of the name is answered as unknown, not dropped."""
+        world = await PrefixWorld().create()
+        first = await world.owner_turn(OWN[0])
+        assert "use_skill" in [t["name"] for t in first.tools]
+
+        async def down(self, user_id):
+            raise RuntimeError("skills store down")
+        monkeypatch.setattr(world_module._Skills, "list_skills", down)
+
+        llm = ScriptedLLM([tools(("use_skill", {"name": "shed-check"})),
+                           tools(("deliver_response", {"response": ANSWER}))])
+        message = smart_message(
+            OWN[1], user_id=USER, account_id=ACCOUNT, session_id=CHANNEL, origin_platform="slack",
+            origin_channel_id=ROOM, metadata={"channel_type": "channel"},
+            **{HISTORY_SESSION_ID_KEY: project_session_id(USER, SLUG), HISTORY_WINDOW_KEY: HISTORY_WINDOW_FULL,
+               PROJECT_EXECUTION_KEY: world.setting.model_dump(mode="json"), TURN_ID_CONTEXT_KEY: f"{ROOM}:99"})
+        response = await world.process.smart(llm).execute(message)
+
+        assert response.status == AgentStatus.SUCCESS
+        assert llm.requests[0].tools == first.tools
+        [(name, result)] = tool_results(llm)
+        assert name == "use_skill" and "No skill named 'shed-check'" in str(result)
+        assert llm.unanswered == 0 and llm.pending() == 0
 
     async def test_a_token_upload_rebuilds_the_prefix_and_a_fact_alone_does_not(self):
         """The prompt tokens' text is in the key (an upload reaches an open project at its next request); the account's

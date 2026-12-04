@@ -169,3 +169,12 @@ async def test_body_visible_in_recent_history_is_not_reloaded():
     assert "skill_context" not in response.metadata
     second = llm.generate_content.await_args_list[1].kwargs["request"]
     assert "already in your context" in str(second.messages[-1].parts[-1].tool_response)
+
+
+async def test_load_skills_without_failed_out_degrades_to_no_skills():
+    """Every production caller passes `failed_out`; a caller that does not still gets no skills, not an exception."""
+    service = MagicMock()
+    service.list_skills = AsyncMock(side_effect=RuntimeError("firestore down"))
+    agent, _llm, _builder = _agent(service)
+
+    assert await agent._load_skills("u1") == []
