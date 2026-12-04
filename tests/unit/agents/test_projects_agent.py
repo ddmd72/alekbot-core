@@ -594,8 +594,9 @@ WITHDRAW_CALL: Dict[str, Any] = {"project": SHED, "item": "0123abcd"}
 # A call as the Alek gateway routes it: Lelik's request and the call's lines, and the commission Smart reads built from
 # them by the gateway itself (its header, the caveat line, the call's lines, Lelik's note).
 CALL_REQUEST = "[Dec 04, 09:00 UTC] Tell the garden-shed project the door hinge is broken."
-CALL_LINES = [{"role": "user", "text": "The shed door hinge snapped this morning."},
+CALL_LINES = [{"role": "user", "text": "How are the roses in the north bed?"},
               {"role": "lelik", "text": "Shall I tell the garden-shed project?"},
+              {"role": "user", "text": "The shed door hinge snapped this morning."},
               {"role": "user", "text": "Yes, and say the roofing felt is by the door."}]
 CALL_NOTE = "he wants it fixed before the weekend"
 COMMISSION = _commission(CALL_REQUEST, CALL_NOTE, CALL_LINES)
@@ -729,7 +730,7 @@ async def test_a_voice_send_is_the_owners_words_with_only_his_own_call_lines_as_
     [doc] = _inbox_docs(world).values()
     assert (doc["whose"], doc["quoted_owner_words"]) == (
         "owner_words", "The shed door hinge snapped this morning.\nYes, and say the roofing felt is by the door.")
-    for not_his in ("Lelik", "[Asked by", "Shall I tell", CALL_NOTE, "Tell the garden-shed project"):
+    for not_his in ("Lelik", "[Asked by", "Shall I tell", CALL_NOTE, "Tell the garden-shed project", "roses"):
         assert not_his not in doc["quoted_owner_words"]
     assert doc["source"] == {"kind": "voice", "ref": "", "turn_id": "voice:call-1"}
     assert llm.unanswered == 0 and llm.pending() == 0
@@ -821,7 +822,7 @@ async def test_a_retried_send_stores_one_item_and_each_result_lists_this_runs_it
     labels = sorted(doc["item_id"][:8] for doc in _inbox_docs(world).values())
     assert len(labels) == 2
     felt = next(d["item_id"][:8] for d in _inbox_docs(world).values() if d["text"] == SEND_CALL["text"])
-    assert again.startswith("Tool note: already sent.") and f"Items this run has sent to that project: {felt}." in again
+    assert again.startswith("Tool note: already sent.") and f"Items this turn has sent to that project: {felt}." in again
     assert all(label in second for label in labels) and first.startswith("Tool note: Done.")
     # A later turn (another turn id) sending the same words is a new item.
     llm2 = ScriptedLLM([tools(("send_to_project_inbox", SEND_CALL)), text("Handed over.")])
@@ -829,17 +830,20 @@ async def test_a_retried_send_stores_one_item_and_each_result_lists_this_runs_it
     assert len(_inbox_docs(world)) == 3
 
 
-async def test_an_item_resting_on_the_owners_quoted_words_is_one_item_however_it_is_reworded(world):
-    """RFC §4.3: the id of an item marked as the owner's words is keyed by the checked quote, so the specialist sending
-    it again in other words stores nothing new."""
+async def test_items_resting_on_one_quote_are_two_when_their_texts_differ_and_one_when_the_text_is_sent_again(world):
+    """RFC §4.3: the id of an item marked as the owner's words holds its normalised text beside the checked quote, so
+    two different items resting on one quote stay two, and the same text sent again in the turn stores nothing new."""
     await _two_projects(world)
-    reworded = {**SEND_CALL, "text": "Roofing felt delivered (10 m²)."}
-    llm = ScriptedLLM([tools(("send_to_project_inbox", SEND_CALL)), tools(("send_to_project_inbox", reworded)),
+    other = {**SEND_CALL, "text": "The door hinge needs a new screw."}
+    llm = ScriptedLLM([tools(("send_to_project_inbox", SEND_CALL)), tools(("send_to_project_inbox", other)),
+                       tools(("send_to_project_inbox", {**SEND_CALL, "text": "  the roofing FELT (10 m²) arrived "
+                                                                         "today; it waits by the door."})),
                        text("Handed over.")])
     await rig(llm, world).execute(chat_message(quoted=QUOTE))
-    [doc] = _inbox_docs(world).values()
-    assert doc["text"] == SEND_CALL["text"]
-    assert [r.startswith("Tool note: already sent.") for _, r in tool_results(llm)] == [False, True]
+    assert sorted(d["text"] for d in _inbox_docs(world).values()) == sorted([SEND_CALL["text"], other["text"]])
+    assert all(d["quoted_owner_words"] == QUOTE for d in _inbox_docs(world).values())
+    assert [r.startswith("Tool note: already sent.") for _, r in tool_results(llm)] == [False, False, True]
+    assert llm.unanswered == 0 and llm.pending() == 0
 
 
 async def test_an_item_still_waiting_is_withdrawn_on_the_owners_request_and_only_once(world):

@@ -111,8 +111,9 @@ def test_never_retried():
     assert AlekGatewayAgent.RETRY_POLICY is NO_RETRY_POLICY
 
 
-CALL = [{"role": "user", "text": "Tell the garden-shed project the door hinge snapped."},
-        {"role": "lelik", "text": "Shall I add the roofing felt too?"},
+CALL = [{"role": "user", "text": "How are the roses in the north bed?"},
+        {"role": "lelik", "text": "Shall I check the garden-shed project too?"},
+        {"role": "user", "text": "Tell the garden-shed project the door hinge snapped."},
         {"role": "user", "text": "Yes, the felt as well."}]
 
 
@@ -123,7 +124,8 @@ async def test_the_routed_run_carries_the_owners_own_call_lines_never_the_header
     await agent.execute(_message(intent=intent, call_context=CALL, reasoning="he sounded in a hurry"))
     words = coordinator.route_message.await_args.args[0].context[CALL_OWNER_WORDS_KEY]
     assert words == "Tell the garden-shed project the door hinge snapped.\nYes, the felt as well."
-    for not_his in ("[Asked by", "[Errand from", "weaker model", "The last exchanges", "Lelik", "hurry", "Shall I"):
+    for not_his in ("[Asked by", "[Errand from", "weaker model", "The last exchanges", "Lelik", "hurry", "Shall I",
+                    "roses"):
         assert not_his not in words
 
 
