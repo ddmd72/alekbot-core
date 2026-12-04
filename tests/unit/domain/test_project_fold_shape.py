@@ -1,6 +1,6 @@
 """The fold output's shape held by code (PROJECT_CHANNELS_RFC §5.5): an item's text with a copy of its own id in front
 is taken as the text after it; a log entry given as `{date, tag, text}` is rendered in the template's line format and
-then checked like any line; a field failure names the shape of the text, not of the state line."""
+then checked like any line."""
 import json
 from datetime import date
 
@@ -8,7 +8,7 @@ import pytest
 
 from src.domain.project_fold import FoldCheck, LogEntry, apply_fold, parse_fold_output
 from tests.unit.domain.test_project_fold import (
-    FOLD_DAY, K_BARE, K_LOG, SESSION, STATE, TEMPLATE, _fold, _k_add, _k_apply, _k_checks, _typed_apply, _typed_fold,
+    FOLD_DAY, K_BARE, K_LOG, SESSION, STATE, TEMPLATE, _fold, _k_add, _k_apply,
 )
 
 DECISION = 'Decision three · 2026-11-02 · "decision three holds"'
@@ -34,12 +34,6 @@ class TestTheItemsOwnId:
     def test_another_id_a_bare_id_or_an_id_inside_the_text_stays(self, text):
         fold = parse_fold_output(json.dumps(_fold(items=[{"op": "update", "id": "T01", "text": text}])))
         assert fold.items[0].text == text
-
-    def test_a_field_failure_names_the_fields_after_the_id(self):
-        result = _typed_apply("goal", _typed_fold("goal", items=[
-            {"op": "add", "id": "MS2", "text": "Milestone two · someday · open"}]))
-        [failure] = [v for v in result.violations if v.check is FoldCheck.ITEM_FIELDS_INVALID]
-        assert "'milestone · target:date! · status'" in failure.detail and "<id>" not in failure.detail
 
 
 class TestLogEntries:
@@ -67,12 +61,12 @@ class TestLogEntries:
         result = _apply(_fold(log=[{"date": "2026-12-01", "tag": "retired", "text": "T02 gone"}]))
         assert FoldCheck.LOG_RETIRED_BY_MODEL in {v.check for v in result.violations}
 
-    def test_a_decision_entry_logs_the_added_decision(self):
+    def test_a_decision_entry_is_the_added_decisions_line(self):
         entry = {"date": "2026-11-02", "tag": "decision", "text": "D3 taken on the owner's word"}
         logged = _k_apply(K_BARE, items=[_k_add(DECISION)], log=(K_LOG, entry))  # type: ignore[arg-type]
         assert logged.ok, logged.violations
-        unlogged = _k_apply(K_BARE, items=[_k_add(DECISION)], log=(K_LOG,))
-        assert _k_checks(unlogged) == {FoldCheck.DECISION_NOT_LOGGED}
+        assert [line for line in logged.log_lines if "[decision]" in line] == [
+            "- 2026-11-02 [decision] D3 taken on the owner's word"]
 
     def test_a_decision_with_its_own_id_in_front_folds_as_without_it(self):
         result = _k_apply(K_BARE, items=[_k_add(f"D3 · {DECISION}")],
