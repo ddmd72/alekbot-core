@@ -260,8 +260,8 @@ class TestDrift:
 
         async def down(owner_id):
             raise RuntimeError("cache unreadable")
-        monkeypatch.setattr(world_module._Facts, "get_biographical_context_and_removals",
-                            lambda self, owner_id: down(owner_id))
+        monkeypatch.setattr(world_module._Facts, "get_biographical_context_cached",
+                            lambda self, owner_id, limit=100: down(owner_id))
         world.account.tokens = "SYSTEM v2"                              # even a token change waits for a full read
         degraded = await world.owner_turn(OWN[1])
         await _assert_same_prefix("claude", first, degraded)

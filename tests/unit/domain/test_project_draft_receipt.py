@@ -61,7 +61,7 @@ def test_the_save_button_carries_the_project_and_the_code():
     (SaveOutcome.SAVED, "Saved: the section Brief of project `garden-plan` is in force from your next message."),
 ])
 def test_a_save_that_wrote_names_the_project_and_the_part(outcome, expected):
-    assert saved_reply(outcome, _draft(heading="Brief")).render(text) == expected
+    assert saved_reply(_draft(heading="Brief")).render(text) == expected
 
 
 @pytest.mark.parametrize("refusal", list(SaveRefusal))
@@ -170,7 +170,7 @@ def test_a_kind_that_answers_itself_carries_its_reply_on_the_save_and_on_the_ref
     assert saved_answer(ProjectDraftSaved(SaveOutcome.APPLIED, _new(), reply)) is reply
     assert refusal_answer(ProjectDraftRefused(SaveRefusal.STALE, _new(), reply)) is reply
     plain = ProjectDraftSaved(SaveOutcome.SAVED, _draft())
-    assert saved_answer(plain) == saved_reply(SaveOutcome.SAVED, _draft())
+    assert saved_answer(plain) == saved_reply(_draft())
 
 
 @pytest.mark.parametrize("refusal, message", [
