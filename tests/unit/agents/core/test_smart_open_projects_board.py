@@ -199,3 +199,25 @@ async def test_the_board_is_absent_and_never_read_when_the_projects_intent_is_tu
     system = await _system(builder, projects, denied=(Intent.MANAGE_PROJECT,), **context)
     assert "open_projects" not in system
     assert projects.boards_read == 0
+
+
+@pytest.mark.parametrize("place, context", [
+    (ProjectPlace(ProjectPlaceKind.UNBOUND, "slack", "C9", "channel"), {}),               # a channel others may read
+    (None, {"interactive_delivery": False, "run_origin": "background:execute_reminder"}),  # a `notify` run
+])
+async def test_where_the_projects_specialist_is_offered_but_others_may_read_or_no_owner_is_there_no_board(
+        builder, place, context):
+    """Being offered the projects specialist is not enough: in a channel bound to nothing on Slack and in a run
+    `notify` started, `manage_project` is in the delegate tool, yet the prompt carries no board and nothing is read."""
+    from tests.support.denied_profile import delegate_intents, delegate_tool
+    llm = ScriptedLLM([text("ok")])
+    projects = _Projects(place)
+    agent = smart_rig(llm, user_id=USER, prompt_builder=builder, coordinator=coordinator_denying({}),
+                      project_management=projects, turn_key_source=lambda: KEY)
+    await agent.execute(smart_message("the shed roof leaks again", user_id=USER, account_id=ACCOUNT,
+                                      session_id=f"{USER}:C9", **{**MAIN_CHAT, **context}))
+    assert llm.unanswered == 0 and llm.pending() == 0
+    request = llm.requests[0]
+    assert Intent.MANAGE_PROJECT in delegate_intents(delegate_tool(request.tools))
+    assert "open_projects" not in (request.system_instruction or "")
+    assert projects.boards_read == 0

@@ -1148,12 +1148,14 @@ class SmartResponseAgent(BaseAgent):
         exists to be acted on through that specialist. One read of the projects per such request; a failed read leaves
         the block out (logged) and the turn goes on."""
         place = await self._chat_place(message, project_turn, user_id)
-        if self._project_management is None or not user_id or project_turn or self.coordinator is None:
+        if (self._project_management is None or self.coordinator is None or not user_id
+                or not self._offer_projects(message, project_turn, user_id, place)):
             return place, None
-        on_call = task_entry(message.context) is TaskEntry.VOICE and self._entry_chain_holds(message)
-        if not on_call and (place is None or place.kind is not ProjectPlaceKind.PRIMARY):
-            return place, None
-        if not self._offer_projects(message, project_turn, user_id, place):
+        # Offered, the specialist is also in a project turn, a `notify` run and a channel bound to nothing on Slack;
+        # the board only where nobody else reads the answer: the primary chat, or a call (offered only through
+        # `_entry_chain_holds`).
+        on_call = task_entry(message.context) is TaskEntry.VOICE
+        if project_turn or not (on_call or (place is not None and place.kind is ProjectPlaceKind.PRIMARY)):
             return place, None
         try:
             if not await self.coordinator.is_intent_available(Intent.MANAGE_PROJECT, user_id):
