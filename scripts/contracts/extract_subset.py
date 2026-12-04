@@ -199,7 +199,7 @@ PROVIDERS: dict[str, Provider] = {
         operations=(Operation(
             # OpenAIAdapter.generate_content: client.responses.create (body built at :341-411)
             method="post", path="/responses",
-            fields=("input", "instructions", "max_output_tokens", "model", "prompt_cache_key",
+            fields=("include", "input", "instructions", "max_output_tokens", "model", "prompt_cache_key",
                     "prompt_cache_retention", "reasoning", "store", "text", "tool_choice", "tools"),
             variants={
                 # user/assistant/developer messages, function calls and their outputs, and the output items of a

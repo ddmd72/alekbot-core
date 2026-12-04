@@ -51,6 +51,12 @@ components:
     CreateResponse:
       additionalProperties: false
       properties:
+        include:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/IncludeEnum'
+            type: array
+          - type: 'null'
         input:
           $ref: '#/components/schemas/InputParam'
         instructions:
@@ -336,6 +342,17 @@ components:
       - high
       - low
       - original
+      type: string
+    IncludeEnum:
+      enum:
+      - code_interpreter_call.outputs
+      - computer_call_output.output.image_url
+      - file_search_call.results
+      - message.input_image.image_url
+      - message.output_text.logprobs
+      - reasoning.encrypted_content
+      - web_search_call.action.sources
+      - web_search_call.results
       type: string
     InputFileContent:
       additionalProperties: false
@@ -1261,7 +1278,7 @@ paths:
           description: 'the parts our adapter reads: src/adapters/openai_adapter.py:735-885 (_map_finish_reason, _parse_response)'
 servers:
 - url: https://api.openai.com/v1
-x-retrieved: '2026-11-19'
+x-retrieved: '2026-12-04'
 x-source: https://raw.githubusercontent.com/openai/openai-openapi/d4eae433ac22ac1b1f9af8ecfdbd529d6cea082e/openapi.yaml
 x-transforms:
 - 'prune: only the listed top-level fields and union variants are kept'

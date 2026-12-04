@@ -280,6 +280,25 @@ def _build() -> dict[str, Shape]:
     add("fallback/with_native_schema_no_effort", "claude-sonnet-5", fallback=True, response_schema=SCHEMA)
     add("fallback/with_deliver_tool", "claude-sonnet-5-5", fallback=True, response_schema=SCHEMA, tools=[_tool()])
     add("fallback/forced_tool", "claude-sonnet-5", fallback=True, tools=[_tool()], force_tool_use=True)
+
+    # --- native sessions (NATIVE_PROJECT_HISTORY_RFC §3.3): the head as built, the stored items as dicts (thinking with
+    # its signature before a tool call), a tool result with a nested image, 1h breakpoints placed at send
+    from src.adapters.claude_adapter import ClaudeAdapter
+    head = ClaudeAdapter(api_key="x").open_native_session(LLMRequest(
+        model_name="claude-opus-5-5", messages=[], tools=[_tool()], response_schema=SCHEMA, thinking="medium",
+        system_instruction=f"{PERSONA}{PROMPT_CACHE_BOUNDARY}Dynamic tail."))
+    add("native/first_call", "claude-opus-5-5", native_session=head, messages=[_user("Find k1."), _user("Turn note.")])
+    loop = head.extended([
+        {"role": "user", "content": [{"type": "text", "text": "Find k1."}]},
+        {"role": "assistant", "content": [
+            {"signature": "sig", "thinking": "The key exists.", "type": "thinking"},
+            {"id": "toolu_n1", "input": {"key": "k1"}, "name": "lookup", "type": "tool_use"},
+        ]},
+    ])
+    add("native/in_loop", "claude-opus-5-5", native_session=loop, messages=[Message(role="user", parts=[
+        MessagePart(tool_response={"name": "lookup", "response": {"value": 1}, "tool_use_id": "toolu_n1"}),
+        MessagePart(file_data=_file("image/png")),
+    ])])
     return shapes
 
 

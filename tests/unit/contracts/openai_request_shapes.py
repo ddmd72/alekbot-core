@@ -146,6 +146,22 @@ def _build() -> list[Shape]:
         _user(f"{USER_TURN_SYSTEM_ANCHOR}\n\nWhat is the status?")]))
     add("anchors/turn-anchor+json-object", _req(luna, response_mime_type="application/json", messages=[
         _user(f"{USER_TURN_SYSTEM_ANCHOR}\n\nReturn the status.")]))
+    # native sessions (NATIVE_PROJECT_HISTORY_RFC §3.3): store=false + encrypted reasoning, the stored items as they
+    # came (a reasoning item before its function call), list-form tool output with a nested image and a breakpoint
+    head = OpenAIAdapter(api_key="x").open_native_session(_req(
+        sol, messages=[], tools=_TOOLS, response_schema=_SCHEMA, thinking="medium",
+        system_instruction=f"Static head.{PROMPT_CACHE_BOUNDARY}Dynamic tail."))
+    add("native/first-call", _req(sol, native_session=head, messages=[_user("Look up the key alpha."),
+                                                                         _user("Turn note.")]))
+    loop = head.extended([
+        {"role": "user", "content": [{"type": "input_text", "text": "Look up the key alpha."}]},
+        {"type": "reasoning", "id": "rs_n1", "summary": [], "encrypted_content": "opaque"},
+        {"type": "function_call", "id": "fc_n1", "call_id": "call_n1", "name": "lookup_value",
+         "arguments": "{\"key\": \"alpha\"}", "status": "completed"},
+    ])
+    add("native/in-loop", _req(sol, native_session=loop, messages=[Message(role="user", parts=[
+        MessagePart(tool_response={"name": "lookup_value", "response": {"result": "7"}, "tool_use_id": "call_n1"}),
+        MessagePart(file_data={"mime_type": "image/png", "base64": _PNG})])]))
     return shapes
 
 
