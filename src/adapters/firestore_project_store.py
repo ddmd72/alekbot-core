@@ -238,6 +238,12 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             return None
         return "".join(pieces[r.id] for r in refs)
 
+    def _delete_frame(self, writer: Any, ref: Any, snap: Any) -> None:
+        """Delete a frame document read in this transaction, with its chunks; nothing when it does not exist."""
+        if snap.exists:
+            self._delete_chunks(writer, ref, snap.to_dict())
+            writer.delete(ref)
+
     async def _read_text(self, ref: Any) -> Optional[Tuple[Dict[str, Any], Optional[str]]]:
         """`(document, text)` of a single text document, read again when a replace overtook the read; None when the
         document does not exist; text None when its chunks kept vanishing."""
@@ -345,6 +351,8 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
         @firestore.async_transactional
         async def _archive(transaction: Any) -> ProjectArchiving:
             snap = await self._read_record(ref, transaction)
+            prefix_ref = self._prefix_ref(ref)
+            prefix = await prefix_ref.get(transaction=transaction)
             if not snap.exists:
                 return ProjectArchiving.NO_PROJECT
             data = snap.to_dict()
@@ -353,6 +361,10 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             if data.get("pending_fold_id") is not None:
                 return ProjectArchiving.FOLD_PENDING
             transaction.update(ref, {"archived": archive.model_dump()})
+            # A closed project runs no Smart request: its prefix (it holds the generation key) goes with the close; a
+            # reopened project builds a new one on its first request. The owner frame stays for the closing fold,
+            # which re-sends it; that fold's cut deletes it (`commit_cut`).
+            self._delete_frame(transaction, prefix_ref, prefix)
             return ProjectArchiving.ARCHIVED
 
         outcome: ProjectArchiving = await _archive(self._db.transaction())
@@ -486,7 +498,12 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             if seen.exists:
                 return None, int(seen.to_dict()["seq"])
             state = _state(snap)
-            turn = ProjectTurn(**draft.model_dump(), seq=state.next_seq, turn_id=turn_id)
+            fields = draft.model_dump()
+            if draft.history_mark is not None and draft.history_mark < state.active_from_seq:
+                # The owner's request read an earlier generation's history: a fold cut ran meanwhile. Its mark would
+                # sort it before the turns the cut kept, so it keeps its seq's place, after every current turn.
+                fields["history_mark"] = None
+            turn = ProjectTurn(**fields, seq=state.next_seq, turn_id=turn_id)
             changes: Dict[str, Any] = {"session.next_seq": turn.seq + 1}
             finished = state.last_finished_owner_turn_started_at
             if turn.kind is TurnKind.OWNER and turn.started_at is not None and (
@@ -836,6 +853,7 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             snapshot = await snapshot_ref.get(transaction=transaction)
             old_manifest = list((snapshot.to_dict() or {}).get("baseline") or []) if snapshot.exists else []
             old_baseline = {p: await self._baseline_ref(ref, p).get(transaction=transaction) for p in old_manifest}
+            frames = [(r, await r.get(transaction=transaction)) for r in (self._frame_ref(ref), self._prefix_ref(ref))]
             if not snap.exists:
                 return False
             state = _state(snap)
@@ -868,6 +886,11 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             transaction.update(ref, record)
             if fold.exists:
                 self._delete_fold(transaction, ref, fold_ref, stored)
+            if stored.get("closing"):
+                # The closed project's last fold: no request re-sends a frame after it (a reopen stores new ones),
+                # so both frames, which hold the generation key, go with its cut.
+                for frame_ref, frame in frames:
+                    self._delete_frame(transaction, frame_ref, frame)
             manifest = sorted(cut.registry_baseline)
             self._put_text(transaction, snapshot_ref, {"generation": generation, "baseline": manifest},
                            cut.state_snapshot, str(generation), old=snapshot.to_dict() if snapshot.exists else None)

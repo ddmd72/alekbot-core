@@ -90,7 +90,9 @@ class ProjectStorePort(ABC):
         """Close the project (`Project.archived` = `archive`), in one transaction with the record read: `NO_PROJECT`
         when there is no such project; `FOLD_PENDING` when a pending fold is stored (computed without the close, it
         would take the generation from the close's own fold); `ALREADY_ARCHIVED` when it is closed already (the stored
-        close stands, nothing is written); else `ARCHIVED`. The bound channel is not touched here."""
+        close stands, nothing is written); else `ARCHIVED`, and the generation's prefix frame (`claim_prefix_frame`) is
+        deleted in the same transaction: no request reads it after the close. The owner turn's frame stays for the
+        closing fold (`commit_cut` deletes it). The bound channel is not touched here."""
 
     @abstractmethod
     async def reopen_project(self, user_id: str, slug: str) -> Optional[ProjectArchive]:
@@ -149,6 +151,8 @@ class ProjectStorePort(ABC):
         turn with that id is already stored, nothing is written and the stored turn is returned (built from `draft`
         with the stored seq when a fold has deleted it since). An owner turn also moves
         `last_finished_owner_turn_started_at` forward to its `started_at` and, when it did, sets `last_owner_seq`.
+        An owner turn's `history_mark` below the generation's `active_from_seq` (its request read the history of a
+        generation a fold cut since) is stored as None, so the turn keeps its seq's place after the kept turns.
         Raises `ProjectContentTooLarge` for a turn one commit cannot hold."""
 
     @abstractmethod
@@ -243,7 +247,9 @@ class ProjectStorePort(ABC):
         provenance key for the new generation (`ProjectSessionState.generation_key`, same transaction), the cut's
         `registry_baseline` stored as the new generation's baseline (replacing the previous one whole, same
         transaction), and the pending fold with its path records removed; a pending execution becomes the execution and
-        sets `model_notice` (a fresh model switch takes effect at the cut); True. False (nothing written) on another generation, another or no pending fold, another range, or no
+        sets `model_notice` (a fresh model switch takes effect at the cut); a `closing` fold's cut also deletes both
+        frames (the owner turn's and the prefix), which no request re-sends after the closed project's last fold;
+        True. False (nothing written) on another generation, another or no pending fold, another range, or no
         such project.
         A cut whose start is outside `active_from_seq`..`next_seq`, or that keeps a turn outside the current generation
         or at or past its start, raises ValueError; a snapshot and baseline one commit cannot hold (`MAX_CUT_BYTES`
