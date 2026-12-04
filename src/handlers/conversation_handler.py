@@ -110,7 +110,7 @@ from ..domain.project import (
     RequestFrame, message_instant, owner_words, parse_project_session_id, project_session_id,
 )
 from ..domain.project_fold_task_keys import FoldTrigger
-from ..domain.project_inbox import PROJECT_INBOX_KEY, InboxShown, items_to_context, shown_from_metadata
+from ..domain.project_inbox import OWNER_TEXT_KEY, PROJECT_INBOX_KEY, InboxShown, items_to_context, shown_from_metadata
 from ..domain.project_tool_activity import build_turn_prompt_text
 from ..domain.project_turn_keys import (
     FALLBACK_ANSWER_METADATA_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY,
@@ -880,6 +880,7 @@ class ConversationHandler(ConversationHandlerPort):
             # read. Without an audio service the attachment stays a file and the existing
             # "transcription unavailable" alert still fires.
             voice_alerts: List[str] = []
+            alert_is_the_turn = False
             if self.audio_service and any(a.is_voice_message for a in context.attachments):
                 voice_languages = await self._get_voice_languages(context.user_id)
                 spoken: List[str] = []
@@ -919,7 +920,11 @@ class ConversationHandler(ConversationHandlerPort):
                     # path — so without this the turn reaches the Router with no text at all
                     # and it returns CANNOT_HANDLE. The note has to BE the turn.
                     context.text = voice_alerts.pop(0)
+                    alert_is_the_turn = True
 
+            # The owner's own words, before code writes a file prompt or an alert in their place (a transcript is
+            # his): a quote handed to a project's inbox is checked against these alone (PROJECT_INBOX_RFC §4.3).
+            owner_text = "" if alert_is_the_turn else (context.text or "")
             # FALLBACK: If no text but has attachments → use localized file prompt
             if not context.text and context.attachments:
                 first_attachment = context.attachments[0]
@@ -1039,6 +1044,9 @@ class ConversationHandler(ConversationHandlerPort):
                     # stored record takes the whole context.
                     "ui_language": context.language,
                     "current_message_parts": message_parts,
+                    # The owner's own words alone, without the code-written parts: a quote handed to a project's inbox
+                    # is checked against this (PROJECT_INBOX_RFC §4.3).
+                    OWNER_TEXT_KEY: owner_text,
                     # A Telegram turn has no `channel` key: its chat is the response channel's id (P13-D1).
                     "origin_channel_id": channel_id or getattr(response_channel, "channel_id", None),
                     "origin_platform": getattr(response_channel, "platform", "slack"),

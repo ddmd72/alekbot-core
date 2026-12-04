@@ -12,7 +12,7 @@ case-folded, hyphens and underscores read as spaces, whitespace collapsed, so th
 "Garden shed" are one name). A new name that equals another project's name is refused.
 
 Finding a project by the owner's words (`match_projects`) never guesses: an exact match of a normalized name is the
-project; anything else is a list of candidates (a name that contains the words or is contained in them, or shares all
+project, and so is the `Title (slug)` head of its line in a list, copied whole; anything else is a list of candidates (a name that contains the words or is contained in them, or shares all
 of their words), which the caller shows to the owner to choose from, or none.
 
 A project also has a description (`Project.description`): one sentence in the owner's language saying what the project is
@@ -132,6 +132,9 @@ def match_projects(projects: Sequence[Project], words: str) -> ProjectMatch:
     if not wanted:
         return ProjectMatch()
     exact = [p for p in projects if wanted in names_of(p)]
+    if not exact:
+        # A model that copies the head of a project's line in a list (`Title (slug)`, `model_name`) names it too.
+        exact = [p for p in projects if p.title and wanted == normalize(f"{p.title} ({p.slug})")]
     if len(exact) == 1:
         return ProjectMatch(project=exact[0])
     if exact:

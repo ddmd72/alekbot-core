@@ -39,7 +39,7 @@ from ..domain.project_draft_receipt import button_label as project_button_label
 from ..domain.project_draft_receipt import render as render_project_draft
 from ..domain.project_draft_receipt import save_button_message as project_save_button
 from ..domain.project_close_reminders import CloseReminder, close_reminders_frame, render_close_reminders
-from ..domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY
+from ..domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, PROJECT_RUN_SLUG_KEY
 from ..domain.project_turn_keys import (
     LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, TOOL_ACTIVITY_METADATA_KEY,
     TOOL_ACTIVITY_PROMPT_METADATA_KEY,
@@ -813,6 +813,9 @@ class UserNotificationService:
                 # is built fresh per call, so an origin never leaks from the caller.
                 "run_origin": f"background:{origin_detail or kind.value}",
                 **({"run_fire_key": fire_key} if fire_key else {}),
+                # A project's own run names its project whether or not it has a workroom: the spend tag and the inbox's
+                # room read it (PROJECT_INBOX_RFC §4.2).
+                **({PROJECT_RUN_SLUG_KEY: project_slug} if project_slug else {}),
                 **({TURN_EVENT_KEY: turn_event.to_context()} if turn_event is not None else {}),
                 # A reminder may end with no reply (its framing says so); the agent then keeps text beside an empty
                 # answer from becoming the reply and logs the empty end at INFO. No other kind may end silent.

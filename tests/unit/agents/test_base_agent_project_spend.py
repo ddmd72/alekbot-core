@@ -17,7 +17,7 @@ from src.adapters.firestore_project_store import FirestoreProjectStore
 from src.agents.agent_runtime import AgentRuntime
 from src.agents.base_agent import BaseAgent
 from src.domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentResponse, AgentStatus
-from src.domain.project import HISTORY_SESSION_ID_KEY, project_session_id
+from src.domain.project import HISTORY_SESSION_ID_KEY, PROJECT_RUN_SLUG_KEY, project_session_id
 from src.domain.project_spend import ProjectBillingTag, ProjectSpendKind
 from src.ports.llm_port import LLMRequest, LLMResponse, UsageMetadata
 from src.ports.project_spend_recorder import ProjectSpendRecorder
@@ -173,6 +173,42 @@ async def test_an_execution_with_no_tokens_records_nothing(world):
     agent.llm.generate_content = AsyncMock(return_value=LLMResponse(text="", usage_metadata=UsageMetadata()))
     await agent.process(_message(PROJECT_TURN))
     assert world.quota.costs == [] and world.spend_doc() is None
+
+
+def _reminder_run(slug: Optional[str], history_session_id: Optional[str] = None) -> AgentMessage:
+    """A run `notify` started for a project's own reminder (PROJECT_INBOX_RFC §4.2): `project_run_slug` names the
+    project; with no workroom the history is the main chat's."""
+    message = _message(history_session_id if history_session_id is not None else f"{USER}:D0DM1")
+    message.context["run_origin"] = "background:execute_reminder"
+    if slug is not None:
+        message.context[PROJECT_RUN_SLUG_KEY] = slug
+    return message
+
+
+async def test_a_project_reminder_fired_in_the_main_chat_is_that_projects_turn_spend(world):
+    smart = world.agent("smart")
+    smart.inline = [world.agent("projects")]             # a send to another project's inbox, made inside the run
+    await smart.process(_reminder_run(SLUG))
+    costs = world.billed()
+    assert world.spend_doc()["by_kind"] == {"turn": pytest.approx(sum(costs))}
+    assert world.spend_doc("community-garden") is None
+
+
+async def test_a_send_from_a_workroom_is_the_sending_projects_turn_spend_never_the_addressees(world):
+    smart = world.agent("smart")
+    smart.inline = [world.agent("projects")]             # the projects specialist, delegated from the garden-shed turn
+    await smart.process(_message(PROJECT_TURN))
+    assert world.spend_doc()["total_usd"] == pytest.approx(sum(world.billed()))
+    assert world.spend_doc("community-garden") is None
+
+
+def test_the_tag_of_a_project_run_names_its_project_and_the_history_id_wins():
+    agent = _Agent("smart")
+    tag = ProjectBillingTag(user_id=USER, slug=SLUG, kind=ProjectSpendKind.TURN)
+    assert agent._project_billing_tag(_reminder_run(SLUG)) == tag
+    assert agent._project_billing_tag(_reminder_run("herb-bed", PROJECT_TURN)) == tag
+    assert agent._project_billing_tag(_reminder_run("Not A Slug")) is None
+    assert agent._project_billing_tag(_reminder_run(None)) is None
 
 
 def test_the_default_tag_is_read_from_the_project_history_id():

@@ -40,6 +40,7 @@ from typing import FrozenSet, Tuple
 from ..domain.agent_note import ABOUT_PROJECT_FIELD
 from ..domain.drive_tool_texts import COPY_FILE_NAME
 from ..domain.memory_search_texts import QUERIES_FIELD_TEXT, SEARCH_MEMORY_DESCRIPTION
+from ..domain.project_inbox_sending import QUOTED_OWNER_WORDS_FIELD
 from ..domain.voice_errand import SEND_TO_CHAT_INTENT
 from .agent_registry import AgentDescriptor, ExecutionMode, FanoutSpec
 
@@ -752,6 +753,8 @@ EXTERNAL_TASKS = AgentDescriptor(
 # design: the intent is offered by Smart alone, which adds it only on the owner's own interactive Slack turn in a place
 # where projects are managed (his project's channel, a channel bound to nothing that passes every BIND check, or his
 # primary chat: `ProjectManagementService.place`); the specialist repeats that gate in code. It delegates nothing.
+# For the project inbox (PROJECT_INBOX_RFC §4.4) Smart also offers it on the owner's request in a voice call, in a run
+# `notify` started, and in the owner's primary chat on any platform; there it hands items to a project's inbox.
 PROJECTS = AgentDescriptor(
     agent_id="projects_agent",
     agent_type="projects",
@@ -776,7 +779,26 @@ PROJECTS = AgentDescriptor(
             "memory can lag behind and a search for its name can miss: for an exact count, list or record of a "
             "project's contents, ask this specialist for the project, whose view names each registry by its path, and "
             "read that file with the workspace tool; when it cannot be read, say so rather than give a precise figure."
+            " A project's files are written only from its own channel, so this specialist is also the way to put "
+            "something into a project from the owner's main chat, another project's channel, a call or a run code "
+            "started: it hands information to that project's inbox, and the project takes it up when the owner next "
+            "writes in its channel. For that, write which project, as he or the request names it, and what to hand "
+            "over, complete enough to be read there without this conversation. Proposals are posted only in Slack. "
+            "In his main chat outside Slack it reads projects and hands items over; on a call it only lists his "
+            "projects and hands items over; in a run code started it only hands items over."
         ),
+    },
+    # PROJECT_INBOX_RFC §4.4: read by code from the payload (`ProjectsAgent`), never through the specialist's model.
+    context_schemas={
+        Intent.MANAGE_PROJECT: {
+            QUOTED_OWNER_WORDS_FIELD: (
+                "Only when handing something to a project's inbox from the owner's chat message: the words of his "
+                "current message that the item rests on, copied exactly from it. Code checks them against his "
+                "message; words he did not write make the item your judgement, which the project puts to him before "
+                "acting. On a call code takes his own lines itself, and a run code started never carries his words: "
+                "leave it empty in both."
+            ),
+        },
     },
 )
 

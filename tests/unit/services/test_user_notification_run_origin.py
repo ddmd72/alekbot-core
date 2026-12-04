@@ -7,6 +7,7 @@ from src.domain.agent import AgentResponse, AgentStatus
 from src.domain.messaging import SmartResponse
 from src.domain.notification import NotificationChannel
 from src.domain.notification_kind import NotificationKind
+from src.domain.project import HISTORY_SESSION_ID_KEY, PROJECT_RUN_SLUG_KEY
 from src.domain.turn_event import TURN_EVENT_KEY, TurnEvent
 from src.infrastructure.notification_sla import NOTIFICATION_SLA
 from src.ports.notification_channel_factory_port import NotificationChannelFactoryPort
@@ -78,3 +79,15 @@ async def test_a_turn_event_reaches_the_run_context_and_is_absent_otherwise():
         "[System: project garden-shed — the owner pressed Save on proposal ab12 (attach): done]")
     await service.notify("usr-1", "acc-1", "alert", kind=NotificationKind.REMINDER)
     assert TURN_EVENT_KEY not in _context(coordinator)
+
+
+async def test_a_projects_own_run_names_its_project_even_with_no_workroom_and_no_other_run_does():
+    """PROJECT_INBOX_RFC §4.2: a project reminder that fires in the main chat (no project target, no channel) still
+    carries `project_run_slug`, which the spend tag and the inbox's room read."""
+    service, coordinator = _service()
+    await service.notify("u1", "a1", "alert", kind=NotificationKind.REMINDER, origin_detail="execute_reminder",
+                         fire_key=F, project_slug="garden-shed")
+    context = _context(coordinator)
+    assert context[PROJECT_RUN_SLUG_KEY] == "garden-shed" and HISTORY_SESSION_ID_KEY not in context
+    await service.notify("u1", "a1", "alert", kind=NotificationKind.REMINDER, origin_detail="execute_reminder")
+    assert PROJECT_RUN_SLUG_KEY not in _context(coordinator)

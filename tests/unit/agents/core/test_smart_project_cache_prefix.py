@@ -356,8 +356,11 @@ async def test_owner_only_tools_in_a_system_run_answer_a_tool_error_and_draft_no
 
 async def test_a_main_chat_request_keeps_its_tool_list_for_the_owner_and_for_a_background_run(world):
     """The main chat is untouched by the project's one-prefix rule: the owner-only tools only on the owner's turn, no
-    cancel tool with nothing running, the task queue's intent only where its entry gate holds, the projects intent
-    only in a place the service names, and no project block in the system prompt."""
+    cancel tool with nothing running, the task queue's intent only where its entry gate holds, the projects intent on
+    the owner's turn only in a place the service names and on every run `notify` started, whatever the place (a
+    background run sends to a project's inbox, PROJECT_INBOX_RFC A4, §4.4 BACKGROUND), and no project block in the
+    system prompt. The owner's turn and a background run here never shared one tool list (the owner-only tool and the
+    queue's intent differ already), so the projects intent on the background run breaks no shared cache prefix."""
     from src.agents.core.smart_response_agent import _EXTERNAL_TASKS_OFFER
     from src.infrastructure.agent_manifest import SMART_RESPONSE, Intent
     from tests.support.denied_profile import coordinator_denying, delegate_intents, delegate_tool
@@ -372,7 +375,7 @@ async def test_a_main_chat_request_keeps_its_tool_list_for_the_owner_and_for_a_b
     assert _names(background) == ["delegate_to_specialist", "use_skill"]
     assert Intent.MANAGE_PROJECT not in own_intents and queue == [Intent.WORK_WITH_EXTERNAL_TASKS]
     assert delegate_intents(delegate_tool(owner.tools)) == own_intents + queue
-    assert delegate_intents(delegate_tool(background.tools)) == own_intents
+    assert delegate_intents(delegate_tool(background.tools)) == own_intents + [Intent.MANAGE_PROJECT]
     assert owner.system_instruction == background.system_instruction and "project" not in owner.system_instruction
 
 

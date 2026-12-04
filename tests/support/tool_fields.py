@@ -21,11 +21,14 @@ A surface is a list of tool declarations, built by the production builder each t
   over the shipped types and modules): the writing ones are `propose_new_project`, `propose_bind`,
   `propose_module_attach`, `propose_module_detach`, `propose_model`, `propose_unbind` and `propose_close` (each stores
   a project draft that the owner's click applies; `propose_close` as declared in a project's channel, without the
-  main chat's `slug`), the reader `get_project` is in `READ_ONLY`
+  main chat's `slug`), and, as a project's channel declares them, `send_to_project_inbox` and `withdraw_inbox_item`
+  (PROJECT_INBOX_RFC §4.4: an item stored in another project's inbox, an item dropped), the reader `get_project` is in
+  `READ_ONLY`
   (`list_projects` declares no field, so it appears in no key and no `READ_ONLY` line);
 - `delegate`: the `context` schema Smart's `delegate_to_specialist` declares for one intent, built through the real
   `BaseAgent._build_delegate_tool_declaration`, for `work_with_drive_files` (its one field `file_contents`, the text a
-  model writes into a file through the specialist), `manage_self_reminders` and `manage_user_tasks` (wrapped as
+  model writes into a file through the specialist), `manage_self_reminders`, `manage_user_tasks` and `manage_project`
+  (its `quoted_owner_words`, stored on an inbox item when code finds them in the owner's message) (wrapped as
   `{"name": <intent>, "parameters": <that context schema>}`).
 
 A field path is `<surface>:<tool>.<path>`: an object with `properties` recurses (`updates.expiry.kind`); an array of
@@ -47,7 +50,7 @@ from src.agents.consolidation_agent import ConsolidationAgent
 from src.domain.external_worker import ExternalWorker
 from src.domain.drive_note_tool_texts import drive_note_tool_declarations
 from src.domain.drive_tool_texts import drive_tool_declarations
-from src.infrastructure.agent_manifest import DRIVE_SPECIALIST, NOTES, TASKS, AgentDescriptor, Intent
+from src.infrastructure.agent_manifest import DRIVE_SPECIALIST, NOTES, PROJECTS, TASKS, AgentDescriptor, Intent
 from src.infrastructure.memory_fact_tools import build_propose_memory_facts_tool_declaration
 from src.infrastructure.project_text_tools import build_propose_project_text_declaration
 from src.infrastructure.project_management_tools import declarations as project_management_declarations
@@ -69,6 +72,7 @@ DELEGATE_INTENTS: Dict[str, AgentDescriptor] = {
     Intent.WORK_WITH_DRIVE_FILES: DRIVE_SPECIALIST,
     Intent.MANAGE_SELF_REMINDERS: NOTES,
     Intent.MANAGE_USER_TASKS: TASKS,
+    Intent.MANAGE_PROJECT: PROJECTS,         # `quoted_owner_words`, stored on a project's inbox item (PROJECT_INBOX_RFC)
 }
 
 
