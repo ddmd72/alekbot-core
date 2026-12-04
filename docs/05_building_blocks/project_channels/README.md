@@ -103,6 +103,10 @@ project's own reminders, a finished outside task, a research notice) run on it, 
 the difficulty of a message, so its answers stay predictable and its cost follows the model the owner chose, until he
 switches it by a proposal. The model, the brief and the rules are not changed by a command: the owner says in the project's channel what he wants, and the assistant proposes it.
 
+What the main chat learns about the owner (a new fact, a standing wish, a new skill, where he is) reaches a project
+after its next fold, or sooner when he saves its brief or rules or attaches a module; until then the project keeps what
+it knew when its session began, so that the conversation stays cheap to continue.
+
 What a project costs is counted apart from the rest of the owner's usage. The project command's status line in the
 workroom says how much the project spent in the last 7 days (today and the six days before, by the UTC calendar), how
 much since counting began, and how that splits into the work of its turns (the owner's and members' messages, its own
