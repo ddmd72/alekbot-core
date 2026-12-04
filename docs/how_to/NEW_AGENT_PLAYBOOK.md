@@ -152,8 +152,12 @@ needs no test of its own beyond the guards above.
 
 ### Step 6b: user-facing text
 
-If the agent adds something the user can ask for, update `src/utils/capabilities.py::CAPABILITIES_TEXT` (what the
-`user_guide` intent returns) and add the agent's row to the roster in `src/agents/CLAUDE.md`.
+If the agent adds something the user can ask for, add or extend its `Feature` in `src/locales/capability_catalog_en.py`
+(the capability catalog the `user_guide` intent returns: what exists, where it is switched on, its commands, the guide
+part that explains it, and the intents that carry it out; `tests/unit/locales/test_capability_catalog.py` fails on a
+user-facing intent no feature names). How the user works with the feature goes into the user guide
+(`src/locales/user_guide/`, all four languages), not the catalog. Add the agent's row to the roster in
+`src/agents/CLAUDE.md`.
 
 ---
 
