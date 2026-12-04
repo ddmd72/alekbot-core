@@ -126,7 +126,7 @@ async def test_the_key_is_stable_within_a_generation_and_rotates_at_the_cut():
     w = World()
     w.store = FirestoreProjectStore(EvalDb(), "eval_projects", draw_key=_Keys("second-draw-one", "third-draw-two"))
     w.sessions = ProjectSessionService(w.store, draw_key=lambda: "amber-falcon-river")
-    w.service = ProjectPromptService(w.store, w.workspace)
+    w.service = ProjectPromptService(w.store, w.workspace, nonce_key=b"k" * 32)
     await w.create()
     first = await w.service.load("u1", SLUG)
     again = await w.service.load("u1", SLUG)

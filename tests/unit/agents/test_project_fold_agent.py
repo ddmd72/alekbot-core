@@ -114,7 +114,7 @@ class World:
         self.store = FirestoreProjectStore(EvalDb(), "eval_projects", draw_key=lambda: KEY2)
         self.sessions = ProjectSessionService(self.store, draw_key=lambda: KEY)
         self.workspace = InMemoryWorkspaceStore()
-        self.prompts = ProjectPromptService(self.store, self.workspace)
+        self.prompts = ProjectPromptService(self.store, self.workspace, nonce_key=b"k" * 32)
         self.reader = ProjectHistoryReader(EmptySessions(), self.sessions)   # type: ignore[arg-type]
         self.turn_requests: List[LLMRequest] = []
 

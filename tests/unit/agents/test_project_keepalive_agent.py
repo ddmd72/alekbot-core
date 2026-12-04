@@ -127,7 +127,7 @@ class World:
                                                thinking_effort="high")
         self.store = FirestoreProjectStore(EvalDb(), "eval_projects")
         self.sessions = ProjectSessionService(self.store, draw_key=lambda: KEY)
-        self.prompts = ProjectPromptService(self.store, InMemoryWorkspaceStore())
+        self.prompts = ProjectPromptService(self.store, InMemoryWorkspaceStore(), nonce_key=b"k" * 32)
         self.reader = ProjectHistoryReader(EmptySessions(), self.sessions)   # type: ignore[arg-type]
         self.seq = 0
         pin_datetime(monkeypatch, session_module, STORE_CLOCK)
