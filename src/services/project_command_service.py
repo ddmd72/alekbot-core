@@ -56,6 +56,7 @@ shape) when it is one of the module's registries and reads as one (`check_regist
 attach, naming the file and, for a registry that does not read, the first reason.
 """
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Awaitable, Callable, Dict, List, Optional, Protocol, Sequence, Set, Tuple, Union
 
@@ -159,31 +160,50 @@ class ProjectCommandEvents(Protocol):
                            before: Sequence[AttachedModule], command: str, reply: ProjectReply) -> None: ...
 
 
+@dataclass(frozen=True)
+class ProjectCommandQueues:
+    """The background work a project change queues, built in composition: the fold scheduler (the folds an unbind, a
+    close and a fresh model switch request; None: no fold is queued) and the turn after a module the command attached
+    (`events`; None: no such turn)."""
+    folds: Optional["ProjectFoldScheduler"] = None
+    events: Optional[ProjectCommandEvents] = None
+
+
 class ProjectCommandService:
     """See the module docstring."""
 
     def __init__(self, *, store: ProjectStorePort, sessions: "ProjectSessionService", packages: ProjectPackages,
                  bindings: "ChannelBindingService", workspace: "WorkspaceService",
-                 workspace_store: WorkspaceStorePort, folds: Optional["ProjectFoldScheduler"],
+                 workspace_store: WorkspaceStorePort, queues: ProjectCommandQueues,
                  handoff: "ChannelSessionHandoff", notification_state: NotificationStatePort,
                  channel_info: Optional[ChatChannelInfoPort],
                  main_setting: Callable[[str], Awaitable[ProjectExecutionSetting]],
-                 new_id: Callable[[], str] = _new_id, events: Optional[ProjectCommandEvents] = None) -> None:
-        """`events` (when wired) queues the turn after a module the command attached (module docstring)."""
+                 new_id: Callable[[], str] = _new_id) -> None:
+        """`queues`: the folds a change requests and the turn after a module the command attached (module
+        docstring)."""
         self._store = store
         self._sessions = sessions
         self._packages = packages
         self._bindings = bindings
         self._workspace = workspace
         self._workspace_store = workspace_store
-        self._folds = folds
+        self._folds = queues.folds
         self._handoff = handoff
         self._notification_state = notification_state
         self._channel_info = channel_info
         self._main_setting = main_setting
         self._new_id = new_id
-        self._events = events
+        self._events = queues.events
         self._clock: Callable[[], datetime] = _utcnow     # when a close is recorded (tests set it)
+
+    async def live_state(self, user_id: str, slug: str) -> str:
+        """The project's live `state.md` as it stands now; "" when the file is absent (the projects specialist's
+        project view reads it)."""
+        try:
+            blob = await self._workspace_store.read(user_id, project_folder(slug) + STATE_FILE)
+        except FileNotFoundError:
+            return ""
+        return blob.data.decode("utf-8", errors="replace")
 
     def usage_fields(self) -> Dict[str, str]:
         """The `types` and `modules` fields of the usage and list texts, from the loaded packages."""

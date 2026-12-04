@@ -140,7 +140,6 @@ from ..ports.project_inbox_port import ProjectInboxPort
 from ..ports.project_draft_repository import ProjectDraftRepository
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.security_port import SecurityPort
-from ..ports.workspace_store_port import WorkspaceStorePort
 from ..utils.logger import logger
 
 if TYPE_CHECKING:
@@ -169,14 +168,12 @@ class ProjectManagementService:
     def __init__(self, *, store: ProjectStorePort, packages: ProjectPackages, drafts: ProjectDraftRepository,
                  commands: "ProjectCommandService", bindings: "ChannelBindingService",
                  notification_state: NotificationStatePort, security: SecurityPort, catalogue: ProviderCatalogue,
-                 main_setting: MainSetting, workspace_store: WorkspaceStorePort,
+                 main_setting: MainSetting,
                  code_source: Callable[[], str] = _draw_code,
                  close_reminders: Optional["ProjectCloseReminders"] = None,
                  inbox: Optional[ProjectInboxPort] = None) -> None:
-        """`inbox`: the projects' inbox the sending tools write (None: every send is refused as unavailable).
-        `workspace_store`: where `project_view` reads the live `state.md`."""
+        """`inbox`: the projects' inbox the sending tools write (None: every send is refused as unavailable)."""
         self._store = store
-        self._workspace_store = workspace_store
         self._packages = packages
         self._drafts = drafts
         self._commands = commands
@@ -262,12 +259,8 @@ class ProjectManagementService:
 
     async def _live_state(self, user_id: str, slug: str) -> str:
         """The live `state.md` (the owner's saved Brief is there at once; the generation's snapshot takes it only at the
-        fold); "" when the file is absent."""
-        try:
-            blob = await self._workspace_store.read(user_id, project_folder(slug) + STATE_FILE)
-        except FileNotFoundError:
-            return ""
-        return blob.data.decode("utf-8", errors="replace")
+        fold), read through the `$project` service, which writes it; "" when the file is absent."""
+        return await self._commands.live_state(user_id, slug)
 
     async def _spend(self, user_id: str, slug: str) -> str:
         """What the project cost (`render_project_spend`), as of today in UTC; a line saying it cannot be read now when
