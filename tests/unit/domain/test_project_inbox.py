@@ -44,7 +44,7 @@ def _nonce() -> str:
     (("chat:t1", "garden-shed", "", "Felt is ordered"), ("chat:t1", "garden-shed", "", "felt is  ORDERED"), True),
     (("chat:t1", "garden-shed", "", "Felt is ordered"), ("chat:t1", "garden-shed", "", "Hinge is in"), False),
     (("chat:t1", "garden-shed", "Order the felt", "x"), ("chat:t2", "garden-shed", "Order the felt", "x"), False),
-    (("chat:t1", "garden-shed", "Order the felt", "x"), ("chat:t1", "herb-bed", "Order the felt", "x"), False),
+    (("chat:t1", "garden-shed", "Order the felt", "x"), ("chat:t1", "community-garden", "Order the felt", "x"), False),
 ])
 def test_one_sending_turn_project_and_content_make_one_id(a, b, same):
     assert (inbox_item_id(*a) == inbox_item_id(*b)) is same

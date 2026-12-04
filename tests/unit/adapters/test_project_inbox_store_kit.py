@@ -146,7 +146,7 @@ async def test_drop_all_drops_every_waiting_item_once(kit):
 
 async def test_open_count_and_list_open_read_the_new_items_of_one_project_only(kit):
     items = await _three(kit)
-    await kit.inbox.put(inbox_item("for the herb bed", slug="herb-bed"))
+    await kit.inbox.put(inbox_item("for the north bed", slug="community-garden"))
     await kit.inbox.put(inbox_item("for another owner", user_id="u2"))
     await kit.inbox.drop("u1", SLUG, items[0].item_id, InboxDropReason.OWNER, LATER)
     assert await kit.inbox.open_count("u1", SLUG) == 2
