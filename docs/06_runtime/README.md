@@ -45,7 +45,10 @@ Everything else is prepared for the turn. A voice note is transcribed and enters
 Any other attachment becomes a reference: the file itself never enters the conversation, only a short label does, and
 the agent opens the file when it decides it needs it ([files by reference](../08_concepts/files_by_reference.md)). A
 download that failed leaves a note in place of the file, so the agent can tell "there was no file" from "a file was
-lost". A channel the owner has handed to one agent skips the next step and goes straight to that agent.
+lost". A channel the owner has handed to one agent skips the next step and goes straight to that agent. A project's
+channel skips it too: the owner's message goes straight to Smart, which runs it on the project's own model, with no
+memory search for the message and no reminders list, since both belong to the main chat
+([project channels](../05_building_blocks/project_channels/README.md)).
 
 The Router reads the message and does two things at the same time: it judges how complex the task is and whether
 memory needs searching, and it looks up the facts from memory that are likely to matter for it. It adds the owner's

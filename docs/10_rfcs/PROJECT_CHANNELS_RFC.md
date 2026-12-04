@@ -4,7 +4,7 @@
 storage, the prompt layout and cache lifetime, the fold, the Goal and Area types with the Catalogue and Learning modules, `$project`, a project's own
 reminders, the conversational management of §5.6 and §5.7); a `$project model` command, the Work and Case types, the
 last-resort cut, project data deletion and phase E not built. Where the text and the code differ, the code wins: see
-the "Delta as built" notes in §5.2, §5.3, §5.4, §5.5, §5.6, §5.7, §5.8.
+the "Delta as built" notes in §5.1, §5.2, §5.3, §5.4, §5.5, §5.6, §5.7, §5.8.
 Current shape: `docs/05_building_blocks/project_channels/README.md` and `ENGINEERING.md` next to it.
 **History:** a point-in-time design record. Product decisions are the owner's and binding (§2); this RFC turns them
 into a design. Open questions: one, switching a project's type (§11). Slices, file anchors and tests: the private delivery plan.
@@ -210,6 +210,13 @@ delivery, but the claim fails open on a store error and is released on a 5xx or 
 
 `is_bound` stays false for this mode (it is defined by `route_intent`). The places that test it, or test a binding
 directly, are revisited one by one in the delivery plan: file-path stripping, `$new` (§5.5), review replies.
+
+**Delta as built (2026-12-04, no Router in a project).** Owner decision: a project's owner turn goes straight to Smart,
+not "Router (enrichment) then Smart". The Router only added cost and a step from another domain: its complexity
+changes nothing under the pinned setting, and its per-message memory search and the owner's reminders list defocus the
+project. The handler addresses `smart_response_agent_{user}`; Smart drops `enriched_context` and `agent_notes` in project
+mode, so §5.3's turn note carries neither the reminders nor the query-specific facts. Long-running turns, `$` commands
+(the adapter's), attachments and the Quick fallback are unchanged; background runs never went through the Router.
 
 **Other members.** Every Slack entry checks the sender against the access whitelist before the handler sees the
 message (`iam_service.authorize` in `SlackHttpAdapter`, `src/adapters/slack/http_adapter.py`); a sender who is not on

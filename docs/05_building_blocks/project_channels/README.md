@@ -103,6 +103,11 @@ project's own reminders, a finished outside task, a research notice) run on it, 
 the difficulty of a message, so its answers stay predictable and its cost follows the model the owner chose, until he
 switches it by a proposal. The model, the brief and the rules are not changed by a command: the owner says in the project's channel what he wants, and the assistant proposes it.
 
+A message in a project's channel goes straight to the project's assistant. It skips the quick first look the main
+chat gives every message, so the assistant does not search the owner's memory for each message and does not see his
+list of reminders there: both belong to the main chat, and in a project they only cost money and pull the conversation
+away from the work.
+
 What the main chat learns about the owner (a new fact, a standing wish, a new skill, where he is) reaches a project
 after its next fold, or sooner when he saves its brief or rules or attaches a module; until then the project keeps what
 it knew when its session began, so that the conversation stays cheap to continue. What the owner deletes himself (a

@@ -19,7 +19,8 @@ This block is the front door of a chat turn. `RouterAgent` reads the turn, class
 `SmartResponseAgent`. The Smart agent then runs the delegation loop (`DelegationEngine`) with an execution context
 (provider, model, tier, thinking effort) that `TaskExecutionResolver` derives from the classification and from the
 user's own overrides. The router decides *what kind of task*; the resolver decides *how to run it*; neither knows the
-other's internals.
+other's internals. The router is the main chat's front door only: a project channel's owner turn goes straight to Smart
+(Flow 6), since its model is the project's own and its memory search and reminders list belong to the main chat.
 
 Quick is the other orchestrator in the block. It receives no routed traffic: `RouterAgent._apply_routing_rules`
 always returns the Smart agent. Quick runs only as the emergency fallback when Smart fails and as the formatter of
@@ -72,7 +73,8 @@ Tasks hop), `enriched_context` (the prefetched facts, as a dict), `agent_notes` 
 ### 1. Routed chat turn
 
 1. `ConversationHandler` sends the message to `router_agent_{user_id}` (a bound channel skips the router and delegates
-   straight to the bound intent).
+   straight to the bound intent; a project channel's owner turn skips it too and goes to `smart_response_agent_{user_id}`,
+   Flow 6).
 2. `RouterAgent.execute` loads the last `RouterAgentConfig.context_window` messages and starts the memory prefetch
    (`RouterAgent._start_prefetch`): the slots agent (`FactQuerySlotsAgent.query_for_messages`, `path="router"`) reads
    the same messages as triage, in parallel with it (`FACT_PROFILE_RFC` §5.4).
@@ -192,8 +194,11 @@ exhausted the failure goes to the Quick fallback. A long-running turn does not r
 
 ### 6. A project turn (pinned execution, project prompt layout)
 
-A turn in a project channel (`docs/05_building_blocks/project_channels/ENGINEERING.md`) reaches Smart with
-`history_session_id` (`project:{user}:{slug}`), `history_window = "full"` and `project_execution` (the project's stored
+A turn in a project channel (`docs/05_building_blocks/project_channels/ENGINEERING.md`) reaches Smart directly:
+`ConversationHandler._handle_message` addresses `smart_response_agent_{user_id}`, not the router (owner decision
+2026-12-04). There is no triage (the pinned execution below ignores a complexity), no memory prefetch and no reminders
+list; the message keeps the handler's context, the long turn's clock and hard stop, and the attachments as parts. It
+carries `history_session_id` (`project:{user}:{slug}`), `history_window = "full"` and `project_execution` (the project's stored
 provider, tier and thinking effort) on its context; `session_id` stays the channel's own. A background run into a
 project session (`UserNotificationService.notify`: a project reminder, an external-task delivery, a deep-research
 notice) sets the same two history keys and also carries `project_execution`, read fresh from the project record (an
@@ -236,8 +241,11 @@ either history key is set.
    passes `degraded` when the facts or the skills could not be read. Without the service (a test's context) the
    built frame is sent as before.
 4. **Per-turn parts move into the last user message.** Smart passes `turn_parts_out` to the prompt build, and
-   `PromptAssemblyService` returns the per-turn parts (active reminders, the current time, the query-specific facts,
-   the blueprint tail) in that list instead of after the cache boundary. Smart renders them as a keyed turn note
+   `PromptAssemblyService` returns the per-turn parts in that list instead of after the cache boundary. In project mode
+   Smart reads neither `enriched_context` nor `agent_notes` from the context, whoever set them, so the list holds no
+   query-specific facts and no active reminders, only the blueprint tail (none in `universal_agent_v1`); the time
+   reaches the model as the stamp on the owner's own words (`_inject_timestamps`), since Smart builds its prompt
+   without `include_datetime`. Smart renders them as a keyed turn note
    (`project_turn_note_header` + `keyed_header`) appended to the last user message, in memory only. The anchor is not
    prepended to the owner's text in project mode: it is the first part after the owner's own words, and it, the turn
    note, a run's TurnEvent part, `email_for_triage` (a static block on an ordinary turn), the project inbox's items

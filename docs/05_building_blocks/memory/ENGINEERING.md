@@ -846,6 +846,8 @@ prefetch is cancelled. The result is up to `prefetch_limit` facts minus those al
 receive them as `query_specific_context`, where the facts still carry the tag `semantic_lens` that splits them from the
 baseline (`src/services/prompt_builder.py`). This is the one search per message every orchestrator turn shares
 (`docs/04_solution_strategy/decisions/router_prefetch_once_per_message.md`); Smart's own `search_memory` calls are extra.
+A project channel has no prefetch: its owner turn skips the Router and Smart drops `enriched_context` in project mode
+(`docs/05_building_blocks/project_channels/ENGINEERING.md` § 1, step 3).
 
 ### 4.5 `search_memory`
 
