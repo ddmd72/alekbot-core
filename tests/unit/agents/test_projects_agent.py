@@ -527,3 +527,41 @@ async def test_names_missing_or_of_the_wrong_type_are_refused_before_anything_is
 
 def test_the_rename_call_uses_every_declared_field():
     assert unused("projects", "propose_rename", [RENAME_CALL]) == []
+
+
+# ------------------------------------------------------------------------------------------------ the description (P14)
+
+async def test_the_description_of_a_new_project_proposal_is_stored_in_its_draft_and_required(world):
+    llm = ScriptedLLM([tools(("propose_new_project", NAMED_PROJECT_CALL)), text("Proposed.")])
+    await rig(llm, world).execute(message())
+    [draft] = world.stored_drafts().values()
+    assert draft["payload"]["description"] == NAMED_PROJECT_CALL["description"] == DESCRIPTION
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+@pytest.mark.parametrize("call, line", [
+    ({k: v for k, v in NAMED_PROJECT_CALL.items() if k != "description"}, "description is missing: add one sentence"),
+    ({**NAMED_PROJECT_CALL, "description": " "}, "description is missing: add one sentence"),
+    ({**NAMED_PROJECT_CALL, "description": 7}, "description must be text"),
+    ({**NAMED_PROJECT_CALL, "description": "A shed.\nWith a roof."}, "description holds a line break"),
+])
+async def test_a_new_project_without_a_well_formed_description_is_refused_before_anything_is_stored(world, call, line):
+    llm = ScriptedLLM([tools(("propose_new_project", call)), text("Refused.")])
+    await rig(llm, world).execute(message())
+    assert world.stored_drafts() == {}
+    assert any(line in str(result) for _, result in tool_results(llm))
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+async def test_the_description_of_a_rename_proposal_is_stored_in_its_draft_and_may_be_left_out(world):
+    await world.existing(bound_channel=P2)
+    llm = ScriptedLLM([tools(("propose_rename", RENAME_CALL)), text("Proposed.")])
+    response = await rig(llm, world).execute(message(channel=P2))
+    [draft] = world.stored_drafts().values()
+    assert (draft["payload"]["description"], draft["payload"]["previous_description"]) == (
+        RENAME_CALL["description"], None)
+    assert [i.data.get("description") for i in response.delivery_items] == [RENAME_CALL["description"]]
+    llm2 = ScriptedLLM([tools(("propose_rename", {**RENAME_CALL, "description": 3})), text("Refused.")])
+    await rig(llm2, world).execute(message(channel=P2))
+    assert any("description must be text" in str(result) for _, result in tool_results(llm2))
+    assert llm.unanswered == 0 and llm.pending() == 0 and llm2.unanswered == 0 and llm2.pending() == 0

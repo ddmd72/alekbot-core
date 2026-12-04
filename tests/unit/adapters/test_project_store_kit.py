@@ -1190,6 +1190,43 @@ async def test_names_are_set_only_over_the_names_the_caller_read_and_never_on_a_
                                      expected_aliases=[]) is NamesChange.NO_PROJECT
 
 
+SHED_LINE = "A dry garden shed, standing and locking by June"
+
+
+async def test_the_description_round_trips_and_is_set_only_over_the_one_the_caller_read(kit):
+    from src.domain.project import NamesChange
+    await _seed(kit, slug="garden-shed", title="Garden shed", description=SHED_LINE)
+    assert (await kit.store.get_project("u1", "garden-shed")).description == SHED_LINE
+    assert kit.records["u1:garden-shed"]["description"] == SHED_LINE
+    await _seed(kit)                                                   # made before descriptions
+    assert (await kit.store.get_project("u1", "demo-project")).description is None
+    # A caller that read no description (the default) writes nothing over one that is there.
+    assert await kit.store.set_names("u1", "garden-shed", "Garden shed", [], expected_title="Garden shed",
+                                     expected_aliases=[]) is NamesChange.CHANGED
+    assert await kit.store.set_names("u1", "garden-shed", "Garden shed", [], expected_title="Garden shed",
+                                     expected_aliases=[], description="A tool shed",
+                                     expected_description="Another sentence") is NamesChange.CHANGED
+    assert kit.records["u1:garden-shed"]["description"] == SHED_LINE
+    assert await kit.store.set_names("u1", "garden-shed", "Garden shed", [], expected_title="Garden shed",
+                                     expected_aliases=[], description="A tool shed",
+                                     expected_description=SHED_LINE) is NamesChange.SET
+    assert (kit.records["u1:garden-shed"]["title"], kit.records["u1:garden-shed"]["description"]) == (
+        "Garden shed", "A tool shed")
+    assert await kit.store.set_names("u1", "demo-project", "Herb bed", [], expected_title=None, expected_aliases=[],
+                                     description=SHED_LINE) is NamesChange.SET
+    assert (await kit.store.get_project("u1", "demo-project")).description == SHED_LINE
+
+
+async def test_the_fold_never_writes_the_description(kit):
+    await _seed(kit, title="Garden shed", description=SHED_LINE)
+    for n, draft in enumerate((_owner(), _member(), _background()), start=1):
+        await kit.store.append_turn("u1", "demo-project", draft, f"turn-{n}")
+    await _fold_and_cut(kit, 3, kept=(1,), snapshot="# State v1\nDescription: something else")
+    record = await kit.store.get_project("u1", "demo-project")
+    require(record.session.generation == 1, "the cut committed")
+    assert (record.title, record.description) == ("Garden shed", SHED_LINE)
+
+
 # ------------------------------------------------------------------------------------------------ spend (S6)
 
 def _spend_doc(kit: Kit, rec: str = REC):

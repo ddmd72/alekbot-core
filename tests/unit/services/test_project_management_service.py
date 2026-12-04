@@ -1084,3 +1084,141 @@ async def test_a_rename_saved_over_names_that_moved_on_is_refused_and_writes_not
     assert dict(refused.value.reply.lines[0][1]) == {"reason": reason}
     after = await world.store.get_project(U, SHED)
     assert (after.title, after.aliases) == (before.title, before.aliases)
+
+
+# ------------------------------------------------------------------------------------------------ the description
+
+from src.domain.project import NamesChange  # noqa: E402
+from tests.support.redelivery_world import require  # noqa: E402
+
+SHED_LINE = "A dry garden shed, standing and locking by June"
+TRIP_LINE = "A weekend in Coimbra with the old town and the botanical garden"
+
+
+async def _described(world, slug, title, description, *, bound_channel=None, closed=False):
+    """A project stored with a title and a description (an older project: `description=None`), closed after."""
+    await _titled(world, slug, title, bound_channel=bound_channel)
+    if description is not None:
+        require(await world.store.set_names(U, slug, title, [], expected_title=title, expected_aliases=[],
+                                            description=description) is NamesChange.SET, "the description is set")
+    if closed:
+        await world.store.archive_project(U, slug, ProjectArchive(
+            outcome="reached", archived_at=datetime(2026, 12, 3, tzinfo=timezone.utc)))
+
+
+async def test_the_board_gives_each_project_one_line_with_its_description_or_says_it_has_none(world):
+    await _described(world, SHED, "Garden shed", SHED_LINE, bound_channel=P2)
+    await _described(world, "herb-bed", None, None)                                 # made before descriptions
+    await _described(world, TRIP, "Weekend in Coimbra", TRIP_LINE, closed=True)
+    await _described(world, "pond-plan", None, None, closed=True)
+    assert await world.service.projects_view(U, primary()) == (
+        "The owner's projects:\n"
+        f"- Garden shed (garden-shed): {SHED_LINE}; type goal; modules: none; channel: <#{P2}>\n"
+        "- herb-bed: no description yet; type goal; modules: none; channel: no channel\n"
+        "Closed projects (their names stay taken; binding one to a channel reopens it):\n"
+        f"- Weekend in Coimbra (coimbra-weekend): {TRIP_LINE}; type goal (closed on 2026-12-03 as reached)\n"
+        "- pond-plan: no description yet; type goal (closed on 2026-12-03 as reached)")
+
+
+async def test_get_project_shows_the_description_on_its_second_line_but_not_where_others_may_read(world):
+    await _described(world, SHED, "Garden shed", SHED_LINE)
+    await _described(world, "herb-bed", None, None)
+    assert (await world.service.project_view(U, primary(), SHED)).split("\n")[1] == f"Description: {SHED_LINE}."
+    assert (await world.service.project_view(U, primary(), "herb-bed")).split("\n")[1] == (
+        "Description: no description yet.")
+    assert SHED_LINE not in await world.service.project_view(U, unbound(), SHED)
+
+
+async def test_a_new_project_carries_its_description_stripped_from_the_proposal_into_its_record(world):
+    stored, _ = await world.service.propose_new_project(U, primary(), **new_args(
+        slug=SHED, title="Garden shed", description=f"  {SHED_LINE} "))
+    assert stored.draft.payload.description == SHED_LINE
+    assert "described as: " + SHED_LINE in await world.service.open_proposal(U, primary())
+    record_before = await world.store.get_project(U, SHED)
+    await _save(world, stored)
+    assert record_before is None and (await world.store.get_project(U, SHED)).description == SHED_LINE
+
+
+async def test_the_same_new_project_with_another_description_is_another_proposal(world):
+    await world.service.propose_new_project(U, primary(), **new_args(slug=SHED, title="Garden shed",
+                                                                     description=SHED_LINE))
+    other, _ = await world.service.propose_new_project(U, primary(), **new_args(
+        slug=SHED, title="Garden shed", description="A garden shed for the tools"))
+    assert other.draft.payload.description == "A garden shed for the tools"
+
+
+@pytest.mark.parametrize("description, refusal", [
+    ("", "description is empty"),
+    ("A dry garden shed.\nThe roof before the rain.", "description holds a line break"),
+    ("x" * 161, "description is 161 characters, over the cap of 160"),
+])
+async def test_a_malformed_description_refuses_the_proposal_and_stores_nothing(world, description, refusal):
+    await _described(world, SHED, "Garden shed", None, bound_channel=P2)
+    for propose in (
+            lambda: world.service.propose_new_project(U, primary(), **new_args(slug="tool-hut", description=description)),
+            lambda: world.service.propose_rename(U, primary(), title="Garden shed", aliases=None, slug=SHED,
+                                                 reason="You described it.", description=description)):
+        with pytest.raises(ProjectDraftRejected) as refused:
+            await propose()
+        assert refusal in str(refused.value)
+    assert world.stored_drafts() == {}
+
+
+async def test_a_description_flagged_by_the_security_check_is_refused(world):
+    await _described(world, SHED, "Garden shed", None)
+    with pytest.raises(ProjectDraftRejected):
+        await world.service.propose_rename(U, primary(), title="Garden shed", aliases=None, slug=SHED,
+                                           reason="You described it.", description=INJECTION[:150])
+    assert world.stored_drafts() == {}
+
+
+async def test_the_rename_proposal_sets_the_description_on_save_and_keeps_the_names(world):
+    await _described(world, SHED, "Garden shed", None, bound_channel=P2)       # an older project: none yet
+    stored = await world.service.propose_rename(U, in_project(SHED, P2), title="Garden shed", aliases=None,
+                                                reason="It had no description yet.", description=SHED_LINE)
+    payload = stored.draft.payload
+    assert (payload.description, payload.previous_description, payload.title) == (SHED_LINE, None, "Garden shed")
+    assert "and the description: " + SHED_LINE in await world.service.open_proposal(U, in_project(SHED, P2))
+    reply = await _save(world, stored)
+    assert reply.messages() == (M.PROJECT_RENAMED, M.PROJECT_DESCRIPTION_LINE)
+    assert reply.render(lambda m, f: en.UI_STRINGS[m.value].format(**f)).endswith(f"Description: {SHED_LINE}")
+    record = await world.store.get_project(U, SHED)
+    assert (record.title, record.aliases, record.description, record.bound_channel) == (
+        "Garden shed", [], SHED_LINE, P2)
+
+
+async def test_a_rename_that_leaves_the_description_out_keeps_it(world):
+    await _described(world, SHED, "Garden shed", SHED_LINE)
+    stored = await world.service.propose_rename(U, primary(), title="Tool shed", aliases=None, slug=SHED,
+                                                reason="You call it the tool shed now.")
+    assert stored.draft.payload.description == stored.draft.payload.previous_description == SHED_LINE
+    reply = await _save(world, stored)
+    assert reply.messages() == (M.PROJECT_RENAMED,)
+    record = await world.store.get_project(U, SHED)
+    assert (record.title, record.description) == ("Tool shed", SHED_LINE)
+
+
+async def test_the_same_description_is_offered_once_per_place_and_generation_and_an_unchanged_one_not_at_all(world):
+    await _described(world, SHED, "Garden shed", SHED_LINE)
+    with pytest.raises(ProjectDraftRejected, match="already has exactly these names and this description"):
+        await world.service.propose_rename(U, primary(), title="Garden shed", aliases=None, slug=SHED,
+                                           reason="r", description=f" {SHED_LINE} ")
+    await world.service.propose_rename(U, primary(), title="Garden shed", aliases=None, slug=SHED,
+                                       reason="Say what it is for.", description=TRIP_LINE)
+    with pytest.raises(ProjectDraftRejected, match="already made here and the owner did not take it"):
+        await world.service.propose_rename(U, primary(), title="Garden shed", aliases=None, slug=SHED,
+                                           reason="Once more, in other words.", description=TRIP_LINE)
+    assert len(world.stored_drafts()) == 1
+
+
+async def test_a_description_saved_over_one_that_moved_on_is_refused_and_writes_nothing(world):
+    await _described(world, SHED, "Garden shed", None)
+    stored = await world.service.propose_rename(U, primary(), title="Garden shed", aliases=None, slug=SHED,
+                                                reason="It had no description yet.", description=SHED_LINE)
+    await world.store.set_names(U, SHED, "Garden shed", [], expected_title="Garden shed", expected_aliases=[],
+                                description=TRIP_LINE)
+    with pytest.raises(ProjectDraftRefused) as refused:
+        await _save(world, stored)
+    assert refused.value.reason is SaveRefusal.STALE
+    assert dict(refused.value.reply.lines[0][1]) == {"reason": "the project's names changed since the proposal"}
+    assert (await world.store.get_project(U, SHED)).description == TRIP_LINE
