@@ -704,8 +704,7 @@ block in the main chat (S4) and the write gate (S5); until S3 nothing puts an it
    count leaves the line out. `close_project` calls `drop_all(project_closed)` after the close; a repeated close drops
    nothing more.
 
-**As built, beside the RFC** (no behaviour of §4 changed): the subcollection is `project_inbox`, not `inbox` (the TTL
-trap above); `take` names the turn (`turn_id`) and releases that turn's unshown holds (without it the items past the
+**As built, beside the RFC** (no behaviour of §4 changed): `take` names the turn (`turn_id`) and releases that turn's unshown holds (without it the items past the
 cap stayed held 30 minutes and "come with the next message" was false); the port has `list_open` (the export) and takes
 `now`; an item's "number" is the first 8 characters of its id (the RFC names no counter); the store is the Firestore
 adapter on the evaluating fake in tests (no separate in-memory class).
