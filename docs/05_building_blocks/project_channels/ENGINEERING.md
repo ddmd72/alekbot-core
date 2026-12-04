@@ -725,12 +725,12 @@ RFC "Delta as built (2026-12-03, per-project spend, S6)". Display only: no cap, 
    `get_project` (`ProjectManagementService.project_view`) adds `render_project_spend`, in every place except a channel
    bound to nothing.
 
-### 12. The inbox (PROJECT_INBOX_RFC, slices S1, S2 and S3)
+### 12. The inbox (PROJECT_INBOX_RFC, slices S1 to S4)
 
 `docs/10_rfcs/PROJECT_INBOX_RFC.md` is the design. Only a project's own channel writes its files, so what another
 place hands to a project waits in its inbox until the owner's next message there; nothing runs when it arrives. Built:
-the store, the delivery and the sending (item 7). Not built yet: the board block in the main chat (S4) and the write
-gate (S5).
+the store, the delivery, the sending (item 7) and the board in the main chat (item 8). Not built yet: the write gate
+(S5).
 
 1. **The store.** `InboxItem` (`src/domain/project_inbox.py`: provenance set by code, state `new` → `taken` /
    `dropped`, `purge_after` = then + 30 days once it leaves `new`; the pure transitions `held`, `released`, `taken`,
@@ -800,6 +800,17 @@ gate (S5).
    earlier in the turn answers "not sent again" (`render_inbox_not_resent`); a call's result says the item is withdrawn
    by its label in the main chat. `withdraw_inbox_item` drops a `new` item by its label (`owner`). `match_projects` also
    takes a list line's `Title (slug)` head copied whole. `notify` puts `project_run_slug` on every run passed `project_slug`.
+8. **The board (S4).** Smart's prompt carries `open_projects` (`render_open_projects`,
+   `src/domain/project_management_texts.py`): a header saying what the list is for and when to delegate, then one
+   `    - ` line per open project, oldest first, `render_board_line` (`model_name` and the description, or "no
+   description yet": the head of the specialist's `list_projects` line, one format). It sits **after the cache marker,
+   right after `active_reminders`** (`PromptAssemblyService._inject_runtime_context`, keyword `open_projects`), so the
+   main chat's cached static part never changes with it. Read by `SmartResponseAgent._place_and_board` concurrently
+   with the facts and the skills: the owner's own turn in his primary chat (any platform; the place is read once by
+   `_chat_place` and reused by `_offer_projects`) or the Smart a call reaches (`_entry_chain_holds`); then one
+   `ProjectManagementService.open_projects_board` (one `list_projects`). Never in a project turn, an unbound or another
+   project's channel, a `notify` run or a Smart reached by other delegation; no open project, or a failed read
+   (logged), is no block.
 
 **As built, beside the RFC** (no behaviour of §4 changed): `take` names the turn (`turn_id`) and releases that turn's unshown holds (without it the items past the
 cap stayed held 30 minutes and "come with the next message" was false); the port has `list_open` (the export) and takes

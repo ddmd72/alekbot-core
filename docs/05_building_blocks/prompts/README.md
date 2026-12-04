@@ -78,8 +78,9 @@ texts that code itself adds to a turn, such as framing notes, live in code and d
    tokens are grouped by section, ordered, rendered in the blueprint's order and wrapped in the outer shape.
 3. Runtime context is added, in a deliberate order. Everything that is stable comes first: the knowledge base
    (location, biography, history), the skills catalog, and the standing directives as the last static block. Then
-   comes the cache marker. After it come the things that change per request: active reminders, relevant facts, and the
-   turn's secret last.
+   comes the cache marker. After it come the things that change per request: active reminders, in the owner's main
+   chat and on a call the board of his open projects (see [project channels](../project_channels/README.md)),
+   relevant facts, and the turn's secret last.
 4. Context first, instructions last, for the agents that reason over the knowledge base: the model reads what it must
    obey most recently. Agents whose payload is the task place context after the instructions.
 5. Text that came from the user (biography, directives, query context, history) is checked by the pattern filter at
