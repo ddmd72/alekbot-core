@@ -172,5 +172,7 @@ def project_turn_note_header(slug: str, *, has_skill: bool) -> str:
     the message (the main chat's, PROJECT_CHANNELS_RFC §5.1), so it names none."""
     text = f"This turn's context (project {slug})."
     if has_skill:
-        text += " The procedure in force for this project is project_skill in your instructions."
+        text += (" The procedure in force for this project is project_skill in your instructions, together with any "
+                 "module procedure a system note in this conversation quoted as added since, and without any it quoted "
+                 "as removed.")
     return text

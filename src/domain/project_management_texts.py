@@ -179,7 +179,8 @@ def render_project(project: Project, *, state_sections: Sequence[Tuple[str, str]
     if files:
         lines.append(files)
     for heading, body in state_sections:
-        lines.append(f"{heading} (as it stands now):\n{body if body else '-'}")
+        lines.append(f"{heading} (state.md as it stands now: a saved Brief at once, the rest as of the last fold):\n"
+                     f"{body if body else '-'}")
     return "\n".join(lines)
 
 

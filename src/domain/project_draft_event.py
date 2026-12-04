@@ -269,13 +269,16 @@ def draft_event_frame(slug: str, code: str, kind: ProjectDraftKind, result: Draf
 
 
 def _saved_text_note(kind: ProjectDraftKind, heading: str, text: str) -> str:
-    """Why the saved text is quoted here and which text binds the rest of the session, then the text (model-facing)."""
+    """Why the saved text is quoted here and which text binds the rest of this stretch of the conversation, then the
+    text (model-facing)."""
     what = ("the project's rules (rules.md)" if kind is ProjectDraftKind.RULES
             else f"the project's {heading or 'Brief'} (its section of state.md)")
     return (f"\nHe saved this new text of {what}, quoted below as saved. It is here in the conversation because your "
-            f"instructions take it only when this stretch of the project is folded: until then the project block in "
-            f"them still shows {what} as this session began, and the fold puts this text in its place. So for the "
-            f"rest of this session the text below is {what} in force; where it differs from the block, follow it."
+            f"instructions take it only when this stretch of the conversation is folded into the project's files: "
+            f"until then the project block in them still shows {what} as this stretch of the conversation began, and "
+            f"the fold puts this text in its place. So for the rest of this stretch of the conversation the text below "
+            f"is {what} in force, until a later note like this one quotes a newer text of it; where it differs from "
+            f"the block, follow it."
             f"\n'''\n{own_text(text)}\n'''")
 
 
@@ -285,12 +288,12 @@ def _module_note(kind: ProjectDraftKind, module: str, text: str) -> str:
     if kind is ProjectDraftKind.ATTACH:
         note = (f"\nThe procedure module {module} adds to this project is quoted below, as the project block will carry "
                 f"it inside project_skill from the next fold. It is here in the conversation because your instructions "
-                f"take it only when this stretch of the project is folded: until then project_skill in them does not "
-                f"hold it. So for the rest of this session this procedure is part of the project's procedure in force; "
-                f"follow it together with project_skill.")
+                f"take it only when this stretch of the conversation is folded into the project's files: until then "
+                f"project_skill in them does not hold it. So for the rest of this stretch of the conversation this "
+                f"procedure is part of the project's procedure in force; follow it together with project_skill.")
     else:
         note = (f"\nThe procedure module {module} added to this project no longer applies. It is quoted below so you "
                 f"can tell which part it is: your instructions still carry it inside project_skill until this stretch "
-                f"of the project is folded, when the block drops it. So for the rest of this session do not follow "
-                f"that part of project_skill.")
+                f"of the conversation is folded into the project's files, when the block drops it. So for the rest of "
+                f"this stretch of the conversation do not follow that part of project_skill.")
     return note + f"\n'''\n{own_text(text)}\n'''"

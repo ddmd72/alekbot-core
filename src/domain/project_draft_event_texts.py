@@ -39,6 +39,10 @@ _DONE = (
     "His choice is in force. Tell him in a sentence or two, in the language of this conversation, what his press "
     "did, without repeating the reply word for word; then take the next step the two of you agreed before the press, "
     "if there was one, or say what comes next and stop. ")
+_DONE_COMMAND = (
+    "His command is in force. Tell him in a sentence or two, in the language of this conversation, what it did, "
+    "without repeating the reply word for word; then take the next step the two of you agreed before it, if there was "
+    "one, or say what comes next and stop. ")
 _REFUSED = (
     "The save was refused and nothing changed. Say so plainly, with the reason the reply gives and what he can do "
     "about it; never present the change as made. ")
@@ -58,6 +62,6 @@ def render_event_header(kind: ProjectDraftKind, slug: str, code: str, result: Dr
     with `command` the event of the owner's `$project` command (always done), which no proposal of the model's
     preceded."""
     if command:
-        return _HEAD_COMMAND.format(slug=slug, command=command) + _DONE + _LIMIT_COMMAND
+        return _HEAD_COMMAND.format(slug=slug, command=command) + _DONE_COMMAND + _LIMIT_COMMAND
     head = _HEAD.format(slug=slug, code=code, what=_WHAT.get(kind, "your proposal"))
     return head + (_DONE if result is DraftEventResult.DONE else _REFUSED) + _LIMIT
