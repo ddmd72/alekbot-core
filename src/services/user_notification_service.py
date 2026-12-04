@@ -795,9 +795,6 @@ class UserNotificationService:
                 # last active by the time the document is ready (P13-D2).
                 "origin_channel_id": channel_info.channel_id,
                 "origin_platform": channel_info.platform,
-                # A project's own run names its project whether or not it has a workroom: the spend tag and the inbox's
-                # room read it (PROJECT_INBOX_RFC §4.2).
-                **({PROJECT_RUN_SLUG_KEY: project_slug} if project_slug else {}),
                 # A project channel: the run reads the project session in full (PROJECT_CHANNELS_RFC §5.2).
                 **({HISTORY_SESSION_ID_KEY: project.session_id, HISTORY_WINDOW_KEY: HISTORY_WINDOW_FULL}
                    if project is not None else {}),
@@ -816,6 +813,9 @@ class UserNotificationService:
                 # is built fresh per call, so an origin never leaks from the caller.
                 "run_origin": f"background:{origin_detail or kind.value}",
                 **({"run_fire_key": fire_key} if fire_key else {}),
+                # A project's own run names its project whether or not it has a workroom: the spend tag and the inbox's
+                # room read it (PROJECT_INBOX_RFC §4.2).
+                **({PROJECT_RUN_SLUG_KEY: project_slug} if project_slug else {}),
                 **({TURN_EVENT_KEY: turn_event.to_context()} if turn_event is not None else {}),
                 # A reminder may end with no reply (its framing says so); the agent then keeps text beside an empty
                 # answer from becoming the reply and logs the empty end at INFO. No other kind may end silent.
