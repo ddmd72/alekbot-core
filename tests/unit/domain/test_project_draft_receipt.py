@@ -59,8 +59,6 @@ def test_the_save_button_carries_the_project_and_the_code():
 
 @pytest.mark.parametrize("outcome,expected", [
     (SaveOutcome.SAVED, "Saved: the section Brief of project `garden-plan` is in force from your next message."),
-    (SaveOutcome.SAVED_NEXT_FOLD, "Saved in the files of project `garden-plan`: the section Brief. The project is "
-                                  "being folded right now, so I follow the new text once that is done."),
 ])
 def test_a_save_that_wrote_names_the_project_and_the_part(outcome, expected):
     assert saved_reply(outcome, _draft(heading="Brief")).render(text) == expected

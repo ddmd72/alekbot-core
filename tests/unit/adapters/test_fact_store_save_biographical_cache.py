@@ -85,18 +85,3 @@ async def test_a_store_failure_propagates_and_the_previous_cache_stays(store, mo
         await store.repo.save_biographical_context_cache(ACC, {"facts": [], "principles": []})
 
     assert doc(store) == before
-
-
-
-async def test_an_owner_removal_is_counted_on_the_cache_document_and_read_with_its_facts(store):
-    """`count_owner_removal`: a field-level increment, merged (the document is created when missing); a later refresh
-    keeps the count; `get_biographical_context_and_removals` returns the cached list and the count from one read."""
-    assert await store.repo.get_biographical_context_and_removals(ACC) == ([], 0)
-    await store.repo.count_owner_removal(ACC)
-    assert doc(store) == {"owner_removals": 1}
-    await store.repo.save_biographical_context_cache(ACC, CONTEXT)
-    await store.repo.count_owner_removal(ACC)
-    facts, removals = await store.repo.get_biographical_context_and_removals(ACC)
-    assert removals == 2 and doc(store)["biographical_facts"] == CONTEXT["facts"]
-    assert facts == await store.repo.get_biographical_context_cached(ACC)
-    assert await store.repo.get_biographical_context_and_removals(OTHER) == ([], 0)

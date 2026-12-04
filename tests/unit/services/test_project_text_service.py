@@ -144,16 +144,6 @@ async def test_a_listed_multi_line_brief_survives_the_draft_the_save_and_the_nex
     assert all(line in block for line in LISTED_BRIEF.split("\n") if line)
 
 
-async def test_a_brief_saved_while_a_fold_is_pending_is_in_the_file_and_waits_for_the_fold(world):
-    code = (await world.texts.draft(U, SLUG, OwnerTextTarget.BRIEF, BRIEF, "y", origin=DraftOrigin.MODEL)).code
-    assert await world.store.save_pending_fold(U, SLUG, PendingFold(
-        fold_id="fold-a", generation=0, active_from_seq=1, kept_seqs=[], output={}, stored_at=T0)) is not None
-    result = await world.saves.save(U, code)
-    assert result.outcome is SaveOutcome.SAVED_NEXT_FOLD
-    assert BRIEF in world.live(STATE)
-    assert await world.store.get_state_snapshot(U, SLUG) == GOAL_STATE
-
-
 async def test_a_brief_save_retries_once_when_another_writer_lands_between_its_read_and_its_write(world):
     code = (await world.texts.draft(U, SLUG, OwnerTextTarget.BRIEF, BRIEF, "y", origin=DraftOrigin.MODEL)).code
     focus = GOAL_STATE.replace("## Focus\nNot set yet.", "## Focus\nTopic alpha.")

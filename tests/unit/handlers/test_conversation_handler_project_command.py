@@ -183,7 +183,6 @@ FIELDS = {
     "TEXT_DRAFT_FOLD": {"slug": "garden-plan", "part": "section Brief"},
     "TEXT_REASON_LINE": {"reason": "the goal moved to spring"}, "TEXT_PART_BRIEF": {"heading": "Brief"},
     "TEXT_SAVED": {"slug": "garden-plan", "part": "rules (rules.md)"},
-    "TEXT_SAVED_NEXT_FOLD": {"slug": "garden-plan", "part": "rules (rules.md)"},
     "TEXT_STALE": {"slug": "garden-plan", "part": "section Brief"}, "TEXT_NO_PROJECT": {"slug": "garden-plan"},
     "LIST_ARCHIVED": {"projects": "- `garden-plan`"},
     "LIST_ARCHIVED_ITEM": {"slug": "garden-plan", "project": "`garden-plan`", "template": "goal", "date": "2026-11-30",
@@ -225,7 +224,7 @@ def test_every_project_text_formats_with_its_documented_fields(lang, message):
 
 PROJECT_DRAFT_KEYS = [
     M.PROJECT_TEXT_DRAFT_TURN, M.PROJECT_TEXT_DRAFT_FOLD, M.PROJECT_TEXT_REASON_LINE, M.PROJECT_TEXT_PART_BRIEF,
-    M.PROJECT_TEXT_PART_RULES, M.PROJECT_DRAFT_SAVE_BUTTON, M.PROJECT_TEXT_SAVED, M.PROJECT_TEXT_SAVED_NEXT_FOLD,
+    M.PROJECT_TEXT_PART_RULES, M.PROJECT_DRAFT_SAVE_BUTTON, M.PROJECT_TEXT_SAVED,
     M.PROJECT_DRAFT_NOT_FOUND, M.PROJECT_TEXT_STALE, M.PROJECT_TEXT_NO_PROJECT, M.PROJECT_DRAFT_REJECTED,
     M.PROJECT_DRAFT_UNAVAILABLE, M.PROJECT_DRAFT_DELIVERY_FAILED, M.PROJECT_DRAFT_FILE_FALLBACK,
 ]
@@ -369,14 +368,10 @@ async def test_save_answers_what_the_save_came_to_from_any_platform():
     from src.domain.exceptions import ProjectDraftRefused
     from src.domain.project_draft import ProjectDraftSaved, SaveOutcome, SaveRefusal
     brief = _text("en", M.PROJECT_TEXT_PART_BRIEF, heading="Brief")
-    rules = _text("en", M.PROJECT_TEXT_PART_RULES)
     saved = Drafts(ProjectDraftSaved(outcome=SaveOutcome.SAVED, draft=_draft()))
     assert await _reply(_drafts_handler(saved), "project save ab12", platform="telegram", channel="777") == _text(
         "en", M.PROJECT_TEXT_SAVED, slug="garden-plan", part=brief)
     assert saved.saves == [("u1", "ab12")]
-    later = Drafts(ProjectDraftSaved(outcome=SaveOutcome.SAVED_NEXT_FOLD, draft=_draft("rules")))
-    assert await _reply(_drafts_handler(later), "project save ab12") == _text(
-        "en", M.PROJECT_TEXT_SAVED_NEXT_FOLD, slug="garden-plan", part=rules)
     stale = Drafts(ProjectDraftRefused(SaveRefusal.STALE, _draft()))
     assert await _reply(_drafts_handler(stale), "project save ab12") == _text(
         "en", M.PROJECT_TEXT_STALE, slug="garden-plan", part=brief)

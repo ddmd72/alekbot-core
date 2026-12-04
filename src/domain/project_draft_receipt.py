@@ -34,7 +34,7 @@ Public interface:
     button_label(kind, has_channel) -> UIMessage                 the button's label of a kind
     save_button_message(slug, code, label, fresh_label) -> InteractiveMessage   the command message with its buttons
     option_id(code, option) / split_option(option_id)          a button's id: the code, or the code and an option
-    saved_reply(outcome, draft) -> ProjectReply                  the answer of an owner text's save that wrote
+    saved_reply(draft) -> ProjectReply                           the answer of an owner text's save that wrote
     refusal_reply(refusal, draft) -> ProjectReply                the answer of a refused save
     saved_answer(saved) -> ProjectReply                          the answer of any save that wrote
     refusal_answer(refused) -> ProjectReply                      the answer of any refused save
@@ -352,10 +352,9 @@ def _part(draft: ProjectDraft) -> ProjectReply:
     return ProjectReply.of(UIMessage.PROJECT_TEXT_PART_BRIEF, heading=heading)
 
 
-def saved_reply(outcome: SaveOutcome, draft: ProjectDraft) -> ProjectReply:
+def saved_reply(draft: ProjectDraft) -> ProjectReply:
     """The answer to a save that wrote, by the click and by the command alike."""
-    message = UIMessage.PROJECT_TEXT_SAVED if outcome is SaveOutcome.SAVED else UIMessage.PROJECT_TEXT_SAVED_NEXT_FOLD
-    return ProjectReply.of(message, slug=draft.slug, part=_part(draft))
+    return ProjectReply.of(UIMessage.PROJECT_TEXT_SAVED, slug=draft.slug, part=_part(draft))
 
 
 def refusal_reply(refusal: SaveRefusal, draft: Optional[ProjectDraft]) -> ProjectReply:
@@ -373,7 +372,7 @@ def saved_answer(saved: ProjectDraftSaved) -> ProjectReply:
     """The answer to any save that wrote: the kind's own reply when it carries one, else `saved_reply`."""
     if saved.reply is not None:
         return saved.reply
-    return saved_reply(saved.outcome, saved.draft)
+    return saved_reply(saved.draft)
 
 
 def refusal_answer(refused: ProjectDraftRefused) -> ProjectReply:

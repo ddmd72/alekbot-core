@@ -79,7 +79,7 @@ def memory_dir(tmp_path, monkeypatch):
 
 _LIVE_WRITES = frozenset({
     "add_fact", "write_superseding", "update_fact_fields", "stale_due_fact",
-    "save_biographical_context_cache", "count_owner_removal",
+    "save_biographical_context_cache",
 })
 assert _LIVE_WRITES <= FactRepository.__abstractmethods__
 

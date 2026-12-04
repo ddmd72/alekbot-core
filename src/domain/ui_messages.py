@@ -387,7 +387,6 @@ class UIMessage(Enum):
     PROJECT_TEXT_PART_RULES = "project_text_part_rules"
     PROJECT_DRAFT_SAVE_BUTTON = "project_draft_save_button"
     PROJECT_TEXT_SAVED = "project_text_saved"
-    PROJECT_TEXT_SAVED_NEXT_FOLD = "project_text_saved_next_fold"
     PROJECT_DRAFT_NOT_FOUND = "project_draft_not_found"
     PROJECT_TEXT_STALE = "project_text_stale"
     PROJECT_TEXT_NO_PROJECT = "project_text_no_project"

@@ -467,11 +467,6 @@ class RequestFrame(BaseModel):
     # template: the token text alone, no fact, directive, location, skill or project block), so an uploaded token
     # reaches an open project at its next request. "": a frame stored before the field, or a template not known.
     template_digest: str = ""
-    # The account's count of the owner's own removals of facts (a Cabinet delete, a review answer that sets a fact
-    # aside) when the system prompt was built. Recorded only: it is not part of the key (`prefix_key`), so a fact the
-    # owner removed leaves a project at its next fold, like every other change (owner rule 2026-12-04). 0: none
-    # counted, or a frame stored before the field.
-    owner_removals: int = 0
 
 
 def text_digest(text: str) -> str:

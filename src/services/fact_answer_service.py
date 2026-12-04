@@ -161,16 +161,6 @@ class FactAnswerService(ChoiceHandlerPort):
                 return AnswerResult.NOT_OPEN
             return await self._write_answer(question, stored, kind, source, counter, context, zone, now)
 
-    async def _count_removal(self, account_id: str, question_id: str) -> None:
-        """The owner set the fact aside himself: one owner removal on the account, after the cache refresh. A project's
-        frozen prefix records the count but is not keyed by it, so the fact leaves a project at its next fold
-        (decisions/project_prefix_frozen_per_generation.md). A failed count is logged at ERROR; the answer stands."""
-        try:
-            await self._repo.count_owner_removal(account_id)
-        except Exception:
-            logger.error(f"[FactAnswer] question {question_id}: the removal was not counted; projects drop the fact at "
-                         f"their next fold", exc_info=True)
-
     def _answering(self, question_id: str) -> asyncio.Lock:
         """The lock of the question being answered; the entry goes with its last holder or waiter."""
         lock = self._answer_locks.get(question_id)
@@ -210,7 +200,6 @@ class FactAnswerService(ChoiceHandlerPort):
         await self._bio_cache.refresh_cache(owner_id=account_id)  # first: a later step may raise, the fact is already written
         if answer_closes_fact(kind, question):
             await self._note_set_aside(account_id, now)
-            await self._count_removal(account_id, question_id)
         await self._close(question, ClosedBy.OWNER, kind, source, None, now)
         await self._count(account_id, now, {counter: 1})
         logger.info(f"[FactAnswer] question {question_id} answered {kind.value} ({source}); applied")

@@ -24,10 +24,8 @@ class CabinetFactService:
             of `fact_id` (what the page showed); a newer text raises FactResolutionError.
         Effect: state invalidated, is_current True, valid_to and last_updated now; version unchanged; one
             `lifecycle_events` entry (actor "cabinet", reason "deleted in the Cabinet"). Then the biographical cache of
-            the account is refreshed (the refresher logs and swallows a refresh failure), so the fact leaves the prompt.
-            Then one owner removal is counted on the account (`count_owner_removal`; a project's prefix records the
-            count but is not keyed by it, so the fact leaves a project at its next fold); a failed count is logged at
-            ERROR.
+            the account is refreshed (the refresher logs and swallows a refresh failure), so the fact leaves the prompt
+            (a project's frozen prefix at its next fold, decisions/project_prefix_frozen_per_generation.md).
         Errors: a missing id raises ValueError; a fact of another account raises PermissionError, here or from the
             write's tenancy precondition on the stored account_id (a legacy or stray `owner_id`); FactResolutionError
             when the chain ends in a merge, has no successor or ends on a different text (`current_id` names that
@@ -52,10 +50,3 @@ class CabinetFactService:
                 if attempt == 2:
                     raise
         await self._bio_cache.refresh_cache(owner_id=account_id)
-        # The owner removed it himself: a project's frozen prefix drops it at its next request (counted after the
-        # refresh, decisions/project_prefix_frozen_per_generation.md). A failed count leaves the delete standing.
-        try:
-            await self._repo.count_owner_removal(account_id)
-        except Exception:
-            logger.error(f"[CabinetFacts] removal of {fact_id} not counted; projects drop it at their next fold",
-                         exc_info=True)

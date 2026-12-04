@@ -550,7 +550,7 @@ class SmartResponseAgent(BaseAgent):
 
     @staticmethod
     def _request_frame(request: LLMRequest, eff: _EffectiveExecution, generation: int, *,
-                       block_stamp: str = "", template_digest: str = "", owner_removals: int = 0) -> RequestFrame:
+                       block_stamp: str = "", template_digest: str = "") -> RequestFrame:
         """The parts of a project turn's request the fold and the cache keep-alive must send unchanged for their prefix
         to match the cache: the provider and model that ran, the thinking effort, the system prompt, the tools and the
         response schema, with the generation and its key (the key the system prompt carries), and the provider's
@@ -561,7 +561,7 @@ class SmartResponseAgent(BaseAgent):
             system_prompt=request.system_instruction or "", tools=copy.deepcopy(request.tools or []),
             response_schema=copy.deepcopy(request.response_schema), saved_at=datetime.now(timezone.utc),
             generation=generation, generation_key=request.turn_key or "", block_stamp=block_stamp,
-            template_digest=template_digest, owner_removals=owner_removals,
+            template_digest=template_digest,
             keepalive_s=eff.ctx.provider.cache_keepalive_s(request.model_name, eff.cache_lifetime))
 
     async def _project_context(self, history_session_id: Optional[str]):
@@ -613,22 +613,15 @@ class SmartResponseAgent(BaseAgent):
 
             # Biographical and skills are two independent reads — fetch concurrently.
             # Each keeps its own failure handling: biographical warns and degrades to [],
-            # _load_skills already degrades to [] internally. A project request also reads the account's count of
-            # the owner's own fact removals (recorded on its frame, not keyed) and notes a failed read: its prefix is
+            # _load_skills already degrades to [] internally. A project request notes a failed read: its prefix is
             # then the stored one, never a candidate built without the account's facts or skills (decisions/
             # project_prefix_frozen_per_generation.md).
             failed_reads: List[str] = []
-            owner_removals = 0
 
             async def _load_biographical() -> list:
-                nonlocal owner_removals
                 if not (account_id and self.repository):
                     return []
                 try:
-                    if project is not None:
-                        facts, owner_removals = await self.repository.get_biographical_context_and_removals(
-                            account_id)
-                        return facts
                     return await self.repository.get_biographical_context_cached(
                         owner_id=account_id,
                         limit=100
@@ -861,7 +854,7 @@ class SmartResponseAgent(BaseAgent):
                                tools=tools, response_schema=response_schema, thinking=eff.thinking_effort,
                                turn_key=turn_key),
                     eff, project.generation, block_stamp=project.stamp,
-                    template_digest=text_digest("".join(template_parts)), owner_removals=owner_removals)
+                    template_digest=text_digest("".join(template_parts)))
                 prefix = await project.prefixes.prefix_for(prompt_user_id, project.slug, candidate,
                                                            degraded=bool(failed_reads))
                 system_prompt, tools, response_schema = prefix.system_prompt, prefix.tool_list(), prefix.schema()

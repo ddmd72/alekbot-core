@@ -112,11 +112,10 @@ class ProjectSessionService:
 
     async def append_owner_turn(self, user_id: str, slug: str, *, turn_id: str, started_at: datetime, text: str,
                                 tool_activity: str, answer: str, prompt_tokens: Optional[int],
-                                prompt_text: Optional[str] = None,
                                 message_at: Optional[datetime] = None,
                                 text_parts: Sequence[str] = (),
                                 history_mark: Optional[int] = None) -> Optional[ProjectTurn]:
-        """Store an owner turn once per `turn_id` (the chat turn's id). `prompt_text` defaults to the tool activity
+        """Store an owner turn once per `turn_id` (the chat turn's id). Its `prompt_text` is the tool activity
         followed by the answer; `message_at` is the instant the turn's live user message was stamped with (None:
         unknown, the history then stamps the message with the turn's `created_at`); `text_parts` are the own words as
         the live message's parts when there were several, `text` being them joined (`owner_words`); `history_mark` is
@@ -126,8 +125,7 @@ class ProjectSessionService:
         return await self._append(user_id, slug, turn_id, ProjectTurnDraft(
             kind=TurnKind.OWNER, created_at=_now(), started_at=started_at, text=text, tool_activity=tool_activity,
             answer=answer, prompt_tokens=prompt_tokens, message_at=message_at, text_parts=list(text_parts),
-            history_mark=history_mark,
-            prompt_text=build_turn_prompt_text(tool_activity, answer) if prompt_text is None else prompt_text))
+            history_mark=history_mark, prompt_text=build_turn_prompt_text(tool_activity, answer)))
 
     async def append_unanswered_owner_turn(self, user_id: str, slug: str, *, turn_id: str, started_at: datetime,
                                            text: str, reason: str,
@@ -153,8 +151,7 @@ class ProjectSessionService:
             author_display_name=author_display_name, text=text, prompt_text=prompt_text))
 
     async def append_background_turn(self, user_id: str, slug: str, *, turn_id: str, text: str, tool_activity: str,
-                                     answer: str, prompt_tokens: Optional[int],
-                                     prompt_text: Optional[str] = None, sent_text: str = "",
+                                     answer: str, prompt_tokens: Optional[int], sent_text: str = "",
                                      message_at: Optional[datetime] = None) -> Optional[ProjectTurn]:
         """Store a background run into the project session (a reminder) once per `turn_id` (the run's fire key);
         not owner activity. `sent_text` is the user message exactly as the run sent it and `message_at` the instant it
@@ -163,7 +160,7 @@ class ProjectSessionService:
         return await self._append(user_id, slug, turn_id, ProjectTurnDraft(
             kind=TurnKind.BACKGROUND, created_at=_now(), text=text, tool_activity=tool_activity, answer=answer,
             prompt_tokens=prompt_tokens, sent_text=sent_text, message_at=message_at,
-            prompt_text=build_turn_prompt_text(tool_activity, answer) if prompt_text is None else prompt_text))
+            prompt_text=build_turn_prompt_text(tool_activity, answer)))
 
     async def save_request_frame(self, user_id: str, slug: str, frame: RequestFrame) -> bool:
         """Keep the request frame of an owner turn (§5.5); `frame.owner_seq` is the stored turn's seq. A frame of an

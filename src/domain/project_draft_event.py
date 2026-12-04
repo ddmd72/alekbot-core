@@ -155,9 +155,7 @@ def change_lines(draft: ProjectDraft, result: DraftEventResult, outcome: str) ->
                 f"are unchanged."]
     if isinstance(payload, OwnerTextPayload):
         part = "rules" if draft.kind is ProjectDraftKind.RULES else payload.heading
-        when = ("in force once the fold now running is cut" if outcome == SaveOutcome.SAVED_NEXT_FOLD.value
-                else "in force from this turn on")
-        return [f"Project {slug}: the drafted {part} text is saved, {when}."]
+        return [f"Project {slug}: the drafted {part} text is saved, in force from this turn on."]
     return [f"The {draft.kind.value} proposal of project {slug} was saved."]
 
 
