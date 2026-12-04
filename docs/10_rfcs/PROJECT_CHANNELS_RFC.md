@@ -613,8 +613,11 @@ fresh and skips an inactive user (`tests/unit/test_locked_user_entry_points.py`)
   `fold_no_frame`) answers 200 `stale_frame` with nothing called, stored or written; the next owner turn saves a frame
   that resolves, and its own trigger folds.
 - *The check failure goes back as a block.* The second call carries a `check_failures` block (the last block of
-  `FOLD_BLOCK_ORDER`); a second failure stores and writes nothing and answers 503 under the delivery cap
-  (`MAX_FOLD_DELIVERIES`, then 200 `failed`).
+  `FOLD_BLOCK_ORDER`); a second failure stores and writes nothing and answers 200 `failed` at once: a redelivery would
+  pay the whole fold again, blind to what was wrong. Likewise an answer that is no fold object after the agent's own
+  retry. 503 under the delivery cap (`MAX_FOLD_DELIVERIES`) is left to a provider error or a timeout.
+- *No cache write on the fold's tail.* The fold message is request-local: on Claude it carries no breakpoint, and the
+  request reads the cached history at the breakpoints the owner's turns wrote; nothing after them is written (§5.4).
 - *Inputs and re-apply.* The pending fold stores the generation of every file it read (`run_inputs`) and the log lines
   of its base computation; a redelivery recomputes from those versions, never from the live files, and keeps a record
   per path (`landed`, `skipped`, extra log lines). Order: `state.md`, the registries, the notes, then `log.md` last

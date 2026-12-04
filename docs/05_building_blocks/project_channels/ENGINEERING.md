@@ -273,11 +273,18 @@ runner is `ProjectFoldTask`; its module docstring is the authoritative flow. In 
    make the call: `ProjectFoldAgent` resends the stored request frame with the session's history rendered as Smart
    reads it and appends one keyed user message (`render_fold_message`: the `OUTPUT_FORMAT_PROJECT_FOLD` token and the
    blocks code builds). The fold object travels as JSON text inside Smart's `full_response`. A frame whose
-   provider or model no longer matches the project's setting is refused (`stale_frame`); nothing is called.
+   provider or model no longer matches the project's setting is refused (`stale_frame`); nothing is called. The fold
+   message is request-local (`Message.request_local`): Claude puts no cache breakpoint on it (nothing reads it after
+   the cut) and reads the history at the last two stored user messages, where the owner's turns wrote it
+   (`tests/unit/agents/test_project_fold_cache_wire.py`).
 4. `apply_fold` merges and checks (`dropped_headings`: every module section heading the composed template no longer
    holds, `ProjectPackages.module_headings`, so a detached module's sections leave `state.md` here and their ids are
    not counted as vanished); a failed check goes back once as a `check_failures` block, a second failure stores
-   nothing.
+   nothing and answers `failed` (200): a refused answer, or one that is no fold object, never asks Cloud Tasks for
+   another delivery (only a provider error or a timeout does). Code holds what it can of the shape: an item's text
+   loses a leading copy of its own id, and a log entry may be `{date, tag, text}`, rendered in the template's line
+   format before the checks read it. The delivery is one `project_fold.delivery` span, ERROR when it ends `failed`;
+   the log names the failed checks by code only.
 5. The checked output is stored as the pending fold (`save_pending_fold`, first fold of a generation wins; on a closed
    project only an output marked `closing`, so a fold whose call began before the close stores nothing), then the
    writes: `state.md`, the registries, the notes, `log.md` last, then the archive, then `commit_cut` with the new
