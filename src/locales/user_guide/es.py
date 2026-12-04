@@ -23,6 +23,129 @@ _WHY = GuideSection(id="why", emoji="🧭", title="Para qué sirve esta página"
         "comandos."),
 ))
 
+_CONNECT_SLACK_DM = GuideSubsection(id="slack-dm", title="Mensajes directos en Slack", blocks=(
+    Paragraph(
+        "Es tu conversación principal con el bot. Aquí no hay nada que añadir: los mensajes directos funcionan desde "
+        "el primer momento."),
+    Steps((
+        "En Slack, busca el bot por su nombre: con el buscador o en la lista de aplicaciones de la barra lateral.",
+        "Abre tus mensajes directos con él y escribe cualquier cosa.",
+        "Si el bot responde (en inglés) que primero tienes que registrarte, abre el Cabinet, entra con Google y "
+        "vincula tu cuenta de Slack: Cabinet → Ajustes → Conexiones, la fila «Telegram, Slack, teléfono». El Cabinet "
+        "te pide tu ID de miembro de Slack: la respuesta del bot ya lo muestra.",
+    )),
+    Paragraph("Cómo funciona el historial de este chat: ver Los chats."),
+))
+
+_CONNECT_SLACK_CHANNELS = GuideSubsection(id="slack-channels", title="Canales de Slack", blocks=(
+    Paragraph(
+        "El bot solo oye un canal de Slack si es miembro de él, y eres tú quien lo hace entrar. Lo necesitas, por "
+        "ejemplo, para el canal privado de un proyecto (ver Proyectos)."),
+    Steps((
+        "Abre el canal, o créalo: por ejemplo, un canal privado «garden-shed».",
+        "Añade el bot de una de estas dos formas. O envías `/invite @BOTNAME` en el canal (BOTNAME es el nombre del "
+        "bot en tu Slack), o abres los ajustes del canal (pulsa en su nombre), vas a la pestaña de integraciones "
+        "(**Integrations** en un Slack en inglés), pulsas el botón para añadir aplicaciones (**Add apps**) y eliges "
+        "el bot.",
+        "Mira la cabecera del canal: el bot ya tiene que estar entre los miembros. Si la cabecera sigue mostrando "
+        "**1** miembro, ese miembro eres tú, y el bot todavía no está.",
+        "Escribe en el canal. El bot responde.",
+    )),
+    Paragraph(
+        "**Una mención con @ no añade el bot.** Escribir `@BOTNAME` en un canal donde el bot no está no le llega: "
+        "Slack no le pasa el mensaje, y el bot se queda callado. Primero añádelo, luego escribe."),
+))
+
+_CONNECT_SLASH = GuideSubsection(id="slash-commands", title="Comandos con barra en Slack", blocks=(
+    Paragraph(
+        "Los comandos como `/geo` funcionan desde cualquier chat de Slack, incluso desde un canal donde el bot no "
+        "está. Pero la respuesta **siempre llega a tus mensajes directos con el bot**, no adonde escribiste el "
+        "comando. Así ninguna respuesta pensada para ti queda a la vista de otras personas."),
+    Paragraph(
+        "Por eso, que `/geo` funcione no significa que el bot esté en ese canal: un mensaje normal allí puede quedarse "
+        "sin respuesta."),
+    Paragraph(
+        "No todos los comandos tienen forma con barra: solo los que Slack sugiere cuando escribes `/`. Todos los demás "
+        "escríbelos con `$` (la lista: `$help`)."),
+))
+
+_CONNECT_PRIMARY = GuideSubsection(id="primary", title="El chat principal", blocks=(
+    Paragraph(
+        "El chat principal es donde el bot escribe cuando no le has preguntado nada: recordatorios, resúmenes de la "
+        "mañana, avisos. Hay un solo chat principal para las dos aplicaciones de mensajería."),
+    Steps((
+        "Abre el chat donde quieres recibir los avisos. Normalmente son tus mensajes directos con el bot en Slack, o "
+        "tu chat con él en Telegram.",
+        "Envía `$primary`.",
+        "El bot confirma que los avisos llegan ahora aquí.",
+    )),
+    Paragraph(
+        "Mientras no elijas un chat principal, el bot escribe donde le escribiste por última vez. Un canal vinculado "
+        "a un agente o a un proyecto no puede ser el chat principal. Sin chat principal no se puede crear un "
+        "proyecto."),
+))
+
+_CONNECT_TELEGRAM = GuideSubsection(id="telegram", title="Telegram", blocks=(
+    Paragraph(
+        "En Telegram el bot trabaja en tu **chat privado** con él. La memoria, los recordatorios, los archivos, los "
+        "mensajes de voz y los comandos con `$` funcionan igual que en Slack."),
+    Steps((
+        "Busca el bot en Telegram por su nombre y abre el chat.",
+        "Escribe cualquier mensaje.",
+        "Si el bot responde (en inglés) que primero tienes que registrarte, su respuesta incluye tu ID de Telegram. "
+        "Vincúlalo (Cabinet → Ajustes → Conexiones, la fila «Telegram, Slack, teléfono») y vuelve a escribir al bot.",
+    )),
+    Paragraph("Los chats de grupo no son compatibles: habla con el bot solo en tu chat privado."),
+    Paragraph(
+        "Los proyectos y los comandos con barra solo existen en Slack (ver Proyectos). En Telegram escribe los "
+        "comandos con `$`, por ejemplo `$primary` o `$help`. En lugar de `$geo`, envía tu ubicación: el menú 📎, "
+        "luego Ubicación."),
+))
+
+_CONNECT_PROBLEMS = GuideSubsection(id="problems", title="Si algo no va bien", blocks=(
+    Table(
+        headers=("Señal", "Qué hacer"),
+        rows=(
+            ("El bot no dice nada en un canal",
+             "Mira los miembros del canal. Si el bot no está, añádelo: `/invite @BOTNAME`, o los ajustes del canal, "
+             "la pestaña de integraciones, añadir aplicaciones"),
+            ("Mencioné al bot y no dice nada",
+             "Una mención no añade el bot a un canal. Primero añádelo"),
+            ("La respuesta llegó a mis mensajes directos, no al canal",
+             "Era un comando con barra (`/geo`): siempre responde en tus mensajes directos con el bot"),
+            ("El bot respondió que primero tengo que registrarme",
+             "Entra en el Cabinet y vincula esta cuenta: Cabinet → Ajustes → Conexiones"),
+            ("Un recordatorio llegó a otro sitio", "Envía `$primary` en el chat donde quieres recibirlos"),
+            ("`$project` no funciona en Telegram", "Los proyectos solo existen en Slack"),
+        ),
+    ),
+))
+
+_CONNECT = GuideSection(id="connect", emoji="🔌", title="Conectar el bot: Slack y Telegram", summary=(
+    "El bot solo oye los chats de los que es miembro. Los mensajes directos con él funcionan desde el primer "
+    "momento. A un canal de Slack lo añades tú: una mención con @ no lo añade. En Telegram, solo el chat privado."),
+    blocks=(
+    Paragraph(
+        "**La regla principal.** El bot no lee todo Slack. Solo ve los chats a los que lo añadieron. Si el bot no está "
+        "entre los miembros de un canal, se queda callado, escribas lo que escribas allí."),
+    Paragraph(
+        "**Quién puede hablar con el bot.** Solo una persona cuyo correo está en la lista de acceso y que ha entrado "
+        "una vez en el Cabinet con Google. Ahí mismo (Cabinet → Ajustes → Conexiones, la fila «Telegram, Slack, "
+        "teléfono») se vinculan contigo tus cuentas de Slack y Telegram, y por ese vínculo te reconoce el bot. A "
+        "cualquier otra persona, tanto en Slack como en Telegram, el bot solo le responde (en inglés) que primero tiene "
+        "que registrarse, con un enlace al Cabinet y su propio ID de Slack o de Telegram, el que debe dar a quien la "
+        "añade en el Cabinet. "
+        "Una persona nueva consigue acceso así: el administrador añade su correo a la lista, y luego ella entra en el "
+        "Cabinet y vincula su Slack o su Telegram."),
+), parts=(
+    _CONNECT_SLACK_DM,
+    _CONNECT_SLACK_CHANNELS,
+    _CONNECT_SLASH,
+    _CONNECT_PRIMARY,
+    _CONNECT_TELEGRAM,
+    _CONNECT_PROBLEMS,
+))
+
 _MEMORY = GuideSection(id="memory", emoji="🧠", title="Cómo funciona la memoria: dónde se guarda cada cosa", summary=(
     "El bot tiene dos tipos de memoria. **El historial del chat** es corto, y cada chat tiene el suyo. **La "
     "memoria a largo plazo** (los hechos sobre ti) es común a todos los chats, pero se llena solo a partir de "
@@ -226,7 +349,7 @@ _PROJECTS_BY_TALKING = GuideSubsection(id="by-talking", title="Hablando (lo más
     Steps((
         "Crea en Slack un canal **privado** nuevo para este trabajo. No uno público, no uno compartido con otra "
         "organización y no una conversación de grupo.",
-        "Invita allí al bot.",
+        "Invita allí al bot (ver Conectar el bot › Canales de Slack).",
         "Escribe con tus palabras de qué trabajo se trata: «para junio quiero montar en el jardín un cobertizo seco "
         "que cierre con llave; el permiso ya lo tengo».",
         "El bot enviará la propuesta entera: un nombre corto, el tipo, los módulos, el brief y el modelo con su "
@@ -433,7 +556,7 @@ _PROJECTS_FINISH = GuideSubsection(id="finish", title="Cómo terminar", blocks=(
         "mover o cancelar.",
     )),
     Paragraph(
-        "Para volver a abrirlo: crea un canal, invita al bot y di «este canal es para el proyecto del cobertizo». El "
+        "Para volver a abrirlo: crea un canal, invita al bot (ver Conectar el bot › Canales de Slack) y di «este canal es para el proyecto del cobertizo». El "
         "bot ofrecerá el botón «Abrir aquí». Un proyecto cerrado no se puede borrar."),
 ))
 
@@ -499,7 +622,7 @@ _PROJECTS_PHRASES = GuideSubsection(id="phrases", title="Qué decirle al bot", b
 _PROJECTS_RECIPE_SHED = GuideSubsection(id="recipe-shed", title="Un cobertizo en el jardín: un objetivo desde cero hasta el primer paso", blocks=(
     Steps((
         "En el chat principal envía `$primary`, si aún no lo has hecho.",
-        "Crea un canal privado «garden-shed» e invita al bot.",
+        "Crea un canal privado «garden-shed» e invita al bot (ver Conectar el bot › Canales de Slack).",
         "Escribe: «ya tengo el permiso para el cobertizo. Para junio quiero un cobertizo seco que esté en pie y "
         "cierre con llave; el tejado tiene que estar hecho antes de las lluvias».",
         "Revisa la propuesta (el tipo «objetivo», el brief, el modelo, el precio) y pulsa «Crear el proyecto aquí».",
@@ -522,7 +645,8 @@ _PROJECTS_RECIPE_RETURN = GuideSubsection(id="recipe-return", title="Volver desp
 
 _PROJECTS_RECIPE_GARDEN = GuideSubsection(id="recipe-garden", title="El huerto comunitario: un área con los vecinos", blocks=(
     Steps((
-        "Crea un canal privado «community-garden», invita al bot y envía `$project community-garden area`.",
+        "Crea un canal privado «community-garden», invita al bot (ver Conectar el bot › Canales de Slack) "
+        "y envía `$project community-garden area`.",
         "Di: «este es nuestro huerto comunitario con Kim y Jordan. Aquí está el plan de la temporada 2026/27: el "
         "bancal norte, las rosas en marzo».",
         "El bot propondrá un estándar (qué significa «el huerto está en orden») y revisiones periódicas. Corrígelos "
@@ -545,7 +669,8 @@ _PROJECTS_RECIPE_CLOSE = GuideSubsection(id="recipe-close", title="Cerrar y volv
     Steps((
         "En el canal del proyecto di: «cierra el proyecto, objetivo cumplido», y pulsa «Cerrar proyecto».",
         "En el chat principal responde qué hacer con los recordatorios que le quedan al proyecto.",
-        "Un año después quieres volver: crea un canal, invita al bot, di «este canal es para el proyecto del "
+        "Un año después quieres volver: crea un canal, invita al bot (ver Conectar el bot › Canales de Slack), "
+        "di «este canal es para el proyecto del "
         "cobertizo» y pulsa «Abrir aquí».",
     )),
 ))
@@ -874,7 +999,7 @@ _COMMANDS = GuideSection(id="commands", emoji="⌨️", title="Chuleta de comand
 GUIDE = UserGuide(
     language="es",
     title="Cómo trabajar con el bot: buenas prácticas",
-    sections=(_WHY, _MEMORY, _CHATS, _PROJECTS, _SKILLS, _WORKSPACE, _CASES, _WORKERS, _SEARCH, _IMPROVE, _COMMANDS),
+    sections=(_WHY, _CONNECT, _MEMORY, _CHATS, _PROJECTS, _SKILLS, _WORKSPACE, _CASES, _WORKERS, _SEARCH, _IMPROVE, _COMMANDS),
     chrome=GuideChrome(
         back_to_cabinet="Volver al Cabinet",
         contents="Contenido",
@@ -883,7 +1008,7 @@ GUIDE = UserGuide(
         file_link_line="La misma guía como página, más fácil de leer: {url}",
         home="Inicio",
         search="Buscar en la guía",
-        lead=("Respuestas sobre cómo usar el bot. Empieza por cuatro pasos, o encuentra tu caso más abajo o con la "
+        lead=("Respuestas sobre cómo usar el bot. Empieza por cinco pasos, o encuentra tu caso más abajo o con la "
               "búsqueda."),
         start_here="Empieza aquí",
         i_want="Quiero…",
@@ -910,6 +1035,8 @@ GUIDE = UserGuide(
                         "enseguida.")),
         GuideLink(to="workspace", title="Pídele que guarde las cosas",
                   text="«Anota esto en un archivo», «cada domingo, recuérdame…» — con palabras sencillas."),
+        GuideLink(to="connect", title="Conecta el bot a tus chats",
+                  text="Los mensajes directos funcionan enseguida; a un canal de Slack añades el bot tú."),
         GuideLink(to="commands", title="Configúralo en el Cabinet",
                   text="El idioma, la zona horaria, el correo, el Drive y un vistazo a lo que el bot recuerda."),
     ),
@@ -921,6 +1048,8 @@ GUIDE = UserGuide(
                     answer="Abre el Cabinet, la pestaña Memoria: borra el hecho o corrígelo."),
         QuickAnswer(to="projects/why", question="Llevar un trabajo largo durante semanas",
                     answer="Empieza un proyecto: un canal privado de Slack y «quiero un proyecto sobre…»."),
+        QuickAnswer(to="connect/slack-channels", question="Añadir el bot a un canal de Slack",
+                    answer="Envía `/invite @BOTNAME` en el canal. Una mención con @ no lo añade."),
         QuickAnswer(to="skills", question="Dejar de explicar lo mismo",
                     answer="Después de la primera vez, di «conviértelo en una habilidad»."),
         QuickAnswer(to="workspace", question="Un recordatorio que hace el trabajo",
