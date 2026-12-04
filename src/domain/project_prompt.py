@@ -10,7 +10,7 @@ Public interface:
     recent_log_tail(log_text, max_chars=LOG_TAIL_MAX_CHARS) -> str
     render_project_block(slug, skill_text, rules_text, state_snapshot, nonce, *, generation, recent_log="", title=None,
                          aliases=()) -> str
-    project_turn_note_header(slug, *, has_skill, parts, tool_result_choices=False) -> str     # the text the provenance key wraps
+    project_turn_note_header(slug, *, has_skill, tool_result_choices=False) -> str     # the text the provenance key wraps
 """
 import re
 from typing import List, Optional, Sequence
@@ -23,8 +23,6 @@ PROJECT_RULES_FILE = "rules.md"
 # retired items are at hand without the whole log (older lines stay in log.md and the archive).
 LOG_TAIL_MAX_CHARS = 3000
 _SESSION_HEADING = "## Session"
-_REMINDERS_PART = "active_reminders {"
-_FACTS_PART = "query_specific_context:"
 
 
 def project_rules_path(slug: str) -> str:
@@ -167,19 +165,12 @@ def render_project_block(slug: str, skill_text: str, rules_text: str, state_snap
     return "\n".join(lines)
 
 
-def project_turn_note_header(slug: str, *, has_skill: bool, parts: Sequence[str],
-                             tool_result_choices: bool = False) -> str:
-    """The code-written heading of the turn note, the one text the provenance key wraps. It names only the sections the
-    turn has (reminders, facts found for the message) and mentions the project skill only when the block holds one. `tool_result_choices` (the Claude tools path with the
-    tool-result selection on) adds that field's note, so the turn has one keyed note, not two."""
-    names = []
-    if any(p.startswith(_REMINDERS_PART) for p in parts):
-        names.append("your reminders")
-    if any(p.startswith(_FACTS_PART) for p in parts):
-        names.append("facts found for this message")
+def project_turn_note_header(slug: str, *, has_skill: bool, tool_result_choices: bool = False) -> str:
+    """The code-written heading of the turn note, the one text the provenance key wraps. It names the project, mentions
+    the project skill only when the block holds one, and with `tool_result_choices` (the Claude tools path with the
+    tool-result selection on) adds that field's note, so the turn has one keyed note, not two. A project turn carries
+    no reminders and no facts found for the message (the main chat's, PROJECT_CHANNELS_RFC §5.1), so it names none."""
     text = f"This turn's context (project {slug})."
-    if names:
-        text += f" Below: {' and '.join(names)}."
     if has_skill:
         text += " The procedure in force for this project is project_skill in your instructions."
     if tool_result_choices:

@@ -611,8 +611,10 @@ class SmartResponseAgent(BaseAgent):
             # A project's key is drawn once and stored on its record (PROJECT_CHANNELS_RFC §5.3): a key per turn would
             # change the system prompt every turn. Local only: never self.*, never message.context or engine context.
             turn_key = project.provenance_key if project else self._turn_key_source()
-            enriched_context = message.context.get("enriched_context")
-            agent_notes = message.context.get("agent_notes") or []
+            # Router's memory search and the owner's reminders list are the main chat's: a project request carries
+            # neither, whoever put them on the context (owner decision 2026-12-04; PROJECT_CHANNELS_RFC §5.1).
+            enriched_context = None if project_mode else message.context.get("enriched_context")
+            agent_notes = [] if project_mode else (message.context.get("agent_notes") or [])
             prompt_user_id = self.user_id or user_id
 
             # Biographical and skills are two independent reads — fetch concurrently.
@@ -829,7 +831,7 @@ class SmartResponseAgent(BaseAgent):
             if project and (turn_parts or project.has_skill or choice_note):
                 # The per-turn parts end the last user message, keyed: the system prompt and the history before
                 # stay the same between turns (PROJECT_CHANNELS_RFC §5.3). In memory only, never stored.
-                header = project_turn_note_header(project.slug, has_skill=project.has_skill, parts=turn_parts,
+                header = project_turn_note_header(project.slug, has_skill=project.has_skill,
                                                   tool_result_choices=choice_note)
                 end_last_user_message(keyed_header(header, turn_parts, turn_key))
 
