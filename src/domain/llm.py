@@ -205,6 +205,11 @@ class Message(BaseModel):
     parts: List[MessagePart]
     raw_content: Any = None
     created_at: float = Field(default_factory=time.time)
+    # A message of THIS request alone, which no later request re-sends (the fold's final message and its repair
+    # rounds, PROJECT_CHANNELS_RFC §5.5): a cache write on it would never be read, so the adapters place no cache
+    # breakpoint on it and the multi-turn breakpoints go on the user messages before it. In memory only: never dumped,
+    # never stored; set by the fold only, so every other request is unchanged.
+    request_local: bool = Field(default=False, exclude=True)
 
 
 def own_words_end(message: Message) -> Optional[int]:

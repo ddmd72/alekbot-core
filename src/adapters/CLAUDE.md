@@ -90,6 +90,10 @@ mocks cannot detect translation regressions) + contract validators in
   cached prefix up only at the request's own breakpoints); every user item of such a request has list content.
   Breakpoints only with caching on and a model of `_DEPRECATED_RETENTION_PREFIXES`. Grok lifts the anchor part whole and
   keeps the notes as trailing parts; Gemini renders them in order. A request with no mark is laid out as before.
+- **Request-local messages (the project fold only, `Message.request_local`).** A message no later request re-sends
+  (the fold's final message): ClaudeAdapter leaves it out of the multi-turn breakpoints, which then go on the last two
+  user messages before it (positions the owner's turns already wrote: read, never written). A write on it would be
+  read by nothing. The other adapters place no breakpoint on an unmarked request, so they ignore it.
 - **Prefill-only requests and keep-alive intervals (the project cache keep-alive,
   `decisions/project_cache_keepalive.md`).** `LLMRequest.prefill_only`: ClaudeAdapter sends `max_tokens` 1 on its one call site,
   `messages.stream` (0, the API's pre-warm form, is refused with `stream`; 1 with adaptive thinking was probed live,
