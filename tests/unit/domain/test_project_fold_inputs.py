@@ -171,6 +171,13 @@ def test_archive_turns_map_kinds_and_use_full_tool_activity():
     assert out[5].text == "Reminder handled."
 
 
+def test_archive_turns_follow_the_history_order_not_the_seq_order():
+    """An owner turn stored after a background turn that landed while it ran (its history mark is below that
+    turn's seq) comes before it in the history, and the archive shows the session in that order."""
+    turns = [_turn(1), _turn(2, TurnKind.BACKGROUND), _turn(3, history_mark=2)]
+    assert [a.seq for a in archive_turns(turns)] == [1, 1, 3, 3, 2, 2]
+
+
 def test_session_seqs_are_kept_turns_then_the_active_range():
     state = ProjectSessionState(generation=2, active_from_seq=6, kept_seqs=[2, 4], next_seq=12)
     assert session_seqs_for(state, 10) == [2, 4, 6, 7, 8, 9]

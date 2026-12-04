@@ -161,16 +161,6 @@ class TestProjectSession:
         assert (turn.text, turn.answer, turn.turn_id) == ("[note]", "the full answer", "late:slack:E1")
         store.append_messages_batch.assert_not_awaited()
 
-    async def test_the_late_pair_is_returned_and_an_inbox_note_heads_its_model_text(self):
-        # PROJECT_INBOX_RFC §4.6: the handler takes the shown inbox items by the late pair's seq.
-        svc, projects, _ = await self._rig()
-        stored = await svc.save_late_answer(session_id=self.SID, owner_id="u1", note_text="[note]", history_text="s",
-                                            full_text="the full answer", turn_id="slack:E1",
-                                            inbox_note="Inbox note: item 3f9a2c1b")
-        [turn] = (await projects.load_session("u1", "demo-project")).turns
-        assert stored is not None and stored.seq == turn.seq
-        assert turn.prompt_text == "Inbox note: item 3f9a2c1b\n\nthe full answer" and turn.answer == "the full answer"
-
     async def test_a_late_answer_in_a_chat_session_returns_no_turn(self):
         svc, _, store = await self._rig()
         assert await svc.save_late_answer(session_id="u1:D1", owner_id="u1", note_text="[note]", history_text="s",

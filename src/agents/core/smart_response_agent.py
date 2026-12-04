@@ -66,6 +66,7 @@ from ...domain.project import (
     ProjectExecutionSetting,
     RequestFrame,
     parse_project_session_id,
+    text_digest,
 )
 from ...domain.project_inbox import (
     INBOX_SHOWN_METADATA_KEY, SHOW_MAX, InboxItem, InboxShown, items_from_context,
@@ -75,8 +76,9 @@ from ...domain.project_inbox_texts import INBOX_HEADER, inbox_lines, inbox_note
 from ...domain.project_proposal import ProjectPlaceKind
 from ...domain.project_prompt import project_turn_note_header
 from ...domain.project_turn_keys import (
-    LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY,
-    TOOL_ACTIVITY_METADATA_KEY, TOOL_ACTIVITY_PROMPT_METADATA_KEY,
+    HISTORY_MARK_METADATA_KEY, HISTORY_NEXT_SEQ_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY,
+    REQUEST_FRAME_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY,
+    TOOL_ACTIVITY_PROMPT_METADATA_KEY,
 )
 from ...domain.tool_history import sanitize_tool_history
 from ...domain.project_tool_activity import (
@@ -109,6 +111,7 @@ from ...domain.project_draft import DraftOrigin
 
 if TYPE_CHECKING:
     from ...services.history_summary_service import HistorySummaryService
+    from ...services.project_prefix_service import ProjectPrefix
     from ...services.project_prompt_service import ProjectPromptService
     from ...services.project_text_service import ProjectTextService
     from ...services.project_management_service import ProjectManagementService
@@ -552,7 +555,8 @@ class SmartResponseAgent(BaseAgent):
         return ExecutionOverride.for_context(ctx, setting.thinking_effort, pinned=True)
 
     @staticmethod
-    def _request_frame(request: LLMRequest, eff: _EffectiveExecution, generation: int) -> RequestFrame:
+    def _request_frame(request: LLMRequest, eff: _EffectiveExecution, generation: int, *,
+                       block_stamp: str = "", template_digest: str = "", owner_removals: int = 0) -> RequestFrame:
         """The parts of a project turn's request the fold and the cache keep-alive must send unchanged for their prefix
         to match the cache: the provider and model that ran, the thinking effort, the system prompt, the tools and the
         response schema, with the generation and its key (the key the system prompt carries), and the provider's
@@ -562,7 +566,8 @@ class SmartResponseAgent(BaseAgent):
             owner_seq=0, provider=eff.ctx.provider_name, model=request.model_name, thinking_effort=request.thinking,
             system_prompt=request.system_instruction or "", tools=copy.deepcopy(request.tools or []),
             response_schema=copy.deepcopy(request.response_schema), saved_at=datetime.now(timezone.utc),
-            generation=generation, generation_key=request.turn_key or "",
+            generation=generation, generation_key=request.turn_key or "", block_stamp=block_stamp,
+            template_digest=template_digest, owner_removals=owner_removals,
             keepalive_s=eff.ctx.provider.cache_keepalive_s(request.model_name, eff.cache_lifetime))
 
     async def _project_context(self, history_session_id: Optional[str]):
@@ -612,21 +617,33 @@ class SmartResponseAgent(BaseAgent):
 
             # Biographical and skills are two independent reads — fetch concurrently.
             # Each keeps its own failure handling: biographical warns and degrades to [],
-            # _load_skills already degrades to [] internally.
+            # _load_skills already degrades to [] internally. A project request also reads the account's count of
+            # the owner's own fact removals (its prefix key) and notes a failed read: its prefix is then the stored
+            # one, never a candidate built without the account's facts or skills (decisions/
+            # project_prefix_frozen_per_generation.md).
+            failed_reads: List[str] = []
+            owner_removals = 0
+
             async def _load_biographical() -> list:
+                nonlocal owner_removals
                 if not (account_id and self.repository):
                     return []
                 try:
+                    if project is not None:
+                        facts, owner_removals = await self.repository.get_biographical_context_and_removals(
+                            account_id)
+                        return facts
                     return await self.repository.get_biographical_context_cached(
                         owner_id=account_id,
                         limit=100
                     )
                 except Exception as e:
                     logger.warning(f"🧠 [SmartResponseAgent] Failed to load biographical: {e}")
+                    failed_reads.append("facts")
                     return []
 
             cached_biographical, skills = await asyncio.gather(
-                _load_biographical(), self._load_skills(prompt_user_id)
+                _load_biographical(), self._load_skills(prompt_user_id, failed_out=failed_reads)
             )
 
             biographical_facts = self.prompt_builder.merge_enriched_context_with_biographical(
@@ -644,8 +661,9 @@ class SmartResponseAgent(BaseAgent):
 
             email_for_triage = message.context.get("email_for_triage")
             extra_static_blocks = None
+            email_block: Optional[str] = None
             if email_for_triage:
-                extra_static_blocks = [
+                email_block = (
                     "email_for_triage {\n"
                     + EXTERNAL_REMINDER
                     + "\n"
@@ -655,12 +673,18 @@ class SmartResponseAgent(BaseAgent):
                         label="daily email review",
                     )
                     + "\n}"
-                ]
+                )
+                if not project_mode:
+                    # The main chat keeps it in the system prompt, as before. A project request sends it as a
+                    # turn-local part after the own words (below): the system prompt is the generation's prefix (§5.3).
+                    extra_static_blocks = [email_block]
             prompt_extra: Dict[str, Any] = {}
             if project:
                 extra_static_blocks = [*(extra_static_blocks or []), project.block]
                 turn_parts: List[str] = []
                 prompt_extra["turn_parts_out"] = turn_parts
+                template_parts: List[str] = []    # the tokens' text the prompt was built from (the prefix key)
+                prompt_extra["template_out"] = template_parts
 
             system_prompt = await self.prompt_builder.build_for_agent(
                 agent_type=_PROJECT_PROMPT_PROFILE if project else _PROMPT_PROFILE,
@@ -682,12 +706,14 @@ class SmartResponseAgent(BaseAgent):
                 clock.snapshot_at = time.time()
 
             current_message_parts = message.context.get("current_message_parts", [])
+            history_marks: Dict[str, int] = {}
             conversation_history = await self._load_conversation_context(
                 session_store=self.session_store,
                 session_id=history_session_id or session_id,
                 current_message_parts=current_message_parts,
                 context_window=self.chat_history_window,
                 history_window=history_window,
+                marks_out=history_marks if project_mode else None,
             )
             # The instant the live user message is stamped with: a project turn stores it, so the next turn's history
             # renders the same stamp and re-sends this message's bytes (PROJECT_CHANNELS_RFC §5.3).
@@ -824,11 +850,33 @@ class SmartResponseAgent(BaseAgent):
                 local_tools[CANCEL_LONG_TURN_TOOL] = make_cancel_long_turn_handler(
                     self.long_turn_registry, prompt_user_id, running)
 
+            if email_block and project_mode and clean_history and clean_history[-1].role == "user":
+                # The daily email review in a workroom: the emails are this run's input, after the own words (§5.3).
+                end_last_user_message(email_block)
+
             if not choice_note_in_turn_note and choice_note:
                 # No project block to carry it (a project turn without a project prompt): the same note, standalone.
                 end_last_user_message(wrap_system(TOOL_RESULT_CHOICES_NOTE, turn_key))
 
-            clean_history = self._with_turn_event(clean_history, message, turn_key)
+            clean_history = self._with_turn_event(clean_history, message, turn_key, turn_local=project_mode)
+
+            response_schema = self._response_schema_for(
+                select_tool_results, project_full=history_window == HISTORY_WINDOW_FULL)
+            prefix: Optional["ProjectPrefix"] = None
+            if project is not None and project.prefixes is not None:
+                # One prefix per generation, whoever runs the request (§5.3; decisions/
+                # project_prefix_frozen_per_generation.md): what was just assembled is only the candidate; the request
+                # sends the generation's stored prefix when its key matches, else this one, stored first-writer-wins.
+                candidate = self._request_frame(
+                    LLMRequest(model_name=eff.ctx.model_name, system_instruction=system_prompt, messages=[],
+                               tools=tools, response_schema=response_schema, thinking=eff.thinking_effort,
+                               turn_key=turn_key),
+                    eff, project.generation, block_stamp=project.stamp,
+                    template_digest=text_digest("".join(template_parts)), owner_removals=owner_removals)
+                prefix = await project.prefixes.prefix_for(prompt_user_id, project.slug, candidate,
+                                                           degraded=bool(failed_reads))
+                system_prompt, tools, response_schema = prefix.system_prompt, prefix.tool_list(), prefix.schema()
+                local_tools = self._prefix_local_tools(tools, local_tools, skills, clean_history)
 
             engine = DelegationEngine(self.coordinator)
             base_request = LLMRequest(
@@ -836,8 +884,7 @@ class SmartResponseAgent(BaseAgent):
                 system_instruction=system_prompt,
                 messages=clean_history,
                 tools=tools,
-                response_schema=self._response_schema_for(
-                    select_tool_results, project_full=history_window == HISTORY_WINDOW_FULL),
+                response_schema=response_schema,
                 thinking=eff.thinking_effort,
                 max_tokens=self.MAX_TOKENS,
                 turn_key=turn_key,
@@ -941,6 +988,9 @@ class SmartResponseAgent(BaseAgent):
                 metadata[LAST_PROMPT_TOKENS_METADATA_KEY] = delegation_result.last_input_tokens
                 # The stamp of the live user message, for the stored owner turn (§5.3).
                 metadata[USER_MESSAGE_AT_METADATA_KEY] = live_message_at
+                if history_marks.get(HISTORY_NEXT_SEQ_KEY):
+                    # The next seq this request's history was read at: the stored owner turn is placed by it (§5.3).
+                    metadata[HISTORY_MARK_METADATA_KEY] = history_marks[HISTORY_NEXT_SEQ_KEY]
                 if select_tool_results:
                     # The prompt text only: the full activity above is what the stored turn keeps (§5.2).
                     choices = parse_tool_result_choices(extract_envelope_field(
@@ -958,7 +1008,9 @@ class SmartResponseAgent(BaseAgent):
                     item_ids=tuple(item.item_id for item in inbox_shown), generation=project.generation, note=note)
             if project:
                 # The request this turn sent, for the fold to resend (§5.5); the handler keeps it after an owner turn.
-                metadata[REQUEST_FRAME_METADATA_KEY] = self._request_frame(base_request, eff, project.generation)
+                metadata[REQUEST_FRAME_METADATA_KEY] = (
+                    prefix.frame if prefix is not None
+                    else self._request_frame(base_request, eff, project.generation, block_stamp=project.stamp))
             if history_summary:
                 metadata["response_summary"] = history_summary
             if summary_task:
@@ -991,6 +1043,21 @@ class SmartResponseAgent(BaseAgent):
                 error=f"Smart response failed: {str(e)}"
             )
 
+    @staticmethod
+    def _prefix_local_tools(tools: List[Dict[str, Any]], local_tools: Optional[Dict[str, Any]], skills: list,
+                            history: List[Message]) -> Optional[Dict[str, Any]]:
+        """This run's local handlers for the tools the generation's prefix declares (§5.3). The prefix may have been
+        built when the account looked otherwise (a skill since deleted, a skills-store failure now): `use_skill` then
+        gets its handler over the skills read now (an unknown name is answered as such); a handler for a tool the prefix
+        does not declare is dropped, since the model never sees that tool. Any other declared tool without a handler is
+        answered by the engine as an unknown tool."""
+        declared = {tool.get("name") for tool in tools}
+        handlers = dict(local_tools or {})
+        if USE_SKILL_TOOL in declared and USE_SKILL_TOOL not in handlers:
+            handlers[USE_SKILL_TOOL] = make_use_skill_handler(skills, visible_skill_names(history))
+        kept = {name: handler for name, handler in handlers.items() if name in declared}
+        return kept or None
+
     def _entry_chain_holds(self, message: AgentMessage) -> bool:
         """True when the run has a task entry and this Smart is the one that entry reaches first: no call chain on a
         chat turn or a reminder's run (nothing delegated to this Smart), exactly `VOICE_CALL_CHAIN` on a voice request
@@ -1003,15 +1070,17 @@ class SmartResponseAgent(BaseAgent):
         return chain == (list(VOICE_CALL_CHAIN) if entry is TaskEntry.VOICE else [])
 
     @staticmethod
-    def _with_turn_event(history: List[Message], message: AgentMessage, turn_key: str) -> List[Message]:
+    def _with_turn_event(history: List[Message], message: AgentMessage, turn_key: str, *,
+                         turn_local: bool = False) -> List[Message]:
         """The event a code-started run reports (`TurnEvent`, set only by `notify`): one more part at the end of the
         last user message, its header keyed with this attempt's key and its lines outside the key. Turn-local: it
-        is added to the request in memory and never stored. No event, or no user message last: `history` as is."""
+        is added to the request in memory and never stored; in project mode (`turn_local`) the part is marked so, after
+        the own words and outside the cached prefix (§5.3). No event, or no user message last: `history` as is."""
         event = TurnEvent.from_context(message.context)
         if event is None or not history or history[-1].role != "user":
             return history
         last = history[-1]
-        part = MessagePart(text=keyed_header(event.header, list(event.lines), turn_key))
+        part = MessagePart(text=keyed_header(event.header, list(event.lines), turn_key), turn_local=turn_local)
         return [*history[:-1], last.model_copy(update={"parts": [*last.parts, part]})]
 
     async def _offer_projects(self, message: AgentMessage, project_turn: bool, user_id: Optional[str]) -> bool:
@@ -1099,14 +1168,17 @@ class SmartResponseAgent(BaseAgent):
         logger.warning("🗂️ [SmartResponseAgent] run_origin missing; workspace writes are labelled background:unknown")
         return "background:unknown"
 
-    async def _load_skills(self, user_id: Optional[str]) -> List[Skill]:
-        """The user's skills for this request. Optional procedures: a store failure means no skills."""
+    async def _load_skills(self, user_id: Optional[str], failed_out: Optional[List[str]] = None) -> List[Skill]:
+        """The user's skills for this request. Optional procedures: a store failure means no skills (and `skills` is
+        appended to `failed_out`, when given)."""
         if not self.skill_service or not user_id:
             return []
         try:
             return await self.skill_service.list_skills(user_id)
         except Exception as e:
             logger.warning("🧩 [SmartResponseAgent] Skills unavailable this request: %s", e)
+            if failed_out is not None:
+                failed_out.append("skills")
             return []
 
     async def _load_conversation_context(
@@ -1116,13 +1188,18 @@ class SmartResponseAgent(BaseAgent):
         current_message_parts: List[MessagePart],
         context_window: Optional[int],
         history_window: Optional[str] = None,
+        marks_out: Optional[Dict[str, int]] = None,
     ) -> List[Message]:
         """Load and prepare conversation context. An ordinary turn sends the last `context_window` session messages
         (None: the whole session) with the history tier applied. A full history window (project mode) sends the whole
-        history: no cut by count, no history tier."""
+        history: no cut by count, no history tier. `marks_out` (project mode) receives the project history's next seq
+        (`HISTORY_NEXT_SEQ_KEY`) when the session carries one."""
         # Load session and extract history
         session = await session_store.load_session(session_id)
         stored = list(session.history) if session and session.history else []
+        session_marks = getattr(session, "metadata", None)
+        if marks_out is not None and isinstance(session_marks, dict) and session_marks.get(HISTORY_NEXT_SEQ_KEY):
+            marks_out[HISTORY_NEXT_SEQ_KEY] = int(session_marks[HISTORY_NEXT_SEQ_KEY])
         if history_window == HISTORY_WINDOW_FULL:
             history = stored
         else:

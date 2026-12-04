@@ -35,7 +35,7 @@ block of a single process always was.
 import asyncio
 import json
 from dataclasses import dataclass, field
-from typing import Callable, Dict, Optional, Tuple
+from typing import TYPE_CHECKING, Callable, Dict, Optional, Tuple
 
 from ..domain.project import Project, ProjectExecutionSetting
 from ..domain.project_prompt import project_log_path, project_rules_path, recent_log_tail, render_project_block
@@ -43,6 +43,9 @@ from ..domain.secret_digest import keyed_digest
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..utils.logger import logger
+
+if TYPE_CHECKING:
+    from .project_prefix_service import ProjectPrefixService
 
 SkillSource = Callable[[Project], Optional[Tuple[str, str]]]
 NonceSource = Callable[[], str]
@@ -54,6 +57,10 @@ _NONCE_HEX = 16
 def no_template_skill(project: Project) -> Optional[Tuple[str, str]]:
     """The skill source when none is wired: no skill text."""
     return None
+
+
+def _stamp_text(stamp: tuple) -> str:
+    return json.dumps(list(stamp), ensure_ascii=False)
 
 
 def block_nonce(key: bytes, user_id: str, project: Project, stamp: tuple) -> str:
@@ -76,6 +83,12 @@ class ProjectPromptContext:
     has_skill: bool
     generation: int = 0
     project_type: str = ""     # the project's type (a type package's name): its owner-only heading for the tools
+    # What the block is held by (`ProjectPromptService.load`'s stamp, as JSON): part of the prefix's key, so a new
+    # generation, a saved Brief or rules, a module attach or a new title builds the next prefix (§5.3).
+    stamp: str = ""
+    # The generation's one prefix (`ProjectPrefixService`): Smart sends its system prompt, tools and schema on every
+    # run of the project. None (a prompt service built without it): Smart sends what it assembled.
+    prefixes: Optional["ProjectPrefixService"] = field(default=None, repr=False, compare=False)
 
 
 class ProjectPromptService:
@@ -83,10 +96,11 @@ class ProjectPromptService:
 
     def __init__(self, store: ProjectStorePort, workspace: WorkspaceStorePort,
                  skill_source: SkillSource = no_template_skill, nonce_source: Optional[NonceSource] = None, *,
-                 nonce_key: Optional[bytes] = None) -> None:
+                 nonce_key: Optional[bytes] = None, prefixes: Optional["ProjectPrefixService"] = None) -> None:
         """`nonce_key` is the server's digest key (`SECRET_DIGEST_KEY`), the default nonce's key (`block_nonce`).
         `nonce_source` replaces that nonce with a fixed one (tests that pin the block's bytes). One of the two is
-        required: a block with no nonce is never built."""
+        required: a block with no nonce is never built. `prefixes` is handed to every context this service loads
+        (`ProjectPromptContext.prefixes`); composition always passes it."""
         if nonce_source is not None:
             fixed = nonce_source
             self._nonce: Callable[[str, Project, tuple], str] = lambda user_id, project, stamp: fixed()
@@ -98,6 +112,7 @@ class ProjectPromptService:
         self._store = store
         self._workspace = workspace
         self._skill_source = skill_source
+        self._prefixes = prefixes
         self._lock = asyncio.Lock()
         self._built: Dict[Tuple[str, str], Tuple[tuple, str, bool]] = {}
 
@@ -116,7 +131,8 @@ class ProjectPromptService:
             held = self._built.get((user_id, slug))
             if held is not None and held[0] == stamp:
                 return ProjectPromptContext(slug, project.current_key, project.execution, held[1], held[2],
-                                            project.session.generation, project.template)
+                                            project.session.generation, project.template, _stamp_text(stamp),
+                                            self._prefixes)
             rules = await self._read_rules(user_id, rules_path) if rules_generation else ""
             log_tail = recent_log_tail(await self._read_text(user_id, project_log_path(slug)))
             snapshot = await self._store.get_state_snapshot(user_id, slug) or ""
@@ -129,7 +145,7 @@ class ProjectPromptService:
             logger.info("[ProjectPrompt] block rebuilt project=%s generation=%s rules_generation=%s",
                         project.record_id, stamp[0], rules_generation)
         return ProjectPromptContext(slug, project.current_key, project.execution, block, has_skill,
-                                    project.session.generation, project.template)
+                                    project.session.generation, project.template, _stamp_text(stamp), self._prefixes)
 
     async def _read_rules(self, user_id: str, path: str) -> str:
         return await self._read_text(user_id, path)

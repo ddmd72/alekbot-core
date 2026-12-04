@@ -255,3 +255,70 @@ def test_history_resends_a_multi_part_message_as_its_parts_and_a_one_part_messag
         SHED_PARTS, ["Roof first."], SHED_PARTS, ["the felt?"], ["Ordered."]]
     stored = ProjectTurn(**turns[0].model_dump())
     assert stored.text_parts == SHED_PARTS
+
+
+# --- one prefix per generation (§5.3; decisions/project_prefix_frozen_per_generation.md) ------------------------------
+
+def _owner_turn(seq: int, text: str, mark=None) -> ProjectTurn:
+    return ProjectTurn(seq=seq, kind=TurnKind.OWNER, created_at=T0, started_at=T0, text=text, answer="ok",
+                       prompt_text="ok", history_mark=mark)
+
+
+def _background_turn(seq: int, text: str, sent: str = "", at=None) -> ProjectTurn:
+    return ProjectTurn(seq=seq, kind=TurnKind.BACKGROUND, created_at=T0, text=text, answer="noted",
+                       prompt_text="noted", sent_text=sent, message_at=at)
+
+
+def test_an_owner_turn_goes_before_every_turn_stored_while_it_ran():
+    """Turn 3 read its history at next seq 2 (turn 1 only); a reminder was stored as 2 while it ran. The history
+    places 3 right after 1, so the next request re-sends turn 3's request up to its own words."""
+    from src.domain.project import generation_history, history_order
+    turns = [_owner_turn(1, "plan the shed", mark=1), _background_turn(2, "the reminder is due"),
+             _owner_turn(3, "fix the roof first", mark=2), _owner_turn(4, "order the felt", mark=4)]
+    assert [t.seq for t in history_order(turns)] == [1, 3, 2, 4]
+    assert [m.parts[0].text for m in generation_history("", turns) if m.role == "user"] == [
+        "plan the shed", "fix the roof first", "the reminder is due", "order the felt"]
+    # No mark (an unanswered turn, a turn stored before the field) and every other kind keep their seq's place.
+    plain = [_owner_turn(1, "a"), _background_turn(2, "b"), _owner_turn(3, "c")]
+    assert [t.seq for t in history_order(plain)] == [1, 2, 3]
+
+
+def test_a_background_turn_is_resent_as_its_run_sent_it_and_only_it_keeps_a_sent_text():
+    sent = "[System: the reminder is due. Your response to this message will be read by the user.]"
+    said = T0 + timedelta(minutes=3)
+    [user, _] = turns_to_history([_background_turn(1, "the reminder is due", sent=sent, at=said)])
+    assert [p.text for p in user.parts] == [sent] and user.created_at == said.timestamp()
+    with pytest.raises(ValidationError):
+        ProjectTurnDraft(kind=TurnKind.OWNER, created_at=T0, started_at=T0, text="hi", sent_text=sent)
+    with pytest.raises(ValidationError):
+        ProjectTurnDraft(kind=TurnKind.BACKGROUND, created_at=T0, text="hi", history_mark=3)
+
+
+def test_the_prefix_key_names_what_the_prefix_was_built_from_and_no_secret():
+    from src.domain.project import RequestFrame, prefix_key
+    frame = RequestFrame(owner_seq=0, provider="claude", model="claude-opus-5-5", thinking_effort="high",
+                         system_prompt="SYSTEM", saved_at=T0, generation=2, generation_key="amber-falcon-river",
+                         block_stamp="[2, 0, 0]", prefix_version=1)
+    key = prefix_key(frame)
+    assert "amber-falcon-river" not in key and "SYSTEM" not in key
+    assert key == prefix_key(frame.model_copy(update={"system_prompt": "other", "owner_seq": 7}))
+    for change in ({"generation": 3}, {"block_stamp": "[2, 1, 0]"}, {"provider": "openai"},
+                   {"model": "claude-sonnet-5-5"}, {"thinking_effort": "low"}, {"prefix_version": 2}):
+        assert prefix_key(frame.model_copy(update=change)) != key, change
+
+
+def test_the_prefix_key_holds_the_tokens_tools_schema_and_removals_but_not_the_account_text():
+    """A token upload, a tool or schema change and the owner's own removal change the key; the system prompt's text
+    (where the frozen facts are) does not. A failed account read compares the base key alone."""
+    from src.domain.project import RequestFrame, prefix_base_key, prefix_key, text_digest
+    frame = RequestFrame(owner_seq=0, provider="claude", model="claude-opus-5-5", thinking_effort="high",
+                         system_prompt="SYSTEM facts: Alex lives at 12 Oak Street", saved_at=T0, generation=2,
+                         block_stamp="[2, 0, 0]", prefix_version=1, template_digest=text_digest("SYSTEM"),
+                         tools=[{"name": "delegate_to_specialist"}], response_schema={"type": "object"})
+    key = prefix_key(frame)
+    assert key == prefix_key(frame.model_copy(update={"system_prompt": "SYSTEM facts: Alex keeps bees"}))
+    for change in ({"template_digest": text_digest("SYSTEM v2")}, {"tools": []},
+                   {"response_schema": {"type": "object", "required": ["x"]}}, {"owner_removals": 1}):
+        changed = frame.model_copy(update=change)
+        assert prefix_key(changed) != key and prefix_base_key(changed) == prefix_base_key(frame), change
+    assert len(text_digest("SYSTEM")) == 32 and text_digest("SYSTEM") != text_digest("SYSTEM v2")

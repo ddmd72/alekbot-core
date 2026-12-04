@@ -210,7 +210,9 @@ either history key is set.
 2. **History.** `_load_conversation_context` reads `history_session_id or session_id`; with `"full"` it skips the
    chat history window's cut and `_apply_history_tier`, so every stored model turn is sent with its full text. A past turn
    is one user message and one model message whose text is that turn's tool activity followed by its answer: no
-   provider tool parts, so rotation between turns keeps working.
+   provider tool parts, so rotation between turns keeps working. The history comes in `history_order` (project
+   channels ENGINEERING § 2): Smart returns the session's next seq as the history mark
+   (`HISTORY_MARK_METADATA_KEY`), which the stored owner turn keeps.
 3. **Static prompt.** `ProjectPromptService.load` gives the project block, appended as one `extra_static_blocks` entry
    (the procedure, the owner's `rules.md`, the generation's `state.md` snapshot), and the generation's provenance key,
    used as the turn key instead of `draw_turn_key`, so the end of the system prompt is stable for the generation
@@ -221,15 +223,26 @@ either history key is set.
    which says the voice's brevity does not cut the method's explanations the procedure asks for. User and account
    overrides are keyed per user and land in it as in `smart`. A missing `smart_project` profile fails the project turn
    (no blueprint `smart_project_agent_v1`): the profile and the token are uploaded before the code that names it
-   deploys.
+   deploys. **The generation's prefix:** once the tools and the schema are built, Smart hands the candidate frame to
+   `ProjectPrefixService.prefix_for` (through `ProjectPromptContext.prefixes`) and sends the frame it returns: the
+   generation's stored prefix while its key (generation, block stamp, provider, model, thinking effort, prefix
+   version, the account's owner-removal count, a digest of the tokens' text, the tools and the schema) matches, so
+   account parts of the system prompt (facts, directives, location, skills) stay as the stamp's first request read
+   them (project channels ENGINEERING § 3). In project mode Smart reads the facts with the removal count
+   (`get_biographical_context_and_removals`), takes the tokens' text through `build_for_agent(template_out=…)`, and
+   passes `degraded` when the facts or the skills could not be read. Without the service (a test's context) the
+   built frame is sent as before.
 4. **Per-turn parts move into the last user message.** Smart passes `turn_parts_out` to the prompt build, and
    `PromptAssemblyService` returns the per-turn parts (active reminders, the current time, the query-specific facts,
    the blueprint tail) in that list instead of after the cache boundary. Smart renders them as a keyed turn note
    (`project_turn_note_header` + `keyed_header`) appended to the last user message, in memory only. The anchor is not
    prepended to the owner's text in project mode: it is the first part after the owner's own words, and it, the turn
-   note, the project inbox's items (the handler held them for this owner turn, `PROJECT_INBOX_KEY`; at most `SHOW_MAX`,
+   note, a run's TurnEvent part, `email_for_triage` (a static block on an ordinary turn), the project inbox's items
+   (the handler held them for this owner turn, `PROJECT_INBOX_KEY`; at most `SHOW_MAX`,
    keyed `INBOX_HEADER`, the sender's text in the untrusted wrapper; project channels ENGINEERING § 12), the
-   running-jobs note and the tool-result-choice note are marked `turn_local`. The own words are the bytes the
+   running-jobs note and the tool-result-choice note are marked `turn_local`; a note the delegation engine joins to a
+   user message that holds a turn-local part (the chat-since note, the wrap-up note: `_append_user_note`) is marked
+   too, and on an ordinary turn nothing is. The own words are the bytes the
    next turn re-sends from storage (Smart returns their stamp's instant, `USER_MESSAGE_AT_METADATA_KEY`, and the stored
    turn keeps it), so the system prompt and the history up to the previous owner message stay identical between turns
    and the provider cache reads through them; the adapters put a breakpoint on the own words (Claude, OpenAI). On
@@ -248,7 +261,8 @@ either history key is set.
    (`_PROJECT_RESPONSE_SCHEMA`: `response_summary` is only a label, the full answer stays in view), with one more
    required array, the tool-result choices, when `PROJECT_TOOL_RESULT_SELECTION` is on.
 6. **Metadata out.** This turn's tool calls and results as text, the last call's prompt size (step 6 of the loop
-   above), and the request frame (`SmartResponseAgent._request_frame`: provider, model, thinking effort, system prompt,
+   above), the history mark, and the request frame (the generation's prefix frame when the service is wired, else
+   `SmartResponseAgent._request_frame`: provider, model, thinking effort, system prompt,
    tools, response schema, generation and its key, and the provider's cache keep-alive interval for the model and
    lifetime), which the handler stores after an owner turn for the fold and the cache keep-alive to resend. When the
    turn showed inbox items, their `Inbox note:` record heads the tool activity (so it heads the stored model message,

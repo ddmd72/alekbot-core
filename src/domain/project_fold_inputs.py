@@ -45,7 +45,7 @@ import re
 from datetime import date
 from typing import Collection, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
-from .project import ProjectSessionState, ProjectTurn, TurnKind
+from .project import ProjectSessionState, ProjectTurn, TurnKind, history_order
 from .project_archive import AUTHOR_ASSISTANT, AUTHOR_MEMBER, AUTHOR_OWNER, ArchiveTurn
 from .project_checks import FoldViolation
 from .project_fold import ACCEPTED_PROPOSAL, BASIS_FIELD, DECISION_PREFIX, HUB_NOTE_FIELD, NOTE_BATCH_STAMP
@@ -345,9 +345,10 @@ def render_log_append(heading: str, lines: Sequence[str]) -> str:
 def archive_turns(turns: Sequence[ProjectTurn]) -> List[ArchiveTurn]:
     """The turns as the archive shows them: an owner turn is the owner's message then the assistant's tool activity
     and answer (in full, never the prompt text), an unanswered owner turn the message alone, a member turn the
-    member's message under the display name, a background turn the system note then the assistant's part."""
+    member's message under the display name, a background turn the system note then the assistant's part. In the
+    history's order (`history_order`), as the session showed them."""
     out: List[ArchiveTurn] = []
-    for turn in turns:
+    for turn in history_order(turns):
         if turn.kind is TurnKind.MEMBER:
             out.append(ArchiveTurn(turn.seq, turn.created_at, AUTHOR_MEMBER,
                                    turn.author_display_name or AUTHOR_MEMBER, turn.text))

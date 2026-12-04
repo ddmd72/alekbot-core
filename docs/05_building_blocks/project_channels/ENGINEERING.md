@@ -28,6 +28,7 @@ covers:
   src/services/project_fold_files.py
   src/services/project_owner_access.py
   src/services/project_prompt_service.py
+  src/services/project_prefix_service.py
   src/services/project_session_service.py
   src/services/project_session_target.py
   src/services/channel_session_handoff.py
@@ -88,7 +89,7 @@ folded turns and starts the next generation of the session.
 **Firestore, collection `{prefix}projects`** (`EnvironmentConfig.projects_collection`; layout in the module docstring of
 `src/adapters/firestore_project_store.py`, the table in `docs/08_concepts/DATABASE_SCHEMA.md` § 3.8). Firestore only:
 there is no object store for turns. The record `{user_id}:{slug}` holds no large text; turns, the state snapshot, the
-registry baseline, the pending fold and the request frame are their own documents, each text inline up to
+registry baseline, the pending fold, the request frame and the generation's prefix are their own documents, each text inline up to
 `CHUNK_BYTES` and chunked under a per-content version past it, and refused past `MAX_CUT_BYTES` (one commit's room)
 with `ProjectContentTooLarge` before anything is written. A closed project keeps its record with `archived`
 (`ProjectArchive`: the outcome and when; § 9); nothing of it is deleted. What the project cost is one more document
@@ -137,8 +138,8 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
    (`src/domain/project_tool_activity.py`), the prompt size of its last call, the request frame and the instant it
    stamped the live user message with (`USER_MESSAGE_AT_METADATA_KEY`).
 5. `ConversationHandler._save_project_owner_turn` appends the owner turn (text, tool activity, answer, the prompt text
-   built from them, and that instant as `message_at`, which `turns_to_history` stamps the user message with) under the
-   chat turn id, then saves the request frame stamped with the turn's seq, then
+   built from them, that instant as `message_at`, which `turns_to_history` stamps the user message with, and the
+   history mark Smart returns, § 2) under the chat turn id, then saves the request frame stamped with the turn's seq, then
    `ProjectFoldScheduler.after_owner_turn` enqueues the idle fold (its delay from the stored frame's provider, § 10)
    and, over the ceiling, the ceiling fold, then, when
    the frame was stored, `ProjectKeepaliveScheduler.after_owner_turn` enqueues the first cache keep-alive ping (§ 10). A
@@ -148,7 +149,10 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
    session, so the owner's words are stored once. A long turn that failed, was cancelled or was lost keeps the `late:`
    background pair, whose note quotes the words.
 6. Background writers aimed at the channel (`UserNotificationService.notify`, `notify_document_link`) store a
-   background turn through `ProjectSessionTarget` when the channel is the caller's workroom. The last-active fallback
+   background turn through `ProjectSessionTarget` when the channel is the caller's workroom: `text` is the bare alert
+   every reader reads, `sent_text` the user message as the run sent it (the `[System: …]` frame; for an alert whose
+   history form differs, that form framed, with the live alert as a turn-local part after it) and `message_at` the
+   run's stamp, which the history re-sends. The last-active fallback
    of `UserNotificationService.resolve_channel` skips any workroom, and a failed read of the primary or of the last
    active channel's binding posts nothing (fail closed: `is_workroom` raises on a read error).
 7. A project's own reminder (`AgentNote.project_slug`, set by `NotesAgent` on create from the `about_this_project`
@@ -190,6 +194,19 @@ hygiene (`sanitize_tool_history`) joins it to that message, as it joins a member
 message's first part. About 100 tokens per request; capped at `THREAD_MAX_CHARS` (800) by a fold check
 (`THREAD_TOO_LONG`).
 
+**The history's order** (`domain/project.py::history_order`). A turn gets its seq when it is stored, at its run's end,
+so a background turn stored while an owner turn ran has a lower seq than the owner turn although the owner's request
+never saw it. The owner turn stores `history_mark`: the `next_seq` its request read the history with
+(`GenerationHistory.next_seq`, carried to Smart in the session's metadata under `HISTORY_NEXT_SEQ_KEY` and back under
+`HISTORY_MARK_METADATA_KEY`). `history_order` places that owner turn right before every turn whose seq is at least
+the mark; every other turn keeps its seq's place. `generation_history` renders in this order and the keep-alive cuts
+in it (`ProjectKeepaliveAgent._messages`), so the next request's history up to the owner's own words is what his
+request sent. The fold's turns block and the archive list the turns in this order too, so `keep` and `off_topic`
+name the turn the model read at that place (`ProjectFoldAgent._messages`, `project_fold_inputs.archive_turns`). The
+seq itself is unchanged: the inbox take, the frame stamp and the fold's seqs use it as before. A mark below the
+generation's `active_from_seq` (the owner turn ran across a fold cut) is dropped when the turn is stored
+(`append_turn`): the turn keeps its seq's place, after the turns the cut kept.
+
 ### 3. The project prompt
 
 `ProjectPromptService.load` returns the current key, the setting and the project block
@@ -216,6 +233,32 @@ and a rebuilt block agree; a random nonce per process broke every project's cach
 keeps its strength: the wrapped texts are written before the stamp they are shown under exists (the fold that starts
 the generation, the owner's save that bumps the snapshot revision), and the key is server-only, never
 `project.current_key` or anything else a model sees.
+
+**The generation's prefix** (`decisions/project_prefix_frozen_per_generation.md`). Smart builds the tools, the system
+prompt and the response schema on every project run, as a candidate frame, and sends what
+`ProjectPrefixService.prefix_for` (`src/services/project_prefix_service.py`) returns: the frame stored in the
+record's `frames/prefix` while its `prefix_key` (`domain/project.py::prefix_key`: generation, block stamp, provider,
+model, thinking effort, `PREFIX_VERSION`, the account's count of the owner's own fact removals, and one digest of the
+prompt tokens' text, the tools and the response schema) equals the candidate's; otherwise the candidate, stored by
+`claim_prefix_frame` (one transaction over the record and that document: the first writer of a key wins and a
+concurrent writer of the same key gets the winner's frame back; another key replaces it). The returned frame is
+also the request frame the handler stores for the fold and the keep-alive (§ 10). So within one generation and one
+block stamp, everything the account adds to the system prompt (life facts, standing directives, location, the
+skills catalog) is what the stamp's first request read; what the main chat learns later reaches the project when
+the stamp changes: a fold, `$new`, a module attach or detach, a Brief or `rules.md` save. Two exceptions reach it at
+the next request instead. A fact the owner removed himself (a Cabinet delete, a review answer that sets it aside)
+bumps `owner_removals` on the account's baseline document after its refresh (memory ENGINEERING § 5.2), which Smart
+reads with the facts in one read (`get_biographical_context_and_removals`). A token upload, a tool or intent switched,
+or a schema change alters the digest: the token text comes from the assembly's cached static template
+(`build_for_agent(template_out=…)`: no fact, no extra read). A request whose facts or skills could not be read
+(`degraded`) sends the stored prefix of the same generation, stamp, provider, model, thinking and version whatever its
+content, and never stores its own. A store error or a missing
+record sends the built frame and stores nothing (logged; the cost is the cache, never the turn). Smart's local
+tool handlers follow the prefix's declarations (`SmartResponseAgent._prefix_local_tools`). `PREFIX_VERSION` is
+raised with any change to how Smart builds the frame, so a deploy never reuses a prefix the old build made.
+Known limits: the keep-alive interval (`keepalive_s`) is the first writer's of the key; two processes whose caches
+disagree (a template cached before a token upload, an agent built before an intent was switched) replace each
+other's prefix until their caches refresh, which the main service's single instance limits to a deploy's overlap.
 
 ### 4. The fold
 
@@ -723,9 +766,8 @@ gate (S5).
 5. **Taken.** After `_save_project_owner_turn` stores the turn, `_take_inbox` calls `take` with the turn id, the shown
    ids and the stored seq: the shown items become `taken` (`taken_seq`, `taken_generation`), every other item this turn
    held is released at once, so "K more wait" come with the next message. A project long turn's answer is the owner
-   turn (§ 1, point 5), so the note heads its tool activity and the take uses its seq, as above.
-   `LongTurnService.save_late_answer`'s `inbox_note` (stored as the `late:` pair's tool activity) and the take by the
-   pair's seq remain for a `_finish_long_turn` called without the project mode. A fallback answer, an unanswered or failed turn, or a failed save takes nothing: the hold lapses
+   turn (§ 1, point 5), so the note heads its tool activity and the take uses its seq, as above. A `late:` pair (a
+   failed, cancelled or lost long turn) takes nothing. A fallback answer, an unanswered or failed turn, or a failed save takes nothing: the hold lapses
    and the items show again. A failed take is logged; the items show once more.
 6. **Waiting and closing.** `$project` status adds `PROJECT_INBOX_WAITING` (the count) only when items wait; a failed
    count leaves the line out. `close_project` calls `drop_all(project_closed)` after the close; a repeated close drops
@@ -771,13 +813,20 @@ read, since a workroom is never the primary chat); an item's id holds its normal
 
 ## Invariants and traps
 
-- **One prefix per generation, whatever runs the request** (RFC §5.3). An owner turn, a background run (creation, a
-  module attach, `external_task_deliver`, a project reminder), the keep-alive and a late answer send the same tools,
-  system prompt and history up to the owner's last words, built by any process: the block's nonce is derived (§ 3),
-  the project-mode tool list has no gate on the run type (owner-only tools are declared and refused at execution:
-  Smart map, project mode, step 5), and a long turn is stored as an owner turn (§ 1, point 5). A new tool or gate in
-  project mode keeps this; `tests/unit/agents/core/test_smart_project_cache_prefix.py` compares an owner turn and a
-  system run byte for byte.
+- **One prefix per generation, whatever runs the request** (RFC §5.3,
+  `decisions/project_prefix_frozen_per_generation.md`). Every Smart run on a project session (an owner turn, a late
+  answer, a project reminder, an external-task delivery, a draft event, a daily email review in a workroom) sends the
+  generation's stored prefix (§ 3); the fold and the keep-alive re-send the owner turn's frame, which is that prefix;
+  every stored turn is re-sent as its run sent it (`text_parts`, `sent_text`, `message_at`, in `history_order`, § 2).
+  Equal across processes and instants: nothing in the prefix is drawn at random (the block's nonce is derived, § 3;
+  a test bans `secrets`, `uuid4` and `random` in the prefix module) or read from the clock (the time is turn-local).
+  The project-mode tool list has no gate on the run type (owner-only tools are declared and refused at execution:
+  Smart map, project mode, step 5). **The run-kind registry** `tests/unit/test_project_run_kinds.py` lists every site
+  through which a request or a turn reaches a project session (a `notify` call, a write of `HISTORY_SESSION_ID_KEY`,
+  a caller of a project turn writer, a frame reader) with its kind and whether it shares the prefix; an unclassified
+  site fails. A new Smart run kind also gets a builder in `tests/unit/agents/core/test_smart_project_prefix.py`,
+  which compares every Smart run kind at the SDK boundary (Claude, OpenAI), across two processes, across account
+  drift and across midnight and DST. The main chat is pinned apart: `test_smart_main_chat_golden.py`.
 - **The history is the next turn's cache prefix up to the previous owner message** (RFC §5.3, delta 2026-12-03). The
   owner's own words lead the last user message and are what the store keeps; the anchor and the notes are
   `MessagePart.turn_local` parts after them, never stored (the flag is excluded from every dump). The stored owner turn
@@ -788,7 +837,11 @@ read, since a workroom is never the primary chat); an item's id holds its normal
   the same boundaries: joined into one text it differs from the live blocks and breaks the cache one message early. The
   adapters key the cache on the mark: Claude puts a breakpoint on the own words, OpenAI sends the own words as their
   own item with an explicit breakpoint and the previous user item with one too (`src/adapters/CLAUDE.md`). Anything
-  new added to a project turn's last user message goes after the own words and is marked turn-local. The cache
+  new added to a project turn's last user message goes after the own words and is marked turn-local. Turn-local
+  today: the anchor, the turn note (time, reminders, query facts, the blueprint tail), a run's TurnEvent part,
+  `email_for_triage` (a static block in the main chat), the inbox items, the running-jobs and tool-result-choice
+  notes, a background run's live alert when its own words are the history form, and every note the delegation
+  engine joins to a message that already holds a turn-local part (the chat-since and wrap-up notes). The cache
   keep-alive (§ 10) re-sends this prefix from the frame and the store: a change to how Smart renders the project history
   must reach `ProjectKeepaliveAgent._messages` too, or every ping misses (the byte-for-byte test,
   `tests/unit/agents/test_project_keepalive_agent.py`, fails first). The three renderings share
@@ -819,7 +872,9 @@ read, since a workroom is never the primary chat); an item's id holds its normal
   only an unreadable project record stops the fallback too (Flow 1, step 3).
 - **The request frame must not leave the system:** it holds a generation key inside one JSON string that the export's
   secret stripping cannot reach (`FirestoreProjectStore.save_request_frame`), so the export leaves it out, with the pending
-  fold.
+  fold. Neither frame outlives a closed project: the close (`archive_project`) deletes the prefix, which no request
+  reads after it; the owner frame stays for the closing fold, which re-sends it, and that fold's cut deletes it
+  (`commit_cut` of a `closing` fold). A reopened project builds both again.
 - **The record's `pending_fold_id` blocks a module attach or detach, and a close**: the fold re-applies its stored
   output over `state.md`, computed against the modules it read; a close waits for it so that the last fold sees the
   whole session.

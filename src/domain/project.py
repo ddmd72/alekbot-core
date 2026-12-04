@@ -14,6 +14,8 @@ snapshot, a pending fold's output, the frame) are stored apart from the record, 
 The project history has its own id, `project:{user_id}:{slug}` (`project_session_id`), carried in the turn context
 under `HISTORY_SESSION_ID_KEY`; `message.context["session_id"]` keeps naming the channel's own session (§5.2).
 """
+import hashlib
+import json
 import re
 from datetime import datetime, timedelta, timezone
 from enum import Enum
@@ -366,6 +368,18 @@ class ProjectTurnDraft(BaseModel):
     # prefix holds through this message (§5.3). `text` is these parts joined (`owner_words`) and is what every
     # other reader reads. Empty: one part, which is `text` (and every turn stored before this field).
     text_parts: List[str] = Field(default_factory=list)
+    # A background turn's user message exactly as its live run sent it (`notify`'s `[System: …]` frame with its
+    # framing suffix; for an alert whose history form differs, the history form, which the run sent as its own words):
+    # the history re-sends it, so the next owner turn's prefix holds through it (§5.3). `text` stays the bare alert every
+    # other reader reads. Empty: `text` stands in (every turn stored before this field, and every other kind).
+    sent_text: str = ""
+    # The seq the store would have given the next turn when the owner turn's history was read (`GenerationHistory
+    # .next_seq`, returned by Smart): the turns that request sent are exactly those below it. The history places the
+    # owner turn right after them and before every turn stored while it ran, whatever seq the store gave it at the
+    # end, so the next request's history up to these own words is this request's (`history_order`). None: an owner
+    # turn stored without it (an unanswered one, every turn stored before this field) and every other kind, which keep
+    # their seq's place.
+    history_mark: Optional[int] = None
 
     @model_validator(mode="after")
     def _by_kind(self) -> "ProjectTurnDraft":
@@ -377,6 +391,10 @@ class ProjectTurnDraft(BaseModel):
             raise ValueError("a member turn carries its author's user id and display name")
         if self.kind is TurnKind.OWNER and self.started_at is None:
             raise ValueError("an owner turn carries the start mark it set")
+        if self.history_mark is not None and self.kind is not TurnKind.OWNER:
+            raise ValueError("only an owner turn carries the history mark of its request")
+        if self.sent_text and self.kind is not TurnKind.BACKGROUND:
+            raise ValueError("only a background turn keeps the text its run sent apart from its text")
         return self
 
 
@@ -436,6 +454,45 @@ class RequestFrame(BaseModel):
     # decisions/project_cache_keepalive.md): the owner turn schedules its pings with it. None: no keep-alive (the
     # provider offers none, or a frame stored before the field).
     keepalive_s: Optional[int] = None
+    # What the prefix was built from (decisions/project_prefix_frozen_per_generation.md): the stamp of the project block
+    # (`ProjectPromptContext.stamp`: generation, snapshot revision, rules generation, skill version, title, aliases)
+    # and the code's `PREFIX_VERSION` (`project_prefix_service`). With the generation, the provider, the model and the
+    # thinking effort they make the prefix's key (`prefix_key`). "" / 0: a frame stored before the fields.
+    block_stamp: str = ""
+    prefix_version: int = 0
+    # The digest of the prompt tokens' text the system prompt was built from (`text_digest` of the assembly's static
+    # template: the token text alone, no fact, directive, location, skill or project block), so an uploaded token
+    # reaches an open project at its next request. "": a frame stored before the field, or a template not known.
+    template_digest: str = ""
+    # The account's count of the owner's own removals of facts (a Cabinet delete, a review answer that sets a fact
+    # aside) when the system prompt was built: one more removal rebuilds the prefix, so a fact the owner removed
+    # leaves a project at its next request, not at its next fold. 0: none counted, or a frame stored before the field.
+    owner_removals: int = 0
+
+
+def text_digest(text: str) -> str:
+    """A short digest of `text` for a prefix key: 32 hex characters of its SHA-256."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:32]
+
+
+def prefix_base_key(frame: RequestFrame) -> str:
+    """The part of the prefix key a request knows even when an account read failed: the generation, the block stamp,
+    the provider, the model, the thinking effort and the prefix version. A request whose facts or skills could not be
+    read sends the stored prefix of the same base key, whatever its content (`ProjectPrefixService.prefix_for`)."""
+    return json.dumps([frame.generation, frame.block_stamp, frame.provider, frame.model, frame.thinking_effort,
+                       frame.prefix_version], ensure_ascii=False)
+
+
+def prefix_key(frame: RequestFrame) -> str:
+    """What decides whether a stored frame is the prefix of a request (decisions/project_prefix_frozen_per_generation.md):
+    the base key (`prefix_base_key`), the owner's removal count and one digest of what the code and the tokens put in
+    the prefix: the token template's digest, the tools and the response schema. Two frames with one key send the same
+    system prompt, tools and schema up to the account's parts, which stay frozen; the key holds no secret (the
+    generation key is left out: one generation has one key)."""
+    content = json.dumps([frame.template_digest, frame.tools, frame.response_schema], ensure_ascii=False,
+                         sort_keys=True)
+    return json.dumps([json.loads(prefix_base_key(frame)), frame.owner_removals, text_digest(content)],
+                      ensure_ascii=False)
 
 
 def message_instant(timestamp: float) -> datetime:
@@ -453,18 +510,40 @@ def owner_words(parts: Sequence[str]) -> Tuple[str, List[str]]:
     return OWN_WORDS_JOIN.join(kept), (kept if len(kept) > 1 else [])
 
 
+class GenerationHistory(List[Message]):
+    """A generation's history as messages (`generation_history`) with `next_seq`: the seq the store would give the next
+    turn, read with these turns. An owner turn stores it as its `history_mark` (§5.3); 0 when unknown."""
+
+    def __init__(self, messages: Sequence[Message] = (), next_seq: int = 0) -> None:
+        super().__init__(messages)
+        self.next_seq = next_seq
+
+
+def history_order(turns: Sequence[ProjectTurn]) -> List[ProjectTurn]:
+    """The turns in the order every request of the generation sends them (§5.3). A turn keeps its seq's place, except
+    an owner turn that carries the history mark of its request (`history_mark`): it goes right after the turns below its
+    mark (the ones its request sent) and before every turn with a seq at or past it (stored while it ran, before it was
+    stored itself). Without concurrent writes this is seq order."""
+    def place(turn: ProjectTurn) -> Tuple[int, int, int]:
+        if turn.kind is TurnKind.OWNER and turn.history_mark is not None and turn.history_mark <= turn.seq:
+            return turn.history_mark, 0, turn.seq
+        return turn.seq, 1, turn.seq
+    return sorted(turns, key=place)
+
+
 def generation_history(thread: str, turns: List[ProjectTurn]) -> List[Message]:
     """The history of a generation as every request of it sends it (Smart, the fold, the keep-alive): the note on where
     the conversation stopped (`thread`, the generation's `ProjectSessionState.thread`) first, when there is one, then
-    the turns (`turns_to_history`). The note is no turn: it is never stored, numbered or read as the owner's words."""
+    the turns in history order (`history_order`, `turns_to_history`). The note is no turn: it is never stored, numbered
+    or read as the owner's words."""
     note = thread_note_message(thread)
-    return ([note] if note is not None else []) + turns_to_history(turns)
+    return ([note] if note is not None else []) + turns_to_history(history_order(turns))
 
 
 def turns_to_history(turns: List[ProjectTurn]) -> List[Message]:
     """The session's turns as conversation messages, in the given order: an owner or background turn is one user
-    message (its text, as the parts it was sent in when it kept them: `text_parts`) and one model message (its prompt
-    text), an unanswered owner turn the user message alone; a member turn is one user message (its prompt text).
+    message (its text, as the parts it was sent in when it kept them: `text_parts`; a background turn's `sent_text` when
+    it kept the text its run sent) and one model message (its prompt text), an unanswered owner turn the user message alone; a member turn is one user message (its prompt text).
     Nothing else is added: no anchor, no note, no key (§5.3). A user message carries the instant its live message was
     stamped with when the turn stored one (`message_at`), else the turn's `created_at`."""
     messages: List[Message] = []
@@ -474,7 +553,8 @@ def turns_to_history(turns: List[ProjectTurn]) -> List[Message]:
         if turn.kind is TurnKind.MEMBER:
             messages.append(Message(role="user", parts=[MessagePart(text=turn.prompt_text)], created_at=said))
             continue
-        said_parts = [MessagePart(text=text) for text in (turn.text_parts or [turn.text])]
+        said_parts = [MessagePart(text=text) for text in
+                      ([turn.sent_text] if turn.sent_text else (turn.text_parts or [turn.text]))]
         messages.append(Message(role="user", parts=said_parts, created_at=said))
         if turn.unanswered is None:
             messages.append(Message(role="model", parts=[MessagePart(text=turn.prompt_text)], created_at=at))

@@ -440,6 +440,30 @@ class FactRepository(ABC):
         pass
 
     @abstractmethod
+    async def get_biographical_context_and_removals(self, owner_id: str) -> Tuple[List[Dict[str, Any]], int]:
+        """`get_biographical_context_cached(owner_id)` and the account's owner-removal count, from the same one read of
+        the cache document (decisions/project_prefix_frozen_per_generation.md): a project request keys its prefix with
+        the count, so a fact the owner removed leaves the project's prompt at its next request.
+
+        Returns: the cached list as `get_biographical_context_cached` returns it, and the count (0 when none was
+            counted or the cache does not exist).
+        Errors: as `get_biographical_context_cached`.
+        """
+        pass
+
+    @abstractmethod
+    async def count_owner_removal(self, owner_id: str) -> None:
+        """Count one removal of a fact by the owner himself (a Cabinet delete, a review answer that sets the fact aside)
+        on account `owner_id`. Called after the removal's cache refresh, never before: a request that reads the new
+        count must read the refreshed facts with it.
+
+        Effect: one field-level server-side increment on the account's cache document (merged; the document is created
+        when missing); no read, so concurrent removals each count.
+        Errors: a store failure propagates.
+        """
+        pass
+
+    @abstractmethod
     async def find_due_facts(self, now: datetime) -> List[DueFact]:
         """Return every `state == "current"` fact of every account whose `expires_at` is at or before `now`.
 

@@ -252,6 +252,7 @@ tests/unit/test_mutation_p4_main_voice_tokens_wiring.py :: marker :: slow  # ci-
 tests/unit/test_network_guard.py :: skip :: 'no IPv6 loopback on this machine' :: x1  # ci: skips only on a machine without it; the Linux runner has it (the skip report shows otherwise)
 tests/unit/test_network_guard.py :: skip :: 'no IPv6 on this machine' :: x1  # ci: skips only on a machine without it; the Linux runner has it (the skip report shows otherwise)
 tests/unit/test_network_guard.py :: skipif :: sys.platform != 'darwin' :: x4  # manual: macOS only (urllib's system-proxy lookup); the owner's machine
+tests/unit/test_project_run_kinds.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/test_pytest_plugins_suite_lock.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/test_req_arch_01_hexagonal_isolation.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/test_req_arch_33_credential_port_shape.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets

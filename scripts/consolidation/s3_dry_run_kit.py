@@ -386,6 +386,9 @@ class NoWriteFactRepository(FactRepository, BiographicalCacheRefresher):
     async def save_biographical_context_cache(self, owner_id: str, context: Dict[str, List[Dict[str, Any]]]) -> None:
         self._record("save_biographical_context_cache")
 
+    async def count_owner_removal(self, owner_id: str) -> None:
+        self._record("count_owner_removal")
+
     def _current_view(
         self, listed: Sequence[FactEntity], account_id: str, where: Optional[Callable[[FactEntity], bool]] = None,
         tags: Optional[Sequence[str]] = None,
@@ -496,6 +499,9 @@ class NoWriteFactRepository(FactRepository, BiographicalCacheRefresher):
 
     async def get_biographical_context_cached(self, owner_id: Optional[str] = None, limit: int = 100) -> List[Dict[str, Any]]:
         return await self._real.get_biographical_context_cached(owner_id, limit)
+
+    async def get_biographical_context_and_removals(self, owner_id: str) -> Tuple[List[Dict[str, Any]], int]:
+        return await self._real.get_biographical_context_and_removals(owner_id)
 
     async def find_due_facts(self, now: datetime) -> List[DueFact]:
         return await self._real.find_due_facts(now)

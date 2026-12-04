@@ -34,6 +34,7 @@ from ..services.project_fold_scheduler import DEFAULT_CEILING_TOKENS, ProjectFol
 from ..services.project_keepalive_scheduler import ProjectKeepaliveScheduler
 from ..services.project_owner_access import ProjectOwnerAccess
 from ..services.project_prompt_service import SkillSource
+from ..services.project_prefix_service import ProjectPrefixService
 from ..services.project_session_service import ProjectSessionService
 from ..services.workspace_service import WorkspaceService
 from ..utils.logger import logger
@@ -73,6 +74,9 @@ class Projects:
     keepalive_scheduler: Optional[ProjectKeepaliveScheduler] = None
     # What other places hand to a project (PROJECT_INBOX_RFC), under each project's record; `sessions` holds it too.
     inbox: Optional[FirestoreProjectInbox] = None
+    # The generation's one prefix (decisions/project_prefix_frozen_per_generation.md): the project prompt service hands
+    # it to Smart with every project it loads.
+    prefixes: Optional[ProjectPrefixService] = None
 
 
 def build_projects(db_client: Any, env_config: EnvironmentConfig, *, session_store: SessionStore,
@@ -85,7 +89,7 @@ def build_projects(db_client: Any, env_config: EnvironmentConfig, *, session_sto
     inbox = FirestoreProjectInbox(db_client, env_config.projects_collection)
     sessions = ProjectSessionService(store, draw_key=draw_turn_key,
                                      owner_allowed=access.allowed if access is not None else None, inbox=inbox)
-    return Projects(store=store, sessions=sessions, inbox=inbox,
+    return Projects(store=store, sessions=sessions, inbox=inbox, prefixes=ProjectPrefixService(store),
                     history_reader=ProjectHistoryReader(session_store, sessions),
                     packages=load_project_packages(PROJECT_PACKAGES_ROOT),
                     fold_scheduler=ProjectFoldScheduler(

@@ -129,6 +129,7 @@ class PromptBuilder(PromptBuilderPort):
         skills_catalog: Optional[str] = None,
         session_key: Optional[str] = None,
         turn_parts_out: Optional[List[str]] = None,
+        template_out: Optional[List[str]] = None,
     ) -> str:
         """
         Build complete system prompt for agent using PromptAssemblyService.
@@ -148,6 +149,8 @@ class PromptBuilder(PromptBuilderPort):
                 (SYSTEM_TURN_FINGERPRINT_RFC §4.2). None for every other agent.
             turn_parts_out: a project request's empty list; the assembly fills it with the per-turn parts and leaves
                 them out of the prompt (PROJECT_CHANNELS_RFC §5.3).
+            template_out: a project request's empty list; the assembly appends the static template (the tokens'
+                text) it built the prompt from (decisions/project_prefix_frozen_per_generation.md).
 
         Returns:
             Fully formatted system prompt string
@@ -229,6 +232,7 @@ class PromptBuilder(PromptBuilderPort):
             skills_catalog=skills_catalog,
             session_key=session_key,
             turn_parts_out=turn_parts_out,
+            template_out=template_out,
         )
 
     def _build_lens_instructions(self, lens: Dict) -> str:

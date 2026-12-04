@@ -28,6 +28,8 @@ from src.domain.project import (
     SessionCut,
     SnapshotReplace,
     TurnKind,
+    history_order,
+    prefix_key,
 )
 from src.domain.project_spend import DaySpend, ProjectBillingTag, ProjectSpendKind
 from src.domain.user import PerformanceTier
@@ -494,6 +496,88 @@ async def test_a_frame_of_the_same_owner_turn_is_written_once(kit):
     assert await kit.store.save_request_frame("u1", "demo-project", _frame(5, "first")) is True
     assert await kit.store.save_request_frame("u1", "demo-project", _frame(5, "second")) is False
     assert (await kit.store.get_request_frame("u1", "demo-project")).system_prompt == "first"
+
+
+# ------------------------------------------------------------------------------------------------ prefix frame
+# decisions/project_prefix_frozen_per_generation.md: one prefix per key, first writer wins.
+
+def _prefix(system_prompt: str = "You are Alek.", generation: int = 0, stamp: str = "[0, 0]") -> RequestFrame:
+    return _frame(0, system_prompt).model_copy(update={"generation": generation, "block_stamp": stamp,
+                                                       "prefix_version": 1, "generation_key": "amber-falcon-river"})
+
+
+async def test_the_first_prefix_of_a_key_is_stored_chunked_and_a_later_one_of_that_key_gets_it_back(kit_db):
+    kit = Kit(kit_db, chunk_bytes=60)
+    await _seed(kit)
+    first = _prefix(system_prompt=WIDE * 8)
+    assert await kit.store.claim_prefix_frame("u1", "demo-project", first) == first
+    require(len(kit.chunks("frames/prefix")) > 1, "the long prefix is chunked")
+    assert kit.db.collection(f"{PROJECTS}/{REC}/frames").docs["prefix"]["prefix_key"] == prefix_key(first)
+
+    # Another process built the same key with other bytes (it read the account later): it sends the stored one.
+    assert await kit.store.claim_prefix_frame("u1", "demo-project", _prefix(system_prompt="later facts")) == first
+    assert await kit.store.get_prefix_frame("u1", "demo-project") == first
+    # The owner turn's frame is another document: the prefix never touches it.
+    assert await kit.store.get_request_frame("u1", "demo-project") is None
+
+
+async def test_a_prefix_of_another_key_replaces_the_stored_one_and_its_chunks(kit_db):
+    kit = Kit(kit_db, chunk_bytes=60)
+    await _seed(kit)
+    require(await kit.store.claim_prefix_frame("u1", "demo-project", _prefix(WIDE * 8)) is not None, "first stored")
+    nxt = _prefix("the next generation", generation=1, stamp="[1, 0]")
+    assert await kit.store.claim_prefix_frame("u1", "demo-project", nxt) == nxt
+    assert await kit.store.get_prefix_frame("u1", "demo-project") == nxt
+    doc = kit.db.collection(f"{PROJECTS}/{REC}/frames").docs["prefix"]
+    # The replaced prefix's chunks are gone: only the new version's remain.
+    assert sorted(kit.chunks("frames/prefix")) == sorted(f"{doc['version']}.{n}" for n in range(doc["chunks"]))
+    assert await kit.store.claim_prefix_frame("u1", "missing", nxt) is None
+    assert await kit.store.get_prefix_frame("u1", "missing") is None
+
+
+async def test_two_writers_of_one_key_at_once_store_one_prefix_and_both_get_it(kit):
+    """Both read the prefix document before either commits: the loser's transaction re-runs, finds the winner's
+    prefix of its key and returns it, so both requests send the same bytes."""
+    await _seed(kit)
+    rv = Rendezvous(parties=2)
+    rv.wrap(kit.store, "_read_record")
+
+    async def claim(system_prompt: str):
+        try:
+            return await kit.store.claim_prefix_frame("u1", "demo-project", _prefix(system_prompt))
+        finally:
+            rv.done()
+
+    a, b = await asyncio.gather(claim("built by process A"), claim("built by process B"))
+    require(rv.met and not rv.stalled, "both claims read before either committed")
+    assert a == b and a.system_prompt in ("built by process A", "built by process B")
+    assert await kit.store.get_prefix_frame("u1", "demo-project") == a
+
+
+async def test_a_background_turn_keeps_its_sent_text_and_an_owner_turn_its_history_mark(kit):
+    await _seed(kit)
+    sent = "[System: The reminder is due now. Your response to this message will be read by the user.]"
+    background = _background("The reminder is due now.").model_copy(update={"sent_text": sent, "message_at": T0})
+    owner = _owner().model_copy(update={"history_mark": 1})
+    stored = [await kit.store.append_turn("u1", "demo-project", draft, f"turn-{n}")
+              for n, draft in enumerate((background, owner))]
+    assert await kit.store.load_turns("u1", "demo-project", [1, 2]) == stored
+    assert stored[0].sent_text == sent and stored[0].text == "The reminder is due now."
+    assert stored[1].history_mark == 1 and kit.turns()["000000002"]["history_mark"] == 1
+
+
+async def test_an_owner_turn_whose_request_read_the_generation_before_a_cut_keeps_its_seqs_place(kit):
+    """The owner's request read the history at next_seq 2; a fold cut ran while it ran (keeping turn 2, the generation
+    starting at 4). Its mark is from the old generation: kept, it would sort the turn before the kept one."""
+    await _session_of_three(kit)
+    await _fold_and_cut(kit, active_from_seq=4, kept=(2,))
+    stored = await kit.store.append_turn("u1", "demo-project", _owner().model_copy(update={"history_mark": 2}), "late")
+    assert stored is not None and stored.seq == 4 and stored.history_mark is None
+    assert kit.turns()["000000004"].get("history_mark") is None
+    session = await kit.store.load_session("u1", "demo-project")
+    assert session is not None and [t.seq for t in history_order(session.turns)] == [2, 4]
+    current = await kit.store.append_turn("u1", "demo-project", _owner().model_copy(update={"history_mark": 4}), "now")
+    assert current is not None and current.history_mark == 4          # a mark of the current generation stays
 
 
 async def test_load_session_overtaken_by_a_fold_reads_again_whole(kit, monkeypatch):
@@ -1117,6 +1201,42 @@ async def test_a_close_is_recorded_once_and_a_reopen_clears_it(kit):
     assert await kit.store.reopen_project("u1", "demo-project") is None           # not closed: nothing written
     assert await kit.store.archive_project("u1", "missing", close) is ProjectArchiving.NO_PROJECT
     assert await kit.store.reopen_project("u1", "missing") is None
+
+
+async def test_the_frames_leave_with_the_close_and_its_last_fold(kit_db):
+    """A closed project runs no Smart request: its prefix goes with the close, chunks included. The owner frame stays for
+    the closing fold, which re-sends it, and goes with that fold's cut; an ordinary cut keeps both. A refused close
+    deletes nothing. Each frame holds the generation key."""
+    from src.domain.project import ProjectArchive, ProjectArchiving
+    kit = Kit(kit_db, chunk_bytes=40)
+    await _seed(kit)
+    await kit.store.append_turn("u1", "demo-project", _owner(), "turn-1")
+    long_system = "You are Alek, planning the garden shed. " * 4
+    require(await kit.store.save_request_frame("u1", "demo-project", _frame(1, long_system)), "the owner frame is stored")
+    require(await kit.store.claim_prefix_frame("u1", "demo-project", _frame(0, long_system)) is not None,
+            "the prefix is stored")
+    frames = kit.db.collection(f"{PROJECTS}/{REC}/frames").docs
+    require(set(frames) == {"last_owner", "prefix"} and kit.chunks("frames/prefix") and kit.chunks("frames/last_owner"),
+            "both frames are stored in chunks")
+    # An ordinary fold's cut keeps both (the next generation's first request replaces the prefix).
+    await _fold_and_cut(kit, active_from_seq=2)
+    assert set(frames) == {"last_owner", "prefix"}
+    require(await kit.store.save_pending_fold("u1", "demo-project", _fold("fold-b", [], 2, generation=1)) is not None,
+            "a fold is pending")
+    close = ProjectArchive(outcome="reached", archived_at=CLOSED_AT)
+    assert await kit.store.archive_project("u1", "demo-project", close) is ProjectArchiving.FOLD_PENDING
+    assert set(frames) == {"last_owner", "prefix"}                        # a refused close deletes nothing
+    require(await kit.store.abandon_pending_fold("u1", "demo-project", "fold-b"), "the fold is abandoned")
+    assert await kit.store.archive_project("u1", "demo-project", close) is ProjectArchiving.ARCHIVED
+    assert set(frames) == {"last_owner"} and kit.chunks("frames/prefix") == {} and kit.chunks("frames/last_owner")
+    assert await kit.store.get_prefix_frame("u1", "demo-project") is None
+    assert await kit.store.get_request_frame("u1", "demo-project") is not None    # the closing fold re-sends it
+    closing = _fold("fold-close", [], 2, generation=1).model_copy(update={"closing": True})
+    require(await kit.store.save_pending_fold("u1", "demo-project", closing) is not None, "the closing fold is stored")
+    assert await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id="fold-close", expected_generation=1, active_from_seq=2, kept_seqs=[], state_snapshot="# State v2"))
+    assert frames == {} and kit.chunks("frames/last_owner") == {}
+    assert await kit.store.get_request_frame("u1", "demo-project") is None
 
 
 async def test_a_close_is_refused_while_a_fold_output_is_stored(kit):
