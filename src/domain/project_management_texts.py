@@ -1,6 +1,7 @@
 """The code-written texts of the projects specialist (alek-ops design `project_conversational_management.md`): its tool
 names, the lines it answers with when it may not run, what it is told about where the turn is, and the project views its
-read tools return. English: the orchestrator and the specialist read them, never the owner directly.
+read tools return; and the board of open projects Smart reads in the owner's main chat and on a call
+(`render_open_projects`). English: the orchestrator and the specialist read them, never the owner directly.
 
 Public interface:
     GET_PROJECT_TOOL, LIST_PROJECTS_TOOL, PROPOSE_NEW_PROJECT_TOOL, PROPOSE_BIND_TOOL, PROPOSE_MODULE_ATTACH_TOOL,
@@ -12,7 +13,9 @@ Public interface:
     render_project(project, view) -> str             one project as get_project returns it
     render_project_spend(spend) -> str               what the project cost, for that view
     render_project_files(project, ...) -> str        where its registries and notes live, for that view
+    render_board_line(project) -> str                a project's names and description: the board's one line format
     render_project_list(projects) -> str             the owner's projects as list_projects returns them
+    render_open_projects(projects) -> str?           the main chat's `open_projects` prompt block (PROJECT_INBOX_RFC §4.9)
     render_description(project) -> str               its description, or NO_DESCRIPTION
     render_open_proposal(draft) -> str               the place's open proposal, in the state block
     render_project_names(projects) -> str            the open projects' names only (a background run's list)
@@ -228,10 +231,16 @@ def render_description(project: Project) -> str:
     return project.description or NO_DESCRIPTION
 
 
+def render_board_line(project: Project) -> str:
+    """The head of the project's line on the board: its names (`model_name`: title, id, aliases) and its description
+    (`render_description`). One format for every reader of the board: the specialist's list adds its setup after it,
+    the main chat's `open_projects` block shows it alone."""
+    return f"{model_name(project)}: {render_description(project)}"
+
+
 def render_project_list(projects: Sequence[Project]) -> str:
-    """Every project of the owner, one line each: its names (`model_name`: title, id, aliases), its description
-    (`render_description`), type, modules, channel; the closed ones after the others, with when and how each was closed
-    (their names stay taken; binding one reopens it)."""
+    """Every project of the owner, one line each: `render_board_line`, then its type, modules, channel; the closed ones
+    after the others, with when and how each was closed (their names stay taken; binding one reopens it)."""
     if not projects:
         return "The owner has no projects yet."
     active = [p for p in projects if p.archived is None]
@@ -240,12 +249,37 @@ def render_project_list(projects: Sequence[Project]) -> str:
     for p in active:
         modules = ", ".join(render_module(m) for m in p.modules) or "none"
         channel = f"<#{p.bound_channel}>" if p.bound_channel else "no channel"
-        lines.append(f"- {model_name(p)}: {render_description(p)}; type {p.template}; modules: {modules}; channel: "
-                     f"{channel}")
+        lines.append(f"- {render_board_line(p)}; type {p.template}; modules: {modules}; channel: {channel}")
     if closed:
         lines.append("Closed projects (their names stay taken; binding one to a channel reopens it):")
-        lines.extend(f"- {model_name(p)}: {render_description(p)}; type {p.template}{_closed(p)}" for p in closed)
+        lines.extend(f"- {render_board_line(p)}; type {p.template}{_closed(p)}" for p in closed)
     return "\n".join(lines)
+
+
+# The board in the main chat's prompt (PROJECT_INBOX_RFC §4.9, A7): what the block is for comes first, then the rule.
+OPEN_PROJECTS_HEADER = (
+    "    // The owner's open projects, one line each: the project's names (its title, its id in parentheses, the other\n"
+    "    // names it answers to) and one sentence on what it is about.\n"
+    "    // Each project has its own channel, and only that channel writes the project's files, so that its\n"
+    "    // conversation and its fold stay the one account of the work. Anything for a project from here goes to\n"
+    "    // its inbox through the projects specialist, and waits there for the owner's next message in that channel.\n"
+    "    // The list is here so that you notice when what the owner says concerns one of these projects: when it\n"
+    "    // does, hand it over by delegating to the projects specialist as his skills or his request say;\n"
+    "    // otherwise offer it to him in one line. Never write a project's files from here.\n"
+    "    // Names and descriptions only: the projects specialist reads a project's setup, state and channel.\n"
+    "    // A snapshot taken when the request started, not refreshed between delegation turns; closed projects\n"
+    "    // are left out.")
+
+
+def render_open_projects(projects: Sequence[Project]) -> Optional[str]:
+    """The `open_projects` block of Smart's prompt in the owner's main chat and on a call: the header, then one
+    `    - ` line per open project (`render_board_line`) in the order given (the store's: oldest first). None when no
+    project is open: no block at all."""
+    active = [p for p in projects if p.archived is None]
+    if not active:
+        return None
+    lines = "\n".join(f"    - {render_board_line(p)}" for p in active)
+    return "open_projects {\n" + OPEN_PROJECTS_HEADER + "\n" + lines + "\n}"
 
 
 def render_open_proposal(draft: ProjectDraft) -> str:

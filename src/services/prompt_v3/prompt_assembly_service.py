@@ -87,6 +87,7 @@ class PromptAssemblyService:
         extra_static_blocks: Optional[List[str]] = None,
         include_datetime: bool = False,
         skills_catalog: Optional[str] = None,
+        open_projects: Optional[str] = None,
         session_key: Optional[str] = None,
         turn_parts_out: Optional[List[str]] = None,
         template_out: Optional[List[str]] = None,
@@ -109,6 +110,10 @@ class PromptAssemblyService:
             query_specific_context: Pre-formatted query-specific context string from router
                 enrichment. Validated here via SecurityPort and appended after the cache
                 boundary. None if no Q-S context for this request.
+            open_projects: the pre-rendered `open_projects` block, the board of the owner's open projects
+                (PROJECT_INBOX_RFC §4.9). Placed after the cache boundary, right after `active_reminders`: it changes
+                on a create, a rename or a close, and the main chat's cached static part is never touched. None (every
+                request but the owner's main chat and a call): no block.
             session_key: The orchestrator's key for this attempt (SYSTEM_TURN_FINGERPRINT_RFC §4.2).
                 Rendered as the last block of the dynamic part (after the cache boundary) via
                 render_session_key; an invalid key raises ValueError. None for every other agent
@@ -179,6 +184,7 @@ class PromptAssemblyService:
             extra_static_blocks=extra_static_blocks,
             include_datetime=include_datetime,
             skills_catalog=skills_catalog,
+            open_projects=open_projects,
             session_key=session_key,
             tail_block=tail_block,
             turn_parts_out=turn_parts_out,
@@ -456,6 +462,7 @@ class PromptAssemblyService:
         extra_static_blocks: Optional[List[str]] = None,
         include_datetime: bool = False,
         skills_catalog: Optional[str] = None,
+        open_projects: Optional[str] = None,
         session_key: Optional[str] = None,
         tail_block: str = "",
         turn_parts_out: Optional[List[str]] = None,
@@ -649,6 +656,12 @@ class PromptAssemblyService:
                 note_lines.append(line)
             header = "    // Reminders you set for yourself. Not visible to the user.\n    // STALE BY DESIGN: this is a snapshot taken when the request started and it is NOT\n    // refreshed between delegation turns. If a specialist reports that it created,\n    // updated or deleted a reminder, its result supersedes this block — trust the\n    // result and do not re-delegate the same change because the list still looks old.\n    // Full execution context is stored internally. To update or delete — delegate with the id shown in brackets.\n    // 'repeats' is an RFC 5545 RRULE anchored on the fire time; delegate the new rule verbatim to change it.\n    // IDs are Unix timestamps (ms) — use to gauge reminder age relative to current_date_time."
             per_turn.append("active_reminders {\n" + header + "\n" + "\n".join(note_lines) + "\n}")
+
+        # The board of open projects (PROJECT_INBOX_RFC §4.9): next to the reminders, after the boundary, so the cached
+        # static part stays the same whatever the board holds. Pre-rendered by the orchestrator from the owner's saved
+        # names and descriptions (checked at their save).
+        if open_projects:
+            per_turn.append(open_projects)
 
         if include_datetime:
             per_turn.append(f"current_date_time {{\n    {current_datetime}\n}}")

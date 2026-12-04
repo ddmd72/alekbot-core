@@ -127,6 +127,7 @@ class PromptBuilder(PromptBuilderPort):
         extra_static_blocks: Optional[List[str]] = None,
         include_datetime: bool = False,
         skills_catalog: Optional[str] = None,
+        open_projects: Optional[str] = None,
         session_key: Optional[str] = None,
         turn_parts_out: Optional[List[str]] = None,
         template_out: Optional[List[str]] = None,
@@ -145,6 +146,8 @@ class PromptBuilder(PromptBuilderPort):
             conversation_history: Optional conversation history for runtime injection
             include_biographical: Whether to load biographical facts from Firestore.
                 Set False for agents that don't need personal context (e.g. router).
+            open_projects: the pre-rendered `open_projects` block (PROJECT_INBOX_RFC §4.9), passed to the assembly;
+                None = no block.
             session_key: The orchestrator's key for this attempt, passed to the assembly
                 (SYSTEM_TURN_FINGERPRINT_RFC §4.2). None for every other agent.
             turn_parts_out: a project request's empty list; the assembly fills it with the per-turn parts and leaves
@@ -230,6 +233,7 @@ class PromptBuilder(PromptBuilderPort):
             extra_static_blocks=extra_static_blocks,
             include_datetime=include_datetime,
             skills_catalog=skills_catalog,
+            open_projects=open_projects,
             session_key=session_key,
             turn_parts_out=turn_parts_out,
             template_out=template_out,

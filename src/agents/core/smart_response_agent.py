@@ -73,7 +73,7 @@ from ...domain.project_inbox import (
 )
 from ...domain.project_inbox_sending import is_background_run
 from ...domain.project_inbox_texts import INBOX_HEADER, inbox_lines, inbox_note
-from ...domain.project_proposal import ProjectPlaceKind
+from ...domain.project_proposal import ProjectPlace, ProjectPlaceKind
 from ...domain.project_prompt import project_turn_note_header
 from ...domain.project_turn_keys import (
     HISTORY_MARK_METADATA_KEY, HISTORY_NEXT_SEQ_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY,
@@ -642,8 +642,11 @@ class SmartResponseAgent(BaseAgent):
                     failed_reads.append("facts")
                     return []
 
-            cached_biographical, skills = await asyncio.gather(
-                _load_biographical(), self._load_skills(prompt_user_id, failed_out=failed_reads)
+            # The turn's place is read once, here: the projects board needs it before the prompt, the projects
+            # specialist's offer reuses it below (`_offer_projects`).
+            cached_biographical, skills, (chat_place, open_projects) = await asyncio.gather(
+                _load_biographical(), self._load_skills(prompt_user_id, failed_out=failed_reads),
+                self._place_and_board(message, project is not None, prompt_user_id),
             )
 
             biographical_facts = self.prompt_builder.merge_enriched_context_with_biographical(
@@ -679,6 +682,9 @@ class SmartResponseAgent(BaseAgent):
                     # turn-local part after the own words (below): the system prompt is the generation's prefix (§5.3).
                     extra_static_blocks = [email_block]
             prompt_extra: Dict[str, Any] = {}
+            if open_projects:
+                # After the cache marker, next to the reminders (PROJECT_INBOX_RFC §4.9): never in a project request.
+                prompt_extra["open_projects"] = open_projects
             if project:
                 extra_static_blocks = [*(extra_static_blocks or []), project.block]
                 turn_parts: List[str] = []
@@ -755,7 +761,7 @@ class SmartResponseAgent(BaseAgent):
             offer_external_tasks = bool(
                 prompt_user_id and self._external_tasks_enabled
                 and (project_tools or self._entry_chain_holds(message)))
-            offer_projects = await self._offer_projects(message, project_tools, prompt_user_id)
+            offer_projects = self._offer_projects(message, project_tools, prompt_user_id, chat_place)
             offered, turned_off = await self._offered_intents(offer_external_tasks, prompt_user_id, offer_projects)
             tools = self._get_tool_declarations(offer_external_tasks, offered, turned_off)
             local_tools = None
@@ -1083,13 +1089,15 @@ class SmartResponseAgent(BaseAgent):
         part = MessagePart(text=keyed_header(event.header, list(event.lines), turn_key), turn_local=turn_local)
         return [*history[:-1], last.model_copy(update={"parts": [*last.parts, part]})]
 
-    async def _offer_projects(self, message: AgentMessage, project_turn: bool, user_id: Optional[str]) -> bool:
+    def _offer_projects(self, message: AgentMessage, project_turn: bool, user_id: Optional[str],
+                        chat_place: Optional[ProjectPlace]) -> bool:
         """Whether this turn offers the projects specialist: the owner's own interactive turn on Slack (the proposal's
         button lives there), reached by nothing (no call chain), in a place where projects are managed: his project's
-        channel (a project turn), or by `ProjectManagementService.place` an unbound channel that passes every BIND check
-        or his primary chat. For the project inbox (PROJECT_INBOX_RFC §4.4): the owner's request in a voice call (this
-        Smart is the one the call reaches, `_entry_chain_holds`), a run `notify` started (no call chain), and his
-        primary chat on any platform. A failed read offers nothing (logged). The specialist repeats the gate in code.
+        channel (a project turn), or by `ProjectManagementService.place` (`chat_place`, read once by `_chat_place`) an
+        unbound channel that passes every BIND check or his primary chat. For the project inbox (PROJECT_INBOX_RFC
+        §4.4): the owner's request in a voice call (this Smart is the one the call reaches, `_entry_chain_holds`), a run
+        `notify` started (no call chain), and his primary chat on any platform. A failed place read offers nothing. The
+        specialist repeats the gate in code.
 
         A project turn offers it on every run, whatever started it: the tool list is part of the generation's one
         cached prefix (PROJECT_CHANNELS_RFC §5.3), and the specialist refuses a run that is not the owner's turn."""
@@ -1107,15 +1115,47 @@ class SmartResponseAgent(BaseAgent):
         if entry is not TaskEntry.CHAT or context.get(AgentCoordinator.CALL_CHAIN_KEY):
             return False
         platform = str(context.get("origin_platform") or "")
+        return chat_place is not None and (platform == "slack" or chat_place.kind is ProjectPlaceKind.PRIMARY)
+
+    async def _chat_place(self, message: AgentMessage, project_turn: bool,
+                          user_id: Optional[str]) -> Optional[ProjectPlace]:
+        """Where the owner's own interactive chat turn is (`ProjectManagementService.place`), read only for such a turn
+        reached by nothing (no call chain) outside a project: a project turn is its place, and a call or a `notify` run
+        is decided without one (`_offer_projects`). None for any other run and when the read fails (logged)."""
+        from ...infrastructure.agent_coordinator import AgentCoordinator
+        context = message.context
+        if (self._project_management is None or not user_id or project_turn
+                or task_entry(context) is not TaskEntry.CHAT or context.get(AgentCoordinator.CALL_CHAIN_KEY)):
+            return None
         metadata = context.get("metadata") or {}
         try:
-            place = await self._project_management.place(
-                user_id, platform, str(context.get("origin_channel_id") or ""),
+            return await self._project_management.place(
+                user_id, str(context.get("origin_platform") or ""), str(context.get("origin_channel_id") or ""),
                 str(metadata.get("channel_type") or "") if isinstance(metadata, dict) else "")
         except Exception as e:
             logger.warning("[SmartResponseAgent] project place not read; projects not offered: %s", type(e).__name__)
-            return False
-        return place is not None and (platform == "slack" or place.kind is ProjectPlaceKind.PRIMARY)
+            return None
+
+    async def _place_and_board(self, message: AgentMessage, project_turn: bool,
+                               user_id: Optional[str]) -> Tuple[Optional[ProjectPlace], Optional[str]]:
+        """The turn's place (`_chat_place`) and the `open_projects` block (PROJECT_INBOX_RFC §4.9, A7) for this request.
+
+        The board is read where the owner may hand something to a project and nobody else reads the answer: his own
+        turn in his primary chat (any platform), and his request relayed from a call (this Smart is the one the call
+        reaches, `_entry_chain_holds`). Never in a project turn (its prompt is the generation's cached prefix), a channel
+        bound to nothing, another project's channel or a `notify` run. One read of the projects per such request; a
+        failed read leaves the block out (logged) and the turn goes on."""
+        place = await self._chat_place(message, project_turn, user_id)
+        if self._project_management is None or not user_id or project_turn:
+            return place, None
+        on_call = task_entry(message.context) is TaskEntry.VOICE and self._entry_chain_holds(message)
+        if not on_call and (place is None or place.kind is not ProjectPlaceKind.PRIMARY):
+            return place, None
+        try:
+            return place, await self._project_management.open_projects_board(user_id)
+        except Exception as e:
+            logger.warning("[SmartResponseAgent] open projects not read; no board this turn: %s", type(e).__name__)
+            return place, None
 
     def _build_smart_response(
         self, result: DelegationResult, *, silence_allowed: bool = False,

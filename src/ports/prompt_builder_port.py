@@ -38,6 +38,7 @@ class PromptBuilderPort(ABC):
         extra_static_blocks: Optional[List[str]] = None,
         include_datetime: bool = False,
         skills_catalog: Optional[str] = None,
+        open_projects: Optional[str] = None,
         session_key: Optional[str] = None,
         turn_parts_out: Optional[List[str]] = None,
         template_out: Optional[List[str]] = None,
@@ -45,6 +46,8 @@ class PromptBuilderPort(ABC):
         """
         Build complete system prompt string for the given agent type.
 
+        `open_projects`: the pre-rendered board of the owner's open projects (PROJECT_INBOX_RFC §4.9), placed after the
+        cache marker next to the reminders; None = no block.
         `session_key`: the orchestrator's key for this attempt (SYSTEM_TURN_FINGERPRINT_RFC §4.2); None = no
         `session_key` block.
         `turn_parts_out`: a project request's empty list (PROJECT_CHANNELS_RFC §5.3); the per-turn parts (reminders,
