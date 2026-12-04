@@ -93,6 +93,7 @@ from ...infrastructure.memory_fact_tools import (
     build_propose_memory_facts_tool_declaration,
     make_propose_memory_facts_handler,
 )
+from ...infrastructure.owner_only_tools import owner_only_refusal
 from ...infrastructure.project_text_tools import (
     PROPOSE_PROJECT_TEXT_TOOL,
     build_propose_project_text_declaration,
@@ -702,9 +703,17 @@ class SmartResponseAgent(BaseAgent):
             # of the owner's reminders runs (`task_entry`), of a flagged user only, and only to the Smart that entry
             # reaches first (`_entry_chain_holds`): a Smart reached through any other delegation is not the owner's own
             # turn. The specialist repeats the gate in code and checks the flag fresh.
+            # A project's requests share one cached prefix per generation, its tool list included, whoever runs them
+            # (PROJECT_CHANNELS_RFC §5.3): in project mode no gate on the run type changes the tools. The internal
+            # intents are offered on every run of the user they are available to, and their specialists repeat the
+            # entry gate in code and refuse any other run; owner-only local tools are declared and refused at
+            # execution when the owner is not in the run (`owner_only_refusal`).
+            project_tools = project is not None
+            owner_present = bool(message.context.get("interactive_delivery"))
             offer_external_tasks = bool(
-                prompt_user_id and self._entry_chain_holds(message) and self._external_tasks_enabled)
-            offer_projects = await self._offer_projects(message, project is not None, prompt_user_id)
+                prompt_user_id and self._external_tasks_enabled
+                and (project_tools or self._entry_chain_holds(message)))
+            offer_projects = await self._offer_projects(message, project_tools, prompt_user_id)
             offered, turned_off = await self._offered_intents(offer_external_tasks, prompt_user_id, offer_projects)
             tools = self._get_tool_declarations(offer_external_tasks, offered, turned_off)
             local_tools = None
@@ -714,11 +723,11 @@ class SmartResponseAgent(BaseAgent):
                 local_tools = {
                     USE_SKILL_TOOL: make_use_skill_handler(skills, visible_skill_names(clean_history)),
                 }
-                if self.skill_service and message.context.get("interactive_delivery"):
+                if self.skill_service and (owner_present or project_tools):
                     tools.append(build_draft_skill_tool_declaration())
                     local_tools[DRAFT_SKILL_TOOL] = make_draft_skill_handler(
                         lambda s, ch: self.skill_service.draft(prompt_user_id, s, ch)
-                    )
+                    ) if owner_present else owner_only_refusal(DRAFT_SKILL_TOOL)
 
             # Interactive turns only: the owner confirms with `$memory save`, so a run with no
             # owner in the chat (reminder, daily review, voice errand, /worker) gets no tool.
@@ -735,15 +744,16 @@ class SmartResponseAgent(BaseAgent):
 
             # A project's owner texts (decision project_owner_texts_by_draft.md): drafted only on the owner's own
             # interactive turn in the project's channel (a member's message never runs Smart; a reminder run is not
-            # interactive), for this turn's project only; the owner's save is the one write.
-            if (project is not None and self._project_texts is not None and prompt_user_id
-                    and message.context.get("interactive_delivery")):
+            # interactive), for this turn's project only; the owner's save is the one write. Declared on every run of
+            # the project (one tool list per generation), refused at execution when the owner is not in the run.
+            if project is not None and self._project_texts is not None and prompt_user_id:
                 texts, owner, slug = self._project_texts, prompt_user_id, project.slug
                 tools.append(build_propose_project_text_declaration(texts.brief_heading(project.project_type)))
                 local_tools = dict(local_tools or {})
                 local_tools[PROPOSE_PROJECT_TEXT_TOOL] = make_propose_project_text_handler(
                     lambda target, text, reason: texts.draft(owner, slug, target, text, reason,
-                                                            origin=DraftOrigin.MODEL))
+                                                            origin=DraftOrigin.MODEL),
+                ) if owner_present else owner_only_refusal(PROPOSE_PROJECT_TEXT_TOOL)
 
             # Every path, interactive or not (D2, D5): background writes are labelled with their origin, not
             # forbidden. Outside `if skills:` — a skills-store failure must not take the workspace away (§7.1).
@@ -779,6 +789,9 @@ class SmartResponseAgent(BaseAgent):
             if running:
                 end_last_user_message(keyed_header(
                     RUNNING_JOBS_HEADER, running_job_lines(running, time.time()), turn_key))
+            # The note is turn-local; the tool is part of the prefix, so in project mode it is declared whether or not
+            # a job runs now (with none, a call finds no job and says so).
+            if running or (project_tools and self.long_turn_registry and prompt_user_id):
                 tools.append(build_cancel_long_turn_tool_declaration())
                 local_tools = dict(local_tools or {})
                 local_tools[CANCEL_LONG_TURN_TOOL] = make_cancel_long_turn_handler(
@@ -968,14 +981,19 @@ class SmartResponseAgent(BaseAgent):
         """Whether this turn offers the projects specialist: the owner's own interactive turn on Slack (the proposal's
         button lives there), reached by nothing (no call chain), in a place where projects are managed: his project's
         channel (a project turn), or by `ProjectManagementService.place` an unbound channel that passes every BIND check
-        or his primary chat. A failed read offers nothing (logged). The specialist repeats the gate in code."""
+        or his primary chat. A failed read offers nothing (logged). The specialist repeats the gate in code.
+
+        A project turn offers it on every run, whatever started it: the tool list is part of the generation's one
+        cached prefix (PROJECT_CHANNELS_RFC §5.3), and the specialist refuses a run that is not the owner's turn."""
         from ...infrastructure.agent_coordinator import AgentCoordinator
         context = message.context
-        if (self._project_management is None or not user_id or task_entry(context) is not TaskEntry.CHAT
-                or context.get(AgentCoordinator.CALL_CHAIN_KEY) or context.get("origin_platform") != "slack"):
+        if self._project_management is None or not user_id:
             return False
         if project_turn:
             return True
+        if (task_entry(context) is not TaskEntry.CHAT or context.get(AgentCoordinator.CALL_CHAIN_KEY)
+                or context.get("origin_platform") != "slack"):
+            return False
         metadata = context.get("metadata") or {}
         try:
             place = await self._project_management.place(
