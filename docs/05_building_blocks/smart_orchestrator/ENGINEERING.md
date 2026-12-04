@@ -3,6 +3,7 @@ covers:
   src/agents/core/
   src/infrastructure/delegation_engine.py
   src/infrastructure/task_execution_resolver.py
+  src/infrastructure/owner_only_tools.py
   src/domain/task_complexity.py
   src/domain/complexity_settings.py
   src/domain/tone.py
@@ -131,7 +132,10 @@ Smart agent directly (`src/services/execute_reminder_task.py`).
    `src/infrastructure/agent_manifest.py`) or a run of one of the owner's reminders (`task_entry`,
    `src/domain/external_task_entry.py`), never when Smart is reached by any other delegation, and only for a user with
    the external task queue switched on
-   (`docs/05_building_blocks/external_task_queue/README.md`).
+   (`docs/05_building_blocks/external_task_queue/README.md`). A project run (project mode with a loaded project) drops
+   the run-type part of both gates and offers each intent whenever the user has it (the projects service wired; the
+   queue flag on): the tool list is part of the generation's one cached prefix (step 5 of the project-mode list below),
+   and both specialists repeat the entry gate in code and refuse any other run.
 2. All tool calls of one turn run in a single `asyncio.gather` (`DelegationEngine._execute_tool_calls`). There is no
    memory-first ordering; a specialist that needs another's result is called in a later turn.
 3. `DelegationEngine.dispatch` applies `intent_remap`, then `intent_fanout`, then the coordinator. Both descriptors have
@@ -229,9 +233,16 @@ either history key is set.
    and the provider cache reads through them; the adapters put a breakpoint on the own words (Claude, OpenAI). On
    OpenAI and Grok only the anchor part is lifted into the developer item; the notes stay user parts. An ordinary turn
    prepends the anchor and marks nothing, as before.
-5. **Tools and schema.** `propose_memory_facts` is not offered. `propose_project_text` is offered on the owner's
-   interactive turn only (`src/infrastructure/project_text_tools.py`; it drafts the turn's project's Brief or
-   `rules.md` as a project draft the owner saves, `decisions/project_owner_texts_by_draft.md`). The response schema is the project variant
+5. **Tools and schema.** One tool list per project generation, whoever runs the request (an owner turn, a background
+   run, the keep-alive, a late answer): no gate on the run type changes it. `propose_memory_facts` is not offered.
+   `propose_project_text` (`src/infrastructure/project_text_tools.py`; it drafts the turn's project's Brief or
+   `rules.md` as a project draft the owner saves, `decisions/project_owner_texts_by_draft.md`) and `draft_skill` (when
+   the user has skills) are declared on every project run; a run without the owner (`interactive_delivery` unset)
+   serves them with `owner_only_refusal` (`src/infrastructure/owner_only_tools.py`): a `Tool error:` line saying the
+   tool works only in a turn the owner is in, nothing stored. `cancel_long_turn` is declared whether or not a long turn
+   runs (the running-jobs note stays turn-local; with none running a call finds no job). The internal intents: step 1
+   of the loop above. Gates left as they are, being equal across runs: `use_skill` and `draft_skill` follow the user's
+   skills (a skills-store failure means none that request), `workspace` the wired service. The response schema is the project variant
    (`_PROJECT_RESPONSE_SCHEMA`: `response_summary` is only a label, the full answer stays in view), with one more
    required array, the tool-result choices, when `PROJECT_TOOL_RESULT_SELECTION` is on.
 6. **Metadata out.** This turn's tool calls and results as text, the last call's prompt size (step 6 of the loop
