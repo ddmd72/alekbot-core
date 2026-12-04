@@ -27,8 +27,8 @@ or model is not what that resolves to now (the setting or a pin changed) cannot 
 (`FOLD_STALE_FRAME`); the fold task answers `stale_frame` and does not rebuild the frame: the next owner turn saves a
 fresh one, and a later trigger folds on it (§5.5). The response keeps
 Smart's envelope: the fold object is JSON text inside `full_response`; a reply that calls a working tool instead of
-answering, or whose fold object does not parse, is retried once with the same request (no correction text: the
-check-failure feedback of §5.5 is the fold task's), then the call fails. The parsed object is scrubbed of the key.
+answering, or whose fold object does not parse, fails the call (`MAX_PARSE_RETRIES`, 0: the heavy call is made once;
+a second one would re-read the session and re-write the whole fold). The parsed object is scrubbed of the key.
 
 Nothing the fold sends after the cached history is written to the provider's cache: the fold message is request-local
 (`Message.request_local`). After the fold the generation rotates and nothing reads it again, so it goes as plain input

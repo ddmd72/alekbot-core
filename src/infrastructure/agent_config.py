@@ -391,9 +391,11 @@ class EmailCardAgentConfig:
 class ProjectFoldAgentConfig:
     # One model call: a full session read back from cache plus the whole fold object written out.
     call_timeout_s: int = 600
-    # Both calls (the answer and its one retry) plus the prompt-token read; under the Cloud Tasks 30-minute ceiling.
+    # The one call plus the prompt-token read; under the Cloud Tasks 30-minute ceiling.
     timeout_ms: int = 1_320_000
-    max_parse_retries: int = 1
+    # The heavy call runs once per delivery: an answer that is no fold object is not asked for again (a second call
+    # re-reads the whole session and re-writes the whole fold); the delivery ends `failed` and the next trigger folds.
+    max_parse_retries: int = 0
     # The fold's own output ceiling, never Smart's: the answer is the whole fold object (every regenerated section of
     # state.md rewritten, item and record edits, log lines) as JSON text inside the full_response string, so its
     # quotes and line breaks are escaped twice; on Claude the adaptive thinking spends from the same budget. Not part

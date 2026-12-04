@@ -1,5 +1,6 @@
-"""`ProjectFoldTask`: a fold answer refused for its content never asks Cloud Tasks for another delivery (a redelivery
-pays the whole fold again, blind to what was wrong); only a provider error or a timeout does. Each delivery is one
+"""`ProjectFoldTask`: the heavy fold call runs once per delivery. An answer refused for its content is never asked
+for again, in this delivery or another (either would pay the whole fold again, blind to what was wrong): the delivery
+ends `failed` with 200. Only a provider error or a timeout asks Cloud Tasks for another delivery. Each delivery is one
 `project_fold.delivery` span, ERROR when it ends `failed`; the log names the failed checks, never their text.
 
 The world is `test_project_fold_task.World`: the real `FirestoreProjectStore` on `kit_db`, the in-memory workspace
@@ -27,11 +28,12 @@ def _deliveries(exporter):
     return [s for s in exporter.get_finished_spans() if s.name == "project_fold.delivery"]
 
 
-async def test_an_answer_refused_twice_by_its_checks_fails_with_200_on_the_first_delivery(kit_db):
+async def test_an_answer_refused_by_its_checks_fails_with_200_after_one_call(kit_db):
     world = await _world(kit_db)
-    world.answers = [_fold(status="won"), _fold(status="won")]
+    world.answers = [_fold(status="won"), _fold()]
     assert await world.deliver(retry=0) == ({"status": "failed"}, 200)
-    assert len(world.calls) == 2 and await world.store.get_pending_fold(U, SLUG) is None
+    assert len(world.calls) == 1 and await world.store.get_pending_fold(U, SLUG) is None
+    assert "check_failures" not in world.calls[0]["blocks"]
     assert all(world.fold_versions(p) == [] for p in (STATE, LOG, REVIEW))
 
 
@@ -40,14 +42,6 @@ async def test_an_answer_that_is_no_fold_object_fails_with_200_on_the_first_deli
     world.answers = [_failure("fold_invalid_output")]
     assert await world.deliver(retry=0) == ({"status": "failed"}, 200)
     assert len(world.calls) == 1 and await world.store.get_pending_fold(U, SLUG) is None
-
-
-async def test_a_check_retry_with_no_budget_left_fails_with_200(kit_db):
-    world = await _world(kit_db)
-    world.call_seconds = 500       # 1800 - 500 - 120 leaves less than one call's 1320 s for the retry
-    world.answers = [_fold(sections={})]
-    assert await world.deliver(retry=0) == ({"status": "failed"}, 200)
-    assert len(world.calls) == 1
 
 
 async def test_no_budget_before_the_first_call_still_asks_for_another_delivery(kit_db):
@@ -65,32 +59,24 @@ async def test_a_provider_error_still_asks_for_another_delivery_within_the_cap(k
     assert await world.deliver(retry=retry) == expected
 
 
-async def test_a_provider_error_on_the_check_retry_asks_for_another_delivery(kit_db):
-    world = await _world(kit_db)
-    world.answers = [_fold(status="won"), RuntimeError("provider down")]
-    assert await world.deliver(retry=0) == ({"status": "retry"}, 503)
-
-
 async def test_the_failed_checks_are_logged_by_code_without_their_text(kit_db, caplog):
     world = await _world(kit_db)
     quote = 'the shed roof · 2026-11-02 · "words nobody wrote in any turn"'
-    world.answers = [_fold(items=[{"op": "add", "id": "D1", "text": quote}]),
-                     _fold(items=[{"op": "add", "id": "D1", "text": quote}])]
+    world.answers = [_fold(items=[{"op": "add", "id": "D1", "text": quote}])]
     assert (await world.deliver())[0]["status"] == "failed"
-    lines = [r.getMessage() for r in caplog.records if "[ProjectFold]" in r.getMessage() and "checks" in r.getMessage()]
-    assert len(lines) == 2 and all("decision_quote_not_owners" in line for line in lines)
-    assert not any("words nobody wrote" in line for line in lines)
-    assert {r.levelname for r in caplog.records if "second answer failed" in r.getMessage()} == {"ERROR"}
+    [line] = [r for r in caplog.records if "[ProjectFold]" in r.getMessage() and "checks" in r.getMessage()]
+    assert "the answer failed 1 checks (decision_quote_not_owners); nothing written" in line.getMessage()
+    assert "words nobody wrote" not in line.getMessage() and line.levelname == "ERROR"
 
 
 async def test_a_failed_delivery_is_an_error_span_and_a_folded_one_is_not(kit_db, spans):
     world = await _world(kit_db)
-    world.answers = [_fold(status="won"), _fold(status="won")]
+    world.answers = [_fold(status="won")]
     await world.deliver()
     [failed] = _deliveries(spans)
     assert failed.status.status_code is StatusCode.ERROR
     assert dict(failed.attributes) == {"project.slug": SLUG, "fold.trigger": "idle", "fold.generation": 0,
-                                       "fold.retry_count": 0, "fold.status": "failed", "fold.calls": 2}
+                                       "fold.retry_count": 0, "fold.status": "failed", "fold.calls": 1}
 
     world.answers = [_fold()]
     assert (await world.deliver())[0]["status"] == "folded"

@@ -14,7 +14,8 @@ six of them from the project's files and template:
 - `views`: the code views as they stand before the fold (all but the Passport) and the defects found now (wrapped);
 - `rules`: the project's current `rules.md`, the owner's own text, which the fold may only propose a replacement for
   (`owner_drafts`, decision `project_owner_texts_by_draft.md`); wrapped, and empty when there is none;
-- `check_failures`: on the one retry after a check refused the first answer, what each check found (wrapped).
+- `check_failures`: what each failed check found (wrapped), for an answer asked for again; unused while the fold makes
+  one call per delivery.
 
 It also renders what the fold writes besides `state.md` and the registries: the `log.md` append (a session heading,
 then the lines) and the archive turns, and computes the small inputs the merge needs (the retired ids, the folded
