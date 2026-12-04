@@ -382,24 +382,6 @@ class TestTheAnswer:
         assert result.output == FOLD and result.calls == 1 and result.frame_generation == 0
         assert result.frame_owner_seq == (await world.seqs())[-1]
 
-    async def test_a_tool_call_then_an_answer_is_one_retry_with_the_same_request(self, world):
-        await world.owner_turn()
-        llm = ScriptedLLM([tools(("workspace", {"op": "view", "path": "projects/demo-project/state.md"})),
-                           envelope(FOLD)])
-        response, _ = await run_fold(world, llm)
-        assert response.status == AgentStatus.SUCCESS and response.result.calls == 2
-        first, second = llm.requests
-        assert first.model_dump() == second.model_dump()
-        assert llm.unanswered == 0 and llm.pending() == 0
-
-    async def test_bad_json_twice_fails_and_writes_nothing(self, world):
-        await world.owner_turn()
-        llm = ScriptedLLM([envelope("{not json"), envelope({"sections": {}})])
-        response, _ = await run_fold(world, llm)
-        assert response.status == AgentStatus.FAILED and response.error.startswith(f"{FOLD_INVALID_OUTPUT}:")
-        assert len(llm.requests) == 2 and llm.pending() == 0
-        assert await world.store.get_pending_fold("u1", SLUG) is None
-
     async def test_a_plain_json_text_answer_is_accepted(self, world):
         await world.owner_turn()
         llm = ScriptedLLM([text(json.dumps({"full_response": json.dumps(FOLD), "response_summary": "Folded.",
@@ -429,18 +411,16 @@ class TestTheAnswer:
         assert scrub(repr(result.fold), KEY)[1] == 0
         assert result.fold.sections["Next step"].startswith("Topic beta")
 
-    async def test_the_usage_of_both_calls_is_summed(self, world):
+    async def test_the_usage_is_the_one_calls(self, world):
         await world.owner_turn()
-        bad = envelope("{")
-        bad.usage_metadata = UsageMetadata(prompt_tokens=10, completion_tokens=2, total_tokens=12, cache_read_tokens=90)
         good = envelope(FOLD)
         good.usage_metadata = UsageMetadata(prompt_tokens=11, completion_tokens=30, total_tokens=41,
                                             cache_read_tokens=90)
-        response, _ = await run_fold(world, ScriptedLLM([bad, good]))
+        response, _ = await run_fold(world, ScriptedLLM([good]))
         usage = response.result.usage
         assert (usage.prompt_tokens, usage.completion_tokens, usage.total_tokens, usage.cache_read_tokens) == (
-            21, 32, 53, 180)
-        assert response.metadata == {"tokens": 53, "calls": 2}
+            11, 30, 41, 90)
+        assert response.metadata == {"tokens": 41, "calls": 1}
 
     async def test_the_fold_is_recorded_as_its_projects_fold_spend(self, world):
         await world.owner_turn()

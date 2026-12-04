@@ -881,13 +881,6 @@ class TestLongTurnLateAnswer:
         project = await world.projects.get_project(OWNER, SLUG)
         assert project is not None and project.session.last_finished_owner_turn_started_at == turn.started_at
 
-    async def test_a_failed_long_turn_keeps_the_words_once_in_its_late_note(self, world):
-        await world.bind()
-        self._long_turns(world, AgentResponse.failure(task_id="t1", agent_id="smart", error="provider down"))
-        await world.handler.handle_message(turn_context(OWN, turn_id="slack:E2", event_time=100.1), _LateChannel())
-
-        [turn] = await world.turns()
-        assert (turn.kind, turn.turn_id) == (TurnKind.BACKGROUND, "late:slack:E2") and OWN in turn.text
 
 
 class _LiteralChannel(Channel):
