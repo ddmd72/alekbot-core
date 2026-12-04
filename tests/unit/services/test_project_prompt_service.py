@@ -294,3 +294,41 @@ async def test_a_saved_rename_rebuilds_the_block_with_the_title_beside_the_fixed
     assert f"    name: {SLUG}\n    title: Garden shed\n    also_called: shed\n" in after
     assert "name is the project's fixed id" in after
     assert (await world.service.load("u1", SLUG)).block is after                 # held until the names change again
+
+
+# --- the block's nonce: derived from the stamp under the server's key, the same in every process (§5.3) ------------
+
+DIGEST_KEY, OTHER_KEY = b"\x11" * 32, b"\x22" * 32
+
+
+def _nonces(block: str) -> set:
+    import re
+    return set(re.findall(r'nonce="([^"]*)"', block))
+
+
+async def test_two_processes_with_the_same_key_build_the_same_block_and_another_key_another_nonce(world):
+    world.workspace.seed("u1", LOG_PATH, LOG_TEXT)
+    await _cut(world)                                     # a snapshot and a log tail: two marked bodies
+    one = (await ProjectPromptService(world.store, world.workspace, nonce_key=DIGEST_KEY).load("u1", SLUG)).block
+    two = (await ProjectPromptService(world.store, world.workspace, nonce_key=DIGEST_KEY).load("u1", SLUG)).block
+    other = (await ProjectPromptService(world.store, world.workspace, nonce_key=OTHER_KEY).load("u1", SLUG)).block
+
+    assert one == two and "state_snapshot:" in one and "recent_log:" in one
+    [nonce] = _nonces(one)                                # one nonce for both bodies, 16 hex characters
+    assert len(nonce) == 16 and all(c in "0123456789abcdef" for c in nonce)
+    [other_nonce] = _nonces(other)
+    assert other_nonce != nonce and other.replace(other_nonce, nonce) == one
+
+
+async def test_the_nonce_is_never_the_projects_key_and_changes_with_the_stamp(world):
+    service = ProjectPromptService(world.store, world.workspace, nonce_key=DIGEST_KEY)
+    before = await service.load("u1", SLUG)
+    await world.store.set_names("u1", SLUG, "Garden shed", [], expected_title=None, expected_aliases=[])
+    after = await service.load("u1", SLUG)
+    [first], [second] = _nonces(before.block), _nonces(after.block)
+    assert first != second and before.provenance_key not in (first, second)
+
+
+def test_a_service_with_neither_a_key_nor_a_nonce_source_is_refused():
+    with pytest.raises(ValueError):
+        ProjectPromptService(FirestoreProjectStore(EvalDb(), "eval_projects"), InMemoryWorkspaceStore())
