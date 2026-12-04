@@ -14,8 +14,9 @@ the channel and the reason; for a module change the module and the module list i
 refused when the list changed), and for a removal what stays and what goes; for a model the new and the current setting,
 the cost and the trade-off, and whether a fresh start is offered with it; for an unbind only the channel; for a close
 (`archive`, proposed in the project's channel or in the main chat) the outcome and the channel it was proposed in, if
-any; for a rename (`rename`, likewise) the new title and aliases and the ones they replace; a bind of a closed project
-reopens it (`BindPayload.reopens`). A new project carries the title and aliases the owner will call it by. Every draft also carries the place it was proposed
+any; for a rename (`rename`, likewise) the new title, aliases and description and the ones they replace; a bind of a
+closed project reopens it (`BindPayload.reopens`). A new project carries the title and aliases the owner will call it
+by and its one-sentence description. Every draft also carries the place it was proposed
 in (`origin`): the latest proposal of a place is the only one its save accepts, so a corrected proposal makes the
 earlier one stale.
 
@@ -29,7 +30,7 @@ Public interface:
     NewProjectPayload, BindPayload        the payloads of the `create` and `bind` drafts
     ModulePayload, ModelPayload, UnbindPayload   the payloads of `attach`/`detach`, `model` and `unbind`
     ArchivePayload                        the payload of `archive` (the owner's close of a project)
-    RenamePayload                         the payload of `rename` (the project's title and aliases)
+    RenamePayload                         the payload of `rename` (the project's title, aliases and description)
     NewProject                            what the save of a `create` draft hands `$project`'s creation
     SMART_PROVIDERS_FROM                  the agent type whose allowed providers a project may run on
     new_project_problem(...) -> str?      the shape refusal of a new-project proposal, or None
@@ -110,6 +111,7 @@ class NewProjectPayload(BaseModel):
     ratio: Optional[float] = None
     title: Optional[str] = None            # what the owner calls it (`domain.project_names`); None: shown by its slug
     aliases: List[str] = []
+    description: Optional[str] = None      # one sentence on what it is about (`domain.project_names`); None: none yet
 
 
 class BindPayload(BaseModel):
@@ -169,14 +171,18 @@ class ArchivePayload(BaseModel):
 
 
 class RenamePayload(BaseModel):
-    """What a `rename` draft writes: the project's new title and aliases, the ones the proposal read (`previous_*`: the
-    save is refused when they changed meanwhile), the project's channel the rename was proposed in (None: proposed in
-    the owner's main chat), and the place. The slug, the files and the channel stay as they are."""
+    """What a `rename` draft writes: the project's new title, aliases and description (the description as it stands
+    after the save: the one it had when the proposal leaves it unchanged), the ones the proposal read (`previous_*`:
+    the save is refused when they changed meanwhile), the project's channel the rename was proposed in (None: proposed
+    in the owner's main chat), and the place. The slug, the files and the channel stay as they are. A draft stored
+    before descriptions has None in both description fields and writes None over None."""
     model_config = ConfigDict(extra="forbid")
     title: str
     aliases: List[str] = []
+    description: Optional[str] = None
     previous_title: Optional[str] = None
     previous_aliases: List[str] = []
+    previous_description: Optional[str] = None
     channel_id: Optional[str] = None
     origin: str
 
@@ -184,13 +190,14 @@ class RenamePayload(BaseModel):
 @dataclass(frozen=True)
 class NewProject:
     """A project the owner's save of a proposal creates: its type, its modules with their parameters, the body of its
-    owner-only section (the Brief), its execution setting and the names the owner calls it by."""
+    owner-only section (the Brief), its execution setting, the names the owner calls it by and its description."""
     project_type: str
     modules: Tuple[AttachedModule, ...]
     brief: str
     execution: ProjectExecutionSetting
     title: Optional[str] = None
     aliases: Tuple[str, ...] = ()
+    description: Optional[str] = None
 
 
 def _text_problem(name: str, text: str, cap: int) -> Optional[str]:

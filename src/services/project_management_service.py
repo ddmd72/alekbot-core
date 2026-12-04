@@ -75,6 +75,8 @@ from ..domain.project_management_texts import (
 from ..domain.project_names import (
     ProjectMatch,
     aliases_problem,
+    clean_description,
+    description_problem,
     match_projects,
     model_name,
     name_clash,
@@ -290,18 +292,22 @@ class ProjectManagementService:
                                   modules: Sequence[Mapping[str, Any]], brief: str, provider: str, tier: str,
                                   thinking_effort: Optional[str], type_reason: str, modules_reason: str,
                                   model_reason: str, title: Optional[str] = None,
-                                  aliases: Sequence[str] = ()) -> Tuple[ProjectDraftStored, str]:
+                                  aliases: Sequence[str] = (),
+                                  description: Optional[str] = None) -> Tuple[ProjectDraftStored, str]:
         """Check and store a new project's proposal (module docstring): the stored draft and the type's Brief
         heading. `title` and `aliases` are what the owner will call it (`domain.project_names`: well formed, and no
-        name of another of his projects, closed ones included). `ProjectDraftRejected` with the one-line reason
-        otherwise."""
+        name of another of his projects, closed ones included); `description` the sentence on what it is about (well
+        formed, stored stripped). The tool requires both a title and a description; the service does not, since
+        `$project` creates a project with neither. `ProjectDraftRejected` with the one-line reason otherwise."""
         if place.kind is ProjectPlaceKind.PROJECT:
             raise ProjectDraftRejected("this channel already holds a project; a new project starts in a new channel "
                                        "or in the owner's main chat")
         reasons = {"type_reason": type_reason, "modules_reason": modules_reason, "model_reason": model_reason}
-        problem = new_project_problem(slug, brief, reasons) or self._names_problem(title, aliases)
+        problem = (new_project_problem(slug, brief, reasons) or self._names_problem(title, aliases)
+                   or self._description_problem(description))
         if problem is not None:
             raise ProjectDraftRejected(problem)
+        description = clean_description(description) if description is not None else None
         attached = self._modules(modules)
         self._compose(slug, project_type, attached, brief)
         setting = self._setting(provider, tier, thinking_effort)
@@ -317,7 +323,7 @@ class ProjectManagementService:
         clash = name_clash(await self._store.list_projects(user_id), slug, title, aliases)
         if clash is not None:
             raise ProjectDraftRejected(f"{clash}; choose names no other project of the owner has")
-        await self._check(user_id, {"brief": brief, **reasons, **self._name_texts(title, aliases)},
+        await self._check(user_id, {"brief": brief, **reasons, **self._name_texts(title, aliases, description)},
                           ProjectDraftRejected)
         table = await self.cost_table(user_id)
         row = table.row(setting.provider, setting.tier)
@@ -328,10 +334,11 @@ class ProjectManagementService:
             project_type=project_type, modules=attached, brief=brief, execution=setting, channel=channel,
             origin=place.origin, type_reason=type_reason, modules_reason=modules_reason, model_reason=model_reason,
             cost_class=row.cost_class.value if row is not None and row.cost_class is not None else None,
-            ratio=row.ratio if row is not None else None, title=title, aliases=list(aliases))
+            ratio=row.ratio if row is not None else None, title=title, aliases=list(aliases), description=description)
         essentials = {"slug": slug, "type": project_type, "modules": [m.model_dump() for m in attached],
                       "brief": brief, "execution": setting.model_dump(mode="json"), "channel": channel is not None,
-                      **({"title": title, "aliases": list(aliases)} if title is not None or aliases else {})}
+                      **({"title": title, "aliases": list(aliases)} if title is not None or aliases else {}),
+                      **({"description": description} if description is not None else {})}
         draft = ProjectDraft(user_id=user_id, slug=slug, kind=ProjectDraftKind.CREATE, origin=DraftOrigin.MODEL,
                              reason=type_reason, generation=0, payload=payload, title=title)
         stored = await self._store_proposal(draft, place, essentials)
@@ -460,10 +467,13 @@ class ProjectManagementService:
                                         {"slug": project.slug, "outcome": outcome})
 
     async def propose_rename(self, user_id: str, place: ProjectPlace, *, title: str, aliases: Optional[Sequence[str]],
-                             reason: str, slug: Optional[str] = None) -> ProjectDraftStored:
-        """Check and store the proposal to give a project a new `title` and `aliases` (None: its aliases stay): the
-        project of this channel, or in the owner's main chat the project his words `slug` name. Never in a channel
-        bound to nothing; a closed project keeps its names. The slug, the files and the channel never change."""
+                             reason: str, slug: Optional[str] = None,
+                             description: Optional[str] = None) -> ProjectDraftStored:
+        """Check and store the proposal to give a project a new `title`, `aliases` (None: its aliases stay) and
+        `description` (None: its description stays): the project of this channel, or in the owner's main chat the
+        project his words `slug` name. Never in a channel bound to nothing; a closed project keeps its names and its
+        description. The slug, the files and the channel never change. The same proposal made again in the same place
+        and generation is refused (`_store_change`), so a description passed over is not pressed on the owner."""
         if place.kind is ProjectPlaceKind.UNBOUND:
             raise ProjectDraftRejected("a project is renamed in its own channel or in the owner's main chat, never in "
                                        "a channel bound to nothing")
@@ -477,21 +487,25 @@ class ProjectManagementService:
             if project.archived is not None:
                 raise ProjectDraftRejected(f"project {project.slug} is closed; its names stay as they are")
         wanted = list(aliases) if aliases is not None else list(project.aliases)
-        problem = self._names_problem(title, wanted)
+        problem = self._names_problem(title, wanted) or self._description_problem(description)
         if problem is not None:
             raise ProjectDraftRejected(problem)
-        if (title, wanted) == (project.title, list(project.aliases)):
-            raise ProjectDraftRejected("the project already has exactly these names; nothing to rename")
+        described = clean_description(description) if description is not None else project.description
+        if (title, wanted, described) == (project.title, list(project.aliases), project.description):
+            raise ProjectDraftRejected("the project already has exactly these names and this description; nothing "
+                                       "to change")
         clash = name_clash(await self._store.list_projects(user_id), project.slug, title, wanted)
         if clash is not None:
             raise ProjectDraftRejected(f"{clash}; choose names no other project of the owner has")
-        await self._check(user_id, {"reason": reason, **self._name_texts(title, wanted)}, ProjectDraftRejected)
-        payload = RenamePayload(title=title, aliases=wanted, previous_title=project.title,
-                                previous_aliases=list(project.aliases),
+        await self._check(user_id, {"reason": reason, **self._name_texts(title, wanted, described)},
+                          ProjectDraftRejected)
+        payload = RenamePayload(title=title, aliases=wanted, description=described, previous_title=project.title,
+                                previous_aliases=list(project.aliases), previous_description=project.description,
                                 channel_id=place.channel_id if place.kind is ProjectPlaceKind.PROJECT else None,
                                 origin=place.origin)
         return await self._store_change(project, ProjectDraftKind.RENAME, reason, payload, place,
-                                        {"slug": project.slug, "title": title, "aliases": wanted})
+                                        {"slug": project.slug, "title": title, "aliases": wanted,
+                                         **({"description": described} if described is not None else {})})
 
     async def _named(self, user_id: str, place: ProjectPlace, words: Optional[str], reason: str,
                      verb: str) -> Project:
@@ -514,10 +528,17 @@ class ProjectManagementService:
         return (title_problem(title) if title is not None else None) or aliases_problem(aliases)
 
     @staticmethod
-    def _name_texts(title: Optional[str], aliases: Sequence[str]) -> Dict[str, str]:
-        """The names as texts for the security check, each under its own name."""
+    def _description_problem(description: Optional[str]) -> Optional[str]:
+        """The shape refusal of a description (`domain.project_names`), or None (none given: nothing to check)."""
+        return description_problem(description) if description is not None else None
+
+    @staticmethod
+    def _name_texts(title: Optional[str], aliases: Sequence[str],
+                    description: Optional[str] = None) -> Dict[str, str]:
+        """The names and the description as texts for the security check, each under its own name."""
         return {**({"title": title} if title is not None else {}),
-                **{f"aliases[{i}]": alias for i, alias in enumerate(aliases)}}
+                **{f"aliases[{i}]": alias for i, alias in enumerate(aliases)},
+                **({"description": description} if description is not None else {})}
 
     def _close_statuses(self, project_type: str) -> Tuple[str, ...]:
         try:
@@ -591,14 +612,17 @@ class ProjectManagementService:
         problem = (new_project_problem(draft.slug, payload.brief, reasons)
                    or execution_problem(payload.execution, self.smart_providers())
                    or self._names_problem(payload.title, payload.aliases)
+                   or self._description_problem(payload.description)
                    or self._new_names_clash(await self._store.list_projects(draft.user_id), draft.slug, payload))
         if problem is not None:
             raise ProjectDraftRefused(SaveRefusal.STALE, draft,
                                       ProjectReply.of(UIMessage.PROJECT_PROPOSAL_CHANGED, reason=problem))
         await self._check(draft.user_id, {"brief": payload.brief, **reasons,
-                                          **self._name_texts(payload.title, payload.aliases)}, None, draft)
+                                          **self._name_texts(payload.title, payload.aliases, payload.description)},
+                          None, draft)
         new = NewProject(project_type=payload.project_type, modules=tuple(payload.modules), brief=payload.brief,
-                         execution=payload.execution, title=payload.title, aliases=tuple(payload.aliases))
+                         execution=payload.execution, title=payload.title, aliases=tuple(payload.aliases),
+                         description=payload.description)
         if payload.channel is None:
             return self._done(await self._commands.create_unbound(draft.user_id, draft.slug, new), draft)
         ch = payload.channel
@@ -614,19 +638,23 @@ class ProjectManagementService:
         return name_clash([p for p in projects if p.slug != slug], slug, payload.title, payload.aliases)
 
     async def _rename(self, draft: ProjectDraft, payload: RenamePayload) -> ProjectReply:
-        """The save of a rename: the names are checked again (shape, the security check, no other project's name),
-        then set over the names the proposal read (`ProjectStorePort.set_names`)."""
+        """The save of a rename: the names and the description are checked again (shape, the security check, no other
+        project's name), then set over the ones the proposal read (`ProjectStorePort.set_names`)."""
         user_id, slug = draft.user_id, draft.slug
         problem = (self._names_problem(payload.title, payload.aliases)
+                   or self._description_problem(payload.description)
                    or name_clash(await self._store.list_projects(user_id), slug, payload.title, payload.aliases))
         if problem is not None:
             raise ProjectDraftRefused(SaveRefusal.STALE, draft,
                                       ProjectReply.of(UIMessage.PROJECT_PROPOSAL_CHANGED, reason=problem))
-        await self._check(user_id, {"reason": draft.reason, **self._name_texts(payload.title, payload.aliases)},
+        await self._check(user_id, {"reason": draft.reason,
+                                    **self._name_texts(payload.title, payload.aliases, payload.description)},
                           None, draft)
         outcome = await self._store.set_names(user_id, slug, payload.title, payload.aliases,
                                               expected_title=payload.previous_title,
-                                              expected_aliases=payload.previous_aliases)
+                                              expected_aliases=payload.previous_aliases,
+                                              description=payload.description,
+                                              expected_description=payload.previous_description)
         refusals = {
             NamesChange.NO_PROJECT: ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NO_PROJECT, slug=slug),
             NamesChange.ARCHIVED: ProjectReply.of(UIMessage.PROJECT_PROPOSAL_CHANGED,
@@ -637,9 +665,12 @@ class ProjectManagementService:
         if outcome in refusals:
             raise ProjectDraftRefused(SaveRefusal.STALE, draft, refusals[outcome])
         logger.info("[ProjectManage] project %s of %s renamed", slug, user_id[:8])
-        return ProjectReply.of(UIMessage.PROJECT_RENAMED, slug=slug, title=payload.title,
-                               aliases=", ".join(payload.aliases) if payload.aliases
-                               else UIMessage.PROJECT_NEW_MODULES_NONE)
+        reply = ProjectReply.of(UIMessage.PROJECT_RENAMED, slug=slug, title=payload.title,
+                                aliases=", ".join(payload.aliases) if payload.aliases
+                                else UIMessage.PROJECT_NEW_MODULES_NONE)
+        if payload.description is not None and payload.description != payload.previous_description:
+            reply = reply.then(UIMessage.PROJECT_DESCRIPTION_LINE, description=payload.description)
+        return reply
 
     async def _apply_change(self, draft: ProjectDraft, payload: Any, option: Optional[str]) -> ProjectReply:
         user_id, slug = draft.user_id, draft.slug

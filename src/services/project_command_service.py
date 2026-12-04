@@ -630,7 +630,8 @@ class ProjectCommandService:
         """Steps 6-8: the files, then the record. A crash between leaves files stamped `CREATE_ORIGIN`; the same
         command repeated reuses them and completes. `brief`, when given, is the body of the owner-only section of the
         new `state.md` (a proposal's Brief); `setting_source` gives the execution setting, read after every check;
-        `names` (a proposal's) the title and aliases the record is made with (none: the command's slug alone)."""
+        `names` (a proposal's) the title, aliases and description the record is made with (none: the command's slug
+        alone)."""
         types = self.usage_fields()["types"]
         if project_type not in {t.value for t in self._packages.types}:
             return ProjectReply.of(UIMessage.PROJECT_TYPE_UNKNOWN, type=project_type, types=types)
@@ -662,7 +663,8 @@ class ProjectCommandService:
                 return ProjectReply.of(UIMessage.PROJECT_FOLDER_TAKEN, slug=slug)
         project = await self._sessions.create_project(
             user_id, slug, project_type, setting, state_snapshot=files[folder + STATE_FILE], modules=attached,
-            title=names.title if names is not None else None, aliases=names.aliases if names is not None else ())
+            title=names.title if names is not None else None, aliases=names.aliases if names is not None else (),
+            description=names.description if names is not None else None)
         logger.info("[ProjectCommand] project %s of %s created (%s)", slug, user_id[:8],
                     render_template(project_type, attached))
         return project

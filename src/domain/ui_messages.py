@@ -370,6 +370,9 @@ class UIMessage(Enum):
     PROJECT_RENAME_BUTTON = "project_rename_button"
     PROJECT_RENAMED = "project_renamed"
     PROJECT_NEW_ALIASES_LINE = "project_new_aliases_line"
+    # The project's one-sentence description ({description} is model text the owner saves, sent literally): a line of
+    # the new-project and rename notices, and of the rename's answer when the save changed it.
+    PROJECT_DESCRIPTION_LINE = "project_description_line"
     PROJECT_CLOSED_REMINDERS = "project_closed_reminders"
     PROJECT_CLOSED_REMINDER_ONCE = "project_closed_reminder_once"
     PROJECT_CLOSED_REMINDER_REPEATS = "project_closed_reminder_repeats"

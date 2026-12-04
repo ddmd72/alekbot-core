@@ -7,9 +7,12 @@ import pytest
 from src.domain.project import Project, ProjectArchive, ProjectExecutionSetting
 from src.domain.project_names import (
     ALIAS_MAX_CHARS,
+    DESCRIPTION_MAX_CHARS,
     MAX_ALIASES,
     TITLE_MAX_CHARS,
     aliases_problem,
+    clean_description,
+    description_problem,
     display_name,
     match_projects,
     model_name,
@@ -113,3 +116,35 @@ def test_a_project_is_shown_title_first_and_by_its_slug_alone_until_it_has_one()
     assert display_name("herb-bed", None) == "`herb-bed`"
     assert model_name(SHED) == "Garden shed (garden-shed); also called shed"
     assert model_name(LEGACY) == "herb-bed"
+
+
+# --- the description: one sentence beside the names -------------------------------------------------------------------
+
+SHED_LINE = "A dry garden shed, standing and locking by June"
+
+
+@pytest.mark.parametrize("description, refusal", [
+    (SHED_LINE, None),
+    (f"  {SHED_LINE}  ", None),                                        # checked as stored: stripped
+    ("x" * DESCRIPTION_MAX_CHARS, None),
+    ("x" * (DESCRIPTION_MAX_CHARS + 1), f"description is {DESCRIPTION_MAX_CHARS + 1} characters, over the cap"),
+    ("", "description is empty"),
+    ("   ", "description is empty"),
+    ("A dry garden shed.\nThe roof before the rain.", "description holds a line break"),
+    ("A dry shed\r\n", None),                                          # a trailing break is stripped away
+    ("Shed <!channel>", "description holds a line break, a backtick, '<' or '>'"),
+])
+def test_a_description_is_one_line_that_says_something_within_its_cap(description, refusal):
+    problem = description_problem(description)
+    assert (problem is None) if refusal is None else (problem is not None and refusal in problem)
+
+
+def test_a_description_is_stored_stripped_and_a_project_made_before_it_has_none():
+    assert clean_description(f"  {SHED_LINE}\n") == SHED_LINE
+    assert LEGACY.description is None
+
+
+def test_a_description_is_no_name():
+    described = SHED.model_copy(update={"description": SHED_LINE})
+    assert names_of(described) == names_of(SHED)
+    assert match_projects([described], SHED_LINE).project is None

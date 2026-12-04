@@ -475,6 +475,7 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.PROJECT_RENAME_BUTTON.value: "Перейменувати",
     UIMessage.PROJECT_RENAMED.value: "Проєкт `{slug}` тепер називається «{title}»; інші імена, на які він відгукується: {aliases}. Його файли й канал лишаються як були.",
     UIMessage.PROJECT_NEW_ALIASES_LINE.value: "Інші імена: {aliases}",
+    UIMessage.PROJECT_DESCRIPTION_LINE.value: "Опис: {description}",
     UIMessage.PROJECT_CLOSED_REMINDERS.value: "Проєкт `{slug}` закрито, а ці його нагадування досі стоять; вони й далі спрацьовуватимуть тут, як є:\n{reminders}\nСкажи, які залишити, перенести чи скасувати.",
     UIMessage.PROJECT_CLOSED_REMINDER_ONCE.value: "- {text}: {when}, один раз",
     UIMessage.PROJECT_CLOSED_REMINDER_REPEATS.value: "- {text}: наступне {when}, повторюється {recurrence}",

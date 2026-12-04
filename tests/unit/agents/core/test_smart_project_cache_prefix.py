@@ -162,6 +162,27 @@ async def test_a_main_chat_turn_keeps_the_anchor_in_the_users_text_and_marks_not
     assert USER_MESSAGE_AT_METADATA_KEY not in response.metadata
 
 
+SHED_LINE = "A dry garden shed, standing and locking by June"
+
+
+def _carries(request, text: str) -> bool:
+    return text in (request.system_instruction or "") or any(text in (p.text or "") for m in request.messages
+                                                             for p in m.parts)
+
+
+async def test_a_projects_description_reaches_neither_the_main_chat_nor_the_projects_own_request(world):
+    # The description serves the projects specialist's list only: the main chat's request and the project's own
+    # cached prefix are what they were without it.
+    _, before = await world.turn(OWN[0], PARTS[0])
+    await world.store.set_names(USER, SLUG, None, [], expected_title=None, expected_aliases=[], description=SHED_LINE)
+    _, after = await world.turn(OWN[1], PARTS[1])
+    assert after.system_instruction == before.system_instruction and not _carries(after, SHED_LINE)
+    llm = ScriptedLLM([tools(("deliver_response", {"response": "Roof first."}))])
+    await smart_rig(llm, user_id=USER, session_store=HistorySessions([]), user_timezone=ZONE).execute(
+        smart_message(OWN[1], user_id=USER, account_id=ACCOUNT, session_id=CHANNEL))
+    assert not _carries(llm.requests[0], SHED_LINE) and llm.pending() == 0
+
+
 async def _turn_with_files(world: _World, own: str, labels, parts):
     """An owner turn whose message carries attachments, as the chat handler builds it (the owner's text, then one part
     per file: its label and its reference) and stores it (`owner_words` over the live text parts)."""

@@ -178,11 +178,14 @@ def test_no_body_keeps_a_heading_shaped_paragraph(lang):
 # `_flattened_digest` and say so in the change.
 # Regenerated once, deliberately: each language's five "invite the bot" places gained the link phrase to
 # Connecting the bot › Slack channels; with that phrase taken out, the blocks equal the pre-split text exactly.
+# Regenerated a second time, deliberately: each language gained one paragraph in "By command", after the one on a
+# project's name and title, on the project's one-sentence description and how to change it; against the previous hashes'
+# block lists that paragraph is the only difference.
 _PROJECTS_BEFORE_SPLIT = {
-    "en": "467d8c1ccfc1dade71014b93dede6befc7afdc675e4eb793639ed8687558113e",
-    "uk": "9b8795b1dd02cd9655d67f80b52eee4b14e6547d9bdd002b3cabbcf1f5c8da83",
-    "fr": "689f3bc0d30c8de574d8d58d7cc02c4194323a73c663f4488b2db6ed77fce821",
-    "es": "6fa42eaa58eacb89f893eabf333022d4745be5e751c81f2ea4fcc13d376db034",
+    "en": "a86ea8f3540edf77f34aae5b178e5c4d7ca5b1d077546e6333df26d7d1e22c6c",
+    "uk": "21b91dd6a00b71638b24c38968574179a4f19abcba4576bfbf818932f789140d",
+    "fr": "9de5d9185959ab2f7e362e93354efa509f09d383433a72b8a76f8e769689ae09",
+    "es": "57fd0bbb80f87514655663d410c2e5349d2f824c1a687cfe146983655d665e90",
 }
 
 

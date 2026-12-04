@@ -824,6 +824,13 @@ always leads to one project and a closed project is reopened by its name. A new 
 names, never the id, files or binding, and is frozen while the project is closed. Existing projects are not offered a
 title: they keep showing their slug until the owner asks for a rename. Map: `ENGINEERING.md` § 8, "Names".
 
+**Delta as built (2026-12-04, a project's description).** With several projects the list named them but did not say
+which work each was. The record gains an optional one-sentence `description`, proposed with every new project and
+changed through the `rename` draft (its payload carries it beside the names), written only by the owner's save, never by
+the fold; the specialist's list shows it on each project's line. A project made before it reads "no description yet"
+and is offered one once, the first time it matters to the owner (the same-proposal refusal per place and generation is
+the code guard). Map: `ENGINEERING.md` § 8, "Names".
+
 **Delta as built (2026-12-03, per-project spend, S6).** The RFC counts a project's cost only as the model it runs on;
 the owner could not see what one cost. Every execution that is a project's work now also adds its cost to the
 project's own spend record, beside the account's counters: by kind (`turn`: the turns in the project's history with

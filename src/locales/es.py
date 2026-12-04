@@ -447,6 +447,7 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.PROJECT_RENAME_BUTTON.value: "Renombrar",
     UIMessage.PROJECT_RENAMED.value: "El proyecto `{slug}` ahora se llama «{title}»; los otros nombres a los que responde: {aliases}. Sus archivos y su canal se quedan como estaban.",
     UIMessage.PROJECT_NEW_ALIASES_LINE.value: "Otros nombres: {aliases}",
+    UIMessage.PROJECT_DESCRIPTION_LINE.value: "Descripción: {description}",
     UIMessage.PROJECT_CLOSED_REMINDERS.value: "El proyecto `{slug}` está cerrado, y estos recordatorios suyos siguen activos; seguirán saltando aquí tal como están:\n{reminders}\nDime cuáles mantener, mover o cancelar.",
     UIMessage.PROJECT_CLOSED_REMINDER_ONCE.value: "- {text}: {when}, una vez",
     UIMessage.PROJECT_CLOSED_REMINDER_REPEATS.value: "- {text}: próximo {when}, se repite {recurrence}",

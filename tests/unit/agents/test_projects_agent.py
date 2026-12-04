@@ -30,11 +30,12 @@ from tests.support.tool_fields import unused
 # A model's new-project call carries a title: the tool refuses one without it. The service does not (a `$project`
 # command creates an untitled project), so `new_args` stays untitled for the direct service calls.
 TITLE = "Kitchen herbs"
+DESCRIPTION = "A kitchen herb bed, planted by May"
 
 
 def model_args(**over: Any) -> Dict[str, Any]:
-    """`new_args` as the model sends them to propose_new_project: with a title."""
-    return new_args(**{"title": TITLE, **over})
+    """`new_args` as the model sends them to propose_new_project: with a title and a description."""
+    return new_args(**{"title": TITLE, "description": DESCRIPTION, **over})
 
 PROMPT = "PROJECTS SPECIALIST PROMPT"
 INSTRUCTION = "I want to plan a herb bed by May and remember what each herb needs."
@@ -339,7 +340,7 @@ async def test_a_change_the_store_cannot_keep_is_a_tool_error(world):
 # ------------------------------------------------------------------------------------------------ every tool field reaches the draft (P14)
 
 NEW_PROJECT_CALL: Dict[str, Any] = {
-    "slug": SLUG, "title": TITLE, "project_type": "goal",
+    "slug": SLUG, "title": TITLE, "description": DESCRIPTION, "project_type": "goal",
     "modules": [{"name": "catalogue", "params": [{"name": "kind", "values": ["herb"]},
                                                  {"name": "fields", "values": ["sun", "water"]}]}],
     "brief": "Purpose: a herb bed by May.\nDone when: the bed is planted.\nOut of scope: -\nConstraints: -",
@@ -472,7 +473,8 @@ def test_the_close_call_uses_every_declared_field():
 
 NAMED_PROJECT_CALL: Dict[str, Any] = {**NEW_PROJECT_CALL, "slug": "garden-shed", "title": "Garden shed",
                                       "aliases": ["shed", "the hut"]}
-RENAME_CALL: Dict[str, Any] = {"title": "Herb bed", "aliases": ["herbs"], "reason": "You call it the herb bed."}
+RENAME_CALL: Dict[str, Any] = {"title": "Herb bed", "aliases": ["herbs"], "reason": "You call it the herb bed.",
+                               "description": "A herb bed by the kitchen door, planted by May"}
 
 
 async def test_the_title_and_aliases_of_a_new_project_proposal_are_stored_in_its_draft(world):
@@ -525,3 +527,41 @@ async def test_names_missing_or_of_the_wrong_type_are_refused_before_anything_is
 
 def test_the_rename_call_uses_every_declared_field():
     assert unused("projects", "propose_rename", [RENAME_CALL]) == []
+
+
+# ------------------------------------------------------------------------------------------------ the description (P14)
+
+async def test_the_description_of_a_new_project_proposal_is_stored_in_its_draft_and_required(world):
+    llm = ScriptedLLM([tools(("propose_new_project", NAMED_PROJECT_CALL)), text("Proposed.")])
+    await rig(llm, world).execute(message())
+    [draft] = world.stored_drafts().values()
+    assert draft["payload"]["description"] == NAMED_PROJECT_CALL["description"] == DESCRIPTION
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+@pytest.mark.parametrize("call, line", [
+    ({k: v for k, v in NAMED_PROJECT_CALL.items() if k != "description"}, "description is missing: add one sentence"),
+    ({**NAMED_PROJECT_CALL, "description": " "}, "description is missing: add one sentence"),
+    ({**NAMED_PROJECT_CALL, "description": 7}, "description must be text"),
+    ({**NAMED_PROJECT_CALL, "description": "A shed.\nWith a roof."}, "description holds a line break"),
+])
+async def test_a_new_project_without_a_well_formed_description_is_refused_before_anything_is_stored(world, call, line):
+    llm = ScriptedLLM([tools(("propose_new_project", call)), text("Refused.")])
+    await rig(llm, world).execute(message())
+    assert world.stored_drafts() == {}
+    assert any(line in str(result) for _, result in tool_results(llm))
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+async def test_the_description_of_a_rename_proposal_is_stored_in_its_draft_and_may_be_left_out(world):
+    await world.existing(bound_channel=P2)
+    llm = ScriptedLLM([tools(("propose_rename", RENAME_CALL)), text("Proposed.")])
+    response = await rig(llm, world).execute(message(channel=P2))
+    [draft] = world.stored_drafts().values()
+    assert (draft["payload"]["description"], draft["payload"]["previous_description"]) == (
+        RENAME_CALL["description"], None)
+    assert [i.data.get("description") for i in response.delivery_items] == [RENAME_CALL["description"]]
+    llm2 = ScriptedLLM([tools(("propose_rename", {**RENAME_CALL, "description": 3})), text("Refused.")])
+    await rig(llm2, world).execute(message(channel=P2))
+    assert any("description must be text" in str(result) for _, result in tool_results(llm2))
+    assert llm.unanswered == 0 and llm.pending() == 0 and llm2.unanswered == 0 and llm2.pending() == 0

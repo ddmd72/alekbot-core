@@ -81,7 +81,9 @@ first wherever the project is named (the title, then the id in brackets), plus a
 a project by any of these from any chat; when his words fit no project exactly, the assistant asks which one he means
 instead of guessing. No two of his projects share a name, closed ones included. In the project's channel or the main
 chat he can ask for a new title or other names ("Rename"): only the names change, never the id, the files or the
-channel. Projects made before titles keep showing their id until he renames them.
+channel. Projects made before titles keep showing their id until he renames them. Each project also has a one-sentence
+description, so his list of projects reads one line per project; the assistant proposes one for an older project once,
+and he changes it the same way as a title.
 
 When the work is done, given up or no longer kept, the owner says so in the project's channel, or names the project in
 the main chat, and the specialist proposes to close it ("Close project"). A goal closes as reached or dropped, an area

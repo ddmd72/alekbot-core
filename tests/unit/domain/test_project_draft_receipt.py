@@ -370,3 +370,47 @@ def test_a_rename_shows_the_new_names_and_what_stays_with_a_rename_button():
         "until you press «Rename» or paste the command that follows."]
     assert "the other names it answers to: none." in render(draft_data(_rename(()), "ab12"), strings)[0].message
     assert draft_button_label(draft) is UIMessage.PROJECT_RENAME_BUTTON is button_label("rename")
+
+
+# --- the description on the cards, in every language -------------------------------------------------------------------
+
+from src.locales import es, fr, uk  # noqa: E402
+
+SHED_LINE = "A dry garden shed, standing and locking by June {soon}"     # braces: model text is never formatted
+
+
+def _described_new() -> ProjectDraft:
+    draft = _new()
+    return draft.model_copy(update={"title": "Garden shed", "payload": draft.payload.model_copy(
+        update={"title": "Garden shed", "description": SHED_LINE})})
+
+
+def _described_rename(description=SHED_LINE, previous=None) -> ProjectDraft:
+    draft = _rename()
+    return draft.model_copy(update={"payload": draft.payload.model_copy(
+        update={"description": description, "previous_description": previous})})
+
+
+@pytest.mark.parametrize("locale", [en, uk, fr, es], ids=["en", "uk", "fr", "es"])
+def test_the_new_project_and_the_rename_cards_show_the_description_in_every_language(locale):
+    def local(message: UIMessage) -> str:
+        return locale.UI_STRINGS[message.value]
+    line = local(UIMessage.PROJECT_DESCRIPTION_LINE).format(description=SHED_LINE)
+    assert SHED_LINE in line and line != SHED_LINE
+
+    created, _ = render(draft_data(_described_new(), "ef56", "Brief"), local)
+    assert created.message.split("\n")[-1] == line and created.text == NEW_BRIEF
+
+    renamed, _ = render(draft_data(_described_rename(), "ab12"), local)
+    lines = renamed.message.split("\n")
+    head = local(UIMessage.PROJECT_RENAME_DRAFT).split("\n")
+    assert len(lines) == len(head) + 1 and lines[1] == line           # after the new names, before what stays
+
+
+def test_a_card_shows_no_description_line_where_there_is_none_or_it_does_not_change():
+    plain, _ = render(draft_data(_new(), "ef56", "Brief"), strings)
+    kept, _ = render(draft_data(_described_rename(previous=SHED_LINE), "ab12"), strings)
+    old, _ = render(draft_data(_rename(), "ab12"), strings)          # a draft stored before descriptions
+    for notice in (plain, kept, old):
+        assert "Description:" not in notice.message
+    assert draft_data(_described_new(), "ef56", "Brief")["description"] == SHED_LINE

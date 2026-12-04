@@ -372,7 +372,8 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
         return cleared
 
     async def set_names(self, user_id: str, slug: str, title: str, aliases: Sequence[str], *,
-                        expected_title: Optional[str], expected_aliases: Sequence[str]) -> NamesChange:
+                        expected_title: Optional[str], expected_aliases: Sequence[str],
+                        description: Optional[str] = None, expected_description: Optional[str] = None) -> NamesChange:
         ref = self._ref(user_id, slug)
 
         @firestore.async_transactional
@@ -383,9 +384,10 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             data = snap.to_dict()
             if data.get("archived"):
                 return NamesChange.ARCHIVED
-            if (data.get("title"), list(data.get("aliases") or [])) != (expected_title, list(expected_aliases)):
+            stored = (data.get("title"), list(data.get("aliases") or []), data.get("description"))
+            if stored != (expected_title, list(expected_aliases), expected_description):
                 return NamesChange.CHANGED
-            transaction.update(ref, {"title": title, "aliases": list(aliases)})
+            transaction.update(ref, {"title": title, "aliases": list(aliases), "description": description})
             return NamesChange.SET
 
         outcome: NamesChange = await _set(self._db.transaction())
