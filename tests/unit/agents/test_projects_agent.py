@@ -30,11 +30,12 @@ from tests.support.tool_fields import unused
 # A model's new-project call carries a title: the tool refuses one without it. The service does not (a `$project`
 # command creates an untitled project), so `new_args` stays untitled for the direct service calls.
 TITLE = "Kitchen herbs"
+DESCRIPTION = "A kitchen herb bed, planted by May"
 
 
 def model_args(**over: Any) -> Dict[str, Any]:
-    """`new_args` as the model sends them to propose_new_project: with a title."""
-    return new_args(**{"title": TITLE, **over})
+    """`new_args` as the model sends them to propose_new_project: with a title and a description."""
+    return new_args(**{"title": TITLE, "description": DESCRIPTION, **over})
 
 PROMPT = "PROJECTS SPECIALIST PROMPT"
 INSTRUCTION = "I want to plan a herb bed by May and remember what each herb needs."
@@ -339,7 +340,7 @@ async def test_a_change_the_store_cannot_keep_is_a_tool_error(world):
 # ------------------------------------------------------------------------------------------------ every tool field reaches the draft (P14)
 
 NEW_PROJECT_CALL: Dict[str, Any] = {
-    "slug": SLUG, "title": TITLE, "project_type": "goal",
+    "slug": SLUG, "title": TITLE, "description": DESCRIPTION, "project_type": "goal",
     "modules": [{"name": "catalogue", "params": [{"name": "kind", "values": ["herb"]},
                                                  {"name": "fields", "values": ["sun", "water"]}]}],
     "brief": "Purpose: a herb bed by May.\nDone when: the bed is planted.\nOut of scope: -\nConstraints: -",
@@ -472,7 +473,8 @@ def test_the_close_call_uses_every_declared_field():
 
 NAMED_PROJECT_CALL: Dict[str, Any] = {**NEW_PROJECT_CALL, "slug": "garden-shed", "title": "Garden shed",
                                       "aliases": ["shed", "the hut"]}
-RENAME_CALL: Dict[str, Any] = {"title": "Herb bed", "aliases": ["herbs"], "reason": "You call it the herb bed."}
+RENAME_CALL: Dict[str, Any] = {"title": "Herb bed", "aliases": ["herbs"], "reason": "You call it the herb bed.",
+                               "description": "A herb bed by the kitchen door, planted by May"}
 
 
 async def test_the_title_and_aliases_of_a_new_project_proposal_are_stored_in_its_draft(world):
