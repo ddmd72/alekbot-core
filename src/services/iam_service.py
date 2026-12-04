@@ -106,13 +106,18 @@ class IAMService(PlatformAuthPort):
                 return msg
 
             elif platform == "slack":
-                return (
+                msg = (
                     f"👋 Hi! To use the bot, please register first.\n\n"
                     f"**Step 1:** Open {self.cabinet_url}\n"
                     f"**Step 2:** Sign in with Google\n"
-                    f"**Step 3:** Link your Slack account\n\n"
-                    f"🔙 Then come back here and send a message!"
+                    f"**Step 3:** Link your Slack account"
                 )
+
+                if platform_user_id:
+                    msg += f" (ID: `{platform_user_id}`)"
+
+                msg += "\n\n🔙 Then come back here and send a message!"
+                return msg
             else:
                 # Generic fallback
                 return (
