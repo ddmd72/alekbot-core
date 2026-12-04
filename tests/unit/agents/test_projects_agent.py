@@ -7,10 +7,15 @@ from typing import Any, Dict, Iterator, Optional
 
 import pytest
 
-from src.agents.projects_agent import ProjectsAgent, compose_answer
+from src.agents.projects_agent import ProjectsAgent, compose_answer, refusal_reason
 from src.domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentStatus
-from src.domain.llm import PROMPT_CACHE_BOUNDARY
-from src.domain.project import AttachedModule
+from src.domain.llm import PROMPT_CACHE_BOUNDARY, MessagePart
+from src.domain.project import AttachedModule, ProjectArchive
+from src.domain.project_inbox import MAX_OPEN_ITEMS, OWNER_TEXT_KEY
+from src.domain.project_inbox_sending import QUOTED_OWNER_WORDS_FIELD
+from src.domain.project_proposal import ProjectPlaceKind
+from src.infrastructure.project_management_tools import declarations as project_management_declarations
+from tests.support.project_inbox_items import T0, inbox_item
 from src.domain.project_draft import ProjectDraftKind
 from src.domain.project_draft_receipt import PROJECT_DRAFT_DELIVERY
 from src.domain.project_management_texts import (
@@ -21,7 +26,7 @@ from src.domain.project_management_texts import (
     ERROR_FAILED,
 )
 from src.infrastructure.agent_coordinator import AgentCoordinator
-from src.infrastructure.agent_manifest import PROJECTS
+from src.infrastructure.agent_manifest import PROJECTS, VOICE_CALL_CHAIN
 from tests.support.project_management_world import DM, P1, P2, SLUG, U, ManagementWorld, new_args, unbound
 from tests.support.scripted_llm import RoutedLLM, ScriptedLLM, execution_context, text, tool_results, tools
 from tests.support.tool_e2e import StubPromptBuilder
@@ -565,3 +570,262 @@ async def test_the_description_of_a_rename_proposal_is_stored_in_its_draft_and_m
     await rig(llm2, world).execute(message(channel=P2))
     assert any("description must be text" in str(result) for _, result in tool_results(llm2))
     assert llm.unanswered == 0 and llm.pending() == 0 and llm2.unanswered == 0 and llm2.pending() == 0
+
+
+# ------------------------------------------------------------------------------------------------ the inbox (PROJECT_INBOX_RFC §4.4, S3)
+# A project's files are written only from its own channel; anything else is handed to its inbox. The provenance (the
+# source, whose words) is set by code from the run's context and the delegation payload, never by a tool argument.
+
+SHED, GARDEN = "garden-shed", "community-garden"
+OWNER_WORDS = "The roofing felt arrived today, put it into the garden shed plan."
+QUOTE = "the roofing felt arrived today"
+ATTACHMENT_LABEL = '[File: "felt-invoice.pdf"]'
+SEND_CALL: Dict[str, Any] = {"project": SHED, "text": "The roofing felt (10 m²) arrived today; it waits by the door.",
+                             "file_ref": "workspace:notes/felt-invoice.md"}
+WITHDRAW_CALL: Dict[str, Any] = {"project": SHED, "item": "0123abcd"}
+RELAY = "Tell the garden-shed project the door hinge is broken.\n\n[Asked by Lelik during a phone call with the user.]"
+
+
+def _inbox_docs(world, slug: str = SHED) -> Dict[str, Any]:
+    return world.db.collection(f"eval_projects/{U}:{slug}/project_inbox").docs
+
+
+def chat_message(*, channel: str = DM, channel_type: str = "im", quoted: Optional[str] = None,
+                 **over: Any) -> AgentMessage:
+    """The owner's chat turn as the specialist gets it: his own words under the owner-text key, the turn's parts with a
+    code-written attachment label, the turn id, and the quote Smart passed in the payload."""
+    msg = message(channel=channel, channel_type=channel_type, **{
+        OWNER_TEXT_KEY: OWNER_WORDS, "turn_id": "slack:Ev1",
+        "current_message_parts": [MessagePart(text=OWNER_WORDS), MessagePart(text=ATTACHMENT_LABEL)], **over})
+    if quoted is not None:       # the field as Smart's delegation sends it; the coordinator spreads it into the payload
+        msg.payload.update({"quoted_owner_words": quoted})
+    return msg
+
+
+def voice_message(**over: Any) -> AgentMessage:
+    return message(**{"interactive_delivery": None, "run_origin": "voice:ask_alek", "turn_id": "voice:call-1",
+                      "current_message_parts": [MessagePart(text=RELAY)],
+                      AgentCoordinator.CALL_CHAIN_KEY: [*VOICE_CALL_CHAIN, PROJECTS.agent_id], **over})
+
+
+def background_message(**over: Any) -> AgentMessage:
+    return message(**{"interactive_delivery": None, "run_origin": "background:daily_email_review", **over})
+
+
+async def _two_projects(world) -> None:
+    await world.existing(slug=SHED)
+    await world.existing(slug=GARDEN)
+
+
+def test_the_inbox_tools_name_no_source_and_no_whose_in_any_place():
+    for kind in ProjectPlaceKind:
+        for proposals in (True, False):
+            tools_here = {t["name"]: t for t in project_management_declarations(
+                kind, ["goal"], [], ["claude"], ["low"], proposals=proposals)}
+            if "send_to_project_inbox" in tools_here:
+                assert set(tools_here["send_to_project_inbox"]["parameters"]["properties"]) == {
+                    "project", "text", "file_ref"}
+            if "withdraw_inbox_item" in tools_here:
+                assert set(tools_here["withdraw_inbox_item"]["parameters"]["properties"]) == {"project", "item"}
+
+
+@pytest.mark.parametrize("build, place_tools", [
+    (lambda: voice_message(), ["list_projects", "send_to_project_inbox", "withdraw_inbox_item"]),
+    # VOICE is decided before any platform: a call relayed from anywhere is served.
+    (lambda: voice_message(origin_platform="telegram"), ["list_projects", "send_to_project_inbox",
+                                                         "withdraw_inbox_item"]),
+    (lambda: background_message(), ["list_projects", "send_to_project_inbox"]),
+    (lambda: background_message(run_origin="background:execute_reminder", origin_platform="telegram"),
+     ["list_projects", "send_to_project_inbox"]),
+    (lambda: message(channel=P1), ["get_project", "list_projects", "propose_new_project", "propose_bind"]),  # unbound
+])
+async def test_a_call_and_a_background_run_get_the_inbox_and_a_channel_bound_to_nothing_does_not(
+        world, build, place_tools):
+    llm = ScriptedLLM([text("ok")])
+    await rig(llm, world).execute(build())
+    assert _tool_names(llm) == place_tools
+    if "propose_bind" not in place_tools:      # a run that cannot propose reads where it is, no catalogue or costs
+        state = llm.requests[0].system_instruction.split(PROMPT_CACHE_BOUNDARY)[1]
+        assert state.strip().startswith("WHERE THIS TURN IS\n") and "WHAT CAN BE BUILT" not in state
+
+
+async def test_a_telegram_primary_chat_is_offered_the_reads_and_the_inbox_only(world):
+    await world.state.save_primary(U, "telegram", "T100")
+    llm = ScriptedLLM([text("ok")])
+    await rig(llm, world).execute(message(channel="T100", channel_type="private", origin_platform="telegram"))
+    assert _tool_names(llm) == ["get_project", "list_projects", "send_to_project_inbox", "withdraw_inbox_item"]
+    assert "proposed only in Slack" in llm.requests[0].system_instruction
+    llm2 = ScriptedLLM([text("ok")])                 # a Telegram chat that is not his primary: refused as before
+    response = await rig(llm2, world).execute(message(channel="T200", channel_type="private",
+                                                      origin_platform="telegram"))
+    assert response.result == ANSWER_UNAVAILABLE_TURN and llm2.requests == []
+
+
+@pytest.mark.parametrize("over, reason", [
+    ({"interactive_delivery": None, "run_origin": "voice:ask_alek",
+      AgentCoordinator.CALL_CHAIN_KEY: [*VOICE_CALL_CHAIN, PROJECTS.agent_id], "origin_platform": "telegram"}, None),
+    ({"interactive_delivery": None, "run_origin": "background:execute_reminder"}, None),
+    ({"interactive_delivery": None, "run_origin": "voice:ask_alek",
+      AgentCoordinator.CALL_CHAIN_KEY: [*VOICE_CALL_CHAIN, "smart_agent", PROJECTS.agent_id]}, "not_top_level"),
+    ({"interactive_delivery": None, "run_origin": "voice:ask_alek"}, "not_top_level"),   # not reached through a call
+    ({"interactive_delivery": None, "run_origin": "background:execute_reminder",
+      AgentCoordinator.CALL_CHAIN_KEY: ["smart_agent", PROJECTS.agent_id]}, "not_top_level"),
+    ({"interactive_delivery": None, "run_origin": "chat"}, "no_turn"),
+    ({"origin_platform": "telegram"}, None),          # a chat turn off Slack passes here; the place decides after
+])
+def test_the_gate_admits_a_call_and_a_background_run_by_their_exact_chain(over, reason):
+    assert refusal_reason(message(**over).context, True) == reason
+
+
+async def test_a_send_from_the_main_chat_stores_every_field_and_marks_the_quoted_words_as_the_owners(world):
+    await _two_projects(world)
+    llm = ScriptedLLM([tools(("send_to_project_inbox", SEND_CALL)), text("Handed over.")])
+    response = await rig(llm, world).execute(chat_message(quoted=QUOTE))
+    [doc] = _inbox_docs(world).values()
+    assert (doc["text"], doc["file_ref"], doc["state"]) == (SEND_CALL["text"], SEND_CALL["file_ref"], "new")
+    assert (doc["whose"], doc["quoted_owner_words"]) == ("owner_words", QUOTE)
+    assert doc["source"] == {"kind": "main_chat", "ref": "", "turn_id": "slack:Ev1"}
+    assert (doc["addressee"], doc["user_id"], doc["account_id"]) == ({"kind": "project", "ref": SHED}, U, "a1")
+    (_, result), = tool_results(llm)
+    assert result.startswith(f"Tool note: Done. Item {doc['item_id'][:8]} is in the inbox of project {SHED}")
+    assert "the owner's own words" in result and "until the project has a channel again" in result
+    assert result in response.result and response.delivery_items == []
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+async def test_a_quote_that_matches_only_a_code_written_part_of_the_turn_is_the_senders_judgement(world):
+    await _two_projects(world)
+    llm = ScriptedLLM([tools(("send_to_project_inbox", SEND_CALL)), text("Handed over.")])
+    await rig(llm, world).execute(chat_message(quoted=ATTACHMENT_LABEL))
+    [doc] = _inbox_docs(world).values()
+    assert (doc["whose"], doc["quoted_owner_words"]) == ("sender_judgement", "")
+    (_, result), = tool_results(llm)
+    assert "the sender's judgement" in result and "not in his message as he wrote them" in result
+
+
+async def test_a_voice_send_is_the_owners_words_with_the_relay_as_the_quote(world):
+    await _two_projects(world)
+    llm = ScriptedLLM([tools(("send_to_project_inbox", {"project": SHED, "text": "The door hinge is broken."})),
+                       text("Handed over.")])
+    msg = voice_message()
+    msg.payload[QUOTED_OWNER_WORDS_FIELD] = "words he never said"
+    await rig(llm, world).execute(msg)
+    [doc] = _inbox_docs(world).values()
+    assert (doc["whose"], doc["quoted_owner_words"]) == ("owner_words", RELAY)
+    assert doc["source"] == {"kind": "voice", "ref": "", "turn_id": "voice:call-1"}
+
+
+async def test_a_background_send_is_the_senders_judgement_whatever_the_payload_says(world):
+    await _two_projects(world)
+    llm = ScriptedLLM([tools(("list_projects", {}), ("send_to_project_inbox", SEND_CALL)), text("Handed over.")])
+    msg = background_message(**{OWNER_TEXT_KEY: OWNER_WORDS, "run_fire_key": "reminder:7@2026-12-04T09:00:00+00:00"})
+    msg.payload[QUOTED_OWNER_WORDS_FIELD] = QUOTE
+    await rig(llm, world).execute(msg)
+    [doc] = _inbox_docs(world).values()
+    assert (doc["whose"], doc["quoted_owner_words"]) == ("sender_judgement", "")
+    assert doc["source"] == {"kind": "background", "ref": "background:daily_email_review",
+                             "turn_id": "reminder:7@2026-12-04T09:00:00+00:00"}
+    listed = dict(tool_results(llm))["list_projects"]
+    assert listed.startswith("The owner's open projects, by name:") and "type goal" not in listed
+
+
+async def test_another_projects_channel_and_a_background_run_find_a_project_by_its_exact_name_only(world):
+    await _two_projects(world)
+    await world.existing(bound_channel=P2)            # herb-bed's workroom
+    near = {"project": "garden", "text": "The north bed gets roses in March."}
+    for msg in (chat_message(channel=P2, channel_type="channel"), background_message()):
+        llm = ScriptedLLM([tools(("send_to_project_inbox", near)), text("Asked.")])
+        await rig(llm, world).execute(msg)
+        (_, result), = tool_results(llm)
+        assert result.startswith("Tool note: not sent — the owner has no project named exactly 'garden'")
+        assert SHED not in result and GARDEN not in result
+    llm = ScriptedLLM([tools(("send_to_project_inbox", near)), text("Asked.")])
+    await rig(llm, world).execute(chat_message())
+    (_, result), = tool_results(llm)
+    assert "the owner may mean one of these" in result and SHED in result and GARDEN in result
+    assert _inbox_docs(world) == {} and _inbox_docs(world, GARDEN) == {}
+
+
+async def test_a_send_from_another_projects_channel_names_that_project_as_its_source(world):
+    await _two_projects(world)
+    await world.existing(bound_channel=P2)
+    llm = ScriptedLLM([tools(("send_to_project_inbox", SEND_CALL)), text("Handed over.")])
+    await rig(llm, world).execute(chat_message(channel=P2, channel_type="channel", quoted=QUOTE))
+    [doc] = _inbox_docs(world).values()
+    assert doc["source"] == {"kind": "project", "ref": SLUG, "turn_id": "slack:Ev1"} and doc["whose"] == "owner_words"
+
+
+async def test_a_closed_project_the_rooms_own_project_an_empty_text_and_a_full_inbox_are_refused(world):
+    await _two_projects(world)
+    await world.existing(bound_channel=P2)            # herb-bed's workroom
+    await world.store.archive_project(U, GARDEN, ProjectArchive(outcome="reached", archived_at=T0))
+    for n in range(MAX_OPEN_ITEMS):
+        await world.inbox.put(inbox_item(f"note {n}", user_id=U, slug=SHED, sender_turn=f"chat:old-{n}"))
+    calls = [{"project": GARDEN, "text": "The north bed gets roses in March."},
+             {"project": SLUG, "text": "Basil goes by the window."},
+             {"project": SHED, "text": "   "},
+             {"project": SHED, "text": "The door hinge is broken."}]
+    llm = ScriptedLLM([tools(*(("send_to_project_inbox", c) for c in calls)), text("Refused.")])
+    await rig(llm, world).execute(chat_message(channel=P2, channel_type="channel"))
+    results = [r for _, r in tool_results(llm)]
+    assert all(r.startswith("Tool note: not sent — ") and r.endswith("Nothing was stored.") for r in results)
+    assert f"closed on {T0.date().isoformat()} as reached; a closed project takes nothing" in results[0]
+    assert f"this run is project {SLUG}'s own" in results[1]
+    assert "the text is empty" in results[2]
+    assert f"already has {MAX_OPEN_ITEMS} items waiting" in results[3]
+    assert _inbox_docs(world, GARDEN) == {} and _inbox_docs(world, SLUG) == {}
+    assert len(_inbox_docs(world)) == MAX_OPEN_ITEMS
+
+
+async def test_a_retried_send_stores_one_item_and_each_result_lists_this_runs_items(world):
+    await _two_projects(world)
+    other = {"project": SHED, "text": "The door hinge is broken."}
+    llm = ScriptedLLM([tools(("send_to_project_inbox", SEND_CALL)), tools(("send_to_project_inbox", SEND_CALL)),
+                       tools(("send_to_project_inbox", other)), text("Handed over.")])
+    await rig(llm, world).execute(chat_message())
+    first, again, second = [r for _, r in tool_results(llm)]
+    labels = sorted(doc["item_id"][:8] for doc in _inbox_docs(world).values())
+    assert len(labels) == 2
+    felt = next(d["item_id"][:8] for d in _inbox_docs(world).values() if d["text"] == SEND_CALL["text"])
+    assert again.startswith("Tool note: already sent.") and f"Items this run has sent to that project: {felt}." in again
+    assert all(label in second for label in labels) and first.startswith("Tool note: Done.")
+    # A later turn (another turn id) sending the same words is a new item.
+    llm2 = ScriptedLLM([tools(("send_to_project_inbox", SEND_CALL)), text("Handed over.")])
+    await rig(llm2, world).execute(chat_message(turn_id="slack:Ev2"))
+    assert len(_inbox_docs(world)) == 3
+
+
+async def test_an_item_resting_on_the_owners_quoted_words_is_one_item_however_it_is_reworded(world):
+    """RFC §4.3: the id of an item marked as the owner's words is keyed by the checked quote, so the specialist sending
+    it again in other words stores nothing new."""
+    await _two_projects(world)
+    reworded = {**SEND_CALL, "text": "Roofing felt delivered (10 m²)."}
+    llm = ScriptedLLM([tools(("send_to_project_inbox", SEND_CALL)), tools(("send_to_project_inbox", reworded)),
+                       text("Handed over.")])
+    await rig(llm, world).execute(chat_message(quoted=QUOTE))
+    [doc] = _inbox_docs(world).values()
+    assert doc["text"] == SEND_CALL["text"]
+    assert [r.startswith("Tool note: already sent.") for _, r in tool_results(llm)] == [False, True]
+
+
+async def test_an_item_still_waiting_is_withdrawn_on_the_owners_request_and_only_once(world):
+    await _two_projects(world)
+    llm = ScriptedLLM([tools(("send_to_project_inbox", SEND_CALL)), text("Handed over.")])
+    await rig(llm, world).execute(chat_message(quoted=QUOTE))
+    [doc] = _inbox_docs(world).values()
+    withdraw = {"project": SHED, "item": doc["item_id"][:8]}
+    llm2 = ScriptedLLM([tools(("withdraw_inbox_item", withdraw)), tools(("withdraw_inbox_item", withdraw)),
+                        text("Withdrawn.")])
+    await rig(llm2, world).execute(chat_message(turn_id="slack:Ev2"))
+    done, again = [r for _, r in tool_results(llm2)]
+    assert done.startswith(f"Tool note: Done. Item {withdraw['item']} was withdrawn")
+    assert again.startswith("Tool note: nothing withdrawn — no item")
+    [stored] = _inbox_docs(world).values()
+    assert (stored["state"], stored["drop_reason"]) == ("dropped", "owner")
+    assert llm2.unanswered == 0 and llm2.pending() == 0
+
+
+def test_the_inbox_calls_use_every_declared_field():
+    assert unused("projects", "send_to_project_inbox", [SEND_CALL]) == []
+    assert unused("projects", "withdraw_inbox_item", [WITHDRAW_CALL]) == []
+    assert unused("delegate", "manage_project", [{QUOTED_OWNER_WORDS_FIELD: QUOTE}]) == []

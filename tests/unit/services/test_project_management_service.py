@@ -20,7 +20,9 @@ from src.domain.project_command import ProjectReply
 from src.domain.project_draft import DraftOrigin, ProjectDraft, ProjectDraftKind, SaveOutcome, SaveRefusal
 from src.domain.project_draft_receipt import PROJECT_DRAFT_SAVE_KIND
 from src.domain.project_owner_text import OwnerTextPayload
-from src.domain.project_proposal import ProjectPlaceKind
+from src.domain.exceptions import InboxSendRefused
+from src.domain.project_inbox_sending import inbox_sender
+from src.domain.project_proposal import ProjectPlace, ProjectPlaceKind
 from src.domain.ui_messages import UIMessage as M
 from src.domain.user import PerformanceTier
 from src.locales import en
@@ -206,6 +208,33 @@ async def test_the_list_answers_only_in_the_main_chat(world):
         "- pond-plan: no description yet; type goal; modules: none; channel: no channel")
     assert "only in the owner's main chat." in await world.service.projects_view(U, unbound())
     assert f"read project {SLUG} instead" in await world.service.projects_view(U, in_project())
+
+
+async def test_a_call_reads_the_whole_list_and_a_background_run_the_open_projects_names_only(world):
+    """PROJECT_INBOX_RFC §4.4: nobody but the owner hears a call; a background run may have read outside content."""
+    await world.existing(bound_channel=P2)
+    await world.existing("pond-plan")
+    voice = ProjectPlace(ProjectPlaceKind.VOICE, "slack", DM, "im")
+    background = ProjectPlace(ProjectPlaceKind.BACKGROUND, "slack", DM, "im")
+    assert await world.service.projects_view(U, voice) == await world.service.projects_view(U, primary())
+    assert await world.service.projects_view(U, background) == (
+        f"The owner's open projects, by name:\n- {SLUG}\n- pond-plan")
+
+
+async def test_a_send_with_no_inbox_or_from_a_channel_bound_to_nothing_stores_nothing(world):
+    await world.existing("garden-shed")
+    sender = inbox_sender(ProjectPlaceKind.PRIMARY, {"turn_id": "slack:Ev1"}, U, "f")
+    with pytest.raises(InboxSendRefused, match="channel bound to nothing"):
+        await world.service.send_to_inbox(U, "a1", unbound(), sender, project="garden-shed", text="The felt came.",
+                                          file_ref=None, quoted="")
+    with pytest.raises(InboxSendRefused, match="file_ref must name"):
+        await world.service.send_to_inbox(U, "a1", primary(), sender, project="garden-shed", text="The felt came.",
+                                          file_ref="email:msg-1", quoted="")
+    world.service._inbox = None
+    with pytest.raises(InboxSendRefused, match="not available in this deployment"):
+        await world.service.send_to_inbox(U, "a1", primary(), sender, project="garden-shed", text="The felt came.",
+                                          file_ref=None, quoted="")
+    assert world.db.collection(f"eval_projects/{U}:garden-shed/project_inbox").docs == {}
 
 
 # ------------------------------------------------------------------------------------------------ propose a new project

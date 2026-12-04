@@ -225,6 +225,44 @@ async def test_a_project_run_that_is_not_the_owners_slack_turn_offers_the_projec
     assert llm.unanswered == 0 and llm.pending() == 0
 
 
+@pytest.mark.parametrize("context", [
+    # The owner's request relayed from a call reaches this Smart through exactly Lelik then the gateway.
+    {"interactive_delivery": False, "run_origin": "voice:ask_alek", "_call_chain": ["lelik_agent", "alek_agent"],
+     "origin_platform": "telegram"},
+    # A run `notify` started: a reminder, the daily email review; on any platform.
+    {"interactive_delivery": False, "run_origin": "background:execute_reminder"},
+    {"interactive_delivery": False, "run_origin": "background:daily_email_review", "origin_platform": "telegram"},
+])
+async def test_a_call_and_a_background_run_offer_the_projects_intent_without_reading_the_place(context):
+    """PROJECT_INBOX_RFC §4.4: voice and background are decided first, before the Slack check and the place."""
+    places = _Places(None)
+    assert Intent.MANAGE_PROJECT in await _offered_projects(places, **context)
+    assert places.asked == []
+
+
+@pytest.mark.parametrize("context", [
+    {"interactive_delivery": False, "run_origin": "voice:ask_alek"},                    # a voice origin, no call
+    {"interactive_delivery": False, "run_origin": "voice:ask_alek",
+     "_call_chain": ["lelik_agent", "alek_agent", "notes_agent"]},                      # a deeper hop of a call
+    {"interactive_delivery": False, "run_origin": "background:execute_reminder",
+     "_call_chain": ["notes_agent"]},                                                    # a Smart reached by delegation
+])
+async def test_a_call_or_a_background_run_reached_another_way_does_not_offer_the_projects_intent(context):
+    offered = await _offered_projects(_Places(None), **context)
+    assert Intent.MANAGE_PROJECT not in offered and Intent.SEARCH_MEMORY in offered
+
+
+async def test_the_owners_primary_chat_on_telegram_offers_the_projects_intent_and_no_other_telegram_place_does():
+    """A3: any primary chat sends; the specialist serves it without proposals."""
+    primary = _Places(ProjectPlace(ProjectPlaceKind.PRIMARY, "telegram", "T100", "private"))
+    assert Intent.MANAGE_PROJECT in await _offered_projects(primary, origin_platform="telegram",
+                                                            origin_channel_id="T100")
+    assert primary.asked == [("usr-1", "telegram", "T100", "channel")]
+    unbound = _Places(ProjectPlace(ProjectPlaceKind.UNBOUND, "telegram", "T200", "group"))
+    assert Intent.MANAGE_PROJECT not in await _offered_projects(unbound, origin_platform="telegram",
+                                                                origin_channel_id="T200")
+
+
 async def test_a_project_turn_offers_the_user_guide_and_every_intent_of_an_ordinary_chat():
     """A help question asked in words in a project's channel reaches HelpAgent (the guide's projects section): the
     project turn filters no intent out; it only adds the projects specialist."""

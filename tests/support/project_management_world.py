@@ -17,6 +17,7 @@ from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROO
 from src.adapters.firestore_channel_binding_adapter import FirestoreChannelBindingAdapter
 from src.adapters.firestore_notification_state_adapter import FirestoreNotificationStateAdapter
 from src.adapters.firestore_project_draft_repository import FirestoreProjectDraftRepository
+from src.adapters.firestore_project_inbox import FirestoreProjectInbox
 from src.adapters.firestore_project_store import FirestoreProjectStore
 from src.adapters.firestore_session_store import FirestoreSessionStore
 from src.adapters.security.composite_adapter import CompositeAdapter
@@ -88,10 +89,12 @@ class ManagementWorld:
         self.drafts = FirestoreProjectDraftRepository(self.db, SimpleNamespace(project_drafts_collection=DRAFTS))
         self.codes: List[str] = ["ab12", "cd34", "ef56", "ab78", "cd90"]
         self.main = MAIN
+        # The projects' inbox the specialist sends to (PROJECT_INBOX_RFC §4.4), under each project's record.
+        self.inbox = FirestoreProjectInbox(self.db, PROJECTS)
         self.service = ProjectManagementService(
             store=self.store, packages=PACKAGES, drafts=self.drafts, commands=self.commands, bindings=self.bindings,
             notification_state=self.state, security=CompositeAdapter([RegexSecurityAdapter()]), catalogue=CATALOGUE,
-            main_setting=self._main, code_source=lambda: self.codes.pop(0))
+            main_setting=self._main, code_source=lambda: self.codes.pop(0), inbox=self.inbox)
         self.saves = ProjectDraftService(self.drafts, {ProjectDraftKind.CREATE: self.service,
                                                        ProjectDraftKind.BIND: self.service})
 

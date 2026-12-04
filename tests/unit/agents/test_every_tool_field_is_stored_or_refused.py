@@ -77,6 +77,7 @@ SURFACE_FILES: Dict[str, str] = {
     "drive_notes": DRIVE_NOTES_FILE,
     "delegate:work_with_drive_files": DRIVE_FILE,
     "projects": PROJECTS_FILE,
+    "delegate:manage_project": PROJECTS_FILE,
 }
 
 READ_ONLY_CLASS = "read-only"

@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 from src.domain.agent import AgentResponse
 from src.domain.messaging import MessageContext, SmartResponse
+from src.domain.project_inbox import OWNER_TEXT_KEY
 from src.domain.settings import ConsolidationSettings
 from src.handlers.conversation_handler import ConversationHandler
 
@@ -55,3 +56,17 @@ async def test_interactive_delivery_set_for_a_normal_message():
 
     routed_message = coordinator.route_message.await_args.args[0]
     assert routed_message.context["interactive_delivery"] is True
+
+
+async def test_the_owners_own_words_ride_the_turn_apart_from_its_parts():
+    """PROJECT_INBOX_RFC §4.3: a quote handed to a project's inbox is checked against the owner's own message alone,
+    which the handler puts under its own key; the parts may carry code-written text beside it."""
+    response = AgentResponse.success(task_id="t", agent_id="smart", result=SmartResponse(text="Noted."))
+    handler, coordinator = _handler(response)
+    ctx = MessageContext(text="The roofing felt arrived today.", session_id="s", user_id="u", account_id="a",
+                         attachments=[], metadata={})
+
+    await handler.handle_message(ctx, _channel())
+
+    context = coordinator.route_message.await_args.args[0].context
+    assert context[OWNER_TEXT_KEY] == "The roofing felt arrived today."
