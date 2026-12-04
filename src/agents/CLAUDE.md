@@ -110,9 +110,12 @@ Map: agent → where it is documented (intents: `src/infrastructure/agent_manife
   refuses, with no model call, any run whose call chain is not exactly its entry's: itself alone, or on a voice request
   `VOICE_CALL_CHAIN` (Lelik, the Alek gateway) then itself (the coordinator checks no allowlist).
 - **Projects specialist** (`ProjectsAgent`): `internal=True`, offered by Smart under `_offer_projects` (owner's
-  interactive Slack turn, no call chain, a place from `ProjectManagementService.place`); the agent repeats the gate and
-  reads the place itself. `NO_RETRY_POLICY` (a retry would propose twice). Its answer and delivery items come from the
-  tool record, so a cut run still posts what it proposed.
+  interactive Slack turn, no call chain, a place from `ProjectManagementService.place`; for the project inbox also a
+  voice request through exactly `VOICE_CALL_CHAIN`, a `notify` run, and the primary chat on any platform, without
+  proposals off Slack); the agent repeats the gate and reads the place itself. `NO_RETRY_POLICY` (a retry would
+  propose twice). Its answer and delivery items come from the tool record, so a cut run still posts what it proposed.
+  An inbox item's source and whose words are read from the run's context and the payload's `quoted_owner_words`,
+  never from a tool argument.
 - **HtmlPageGenerator:** `_call_llm_recitation_aware` retries only on Gemini; a Grok refusal is non-empty text, passes the
   `if not html_code` guard and would be published as the page.
 - **Drive specialist:** a `still_running` mutation ends the commission (a later change is `not started`); the status is set

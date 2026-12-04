@@ -28,6 +28,10 @@ from .user import PerformanceTier
 PROJECT_SESSION_PREFIX = "project:"
 HISTORY_SESSION_ID_KEY = "history_session_id"   # context key: where the turn's history is read and written
 HISTORY_WINDOW_KEY = "history_window"           # context key: how much of the history is sent
+# Context key, set only by `notify` when it runs a project's own background work (a project reminder, PROJECT_INBOX_RFC
+# §4.2): the project's slug, also where the run has no workroom and fires in the main chat. The spend tag reads it when
+# `history_session_id` names no project, so such a run is that project's `turn` spend.
+PROJECT_RUN_SLUG_KEY = "project_run_slug"
 HISTORY_WINDOW_FULL = "full"                    # no cut by count, no history tier
 UNANSWERED_FALLBACK = "fallback"                # an owner turn whose reply was the fallback's: stored with no answer
 UNANSWERED_REASONS = frozenset({UNANSWERED_FALLBACK})

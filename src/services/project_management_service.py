@@ -42,13 +42,20 @@ around the model on both ends:
   command's own reply (a read that failed or a fold being written keeps the draft for another press); a done save
   answers with that reply. A done close then lists the project's open reminders in the owner's primary chat
   (`ProjectCloseReminders`; none: no message), which never changes the save's answer.
+- The inbox (docs/10_rfcs/PROJECT_INBOX_RFC.md §4.4): `send_to_inbox` hands one item to a project from anywhere but
+  that project's own run (the primary chat, another project's channel, a voice call, a background run), never from a
+  channel bound to nothing; the target is found by its exact name (near names are listed in the primary chat and on a
+  call only); a closed project, the room's own project, an empty or too long text, a malformed file ref and a project
+  with `MAX_OPEN_ITEMS` waiting are refused (`InboxSendRefused`); the provenance is the domain's
+  (`project_inbox_sending`), read from the run's context, never from the model. The item's id makes a retried send one
+  item. `withdraw_inbox_item` drops an item still waiting, on the owner's request. Nothing runs in the project.
 """
 import secrets
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from ..domain.billing import output_price
-from ..domain.exceptions import ProjectDraftRefused, ProjectDraftRejected
+from ..domain.exceptions import InboxSendRefused, ProjectDraftRefused, ProjectDraftRejected
 from ..domain.project import AttachedModule, NamesChange, Project, ProjectExecutionSetting
 from ..domain.project_catalogue import render_catalogue, section_text
 from ..domain.project_command import ModuleArg, ProjectApplied, ProjectReply, module_params
@@ -64,12 +71,27 @@ from ..domain.project_draft import (
 )
 from ..domain.project_draft_receipt import render_module
 from ..domain.project_files import creation_files, module_skeleton_files, project_folder, with_brief
+from ..domain.project_inbox import (
+    MAX_OPEN_ITEMS,
+    TEXT_MAX_CHARS,
+    InboxAddressee,
+    InboxDropReason,
+    InboxItem,
+    InboxSource,
+    InboxState,
+    in_order,
+    inbox_item_id,
+)
+from ..domain.project_inbox_sending import InboxSender, file_ref_problem, provenance
 from ..domain.project_management_texts import (
     SPEND_UNREADABLE,
+    render_inbox_sent,
+    render_inbox_withdrawn,
     render_open_proposal,
     render_project,
     render_project_files,
     render_project_list,
+    render_project_names,
     render_project_spend,
 )
 from ..domain.project_names import (
@@ -110,6 +132,7 @@ from ..domain.provider_catalogue import ProviderCatalogue
 from ..domain.ui_messages import UIMessage
 from ..domain.user import PerformanceTier
 from ..ports.notification_state_port import NotificationStatePort
+from ..ports.project_inbox_port import ProjectInboxPort
 from ..ports.project_draft_repository import ProjectDraftRepository
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.security_port import SecurityPort
@@ -142,7 +165,9 @@ class ProjectManagementService:
                  commands: "ProjectCommandService", bindings: "ChannelBindingService",
                  notification_state: NotificationStatePort, security: SecurityPort, catalogue: ProviderCatalogue,
                  main_setting: MainSetting, code_source: Callable[[], str] = _draw_code,
-                 close_reminders: Optional["ProjectCloseReminders"] = None) -> None:
+                 close_reminders: Optional["ProjectCloseReminders"] = None,
+                 inbox: Optional[ProjectInboxPort] = None) -> None:
+        """`inbox`: the projects' inbox the sending tools write (None: every send is refused as unavailable)."""
         self._store = store
         self._packages = packages
         self._drafts = drafts
@@ -154,6 +179,7 @@ class ProjectManagementService:
         self._main_setting = main_setting
         self._code_source = code_source
         self._close_reminders = close_reminders     # None: a close lists no reminders (tests, no notes store)
+        self._inbox = inbox
 
     # ------------------------------------------------------------------------------------------------ where and what
 
@@ -257,8 +283,11 @@ class ProjectManagementService:
         return render_open_proposal(draft) if draft is not None else None
 
     async def projects_view(self, user_id: str, place: ProjectPlace) -> str:
-        """Every project of the owner; refused outside the primary chat."""
-        if place.kind is not ProjectPlaceKind.PRIMARY:
+        """Every project of the owner in the primary chat and on a call (nobody else reads either); the open projects'
+        names only in a background run; refused anywhere else."""
+        if place.kind is ProjectPlaceKind.BACKGROUND:
+            return render_project_names(await self._store.list_projects(user_id))
+        if place.kind not in (ProjectPlaceKind.PRIMARY, ProjectPlaceKind.VOICE):
             return ("Tool note: the list of all projects names every project and its channel, so it answers only in "
                     "the owner's main chat." + (f" Here, read project {place.slug} instead."
                                                 if place.kind is ProjectPlaceKind.PROJECT else ""))
@@ -585,6 +614,94 @@ class ProjectManagementService:
         await self._drafts.set_current_proposal(draft.user_id, place.origin, code)
         logger.info("[ProjectManage] proposed %s of %s for %s", draft.kind.value, draft.slug, draft.user_id[:8])
         return ProjectDraftStored(code=code, draft=draft)
+
+    # ------------------------------------------------------------------------------------------------ the inbox
+
+    async def send_to_inbox(self, user_id: str, account_id: str, place: ProjectPlace, sender: InboxSender, *,
+                            project: str, text: str, file_ref: Optional[str], quoted: str) -> str:
+        """Hand one item to the inbox of the project `project` names (module docstring) and return the result the
+        specialist reads. `InboxSendRefused` with the one-line reason when nothing is stored; a store error
+        propagates (the item is not sent, never half stored)."""
+        inbox = self._inbox_port()
+        if place.kind is ProjectPlaceKind.UNBOUND:
+            raise InboxSendRefused("nothing is sent to a project's inbox from a channel bound to nothing")
+        body = text.strip()
+        if not body:
+            raise InboxSendRefused("the text is empty: write the item itself, readable without this conversation")
+        if len(body) > TEXT_MAX_CHARS:
+            raise InboxSendRefused(f"the text is {len(body)} characters, over the cap of {TEXT_MAX_CHARS}: shorten it")
+        ref = (file_ref or "").strip() or None
+        problem = file_ref_problem(ref) if ref is not None else None
+        if problem is not None:
+            raise InboxSendRefused(problem)
+        target = await self._inbox_target(user_id, place, project)
+        if target.archived is not None:
+            raise InboxSendRefused(f"project {model_name(target)} was closed on "
+                                   f"{target.archived.archived_at.date().isoformat()} as {target.archived.outcome}; "
+                                   "a closed project takes nothing")
+        if sender.room == target.slug:
+            raise InboxSendRefused(f"this run is project {target.slug}'s own (its channel or its own background work): "
+                                   "what belongs to it is said and written here, never sent to its inbox")
+        marked = provenance(sender, quoted)
+        item_id = inbox_item_id(sender.turn_id, target.slug, marked.quote, body)
+        waiting = await inbox.list_open(user_id, target.slug)
+        stored = next((i for i in waiting if i.item_id == item_id), None)
+        repeated = stored is not None
+        if stored is None:
+            if len(waiting) >= MAX_OPEN_ITEMS:
+                raise InboxSendRefused(f"project {target.slug} already has {len(waiting)} items waiting and the owner "
+                                       "has not been there since; tell him rather than add more")
+            item = InboxItem(
+                item_id=item_id, user_id=user_id, account_id=account_id, addressee=InboxAddressee(ref=target.slug),
+                source=InboxSource(kind=sender.kind, ref=sender.ref, turn_id=sender.turn_id), whose=marked.whose,
+                quoted_owner_words=marked.quote, text=body, file_ref=ref, created_at=datetime.now(timezone.utc))
+            stored = await inbox.put(item)
+            repeated = stored != item
+            if stored.state is InboxState.NEW and not repeated:
+                waiting = [*waiting, stored]
+        this_run = [i for i in in_order(waiting) if i.source.turn_id == sender.turn_id]
+        logger.info("[ProjectManage] inbox item %s to %s for %s: source=%s whose=%s repeated=%s", stored.label,
+                    target.slug, user_id[:8], stored.source.kind.value, stored.whose.value, repeated)
+        return render_inbox_sent(stored, target, marked.why, this_run, repeated=repeated)
+
+    async def withdraw_inbox_item(self, user_id: str, place: ProjectPlace, *, project: str, item: str) -> str:
+        """Drop the item labelled `item`, still waiting in the inbox of the project `project` names, on the owner's
+        request (the primary chat, a project's channel or a call); `InboxSendRefused` when there is none."""
+        inbox = self._inbox_port()
+        if place.kind not in (ProjectPlaceKind.PRIMARY, ProjectPlaceKind.PROJECT, ProjectPlaceKind.VOICE):
+            raise InboxSendRefused("an item is withdrawn only on the owner's own request, in a chat or on a call")
+        label = item.strip()
+        if not label:
+            raise InboxSendRefused("name the item by the label its send gave")
+        target = await self._inbox_target(user_id, place, project)
+        found = next((i for i in await inbox.list_open(user_id, target.slug) if label in (i.label, i.item_id)), None)
+        if found is None or not await inbox.drop(user_id, target.slug, found.item_id, InboxDropReason.OWNER,
+                                                 datetime.now(timezone.utc)):
+            raise InboxSendRefused(f"no item {label!r} waits in the inbox of project {target.slug}: it was never sent "
+                                   "there, was withdrawn already, or the project has shown it to the owner")
+        logger.info("[ProjectManage] inbox item %s of %s withdrawn for %s", found.label, target.slug, user_id[:8])
+        return render_inbox_withdrawn(found.label, target)
+
+    def _inbox_port(self) -> ProjectInboxPort:
+        if self._inbox is None:
+            raise InboxSendRefused("the projects' inbox is not available in this deployment")
+        return self._inbox
+
+    async def _inbox_target(self, user_id: str, place: ProjectPlace, words: str) -> Project:
+        """The project the words name exactly; the near ones are offered to ask from only where nobody else reads (the
+        primary chat, a call), never in another project's channel or a background run."""
+        if not words.strip():
+            raise InboxSendRefused("name the project")
+        match = await self._match(user_id, words)
+        if match.project is not None:
+            return match.project
+        if match.candidates and place.kind in (ProjectPlaceKind.PRIMARY, ProjectPlaceKind.VOICE):
+            names = "; ".join(model_name(p) for p in match.candidates)
+            raise InboxSendRefused(f"no project is named exactly {words!r}; the owner may mean one of these: {names}. "
+                                   "Ask him which one; never pick one for him")
+        hint = {ProjectPlaceKind.PROJECT: "; ask the owner for the project's exact name, and do not guess",
+                ProjectPlaceKind.BACKGROUND: "; send only to a project named exactly as the list of projects gives it"}
+        raise InboxSendRefused(f"the owner has no project named exactly {words!r}{hint.get(place.kind, '')}")
 
     # ------------------------------------------------------------------------------------------------ the save
 

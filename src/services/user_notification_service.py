@@ -39,7 +39,7 @@ from ..domain.project_draft_receipt import button_label as project_button_label
 from ..domain.project_draft_receipt import render as render_project_draft
 from ..domain.project_draft_receipt import save_button_message as project_save_button
 from ..domain.project_close_reminders import CloseReminder, close_reminders_frame, render_close_reminders
-from ..domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY
+from ..domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, PROJECT_RUN_SLUG_KEY
 from ..domain.project_turn_keys import (
     LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, TOOL_ACTIVITY_METADATA_KEY,
     TOOL_ACTIVITY_PROMPT_METADATA_KEY,
@@ -795,6 +795,9 @@ class UserNotificationService:
                 # last active by the time the document is ready (P13-D2).
                 "origin_channel_id": channel_info.channel_id,
                 "origin_platform": channel_info.platform,
+                # A project's own run names its project whether or not it has a workroom: the spend tag and the inbox's
+                # room read it (PROJECT_INBOX_RFC §4.2).
+                **({PROJECT_RUN_SLUG_KEY: project_slug} if project_slug else {}),
                 # A project channel: the run reads the project session in full (PROJECT_CHANNELS_RFC §5.2).
                 **({HISTORY_SESSION_ID_KEY: project.session_id, HISTORY_WINDOW_KEY: HISTORY_WINDOW_FULL}
                    if project is not None else {}),
