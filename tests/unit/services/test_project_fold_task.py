@@ -297,6 +297,33 @@ async def test_paid_retries_stop_at_the_delivery_cap(kit_db):
     assert len(world.calls) == 3 and await world.store.get_pending_fold(U, SLUG) is None
 
 
+async def test_the_delivery_cap_holds_through_the_real_worker_route(kit_db):
+    """Quart title-cases `dict(request.headers)` (`X-Cloudtasks-Taskretrycount`); the cap must still read retry 2."""
+    from quart import Quart
+
+    from src.web.main_service_routes import create_main_service_blueprint
+
+    world = await _world(kit_db)
+    world.answers = [_failure("fold_invalid_output")]
+
+    class _Worker:
+        async def handle(self, payload, delivery=None, headers=None):
+            return await world.task(payload, headers or {})
+
+    async def _allow(_authorization):
+        return True
+
+    app = Quart(__name__)
+    app.register_blueprint(create_main_service_blueprint(_Worker(), _allow, static_dir="."))
+    state = (await world.project()).session
+    payload = {"task_type": "project_fold", "user_id": U, "slug": SLUG, "trigger": "idle",
+               "generation": state.generation, "seq": state.last_owner_seq or 0}
+    response = await app.test_client().post("/worker", json=payload, headers={
+        "X-CloudTasks-TaskName": "projects/p/tasks/t", "X-CloudTasks-TaskRetryCount": "2"})
+    assert response.status_code == 200
+    assert await response.get_json() == {"status": "failed"}
+
+
 async def test_an_agent_that_cannot_be_built_answers_skipped(kit_db):
     world = await _world(kit_db)
     world.answers = [task_module.FoldAgentUnavailable("user gone")]
