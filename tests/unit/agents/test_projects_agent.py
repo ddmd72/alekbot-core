@@ -7,13 +7,16 @@ from typing import Any, Dict, Iterator, Optional
 
 import pytest
 
+from src.agents.alek_gateway_agent import _commission
 from src.agents.projects_agent import ProjectsAgent, compose_answer, refusal_reason
 from src.domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentStatus
+from src.domain.delegation_timestamp import strip_delegation_timestamp
 from src.domain.llm import PROMPT_CACHE_BOUNDARY, MessagePart
 from src.domain.project import AttachedModule, ProjectArchive
 from src.domain.project_inbox import MAX_OPEN_ITEMS, OWNER_TEXT_KEY
 from src.domain.project_inbox_sending import QUOTED_OWNER_WORDS_FIELD
 from src.domain.project_proposal import ProjectPlaceKind
+from src.domain.voice_errand import CALL_OWNER_WORDS_KEY, call_owner_words
 from src.infrastructure.project_management_tools import declarations as project_management_declarations
 from tests.support.project_inbox_items import T0, inbox_item
 from src.domain.project_draft import ProjectDraftKind
@@ -583,7 +586,14 @@ ATTACHMENT_LABEL = '[File: "felt-invoice.pdf"]'
 SEND_CALL: Dict[str, Any] = {"project": SHED, "text": "The roofing felt (10 m²) arrived today; it waits by the door.",
                              "file_ref": "workspace:notes/felt-invoice.md"}
 WITHDRAW_CALL: Dict[str, Any] = {"project": SHED, "item": "0123abcd"}
-RELAY = "Tell the garden-shed project the door hinge is broken.\n\n[Asked by Lelik during a phone call with the user.]"
+# A call as the Alek gateway routes it: Lelik's request and the call's lines, and the commission Smart reads built from
+# them by the gateway itself (its header, the caveat line, the call's lines, Lelik's note).
+CALL_REQUEST = "[Dec 04, 09:00 UTC] Tell the garden-shed project the door hinge is broken."
+CALL_LINES = [{"role": "user", "text": "The shed door hinge snapped this morning."},
+              {"role": "lelik", "text": "Shall I tell the garden-shed project?"},
+              {"role": "user", "text": "Yes, and say the roofing felt is by the door."}]
+CALL_NOTE = "he wants it fixed before the weekend"
+COMMISSION = _commission(CALL_REQUEST, CALL_NOTE, CALL_LINES)
 
 
 def _inbox_docs(world, slug: str = SHED) -> Dict[str, Any]:
@@ -604,7 +614,8 @@ def chat_message(*, channel: str = DM, channel_type: str = "im", quoted: Optiona
 
 def voice_message(**over: Any) -> AgentMessage:
     return message(**{"interactive_delivery": None, "run_origin": "voice:ask_alek", "turn_id": "voice:call-1",
-                      "current_message_parts": [MessagePart(text=RELAY)],
+                      "current_message_parts": [MessagePart(text=COMMISSION)],
+                      CALL_OWNER_WORDS_KEY: call_owner_words(strip_delegation_timestamp(CALL_REQUEST), CALL_LINES),
                       AgentCoordinator.CALL_CHAIN_KEY: [*VOICE_CALL_CHAIN, PROJECTS.agent_id], **over})
 
 
@@ -703,16 +714,34 @@ async def test_a_quote_that_matches_only_a_code_written_part_of_the_turn_is_the_
     assert "the sender's judgement" in result and "not in his message as he wrote them" in result
 
 
-async def test_a_voice_send_is_the_owners_words_with_the_relay_as_the_quote(world):
+async def test_a_voice_send_is_the_owners_words_with_only_his_own_call_lines_as_the_quote(world):
     await _two_projects(world)
     llm = ScriptedLLM([tools(("send_to_project_inbox", {"project": SHED, "text": "The door hinge is broken."})),
                        text("Handed over.")])
     msg = voice_message()
-    msg.payload[QUOTED_OWNER_WORDS_FIELD] = "words he never said"
+    msg.payload[QUOTED_OWNER_WORDS_FIELD] = COMMISSION       # a model's quote of the whole commission counts for nothing
     await rig(llm, world).execute(msg)
     [doc] = _inbox_docs(world).values()
-    assert (doc["whose"], doc["quoted_owner_words"]) == ("owner_words", RELAY)
+    assert (doc["whose"], doc["quoted_owner_words"]) == (
+        "owner_words", "The shed door hinge snapped this morning.\nYes, and say the roofing felt is by the door.")
+    for not_his in ("Lelik", "[Asked by", "Shall I tell", CALL_NOTE, "Tell the garden-shed project"):
+        assert not_his not in doc["quoted_owner_words"]
     assert doc["source"] == {"kind": "voice", "ref": "", "turn_id": "voice:call-1"}
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+async def test_a_call_with_no_line_of_his_quotes_lelik_s_request_alone_as_his_words(world):
+    await _two_projects(world)
+    llm = ScriptedLLM([tools(("send_to_project_inbox", {"project": SHED, "text": "The door hinge is broken."})),
+                       text("Handed over.")])
+    lelik_only = [{"role": "lelik", "text": "Shall I tell the garden-shed project?"}]
+    await rig(llm, world).execute(voice_message(**{
+        "current_message_parts": [MessagePart(text=_commission(CALL_REQUEST, CALL_NOTE, lelik_only))],
+        CALL_OWNER_WORDS_KEY: call_owner_words(strip_delegation_timestamp(CALL_REQUEST), lelik_only)}))
+    [doc] = _inbox_docs(world).values()
+    assert (doc["whose"], doc["quoted_owner_words"]) == (
+        "owner_words", "Tell the garden-shed project the door hinge is broken.")
+    assert llm.unanswered == 0 and llm.pending() == 0
 
 
 async def test_a_background_send_is_the_senders_judgement_whatever_the_payload_says(world):

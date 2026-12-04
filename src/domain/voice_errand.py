@@ -9,7 +9,7 @@ question: no dispatch filler, no waiting notes, no abandon at call end.
 The names live here because services/ may not import infrastructure/ (the manifest reads them from here
 too, so they have one source).
 """
-from typing import Any, Dict, FrozenSet, Mapping, Optional
+from typing import Any, Dict, FrozenSet, Mapping, Optional, Sequence
 
 # The tool the session declares and the internal intent it runs as: one vocabulary.
 SEND_TO_CHAT = "send_to_chat"
@@ -23,6 +23,22 @@ SEND_TO_CHAT_REQUEST = "request"
 ASK_ALEK_RUN_ORIGIN = "voice:ask_alek"
 SEND_TO_CHAT_RUN_ORIGIN = "voice:send_to_chat"
 VOICE_RUN_ORIGINS: FrozenSet[str] = frozenset({ASK_ALEK_RUN_ORIGIN, SEND_TO_CHAT_RUN_ORIGIN})
+
+# What the owner himself said on the call (owner decision A2, PROJECT_INBOX_RFC §4.3): the Alek gateway puts it on the
+# context of the run it routes, built by code from the structured call context (`call_owner_words`), so the projects
+# specialist stores it as the quote of an item that rests on his words. A model never writes it.
+CALL_OWNER_WORDS_KEY = "call_owner_words"
+_OWNER_ROLE = "user"
+
+
+def call_owner_words(request: str, call_context: Sequence[Any]) -> str:
+    """The owner's own words on a call: the texts of the call context's `user`-role exchanges, one per line, in call
+    order. With none, Lelik's request (`request`, already stripped of the delegation timestamp) stands in, still as his
+    words. Never the gateway's header, the caveat line, Lelik's lines or Lelik's note: none of them is his."""
+    lines = [str(e.get("text") or "").strip() for e in call_context
+             if isinstance(e, Mapping) and e.get("role") == _OWNER_ROLE]
+    owner_lines = [line for line in lines if line]
+    return "\n".join(owner_lines) if owner_lines else request.strip()
 
 
 def delegation_arguments(tool_name: Optional[str], arguments: Mapping[str, Any]) -> Dict[str, Any]:

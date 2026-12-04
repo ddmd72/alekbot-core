@@ -16,11 +16,16 @@ from src.domain.project_inbox_sending import (
 )
 from src.domain.project_proposal import ProjectPlaceKind
 from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
+from src.domain.voice_errand import CALL_OWNER_WORDS_KEY
 
 U = "u1"
 OWNER = "The roofing felt arrived today, 10 m², put it on the garden-shed list."
 LABEL = '[File: "invoice-felt.pdf"]'
-RELAY = "Tell the garden-shed project that the door hinge is broken.\n\n[Asked by Lelik during a phone call]"
+# The commission Smart reads on a call: Lelik's request, the gateway's header and caveat, the call's lines, Lelik's note.
+COMMISSION = ("Tell the garden-shed project that the door hinge is broken.\n\n[Asked by Lelik during a phone call "
+              "with the user.\nThe last exchanges on the call:\nuser: The shed door hinge snapped.\n"
+              "Lelik's note: he sounded in a hurry]")
+CALL_WORDS = "The shed door hinge snapped."
 
 
 def _chat(**over):
@@ -31,7 +36,7 @@ def _chat(**over):
 
 
 VOICE_CTX = {"user_id": U, "run_origin": "voice:ask_alek", TURN_ID_CONTEXT_KEY: "voice:t1",
-             "current_message_parts": [MessagePart(text=RELAY)]}
+             "current_message_parts": [MessagePart(text=COMMISSION)], CALL_OWNER_WORDS_KEY: CALL_WORDS}
 BACKGROUND_CTX = {"user_id": U, "run_origin": "background:daily_email_review"}
 
 
@@ -95,16 +100,19 @@ def test_a_quote_not_in_his_own_message_makes_the_item_the_senders_judgement(quo
     assert (marked.whose, marked.quote) == (InboxWhose.SENDER_JUDGEMENT, "")
 
 
-def test_a_voice_request_is_his_words_with_the_relay_as_the_quote_whatever_was_quoted():
-    marked = provenance(inbox_sender(ProjectPlaceKind.VOICE, VOICE_CTX, U, "f"), "something else entirely")
-    assert (marked.whose, marked.quote) == (InboxWhose.OWNER_WORDS, RELAY)
-    empty = {**VOICE_CTX, "current_message_parts": [{"text": "  "}]}
-    assert provenance(inbox_sender(ProjectPlaceKind.VOICE, empty, U, "f"), "").whose is InboxWhose.SENDER_JUDGEMENT
+def test_a_voice_request_is_his_words_with_his_own_call_lines_as_the_quote_whatever_was_quoted():
+    marked = provenance(inbox_sender(ProjectPlaceKind.VOICE, VOICE_CTX, U, "f"), COMMISSION)
+    assert (marked.whose, marked.quote) == (InboxWhose.OWNER_WORDS, CALL_WORDS)
+    assert "Lelik" not in marked.quote and "[Asked by" not in marked.quote
 
 
-def test_a_relay_given_as_plain_dicts_is_read_too():
-    ctx = {**VOICE_CTX, "current_message_parts": [{"text": "Door hinge broken."}, {"file_data": {"ref": "x"}}]}
-    assert inbox_sender(ProjectPlaceKind.VOICE, ctx, U, "f").owner_text == "Door hinge broken."
+@pytest.mark.parametrize("words", [None, "  ", ["The shed door hinge snapped."]])
+def test_a_call_that_passed_none_of_his_words_is_the_senders_judgement_never_the_commission(words):
+    ctx = {k: v for k, v in VOICE_CTX.items() if k != CALL_OWNER_WORDS_KEY}
+    if words is not None:
+        ctx[CALL_OWNER_WORDS_KEY] = words
+    marked = provenance(inbox_sender(ProjectPlaceKind.VOICE, ctx, U, "f"), COMMISSION)
+    assert (marked.whose, marked.quote) == (InboxWhose.SENDER_JUDGEMENT, "")
 
 
 @pytest.mark.parametrize("context", [BACKGROUND_CTX, {**BACKGROUND_CTX, OWNER_TEXT_KEY: OWNER}])

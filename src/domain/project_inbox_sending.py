@@ -11,8 +11,9 @@ no field naming the source or whose words it carries. This module reads them, pu
   when it is a project session of this user, else `project_run_slug`): it may not send to itself.
 - `provenance(sender, quoted)`: `owner_words` only when the quote Smart passed in the delegation payload, normalised
   as the fold normalises a decision quote (`plain_quote`), is found in the owner's own message (`OWNER_TEXT_KEY`,
-  never the code-written parts of the turn); a voice request is the owner's words with the relayed request itself as
-  the quote (A2); a background run's item is always the sender's judgement (A4). A quote not found makes the item the
+  never the code-written parts of the turn); a voice request is the owner's words with his own lines on the call as
+  the quote (A2: `CALL_OWNER_WORDS_KEY`, set by the Alek gateway from the structured call context, never from the
+  commission text or a model's argument); a background run's item is always the sender's judgement (A4). A quote not found makes the item the
   sender's judgement, never a refusal: a paraphrase must not lose the owner's item.
 - `file_ref_problem(ref)`: the shape check of a handed-over file's ref (A6): a workspace, drive or chat-file ref, one
   line, kept as given; nothing is copied.
@@ -37,6 +38,7 @@ from .project_fold import plain_quote
 from .project_inbox import OWNER_TEXT_KEY, InboxSourceKind, InboxWhose
 from .project_proposal import ProjectPlaceKind
 from .turn_identity import TURN_ID_CONTEXT_KEY
+from .voice_errand import CALL_OWNER_WORDS_KEY
 
 # The `manage_project` context field Smart quotes the owner's words in; read by code from the delegation payload.
 QUOTED_OWNER_WORDS_FIELD = "quoted_owner_words"
@@ -48,16 +50,16 @@ _HANDED_OVER_KINDS = frozenset({FileRefKind.WORKSPACE, FileRefKind.DRIVE, FileRe
 @dataclass(frozen=True)
 class InboxSender:
     """Where an item comes from (`kind`, `ref`, `turn_id` become its `InboxSource`); `room` is the project whose run
-    this is, if any; `owner_text` what a quote is checked against (the owner's own message, or the relayed voice
-    request); `judgement_only` for a background run, whose items are never the owner's words; `quote_is_relay` for a
-    voice request, whose quote is the relay itself."""
+    this is, if any; `owner_text` what a quote is checked against (the owner's own message), or on a call his own
+    lines; `judgement_only` for a background run, whose items are never the owner's words; `quote_is_call` for a
+    voice request, whose quote is his own lines on the call."""
     kind: InboxSourceKind
     ref: str
     turn_id: str
     room: Optional[str]
     owner_text: str
     judgement_only: bool = False
-    quote_is_relay: bool = False
+    quote_is_call: bool = False
 
 
 @dataclass(frozen=True)
@@ -86,16 +88,6 @@ def project_room(context: Mapping[str, Any], user_id: str) -> Optional[str]:
     return slug if is_valid_slug(slug) else None
 
 
-def _relay_text(context: Mapping[str, Any]) -> str:
-    """The text of the run's `current_message_parts` (in a voice run: the request the Alek gateway relayed)."""
-    texts = []
-    for part in context.get("current_message_parts") or []:
-        value = part.get("text") if isinstance(part, dict) else getattr(part, "text", None)
-        if isinstance(value, str) and value.strip():
-            texts.append(value.strip())
-    return "\n\n".join(texts)
-
-
 def inbox_sender(place_kind: ProjectPlaceKind, context: Mapping[str, Any], user_id: str,
                  fallback_turn_id: str, place_slug: Optional[str] = None) -> InboxSender:
     """Where an item sent from this run comes from (module docstring). `turn_id` is the run's turn id, else a
@@ -109,7 +101,9 @@ def inbox_sender(place_kind: ProjectPlaceKind, context: Mapping[str, Any], user_
     owner_text = context.get(OWNER_TEXT_KEY)
     owner_text = owner_text if isinstance(owner_text, str) else ""
     if place_kind is ProjectPlaceKind.VOICE:
-        return InboxSender(InboxSourceKind.VOICE, "", turn_id, room, _relay_text(context), quote_is_relay=True)
+        words = context.get(CALL_OWNER_WORDS_KEY)
+        return InboxSender(InboxSourceKind.VOICE, "", turn_id, room, words if isinstance(words, str) else "",
+                           quote_is_call=True)
     if place_kind is ProjectPlaceKind.BACKGROUND:
         if room is not None:
             return InboxSender(InboxSourceKind.PROJECT, room, turn_id, room, "", judgement_only=True)
@@ -127,12 +121,13 @@ def provenance(sender: InboxSender, quoted: str) -> InboxProvenance:
     if sender.judgement_only:
         return InboxProvenance(InboxWhose.SENDER_JUDGEMENT, "",
                                "a background run sends only its own judgement, never the owner's words")
-    if sender.quote_is_relay:
-        relay = sender.owner_text.strip()
-        if relay:
-            return InboxProvenance(InboxWhose.OWNER_WORDS, relay,
-                                   "a request relayed from the owner's call is his words; the relay is the quote")
-        return InboxProvenance(InboxWhose.SENDER_JUDGEMENT, "", "the call relayed no request to quote")
+    if sender.quote_is_call:
+        said = sender.owner_text.strip()
+        if said:
+            return InboxProvenance(InboxWhose.OWNER_WORDS, said,
+                                   "a request the owner made on a call is his words; his own lines on the call are "
+                                   "the quote")
+        return InboxProvenance(InboxWhose.SENDER_JUDGEMENT, "", "the call passed none of his own words to quote")
     words = quoted.strip()
     if not words:
         return InboxProvenance(InboxWhose.SENDER_JUDGEMENT, "", "no words of the owner were quoted")

@@ -742,8 +742,10 @@ gate (S5).
    whose field): the source is `main_chat`, `project` (the sending project's slug: another project's channel, a
    background run in a workroom, or a project's own reminder), `voice` or `background` (its `run_origin`); `owner_words`
    only when the quote, normalised as a decision quote, is found in `OWNER_TEXT_KEY` (`MessageContext.text`, set by the
-   chat handler; never `current_message_parts`, whose labels would pass), on a call always with the relay
-   (`current_message_parts`) as the quote, and never for a background run. The sending turn is `turn_id`, else
+   chat handler; never `current_message_parts`, whose labels would pass), on a call always, with only his own lines as
+   the quote (`CALL_OWNER_WORDS_KEY`: the Alek gateway joins the `user`-role exchanges of the structured call context,
+   or with none passes Lelik's request alone; never the commission's header, caveat, Lelik's lines or note, nor a model's
+   quote), and never for a background run. The sending turn is `turn_id`, else
    `run_fire_key`, else `<run_origin>:<task id>`. `ProjectManagementService.send_to_inbox` finds the target by an exact
    name (near names listed in `PRIMARY` and `VOICE` only) and refuses a closed project, the room's own project (the
    slug of `history_session_id`, else `project_run_slug`), an empty or over-long text, a file ref that is not a

@@ -6,6 +6,7 @@ import pytest
 from src.agents.alek_gateway_agent import AlekGatewayAgent
 from src.domain.agent import AgentIntent, AgentMessage, AgentResponse, AgentStatus
 from src.domain.messaging import SmartResponse
+from src.domain.voice_errand import CALL_OWNER_WORDS_KEY
 
 
 def _message(**payload):
@@ -108,3 +109,26 @@ async def test_router_failure_is_a_failure_with_the_reason():
 def test_never_retried():
     from src.domain.retry_policy import NO_RETRY_POLICY
     assert AlekGatewayAgent.RETRY_POLICY is NO_RETRY_POLICY
+
+
+CALL = [{"role": "user", "text": "Tell the garden-shed project the door hinge snapped."},
+        {"role": "lelik", "text": "Shall I add the roofing felt too?"},
+        {"role": "user", "text": "Yes, the felt as well."}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("intent", ["ask_alek", "send_to_chat"])
+async def test_the_routed_run_carries_the_owners_own_call_lines_never_the_header_the_caveat_or_the_note(intent):
+    agent, coordinator, _ = _agent()
+    await agent.execute(_message(intent=intent, call_context=CALL, reasoning="he sounded in a hurry"))
+    words = coordinator.route_message.await_args.args[0].context[CALL_OWNER_WORDS_KEY]
+    assert words == "Tell the garden-shed project the door hinge snapped.\nYes, the felt as well."
+    for not_his in ("[Asked by", "[Errand from", "weaker model", "The last exchanges", "Lelik", "hurry", "Shall I"):
+        assert not_his not in words
+
+
+@pytest.mark.asyncio
+async def test_with_no_line_of_his_on_the_call_the_routed_run_carries_lelik_s_request_without_its_timestamp():
+    agent, coordinator, _ = _agent()
+    await agent.execute(_message(call_context=[{"role": "lelik", "text": "Anything else?"}], reasoning="a note"))
+    assert coordinator.route_message.await_args.args[0].context[CALL_OWNER_WORDS_KEY] == "what's in my inbox today"
