@@ -95,6 +95,16 @@ class TestAWriteToARegistry:
                             known={REVIEW: entry.generation})
         assert not r.failed, r.text
 
+    async def test_each_bad_line_is_named_on_its_own_line(self, world):
+        r = await world.run("create", {"path": REVIEW, "content": f"{GOOD}\n{BROKEN}\n{GOOD}\n"})
+        assert r.failed
+        head, *named = r.text.split("\n")
+        assert head.endswith("this write brings lines they cannot read. Rewrite those lines and write again:")
+        duplicate = f"- line '{GOOD}': Q1 already leads another line; a new record takes the next free id, Q3"
+        assert named[0] == duplicate + ", and a change to Q1 edits its line in place"   # both new Q1 lines are named
+        assert named[1].startswith(f"- line '{BROKEN}' does not parse as <id> · item")
+        assert named[2] == duplicate + ", and a change to Q1 edits its line in place."
+
     async def test_a_file_that_is_not_a_registry_is_not_checked(self, world):
         r = await world.run("create", {"path": f"projects/{SLUG}/notes/review.md", "content": BROKEN})
         assert not r.failed, r.text

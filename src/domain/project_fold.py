@@ -135,6 +135,7 @@ from .project_template import (
     RegistryRole,
     SectionClass,
     StateSection,
+    breaks_fields,
     canonical_id,
     is_canonical_id,
     parse_iso_date,
@@ -354,10 +355,10 @@ def _render_fields(edit: ItemEdit, template: ProjectTemplate, owner_turns_by_seq
             if resolved is None:
                 return None
             value = resolved
-        if FIELD_SEPARATOR.strip() in value:
+        if breaks_fields(value):
             violations.append(FoldViolation(
-                FoldCheck.ITEM_FIELDS_INVALID, f"item {edit.item_id}: field {name!r} holds '{FIELD_SEPARATOR.strip()}',"
-                " which separates fields"))
+                FoldCheck.ITEM_FIELDS_INVALID, f"item {edit.item_id}: field {name!r} holds '·' where it separates "
+                f"fields: '{FIELD_SEPARATOR}' inside the value, or '·' at its start or end"))
             return None
         values.append(value or EMPTY_FIELD)
     return FIELD_SEPARATOR.join(values)

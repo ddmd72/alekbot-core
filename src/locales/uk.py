@@ -352,7 +352,7 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.PROJECT_FOLD_WARN_QUARANTINED_NO_ID.value: '{path}: рядок {line} не починається з id {prefix}; перенесено в журнал як [{tag}], текст збережено.',
     UIMessage.PROJECT_FOLD_WARN_QUARANTINED_ID_TAKEN.value: '{path}: рядок {line} починається з {id}, а його канонічний id зайнятий або неможливий; перенесено в журнал як [{tag}], текст збережено.',
     UIMessage.PROJECT_FOLD_WARN_QUARANTINED_UNPARSED.value: '{path}: рядок {line} не розбирається як {shape}, а рядки лише для дописування не переписують; перенесено в журнал як [{tag}], текст збережено.',
-    UIMessage.PROJECT_FOLD_WARN_LINE_UNPARSED_KEPT.value: '{path}: рядок {line} не розбирається як {shape}; залишено як є, і в поданнях проєкту його не видно, доки його не перепишуть.',
+    UIMessage.PROJECT_FOLD_WARN_LINE_UNPARSED_KEPT.value: '{path}: рядок {line} не розбирається як {shape}; залишено як є, і в переглядах проєкту його не видно, доки його не перепишуть.',
     UIMessage.PROJECT_FOLD_WARN_RECORD_RESTORED.value: '{path}: {id} було видалено після попереднього підсумку; відновлено як було.',
     UIMessage.PROJECT_FOLD_WARN_ROW_RESTORED.value: '{path}: рядок {id} було змінено; відновлено, а новий рядок його виправляє.',
     UIMessage.PROJECT_FOLD_WARN_CODE_FIELD_INVALID.value: '{path}: у {id} було недійсне значення ({fields}); скинуто до того, що код записав востаннє (ці поля належать коду).',

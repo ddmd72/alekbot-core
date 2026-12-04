@@ -425,8 +425,8 @@ class WorkspaceService:
         if problems:
             raise WorkspaceRefused(
                 f"nothing was written: {path} is a project registry, which the fold and the project's views read "
-                f"record by record, and this write brings lines they cannot read: {'; '.join(problems)}. "
-                "Rewrite those lines and write again",
+                "record by record, and this write brings lines they cannot read. Rewrite those lines and write "
+                "again:\n" + "\n".join(f"- {problem}" for problem in problems),
                 reason="registry",
             )
 

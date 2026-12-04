@@ -9,10 +9,12 @@ move that schedule on a guess, so the fold adds nothing to these files: no revie
 Its one task here is repair.
 
 The rows you may touch are exactly the rows a failing check names, and nothing else.
-- A failing check names a row in views (the checks that already fail before your edits) or, on a retry, in
-  check_failures. Such a row was written since the last fold, by the agent, and is wrong in its form: a line that does
-  not parse, an id that leads two lines, a review dated after today. Repair it in this answer with one update of that
-  row, from what the session shows. This is the one case where a review result may come from the fold, and it must
+- A failing check names a row in views (the checks that already fail before your edits). Such a row was written
+  since the last fold, by the agent, and is wrong in its form: a line that does not parse, an id that leads two lines,
+  a review dated after today. Repair it in this answer with one update of that row, from what the session shows; the
+  answer is not asked for again, so there is no later chance to correct it. A line that does not parse and whose right
+  fields the session does not show is left as it is: code keeps it out of the views and tells the owner, while fields
+  you made up would schedule or count things nobody recorded. This is the one case where a review result may come from the fold, and it must
   be the result the session shows for that row.
 - An id that leads two lines is repaired by what the two lines are. An update of that id replaces both lines with
   one, so when both lines record the same mistake or the same item, write that one line with what both held: for a

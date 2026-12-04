@@ -146,14 +146,17 @@ def _written_form(spec: FieldSpec, ledger: Optional[LedgerFile] = None) -> str:
         form = "free text on one line, without ' · '"
     if spec.required or spec.name == STATUS_FIELD:
         return form + "; never empty"
-    return form + f"; empty is written {EMPTY_FIELD}"
+    return form + f"; empty is '{EMPTY_FIELD}' or an empty string"
 
 
 def _item_form(section: StateSection, spec: FieldSpec) -> str:
     """How a value of an item field is written; a decision's basis has the form its check reads."""
     if section.id_prefix == DECISION_PREFIX and spec.name == BASIS_FIELD:
-        return (f"the owner's own words in quotation marks, as his turn wrote them, or '{ACCEPTED_PROPOSAL} ' followed "
-                "by the wording of the proposal he said yes to; never empty")
+        return ("what the decision rests on, which must be the owner's word: when it rests on his own words, an "
+                "object {\"turn\": the number turns gives the owner turn that holds them, \"quote\": the words of "
+                "that turn it rests on}, from which code copies his exact words; when it rests on his yes to a "
+                f"proposal of the agent's, '{ACCEPTED_PROPOSAL} ' followed by the wording of that proposal; on an "
+                "update that keeps the basis, the basis as the line holds it; never empty")
     return _written_form(spec)
 
 

@@ -3,8 +3,10 @@
 not touch it and reported to the owner once instead of failing the fold."""
 from typing import Any, Dict
 
+import pytest
+
 from src.domain.project_checks import FoldCheck
-from src.domain.project_registry import RegistryInput, check_written_lines
+from src.domain.project_registry import RegistryInput, check_written_lines, parse_record_edits
 from src.domain.ui_messages import UIMessage
 from tests.unit.domain.project_type_fixtures import GOAL_TEMPLATE, character
 from tests.unit.domain.test_project_registry import CHARACTERS, _apply, _inputs
@@ -42,7 +44,9 @@ class TestAFoldLeavesAnUnparsedLine:
     def test_an_edit_that_leaves_the_record_unreadable_is_still_refused(self):
         result = _apply([{"op": "update", "id": "CH2", "fields": {"role": "lead"}}],
                         _characters(WITH_BROKEN, CHARACTERS))
-        assert result.violations
+        [violation] = result.violations
+        assert violation.check is FoldCheck.RECORD_FIELD_INVALID
+        assert violation.detail == "record CH2: 'name' = '' is not valid for 'name'"
 
 
 class TestAWriteIsChecked:
@@ -64,3 +68,36 @@ class TestAWriteIsChecked:
 
     def test_a_new_file_is_judged_whole(self):
         assert len(check_written_lines("", WITH_BROKEN, LEDGER)) == 1
+
+    def test_a_new_line_whose_id_leads_another_line_is_refused_with_the_next_free_id(self):
+        [problem] = check_written_lines(CHARACTERS, CHARACTERS + character(2, "Name two again") + "\n", LEDGER)
+        assert problem == (f"line {character(2, 'Name two again')!r}: CH2 already leads another line; a new record "
+                           "takes the next free id, CH3, and a change to CH2 edits its line in place")
+
+    def test_a_padded_id_whose_canonical_id_is_taken_is_steered_to_the_next_free_id(self):
+        padded = character(2, "Name two again").replace("CH2", "CH02", 1)
+        [problem] = check_written_lines(CHARACTERS, CHARACTERS + padded + "\n", LEDGER)
+        assert problem == f"line {padded!r}: the id CH02 carries a leading zero; CH2 already leads another line; write CH3"
+
+    def test_rewriting_a_record_in_place_is_not_a_duplicate(self):
+        new = CHARACTERS.replace(character(2, "Name two"), character(2, "Name two", "Alias two"))
+        assert check_written_lines(CHARACTERS, new, LEDGER) == []
+
+    def test_the_shape_names_a_merged_status_as_it_is_written(self):
+        [problem] = check_written_lines(CHARACTERS, CHARACTERS + "CH3 · Name three\n", LEDGER)
+        assert "status:active|inactive|merged→<id>" in problem
+
+
+class TestTheFieldSeparator:
+    def test_a_dot_inside_a_record_value_is_kept(self):
+        fields: Dict[str, Any] = {"op": "update", "id": "CH1", "fields": {"description": "the 3·4 plan, a ·draft"}}
+        result = _apply([fields], _characters(CHARACTERS, CHARACTERS))
+        assert not result.violations, result.violations
+        [line] = [line for line in result.texts["characters.md"].split("\n") if line.startswith("CH1 ")]
+        assert " · the 3·4 plan, a ·draft · " in line
+
+    @pytest.mark.parametrize("value", ["a · b", "trailing ·", "·leading"])
+    def test_the_separator_or_a_dot_at_a_values_edge_is_refused(self, value):
+        with pytest.raises(ValueError) as caught:
+            parse_record_edits([{"op": "update", "id": "CH1", "fields": {"description": value}}])
+        assert "holds the field separator ' · ' (or begins or ends with '·')" in str(caught.value)

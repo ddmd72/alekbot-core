@@ -64,6 +64,7 @@ from .project_template import (
     LedgerFile,
     ProjectTemplate,
     RegistryRole,
+    breaks_fields,
     canonical_id,
     is_canonical_id,
     join_fields,
@@ -302,12 +303,16 @@ def check_registry(text: str, ledger: LedgerFile, *, seen: Optional[str] = None,
 
 def check_written_lines(old_text: str, new_text: str, ledger: LedgerFile) -> List[str]:
     """The defects a write brings to a registry, checked when it is written (the agent's workspace tool): every line of
-    `new_text` that `old_text` does not hold must be blank, a `#` heading, or a record led by a canonical id whose fields
-    parse as the declaration, read by the fold's own reader. One message per bad line, naming it and the shape; [] when
+    `new_text` that `old_text` does not hold must be blank, a `#` heading, or a record led by a canonical id that leads
+    no other line, whose fields parse as the declaration, read by the fold's own reader. One message per bad line,
+    naming it and what to write instead (an id another line holds is never suggested: the next free one is); [] when
     the write brings none. A line `old_text` already holds is never judged: a defect written before is the fold's to
     report, and refusing it here would block every later write to the file."""
     before = {line.strip() for line in old_text.split("\n")}
     pattern = ledger.record_pattern()
+    led = [canonical_id(m.group(1)) for line in new_text.split("\n") if (m := pattern.fullmatch(line)) is not None]
+    numbers = [int(n.group(1)) for i in led if (n := _ID_NUMBER.fullmatch(i)) is not None]
+    next_free = f"{ledger.id_prefix}{max(numbers, default=0) + 1}"
     problems: List[str] = []
     for line in new_text.split("\n"):
         stripped = line.strip()
@@ -317,9 +322,15 @@ def check_written_lines(old_text: str, new_text: str, ledger: LedgerFile) -> Lis
         if found is None:
             problems.append(f"line {stripped!r} is led by no {ledger.id_prefix} id; write it as {_shape(ledger)}, or "
                             "as a '#' heading")
-        elif not is_canonical_id(found.group(1)):
-            problems.append(f"line {stripped!r}: the id {found.group(1)} carries a leading zero; write "
-                            f"{canonical_id(found.group(1))}")
+            continue
+        written, canonical = found.group(1), canonical_id(found.group(1))
+        taken = led.count(canonical) > 1
+        if not is_canonical_id(written):
+            fix = f"{canonical} already leads another line; write {next_free}" if taken else f"write {canonical}"
+            problems.append(f"line {stripped!r}: the id {written} carries a leading zero; {fix}")
+        elif taken:
+            problems.append(f"line {stripped!r}: {written} already leads another line; a new record takes the next "
+                            f"free id, {next_free}, and a change to {written} edits its line in place")
         elif read_fields(found.group(2) or "", ledger.fields) is None:
             problems.append(f"line {stripped!r} does not parse as {_shape(ledger)}")
     return problems
@@ -381,14 +392,24 @@ def _parse_fields(raw: Any, where: str) -> Dict[str, str]:
             raise ValueError(f"{where}: {name!r} is not a field name")
         if not isinstance(value, str) or _LINE_BREAKS.search(value):
             raise ValueError(f"{where}[{name!r}] must be one line of text")
-        if FIELD_SEPARATOR.strip() in value:
-            raise ValueError(f"{where}[{name!r}] holds the field separator {FIELD_SEPARATOR.strip()!r}")
+        if breaks_fields(value):
+            raise ValueError(f"{where}[{name!r}] holds the field separator {FIELD_SEPARATOR!r} (or begins or ends "
+                             "with '·')")
         fields[name] = "" if value.strip() == EMPTY_FIELD else value.strip()  # `-` reads back as empty
     return fields
 
 
 def _shape(ledger: LedgerFile) -> str:
-    return "<id>" + "".join(FIELD_SEPARATOR + spec.spec_text() for spec in ledger.fields)
+    """A record line's shape as a message names it; a `merged` status is shown as written, `merged→<id>`."""
+    return "<id>" + "".join(FIELD_SEPARATOR + _spec_shape(spec) for spec in ledger.fields)
+
+
+def _spec_shape(spec: FieldSpec) -> str:
+    text = spec.spec_text()
+    if MERGED_STATUS not in spec.choices:
+        return text
+    choices = "|".join(f"{MERGED_STATUS}{MERGED_MARK}<id>" if c == MERGED_STATUS else c for c in spec.choices)
+    return text.replace("|".join(spec.choices), choices, 1)
 
 
 def _first_lines(records: Sequence[RegistryRecord]) -> Dict[str, str]:
