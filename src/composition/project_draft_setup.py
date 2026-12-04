@@ -69,7 +69,7 @@ def build_project_drafts(db_client: Any, env_config: EnvironmentConfig, projects
         manager = ProjectManagementService(
             store=projects.store, packages=projects.packages, drafts=drafts, commands=management.commands,
             bindings=management.bindings, notification_state=management.notification_state, security=security,
-            catalogue=management.catalogue, main_setting=management.main_setting,
+            catalogue=management.catalogue, main_setting=management.main_setting, workspace_store=workspace_store,
             close_reminders=management.close_reminders, inbox=projects.inbox)
         for kind in (ProjectDraftKind.CREATE, ProjectDraftKind.BIND, ProjectDraftKind.ATTACH, ProjectDraftKind.DETACH,
                      ProjectDraftKind.MODEL, ProjectDraftKind.UNBIND, ProjectDraftKind.ARCHIVE, ProjectDraftKind.RENAME):
