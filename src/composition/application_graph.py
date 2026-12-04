@@ -328,7 +328,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                                if drafts.service is not None else None))
     user_data_export = build_user_data_export(db_client, env_config, container=container, user_repo=identity.user_repo,
                                               account_repo=identity.account_repo,
-                                              projects=projects.store)
+                                              projects=projects.store, inbox=projects.inbox)
     user_data_import = build_user_data_import(db_client, env_config, container=container, user_repo=identity.user_repo)
     chat, slack_adapter = _build_slack(config, db_client, container=container, coordinator=coordinator, boot=boot,
                                        identity=identity, ops=ops, routing=routing, documents=documents,

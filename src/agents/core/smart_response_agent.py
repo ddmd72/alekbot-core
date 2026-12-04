@@ -67,10 +67,14 @@ from ...domain.project import (
     RequestFrame,
     parse_project_session_id,
 )
+from ...domain.project_inbox import (
+    INBOX_SHOWN_METADATA_KEY, SHOW_MAX, InboxItem, InboxShown, items_from_context,
+)
+from ...domain.project_inbox_texts import INBOX_HEADER, inbox_lines, inbox_note
 from ...domain.project_prompt import project_turn_note_header
 from ...domain.project_turn_keys import (
     LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY,
-    TOOL_ACTIVITY_PROMPT_METADATA_KEY,
+    TOOL_ACTIVITY_METADATA_KEY, TOOL_ACTIVITY_PROMPT_METADATA_KEY,
 )
 from ...domain.tool_history import sanitize_tool_history
 from ...domain.project_tool_activity import (
@@ -124,6 +128,16 @@ _PROJECTS_OFFER = replace(SMART_RESPONSE, allowed_intents=frozenset({Intent.MANA
 # uploaded before the code that names it deploys.
 _PROMPT_PROFILE = "smart"
 _PROJECT_PROMPT_PROFILE = "smart_project"
+
+
+def _nonce() -> str:
+    """A fresh nonce for one untrusted wrapper of an inbox item's text."""
+    return secrets.token_hex(8)
+
+
+def _with_note(note: str, activity: str) -> str:
+    """The turn's tool activity with the inbox note at its head (the note alone when the turn called no tool)."""
+    return f"{note}\n\n{activity}" if activity else note
 
 
 @dataclass(frozen=True)
@@ -775,6 +789,17 @@ class SmartResponseAgent(BaseAgent):
                                                   tool_result_choices=choice_note)
                 end_last_user_message(keyed_header(header, turn_parts, turn_key))
 
+            # The project's inbox (PROJECT_INBOX_RFC §4.6): what other places handed to it, held for this owner turn by
+            # the handler. Shown after the owner's own words as one more turn-local part, never stored; this turn's
+            # record of them goes into the stored tool activity below. Smart cuts the list at the cap.
+            inbox_shown: List[InboxItem] = []
+            if project is not None and clean_history and clean_history[-1].role == "user":
+                held_items = items_from_context(message.context)
+                inbox_shown = held_items[:SHOW_MAX]
+                if inbox_shown:
+                    end_last_user_message(keyed_header(
+                        INBOX_HEADER, inbox_lines(inbox_shown, len(held_items) - len(inbox_shown), _nonce), turn_key))
+
             running = await self._load_running_jobs(prompt_user_id, message)
             if running:
                 end_last_user_message(keyed_header(
@@ -906,6 +931,16 @@ class SmartResponseAgent(BaseAgent):
                     choices = parse_tool_result_choices(extract_envelope_field(
                         delegation_result.terminal_tool_args, delegation_result.text, TOOL_RESULT_CHOICES_FIELD))
                     metadata[TOOL_ACTIVITY_PROMPT_METADATA_KEY] = render_tool_activity(this_turn, choices)
+            if project and inbox_shown:
+                # The record of the inbox items this turn showed heads the stored model message, so later turns and the
+                # fold see them without the stored bytes up to the owner's words changing (PROJECT_INBOX_RFC §4.6); the
+                # handler takes the ids once the turn is stored.
+                note = inbox_note(inbox_shown, _nonce)
+                for key in (TOOL_ACTIVITY_METADATA_KEY, TOOL_ACTIVITY_PROMPT_METADATA_KEY):
+                    if key in metadata:
+                        metadata[key] = _with_note(note, metadata[key])
+                metadata[INBOX_SHOWN_METADATA_KEY] = InboxShown(
+                    item_ids=tuple(item.item_id for item in inbox_shown), generation=project.generation, note=note)
             if project:
                 # The request this turn sent, for the fold to resend (§5.5); the handler keeps it after an owner turn.
                 metadata[REQUEST_FRAME_METADATA_KEY] = self._request_frame(base_request, eff, project.generation)

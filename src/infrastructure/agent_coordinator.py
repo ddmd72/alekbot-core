@@ -17,6 +17,7 @@ from ..domain.document_open import Prefetched
 from ..domain.document_open_texts import conversion_alert, open_failed_note
 from ..domain.document_read import INTERACTIVE_OPEN_S
 from ..domain.native_format import NATIVE_FORMATS_KEY
+from ..domain.project_inbox import PROJECT_INBOX_KEY
 from ..domain.user_drive import DriveNotConnectedError
 from ..utils.logger import logger
 from ..utils.telemetry import start_span
@@ -38,10 +39,15 @@ class FileRefResolver(Protocol):
 
 def _specialist_context(intent: str, context: Dict[str, Any]) -> Dict[str, Any]:
     """The context a specialist message or a Cloud Task body carries. The caller's native-format declaration is its own
-    provider's: only the opening intents keep it, every other specialist gets none (EXTERNAL_FILES_RFC §4.3)."""
-    if NATIVE_FORMATS_KEY not in context or intent in NATIVE_OPENING_INTENTS:
+    provider's: only the opening intents keep it, every other specialist gets none (EXTERNAL_FILES_RFC §4.3). The items
+    a project turn holds from its inbox are that turn's alone: no specialist and no Cloud Task body gets them
+    (PROJECT_INBOX_RFC §4.6)."""
+    dropped = {PROJECT_INBOX_KEY}
+    if intent not in NATIVE_OPENING_INTENTS:
+        dropped.add(NATIVE_FORMATS_KEY)
+    if not dropped & context.keys():
         return context
-    return {k: v for k, v in context.items() if k != NATIVE_FORMATS_KEY}
+    return {k: v for k, v in context.items() if k not in dropped}
 
 
 class AgentCoordinator:

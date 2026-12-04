@@ -996,3 +996,134 @@ class TestOwnWordsAsSent:
 
         assert (turn.kind, turn.unanswered) == (TurnKind.OWNER, "fallback")
         assert len(live) == 2 and reloaded == live
+
+
+class TestInbox:
+    """PROJECT_INBOX_RFC §4.6 (slice S2): the owner's turn holds the project's waiting items and carries them to Smart;
+    once the turn is stored, the items Smart showed are taken by its seq and the rest it held are released. Smart is the
+    coordinator stub here, so the test supplies the `InboxShown` Smart would return. The real inbox store over the
+    evaluating Firestore fake."""
+
+    def _wire(self, world: World):
+        from src.adapters.firestore_project_inbox import FirestoreProjectInbox
+        world.inbox_db = EvalDb()
+        world.inbox = FirestoreProjectInbox(world.inbox_db, "eval_projects")
+        world.projects._inbox = world.inbox
+        return world.inbox
+
+    async def _two(self, world: World):
+        from tests.support.project_inbox_items import T0, inbox_item
+        items = [inbox_item(f"felt note {n}", user_id=OWNER, slug=SLUG, sender_turn=f"chat:t{n}",
+                            created_at=T0 + timedelta(minutes=n)) for n in (1, 2)]
+        for item in items:
+            await world.inbox.put(item)
+        return items
+
+    def _shown(self, world: World, *items) -> None:
+        from src.domain.project_inbox import INBOX_SHOWN_METADATA_KEY, InboxShown
+        world.response.metadata[INBOX_SHOWN_METADATA_KEY] = InboxShown(
+            item_ids=tuple(i.item_id for i in items), generation=0, note="Inbox note: item x")
+
+    async def _states(self, world: World):
+        docs = world.inbox_db.collection(f"eval_projects/{OWNER}:{SLUG}/project_inbox").docs   # the raw stored items
+        return {doc_id: (d["state"], d["held_by"], d["taken_seq"]) for doc_id, d in docs.items()}
+
+    async def test_the_owner_turn_carries_the_held_items_and_takes_the_shown_ones_by_its_seq(self, world):
+        from src.domain.project_inbox import PROJECT_INBOX_KEY
+
+        await world.bind()
+        self._wire(world)
+        first, second = await self._two(world)
+        self._shown(world, first)
+
+        await world.handler.handle_message(turn_context("plan the week", turn_id="ev-1"), Channel())
+
+        [context] = world.contexts
+        assert [i["item_id"] for i in context[PROJECT_INBOX_KEY]] == [first.item_id, second.item_id]
+        [turn] = await world.turns()
+        assert turn.text == "plan the week"
+        assert await self._states(world) == {first.item_id: ("taken", "ev-1", turn.seq),
+                                             second.item_id: ("new", None, None)}   # held, not shown: released
+
+    async def test_a_turn_with_no_waiting_item_carries_no_inbox_key(self, world):
+        from src.domain.project_inbox import PROJECT_INBOX_KEY
+
+        await world.bind()
+        self._wire(world)
+        await world.handler.handle_message(turn_context("plan the week"), Channel())
+        assert PROJECT_INBOX_KEY not in world.contexts[0]
+
+    async def test_a_member_turn_reads_no_inbox(self, world):
+        await world.bind()
+        self._wire(world)
+        items = await self._two(world)
+        await world.handler.handle_message(turn_context("the venue changed", MEMBER, turn_id="ev-9"), Channel())
+        assert await self._states(world) == {i.item_id: ("new", None, None) for i in items}
+
+    async def test_a_fallback_answer_takes_nothing(self, world):
+        await world.bind()
+        self._wire(world)
+        first, _ = await self._two(world)
+        fallback = MagicMock()
+        fallback.try_quick_fallback = AsyncMock(return_value=AgentResponse.success(
+            task_id="t1", agent_id="quick", result=SmartResponse(text="Sorry, try again.")))
+        world.handler._fallback_service = fallback
+        world.response = AgentResponse.failure(task_id="t1", agent_id="smart", error="provider down")
+
+        await world.handler.handle_message(turn_context("plan the week", turn_id="ev-1"), Channel())
+
+        assert {s for s, _, _ in (await self._states(world)).values()} == {"new"}
+
+    async def test_an_unanswered_turn_takes_nothing(self, world):
+        await world.bind()
+        self._wire(world)
+        await self._two(world)
+        world.response = AgentResponse.failure(task_id="t1", agent_id="smart", error="provider down")
+        await world.handler.handle_message(turn_context("plan the week", turn_id="ev-1"), Channel())
+        assert await world.turns() == []
+        assert {s for s, _, _ in (await self._states(world)).values()} == {"new"}
+
+    async def test_a_turn_whose_save_failed_takes_nothing(self, world, monkeypatch):
+        await world.bind()
+        self._wire(world)
+        first, _ = await self._two(world)
+        self._shown(world, first)
+        monkeypatch.setattr(world.projects, "append_owner_turn", AsyncMock(side_effect=RuntimeError("boom")))
+        await world.handler.handle_message(turn_context("plan the week", turn_id="ev-1"), Channel())
+        assert {s for s, _, _ in (await self._states(world)).values()} == {"new"}
+
+    async def test_a_failed_inbox_read_is_logged_at_error_and_the_turn_answers(self, world, monkeypatch, caplog):
+        from src.domain.project_inbox import PROJECT_INBOX_KEY
+
+        await world.bind()
+        inbox = self._wire(world)
+        monkeypatch.setattr(inbox, "hold_open", AsyncMock(side_effect=RuntimeError("store down")))
+        channel = Channel()
+        await world.handler.handle_message(turn_context("plan the week"), channel)
+        assert channel.sent == [ANSWER] and PROJECT_INBOX_KEY not in world.contexts[0]
+        assert any(r.levelname == "ERROR" and "inbox" in r.getMessage() for r in caplog.records)
+
+    async def test_a_long_turn_takes_its_items_with_the_late_pairs_seq_and_its_note_heads_the_pair(self, world):
+        from src.handlers.conversation_handler import _LongTurn
+        from src.services.long_turn_service import LongTurnService
+
+        await world.bind()
+        self._wire(world)
+        first, second = await self._two(world)
+        await world.inbox.hold_open(OWNER, SLUG, "ev-1", datetime.now(timezone.utc))
+        self._shown(world, first)
+        long_turns = LongTurnService(registry=AsyncMock(), session_store=MagicMock(), projects=world.projects)
+        lt = _LongTurn(turn_id="ev-1", clock=MagicMock(), agent_task=MagicMock(),
+                       history_session_id=f"project:{OWNER}:{SLUG}")
+        channel = Channel()
+        channel.message_link = AsyncMock(return_value=None)
+        channel.send_late_answer = AsyncMock()
+
+        await world.handler._finish_long_turn(lt, world.response, turn_context("price the felt", turn_id="ev-1"),
+                                              channel, long_turns)
+
+        [late] = await world.turns()
+        assert late.turn_id == "late:ev-1" and late.kind is TurnKind.BACKGROUND
+        assert late.prompt_text.startswith("Inbox note: item x\n\n")
+        assert await self._states(world) == {first.item_id: ("taken", "ev-1", late.seq),
+                                             second.item_id: ("new", None, None)}

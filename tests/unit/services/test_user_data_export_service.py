@@ -233,6 +233,42 @@ async def test_the_projects_area_holds_the_records_without_the_provenance_key_an
     assert (counts["projects/projects.jsonl"], counts["projects/turns.jsonl"]) == (1, 2)
 
 
+async def test_the_projects_area_holds_each_projects_waiting_inbox_items_only(world):
+    # PROJECT_INBOX_RFC S1: the open items are the owner's data; a taken one lives in the turn that showed it.
+    from src.adapters.firestore_project_inbox import FirestoreProjectInbox
+    from src.adapters.firestore_project_store import FirestoreProjectStore
+    from src.domain.project import ProjectExecutionSetting
+    from src.domain.user import PerformanceTier
+    from src.services.project_session_service import ProjectSessionService
+    from tests.support.firestore_eval import EvalDb
+    from tests.support.project_inbox_items import T0, inbox_item
+
+    db = EvalDb()
+    store, inbox = FirestoreProjectStore(db, "eval_projects"), FirestoreProjectInbox(db, "eval_projects")
+    sessions = ProjectSessionService(store, draw_key=lambda: "amber-falcon-river")
+    setting = ProjectExecutionSetting(provider="claude", tier=PerformanceTier.BALANCED)
+    await sessions.create_project(ALEX, "garden-shed", "demo-template", setting)
+    waiting, shown = (inbox_item(text, user_id=ALEX, sender_turn=turn) for text, turn in (
+        ("The roofing felt is ordered.", "chat:t1"), ("The door hinge is in.", "chat:t2")))
+    for item in (waiting, shown):
+        await inbox.put(item)
+    await inbox.hold_open(ALEX, "garden-shed", "turn-a", T0)
+    await inbox.take(ALEX, "garden-shed", "turn-a", [shown.item_id], 1, 0, T0)
+    await inbox.put(inbox_item("for another owner", user_id="usr-2"))
+
+    files = {}
+    async for chunk in world.build(projects=store, inbox=inbox).export(ALEX, ALEX_ACC):
+        files.setdefault(chunk.name, bytearray()).extend(chunk.data)
+    files = {name: bytes(data) for name, data in files.items()}
+
+    [record] = world.records(files, "projects/inbox.jsonl")
+    assert record["id"] == f"garden-shed:{waiting.item_id}"
+    assert (record["data"]["slug"], record["data"]["text"], record["data"]["state"]) == (
+        "garden-shed", "The roofing felt is ordered.", "new")
+    counts = {f["name"]: f.get("records") for f in json.loads(files["manifest.json"])["files"]}
+    assert counts["projects/inbox.jsonl"] == 1
+
+
 async def test_a_graph_without_the_project_store_has_no_projects_area(world):
     files = await world.files()
     assert "projects/projects.jsonl" not in files and "projects/turns.jsonl" not in files
