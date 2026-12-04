@@ -17,14 +17,15 @@ UNTRUSTED (the rules sit in the cached system prompt as the project's own text).
 Apply (refused with `ProjectDraftRefused`, nothing written; a missing draft is the save's own refusal): the project is
 gone or has no channel; the security check again; the target changed since the draft (the generation or the digest differs, or the
 write meets another generation). Then:
-- rules: `WorkspaceService.replace_owner_file` under the generation read; the project block reads `rules.md` by its
-  generation, so the next message carries it.
+- rules: `WorkspaceService.replace_owner_file` under the generation read.
 - Brief: `state.md` is rewritten with only that section replaced, under the generation read (one retry when another
   writer, the fold, landed in between). The fold never changes the Brief and re-applies its own writes over the live
-  text, so this write needs no fold to be absent. The prompt carries the generation's snapshot, not the live file, so
-  the snapshot's Brief is replaced too (`ProjectStorePort.replace_state_snapshot`, which bumps the revision the block is
-  keyed by); while a fold's output is stored the snapshot is left to that fold's cut, which reads the live `state.md`,
-  and the owner is told the text applies once the fold is done (`SAVED_NEXT_FOLD`).
+  text, so this write needs no fold to be absent.
+Either save is `SAVED`, and neither touches the prompt of the running session: the project block, the generation's
+state snapshot and the stored prefix stay as they are until the next fold (owner rule 2026-12-04, the prefix never
+changes mid-session; decisions/project_prefix_frozen_per_generation.md). The saved text reaches the model at once in
+the turn after the save, which quotes it in its stored frame (`domain.project_draft_event`); the fold's cut builds the
+next snapshot from the live `state.md` and the next block reads the live `rules.md`.
 The save deletes the draft after the write (`ProjectDraftService`); a failed delete is logged (a second save then finds
 its base moved: stale).
 """
@@ -32,7 +33,7 @@ import secrets
 from typing import TYPE_CHECKING, Callable, Optional, Tuple
 
 from ..domain.exceptions import ProjectDraftRefused, ProjectDraftRejected, WorkspaceConflict
-from ..domain.project import Project, SnapshotReplace
+from ..domain.project import Project
 from ..domain.project_composition import BRIEF_HEADING
 from ..domain.project_draft import (
     DraftOrigin,
@@ -167,13 +168,7 @@ class ProjectTextService:
         else:
             logger.warning("[ProjectText] %s changed twice while the brief of %s was saved", path, user_id[:8])
             raise ProjectDraftRefused(SaveRefusal.UNAVAILABLE, draft)
-        replaced = await self._store.replace_state_snapshot(
-            user_id, draft.slug, lambda snapshot: replace_section_body(snapshot, template, heading, text))
-        if replaced is SnapshotReplace.REPLACED:
-            return SaveOutcome.SAVED
-        logger.info("[ProjectText] snapshot of %s not replaced (%s); the next fold carries the brief", draft.slug,
-                    replaced.value)
-        return SaveOutcome.SAVED_NEXT_FOLD
+        return SaveOutcome.SAVED
 
     # ------------------------------------------------------------------------------------------------ helpers
 

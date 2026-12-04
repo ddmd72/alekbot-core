@@ -16,8 +16,8 @@ a token upload, a tool or intent turned on or off, a schema change and a fact th
 the prefix at the next request. Otherwise the candidate is stored by a first-writer-wins claim on the project's prefix
 document (`ProjectStorePort.claim_prefix_frame`): of two processes that build at once, the later one gets the earlier
 one's frame back and sends that. So what the main chat learns about the owner (a fact, a directive, a skill, a new
-location) reaches a project when its block stamp changes: the fold that starts a generation, `$new`, a module attach, a
-saved Brief or rules, a new title. That freeze is the owner's decision (2026-12-04); dropping those blocks from projects
+location) reaches a project when its block stamp changes, and the stamp is the generation alone: the fold that starts a
+generation, `$new` (nothing saved between folds changes it: `ProjectPromptService`). That freeze is the owner's decision (2026-12-04); dropping those blocks from projects
 was rejected, because a project would lose what it knows about the owner.
 
 `PREFIX_VERSION` is raised by any code change that changes what Smart assembles for a project (a new tool, another

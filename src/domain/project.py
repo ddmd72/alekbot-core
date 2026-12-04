@@ -116,8 +116,8 @@ class ProjectSessionState(BaseModel):
     # that leaked into a prompt record or a log is valid for one generation only. "" on a record written before the
     # field existed: `Project.provenance_key` (generation 0's key) stands in until the first cut.
     generation_key: str = Field(default="", repr=False)
-    # Bumped each time the owner's save of the Brief replaces this generation's snapshot between folds
-    # (`ProjectStorePort.replace_state_snapshot`), so the project block is rebuilt from the next message.
+    # Bumped each time this generation's snapshot is replaced between folds (`ProjectStorePort.replace_state_snapshot`:
+    # the close's status line). Not part of the project block's stamp: the block is held per generation.
     snapshot_revision: int = 0
     # Where the conversation stopped when the previous generation was cut: the fold's `thread`, written by the cut
     # that started this generation (every cut writes it, "" when the fold wrote none), rendered as the first message
@@ -458,8 +458,8 @@ class RequestFrame(BaseModel):
     # provider offers none, or a frame stored before the field).
     keepalive_s: Optional[int] = None
     # What the prefix was built from (decisions/project_prefix_frozen_per_generation.md): the stamp of the project block
-    # (`ProjectPromptContext.stamp`: generation, snapshot revision, rules generation, skill version, title, aliases)
-    # and the code's `PREFIX_VERSION` (`project_prefix_service`). With the generation, the provider, the model and the
+    # (`ProjectPromptContext.stamp`: the generation; a frame stored under the earlier, longer stamp no longer
+    # matches and is rebuilt once) and the code's `PREFIX_VERSION` (`project_prefix_service`). With the generation, the provider, the model and the
     # thinking effort they make the prefix's key (`prefix_key`). "" / 0: a frame stored before the fields.
     block_stamp: str = ""
     prefix_version: int = 0
