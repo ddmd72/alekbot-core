@@ -14,7 +14,7 @@ from src.handlers.command_services import CommandServices
 from src.handlers.conversation_handler import ConversationHandler
 from src.services.channel_binding_service import ChannelBindingService
 from src.services.localization_service import LocalizationService
-from src.services.project_command_service import ProjectCommandService
+from src.services.project_command_service import ProjectCommandQueues, ProjectCommandService
 from tests.support.fact_review_world import FakeChannelBindings
 
 _LOC = LocalizationService(FileLocalizationAdapter())
@@ -131,7 +131,7 @@ async def test_a_bind_typed_in_a_dm_is_refused():
     bindings = ChannelBindingService(FakeChannelBindings())
     service = ProjectCommandService(
         store=MagicMock(), sessions=MagicMock(), packages=MagicMock(), bindings=bindings, workspace=MagicMock(),
-        workspace_store=MagicMock(), folds=None, handoff=MagicMock(), notification_state=MagicMock(),
+        workspace_store=MagicMock(), queues=ProjectCommandQueues(), handoff=MagicMock(), notification_state=MagicMock(),
         channel_info=MagicMock(), main_setting=AsyncMock())
     reply = await _reply(_handler(service, bindings), "project garden-plan goal", channel="D0DM1", channel_type="im")
     assert reply == _text("en", M.PROJECT_DM_REFUSED)

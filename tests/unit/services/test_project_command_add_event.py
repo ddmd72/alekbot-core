@@ -13,7 +13,7 @@ from src.domain.project import AttachedModule
 from src.domain.project_draft_event import ProjectDraftEvent
 from src.domain.ui_messages import UIMessage
 from src.services.channel_session_handoff import ChannelSessionHandoff
-from src.services.project_command_service import ProjectCommandService
+from src.services.project_command_service import ProjectCommandQueues, ProjectCommandService
 from src.services.project_draft_event_sender import ProjectDraftEventSender
 from tests.support.memory_inbox_rhythm import RecordingTaskQueue
 from tests.unit.services.test_project_command_service import DM, MATERIALS, P1, PACKAGES, SLUG, World
@@ -29,9 +29,10 @@ async def world(kit_db):
     w.queue = RecordingTaskQueue()
     w.service = ProjectCommandService(
         store=w.store, sessions=w.sessions, packages=PACKAGES, bindings=w.bindings, workspace=w.workspace,
-        workspace_store=w.ws, folds=None, handoff=ChannelSessionHandoff(w.chat_sessions, w._route, w._batch),
+        workspace_store=w.ws, handoff=ChannelSessionHandoff(w.chat_sessions, w._route, w._batch),
         notification_state=w.state, channel_info=w.lookup, main_setting=w._setting, new_id=lambda: "n1",
-        events=ProjectDraftEventSender(w.queue, FileLocalizationAdapter(), deadline_seconds=720, packages=PACKAGES))
+        queues=ProjectCommandQueues(events=ProjectDraftEventSender(w.queue, FileLocalizationAdapter(),
+                                                                   deadline_seconds=720, packages=PACKAGES)))
     assert (await w.run(f"project {SLUG} goal")).messages()[0] is M.PROJECT_CREATED
     return w
 
