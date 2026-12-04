@@ -9,11 +9,12 @@ from src.domain.ui_messages import UIMessage
 from src.services.project_draft_event_sender import ProjectDraftEventSender
 from tests.support.memory_inbox_rhythm import RecordingTaskQueue
 from tests.support.project_draft_events import HERE, USER, draft
+from tests.support.project_text_world import PACKAGES
 
 
 def _sender():
     queue = RecordingTaskQueue()
-    return ProjectDraftEventSender(queue, FileLocalizationAdapter(), deadline_seconds=720), queue
+    return ProjectDraftEventSender(queue, FileLocalizationAdapter(), deadline_seconds=720, packages=PACKAGES), queue
 
 
 async def test_a_done_save_queues_its_event_with_the_reply_in_english():
