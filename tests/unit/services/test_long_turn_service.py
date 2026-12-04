@@ -128,19 +128,29 @@ class TestProjectSession:
         store = AsyncMock()
         return LongTurnService(registry=registry, session_store=store, projects=projects), projects, store
 
-    async def test_mark_stores_the_pair_as_a_background_turn_not_in_the_session_store(self):
-        from src.domain.project import TurnKind
-
+    async def test_mark_writes_no_pair_into_a_project_session_and_still_starts_the_record(self):
+        # PROJECT_CHANNELS_RFC §5.3: the owner's words are stored once, by what closes the turn (the owner turn with
+        # the instant Smart stamped them with: TestLongTurnLateAnswer in test_conversation_handler_project_mode.py, or
+        # the late pair of a failure), so the mark writes nothing to the project session. A chat session keeps its
+        # mark pair (test_mark_writes_the_pair_and_the_record), checked here on the same service.
         svc, projects, store = await self._rig()
         clock = svc.new_clock(self.SID)
         await svc.mark(turn_id="slack:E1", user_id="u1", session_id=self.SID, title="t",
                        user_parts=[MessagePart(text="compare offers"), MessagePart(text="again")], event_time=100.0,
                        notice_text="working on it", clock=clock)
-        session = await projects.load_session("u1", "demo-project")
-        [turn] = session.turns
-        assert (turn.kind, turn.text, turn.answer, turn.turn_id) == (
-            TurnKind.BACKGROUND, "compare offers\n\nagain", "working on it", "mark:slack:E1")
+        assert (await projects.load_session("u1", "demo-project")).turns == []
         store.append_messages_batch.assert_not_awaited()
+        svc.registry.start.assert_awaited_once()
+        assert svc.registry.start.await_args.args[0].turn_id == "slack:E1"
+        assert len(clock.own_created_ats) == 1
+
+        await svc.mark(turn_id="slack:E2", user_id="u1", session_id="u1:D1", title="t",
+                       user_parts=[MessagePart(text="compare offers")], event_time=100.0,
+                       notice_text="working on it", clock=svc.new_clock("u1:D1"))
+        said, notice = store.append_messages_batch.call_args.kwargs["messages"]
+        assert (said.role, said.parts[0].text, said.created_at, notice.role, notice.parts[0].text) == (
+            "user", "compare offers", 100.0, "model", "working on it")
+        assert (await projects.load_session("u1", "demo-project")).turns == []
 
     async def test_the_late_answer_is_stored_once_per_turn(self):
         svc, projects, store = await self._rig()
