@@ -221,6 +221,35 @@ async def test_a_call_reads_the_whole_list_and_a_background_run_the_open_project
         f"The owner's open projects, by name:\n- {SLUG}\n- pond-plan")
 
 
+async def test_the_board_lists_the_open_projects_oldest_first_one_line_each_and_follows_a_rename(world, monkeypatch):
+    """PROJECT_INBOX_RFC §4.9: Smart's `open_projects` block; a closed project is left out, no open project is no
+    block, each line is the specialist's list line head (`render_board_line`), oldest first (not by id), and a rename
+    reaches the next read."""
+    import src.services.project_session_service as session_module
+    from src.domain.project import ProjectArchive
+    from src.domain.project_management_texts import OPEN_PROJECTS_HEADER
+    assert await world.service.open_projects_board(U) is None
+    for day, slug in ((1, "garden-shed"), (2, "community-garden"), (3, "pond-plan")):
+        pin_datetime(monkeypatch, session_module, datetime(2026, 11, day, tzinfo=timezone.utc))
+        await world.existing(slug)
+    await world.store.archive_project(U, "pond-plan", ProjectArchive(
+        outcome="dropped", archived_at=datetime(2026, 12, 1, tzinfo=timezone.utc)))
+    board = await world.service.open_projects_board(U)
+    assert board == ("open_projects {\n" + OPEN_PROJECTS_HEADER + "\n"
+                     "    - garden-shed: no description yet\n"
+                     "    - community-garden: no description yet\n}")
+    await world.store.set_names(U, "garden-shed", "Garden shed", ["shed"], expected_title=None, expected_aliases=[],
+                                description="A dry shed for the garden tools by spring.")
+    renamed = await world.service.open_projects_board(U)
+    assert "    - Garden shed (garden-shed); also called shed: A dry shed for the garden tools by spring.\n" in renamed
+    assert "pond-plan" not in renamed and renamed != board
+    await world.store.archive_project(U, "garden-shed", ProjectArchive(
+        outcome="reached", archived_at=datetime(2026, 12, 2, tzinfo=timezone.utc)))
+    await world.store.archive_project(U, "community-garden", ProjectArchive(
+        outcome="dropped", archived_at=datetime(2026, 12, 2, tzinfo=timezone.utc)))
+    assert await world.service.open_projects_board(U) is None
+
+
 async def test_a_send_with_no_inbox_or_from_a_channel_bound_to_nothing_stores_nothing(world):
     await world.existing("garden-shed")
     sender = inbox_sender(ProjectPlaceKind.PRIMARY, {"turn_id": "slack:Ev1"}, U, "f")
