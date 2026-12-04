@@ -38,10 +38,10 @@ def test_rules_and_state_name_the_live_state_file_and_only_the_state_is_data():
 
 
 def test_the_skill_clause_only_when_a_skill_is_present():
-    with_skill = project_turn_note_header(SLUG, has_skill=True, parts=[])
+    with_skill = project_turn_note_header(SLUG, has_skill=True)
     assert with_skill == ("This turn's context (project demo-project). "
                           "The procedure in force for this project is project_skill in your instructions.")
-    assert "project_skill" not in project_turn_note_header(SLUG, has_skill=False, parts=[])
+    assert "project_skill" not in project_turn_note_header(SLUG, has_skill=False)
 
 
 # --- rules.md is the owner's own text: outside the wrapper, escaped (round 3) ------------------------------------
@@ -84,14 +84,14 @@ def test_the_skill_text_is_escaped_the_same_way():
 
 def test_the_tool_result_choice_note_is_in_the_header_only_when_asked():
     from src.domain.project_tool_activity import TOOL_RESULT_CHOICES_NOTE
-    plain = project_turn_note_header(SLUG, has_skill=False, parts=[])
-    with_note = project_turn_note_header(SLUG, has_skill=False, parts=[], tool_result_choices=True)
+    plain = project_turn_note_header(SLUG, has_skill=False)
+    with_note = project_turn_note_header(SLUG, has_skill=False, tool_result_choices=True)
     assert "tool_result_choices" not in plain
     assert with_note == f"{plain} {TOOL_RESULT_CHOICES_NOTE}"
     assert "Below:" not in with_note   # the note is not one of the parts the header lists
-    with_all = project_turn_note_header(SLUG, has_skill=True, parts=["query_specific_context: b"],
+    with_all = project_turn_note_header(SLUG, has_skill=True,
                                         tool_result_choices=True)
-    assert with_all.startswith(project_turn_note_header(SLUG, has_skill=True, parts=["query_specific_context: b"]))
+    assert with_all.startswith(project_turn_note_header(SLUG, has_skill=True))
     assert with_all.endswith(TOOL_RESULT_CHOICES_NOTE)
 
 
