@@ -1158,19 +1158,6 @@ class TestProjectChannelTarget:
         assert result.delivered is True and len(await self._turns(rig)) == 1
         assert await rig.sessions.get_request_frame(_USER_ID, "demo-project") is None
 
-    async def test_a_background_turn_stores_the_chosen_short_form_as_prompt_text(self, rig, coordinator):
-        await rig.sessions.create_project(_USER_ID, "demo-project", "demo-template", rig.setting)
-        response = _make_success_response(SmartResponse(text="Reminder: topic alpha"))
-        response.metadata = {"tool_activity": "Tool result: full text", "tool_activity_prompt": "Tool result (short form): gist"}
-        coordinator.route_message.return_value = response
-
-        await rig.service.notify(_USER_ID, _ACCOUNT_ID, "the venue changed", kind=NotificationKind.INTERACTIVE,
-                                 fire_key="fire-2", **self._ORIGIN)
-
-        [turn] = await self._turns(rig)
-        assert turn.tool_activity == "Tool result: full text"
-        assert turn.prompt_text == "Tool result (short form): gist\n\nReminder: topic alpha"
-
     async def test_a_notify_without_save_history_stores_nothing(self, rig, coordinator):
         await rig.sessions.create_project(_USER_ID, "demo-project", "demo-template", rig.setting)
         coordinator.route_message.return_value = _make_success_response(SmartResponse(text="Hello"))

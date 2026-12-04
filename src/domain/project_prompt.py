@@ -11,12 +11,11 @@ Public interface:
     own_text(text) -> str                         # the project's own text made safe inside a `'''` value
     render_project_block(slug, skill_text, rules_text, state_snapshot, nonce, *, generation, recent_log="", title=None,
                          aliases=()) -> str
-    project_turn_note_header(slug, *, has_skill, tool_result_choices=False) -> str     # the text the provenance key wraps
+    project_turn_note_header(slug, *, has_skill) -> str     # the text the provenance key wraps
 """
 import re
 from typing import List, Optional, Sequence
 
-from .project_tool_activity import TOOL_RESULT_CHOICES_NOTE
 from .untrusted_text import neutralize_system_tag, wrap_untrusted
 
 PROJECT_RULES_FILE = "rules.md"
@@ -167,14 +166,11 @@ def render_project_block(slug: str, skill_text: str, rules_text: str, state_snap
     return "\n".join(lines)
 
 
-def project_turn_note_header(slug: str, *, has_skill: bool, tool_result_choices: bool = False) -> str:
-    """The code-written heading of the turn note, the one text the provenance key wraps. It names the project, mentions
-    the project skill only when the block holds one, and with `tool_result_choices` (the Claude tools path with the
-    tool-result selection on) adds that field's note, so the turn has one keyed note, not two. A project turn carries
-    no reminders and no facts found for the message (the main chat's, PROJECT_CHANNELS_RFC §5.1), so it names none."""
+def project_turn_note_header(slug: str, *, has_skill: bool) -> str:
+    """The code-written heading of the turn note, the one text the provenance key wraps. It names the project and
+    mentions the project skill only when the block holds one. A project turn carries no reminders and no facts found for
+    the message (the main chat's, PROJECT_CHANNELS_RFC §5.1), so it names none."""
     text = f"This turn's context (project {slug})."
     if has_skill:
         text += " The procedure in force for this project is project_skill in your instructions."
-    if tool_result_choices:
-        text += " " + TOOL_RESULT_CHOICES_NOTE
     return text

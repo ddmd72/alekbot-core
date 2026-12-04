@@ -1169,15 +1169,6 @@ class TestProjectResponseSchemaVariant:
             k: v for k, v in ordinary["properties"].items() if k != "response_summary"}
         assert schema["required"] == ordinary["required"]
 
-    def test_the_project_variant_with_tool_result_selection_adds_the_choices_field(self):
-        schema = SmartResponseAgent._response_schema_for(True, project_full=True)
-        assert "tool_result_choices" in schema["required"]
-        description = schema["properties"]["response_summary"]["description"]
-        assert "until the project's fold" in description and "short label" in description
-        assert "word for word" not in description   # contradicts the choices field's short forms
-        assert "tool_result_choices" not in SmartResponseAgent._PROJECT_RESPONSE_SCHEMA["properties"]
-
-
 class TestResponseSchemaFullyDescribed:
     """Every field is structurally described so Gemini constrained decoding populates it.
     A flat {"type": "object"} / bare {"type": "array"} comes back empty on Flash — which

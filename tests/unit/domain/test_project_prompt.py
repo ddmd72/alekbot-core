@@ -82,19 +82,6 @@ def test_the_skill_text_is_escaped_the_same_way():
     assert block.count("'''") == 2 and "Keep \\'\\'\\' the log." in block
 
 
-def test_the_tool_result_choice_note_is_in_the_header_only_when_asked():
-    from src.domain.project_tool_activity import TOOL_RESULT_CHOICES_NOTE
-    plain = project_turn_note_header(SLUG, has_skill=False)
-    with_note = project_turn_note_header(SLUG, has_skill=False, tool_result_choices=True)
-    assert "tool_result_choices" not in plain
-    assert with_note == f"{plain} {TOOL_RESULT_CHOICES_NOTE}"
-    assert "Below:" not in with_note   # the note is not one of the parts the header lists
-    with_all = project_turn_note_header(SLUG, has_skill=True,
-                                        tool_result_choices=True)
-    assert with_all.startswith(project_turn_note_header(SLUG, has_skill=True))
-    assert with_all.endswith(TOOL_RESULT_CHOICES_NOTE)
-
-
 # --- the first session: a project never folded is told it is new (the lead rails) -----------------------------------
 
 FIRST_SESSION = "    // This is the project's first session:"

@@ -78,19 +78,13 @@ from ...domain.project_prompt import project_turn_note_header
 from ...domain.project_turn_keys import (
     HISTORY_MARK_METADATA_KEY, HISTORY_NEXT_SEQ_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY,
     REQUEST_FRAME_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY,
-    TOOL_ACTIVITY_PROMPT_METADATA_KEY,
 )
 from ...domain.tool_history import sanitize_tool_history
-from ...domain.project_tool_activity import (
-    TOOL_RESULT_CHOICES_FIELD, TOOL_RESULT_CHOICES_NOTE, parse_tool_result_choices, render_tool_activity,
-    tool_result_choices_schema,
-)
-from ...domain.system_fingerprint import wrap_system
-from ...infrastructure.project_flags import tool_result_selection_enabled
+from ...domain.project_tool_activity import render_tool_activity
 from ...infrastructure.turn_key import TurnKeySource, draw_turn_key
 from ...infrastructure.turn_fingerprint import keyed_header, neutralize_history, scrub_reply
 from ...utils.logger import logger
-from ...utils.llm_response_parser import extract_envelope_field, extract_structured_response
+from ...utils.llm_response_parser import extract_structured_response
 from ...infrastructure.skill_tools import (
     build_draft_skill_tool_declaration,
     build_use_skill_tool_declaration,
@@ -821,18 +815,10 @@ class SmartResponseAgent(BaseAgent):
                     ),
                 )
 
-            select_tool_results = project_mode and tool_result_selection_enabled()
-            # Only where the schema does not reach the model (a provider that delivers the answer through a one-string
-            # terminal tool when tools are offered). Decided from this attempt's provider capabilities, so a rotation
-            # re-decides. In memory only.
-            schema_hidden_with_tools = bool(tools) and not eff.ctx.capabilities.schema_reaches_model_with_tools
-            choice_note = select_tool_results and schema_hidden_with_tools
-            choice_note_in_turn_note = bool(project)
-            if project and (turn_parts or project.has_skill or choice_note):
+            if project and (turn_parts or project.has_skill):
                 # The per-turn parts end the last user message, keyed: the system prompt and the history before
                 # stay the same between turns (PROJECT_CHANNELS_RFC §5.3). In memory only, never stored.
-                header = project_turn_note_header(project.slug, has_skill=project.has_skill,
-                                                  tool_result_choices=choice_note)
+                header = project_turn_note_header(project.slug, has_skill=project.has_skill)
                 end_last_user_message(keyed_header(header, turn_parts, turn_key))
 
             # The project's inbox (PROJECT_INBOX_RFC §4.6): what other places handed to it, held for this owner turn by
@@ -862,14 +848,9 @@ class SmartResponseAgent(BaseAgent):
                 # The daily email review in a workroom: the emails are this run's input, after the own words (§5.3).
                 end_last_user_message(email_block)
 
-            if not choice_note_in_turn_note and choice_note:
-                # No project block to carry it (a project turn without a project prompt): the same note, standalone.
-                end_last_user_message(wrap_system(TOOL_RESULT_CHOICES_NOTE, turn_key))
-
             clean_history = self._with_turn_event(clean_history, message, turn_key, turn_local=project_mode)
 
-            response_schema = self._response_schema_for(
-                select_tool_results, project_full=history_window == HISTORY_WINDOW_FULL)
+            response_schema = self._response_schema_for(project_full=history_window == HISTORY_WINDOW_FULL)
             prefix: Optional["ProjectPrefix"] = None
             if project is not None and project.prefixes is not None:
                 # One prefix per generation, whoever runs the request (§5.3; decisions/
@@ -999,19 +980,13 @@ class SmartResponseAgent(BaseAgent):
                 if history_marks.get(HISTORY_NEXT_SEQ_KEY):
                     # The next seq this request's history was read at: the stored owner turn is placed by it (§5.3).
                     metadata[HISTORY_MARK_METADATA_KEY] = history_marks[HISTORY_NEXT_SEQ_KEY]
-                if select_tool_results:
-                    # The prompt text only: the full activity above is what the stored turn keeps (§5.2).
-                    choices = parse_tool_result_choices(extract_envelope_field(
-                        delegation_result.terminal_tool_args, delegation_result.text, TOOL_RESULT_CHOICES_FIELD))
-                    metadata[TOOL_ACTIVITY_PROMPT_METADATA_KEY] = render_tool_activity(this_turn, choices)
             if project and inbox_shown:
                 # The record of the inbox items this turn showed heads the stored model message, so later turns and the
                 # fold see them without the stored bytes up to the owner's words changing (PROJECT_INBOX_RFC §4.6); the
                 # handler takes the ids once the turn is stored.
                 note = inbox_note(inbox_shown, _nonce)
-                for key in (TOOL_ACTIVITY_METADATA_KEY, TOOL_ACTIVITY_PROMPT_METADATA_KEY):
-                    if key in metadata:
-                        metadata[key] = _with_note(note, metadata[key])
+                if TOOL_ACTIVITY_METADATA_KEY in metadata:
+                    metadata[TOOL_ACTIVITY_METADATA_KEY] = _with_note(note, metadata[TOOL_ACTIVITY_METADATA_KEY])
                 metadata[INBOX_SHOWN_METADATA_KEY] = InboxShown(
                     item_ids=tuple(item.item_id for item in inbox_shown), generation=project.generation, note=note)
             if project:
@@ -1184,16 +1159,10 @@ class SmartResponseAgent(BaseAgent):
         return SmartResponse(text=user_text or "", structured_data=final_rich, link_list=link_list), summary
 
     @classmethod
-    def _response_schema_for(cls, select_tool_results: bool, project_full: bool = False) -> dict:
+    def _response_schema_for(cls, project_full: bool = False) -> dict:
         """The response schema: the project variant (its `response_summary` is a label) when the whole session is in
-        view; with the project tool-result selection on, one required array more."""
-        base = cls._PROJECT_RESPONSE_SCHEMA if project_full else cls._RESPONSE_SCHEMA
-        if not select_tool_results:
-            return base
-        schema = dict(base)
-        schema["required"] = [*base["required"], TOOL_RESULT_CHOICES_FIELD]
-        schema["properties"] = {**base["properties"], TOOL_RESULT_CHOICES_FIELD: tool_result_choices_schema()}
-        return schema
+        view."""
+        return cls._PROJECT_RESPONSE_SCHEMA if project_full else cls._RESPONSE_SCHEMA
 
     async def _load_running_jobs(self, user_id: Optional[str], message: AgentMessage) -> list:
         """The user's other long turns still running. A registry failure means none."""

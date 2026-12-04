@@ -204,26 +204,6 @@ class TestTheRequestIsTheOwnerTurnsPrefix:
         assert fold.max_tokens == PROJECT_FOLD.max_tokens != owner.max_tokens
         assert llm.unanswered == 0 and llm.pending() == 0
 
-    async def test_with_the_tool_result_selection_on_the_fold_still_matches_the_turn_it_follows(self, world, monkeypatch):
-        """The selection adds a field to the response schema and, where the schema does not reach the model, a keyed
-        note to the turn's last user message: the frame is the request as sent, so the prefix still matches."""
-        monkeypatch.setenv("PROJECT_TOOL_RESULT_SELECTION", "on")
-        hidden = ProviderCapabilities(schema_reaches_model_with_tools=False)
-        await world.owner_turn("Plan topic beta", capabilities=hidden)
-        owner = await world.owner_turn("Plan topic gamma", capabilities=hidden)
-        assert owner.response_schema != SmartSchema.plain() and "tool_result" in json.dumps(owner.response_schema)
-        # no reminders and no skill: the only keyed note on the turn's message is the selection's
-        assert any(f'key="{KEY}"' in (p.text or "") for p in owner.messages[-1].parts)
-        llm = ScriptedLLM([envelope(FOLD)])
-        response, _ = await run_fold(world, llm)
-        assert response.status == AgentStatus.SUCCESS
-        fold = llm.requests[0]
-        assert (fold.system_instruction, fold.tools, fold.response_schema) == (
-            owner.system_instruction, owner.tools, owner.response_schema)
-        prefix = len(owner.messages) - 1
-        assert fold.messages[:prefix] == owner.messages[:prefix]
-        assert llm.unanswered == 0 and llm.pending() == 0
-
     async def test_a_second_owner_turn_moves_the_frame_and_the_fold_still_matches_it(self, world):
         await world.owner_turn("Plan topic beta")
         second = await world.owner_turn("Plan topic gamma")
