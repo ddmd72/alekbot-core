@@ -36,7 +36,10 @@ HISTORY_WINDOW_KEY = "history_window"           # context key: how much of the h
 PROJECT_RUN_SLUG_KEY = "project_run_slug"
 HISTORY_WINDOW_FULL = "full"                    # no cut by count, no history tier
 UNANSWERED_FALLBACK = "fallback"                # an owner turn whose reply was the fallback's: stored with no answer
-UNANSWERED_REASONS = frozenset({UNANSWERED_FALLBACK})
+# An owner turn run as a long turn that failed, was cancelled or was lost: his words are his turn, with no answer (the
+# failure line is the system's, never stored as an answer and never the place his words are kept).
+UNANSWERED_LONG_TURN = "long_turn"
+UNANSWERED_REASONS = frozenset({UNANSWERED_FALLBACK, UNANSWERED_LONG_TURN})
 OWN_WORDS_JOIN = "\n\n"   # between the parts of an owner's message in its stored `text` (`owner_words`)
 
 MAX_SLUG_LENGTH = 64

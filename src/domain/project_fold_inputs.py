@@ -13,8 +13,7 @@ six of them from the project's files and template:
   names (data the owner and the agent wrote: in the untrusted wrapper);
 - `views`: the code views as they stand before the fold (all but the Passport) and the defects found now (wrapped);
 - `rules`: the project's current `rules.md`, the owner's own text, which the fold may only propose a replacement for
-  (`owner_drafts`, decision `project_owner_texts_by_draft.md`); wrapped, and empty when there is none;
-- `check_failures`: on the one retry after a check refused the first answer, what each check found (wrapped).
+  (`owner_drafts`, decision `project_owner_texts_by_draft.md`); wrapped, and empty when there is none.
 
 It also renders what the fold writes besides `state.md` and the registries: the `log.md` append (a session heading,
 then the lines) and the archive turns, and computes the small inputs the merge needs (the retired ids, the folded
@@ -30,7 +29,6 @@ Public interface:
     render_registry_lines(template, slug, registry_texts, session_text, flagged, nonce) -> str
     render_pre_fold_views(views, defects, slug, nonce) -> str
     render_rules_block(rules_text, slug, nonce) -> str
-    render_check_failures(violations, nonce) -> str
     session_heading(session_start, fold_date, seqs) -> str
     render_log_append(heading, lines) -> str
     archive_turns(turns) -> List[ArchiveTurn]
@@ -148,14 +146,17 @@ def _written_form(spec: FieldSpec, ledger: Optional[LedgerFile] = None) -> str:
         form = "free text on one line, without ' · '"
     if spec.required or spec.name == STATUS_FIELD:
         return form + "; never empty"
-    return form + f"; empty is written {EMPTY_FIELD}"
+    return form + f"; empty is '{EMPTY_FIELD}' or an empty string"
 
 
 def _item_form(section: StateSection, spec: FieldSpec) -> str:
     """How a value of an item field is written; a decision's basis has the form its check reads."""
     if section.id_prefix == DECISION_PREFIX and spec.name == BASIS_FIELD:
-        return (f"the owner's own words in quotation marks, as his turn wrote them, or '{ACCEPTED_PROPOSAL} ' followed "
-                "by the wording of the proposal he said yes to; never empty")
+        return ("what the decision rests on, which must be the owner's word: when it rests on his own words, an "
+                "object {\"turn\": the number turns gives the owner turn that holds them, \"quote\": the words of "
+                "that turn it rests on}, from which code copies his exact words; when it rests on his yes to a "
+                f"proposal of the agent's, '{ACCEPTED_PROPOSAL} ' followed by the wording of that proposal; on an "
+                "update that keeps the basis, the basis as the line holds it; never empty")
     return _written_form(spec)
 
 
@@ -316,15 +317,6 @@ def render_rules_block(rules_text: str, slug: str, nonce: str) -> str:
 def passport_heading(template: ProjectTemplate) -> str:
     """The heading of the Passport view, or "" when the template has none."""
     return next((s.heading for s in template.sections if s.view is CodeView.PASSPORT), "")
-
-
-def render_check_failures(violations: Sequence[FoldViolation], nonce: str) -> str:
-    """The `check_failures` body: one `- <check>: <detail>` line per violation of the first answer, wrapped (the
-    details quote file text)."""
-    if not violations:
-        return ""
-    body = "\n".join(f"- {v.check.value}: {v.detail}" for v in violations)
-    return wrap_untrusted(body, nonce=nonce, store="workspace", ref="workspace:fold-checks", label="check failures")
 
 
 # --- what the fold writes besides the state --------------------------------------------------------------------------

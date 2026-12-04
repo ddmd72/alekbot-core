@@ -54,6 +54,7 @@ from src.composition.project_setup import (
     Projects,
     batch_size_source,
     build_project_commands,
+    build_project_basis,
     build_projects,
     main_setting_source,
     project_skill_source,
@@ -238,6 +239,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     ops = build_operations(config, topology=boot.deploy_topology)
     routing = build_session_routing(db_client, env_config, task_queue=ops.task_queue)
     documents = build_document_backends(config, parser=boot.parse_adapter)
+    project_basis = build_project_basis(db_client, env_config)   # the workspace checks registry lines with its guard
     logger.info("🏭 Initializing Service Container...")
     container = ServiceContainer(
         config=config, db_client=db_client, env_config=env_config, deploy_topology=boot.deploy_topology,
@@ -245,10 +247,10 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         alert_webhook=ops.alert_sink, cipher=boot.cipher,
         user_repo=identity.user_repo,      # the email classifier reads the user's configuration per batch
         bill_usage=True,                   # the one quota service, which bills the indexing job's account too
-        document_backends=documents)
+        document_backends=documents, registry_ledger=project_basis.registry_guard.ledger_for)
     billing_agent = build_billing_agent(container.quota_service)
     projects = build_projects(db_client, env_config, session_store=container.session_store, users=identity.user_repo,
-                              whitelist=identity.whitelist_repo, task_queue=ops.task_queue)
+                              whitelist=identity.whitelist_repo, task_queue=ops.task_queue, basis=project_basis)
     container.history_reader = projects.history_reader
     if container.workspace_store is not None:   # a project's rules live in the workspace
         container.project_prompts = ProjectPromptService(projects.store, container.workspace_store,  # §5.3: keyed
@@ -264,8 +266,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                         link_service=delivery.link_service, languages=languages,
                                         inactive_users=identity.inactive_users,
                                         project_target=ProjectSessionTarget(routing.channel_binding_adapter,
-                                                                            projects.sessions,
-                                                                            identity.user_repo))
+                                                                            projects.sessions, identity.user_repo))
     main_setting = main_setting_source(container.config_service, container.context_builder)
     project_commands = build_project_commands(
         projects, workspace=container.workspace_service, workspace_store=container.workspace_store,

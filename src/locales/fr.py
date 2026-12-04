@@ -324,6 +324,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
     UIMessage.PROJECT_FOLD_WARN_QUARANTINED_NO_ID.value: '{path} : la ligne {line} ne commence par aucun id {prefix} ; déplacée dans le journal comme [{tag}], texte conservé.',
     UIMessage.PROJECT_FOLD_WARN_QUARANTINED_ID_TAKEN.value: "{path} : la ligne {line} commence par {id}, dont l'id canonique est pris ou impossible ; déplacée dans le journal comme [{tag}], texte conservé.",
     UIMessage.PROJECT_FOLD_WARN_QUARANTINED_UNPARSED.value: "{path} : la ligne {line} ne se lit pas comme {shape}, et une ligne en ajout seul n'est jamais réécrite ; déplacée dans le journal comme [{tag}], texte conservé.",
+    UIMessage.PROJECT_FOLD_WARN_LINE_UNPARSED_KEPT.value: "{path} : la ligne {line} ne se lit pas comme {shape} ; laissée telle quelle, elle n'apparaît pas dans les vues du projet tant qu'elle n'est pas réécrite.",
     UIMessage.PROJECT_FOLD_WARN_RECORD_RESTORED.value: '{path} : {id} avait été supprimé depuis la synthèse précédente ; restauré tel quel.',
     UIMessage.PROJECT_FOLD_WARN_ROW_RESTORED.value: '{path} : la ligne {id} avait été modifiée ; restaurée, et une nouvelle ligne la corrige.',
     UIMessage.PROJECT_FOLD_WARN_CODE_FIELD_INVALID.value: '{path} : {id} avait une valeur invalide ({fields}) ; remis à ce que le code a écrit en dernier (ces champs appartiennent au code).',

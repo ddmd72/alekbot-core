@@ -27,8 +27,12 @@ or model is not what that resolves to now (the setting or a pin changed) cannot 
 (`FOLD_STALE_FRAME`); the fold task answers `stale_frame` and does not rebuild the frame: the next owner turn saves a
 fresh one, and a later trigger folds on it (§5.5). The response keeps
 Smart's envelope: the fold object is JSON text inside `full_response`; a reply that calls a working tool instead of
-answering, or whose fold object does not parse, is retried once with the same request (no correction text: the
-check-failure feedback of §5.5 is the fold task's), then the call fails. The parsed object is scrubbed of the key.
+answering, or whose fold object does not parse, fails the call (`MAX_PARSE_RETRIES`, 0: the heavy call is made once;
+a second one would re-read the session and re-write the whole fold). The parsed object is scrubbed of the key.
+
+Nothing the fold sends after the cached history is written to the provider's cache: the fold message is request-local
+(`Message.request_local`). After the fold the generation rotates and nothing reads it again, so it goes as plain input
+(1x, cheaper than any write); the request still reads the history at the breakpoints the owner's turns wrote.
 
 It writes nothing (the fold task applies the result) and is never routed: no intent, no manifest entry, not registered
 with the coordinator; `UserAgentFactory.build_project_fold_agent` builds one per fold, bound to the runtime so its
@@ -230,7 +234,9 @@ class ProjectFoldAgent(BaseAgent):
         if state_block_needed(live_state, session.state_snapshot, frame.generation, state.generation):
             all_blocks["state"] = render_state_body(live_state or "", session.project.slug, _nonce())
         final = Message(role="user", parts=[MessagePart(text=render_fold_message(instruction, all_blocks, key))])
-        return sanitize_tool_history(self._inject_user_turn_anchor([*history, final]))
+        messages = sanitize_tool_history(self._inject_user_turn_anchor([*history, final]))
+        # The fold message is this request's own: never written to the cache (module docstring).
+        return [*messages[:-1], messages[-1].model_copy(update={"request_local": True})]
 
 
 def _read_input(payload: Mapping[str, Any]) -> Tuple[List[int], Dict[str, str], Optional[str]]:

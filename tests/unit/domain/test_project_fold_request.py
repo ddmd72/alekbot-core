@@ -75,11 +75,6 @@ class TestFoldMessage:
         assert "session {\n    trigger: idle\n\n    day: 2026-11-02\n}" in message
         assert "views {" not in message
 
-    def test_check_failures_is_the_last_block_after_views(self):
-        message = render_fold_message("Fold.", {"check_failures": "- id_vanished: D1", "views": "Due: none"}, KEY)
-        assert FOLD_BLOCK_ORDER[-1] == "check_failures"
-        assert message.index("views {") < message.index("check_failures {\n    - id_vanished: D1\n}")
-
     def test_an_unknown_block_is_refused(self):
         with pytest.raises(ValueError, match="surprise"):
             render_fold_message("Fold.", {"surprise": "x"}, KEY)

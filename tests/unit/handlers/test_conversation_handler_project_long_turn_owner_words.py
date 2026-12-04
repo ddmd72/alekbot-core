@@ -1,0 +1,42 @@
+"""A project owner's long turn that ends with no answer (failed, cancelled or lost) keeps his words as HIS turn
+(PROJECT_CHANNELS_RFC §5.3, LONG_RUNNING_TURNS_RFC §5.6): an owner turn left unanswered for `long_turn`, never his
+words quoted inside a late system note. A note is the system's voice: the session would replay his words as the
+system's, and the fold would read them as no owner turn, so a decision resting on them could not be grounded.
+
+The world is `test_conversation_handler_project_mode`'s, with its long-turn set-up (`TestLongTurnLateAnswer`)."""
+from unittest.mock import AsyncMock
+
+from src.domain.agent import AgentResponse
+from src.domain.long_turn import RetryVerdict
+from src.domain.project import UNANSWERED_LONG_TURN, TurnKind
+from tests.unit.handlers import test_conversation_handler_project_mode as project_mode
+from tests.unit.handlers.test_conversation_handler_project_mode import (  # noqa: F401
+    OWN, _LateChannel, turn_context, world,
+)
+
+_long_turns = project_mode.TestLongTurnLateAnswer._long_turns   # not imported by name: pytest would collect the class
+
+
+async def test_a_failed_long_turn_stores_the_owners_words_as_his_unanswered_turn(world):  # noqa: F811
+    await world.bind()
+    _long_turns(world, AgentResponse.failure(task_id="t1", agent_id="smart", error="provider down"))
+    channel = _LateChannel()
+    await world.handler.handle_message(turn_context(OWN, turn_id="slack:E2", event_time=100.1), channel)
+
+    [turn] = await world.turns()
+    assert (turn.kind, turn.turn_id, turn.text, turn.unanswered, turn.answer) == (
+        TurnKind.OWNER, "slack:E2", OWN, UNANSWERED_LONG_TURN, "")
+    assert channel.sent                                    # the owner is still told the turn failed
+
+
+async def test_a_lost_long_turn_stores_the_owners_words_as_his_unanswered_turn(world):  # noqa: F811
+    await world.bind()
+    _long_turns(world, AgentResponse.failure(task_id="t1", agent_id="smart", error="unused"))
+    world.handler._long_turns.check_retry = AsyncMock(return_value=RetryVerdict.STALE)
+    channel = _LateChannel()
+    await world.handler.handle_message(turn_context(OWN, turn_id="slack:E3", event_time=100.1), channel)
+
+    [turn] = await world.turns()
+    assert (turn.kind, turn.turn_id, turn.text, turn.unanswered) == (TurnKind.OWNER, "slack:E3", OWN,
+                                                                     UNANSWERED_LONG_TURN)
+    assert channel.sent

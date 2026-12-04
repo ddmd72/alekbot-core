@@ -152,8 +152,9 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
    reply that is the fallback's is stored as an unanswered owner turn (the owner's message alone). A turn that passed
    the long-turn mark goes the same way: `_finish_long_turn` stores its answer through `_save_project_owner_turn`
    (`message_at`, frame, folds, keep-alive, the inbox take), and `LongTurnService.mark` writes no pair into a project
-   session, so the owner's words are stored once. A long turn that failed, was cancelled or was lost keeps the `late:`
-   background pair, whose note quotes the words.
+   session, so the owner's words are stored once. A long turn that failed, was cancelled or was lost stores the owner's
+   words as his own turn, unanswered for `long_turn` (`_save_unanswered_long_turn`), never quoted inside a `late:`
+   system note: a note is the system's voice, and the fold would not count the words as the owner's.
 6. Background writers aimed at the channel (`UserNotificationService.notify`, `notify_document_link`) store a
    background turn through `ProjectSessionTarget` when the channel is the caller's workroom: `text` is the bare alert
    every reader reads, `sent_text` the user message as the run sent it (the `[System: …]` frame; for an alert whose
@@ -279,11 +280,22 @@ runner is `ProjectFoldTask`; its module docstring is the authoritative flow. In 
    make the call: `ProjectFoldAgent` resends the stored request frame with the session's history rendered as Smart
    reads it and appends one keyed user message (`render_fold_message`: the `OUTPUT_FORMAT_PROJECT_FOLD` token and the
    blocks code builds). The fold object travels as JSON text inside Smart's `full_response`. A frame whose
-   provider or model no longer matches the project's setting is refused (`stale_frame`); nothing is called.
+   provider or model no longer matches the project's setting is refused (`stale_frame`); nothing is called. The fold
+   message is request-local (`Message.request_local`): Claude puts no cache breakpoint on it (nothing reads it after
+   the cut) and reads the history at the last two stored user messages, where the owner's turns wrote it
+   (`tests/unit/agents/test_project_fold_cache_wire.py`).
 4. `apply_fold` merges and checks (`dropped_headings`: every module section heading the composed template no longer
    holds, `ProjectPackages.module_headings`, so a detached module's sections leave `state.md` here and their ids are
-   not counted as vanished); a failed check goes back once as a `check_failures` block, a second failure stores
-   nothing.
+   not counted as vanished). The heavy call runs once per delivery: an answer that fails a check, or is no fold
+   object (a tool call included: `MAX_PARSE_RETRIES` is 0), stores nothing and answers `failed` (200), never asked for
+   again in this delivery or another, since either would pay the whole session's input again; only a provider error or
+   a timeout asks Cloud Tasks for another delivery (503). So code writes every strict line (`render_items`, before the
+   merge): an item given as `fields` gets its line in the template's field order (`-` for an empty one), a decision's
+   `basis` given as `{turn, quote}` becomes the owner's own words from that turn (`project_quote_span.closest_span`,
+   below), each decision added gets its `[decision]` log line `<id> <decision>` unless the model's log names the id,
+   and a log entry may be `{date, tag, text}`, rendered in the template's line format. An item's text still loses a
+   leading copy of its own id. The delivery is one `project_fold.delivery` span, ERROR when it ends `failed`; the log
+   names the failed checks by code only.
 5. The checked output is stored as the pending fold (`save_pending_fold`, first fold of a generation wins; on a closed
    project only an output marked `closing`, so a fold whose call began before the close stores nothing), then the
    writes: `state.md`, the registries, the notes, `log.md` last, then the archive, then `commit_cut` with the new
@@ -299,9 +311,15 @@ anything landed, the baseline at the cut): `decisions/project_fold_data_safety.m
   grounded: `accepted your proposal: <wording>`, or the owner's words in quotation marks (straight, curly,
   guillemets), each quote found in an owner turn of the folded session after NFKC, one apostrophe, casefold and
   collapsed whitespace (`DECISION_QUOTE_NOT_OWNERS`; no quote and no accepted proposal: `DECISION_BASIS_UNGROUNDED`;
-  a session with no owner turn: `DECISION_WITHOUT_OWNER_TURN`). Every added decision has a `[decision]` log line naming
-  its id (`DECISION_NOT_LOGGED`). The fold task passes the owner turns' texts (`_owner_texts`): the session read for the
-  call, and on a re-apply the folded turns loaded for the archive; `owner_turns=None` leaves the quote check out. A
+  a session with no owner turn: `DECISION_WITHOUT_OWNER_TURN`). The model points, code copies: a basis given as
+  `{"turn": n, "quote": …}` must name an owner turn of the folded session (else `DECISION_QUOTE_NOT_OWNERS`), and code
+  writes the window of that turn's words, as long as the quote, that is most like it (word keys folded as above, then
+  difflib's letter-by-letter ratio over the joined keys; an exact window first; the first on a tie). No threshold: the
+  one refusal is a quote sharing no word with the turn, which says the pointer is wrong. Whatever is written is the
+  owner's own words. Every added decision has a `[decision]` log line naming its id, which code writes when the model's
+  log has none (`DECISION_NOT_LOGGED` stays as the invariant). The fold task passes the owner turns by number
+  (`_owner_turns_by_seq`): the session read for the call, and on a re-apply the folded turns loaded for the archive;
+  none leaves the quote check out and a pointer's quote is taken as given. A
   decision line written before the fields (one value: the decision alone) stays valid, is never reported unreadable,
   and an update must give it all three fields. No live data is migrated.
 - *The notes hub.* In a template with a notes folder, every item of a section with a `note` field links a note that
@@ -318,6 +336,14 @@ anything landed, the baseline at the cut): `decisions/project_fold_data_safety.m
   removed, with no warning and no `REGISTRY_ID_VANISHED`; the `views` pre-check uses the same listing. No extra read:
   no listing (no `ref` field) restores every record as before; a drive or web ref is always restored. The procedure is
   in `common/SKILL.md` ("Looking things up"); the archive keeps its links.
+- *A registry line that does not parse.* The workspace tool refuses it when the agent writes it: `create`,
+  `str_replace` and `insert` on a registry of the project (`ProjectRegistryGuard.ledger_for`, built by
+  `build_project_basis` before the container and given to `WorkspaceService` as `registry_ledger`) check every line the write brings with the fold's reader
+  (`project_registry.check_written_lines`) and answer a `Tool note:` naming each bad line and the shape; a line the file
+  already held is never judged. One already in the file does not fail the fold either: a record line whose id is sound
+  and whose fields do not parse, which the fold leaves exactly as it found it, stays as written, out of the views, and
+  is a `REGISTRY_LINE_MALFORMED` warning (`PROJECT_FOLD_WARN_LINE_UNPARSED_KEPT`) on the fold that first finds it; a
+  line the previous fold already left (`seen`) is not reported again. The fold may still repair it with an `update`.
 
 **Owner notices.** A successful fold posts nothing into the workroom unless it has something to tell. Notices go
 through `UserNotificationService.notify_ui_notice` with the project's bound channel as the override (read with the
@@ -338,8 +364,8 @@ channel):
   (`ProjectTextService.draft`, origin `fold`) and posted to the project's channel
   (`UserNotificationService.post_project_draft`); a refused proposal is a `PROJECT_FOLD_WARN_DRAFT_DROPPED` line of
   the warnings notice; a store or post failure is logged;
-- *every failure path logs at ERROR* besides its notice: a call that raised or failed, no budget left for a call, an invalid
-  second answer, a write kept changing, a refused workspace write, a cut too large, missing turns, a stored output that no
+- *every failure path logs at ERROR* besides its notice: a call that raised or failed, no budget left for a call, an
+  answer that failed its checks, a write kept changing, a refused workspace write, a cut too large, missing turns, a stored output that no
   longer applies. A delivery that ends `failed` also logs the summary line at ERROR.
 
 ### 5. `$project`

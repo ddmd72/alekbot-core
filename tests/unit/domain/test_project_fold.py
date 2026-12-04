@@ -1,6 +1,7 @@
 """The fold of a project session (PROJECT_CHANNELS_RFC §5.5): parsing the fold JSON, the state merge by section class,
 and the post-fold checks. Every check has a row in the table below where it FIRES: a check that passes when it finds
 nothing is the defect this file exists to catch."""
+import dataclasses
 import json
 from datetime import date
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set
@@ -683,13 +684,20 @@ _MA1 = ("MA1 · Material one · - · workspace:projects/demo-project/materials/o
         "2026-11-01 · - · owner")
 
 
-def _decision_case(text: str, *, log: Any = (C1_LOG, _D3_LOG), owner_turns: Any = OWNER_SAID) -> Case:
+def _decision_case(text: str, *, log: Any = (C1_LOG, _D3_LOG), owner_turns: Any = OWNER_SAID,
+                   template: ProjectTemplate = GOAL_TEMPLATE) -> Case:
     def run() -> List[FoldViolation]:
         fold = _typed_fold("goal", items=[{"op": "add", "id": "D3", "text": text}], log=list(log))
-        result = apply_fold(GOAL_STATE, parse_fold_output(json.dumps(fold)), GOAL_TEMPLATE, SESSION, C1_DAY,
+        result = apply_fold(GOAL_STATE, parse_fold_output(json.dumps(fold)), template, SESSION, C1_DAY,
                             registries=_goal_registries(), project_name="Demo project", owner_turns=owner_turns)
         return list(result.violations) + list(result.warnings)
     return run
+
+
+# Code writes the `[decision]` line of each decision added (`render_items`); only a template whose log takes no
+# `decision` tag leaves it unwritten, and there the check still refuses the decision.
+_NO_DECISION_TAG = dataclasses.replace(GOAL_TEMPLATE, log_tags=tuple(t for t in GOAL_TEMPLATE.log_tags
+                                                                     if t != "decision"))
 
 
 def _material_case(paths: Any) -> Case:
@@ -710,7 +718,8 @@ CHECK_CASES += [
     ("decision_without_owner_turn", _decision_case('Decision three · 2026-11-02 · "decision three holds"',
                                                    owner_turns=()),
      {FoldCheck.DECISION_WITHOUT_OWNER_TURN}, "decision D3: this session holds no owner turn"),
-    ("decision_not_logged", _decision_case('Decision three · 2026-11-02 · "decision three holds"', log=(C1_LOG,)),
+    ("decision_not_logged", _decision_case('Decision three · 2026-11-02 · "decision three holds"', log=(C1_LOG,),
+                                           template=_NO_DECISION_TAG),
      {FoldCheck.DECISION_NOT_LOGGED}, "decision D3 is added without a [decision] log line naming D3"),
     ("material_ref_missing", _material_case(()),
      {FoldCheck.MATERIAL_REF_MISSING}, "materials.md: MA1: workspace:projects/demo-project/materials/one.md names no "
@@ -1361,12 +1370,12 @@ def test_a_decision_needs_its_date_and_basis():
 
 def test_a_decision_quoting_an_inbox_item_shown_in_an_owner_turn_is_not_the_owners_word():
     # PROJECT_INBOX_RFC §4.6, R2: the item's text sits in the turn's model message (its `Inbox note:`), never in the
-    # owner turn's `text`, which is all the fold checks a quote against (`_owner_texts`).
+    # owner turn's `text`, which is all the fold checks a quote against (`_owner_turns_by_seq`).
     from datetime import datetime, timezone
 
     from src.domain.project import ProjectTurn, TurnKind
     from src.domain.project_inbox_texts import inbox_note
-    from src.services.project_fold_task import _owner_texts
+    from src.services.project_fold_task import _owner_turns_by_seq
     from tests.support.project_inbox_items import inbox_item
 
     note = inbox_note([inbox_item("decision three holds", quote="decision three holds")], lambda: "abcdef0123456789")
@@ -1374,7 +1383,7 @@ def test_a_decision_quoting_an_inbox_item_shown_in_an_owner_turn_is_not_the_owne
     turn = ProjectTurn(kind=TurnKind.OWNER, created_at=at, started_at=at, seq=4, text="What came in for the shed?",
                        tool_activity=note, answer="The felt order came in.", prompt_text=f"{note}\n\nThe felt order.")
     result = _k_apply(K_BARE, items=[_k_add('Decision three · 2026-11-02 · "decision three holds"')],
-                      log=(K_LOG, K_D3_LOG), owner_turns=_owner_texts([turn], [4]))
+                      log=(K_LOG, K_D3_LOG), owner_turns=tuple(_owner_turns_by_seq([turn], [4]).values()))
     assert [v.check for v in result.violations] == [FoldCheck.DECISION_QUOTE_NOT_OWNERS]
 
 
@@ -1401,12 +1410,18 @@ def test_an_update_with_a_new_basis_is_grounded_again_and_needs_no_log_line():
     assert _k_apply(K_BARE, items=[grounded]).ok
 
 
-def test_a_decision_log_line_must_name_the_added_id():
+def test_a_log_line_naming_another_id_or_under_another_tag_is_not_the_added_decisions_and_code_writes_it():
     text = 'Decision three · 2026-11-02 · "decision three holds"'
-    other = _k_apply(K_BARE, items=[_k_add(text)], log=(K_LOG, "- 2026-11-02 [decision] D33 is another one"))
-    assert _k_checks(other) == {FoldCheck.DECISION_NOT_LOGGED}
-    wrong_tag = _k_apply(K_BARE, items=[_k_add(text)], log=(K_LOG, "- 2026-11-02 [progress] D3 taken"))
-    assert _k_checks(wrong_tag) == {FoldCheck.DECISION_NOT_LOGGED}
+    code_line = "- 2026-11-02 [decision] D3 Decision three"
+    other_id = "- 2026-11-02 [decision] D33 is another one"
+    other = _k_apply(K_BARE, items=[_k_add(text)], log=(K_LOG, other_id))
+    assert other.ok, other.violations
+    assert [line for line in other.log_lines if "[decision]" in line] == [other_id, code_line]
+    other_tag = "- 2026-11-02 [progress] D3 taken"
+    wrong_tag = _k_apply(K_BARE, items=[_k_add(text)], log=(K_LOG, other_tag))
+    assert wrong_tag.ok, wrong_tag.violations
+    assert other_tag in wrong_tag.log_lines
+    assert [line for line in wrong_tag.log_lines if "[decision]" in line] == [code_line]
 
 
 def test_a_session_with_no_owner_turn_adds_no_decision_but_may_retire_one():

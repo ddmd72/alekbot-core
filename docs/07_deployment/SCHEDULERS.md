@@ -419,8 +419,9 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   unappliable before anything of it landed: the next trigger folds afresh) or `failed` (final: the template does not
   compose, the inputs or the output are refused, the registry baseline is missing, the files are past the cut cap, the
   workspace refuses a write; the owner gets a notice for the last three; a stored output that no longer applies after
-  part of it landed, told once per stored output). 503 `retry` asks for another delivery (a failed call or an output
-  that failed the checks twice, a session overtaken while read, an archive that would miss turns; each logs at WARNING
+  part of it landed, told once per stored output; an output that failed a check or is no fold object, after the one
+  heavy call a delivery makes: content is never a redelivery). 503 `retry` asks for another delivery (a provider error or a timeout of the call, no budget
+  left before the first call, a session overtaken while read, an archive that would miss turns; each logs at WARNING
   while another delivery will come and at ERROR on the last one, which ends `failed`) up to
   `MAX_FOLD_DELIVERIES` (3) counted from `X-CloudTasks-TaskRetryCount`, then 200 `failed` (missing turns: with one owner
   notice per stored output). The output is

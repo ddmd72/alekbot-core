@@ -27,8 +27,11 @@ update, merge and repair them, but not to know every record a catalogue holds.
   canonical name is not repeated among the aliases, and a variant of a name already written (the same words in
   another case, or with only an article added) is not another alias.
 - Because you cannot see the whole catalogue, a record you add may already exist under that name. Code refuses a new
-  record whose name or alias equals another record's. When check_failures names such a clash for a record you added,
-  drop your add, and update the existing record instead when the session taught something new about the thing.
+  record whose name or alias equals another record's, and that refusal fails the whole fold: your answer is the only
+  one and is not asked for again, so nothing of the session is written until the next fold. Add a record only when
+  the session shows the catalogue has none for the thing (the agent looked it up and found none, or neither its tool
+  activity nor registry_lines shows one); when that is unclear, leave the add out, since the agent records the thing
+  when it next comes up, and a missing record costs less than a lost fold.
 - Merge when the session shows two records of one catalogue are one thing: the newer into the older. Code moves the
   merged record's name and aliases into the kept record's aliases and marks the merged one, so write nothing else for
   it.

@@ -328,10 +328,11 @@ def test_an_item_never_reviewed_is_not_stepped_and_a_new_item_with_a_result_is()
                                                                           reviewed="2026-11-02", result="pass")]
 
 
-def test_a_review_with_an_invalid_result_is_not_stepped_until_repaired():
+def test_a_review_with_an_invalid_result_is_not_stepped_and_an_untouched_one_only_warns():
     text = review(1, "Item one", box="2", due="2026-11-05", reviewed="2026-11-02", result="maybe") + "\n"
     result = _apply([], _inputs(**{"review.md": RegistryInput(text, seen=REVIEWS)}))
-    assert [v.check for v in result.violations] == [FoldCheck.REGISTRY_LINE_MALFORMED]
+    assert not result.violations, result.violations
+    assert [w.check for w in result.warnings] == [FoldCheck.REGISTRY_LINE_MALFORMED]
     assert result.texts == {}
 
 
@@ -395,7 +396,10 @@ def test_valid_code_fields_the_agent_changed_are_put_back():
 def test_a_malformed_review_line_repaired_by_the_fold_keeps_the_seen_code_fields():
     seen = review(1, "Item one", box="4", due="2026-11-20", reviewed="2026-11-01", result="pass", lapses="6")
     broken = seen + " · extra"
-    assert _checks(_review_run(broken, seen=seen)) == [FoldCheck.REGISTRY_LINE_MALFORMED]
+    untouched = _review_run(broken, seen=seen)
+    assert not untouched.violations, untouched.violations
+    assert [w.check for w in untouched.warnings] == [FoldCheck.REGISTRY_LINE_MALFORMED]
+    assert untouched.texts == {}
     fields = {"item": "Item one", "key_idea": "-", "topic": "-", "last_reviewed": "2026-11-01", "last_result": "pass"}
     repaired = _review_run(broken, [{"op": "update", "id": "Q1", "fields": fields}], seen=seen)
     assert not repaired.violations, repaired.violations

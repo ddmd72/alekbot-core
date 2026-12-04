@@ -5,16 +5,23 @@ Stateless: the per-execution session (generations seen, the lock, the shield) li
 result reports. `run` never raises for a rule, a conflict, a missing file or a store failure: each becomes a
 `Tool note:` result (§7.5). Every command writes exactly one `[Workspace]` line (§16) — a failed mutation at WARNING, a
 store error at ERROR, everything else at INFO. Content is never logged.
+
+A project's registry (PROJECT_CHANNELS_RFC §5.7) is checked when create, str_replace or insert writes it: every line the
+write brings must read as a record by the fold's own reader (`project_registry.check_written_lines`), or the write is
+refused naming the lines. Which path is a registry is the project's to say (`registry_ledger`, given by composition:
+`ProjectRegistryGuard.ledger_for`); None, nothing is checked.
 """
 
 import asyncio
 import secrets
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Mapping, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple
 
 from ..domain import drive_ref
 from ..domain.exceptions import EmailFileNotTransferable, WorkspaceConflict, WorkspaceFileTooLarge, WorkspaceRefused
+from ..domain.project_registry import check_written_lines
+from ..domain.project_template import LedgerFile
 from ..domain.untrusted_text import EXTERNAL_REMINDER, EXTERNAL_TAG, wrap_untrusted
 from ..domain.user_drive import DriveFileTooLargeError, DriveNotConnectedError, DrivePathError, DriveRefRefused
 from ..domain.workspace import (
@@ -84,6 +91,10 @@ _CONFLICT = (
 )
 
 
+# The registry a workspace path is, for the user (user_id, path); None for any other file.
+RegistryLedger = Callable[[str, str], Awaitable[Optional[LedgerFile]]]
+
+
 @dataclass
 class _LogFields:
     path: str
@@ -137,11 +148,14 @@ class WorkspaceService:
         store: WorkspaceStorePort,
         file_conversion: Optional["FileConversionService"] = None,
         nonce: Callable[[], str] = _nonce,
+        registry_ledger: Optional[RegistryLedger] = None,
     ) -> None:
         self._store = store
         self._nonce = nonce
         # Copy sources from chat uploads and delivered documents (§7.3 copy). None → such copies are refused.
         self._file_conversion = file_conversion
+        # Which path is a project's registry (module docstring). None → no write is checked.
+        self._registry_ledger = registry_ledger
 
     async def run(self, call: WorkspaceCall, command: str, args: Mapping[str, Any]) -> WorkspaceResult:
         started = time.monotonic()
@@ -399,6 +413,23 @@ class WorkspaceService:
             )
         return path
 
+    async def _ledger(self, call: WorkspaceCall, path: str) -> Optional[LedgerFile]:
+        return await self._registry_ledger(call.user_id, path) if self._registry_ledger is not None else None
+
+    @staticmethod
+    def _check_registry(path: str, ledger: Optional[LedgerFile], old_text: str, new_text: str) -> None:
+        """Refuse a write that brings a line the fold cannot read as a record of `ledger` (module docstring)."""
+        if ledger is None:
+            return
+        problems = check_written_lines(old_text, new_text, ledger)
+        if problems:
+            raise WorkspaceRefused(
+                f"nothing was written: {path} is a project registry, which the fold and the project's views read "
+                "record by record, and this write brings lines they cannot read. Rewrite those lines and write "
+                "again:\n" + "\n".join(f"- {problem}" for problem in problems),
+                reason="registry",
+            )
+
     async def _create(self, call: WorkspaceCall, args: Mapping[str, Any], log: _LogFields) -> WorkspaceResult:
         path = self._text_path(args.get("path"), "create")
         log.path = path
@@ -408,6 +439,11 @@ class WorkspaceService:
         check_file_size(path, data)
         log.nbytes = len(data)
         known = call.known.get(path)
+        ledger = await self._ledger(call, path)
+        if ledger is not None:
+            # An overwrite is judged against the file it replaces, so a line written before is never refused here.
+            old = _decode((await self._store.read(call.user_id, path)).data) if known is not None else ""
+            self._check_registry(path, ledger, old or "", text)
         if known is not None:
             # This execution viewed the current version: overwrite it, guarded by that generation.
             entry = await self._store.put(call.user_id, path, data, self._meta(call), known)
@@ -438,6 +474,7 @@ class WorkspaceService:
         old = str(args.get("old_str") or "")
         new_raw = args.get("new_str")
         new = "" if new_raw is None else str(new_raw)
+        ledger = await self._ledger(call, path)
         for attempt in (1, 2):
             # Self-guarding (D13): read the current generation, write under it; on 412 re-read and re-apply once.
             blob = await self._store.read(call.user_id, path)
@@ -445,6 +482,7 @@ class WorkspaceService:
             if text is None:
                 raise WorkspaceRefused(f"{path} is not UTF-8 text; str_replace cannot edit it", reason="kind")
             replaced = apply_str_replace(path, text, old, new)
+            self._check_registry(path, ledger, text, replaced.text)
             data = replaced.text.encode("utf-8")
             check_file_size(path, data)
             try:
@@ -475,6 +513,7 @@ class WorkspaceService:
             f"view the lines around {insert_line} again, then insert",
             reason="stale",
         )
+        ledger = await self._ledger(call, path)
         for attempt in (1, 2):
             # Self-guarding like str_replace; a middle line number is only valid for the generation the model saw.
             blob = await self._store.read(call.user_id, path)
@@ -484,6 +523,7 @@ class WorkspaceService:
             if middle and blob.entry.generation not in (call.known.get(path), call.line_known.get(path)):
                 raise stale
             inserted = apply_insert(path, text, insert_line, insert_text)
+            self._check_registry(path, ledger, text, inserted.text)
             data = inserted.text.encode("utf-8")
             check_file_size(path, data)
             try:

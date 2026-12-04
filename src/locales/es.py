@@ -324,6 +324,7 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.PROJECT_FOLD_WARN_QUARANTINED_NO_ID.value: '{path}: la línea {line} no empieza por ningún id {prefix}; movida al registro como [{tag}], texto conservado.',
     UIMessage.PROJECT_FOLD_WARN_QUARANTINED_ID_TAKEN.value: '{path}: la línea {line} empieza por {id}, cuyo id canónico está ocupado o es imposible; movida al registro como [{tag}], texto conservado.',
     UIMessage.PROJECT_FOLD_WARN_QUARANTINED_UNPARSED.value: '{path}: la línea {line} no se lee como {shape}, y una fila de solo adición nunca se reescribe; movida al registro como [{tag}], texto conservado.',
+    UIMessage.PROJECT_FOLD_WARN_LINE_UNPARSED_KEPT.value: '{path}: la línea {line} no se lee como {shape}; se deja tal cual y no aparece en las vistas del proyecto hasta que se reescriba.',
     UIMessage.PROJECT_FOLD_WARN_RECORD_RESTORED.value: '{path}: {id} se había eliminado desde el resumen anterior; restaurado tal como estaba.',
     UIMessage.PROJECT_FOLD_WARN_ROW_RESTORED.value: '{path}: la fila {id} se había editado; restaurada, y una fila nueva la corrige.',
     UIMessage.PROJECT_FOLD_WARN_CODE_FIELD_INVALID.value: '{path}: {id} tenía un valor no válido ({fields}); restablecido a lo último que escribió el código (esos campos son del código).',

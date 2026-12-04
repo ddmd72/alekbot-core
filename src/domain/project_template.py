@@ -204,6 +204,14 @@ def cadence_parts(text: str) -> Optional[Tuple[int, str]]:
     return (int(found.group(1)), found.group(2)) if found else None
 
 
+def breaks_fields(value: str) -> bool:
+    """Whether `value` (stripped) cannot stand as one field of a line: it holds the separator ` · `, ends with ` ·`
+    (which runs into the separator after it) or begins with `·` (which `split_fields` drops from a line's first field).
+    A `·` anywhere else (`3·4`, `a ·b`) reads back intact, since `split_fields` splits on ` · ` only."""
+    text = value.strip()
+    return FIELD_SEPARATOR in text + " " or text.startswith(FIELD_SEPARATOR.strip())
+
+
 def split_fields(rest: str) -> List[str]:
     """The field texts of the part of a line after its id (`· a · - · c` -> ['a', '', 'c']); `-` reads as empty."""
     text = rest.strip()

@@ -11,7 +11,7 @@ from enum import Enum
 from typing import Final
 
 FOLD_TASK: Final[str] = "project_fold"
-# The Cloud Tasks maximum and the main service's Cloud Run `--timeout`: a fold may run two agent calls.
+# The Cloud Tasks maximum and the main service's Cloud Run `--timeout`: a fold makes one agent call.
 FOLD_DEADLINE_S: Final[int] = 1800
 FOLD_ORIGIN: Final[str] = "background:project_fold"   # the workspace origin of every file the fold writes
 # An owner turn that started this long ago and was never stored no longer holds back an idle fold.

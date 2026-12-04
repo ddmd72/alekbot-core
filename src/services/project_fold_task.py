@@ -15,10 +15,19 @@ archive and the cut always agree, whatever Cloud Tasks redelivers.
 The flow (the card's steps): payload (400) -> user (`skipped`) -> project (`no_project`) -> generation (`stale`) -> an
 idle fold superseded by a later owner turn (`superseded`) -> the template (`failed`) -> a pending fold of this
 generation is re-applied without a call -> the session (`empty` with no new turn) -> the inputs and the registry
-baseline (`failed` + owner notice without one) -> the call, budget-guarded, with one retry carrying the check failures
-(`stale_frame`, `failed`, or 503 while deliveries remain) -> the size pre-check (`failed` + notice) -> the answer stored
+baseline (`failed` + owner notice without one) -> the one call, budget-guarded (`stale_frame`, `failed`, or 503 while
+deliveries remain) -> the checks (`failed` when any fails) -> the size pre-check (`failed` + notice) -> the answer stored
 as the pending fold -> the writes -> the archive -> the cut with the registry baseline -> the folded turns deleted and
 the warnings told to the owner (`folded`).
+
+The heavy call runs once. The fold call re-reads the whole session on the session's model; it is never made twice in
+a delivery and never re-made by a redelivery for what its answer said. An answer the checks refuse, or one that is no
+fold object, ends the delivery `failed` (200); the next trigger folds afresh. Only a provider error, a timeout or a
+missing budget before the call asks Cloud Tasks for another delivery (503). What can be held in code is: the model
+gives structured fields and code renders every strict line (`project_fold`).
+
+Each delivery runs inside one `project_fold.delivery` span (the fold's model calls are its children), with ERROR status
+when it ends `failed`.
 
 The writes (from the stored pending fold only). The base application is recomputed from the inputs at the generations
 the fold read (`PendingFold.run_inputs`), never from the live files: after `state.md` landed the live file already holds
@@ -117,7 +126,6 @@ from ..domain.project_fold_inputs import (
     next_free_ids,
     passport_heading,
     project_file_path,
-    render_check_failures,
     render_fold_rules,
     render_log_append,
     render_pre_fold_views,
@@ -132,6 +140,7 @@ from ..domain.project_fold_inputs import (
 )
 from ..domain.project_fold_request import (
     FOLD_BAD_INPUT,
+    FOLD_INVALID_OUTPUT,
     FOLD_NO_FRAME,
     FOLD_NO_PROJECT,
     FOLD_STALE_FRAME,
@@ -155,6 +164,7 @@ from ..domain.workspace import BackgroundWrite
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
+from ..utils.telemetry import mark_span_error, start_span
 
 if TYPE_CHECKING:
     from .project_fold_files import LiveFiles, ProjectFoldFiles
@@ -229,7 +239,8 @@ class _Fold:
     session_start: date
     note_paths: List[str]          # relative to the project folder
     dropped: FrozenSet[str] = frozenset()   # the headings modules bring (a detached module's sections leave the state)
-    owner_turns: Tuple[str, ...] = ()       # the texts of the folded owner turns (a decision's quoted basis)
+    owner_turns: Mapping[int, str] = field(default_factory=dict)   # the folded owner turns' texts by number (a
+    # decision's basis points at one; code copies its words)
     project_paths: Optional[List[str]] = None   # the live files of the project folder; None: no ref is checked
     closing: bool = False                   # the fold that follows the owner's close: its status is the outcome
 
@@ -252,14 +263,24 @@ class _Fold:
         return apply_fold(texts.get(self.path(STATE_FILE), ""), fold, self.template, self.seqs, self.fold_date,
                           session_start=self.session_start, retired_ids=retired_ids_from_log(log, self.template),
                           registries=registries, note_paths=self.note_paths, project_name=self.slug,
-                          dropped_headings=self.dropped, owner_turns=self.owner_turns,
+                          dropped_headings=self.dropped, owner_turns=list(self.owner_turns.values()),
+                          owner_turns_by_seq=self.owner_turns,
                           project_paths=self.project_paths, closing=self.closing)
 
 
-def _owner_texts(turns: Sequence[ProjectTurn], seqs: Sequence[int]) -> Tuple[str, ...]:
-    """The texts of the owner turns among the folded ones."""
+def _owner_turns_by_seq(turns: Sequence[ProjectTurn], seqs: Sequence[int]) -> Dict[int, str]:
+    """The texts of the owner turns among the folded ones, by turn number (a decision's basis points at one)."""
     folded = set(seqs)
-    return tuple(t.text for t in turns if t.kind is TurnKind.OWNER and t.seq in folded)
+    return {t.seq: t.text for t in turns if t.kind is TurnKind.OWNER and t.seq in folded}
+
+
+def _codes(violations: Sequence[FoldViolation]) -> str:
+    """The checks that failed, as `code×count`, sorted: a log line names the checks, never their text
+    (a violation's detail quotes the answer and the files)."""
+    counts: Dict[str, int] = {}
+    for violation in violations:
+        counts[violation.check.value] = counts.get(violation.check.value, 0) + 1
+    return ", ".join(f"{code}×{n}" if n > 1 else code for code, n in sorted(counts.items()))
 
 
 def _one_line(violations: Sequence[FoldViolation]) -> str:
@@ -320,15 +341,22 @@ class ProjectFoldTask:
         run = self._parse(payload, headers)
         if run is None:
             return {"error": "malformed project_fold payload"}, 400
-        try:
-            status, code = await self._fold(run), 200
-        except _Answer as answer:
-            status, code = answer.status, answer.code
-        if run.trigger is FoldTrigger.NEW and code < 500:
-            await self._settle_switch(run, status)
+        with start_span("project_fold.delivery", {"project.slug": run.slug, "fold.trigger": run.trigger.value,
+                                                  "fold.generation": run.generation,
+                                                  "fold.retry_count": run.retry_count}) as span:
+            try:
+                status, code = await self._fold(run), 200
+            except _Answer as answer:
+                status, code = answer.status, answer.code
+            if run.trigger is FoldTrigger.NEW and code < 500:
+                await self._settle_switch(run, status)
+            span.set_attribute("fold.status", status)
+            span.set_attribute("fold.calls", run.calls)
+            if status == FAILED:
+                mark_span_error(span, f"project fold {status}")
         line = (f"[ProjectFold] user={run.user_id[:8]} slug={run.slug} trigger={run.trigger.value} "
-                f"gen={run.generation} status={status} calls={run.calls} skipped={run.skipped_paths} "
-                f"ms={int((self._monotonic() - run.started) * 1000)}")
+                f"gen={run.generation} status={status} calls={run.calls} "
+                f"skipped={run.skipped_paths} ms={int((self._monotonic() - run.started) * 1000)}")
         (logger.error if status == FAILED else logger.info)(line)
         return {"status": status}, (503 if code >= 500 else code)
 
@@ -387,7 +415,7 @@ class ProjectFoldTask:
         now = self._clock()
         fold_ctx = _Fold(project=project, template=template, baseline=baseline, seqs=seqs, fold_date=_utc_day(now),
                          session_start=_utc_day(session.turns[0].created_at), note_paths=[],
-                         dropped=self._packages.module_headings(), owner_turns=_owner_texts(session.turns, seqs),
+                         dropped=self._packages.module_headings(), owner_turns=_owner_turns_by_seq(session.turns, seqs),
                          closing=project.archived is not None)
         live = await self._read_inputs(run, fold_ctx)
         rules = await self._files.live(run.user_id, project_rules_path(run.slug))   # read only: the fold never writes it
@@ -397,13 +425,9 @@ class ProjectFoldTask:
         result = self._closing(run, await self._call(run, seqs, blocks, live_state), closing)
         application = fold_ctx.compute(result.fold, live.texts)
         if not application.ok:
-            retry_blocks = {**blocks, "check_failures": render_check_failures(application.violations, self._nonce())}
-            result = self._closing(run, await self._call(run, seqs, retry_blocks, live_state), closing)
-            application = fold_ctx.compute(result.fold, live.texts)
-            if not application.ok:
-                self._log_by_cap(run, "[ProjectFold] %s: second answer failed %d checks; nothing written", run.slug,
-                                 len(application.violations))
-                raise self._by_cap(run)
+            logger.error("[ProjectFold] %s: the answer failed %d checks (%s); nothing written", run.slug,
+                         len(application.violations), _codes(application.violations))
+            raise _Answer(FAILED)
         await self._size_check(run, fold_ctx, application, live.texts)
         for relative in application.appends:            # the notes the output appends to, as they are now
             path = fold_ctx.path(relative)
@@ -504,7 +528,9 @@ class ProjectFoldTask:
 
     async def _call(self, run: _Run, seqs: Sequence[int], blocks: Mapping[str, str],
                     live_state: str) -> FoldCallResult:
-        """One fold call within the dispatch deadline; any failure ends the delivery (`_Answer`)."""
+        """The fold call within the dispatch deadline; any failure ends the delivery (`_Answer`): 503 under the
+        delivery cap only for a provider error, a timeout or a missing budget before the call; an answer that is no
+        fold object `failed`."""
         left = FOLD_DEADLINE_S - (self._monotonic() - run.started) - DEADLINE_RESERVE_S
         if left < self._agent_budget_s:
             self._log_by_cap(run, "[ProjectFold] %s: %ds left, under one call's budget; no call", run.slug, int(left))
@@ -533,9 +559,10 @@ class ProjectFoldTask:
             raise _Answer(NO_PROJECT)
         if code == FOLD_TURNS_MISSING:
             raise _Answer(STALE)
-        if code == FOLD_BAD_INPUT:
+        if code in (FOLD_BAD_INPUT, FOLD_INVALID_OUTPUT):
+            # An answer that is no fold object: a redelivery would pay the heavy call again for the same answer.
             raise _Answer(FAILED)
-        raise self._by_cap(run)     # the prompt, an invalid answer, a transient error, a timeout, the breaker
+        raise self._by_cap(run)     # the prompt, a transient error, a timeout, the breaker
 
     @staticmethod
     def _log_by_cap(run: _Run, message: str, *args: Any) -> None:
@@ -766,7 +793,7 @@ class _Applier:
         self.ctx = _Fold(project=self.project, template=self.template, baseline=baseline, seqs=seqs,
                          fold_date=_utc_day(pending.stored_at), session_start=_utc_day(turns[0].created_at),
                          note_paths=list(pending.note_paths), dropped=t._packages.module_headings(),
-                         owner_turns=_owner_texts(turns, seqs), closing=pending.closing)
+                         owner_turns=_owner_turns_by_seq(turns, seqs), closing=pending.closing)
         self.ctx.project_paths = await t._project_paths(self.run_, self.ctx)
         for path, generation in pending.run_inputs.items():
             text = await t._files.read_at(self.user_id, path, generation)

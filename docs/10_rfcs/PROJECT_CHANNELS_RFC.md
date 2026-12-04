@@ -619,9 +619,20 @@ fresh and skips an inactive user (`tests/unit/test_locked_user_entry_points.py`)
 - *Stale frame (D10).* No rebuild from the project's setting: a frame the agent cannot use (`fold_stale_frame`,
   `fold_no_frame`) answers 200 `stale_frame` with nothing called, stored or written; the next owner turn saves a frame
   that resolves, and its own trigger folds.
-- *The check failure goes back as a block.* The second call carries a `check_failures` block (the last block of
-  `FOLD_BLOCK_ORDER`); a second failure stores and writes nothing and answers 503 under the delivery cap
-  (`MAX_FOLD_DELIVERIES`, then 200 `failed`).
+- *One heavy call per delivery (2026-12-04).* An answer that fails a check, or is no fold object (a tool call
+  included), stores and writes nothing and answers 200 `failed` at once; it is never asked for again, in the delivery
+  or by a redelivery, since either pays the whole session's input again, blind to what was wrong. 503 under the
+  delivery cap (`MAX_FOLD_DELIVERIES`) is left to a provider error or a timeout. There is no `check_failures` block
+  any more: nothing asks the model again.
+- *Code writes the strict lines (variant B).* The model gives an item as `fields` (`{name: value}`) and code writes its
+  line; a decision's `basis` may point at the owner turn (`{"turn", "quote"}`) and code copies the owner's own words
+  from it (the closest window of the turn, no similarity threshold, refused only when the quote shares no word with
+  the turn); code writes the `[decision]` log line of each decision added; a log entry may be `{date, tag, text}`.
+- *Registry lines checked when written.* The agent's workspace writes to a registry are refused when they bring a line
+  the fold's reader cannot read; a line already in the file that the fold leaves as it is no longer fails the fold
+  (one owner warning, on the fold that first finds it).
+- *No cache write on the fold's tail.* The fold message is request-local: on Claude it carries no breakpoint, and the
+  request reads the cached history at the breakpoints the owner's turns wrote; nothing after them is written (§5.4).
 - *Inputs and re-apply.* The pending fold stores the generation of every file it read (`run_inputs`) and the log lines
   of its base computation; a redelivery recomputes from those versions, never from the live files, and keeps a record
   per path (`landed`, `skipped`, extra log lines). Order: `state.md`, the registries, the notes, then `log.md` last

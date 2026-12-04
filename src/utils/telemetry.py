@@ -10,6 +10,7 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.exporter.cloud_trace import CloudTraceSpanExporter
 from opentelemetry.propagate import inject, extract
+from opentelemetry.trace import Status, StatusCode
 
 from .logfire_redacting_exporter import RedactingExporter
 
@@ -353,6 +354,12 @@ def start_span(name: str, attributes: Optional[Dict[str, Any]] = None, ctx: Opti
             return span_cm.__exit__(exc_type, exc, tb)
 
     return _SpanWrapper()
+
+
+def mark_span_error(span: Any, description: str) -> None:
+    """Give `span` (one `start_span` entered) the ERROR status with `description`: an outcome that ended in failure
+    without raising, which the span would otherwise show as fine."""
+    span.set_status(Status(StatusCode.ERROR, description))
 
 
 def inject_trace_headers(headers: Dict[str, str]) -> None:

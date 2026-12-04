@@ -116,9 +116,9 @@ class LongTurnService:
         `started_at` is the turn's start (wall time), so the running-jobs elapsed is right.
 
         A project session gets no pair: the owner's words are stored once, by what closes the
-        turn (the answer as an owner turn with the instant Smart stamped them with, or the
-        late pair of a failure, whose note quotes them), so the history re-sends them where
-        and as this turn's request sent them (PROJECT_CHANNELS_RFC §5.3).
+        turn (the answer as an owner turn with the instant Smart stamped them with, or, when
+        the turn ends with no answer, the owner turn alone, unanswered), so the history re-sends
+        them where and as this turn's request sent them (PROJECT_CHANNELS_RFC §5.3).
         """
         now = time.time()
         try:
@@ -157,9 +157,10 @@ class LongTurnService:
     async def save_late_answer(self, *, session_id: str, owner_id: str, note_text: str,
                                history_text: str, full_text: str,
                                turn_id: Optional[str] = None) -> Optional[ProjectTurn]:
-        """The pair that closes a long turn's question. In a project session it is the `late:` background turn of a
-        long turn that failed, was cancelled or was lost (an answer is stored as the owner turn by the handler, inbox
-        note and take included), returned once stored. Any other session: the user/model pair, and None."""
+        """The pair that closes a long turn's question. In a project session it is a `late:` background turn; the
+        handler sends no owner turn here (an answer is stored as the owner turn, a turn with no answer as the owner's
+        unanswered turn, so his words are never kept only inside a system note). Any other session: the user/model
+        pair, and None."""
         if self._is_project(session_id):
             return await self._append_project_pair(
                 session_id, f"late:{turn_id or uuid.uuid4().hex}", note_text, full_text)

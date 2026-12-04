@@ -1050,7 +1050,7 @@ class ClaudeAdapter(LLMPort):
             last_tool_result: Optional[Dict[str, Any]] = None
             own_end = own_words_end(msg)
             for part_idx, p in enumerate(msg.parts):
-                if part_idx == own_end and content_parts:
+                if part_idx == own_end and content_parts and not msg.request_local:
                     own_words_blocks[len(claude_messages)] = len(content_parts) - 1
                 if p.text:
                     content_parts.append({"type": "text", "text": p.text})
@@ -1153,10 +1153,15 @@ class ClaudeAdapter(LLMPort):
         # Total breakpoints: 1 on system static + up to 2 on messages = max 3.
         # Anthropic limit is 4. A project turn uses the fourth slot for BP_own
         # (below); no other request does.
+        #
+        # A request-local message (`Message.request_local`: the fold's final message,
+        # PROJECT_CHANNELS_RFC §5.5) is never re-sent by a later request, so a write on it is never read: it is left
+        # out, and BP_new/BP_prev go on the last two user messages before it — the positions the owner's turns already
+        # wrote, which this request then only reads. `claude_messages` is one entry per message, in order.
         if cache_last_message and claude_messages:
             user_indices = [
                 i for i, m in enumerate(claude_messages)
-                if m.get("role") == "user"
+                if m.get("role") == "user" and not messages[i].request_local
             ]
 
             def _mark_last_block(msg_idx: int, label: str) -> None:

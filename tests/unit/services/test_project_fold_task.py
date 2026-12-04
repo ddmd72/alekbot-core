@@ -290,7 +290,7 @@ async def test_refusals_that_a_retry_cannot_change_answer_200(kit_db, code, stat
 
 async def test_paid_retries_stop_at_the_delivery_cap(kit_db):
     world = await _world(kit_db)
-    world.answers = [_failure("fold_invalid_output"), RuntimeError("provider down"), _failure("fold_invalid_output")]
+    world.answers = [RuntimeError("provider down"), TimeoutError(), RuntimeError("provider down")]
     assert await world.deliver(retry=0) == ({"status": "retry"}, 503)
     assert await world.deliver(retry=1) == ({"status": "retry"}, 503)
     assert await world.deliver(retry=2) == ({"status": "failed"}, 200)
@@ -330,11 +330,11 @@ async def test_an_agent_that_cannot_be_built_answers_skipped(kit_db):
     assert await world.deliver() == ({"status": "skipped"}, 200)
 
 
-async def test_no_second_call_without_budget_for_it(kit_db):
+async def test_a_slow_call_refused_by_its_checks_ends_failed_without_a_second_call(kit_db):
     world = await _world(kit_db)
-    world.call_seconds = 500       # 1800 - 500 - 120 leaves less than one call's 1320 s
-    world.answers = [_fold(sections={})]
-    assert await world.deliver() == ({"status": "retry"}, 503)
+    world.call_seconds = 500       # 1800 - 500 - 120 leaves less than one call's 1320 s: no budget matters after a call
+    world.answers = [_fold(sections={}), _fold()]
+    assert await world.deliver() == ({"status": "failed"}, 200)
     assert len(world.calls) == 1 and await world.store.get_pending_fold(U, SLUG) is None
 
 
@@ -380,34 +380,16 @@ async def test_session_start_is_the_first_folded_turns_day(kit_db):
     assert "- 2026-11-01 [progress] began on the first day" in world.live(LOG)
 
 
-async def test_a_check_failure_retries_once_with_the_failures_block(kit_db):
-    world = await _world(kit_db)
-    world.answers = [_fold(sections={k: v for k, v in SECTIONS.items() if k != "Handoff"}), _fold()]
-    assert (await world.deliver())[0]["status"] == "folded"
-    assert "check_failures" not in world.calls[0]["blocks"]
-    retry = world.calls[1]["blocks"]["check_failures"]
-    assert "regenerated_section_missing" in retry and "Handoff" in retry
-    assert "## Handoff\nNothing in flight." in world.live(STATE)
-
-
-async def test_two_check_failures_write_and_store_nothing(kit_db):
-    world = await _world(kit_db)
-    world.answers = [_fold(status="won"), _fold(status="won")]
-    assert await world.deliver() == ({"status": "retry"}, 503)
-    assert len(world.calls) == 2 and await world.store.get_pending_fold(U, SLUG) is None
-    assert all(world.fold_versions(p) == [] for p in (STATE, LOG, REVIEW))
-
-
 def _levels(caplog, text: str) -> set:
     return {r.levelname for r in caplog.records if text in r.getMessage()}
 
 
-@pytest.mark.parametrize("retry, level", [(0, "WARNING"), (2, "ERROR")], ids=["not_final", "final"])
-async def test_two_check_failures_log_error_only_on_the_final_delivery(kit_db, caplog, retry, level):
+@pytest.mark.parametrize("retry", [0, 2], ids=["not_final", "final"])
+async def test_a_check_failure_logs_error_on_any_delivery(kit_db, caplog, retry):
     world = await _world(kit_db)
-    world.answers = [_fold(status="won"), _fold(status="won")]
-    await world.deliver(retry=retry)
-    assert _levels(caplog, "second answer failed") == {level}
+    world.answers = [_fold(status="won")]
+    assert await world.deliver(retry=retry) == ({"status": "failed"}, 200)
+    assert _levels(caplog, "the answer failed 1 checks (status_unknown)") == {"ERROR"}
 
 
 @pytest.mark.parametrize("retry, level", [(0, "WARNING"), (2, "ERROR")], ids=["not_final", "final"])
@@ -1171,15 +1153,16 @@ def _decision(basis: str) -> Dict[str, Any]:
     return _fold(items=[{"op": "add", "id": "D1", "text": f"the venue changed · 2026-11-02 · {basis}"}])
 
 
-async def test_a_decision_quoting_the_owners_turn_folds_and_one_quoting_no_owner_is_refused(kit_db):
+async def test_a_decision_quoting_the_owners_turn_folds_and_one_quoting_no_owner_is_refused(kit_db, caplog):
     world = await _world(kit_db)
     world.answers = [_decision('"owner   MESSAGE 1"')]
     assert (await world.deliver())[0]["status"] == "folded"
     assert 'the venue changed · 2026-11-02 · "owner   MESSAGE 1"' in world.live(STATE)
     other = await _world(kit_db)
     other.answers = [_decision('"words of nobody here"'), _decision('"words of nobody here"')]
-    assert await other.deliver() == ({"status": "retry"}, 503)
-    assert "decision_quote_not_owners" in other.calls[1]["blocks"]["check_failures"]
+    assert await other.deliver() == ({"status": "failed"}, 200)
+    assert len(other.calls) == 1 and await other.store.get_pending_fold(U, SLUG) is None
+    assert _levels(caplog, "the answer failed 1 checks (decision_quote_not_owners)") == {"ERROR"}
 
 
 async def test_a_reapplied_decision_is_checked_against_the_folded_owner_turns(kit_db):
@@ -1209,12 +1192,13 @@ async def test_a_material_ref_to_a_file_of_the_project_folds(kit_db):
     assert (await world.deliver())[0]["status"] == "folded"
 
 
-async def test_a_material_ref_to_no_file_fails_its_check_and_the_fold_answers_again(kit_db):
+async def test_a_material_ref_to_no_file_fails_its_check_and_the_fold_ends_failed(kit_db, caplog):
     world = await _world(kit_db, modules=(MATERIALS_MODULE,))
     world.ws.seed(U, MATERIALS, MATERIAL_HEADING + _material_row(BASE + "materials/gone.md"))
     world.answers = [_quiet(), _quiet()]
-    assert await world.deliver() == ({"status": "retry"}, 503)
-    assert "material_ref_missing" in world.calls[1]["blocks"]["check_failures"]
+    assert await world.deliver() == ({"status": "failed"}, 200)
+    assert len(world.calls) == 1
+    assert _levels(caplog, "the answer failed 1 checks (material_ref_missing)") == {"ERROR"}
     assert await world.store.get_pending_fold(U, SLUG) is None
 
 
@@ -1315,7 +1299,7 @@ async def test_the_cut_stores_the_folds_thread_for_the_next_generation_and_a_fol
     assert (project.session.generation, project.session.thread) == (2, "")
 
 
-async def test_the_next_fold_never_reads_the_note_as_the_owners_words(kit_db):
+async def test_the_next_fold_never_reads_the_note_as_the_owners_words(kit_db, caplog):
     """The note opens the next generation's history, but it is no turn: a decision quoting it is refused like a quote
     of nobody, and the folded turns are the owner's turns alone."""
     world = await _world(kit_db)
@@ -1326,9 +1310,9 @@ async def test_the_next_fold_never_reads_the_note_as_the_owners_words(kit_db):
                            "text": 'tell the members · 2026-11-02 · "Whether to tell the members is open"'}],
                    log=["- 2026-11-02 [decision] D2 tell the members"])
     world.answers = [quote, quote]
-    assert await world.deliver() == ({"status": "retry"}, 503)
-    assert world.calls[1]["seqs"] == [3]
-    assert "decision_quote_not_owners" in world.calls[2]["blocks"]["check_failures"]
+    assert await world.deliver() == ({"status": "failed"}, 200)
+    assert len(world.calls) == 2 and world.calls[1]["seqs"] == [3]
+    assert _levels(caplog, "the answer failed 1 checks (decision_quote_not_owners)") == {"ERROR"}
 
 
 async def test_a_fresh_start_fold_stores_no_thread(kit_db):
