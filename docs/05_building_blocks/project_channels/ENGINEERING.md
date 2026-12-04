@@ -59,6 +59,10 @@ covers:
   src/domain/project_spend.py
   src/domain/project_thread_note.py
   src/ports/project_spend_recorder.py
+  src/domain/project_inbox.py
+  src/domain/project_inbox_texts.py
+  src/ports/project_inbox_port.py
+  src/adapters/firestore_project_inbox.py
   src/skills/projects/
 -->
 # Project channels: engineering map
@@ -87,7 +91,8 @@ registry baseline, the pending fold and the request frame are their own document
 `CHUNK_BYTES` and chunked under a per-content version past it, and refused past `MAX_CUT_BYTES` (one commit's room)
 with `ProjectContentTooLarge` before anything is written. A closed project keeps its record with `archived`
 (`ProjectArchive`: the outcome and when; § 9); nothing of it is deleted. What the project cost is one more document
-under the record, `usage/summary` (§ 11).
+under the record, `usage/summary` (§ 11), and what other places handed to the project waits in the record's
+`project_inbox` subcollection (§ 12).
 
 **Workspace files** (the versioned workspace bucket, `src/services/workspace_service.py`): `projects/<slug>/state.md`,
 `log.md`, `rules.md` (the owner's, never created by code), the registries and notes the type and modules declare, and
@@ -295,7 +300,8 @@ Grammar: `src/domain/project_command.py`. Flows: `ProjectCommandService` (the ha
 - **OFF**: request the unbind fold, then `unbind_if`; never refused, no channel checks. When `unbind_if` loses (the
   binding changed meanwhile) and the record still names this channel, the record's channel is cleared.
 - **LIST**: only in the owner's primary chat (it names every project and its channel; the closed ones after the
-  others, `PROJECT_LIST_ARCHIVED`, with the outcome and the day). **STATUS**: the bound project. BIND of a closed
+  others, `PROJECT_LIST_ARCHIVED`, with the outcome and the day). **STATUS**: the bound project (with its spend line,
+  § 11, and, when items wait in its inbox, `PROJECT_INBOX_WAITING`, § 12). BIND of a closed
   project is refused (`PROJECT_IS_ARCHIVED`): it is reopened only through the specialist's bind proposal (§ 9).
 - **SAVE** (`$project save CODE`): the owner's save of a draft of the project's Brief or `rules.md`, from any chat
   (`ConversationHandler._project_save` over `ProjectDraftService.save`; the Save button's click ends in the same call
@@ -547,7 +553,7 @@ taken, and nothing of it changes until it is reopened. Archive cleanup (deleting
   it run again, so a repeated press finishes what a crash left); the Passport's `status:` line in the live `state.md`
   and in the snapshot is set to the outcome (`with_passport_status`; a project never folded has no status line yet and
   is left alone); the `close` fold is requested; the project's channels are released as OFF does (`unbind_if`, then
-  `set_bound_channel(None)`). Reply `PROJECT_CLOSED`, or `PROJECT_CLOSED_FOLD_NOT_QUEUED`.
+  `set_bound_channel(None)`); every item still waiting in its inbox is dropped (`project_closed`, § 12). Reply `PROJECT_CLOSED`, or `PROJECT_CLOSED_FOLD_NOT_QUEUED`.
 - **The last fold** (`close` trigger, the only one a closed project folds on): its `session` block carries a
   `closing: <outcome>` line; code sets the fold's status to the outcome whatever the model proposed and drops its
   `owner_drafts` (`project_fold.as_closing`), and the stored output is marked `PendingFold.closing`. The type's fold
@@ -648,6 +654,60 @@ RFC "Delta as built (2026-12-03, per-project spend, S6)". Display only: no cap, 
    `format_usd` (2 decimals, `<$0.01` under a cent) and the first day as ISO; a failed read leaves the line out.
    `get_project` (`ProjectManagementService.project_view`) adds `render_project_spend`, in every place except a channel
    bound to nothing.
+
+### 12. The inbox (PROJECT_INBOX_RFC, slices S1 and S2)
+
+`docs/10_rfcs/PROJECT_INBOX_RFC.md` is the design. Only a project's own channel writes its files, so what another
+place hands to a project waits in its inbox until the owner's next message there; nothing runs when it arrives. Built:
+the store and the delivery. Not built yet: sending (S3, the projects specialist's `send_to_project_inbox`), the board
+block in the main chat (S4) and the write gate (S5); until S3 nothing puts an item, so delivery is inert.
+
+1. **The store.** `InboxItem` (`src/domain/project_inbox.py`: provenance set by code, state `new` → `taken` /
+   `dropped`, `purge_after` = then + 30 days once it leaves `new`; the pure transitions `held`, `released`, `taken`,
+   `dropped`) behind `ProjectInboxPort` (`src/ports/project_inbox_port.py`), implemented by `FirestoreProjectInbox`
+   (`src/adapters/firestore_project_inbox.py`) — its own class beside `FirestoreProjectStore`, sharing the record id:
+   `{prefix}projects/{user_id}:{slug}/project_inbox/{item_id}`. The id is a hash of the sending turn, the slug and the
+   checked quote (or the normalised text, `project_fold.plain_quote`), so a retried send is one item (`put` is
+   create-only and returns the stored item). Every state change is a transaction over a single-field equality on
+   `state`. Built by `build_projects`; the handler and `$project` reach it through `ProjectSessionService.inbox`
+   (both constructors sit at the arity cap), the data export through its own argument (`projects/inbox.jsonl`, the
+   open items only). TTL policy on the `project_inbox` collection group's `purge_after` (`config/ttl_registry.json`;
+   named apart from `inbox`, since a collection-group policy covers every collection of that name).
+2. **Hold at read.** On an owner turn in a workroom whose record was read, `ConversationHandler._hold_inbox` calls
+   `hold_open` with the turn id: every `new` item not held by another live turn becomes held by this one and rides the
+   turn's context under `PROJECT_INBOX_KEY` (plain JSON). A hold is live for `HOLD_LIVE_FOR` (30 min), so a turn that
+   died frees its items. A member turn, a background run and a turn whose record was unreadable read nothing; a read
+   error is logged at ERROR and the turn answers without the items. `_specialist_context` drops the key, so no
+   specialist and no Cloud Task body gets the items.
+3. **Shown as a turn-local part.** Smart (project turns only) takes the held items oldest first, at most `SHOW_MAX`
+   (8), and ends the last user message with one more `turn_local` part after the turn note: `INBOX_HEADER`
+   (`src/domain/project_inbox_texts.py`, keyed with the turn's key) and the lines outside the key — the item's label
+   (its id's first 8 characters), source, day (UTC), `owner's words: "…"` or `sender's judgement`, the sender's text in
+   the untrusted wrapper (store `chat`, a nonce per wrapper), the file ref; past the cap one line saying how many more
+   wait. Never stored: the project block, the frame and the stored history are untouched, and a turn with no items
+   carries nothing.
+4. **Recorded in the model message.** Smart puts `inbox_note` (`Inbox note:` lines, the sender's text still wrapped) at
+   the head of the turn's `tool_activity` (and of the short-form activity when the tool-result selection is on), so
+   it heads the stored model message, which the next turn writes to the cache anyway and the keep-alive leaves out.
+   It returns `InboxShown` (the shown ids, the generation, the note) under `INBOX_SHOWN_METADATA_KEY`. The owner turn's
+   `text` stays his own words, so the fold's quote check (owner turns' `text` only) refuses a decision quoting an item;
+   `OUTPUT_FORMAT_PROJECT_FOLD` says what an inbox note is (`whose_words`; token upload).
+5. **Taken.** After `_save_project_owner_turn` stores the turn, `_take_inbox` calls `take` with the turn id, the shown
+   ids and the stored seq: the shown items become `taken` (`taken_seq`, `taken_generation`), every other item this turn
+   held is released at once, so "K more wait" come with the next message. A long turn stores its answer as the `late:`
+   background pair: `LongTurnService.save_late_answer` takes the note (`inbox_note`, stored as the pair's tool
+   activity, so it heads the pair's model text) and returns the stored turn, and `_finish_long_turn`'s success branch
+   takes by that seq. A fallback answer, an unanswered or failed turn, or a failed save takes nothing: the hold lapses
+   and the items show again. A failed take is logged; the items show once more.
+6. **Waiting and closing.** `$project` status adds `PROJECT_INBOX_WAITING` (the count) only when items wait; a failed
+   count leaves the line out. `close_project` calls `drop_all(project_closed)` after the close; a repeated close drops
+   nothing more.
+
+**As built, beside the RFC** (no behaviour of §4 changed): the subcollection is `project_inbox`, not `inbox` (the TTL
+trap above); `take` names the turn (`turn_id`) and releases that turn's unshown holds (without it the items past the
+cap stayed held 30 minutes and "come with the next message" was false); the port has `list_open` (the export) and takes
+`now`; an item's "number" is the first 8 characters of its id (the RFC names no counter); the store is the Firestore
+adapter on the evaluating fake in tests (no separate in-memory class).
 
 ## Invariants and traps
 

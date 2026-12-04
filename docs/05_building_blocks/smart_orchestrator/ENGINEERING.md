@@ -221,7 +221,9 @@ either history key is set.
    the blueprint tail) in that list instead of after the cache boundary. Smart renders them as a keyed turn note
    (`project_turn_note_header` + `keyed_header`) appended to the last user message, in memory only. The anchor is not
    prepended to the owner's text in project mode: it is the first part after the owner's own words, and it, the turn
-   note, the running-jobs note and the tool-result-choice note are marked `turn_local`. The own words are the bytes the
+   note, the project inbox's items (the handler held them for this owner turn, `PROJECT_INBOX_KEY`; at most `SHOW_MAX`,
+   keyed `INBOX_HEADER`, the sender's text in the untrusted wrapper; project channels ENGINEERING § 12), the
+   running-jobs note and the tool-result-choice note are marked `turn_local`. The own words are the bytes the
    next turn re-sends from storage (Smart returns their stamp's instant, `USER_MESSAGE_AT_METADATA_KEY`, and the stored
    turn keeps it), so the system prompt and the history up to the previous owner message stay identical between turns
    and the provider cache reads through them; the adapters put a breakpoint on the own words (Claude, OpenAI). On
@@ -235,7 +237,10 @@ either history key is set.
 6. **Metadata out.** This turn's tool calls and results as text, the last call's prompt size (step 6 of the loop
    above), and the request frame (`SmartResponseAgent._request_frame`: provider, model, thinking effort, system prompt,
    tools, response schema, generation and its key, and the provider's cache keep-alive interval for the model and
-   lifetime), which the handler stores after an owner turn for the fold and the cache keep-alive to resend.
+   lifetime), which the handler stores after an owner turn for the fold and the cache keep-alive to resend. When the
+   turn showed inbox items, their `Inbox note:` record heads the tool activity (so it heads the stored model message,
+   never the own words) and `INBOX_SHOWN_METADATA_KEY` carries the shown ids, which the handler takes once the turn is
+   stored.
 
 ## Invariants and traps
 
