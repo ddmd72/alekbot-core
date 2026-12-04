@@ -186,6 +186,52 @@ class TestDrift:
         nxt = await world.owner_turn(OWN[2])
         assert marker in nxt.system_instruction and nxt.system_instruction != first.system_instruction
 
+    async def test_a_token_upload_rebuilds_the_prefix_and_a_fact_alone_does_not(self):
+        """The prompt tokens' text is in the key (an upload reaches an open project at its next request); the account's
+        facts are not (they stay frozen). The rebuilt prefix takes the account as it is then."""
+        world = await PrefixWorld().create()
+        first = await world.owner_turn(OWN[0])
+        world.account.facts.append("Alex now keeps bees")
+        await _assert_same_prefix("claude", first, await world.owner_turn(OWN[1]))
+        world.account.tokens = "SYSTEM v2"
+        rebuilt = await world.owner_turn(OWN[2])
+        assert rebuilt.system_instruction.startswith("SYSTEM v2\n") and "Alex now keeps bees" in rebuilt.system_instruction
+        stored = await world.store.get_prefix_frame(USER, SLUG)
+        assert stored is not None and stored.system_prompt == rebuilt.system_instruction
+        await _assert_same_prefix("claude", rebuilt, await world.run("project_reminder"))
+
+    async def test_a_fact_the_owner_removed_leaves_the_prefix_at_the_next_request(self):
+        """A removal by the owner (a Cabinet delete, a review answer that sets the fact aside) is counted on the account:
+        the next request rebuilds the prefix, and the fact is gone from it, mid-generation (owner default: privacy
+        first). An ordinary fact added before it changed nothing."""
+        world = await PrefixWorld().create()
+        first = await world.owner_turn(OWN[0])
+        removed = world.account.facts[0]
+        assert removed in first.system_instruction
+        world.account.facts.append("Alex now keeps bees")              # an ordinary add: no rebuild
+        await _assert_same_prefix("claude", first, await world.owner_turn(OWN[1]))
+        world.account.facts.remove(removed)
+        world.account.removals += 1                                      # the owner's removal, counted after the refresh
+        after = await world.run("project_reminder")
+        assert removed not in after.system_instruction and "Alex now keeps bees" in after.system_instruction
+        await _assert_same_prefix("claude", after, await world.owner_turn(OWN[2]))
+
+    async def test_a_failed_account_read_sends_the_stored_prefix_and_stores_nothing(self, monkeypatch):
+        """A request whose facts could not be read would build a prefix without them: it sends the stored one instead
+        (same generation, stamp, model and version), and the stored one stays."""
+        world = await PrefixWorld().create()
+        first = await world.owner_turn(OWN[0])
+        stored = await world.store.get_prefix_frame(USER, SLUG)
+
+        async def down(owner_id):
+            raise RuntimeError("cache unreadable")
+        monkeypatch.setattr(world_module._Facts, "get_biographical_context_and_removals",
+                            lambda self, owner_id: down(owner_id))
+        world.account.tokens = "SYSTEM v2"                              # even a token change waits for a full read
+        degraded = await world.owner_turn(OWN[1])
+        await _assert_same_prefix("claude", first, degraded)
+        assert await world.store.get_prefix_frame(USER, SLUG) == stored
+
     async def test_a_store_that_fails_costs_the_cache_never_the_turn(self, monkeypatch, caplog):
         world = await PrefixWorld().create()
 

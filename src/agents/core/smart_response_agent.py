@@ -66,6 +66,7 @@ from ...domain.project import (
     ProjectExecutionSetting,
     RequestFrame,
     parse_project_session_id,
+    text_digest,
 )
 from ...domain.project_inbox import (
     INBOX_SHOWN_METADATA_KEY, SHOW_MAX, InboxItem, InboxShown, items_from_context,
@@ -553,7 +554,7 @@ class SmartResponseAgent(BaseAgent):
 
     @staticmethod
     def _request_frame(request: LLMRequest, eff: _EffectiveExecution, generation: int, *,
-                       block_stamp: str = "") -> RequestFrame:
+                       block_stamp: str = "", template_digest: str = "", owner_removals: int = 0) -> RequestFrame:
         """The parts of a project turn's request the fold and the cache keep-alive must send unchanged for their prefix
         to match the cache: the provider and model that ran, the thinking effort, the system prompt, the tools and the
         response schema, with the generation and its key (the key the system prompt carries), and the provider's
@@ -564,6 +565,7 @@ class SmartResponseAgent(BaseAgent):
             system_prompt=request.system_instruction or "", tools=copy.deepcopy(request.tools or []),
             response_schema=copy.deepcopy(request.response_schema), saved_at=datetime.now(timezone.utc),
             generation=generation, generation_key=request.turn_key or "", block_stamp=block_stamp,
+            template_digest=template_digest, owner_removals=owner_removals,
             keepalive_s=eff.ctx.provider.cache_keepalive_s(request.model_name, eff.cache_lifetime))
 
     async def _project_context(self, history_session_id: Optional[str]):
@@ -613,21 +615,33 @@ class SmartResponseAgent(BaseAgent):
 
             # Biographical and skills are two independent reads — fetch concurrently.
             # Each keeps its own failure handling: biographical warns and degrades to [],
-            # _load_skills already degrades to [] internally.
+            # _load_skills already degrades to [] internally. A project request also reads the account's count of
+            # the owner's own fact removals (its prefix key) and notes a failed read: its prefix is then the stored
+            # one, never a candidate built without the account's facts or skills (decisions/
+            # project_prefix_frozen_per_generation.md).
+            failed_reads: List[str] = []
+            owner_removals = 0
+
             async def _load_biographical() -> list:
+                nonlocal owner_removals
                 if not (account_id and self.repository):
                     return []
                 try:
+                    if project is not None:
+                        facts, owner_removals = await self.repository.get_biographical_context_and_removals(
+                            account_id)
+                        return facts
                     return await self.repository.get_biographical_context_cached(
                         owner_id=account_id,
                         limit=100
                     )
                 except Exception as e:
                     logger.warning(f"🧠 [SmartResponseAgent] Failed to load biographical: {e}")
+                    failed_reads.append("facts")
                     return []
 
             cached_biographical, skills = await asyncio.gather(
-                _load_biographical(), self._load_skills(prompt_user_id)
+                _load_biographical(), self._load_skills(prompt_user_id, failed_out=failed_reads)
             )
 
             biographical_facts = self.prompt_builder.merge_enriched_context_with_biographical(
@@ -667,6 +681,8 @@ class SmartResponseAgent(BaseAgent):
                 extra_static_blocks = [*(extra_static_blocks or []), project.block]
                 turn_parts: List[str] = []
                 prompt_extra["turn_parts_out"] = turn_parts
+                template_parts: List[str] = []    # the tokens' text the prompt was built from (the prefix key)
+                prompt_extra["template_out"] = template_parts
 
             system_prompt = await self.prompt_builder.build_for_agent(
                 agent_type=_PROJECT_PROMPT_PROFILE if project else _PROMPT_PROFILE,
@@ -853,8 +869,10 @@ class SmartResponseAgent(BaseAgent):
                     LLMRequest(model_name=eff.ctx.model_name, system_instruction=system_prompt, messages=[],
                                tools=tools, response_schema=response_schema, thinking=eff.thinking_effort,
                                turn_key=turn_key),
-                    eff, project.generation, block_stamp=project.stamp)
-                prefix = await project.prefixes.prefix_for(prompt_user_id, project.slug, candidate)
+                    eff, project.generation, block_stamp=project.stamp,
+                    template_digest=text_digest("".join(template_parts)), owner_removals=owner_removals)
+                prefix = await project.prefixes.prefix_for(prompt_user_id, project.slug, candidate,
+                                                           degraded=bool(failed_reads))
                 system_prompt, tools, response_schema = prefix.system_prompt, prefix.tool_list(), prefix.schema()
                 local_tools = self._prefix_local_tools(tools, local_tools, skills, clean_history)
 
@@ -1141,14 +1159,17 @@ class SmartResponseAgent(BaseAgent):
         logger.warning("🗂️ [SmartResponseAgent] run_origin missing; workspace writes are labelled background:unknown")
         return "background:unknown"
 
-    async def _load_skills(self, user_id: Optional[str]) -> List[Skill]:
-        """The user's skills for this request. Optional procedures: a store failure means no skills."""
+    async def _load_skills(self, user_id: Optional[str], failed_out: Optional[List[str]] = None) -> List[Skill]:
+        """The user's skills for this request. Optional procedures: a store failure means no skills (and `skills` is
+        appended to `failed_out`, when given)."""
         if not self.skill_service or not user_id:
             return []
         try:
             return await self.skill_service.list_skills(user_id)
         except Exception as e:
             logger.warning("🧩 [SmartResponseAgent] Skills unavailable this request: %s", e)
+            if failed_out is not None:
+                failed_out.append("skills")
             return []
 
     async def _load_conversation_context(

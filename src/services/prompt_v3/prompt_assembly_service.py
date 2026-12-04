@@ -89,6 +89,7 @@ class PromptAssemblyService:
         skills_catalog: Optional[str] = None,
         session_key: Optional[str] = None,
         turn_parts_out: Optional[List[str]] = None,
+        template_out: Optional[List[str]] = None,
     ) -> str:
         """Full prompt assembly with class-collection model + caching.
 
@@ -116,6 +117,10 @@ class PromptAssemblyService:
                 (active reminders, current date, query-specific context, blueprint tail) are appended to it in
                 order instead of the prompt, which then ends with the boundary and the session key, so it is the
                 same on every turn of a project. None (every other request): output unchanged.
+            template_out: a project request's empty list (decisions/project_prefix_frozen_per_generation.md). The
+                static template this prompt was built from (the cached string: the tokens' text and the blueprint
+                tail, before any runtime part) is appended to it: no repository read beyond the template's own.
+                None: nothing appended.
 
         Returns:
             Assembled prompt string
@@ -148,6 +153,9 @@ class PromptAssemblyService:
                 self._save_to_cache(cache_key, static_prompt)
             else:
                 logger.info(f"📦 Cache invalidated during assembly, not saved: {cache_key}")
+
+        if template_out is not None:
+            template_out.append(static_prompt)
 
         # The blueprint tail travels inside the cached string, so a template and its tail are one value.
         static_prompt, marker, tail_block = static_prompt.partition(_TAIL_MARKER)

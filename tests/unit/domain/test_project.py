@@ -305,3 +305,20 @@ def test_the_prefix_key_names_what_the_prefix_was_built_from_and_no_secret():
     for change in ({"generation": 3}, {"block_stamp": "[2, 1, 0]"}, {"provider": "openai"},
                    {"model": "claude-sonnet-5-5"}, {"thinking_effort": "low"}, {"prefix_version": 2}):
         assert prefix_key(frame.model_copy(update=change)) != key, change
+
+
+def test_the_prefix_key_holds_the_tokens_tools_schema_and_removals_but_not_the_account_text():
+    """A token upload, a tool or schema change and the owner's own removal change the key; the system prompt's text
+    (where the frozen facts are) does not. A failed account read compares the base key alone."""
+    from src.domain.project import RequestFrame, prefix_base_key, prefix_key, text_digest
+    frame = RequestFrame(owner_seq=0, provider="claude", model="claude-opus-5-5", thinking_effort="high",
+                         system_prompt="SYSTEM facts: Alex lives at 12 Oak Street", saved_at=T0, generation=2,
+                         block_stamp="[2, 0, 0]", prefix_version=1, template_digest=text_digest("SYSTEM"),
+                         tools=[{"name": "delegate_to_specialist"}], response_schema={"type": "object"})
+    key = prefix_key(frame)
+    assert key == prefix_key(frame.model_copy(update={"system_prompt": "SYSTEM facts: Alex keeps bees"}))
+    for change in ({"template_digest": text_digest("SYSTEM v2")}, {"tools": []},
+                   {"response_schema": {"type": "object", "required": ["x"]}}, {"owner_removals": 1}):
+        changed = frame.model_copy(update=change)
+        assert prefix_key(changed) != key and prefix_base_key(changed) == prefix_base_key(frame), change
+    assert len(text_digest("SYSTEM")) == 32 and text_digest("SYSTEM") != text_digest("SYSTEM v2")

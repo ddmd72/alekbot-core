@@ -399,3 +399,17 @@ async def test_an_ordinary_request_keeps_the_per_turn_parts_after_the_boundary()
     tail = result.split(PROMPT_CACHE_BOUNDARY, 1)[1]
     assert tail.index("active_reminders") < tail.index("current_date_time") < tail.index("query_specific_context") \
         < tail.index("tail { rule }") < tail.index("session_key")
+
+
+@pytest.mark.asyncio
+async def test_a_project_request_gets_the_cached_template_its_prompt_was_built_from():
+    """`template_out` (decisions/project_prefix_frozen_per_generation.md): the static template of the cache, the
+    tokens' text alone (no fact), with no repository read beyond the template's own (a cache hit reads none)."""
+    service = _make_service()
+    service._save_to_cache(service._build_cache_key("smart_project", "acc-1", "usr-1"), TEMPLATE)
+    out: list = []
+    prompt = await service.assemble("smart_project", "usr-1", "acc-1", biographical_facts=[{"text": "Alex keeps bees"}],
+                                    turn_parts_out=[], template_out=out)
+    assert out == [TEMPLATE] and "Alex keeps bees" in prompt and "Alex keeps bees" not in out[0]
+    service.profile_repo.get_agent_profile.assert_not_called()
+    service.token_repo.get.assert_not_called()

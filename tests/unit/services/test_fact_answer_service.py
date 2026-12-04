@@ -581,3 +581,17 @@ async def test_an_answer_reads_no_state_either():
     result = await service(world, review_store=store).apply(ACC, USER, "q1", AnswerKind.NEVER, "cabinet", world.now)
 
     assert result is AnswerResult.APPLIED and stored_question(world)["status"] == "closed"
+
+
+@pytest.mark.parametrize("kind, counted", [(AnswerKind.STILL_TRUE, 0), (AnswerKind.ENDED, 1), (AnswerKind.NEVER, 1)])
+async def test_an_answer_that_sets_the_fact_aside_counts_one_owner_removal(kind, counted):
+    """The owner set the fact aside himself: one removal on the account, so a project's frozen prefix drops it at its
+    next request (decisions/project_prefix_frozen_per_generation.md). An answer that keeps the fact counts none."""
+    world = ReviewWorld()
+    fact = await stale_fact(world)
+    await question_on(world, fact)
+
+    assert await service(world).apply(ACC, USER, "q1", kind, "digit", world.now) is AnswerResult.APPLIED
+
+    _, removals = await world.repo.get_biographical_context_and_removals(ACC)
+    assert removals == counted

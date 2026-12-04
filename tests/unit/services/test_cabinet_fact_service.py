@@ -153,3 +153,15 @@ class TestCabinetFactService:
             await service.invalidate("f-v1", ACC)
 
         assert store.docs["f-v2"]["state"] == "current" and bio.refreshed == []
+
+
+async def test_a_delete_counts_one_owner_removal_after_the_refresh_and_a_refusal_counts_none(world):
+    """The owner's delete is counted on the account's cache document (a project's prefix drops the fact at its next
+    request, decisions/project_prefix_frozen_per_generation.md); a refused delete counts nothing."""
+    store, repo, bio, service = world
+    await _seed(repo, _bio("lives in Springfield"), _bio("foreign", account=OTHER))
+    with pytest.raises(PermissionError):
+        await service.invalidate("f-foreign", ACC)
+    assert store.db.collection(CACHE).docs.get(ACC) is None
+    await service.invalidate("f-lives in Springfield", ACC)
+    assert await repo.get_biographical_context_and_removals(ACC) == ([], 1)

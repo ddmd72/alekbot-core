@@ -87,6 +87,8 @@ class Account:
     location: str = "Springfield"
     skills: List[Tuple[str, str]] = field(default_factory=lambda: [("shed-check", "When the shed is checked")])
     parts: List[str] = field(default_factory=lambda: ["active_reminders { shed check }"])
+    tokens: str = "SYSTEM"          # the prompt tokens' text (the assembly's static template)
+    removals: int = 0               # the owner's own fact removals counted on the account
 
 
 class AccountPromptBuilder(StubPromptBuilder):
@@ -101,7 +103,9 @@ class AccountPromptBuilder(StubPromptBuilder):
     async def build_for_agent(self, **kwargs: Any) -> str:  # type: ignore[override]
         self.calls.append(kwargs)
         a = self.account
-        out = ("SYSTEM\n" + f"user_location: {a.location}\nfacts: {'; '.join(a.facts)}\n"
+        if kwargs.get("template_out") is not None:
+            kwargs["template_out"].append(a.tokens)
+        out = (a.tokens + "\n" + f"user_location: {a.location}\nfacts: {'; '.join(a.facts)}\n"
                + f"standing_directives: {'; '.join(a.directives)}\n" + (kwargs.get("skills_catalog") or "") + "\n"
                + "\n\n".join(kwargs.get("extra_static_blocks") or []) + "\n" + PROMPT_CACHE_BOUNDARY + "\n")
         parts = [*a.parts, "current_datetime: " + datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")]
@@ -152,6 +156,9 @@ class _Facts:
 
     async def get_biographical_context_cached(self, owner_id: str, limit: int = 100):
         return [{"content": fact} for fact in self.account.facts]
+
+    async def get_biographical_context_and_removals(self, owner_id: str):
+        return await self.get_biographical_context_cached(owner_id), self.account.removals
 
 
 class _Channel:

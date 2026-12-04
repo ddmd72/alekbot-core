@@ -9,8 +9,11 @@ The keep-alive and the fold re-send the owner turn's stored frame, which is this
 `prefix_for` is the one place that decides what a project request sends before its history. Smart assembles its
 candidate as before (the system prompt with the life facts, standing directives, location and skills catalog of the
 moment; the tool list; the schema) and hands it in. The stored prefix frame is reused, byte for byte, while its key
-(`prefix_key`: the generation, the block stamp, the provider, the model, the thinking effort and `PREFIX_VERSION`)
-equals the candidate's. Otherwise the candidate is stored by a first-writer-wins claim on the project's prefix
+(`prefix_key`: the generation, the block stamp, the provider, the model, the thinking effort, `PREFIX_VERSION`, the
+account's count of the owner's own fact removals, and one digest of the prompt tokens' text, the tools and the schema)
+equals the candidate's. The account's parts (facts, directives, location, skills) are not in the key: they stay frozen;
+a token upload, a tool or intent turned on or off, a schema change and a fact the owner removed himself are, and rebuild
+the prefix at the next request. Otherwise the candidate is stored by a first-writer-wins claim on the project's prefix
 document (`ProjectStorePort.claim_prefix_frame`): of two processes that build at once, the later one gets the earlier
 one's frame back and sends that. So what the main chat learns about the owner (a fact, a directive, a skill, a new
 location) reaches a project when its block stamp changes: the fold that starts a generation, `$new`, a module attach, a
@@ -21,7 +24,13 @@ was rejected, because a project would lose what it knows about the owner.
 declaration text, a new system block): a stored prefix of an older version is then rebuilt once, never sent again.
 
 A store that fails is logged and this request sends its own candidate (nothing is stored): the turn never fails over
-the cache, and the next request tries again. Nothing here draws a random value (an AST test bans `secrets`, `uuid4` and
+the cache, and the next request tries again. A request whose account reads failed (`degraded`: no facts or no skills
+this time) sends the stored prefix of the same generation, stamp, provider, model, thinking and version whatever its
+content, and never stores its own candidate: a transient read failure must not replace the prefix with a poorer one.
+
+Known limit: two processes whose caches disagree (a template cached before a token upload, an agent built before an
+intent was switched) build candidates of different keys and replace each other's prefix until their caches refresh. The
+main service runs one instance, so this is a deploy's overlap at most. Nothing here draws a random value (an AST test bans `secrets`, `uuid4` and
 `random` in this module): two processes with the same inputs build the same bytes.
 
 Two public classes on purpose: `ProjectPrefix` is the value `prefix_for` returns and nothing else builds it.
@@ -29,13 +38,13 @@ Two public classes on purpose: `ProjectPrefix` is the value `prefix_for` returns
 Public interface:
     PREFIX_VERSION
     ProjectPrefix                       # frozen: what a project request sends before its history
-    ProjectPrefixService(store).prefix_for(user_id, slug, candidate) -> ProjectPrefix
+    ProjectPrefixService(store).prefix_for(user_id, slug, candidate, *, degraded=False) -> ProjectPrefix
 """
 import copy
 from dataclasses import dataclass
 from typing import Any, Dict, Optional, Tuple
 
-from ..domain.project import RequestFrame, prefix_key
+from ..domain.project import RequestFrame, prefix_base_key, prefix_key
 from ..ports.project_store_port import ProjectStorePort
 from ..utils.logger import logger
 
@@ -85,15 +94,25 @@ class ProjectPrefixService:
     def __init__(self, store: ProjectStorePort) -> None:
         self._store = store
 
-    async def prefix_for(self, user_id: str, slug: str, candidate: RequestFrame) -> ProjectPrefix:
+    async def prefix_for(self, user_id: str, slug: str, candidate: RequestFrame, *,
+                         degraded: bool = False) -> ProjectPrefix:
         """The prefix this request sends: the stored one when its key is the candidate's, else the candidate, stored
         unless another writer stored one of the same key first (then that one). `candidate` is the request Smart
-        assembled, with its generation, key and block stamp; its version is set here."""
+        assembled, with its generation, key, block stamp, template digest and removal count; its version is set here.
+        `degraded`: an account read failed while it was assembled; the stored prefix of the same base key is sent, and
+        the candidate is never stored."""
         candidate = candidate.model_copy(update={"prefix_version": PREFIX_VERSION})
         key = prefix_key(candidate)
         stored = await self._read(user_id, slug)
         if stored is not None and prefix_key(stored) == key:
             return _prefix(slug, stored, "stored")
+        if degraded:
+            if stored is not None and prefix_base_key(stored) == prefix_base_key(candidate):
+                logger.info("[ProjectPrefix] an account read failed; the stored prefix of %s is sent", slug)
+                return _prefix(slug, stored, "stored")
+            logger.warning("[ProjectPrefix] an account read failed and no prefix of %s fits; this request sends its "
+                           "own, unstored", slug)
+            return _prefix(slug, candidate, "unstored")
         try:
             claimed = await self._store.claim_prefix_frame(user_id, slug, candidate)
         except Exception:

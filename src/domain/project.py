@@ -14,6 +14,7 @@ snapshot, a pending fold's output, the frame) are stored apart from the record, 
 The project history has its own id, `project:{user_id}:{slug}` (`project_session_id`), carried in the turn context
 under `HISTORY_SESSION_ID_KEY`; `message.context["session_id"]` keeps naming the channel's own session (§5.2).
 """
+import hashlib
 import json
 import re
 from datetime import datetime, timedelta, timezone
@@ -455,15 +456,39 @@ class RequestFrame(BaseModel):
     # thinking effort they make the prefix's key (`prefix_key`). "" / 0: a frame stored before the fields.
     block_stamp: str = ""
     prefix_version: int = 0
+    # The digest of the prompt tokens' text the system prompt was built from (`text_digest` of the assembly's static
+    # template: the token text alone, no fact, directive, location, skill or project block), so an uploaded token
+    # reaches an open project at its next request. "": a frame stored before the field, or a template not known.
+    template_digest: str = ""
+    # The account's count of the owner's own removals of facts (a Cabinet delete, a review answer that sets a fact
+    # aside) when the system prompt was built: one more removal rebuilds the prefix, so a fact the owner removed
+    # leaves a project at its next request, not at its next fold. 0: none counted, or a frame stored before the field.
+    owner_removals: int = 0
+
+
+def text_digest(text: str) -> str:
+    """A short digest of `text` for a prefix key: 32 hex characters of its SHA-256."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:32]
+
+
+def prefix_base_key(frame: RequestFrame) -> str:
+    """The part of the prefix key a request knows even when an account read failed: the generation, the block stamp,
+    the provider, the model, the thinking effort and the prefix version. A request whose facts or skills could not be
+    read sends the stored prefix of the same base key, whatever its content (`ProjectPrefixService.prefix_for`)."""
+    return json.dumps([frame.generation, frame.block_stamp, frame.provider, frame.model, frame.thinking_effort,
+                       frame.prefix_version], ensure_ascii=False)
 
 
 def prefix_key(frame: RequestFrame) -> str:
     """What decides whether a stored frame is the prefix of a request (decisions/project_prefix_frozen_per_generation.md):
-    the generation, the block stamp, the provider, the model, the thinking effort and the prefix version. Two frames
-    with one key send the same system prompt, tools and schema; the key holds no secret (the generation key is left
-    out: one generation has one key)."""
-    return json.dumps([frame.generation, frame.block_stamp, frame.provider, frame.model, frame.thinking_effort,
-                       frame.prefix_version], ensure_ascii=False)
+    the base key (`prefix_base_key`), the owner's removal count and one digest of what the code and the tokens put in
+    the prefix: the token template's digest, the tools and the response schema. Two frames with one key send the same
+    system prompt, tools and schema up to the account's parts, which stay frozen; the key holds no secret (the
+    generation key is left out: one generation has one key)."""
+    content = json.dumps([frame.template_digest, frame.tools, frame.response_schema], ensure_ascii=False,
+                         sort_keys=True)
+    return json.dumps([json.loads(prefix_base_key(frame)), frame.owner_removals, text_digest(content)],
+                      ensure_ascii=False)
 
 
 def message_instant(timestamp: float) -> datetime:

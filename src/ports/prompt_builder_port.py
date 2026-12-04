@@ -40,6 +40,7 @@ class PromptBuilderPort(ABC):
         skills_catalog: Optional[str] = None,
         session_key: Optional[str] = None,
         turn_parts_out: Optional[List[str]] = None,
+        template_out: Optional[List[str]] = None,
     ) -> str:
         """
         Build complete system prompt string for the given agent type.
@@ -48,6 +49,9 @@ class PromptBuilderPort(ABC):
         `session_key` block.
         `turn_parts_out`: a project request's empty list (PROJECT_CHANNELS_RFC §5.3); the per-turn parts (reminders,
         date, query-specific context, blueprint tail) are appended to it instead of the prompt. None: unchanged.
+        `template_out`: a project request's empty list (decisions/project_prefix_frozen_per_generation.md); the static
+        template the prompt was built from (the prompt tokens' text: no fact, directive, location, skill or extra
+        block) is appended to it, from the assembly's own cache. None: nothing appended.
 
         Returns:
             Fully formatted system prompt string.
