@@ -72,9 +72,15 @@ def test_every_read_only_tool_and_field_is_declared():
 
 def test_the_delegate_surface_is_the_context_schema_smart_declares():
     by_name = {d["name"]: d for d in SURFACES["delegate"]()}
-    assert sorted(by_name) == sorted(["work_with_drive_files", "manage_self_reminders", "manage_user_tasks"])
+    # Reviewer (PROJECT_INBOX_RFC §4.4, S3): `manage_project` joins with its one field `quoted_owner_words`, the quote
+    # ProjectsAgent reads from the delegation payload and stores on an inbox item
+    assert sorted(by_name) == sorted(["work_with_drive_files", "manage_self_reminders", "manage_user_tasks",
+                                      "manage_project"])
     assert by_name["work_with_drive_files"]["parameters"]["properties"]["file_contents"]["type"] == "array"
     assert by_name["manage_user_tasks"]["parameters"]["properties"]["background"]["type"] == "string"
+    assert flatten(by_name["manage_project"]["parameters"]) == ["quoted_owner_words"]
+    assert by_name["manage_project"]["parameters"]["properties"]["quoted_owner_words"]["type"] == "string"
+    assert "delegate:manage_project.quoted_owner_words" in declared()
 
 
 def test_the_drive_surface_is_the_specialists_tool_list():
