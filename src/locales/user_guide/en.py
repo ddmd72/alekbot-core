@@ -30,7 +30,7 @@ _CONNECT_SLACK_DM = GuideSubsection(id="slack-dm", title="Direct messages in Sla
         "Open your direct messages with it and write anything.",
         "If the bot answers (in English) that you need to register first, open the Cabinet, sign in with Google and "
         "link your Slack account in Cabinet → Settings → Connections, the row “Telegram, Slack, phone”. The Cabinet "
-        "asks for your Slack member ID: Slack shows it in your profile, in the ⋮ menu, as “Copy member ID”.",
+        "asks for your Slack member ID: the bot's answer already shows it.",
     )),
     Paragraph("How the history of this chat works: see Chats."),
 ))
@@ -126,7 +126,9 @@ _CONNECT = GuideSection(id="connect", emoji="🔌", title="Connecting the bot: S
         "**Who can talk to the bot.** Only a person whose email address is on the access list and who has signed in "
         "to the Cabinet with Google once. There, in Cabinet → Settings → Connections, the row “Telegram, Slack, "
         "phone”, your Slack and Telegram accounts are linked to you, and that is how the bot recognises you. To "
-        "anyone else the bot only answers that they need to register first, with a link to the Cabinet. A new person "
+        "anyone else, in Slack and in Telegram alike, the bot only answers (in English) that they need to register "
+        "first, with a link to the Cabinet and their own Slack or Telegram ID, the one to give whoever adds them in "
+        "the Cabinet. A new person "
         "gets access this way: the administrator adds their email to the list, then they sign in to the Cabinet and "
         "link their Slack or Telegram."),
 ), parts=(

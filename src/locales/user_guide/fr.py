@@ -34,8 +34,7 @@ _CONNECT_SLACK_DM = GuideSubsection(id="slack-dm", title="Messages directs dans 
         "Ouvre tes messages directs avec lui et écris n'importe quoi.",
         "Si le bot répond (en anglais) qu'il faut d'abord t'inscrire, ouvre le Cabinet, connecte-toi avec Google et "
         "relie ton compte Slack : Cabinet → Paramètres → Connexions, la ligne « Telegram, Slack, téléphone ». Le "
-        "Cabinet te demande ton ID de membre Slack : Slack l'affiche dans ton profil, dans le menu ⋮ (« Copy member "
-        "ID » dans un Slack en anglais).",
+        "Cabinet te demande ton ID de membre Slack : la réponse du bot l'affiche déjà.",
     )),
     Paragraph("Comment fonctionne l'historique de ce chat : voir Les chats."),
 ))
@@ -135,8 +134,9 @@ _CONNECT = GuideSection(id="connect", emoji="🔌", title="Connecter le bot : Sl
         "**Qui peut parler au bot.** Seule une personne dont l'adresse e-mail figure sur la liste d'accès et qui "
         "s'est connectée une fois au Cabinet avec Google. C'est là aussi (Cabinet → Paramètres → Connexions, la "
         "ligne « Telegram, Slack, téléphone ») que tes comptes Slack et Telegram te sont reliés, et c'est grâce à ce "
-        "lien que le bot te reconnaît. À toute autre personne, le bot répond seulement qu'il faut d'abord s'inscrire, "
-        "avec un lien vers le Cabinet. Une nouvelle personne obtient l'accès ainsi : l'administrateur ajoute son "
+        "lien que le bot te reconnaît. À toute autre personne, dans Slack comme dans "
+        "Telegram, le bot répond seulement (en anglais) qu'il faut d'abord s'inscrire, avec un lien vers le Cabinet "
+        "et son propre ID Slack ou Telegram, celui à donner à qui l'ajoute dans le Cabinet. Une nouvelle personne obtient l'accès ainsi : l'administrateur ajoute son "
         "e-mail à la liste, puis elle se connecte au Cabinet et relie son Slack ou son Telegram."),
 ), parts=(
     _CONNECT_SLACK_DM,

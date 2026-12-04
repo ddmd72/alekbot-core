@@ -32,8 +32,7 @@ _CONNECT_SLACK_DM = GuideSubsection(id="slack-dm", title="Mensajes directos en S
         "Abre tus mensajes directos con él y escribe cualquier cosa.",
         "Si el bot responde (en inglés) que primero tienes que registrarte, abre el Cabinet, entra con Google y "
         "vincula tu cuenta de Slack: Cabinet → Ajustes → Conexiones, la fila «Telegram, Slack, teléfono». El Cabinet "
-        "te pide tu ID de miembro de Slack: Slack lo muestra en tu perfil, en el menú ⋮ («Copy member ID» en un "
-        "Slack en inglés).",
+        "te pide tu ID de miembro de Slack: la respuesta del bot ya lo muestra.",
     )),
     Paragraph("Cómo funciona el historial de este chat: ver Los chats."),
 ))
@@ -133,7 +132,9 @@ _CONNECT = GuideSection(id="connect", emoji="🔌", title="Conectar el bot: Slac
         "**Quién puede hablar con el bot.** Solo una persona cuyo correo está en la lista de acceso y que ha entrado "
         "una vez en el Cabinet con Google. Ahí mismo (Cabinet → Ajustes → Conexiones, la fila «Telegram, Slack, "
         "teléfono») se vinculan contigo tus cuentas de Slack y Telegram, y por ese vínculo te reconoce el bot. A "
-        "cualquier otra persona el bot solo le responde que primero tiene que registrarse, con un enlace al Cabinet. "
+        "cualquier otra persona, tanto en Slack como en Telegram, el bot solo le responde (en inglés) que primero tiene "
+        "que registrarse, con un enlace al Cabinet y su propio ID de Slack o de Telegram, el que debe dar a quien la "
+        "añade en el Cabinet. "
         "Una persona nueva consigue acceso así: el administrador añade su correo a la lista, y luego ella entra en el "
         "Cabinet y vincula su Slack o su Telegram."),
 ), parts=(
