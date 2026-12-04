@@ -9,11 +9,10 @@ The keep-alive and the fold re-send the owner turn's stored frame, which is this
 `prefix_for` is the one place that decides what a project request sends before its history. Smart assembles its
 candidate as before (the system prompt with the life facts, standing directives, location and skills catalog of the
 moment; the tool list; the schema) and hands it in. The stored prefix frame is reused, byte for byte, while its key
-(`prefix_key`: the generation, the block stamp, the provider, the model, the thinking effort, `PREFIX_VERSION`, the
-account's count of the owner's own fact removals, and one digest of the prompt tokens' text, the tools and the schema)
-equals the candidate's. The account's parts (facts, directives, location, skills) are not in the key: they stay frozen;
-a token upload, a tool or intent turned on or off, a schema change and a fact the owner removed himself are, and rebuild
-the prefix at the next request. Otherwise the candidate is stored by a first-writer-wins claim on the project's prefix
+(`prefix_key`: the generation, the block stamp, the provider, the model, the thinking effort, `PREFIX_VERSION`, and
+one digest of the prompt tokens' text, the tools and the schema) equals the candidate's. The account's parts (facts,
+directives, location, skills) are not in the key: they stay frozen, a fact the owner removed himself included; a token
+upload, a tool or intent turned on or off and a schema change are, and rebuild the prefix at the next request. Otherwise the candidate is stored by a first-writer-wins claim on the project's prefix
 document (`ProjectStorePort.claim_prefix_frame`): of two processes that build at once, the later one gets the earlier
 one's frame back and sends that. So what the main chat learns about the owner (a fact, a directive, a skill, a new
 location) reaches a project when its block stamp changes, and the stamp is the generation alone: the fold that starts a
@@ -98,7 +97,7 @@ class ProjectPrefixService:
                          degraded: bool = False) -> ProjectPrefix:
         """The prefix this request sends: the stored one when its key is the candidate's, else the candidate, stored
         unless another writer stored one of the same key first (then that one). `candidate` is the request Smart
-        assembled, with its generation, key, block stamp, template digest and removal count; its version is set here.
+        assembled, with its generation, key, block stamp and template digest; its version is set here.
         `degraded`: an account read failed while it was assembled; the stored prefix of the same base key is sent, and
         the candidate is never stored."""
         candidate = candidate.model_copy(update={"prefix_version": PREFIX_VERSION})

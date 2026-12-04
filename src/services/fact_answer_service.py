@@ -162,9 +162,9 @@ class FactAnswerService(ChoiceHandlerPort):
             return await self._write_answer(question, stored, kind, source, counter, context, zone, now)
 
     async def _count_removal(self, account_id: str, question_id: str) -> None:
-        """The owner set the fact aside himself: one owner removal on the account, after the cache refresh, so a project's
-        frozen prefix drops the fact at its next request (decisions/project_prefix_frozen_per_generation.md). A failed
-        count is logged at ERROR; the answer stands."""
+        """The owner set the fact aside himself: one owner removal on the account, after the cache refresh. A project's
+        frozen prefix records the count but is not keyed by it, so the fact leaves a project at its next fold
+        (decisions/project_prefix_frozen_per_generation.md). A failed count is logged at ERROR; the answer stands."""
         try:
             await self._repo.count_owner_removal(account_id)
         except Exception:

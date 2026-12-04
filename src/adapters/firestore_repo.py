@@ -38,8 +38,8 @@ _gcp_retry_logger.setLevel(_logging.DEBUG)
 _VECTOR_FIELDS = ("vector", "tags_vector", "metadata_vector")
 # The profile's label vector (fact profile RFC §2.1): stored as a Vector, written only by write_fact_profile.
 _LABEL_VECTOR = "label_vector"
-# The account's cache document's count of the owner's own fact removals (`count_owner_removal`): a project prefix is
-# keyed with it (decisions/project_prefix_frozen_per_generation.md).
+# The account's cache document's count of the owner's own fact removals (`count_owner_removal`): a project request
+# records it on its frame; it no longer keys the prefix (decisions/project_prefix_frozen_per_generation.md).
 _OWNER_REMOVALS = "owner_removals"
 _ALL_VECTOR_FIELDS = (*_VECTOR_FIELDS, _LABEL_VECTOR)
 # What profile classification and the profiler read of a current fact (list_profile_states); no vectors.

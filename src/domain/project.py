@@ -468,8 +468,9 @@ class RequestFrame(BaseModel):
     # reaches an open project at its next request. "": a frame stored before the field, or a template not known.
     template_digest: str = ""
     # The account's count of the owner's own removals of facts (a Cabinet delete, a review answer that sets a fact
-    # aside) when the system prompt was built: one more removal rebuilds the prefix, so a fact the owner removed
-    # leaves a project at its next request, not at its next fold. 0: none counted, or a frame stored before the field.
+    # aside) when the system prompt was built. Recorded only: it is not part of the key (`prefix_key`), so a fact the
+    # owner removed leaves a project at its next fold, like every other change (owner rule 2026-12-04). 0: none
+    # counted, or a frame stored before the field.
     owner_removals: int = 0
 
 
@@ -488,14 +489,13 @@ def prefix_base_key(frame: RequestFrame) -> str:
 
 def prefix_key(frame: RequestFrame) -> str:
     """What decides whether a stored frame is the prefix of a request (decisions/project_prefix_frozen_per_generation.md):
-    the base key (`prefix_base_key`), the owner's removal count and one digest of what the code and the tokens put in
-    the prefix: the token template's digest, the tools and the response schema. Two frames with one key send the same
-    system prompt, tools and schema up to the account's parts, which stay frozen; the key holds no secret (the
-    generation key is left out: one generation has one key)."""
+    the base key (`prefix_base_key`) and one digest of what the code and the tokens put in the prefix: the token
+    template's digest, the tools and the response schema. Two frames with one key send the same system prompt, tools
+    and schema up to the account's parts, which stay frozen, the owner's own fact removals included (they reach a
+    project at its next fold); the key holds no secret (the generation key is left out: one generation has one key)."""
     content = json.dumps([frame.template_digest, frame.tools, frame.response_schema], ensure_ascii=False,
                          sort_keys=True)
-    return json.dumps([json.loads(prefix_base_key(frame)), frame.owner_removals, text_digest(content)],
-                      ensure_ascii=False)
+    return json.dumps([json.loads(prefix_base_key(frame)), text_digest(content)], ensure_ascii=False)
 
 
 def message_instant(timestamp: float) -> datetime:

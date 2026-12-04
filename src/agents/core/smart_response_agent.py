@@ -620,8 +620,8 @@ class SmartResponseAgent(BaseAgent):
             # Biographical and skills are two independent reads — fetch concurrently.
             # Each keeps its own failure handling: biographical warns and degrades to [],
             # _load_skills already degrades to [] internally. A project request also reads the account's count of
-            # the owner's own fact removals (its prefix key) and notes a failed read: its prefix is then the stored
-            # one, never a candidate built without the account's facts or skills (decisions/
+            # the owner's own fact removals (recorded on its frame, not keyed) and notes a failed read: its prefix is
+            # then the stored one, never a candidate built without the account's facts or skills (decisions/
             # project_prefix_frozen_per_generation.md).
             failed_reads: List[str] = []
             owner_removals = 0
