@@ -1199,3 +1199,23 @@ class TestInbox:
         assert late.prompt_text.startswith("Inbox note: item x\n\n")
         assert await self._states(world) == {first.item_id: ("taken", "ev-1", late.seq),
                                              second.item_id: ("new", None, None)}
+
+    async def test_a_project_long_turn_answered_late_takes_its_items_by_the_owner_turns_seq_under_its_note(self, world):
+        # Through the chat path: the late answer is the owner turn (TestLongTurnLateAnswer), so the note Smart put at
+        # the head of the turn's tool activity heads its stored model text and the shown items are taken by its seq.
+        await world.bind()
+        self._wire(world)
+        first, second = await self._two(world)
+        self._shown(world, first)
+        activity = world.response.metadata[TOOL_ACTIVITY_METADATA_KEY]
+        world.response.metadata[TOOL_ACTIVITY_METADATA_KEY] = f"Inbox note: item x\n\n{activity}"   # as Smart writes it
+        TestLongTurnLateAnswer._long_turns(world, world.response)
+
+        await world.handler.handle_message(turn_context("price the felt", turn_id="ev-1", event_time=100.1),
+                                           _LateChannel())
+
+        [turn] = await world.turns()
+        assert (turn.turn_id, turn.kind, turn.text) == ("ev-1", TurnKind.OWNER, "price the felt")
+        assert turn.prompt_text.startswith("Inbox note: item x\n\n")
+        assert await self._states(world) == {first.item_id: ("taken", "ev-1", turn.seq),
+                                             second.item_id: ("new", None, None)}
