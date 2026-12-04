@@ -26,11 +26,11 @@ async def test_the_view_shows_the_brief_saved_mid_session_while_the_snapshot_kee
     world.ws.seed(U, STATE, replace_section_body(live, template, "Brief", NEW_BRIEF))   # the owner's Brief save
 
     view = await world.service.project_view(U, primary(), SLUG)
-    assert f"Brief (as it stands now):\n{NEW_BRIEF}" in view and BRIEF not in view
+    assert f"Brief (state.md as it stands now: a saved Brief at once, the rest as of the last fold):\n{NEW_BRIEF}" in view and BRIEF not in view
     assert section_text(await world.store.get_state_snapshot(U, SLUG), "Brief") == BRIEF
 
 
 async def test_a_project_without_a_live_state_file_shows_empty_sections(world):
     await world.existing()
     view = await world.service.project_view(U, primary(), SLUG)
-    assert "Passport (as it stands now):\n-" in view and "Brief (as it stands now):\n-" in view
+    assert "Passport (state.md as it stands now: a saved Brief at once, the rest as of the last fold):\n-" in view and "Brief (state.md as it stands now: a saved Brief at once, the rest as of the last fold):\n-" in view

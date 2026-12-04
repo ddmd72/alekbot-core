@@ -40,7 +40,9 @@ def test_rules_and_state_name_the_live_state_file_and_only_the_state_is_data():
 def test_the_skill_clause_only_when_a_skill_is_present():
     with_skill = project_turn_note_header(SLUG, has_skill=True)
     assert with_skill == ("This turn's context (project demo-project). "
-                          "The procedure in force for this project is project_skill in your instructions.")
+                          "The procedure in force for this project is project_skill in your instructions, together "
+                          "with any module procedure a system note in this conversation quoted as added since, and "
+                          "without any it quoted as removed.")
     assert "project_skill" not in project_turn_note_header(SLUG, has_skill=False)
 
 
