@@ -112,8 +112,9 @@ def test_never_retried():
 
 
 CALL = [{"role": "user", "text": "How are the roses in the north bed?"},
-        {"role": "lelik", "text": "Shall I check the garden-shed project too?"},
+        {"role": "lelik", "text": "They were pruned in March."},
         {"role": "user", "text": "Tell the garden-shed project the door hinge snapped."},
+        {"role": "lelik", "text": "Shall I add the roofing felt too?"},
         {"role": "user", "text": "Yes, the felt as well."}]
 
 

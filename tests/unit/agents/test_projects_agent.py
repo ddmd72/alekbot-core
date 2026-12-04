@@ -595,8 +595,9 @@ WITHDRAW_CALL: Dict[str, Any] = {"project": SHED, "item": "0123abcd"}
 # them by the gateway itself (its header, the caveat line, the call's lines, Lelik's note).
 CALL_REQUEST = "[Dec 04, 09:00 UTC] Tell the garden-shed project the door hinge is broken."
 CALL_LINES = [{"role": "user", "text": "How are the roses in the north bed?"},
-              {"role": "lelik", "text": "Shall I tell the garden-shed project?"},
+              {"role": "lelik", "text": "They were pruned in March."},
               {"role": "user", "text": "The shed door hinge snapped this morning."},
+              {"role": "lelik", "text": "Shall I tell the garden-shed project?"},
               {"role": "user", "text": "Yes, and say the roofing felt is by the door."}]
 CALL_NOTE = "he wants it fixed before the weekend"
 COMMISSION = _commission(CALL_REQUEST, CALL_NOTE, CALL_LINES)
@@ -730,7 +731,8 @@ async def test_a_voice_send_is_the_owners_words_with_only_his_own_call_lines_as_
     [doc] = _inbox_docs(world).values()
     assert (doc["whose"], doc["quoted_owner_words"]) == (
         "owner_words", "The shed door hinge snapped this morning.\nYes, and say the roofing felt is by the door.")
-    for not_his in ("Lelik", "[Asked by", "Shall I tell", CALL_NOTE, "Tell the garden-shed project", "roses"):
+    for not_his in ("Lelik", "[Asked by", "Shall I tell", CALL_NOTE, "Tell the garden-shed project", "roses",
+                    "pruned"):
         assert not_his not in doc["quoted_owner_words"]
     assert doc["source"] == {"kind": "voice", "ref": "", "turn_id": "voice:call-1"}
     assert llm.unanswered == 0 and llm.pending() == 0
@@ -881,13 +883,14 @@ async def test_an_item_withdrawn_in_a_turn_and_sent_again_in_it_is_not_sent_agai
     assert llm.unanswered == 0 and llm.pending() == 0
 
 
-async def test_a_call_s_result_says_its_item_is_withdrawn_by_its_label_in_his_main_chat(world):
+async def test_a_call_s_result_says_its_item_is_withdrawn_on_the_call_or_later_by_its_label_in_his_main_chat(world):
     await _two_projects(world)
     llm = ScriptedLLM([tools(("send_to_project_inbox", {"project": SHED, "text": "The door hinge is broken."})),
                        text("Handed over.")])
     await rig(llm, world).execute(voice_message())
     (_, result), = tool_results(llm)
-    assert "it can be withdrawn by its label in his main chat while it waits" in result
+    assert ("it can be withdrawn while it waits: on this call when he asks, or later by its label in his main chat"
+            in result)
     llm2 = ScriptedLLM([tools(("send_to_project_inbox", SEND_CALL)), text("Handed over.")])
     await rig(llm2, world).execute(chat_message(turn_id="slack:Ev3"))
     (_, chat_result), = tool_results(llm2)

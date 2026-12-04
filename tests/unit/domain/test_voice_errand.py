@@ -43,19 +43,20 @@ REQUEST = "Tell the garden-shed project the door hinge is broken"
 CALL = [{"role": "user", "text": "How are the roses in the north bed?"},
         {"role": "lelik", "text": "They were pruned in March."},
         {"role": "user", "text": "The shed door hinge snapped this morning."},
-        {"role": "user", "text": " Tell the garden-shed project, and that the roofing felt is by the door. "}]
+        {"role": "user", "text": " Tell the garden-shed project. "},
+        {"role": "lelik", "text": "Shall I add that the roofing felt is by the door?"},
+        {"role": "user", "text": "Yes, the felt too."}]
 
 
-def test_the_owners_words_on_a_call_are_his_lines_after_the_last_line_not_his_in_call_order():
+def test_the_owners_words_on_a_call_are_his_last_two_runs_of_lines_in_call_order():
     assert call_owner_words(REQUEST, CALL) == ("The shed door hinge snapped this morning.\n"
-                                               "Tell the garden-shed project, and that the roofing felt is by the door.")
+                                               "Tell the garden-shed project.\nYes, the felt too.")
 
 
 @pytest.mark.parametrize("call_context", [
     [],
     [{"role": "lelik", "text": "Which project?"}],
     [{"role": "user", "text": "   "}, {"text": "no role is not his"}, "not an exchange", {"role": "user"}],
-    [{"role": "user", "text": "How are the roses?"}, {"role": "lelik", "text": "Pruned in March."}],
 ])
 def test_with_no_line_of_his_the_request_stands_in_as_his_words(call_context):
     assert call_owner_words(f"  {REQUEST}  ", call_context) == REQUEST
