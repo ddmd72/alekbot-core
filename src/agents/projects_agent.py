@@ -269,7 +269,7 @@ class ProjectsAgent(BaseAgent):
                 brief=args["brief"], provider=args["provider"], tier=args["tier"],
                 thinking_effort=args.get("thinking_effort"), type_reason=args["type_reason"],
                 modules_reason=args["modules_reason"], model_reason=args["model_reason"],
-                title=args.get("title"), aliases=args.get("aliases") or ())
+                title=args.get("title"), aliases=args.get("aliases") or (), description=args.get("description"))
 
         async def propose_bind(slug: str, reason: str) -> Any:
             return await service.propose_bind(user_id, place, slug=slug, reason=reason)
@@ -295,7 +295,8 @@ class ProjectsAgent(BaseAgent):
 
         async def rename(args: Mapping[str, Any]) -> Any:
             return await service.propose_rename(user_id, place, title=args["title"], aliases=args.get("aliases"),
-                                                reason=args["reason"], slug=args.get("project"))
+                                                reason=args["reason"], slug=args.get("project"),
+                                                description=args.get("description"))
 
         async def read_one(slug: Optional[str]) -> str:
             return await service.project_view(user_id, place, slug)

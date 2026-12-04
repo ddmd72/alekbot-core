@@ -99,11 +99,15 @@ class ProjectStorePort(ABC):
 
     @abstractmethod
     async def set_names(self, user_id: str, slug: str, title: str, aliases: Sequence[str], *,
-                        expected_title: Optional[str], expected_aliases: Sequence[str]) -> NamesChange:
-        """Set the project's `title` and `aliases`, in one transaction with the record read: `NO_PROJECT` when there is
-        no such project; `ARCHIVED` when it is closed (its names are frozen with it); `CHANGED` when its stored title
-        and aliases are not `expected_title` and `expected_aliases` (another rename landed since the caller read them);
-        else `SET`. Nothing is written on any other outcome; the slug, the files and the binding are never touched."""
+                        expected_title: Optional[str], expected_aliases: Sequence[str],
+                        description: Optional[str] = None, expected_description: Optional[str] = None) -> NamesChange:
+        """Set the project's `title`, `aliases` and `description`, in one transaction with the record read:
+        `NO_PROJECT` when there is no such project; `ARCHIVED` when it is closed (its names are frozen with it);
+        `CHANGED` when its stored title, aliases and description are not `expected_title`, `expected_aliases` and
+        `expected_description` (another rename landed since the caller read them); else `SET`. The description is
+        compared and written like the names, so a caller that leaves both description arguments out writes over a
+        project with none only. Nothing is written on any other outcome; the slug, the files and the binding are never
+        touched."""
 
     @abstractmethod
     async def set_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting, *,

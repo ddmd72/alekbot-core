@@ -261,6 +261,9 @@ _PROJECTS_BY_COMMAND = GuideSubsection(id="by-command", title="Par commande (si 
         "Le nom du projet s'écrit en lettres latines minuscules, chiffres et tirets, jusqu'à 64 caractères. C'est le "
         "nom du dossier, et il ne change jamais. En revanche, le titre avec tes mots (« Abri au jardin ») et les "
         "autres noms peuvent changer à tout moment : « appelle ce projet “Abri à outils” »."),
+    Paragraph("Un projet a aussi une description d'une phrase qui le distingue dans la liste de tes projets ; pour la "
+              "changer, dis au bot : « décris ce projet comme “un abri de jardin sec, monté et fermant à clé d'ici "
+              "juin” »."),
     Paragraph(
         "Si le canal avait déjà des messages avant le projet, ils iront dans ta mémoire ordinaire, comme depuis "
         "n'importe quel chat. Tout ce que tu écriras après la liaison restera dans le projet."),

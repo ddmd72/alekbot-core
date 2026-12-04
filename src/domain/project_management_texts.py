@@ -12,6 +12,7 @@ Public interface:
     render_project_spend(spend) -> str               what the project cost, for that view
     render_project_files(project, ...) -> str        where its registries and notes live, for that view
     render_project_list(projects) -> str             the owner's projects as list_projects returns them
+    render_description(project) -> str               its description, or NO_DESCRIPTION
     render_open_proposal(draft) -> str               the place's open proposal, in the state block
 """
 from __future__ import annotations
@@ -67,7 +68,7 @@ _PLACES = {
     ProjectPlaceKind.PROJECT: (
         "This turn is in the channel of the owner's project {slug}: its workroom. Read that project when asked about "
         "it, and propose its changes here: a module attached or removed, another model, this channel unbound, a new "
-        "title or aliases, or the project closed. A new project starts in a new channel or in the owner's main chat, and the list of all "
+        "title, aliases or description, or the project closed. A new project starts in a new channel or in the owner's main chat, and the list of all "
         "projects answers only in the main chat."),
     ProjectPlaceKind.UNBOUND: (
         "This turn is in a channel bound to nothing, which passed every check a project's workroom needs. Here you can "
@@ -80,7 +81,7 @@ _PLACES = {
         "This turn is in the owner's main chat, where reminders and alerts arrive; it can never be a project's "
         "workroom. Here you can list and read all his projects, propose a new project created without a channel (he "
         "binds it later by telling you, in a new channel, that the channel is for it), and propose closing one of "
-        "his projects or giving one a new title or aliases, naming it as the owner does. Its other changes (a module, "
+        "his projects or giving one a new title, aliases or description, naming it as the owner does. Its other changes (a module, "
         "its model, unbinding) are proposed only in that project's own channel: say so in your note."),
 }
 
@@ -118,8 +119,9 @@ def render_project(project: Project, *, snapshot_sections: Sequence[Tuple[str, s
                    here: Optional[str] = None, files: str = "", spend: str = "") -> str:
     """One project: its names (`model_name`), type, modules, model with its cost, channel (named only where
     `show_channel`), folds so far, the
-    turns of the current session, whether a fold is running, then `spend` (`render_project_spend`) and `files`
-    (`render_project_files`) when given, then the named sections of the state as the current session started from it."""
+    turns of the current session, whether a fold is running, then its description (`render_description`), then
+    `spend` (`render_project_spend`) and `files` (`render_project_files`) when given, then the named sections of the
+    state as the current session started from it."""
     modules = ", ".join(render_module(m) for m in project.modules) or "none"
     lines = [
         f"Project {model_name(project)}{_closed(project)}: type {project.template}; modules: {modules}; model: "
@@ -128,6 +130,7 @@ def render_project(project: Project, *, snapshot_sections: Sequence[Tuple[str, s
         f"{project.session.generation}; a fold is being written now: "
         f"{'yes' if project.pending_fold_id is not None else 'no'}. Turns in the current session: "
         f"{_session_turns(project)}.",
+        f"Description: {render_description(project)}.",
     ]
     if spend:
         lines.append(spend)
@@ -177,10 +180,19 @@ def _closed(project: Project) -> str:
     return f" (closed on {project.archived.archived_at.date().isoformat()} as {project.archived.outcome})"
 
 
+NO_DESCRIPTION = "no description yet"
+
+
+def render_description(project: Project) -> str:
+    """The project's one-sentence description as the specialist reads it, or `NO_DESCRIPTION` for a project that has
+    none (made before descriptions, or by a `$project` command)."""
+    return project.description or NO_DESCRIPTION
+
+
 def render_project_list(projects: Sequence[Project]) -> str:
-    """Every project of the owner, one line each: its names (`model_name`: title, id, aliases), type, modules,
-    channel; the closed ones after the others, with when and how each was closed (their names stay taken; binding one
-    reopens it)."""
+    """Every project of the owner, one line each: its names (`model_name`: title, id, aliases), its description
+    (`render_description`), type, modules, channel; the closed ones after the others, with when and how each was closed
+    (their names stay taken; binding one reopens it)."""
     if not projects:
         return "The owner has no projects yet."
     active = [p for p in projects if p.archived is None]
@@ -189,10 +201,11 @@ def render_project_list(projects: Sequence[Project]) -> str:
     for p in active:
         modules = ", ".join(render_module(m) for m in p.modules) or "none"
         channel = f"<#{p.bound_channel}>" if p.bound_channel else "no channel"
-        lines.append(f"- {model_name(p)}: type {p.template}; modules: {modules}; channel: {channel}")
+        lines.append(f"- {model_name(p)}: {render_description(p)}; type {p.template}; modules: {modules}; channel: "
+                     f"{channel}")
     if closed:
         lines.append("Closed projects (their names stay taken; binding one to a channel reopens it):")
-        lines.extend(f"- {model_name(p)}: type {p.template}{_closed(p)}" for p in closed)
+        lines.extend(f"- {model_name(p)}: {render_description(p)}; type {p.template}{_closed(p)}" for p in closed)
     return "\n".join(lines)
 
 
@@ -204,7 +217,8 @@ def render_open_proposal(draft: ProjectDraft) -> str:
         modules = ", ".join(render_module(m) for m in payload.modules) or "none"
         where = "with this channel as its workroom" if payload.channel is not None else "without a channel"
         names = (f" titled {payload.title}" if payload.title else "") + (
-            f" (also called {', '.join(payload.aliases)})" if payload.aliases else "")
+            f" (also called {', '.join(payload.aliases)})" if payload.aliases else "") + (
+            f", described as: {payload.description}" if payload.description else "")
         return (f"{head} a new project {draft.slug}{names}, {where}; type {payload.project_type} (why: "
                 f"{payload.type_reason}); "
                 f"modules: {modules} (why: {payload.modules_reason}); model: {render_model(payload.execution)} (why: "
@@ -230,6 +244,8 @@ def render_open_proposal(draft: ProjectDraft) -> str:
         return f"{head} unbind this channel from project {draft.slug} (why: {draft.reason})."
     if isinstance(payload, RenamePayload):
         aliases = ", ".join(payload.aliases) or "none"
-        return (f"{head} give project {draft.slug} the title {payload.title} and the aliases {aliases} (why: "
-                f"{draft.reason}).")
+        described = (f" and the description: {payload.description}"
+                     if payload.description and payload.description != payload.previous_description else "")
+        return (f"{head} give project {draft.slug} the title {payload.title} and the aliases {aliases}{described} "
+                f"(why: {draft.reason}).")
     return f"{head} a {draft.kind.value} of project {draft.slug} (why: {draft.reason})."

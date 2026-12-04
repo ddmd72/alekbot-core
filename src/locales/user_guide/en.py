@@ -247,6 +247,8 @@ _PROJECTS_BY_COMMAND = GuideSubsection(id="by-command", title="By command (if yo
         "A project's name is written in small Latin letters, digits and hyphens, up to 64 characters. It is the "
         "folder's name, and it never changes. But the title in your own words (“Shed in the garden”) and the other "
         "names can be changed at any time: “call this project ‘Tool shed’”."),
+    Paragraph("A project also has a one-sentence description that tells it apart in the list of your projects; to "
+              "change it, tell the bot: “describe this project as ‘a dry garden shed, standing and locking by June’”."),
     Paragraph(
         "If the channel already had messages before the project, they will go into your ordinary memory, as from any "
         "chat. Everything you write after the binding stays in the project."),

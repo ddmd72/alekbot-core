@@ -4,14 +4,14 @@ Shared by every kind: the delivery item type, the Save button (`PROJECT_DRAFT_SA
 kind), the command and the answers of a save. Kind-specific: the notice `render` builds and the button's label
 (`button_label`): for the owner-text kinds (`brief`, `rules`) the text as the file and «Save»; for a new project
 (`create`) its Brief as the file, then its name, type, modules and model each with the reason, the model with its cost
-class and its ratio to the owner's main setting, and «Create project here» or «Create without a channel»; for a bind
-(`bind`) no file, the project and the reason, and «Bind here». The changes of a project have no file either: a module
-attached (`attach`, «Add module»), a module removed with what stays and what goes (`detach`, «Remove module»), another
-model with its cost, the trade-off and the one-time cost of the switch (`model`, «Switch», and «Switch and start fresh»
-when the proposal offers it: a second option on the same message, `option_id`), the channel unbound (`unbind`,
-«Unbind»), the project closed with its outcome and what stays and what changes (`archive`, «Close project»), its new
-title and aliases with what stays (`rename`, «Rename»); a bind of a closed project is shown as its reopen («Reopen
-here»). A notice names the project as the owner knows it: its title, then its id (`display_name`). Every kind but the owner texts answers its own save (the
+class and its ratio to the owner's main setting, its other names and its description, and «Create project here» or
+«Create without a channel»; for a bind (`bind`) no file, the project and the reason, and «Bind here». The changes of a
+project have no file either: a module attached (`attach`, «Add module»), a module removed with what stays and what goes
+(`detach`, «Remove module»), another model with its cost, the trade-off and the one-time cost of the switch (`model`,
+«Switch», and «Switch and start fresh» when the proposal offers it: a second option on the same message, `option_id`),
+the channel unbound (`unbind`, «Unbind»), the project closed with its outcome and what stays and what changes
+(`archive`, «Close project»), its new title and aliases with what stays, and its new description when the proposal
+changes it (`rename`, «Rename»); a bind of a closed project is shown as its reopen («Reopen here»). A notice names the project as the owner knows it: its title, then its id (`display_name`). Every kind but the owner texts answers its own save (the
 `$project` replies of what it did) and carries that answer on the save's result or on its refusal (`saved_answer`,
 `refusal_answer`).
 
@@ -113,7 +113,8 @@ def draft_data(draft: ProjectDraft, code: str, heading: str = "") -> Dict[str, A
                     modules=[render_module(m) for m in payload.modules], model=render_model(payload.execution),
                     cost_class=payload.cost_class, ratio=payload.ratio, type_reason=payload.type_reason,
                     modules_reason=payload.modules_reason, model_reason=payload.model_reason,
-                    channel=payload.channel is not None, **({"aliases": list(payload.aliases)} if payload.aliases else {}))
+                    channel=payload.channel is not None, **({"aliases": list(payload.aliases)} if payload.aliases else {}),
+                    **({"description": payload.description} if payload.description else {}))
     elif isinstance(payload, ModulePayload):
         data.update(text="", module=render_module(payload.module), files=list(payload.files),
                     sections=list(payload.sections))
@@ -129,7 +130,9 @@ def draft_data(draft: ProjectDraft, code: str, heading: str = "") -> Dict[str, A
         data.update(text="", channel=True, outcome=payload.outcome)
     elif isinstance(payload, RenamePayload):
         data.update(text="", channel=payload.channel_id is not None, new_title=payload.title,
-                    aliases=list(payload.aliases))
+                    aliases=list(payload.aliases),
+                    **({"description": payload.description}
+                       if payload.description and payload.description != payload.previous_description else {}))
     return data
 
 
@@ -177,8 +180,15 @@ def _render_create(data: Mapping[str, Any], strings: Strings) -> LiteralNotice:
     if data.get("aliases"):
         lines.append(strings(UIMessage.PROJECT_NEW_ALIASES_LINE).format(
             aliases=", ".join(str(a) for a in data.get("aliases") or [])))
+    lines.extend(_description(data, strings))
     filename = _file_name(slug, "brief")
     return render_literal_notice(header, str(data.get("text") or ""), filename=filename, title=filename, lines=lines)
+
+
+def _description(data: Mapping[str, Any], strings: Strings) -> List[str]:
+    """The description's line when the draft shows one (a new project's, a rename's new one), else none."""
+    description = data.get("description")
+    return [strings(UIMessage.PROJECT_DESCRIPTION_LINE).format(description=str(description))] if description else []
 
 
 def _render_bind(data: Mapping[str, Any], strings: Strings) -> LiteralNotice:
@@ -222,8 +232,10 @@ def _render_change(data: Mapping[str, Any], strings: Strings) -> LiteralNotice:
         return _no_file(strings(UIMessage.PROJECT_CLOSE_DRAFT), **fields)
     if kind == ProjectDraftKind.RENAME.value:
         aliases = ", ".join(str(a) for a in data.get("aliases") or []) or strings(UIMessage.PROJECT_NEW_MODULES_NONE)
-        return _no_file(strings(UIMessage.PROJECT_RENAME_DRAFT), title=str(data.get("new_title") or ""),
-                        aliases=aliases, **fields)
+        # The new description, when the proposal changes it, follows the new names, before what stays.
+        first, *rest = [line.format(title=str(data.get("new_title") or ""), aliases=aliases, **fields)
+                        for line in strings(UIMessage.PROJECT_RENAME_DRAFT).split("\n")]
+        return render_literal_notice(first, "", filename="", title="", lines=[*_description(data, strings), *rest])
     return _no_file(strings(UIMessage.PROJECT_UNBIND_DRAFT), **fields)
 
 

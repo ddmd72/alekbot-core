@@ -259,9 +259,9 @@ class ProjectArchiving(str, Enum):
 
 
 class NamesChange(str, Enum):
-    """What setting a stored project's title and aliases came to (`ProjectStorePort.set_names`): set; no such project;
-    the project is closed (its names are frozen with it); or its names are not the ones the caller read (another
-    rename landed since)."""
+    """What setting a stored project's title, aliases and description came to (`ProjectStorePort.set_names`): set; no
+    such project; the project is closed (its names are frozen with it); or its names or description are not the ones
+    the caller read (another rename landed since)."""
     SET = "set"
     NO_PROJECT = "no_project"
     ARCHIVED = "archived"
@@ -296,6 +296,9 @@ class Project(BaseModel):
     # answers to. The slug stays its id; a project made before titles has none and is shown and found by its slug.
     title: Optional[str] = None
     aliases: List[str] = Field(default_factory=list)
+    # One sentence in the owner's language on what the project is about (`domain.project_names`), shown on each line of
+    # the projects specialist's list. Written only by the owner's save of a proposal; a project made before it has None.
+    description: Optional[str] = None
 
     @field_validator("slug")
     @classmethod

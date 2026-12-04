@@ -446,6 +446,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
     UIMessage.PROJECT_RENAME_BUTTON.value: "Renommer",
     UIMessage.PROJECT_RENAMED.value: "Le projet `{slug}` s'appelle désormais « {title} » ; les autres noms auxquels il répond : {aliases}. Ses fichiers et son canal restent tels qu'ils étaient.",
     UIMessage.PROJECT_NEW_ALIASES_LINE.value: "Autres noms : {aliases}",
+    UIMessage.PROJECT_DESCRIPTION_LINE.value: "Description : {description}",
     UIMessage.PROJECT_CLOSED_REMINDERS.value: "Le projet `{slug}` est fermé, et ces rappels du projet sont toujours actifs ; ils continuent de se déclencher ici tels quels :\n{reminders}\nDis-moi lesquels garder, déplacer ou annuler.",
     UIMessage.PROJECT_CLOSED_REMINDER_ONCE.value: "- {text} : {when}, une fois",
     UIMessage.PROJECT_CLOSED_REMINDER_REPEATS.value: "- {text} : prochain {when}, se répète {recurrence}",
