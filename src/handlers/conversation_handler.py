@@ -1111,7 +1111,8 @@ class ConversationHandler(ConversationHandlerPort):
                 # The watcher already stopped the status animation at the mark (and absorbed
                 # any error it died with), so the late path does not stop it again.
                 await self._finish_long_turn(long_turn, response, context, response_channel,
-                                             long_turns)
+                                             long_turns, mode=mode, user_parts=message_parts,
+                                             owner_started_at=owner_turn_started_at)
                 return
 
             await stop_status_updates()
@@ -1624,11 +1625,18 @@ class ConversationHandler(ConversationHandlerPort):
                 lt.agent_task.cancel()
                 return
 
-    async def _finish_long_turn(self, lt, response, context, response_channel, long_turns):
+    async def _finish_long_turn(self, lt, response, context, response_channel, long_turns, *,
+                                mode: Optional[SessionMode] = None, user_parts: Optional[list] = None,
+                                owner_started_at: Optional[datetime] = None):
         """Deliver a marked turn's outcome as a late answer and close its record (RFC §5.6).
 
         Every outcome also closes the question in the session (a late-answer pair), and the
         pair is written before delivery, so a failed post never loses the answer from history.
+        A project owner turn's answer is stored as the normal path stores it instead
+        (`_save_project_owner_turn`: the owner's words with the instant Smart stamped them with, the
+        request frame, the folds and the cache keep-alive), so the next request's prefix matches
+        this turn's (PROJECT_CHANNELS_RFC §5.3); `mode`, `user_parts` and `owner_started_at` are that
+        path's inputs.
         """
         status = LongTurnStatus.FAILED
         try:
@@ -1665,10 +1673,15 @@ class ConversationHandler(ConversationHandlerPort):
             # must not reach history, where it is re-injected into later prompts.
             history_text, full_text = await self._prepare_history_texts(
                 response, shown, history_text, structured, context)
-            await self._close_long_turn_in_session(
-                context, long_turns, link, history_text,
-                full_text=full_text, session_id=lt.history_session_id,
-            )
+            if mode is not None and mode.is_project and lt.history_session_id:
+                await self._save_project_owner_turn(
+                    mode, context, response, self._clean_user_parts(user_parts or []), full_text,
+                    owner_started_at, lt.turn_id)
+            else:
+                await self._close_long_turn_in_session(
+                    context, long_turns, link, history_text,
+                    full_text=full_text, session_id=lt.history_session_id,
+                )
             try:
                 await response_channel.send_late_answer(
                     shown, prefix, origin, link_list=link_list or None, link=link)

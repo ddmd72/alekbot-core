@@ -111,6 +111,11 @@ class LongTurnService:
         The registry goes first and each write stands alone: a failed session write must
         not cost the record that retry idempotency and cancel depend on, and the reverse.
         `started_at` is the turn's start (wall time), so the running-jobs elapsed is right.
+
+        A project session gets no pair: the owner's words are stored once, by what closes the
+        turn (the answer as an owner turn with the instant Smart stamped them with, or the
+        late pair of a failure, whose note quotes them), so the history re-sends them where
+        and as this turn's request sent them (PROJECT_CHANNELS_RFC §5.3).
         """
         now = time.time()
         try:
@@ -124,11 +129,9 @@ class LongTurnService:
         notice = Message(role="model", parts=[MessagePart(text=notice_text, full_text=notice_text)])
         clock.own_created_ats.add(notice.created_at)
         messages = [Message(role="user", parts=user_parts, created_at=event_time), notice]
+        if self._is_project(session_id):
+            return
         try:
-            if self._is_project(session_id):
-                question = "\n\n".join(p.text for p in user_parts if p.text)
-                await self._append_project_pair(session_id, f"mark:{turn_id}", question, notice_text)
-                return
             await retry_store_write(
                 lambda: self._sessions.append_messages_batch(
                     session_id=session_id, owner_id=user_id, messages=messages, raise_on_error=True,
