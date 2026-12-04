@@ -178,7 +178,9 @@ async def test_consolidate_answers_in_the_chat_it_was_typed_in(monkeypatch):
 
 async def test_a_page_asked_for_in_a_project_channel_is_stored_and_delivered_in_the_project_session(monkeypatch):
     """Project mode through the seam (PROJECT_CHANNELS_RFC §5.2): the owner's turn and the async document note land in
-    the project session, `session_id` still names the channel, and the channel's own session stays empty."""
+    the project session, `session_id` still names the channel, and the channel's own session stays empty. A project's
+    owner turn goes straight to Smart, no Router (PROJECT_CHANNELS_RFC §5.1): the stand-in that answers and delegates is
+    Smart's, and the unscripted check fails on any Router call."""
     from src.adapters.firestore_project_store import FirestoreProjectStore
     from src.domain.channel_binding import BINDING_KIND_PROJECT, ChannelBinding
     from src.domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, ProjectExecutionSetting
@@ -208,7 +210,9 @@ async def test_a_page_asked_for_in_a_project_channel_is_stored_and_delivered_in_
                                   ProjectExecutionSetting(provider="claude", tier=PerformanceTier.BALANCED))
     await ports.save(ChannelBinding(channel_id="C2", agent_type="project", intent="project", created_by=USER,
                                     kind=BINDING_KIND_PROJECT, project_slug="demo-project"))
-    _asks_for_a_page(world)
+    world.agent("smart_response_agent").play(
+        Step(says(ON_ITS_WAY), Delegation("create_html_page", "A page about heat pumps in Springfield")))
+    world.agent("html_page_generator_agent").play(page(PAGE_FILE, PAGE_LABEL))
     chat = ChatChannel(*OTHER_SLACK)
 
     await world.chat_handler(channel_binding_service=ChannelBindingService(ports),

@@ -1090,10 +1090,15 @@ class ConversationHandler(ConversationHandlerPort):
                             calling_agent_id="bound_channel",
                         )
                 else:
-                    # Standard flow — Router triage
+                    # The main chat goes through Router triage. A project's owner turn goes straight to Smart, which
+                    # runs it on the project's own setting and prompt: the triage's complexity would not change the
+                    # pinned model, and its memory search and reminders list belong to the main chat, not to a
+                    # project (owner decision 2026-12-04; PROJECT_CHANNELS_RFC §5.1).
+                    recipient = (f"smart_response_agent_{context.user_id}" if mode.is_project
+                                 else f"router_agent_{context.user_id}")
                     message = AgentMessage.create(
                         sender="conversation_handler",
-                        recipient=f"router_agent_{context.user_id}",
+                        recipient=recipient,
                         intent=AgentIntent.QUERY,
                         payload={
                             "text": context.text or "",

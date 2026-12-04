@@ -14,17 +14,25 @@ Pins P13-D3 (fixed): the daily review asks for `thinking_effort="medium"` and, a
 value wins over the complexity's own `"high"`.
 """
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any, List, Optional, Tuple
 
 import pytest
 
+from src.adapters.firestore_project_store import FirestoreProjectStore
 from src.adapters.in_memory_provider_resilience import InMemoryProviderResilience
 from src.agents.core.router_agent import RouterAgent, create_router_agent
 from src.composition.prompt_assembly_setup import build_prompt_assembly_service
+from src.domain.agent import AgentStatus
+from src.domain.channel_binding import BINDING_KIND_PROJECT, ChannelBinding
 from src.domain.entities import FactEntity
 from src.domain.fact_query import FactQuery
+from src.domain.messaging import MessageContext
+from src.domain.project import (
+    HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, ProjectExecutionSetting, project_session_id,
+)
+from src.domain.project_turn_keys import PROJECT_EXECUTION_KEY
 from src.domain.task_complexity import TaskComplexity
 from src.domain.user import PerformanceTier, UserBotConfig
 from src.services import daily_email_review_task
@@ -32,11 +40,15 @@ from src.infrastructure.task_execution_resolver import TaskExecutionResolver
 from src.domain.llm import Message
 from src.ports.fact_search_port import FactSearchPort
 from src.ports.llm_port import PROMPT_CACHE_BOUNDARY
+from src.handlers.command_services import CommandServices
 from src.services.agent_context_builder import AgentContextBuilder, AgentProviderStrategy
+from src.services.channel_binding_service import ChannelBindingService
 from src.services.prompt_builder import PromptBuilder
+from src.services.project_session_service import ProjectSessionService
 from src.services.provider_registry import ProviderRegistry
 from tests.support.clock_instants import pin_datetime
 from tests.support.fact_lifecycle_world import seed_fact
+from tests.support.fact_review_world import FakeChannelBindings
 from tests.support.fact_store import FactStore
 from tests.support.prompt_seed import seed_agent_prompt
 from tests.support.redelivery_world import ScriptedReview
@@ -44,7 +56,7 @@ from tests.support.scripted_llm import ScriptedLLM, execution_context, text
 from tests.support.seam_world import (
     ACCOUNT, OTHER_SLACK, PRIMARY, T0, USER, ChatChannel, SeamWorld, require, slack_turn,
 )
-from tests.support.tool_e2e import smart_rig
+from tests.support.tool_e2e import FixedProjectPrompts, smart_message, smart_rig
 from tests.support.model_settings import resolved
 
 EMAILS = [
@@ -268,3 +280,124 @@ async def test_a_chat_turn_that_needs_no_search_carries_no_enriched_fact(monkeyp
     [request] = s.smart_llm.requests
     assert "query_specific_context" not in request.system_instruction
     assert FACT not in request.system_instruction
+
+
+# ----------------------------------------------------------------------------- the project turn (no Router)
+
+SLUG = "garden-shed"
+PROJECT_CHANNEL = "C2"                        # `slack_turn`'s channel, bound to the project below
+MAIN_CHANNEL = "C3"                           # an unbound channel: the main chat's ordinary flow
+NOTE = "call dad"                             # `SeamWorld.seed_note`'s reminder text
+PROJECT_SETTING = ProjectExecutionSetting(provider="claude", tier=PerformanceTier.PERFORMANCE)
+ROUTER_KEYS = {
+    "enriched_context": {"facts": [{"content": FACT, "source": "fact_search"}]},
+    "agent_notes": [{"note_id": "1761552000000", "text": NOTE}],
+}
+
+
+def request_text(request: Any) -> str:
+    """Everything a request sends the model as text: the system prompt and every text part of every message."""
+    parts = [p.text for m in request.messages for p in m.parts if p.text]
+    return "\n".join([request.system_instruction or "", *parts])
+
+
+async def project_seam(monkeypatch: Any, *smart_script: Any, router_script: List[Any]) -> SimpleNamespace:
+    """The world of `seam` with a real Router and a real Smart that serves the project `garden-shed` of `u1`, bound to
+    `C2` through the real `ChannelBindingService` and `ProjectSessionService`, and the real `ConversationHandler` over
+    them. The Router has the world's reminders store; the owner has one active reminder and one fact the Router's search
+    answers, so a Router run brings both to Smart."""
+    world = SeamWorld(monkeypatch)
+    await world.set_primary(*PRIMARY)
+    store = FactStore()
+    for profile in ("smart", "smart_project", "router"):
+        await seed_agent_prompt(world.db, world.env, profile)
+    builder = PromptBuilder(store.repo, assembly_service=build_prompt_assembly_service(world.db, world.env)[0])
+    smart_llm, router_llm = TieredLLM(list(smart_script)), ScriptedLLM(router_script)
+    world.coordinator.register_agent(smart_rig(
+        smart_llm, user_id=USER, coordinator=world.coordinator, prompt_builder=builder,
+        resolver=resolver_over(smart_llm), user_config=resolved(UserBotConfig()), session_store=world.sessions,
+        project_prompts=FixedProjectPrompts((USER, SLUG))))
+    slots, search = RecordingSlots(), StoreSearch(store)
+    world.coordinator.register_agent(create_router_agent(
+        execution_context=execution_context(router_llm, "router"), coordinator=world.coordinator,
+        smart_agent_id=f"smart_response_agent_{USER}", user_id=USER, session_store=world.sessions,
+        repository=None, fact_search=search, slots=slots, user_location="Springfield, Portugal",
+        prompt_builder=builder, notes_port=world.notes,
+    ))
+    await seed_fact(store.repo, FACT, account=ACCOUNT, created_by_user_id=USER)
+    # Active while the Router reads the reminders (`due > now`, the real clock).
+    await world.seed_note(monkeypatch, due=datetime.now(timezone.utc) + timedelta(days=30), created_at=T0)
+    projects = ProjectSessionService(FirestoreProjectStore(world.db, "seam_projects"),
+                                     draw_key=lambda: "amber-falcon-river")
+    await projects.create_project(USER, SLUG, "goal", PROJECT_SETTING)
+    bindings = ChannelBindingService(FakeChannelBindings())
+    await bindings.bind(ChannelBinding(channel_id=PROJECT_CHANNEL, agent_type="project", intent="project",
+                                       created_by=USER, kind=BINDING_KIND_PROJECT, project_slug=SLUG))
+    handler = world.chat_handler(channel_binding_service=bindings, commands=CommandServices(projects=projects))
+    return SimpleNamespace(world=world, smart_llm=smart_llm, router_llm=router_llm, slots=slots, search=search,
+                           projects=projects, handler=handler)
+
+
+def main_chat_turn(text_: str) -> MessageContext:
+    return MessageContext(text=text_, session_id=f"{USER}:{MAIN_CHANNEL}", user_id=USER, account_id=ACCOUNT,
+                          metadata={"channel": MAIN_CHANNEL, "event_type": "message"})
+
+
+async def test_a_project_owner_turn_reaches_smart_without_the_router_and_a_main_chat_turn_still_goes_through_it(
+        monkeypatch):
+    """Owner decision 2026-12-04: a message in a project's channel goes straight to Smart. The Router's model gets no
+    triage request, its query slots and its fact search are never called, and Smart's request (system prompt and
+    messages) carries neither the fact the search would bring nor the owner's reminder; it runs on the project's pinned
+    tier. Then, in the same world, a main-chat turn goes through the Router as before: one triage, one search, and the
+    fact and the reminder after the cache boundary of Smart's request (the control that makes the first half
+    non-vacuous)."""
+    s = await project_seam(monkeypatch, envelope("Roof first, then the door.", "Roof first."),
+                           envelope("Your blood type is A Rh+.", "Told the user their blood type."),
+                           router_script=[triage("topic")])
+    project_chat, main_chat = ChatChannel(*OTHER_SLACK), ChatChannel("slack", MAIN_CHANNEL)
+
+    await s.handler.handle_message(slack_turn(QUESTION), project_chat)
+
+    require(not s.world.unscripted(), "every agent call was scripted")
+    assert s.router_llm.requests == [] and s.slots.calls == [] and s.search.calls == []
+    assert project_chat.texts == ["Roof first, then the door."]
+    [project_request] = s.smart_llm.requests
+    sent = request_text(project_request)
+    assert FACT not in sent and NOTE not in sent
+    assert "query_specific_context" not in sent and "active_reminders" not in sent
+    assert project_request.model_name == "tier-performance"
+    [turn] = (await s.projects.load_session(USER, SLUG)).turns
+    assert (turn.text, turn.answer) == (QUESTION, "Roof first, then the door.")
+
+    await s.handler.handle_message(main_chat_turn(QUESTION), main_chat)
+
+    require(scripted_out(s.router_llm) and scripted_out(s.smart_llm), "both scripts were used exactly")
+    assert len(s.router_llm.requests) == 1 and [account for account, _ in s.search.calls] == [ACCOUNT]
+    assert main_chat.texts == ["Your blood type is A Rh+."]
+    _, dynamic = split(s.smart_llm.requests[1])
+    assert f"- {FACT}" in dynamic.splitlines() and "active_reminders {" in dynamic and NOTE in dynamic
+
+
+async def test_a_project_run_that_carries_the_routers_keys_sends_neither_the_facts_nor_the_reminders(monkeypatch):
+    """Smart enforces it itself: a project run whose context carries the Router's `enriched_context` and `agent_notes`
+    (whoever put them there) sends neither, in the system prompt or in the turn note. The same keys on a main-chat run
+    reach the prompt after the cache boundary, so the builder would render them."""
+    s = await project_seam(monkeypatch, envelope("Roof first.", "Roof first."), envelope("Noted.", "Noted."),
+                           router_script=[])
+    project_keys = {HISTORY_SESSION_ID_KEY: project_session_id(USER, SLUG), HISTORY_WINDOW_KEY: HISTORY_WINDOW_FULL,
+                    PROJECT_EXECUTION_KEY: PROJECT_SETTING.model_dump(mode="json")}
+
+    project = await s.world.coordinator.route_message(smart_message(
+        "plan the shed", user_id=USER, account_id=ACCOUNT, session_id=f"{USER}:{PROJECT_CHANNEL}",
+        **ROUTER_KEYS, **project_keys))
+    main = await s.world.coordinator.route_message(smart_message(
+        "plan the shed", user_id=USER, account_id=ACCOUNT, session_id=f"{USER}:{MAIN_CHANNEL}", **ROUTER_KEYS))
+
+    require(scripted_out(s.smart_llm), "Smart's script was used exactly")
+    assert project.status == AgentStatus.SUCCESS and main.status == AgentStatus.SUCCESS
+    project_request, main_request = s.smart_llm.requests
+    sent = request_text(project_request)
+    assert FACT not in sent and NOTE not in sent
+    assert "query_specific_context" not in sent and "active_reminders" not in sent
+    _, dynamic = split(main_request)
+    assert f"- {FACT}" in dynamic.splitlines() and "active_reminders {" in dynamic and NOTE in dynamic

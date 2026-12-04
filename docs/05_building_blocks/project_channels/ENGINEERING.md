@@ -78,8 +78,8 @@ Smart's side of a project turn (the pinned execution, the prompt layout) is in
 
 ## Purpose
 
-A Slack channel bound by `$project` to one project of its owner. The turn runs the ordinary way (Router, then Smart),
-but its history is the project's session, read and written under its own id and sent whole; the project's provider,
+A Slack channel bound by `$project` to one project of its owner. The owner's turn goes straight to Smart, with no
+Router (no triage, no per-message memory search, no reminders list); its history is the project's session, read and written under its own id and sent whole; the project's provider,
 tier and thinking effort are pinned; the project block (procedure, owner's rules, state snapshot) sits in the cached
 static prompt. A fold condenses the session into the project's workspace files under `projects/<slug>/`, archives the
 folded turns and starts the next generation of the session.
@@ -123,11 +123,17 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
    finds the stored owner active and whitelisted; otherwise it is dropped. An `app_mention` in a project channel is
    dropped: the same text arrives as a plain message event.
 3. The owner's turn: the handler puts the history keys and the setting on the context, marks the owner turn's start
-   (`ProjectSessionService.mark_owner_turn_start`) and routes as usual. When the project record cannot be read
+   (`ProjectSessionService.mark_owner_turn_start`) and sends the turn to `smart_response_agent_{user_id}`, not to the
+   Router (owner decision 2026-12-04): the project's model is pinned, so a triage's complexity would change nothing, and
+   the Router's memory search and the owner's reminders list belong to the main chat. Everything else the turn needs
+   stays where it was: `$` commands are taken by the adapter before the handler, the long turn's clock, watcher and hard
+   stop are the handler's, attachments ride the message parts, and the Quick fallback runs as before. Smart drops
+   `enriched_context` and `agent_notes` in project mode whoever set them. Background runs into the session never went
+   through the Router (`notify` addresses Quick or Smart; the fold and the keep-alive are their own agents). When the project record cannot be read
    (`ConversationHandler._project_record` raises), the turn runs no model at all, neither Smart on the ordinary
    resolution nor the Quick fallback, since the project may pin its execution:
    `ConversationHandler._unreadable_project_notice` answers with the fixed localized `PROJECT_SETTINGS_UNREADABLE`
-   notice, marked as a fallback answer, so the session keeps only the owner's message, unanswered. Router, Quick and the fallback read
+   notice, marked as a fallback answer, so the session keeps only the owner's message, unanswered. Smart, Quick and the fallback read
    `history_session_id or session_id` through `ProjectHistoryReader` (a `project:` id goes to the project session,
    any other to the session store; an unreadable project session fails the turn). The first owner turn after a model
    switch (§ 8: the record's `model_notice`, set by `set_execution(announce=True)`) posts one line into the channel
@@ -876,7 +882,8 @@ read, since a workroom is never the primary chat); an item's id holds its normal
   adapters key the cache on the mark: Claude puts a breakpoint on the own words, OpenAI sends the own words as their
   own item with an explicit breakpoint and the previous user item with one too (`src/adapters/CLAUDE.md`). Anything
   new added to a project turn's last user message goes after the own words and is marked turn-local. Turn-local
-  today: the anchor, the turn note (time, reminders, query facts, the blueprint tail), a run's TurnEvent part,
+  today: the anchor, the turn note (the blueprint tail, the project skill's pointer, the tool-result-choice note; no
+  reminders and no query facts, Smart drops them in project mode), a run's TurnEvent part,
   `email_for_triage` (a static block in the main chat), the inbox items, the running-jobs and tool-result-choice
   notes, a background run's live alert when its own words are the history form, and every note the delegation
   engine joins to a message that already holds a turn-local part (the chat-since and wrap-up notes). The cache

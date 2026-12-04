@@ -198,7 +198,7 @@ async def test_the_project_block_is_one_extra_static_block_and_the_per_turn_part
     assert len(blocks) == 1 and blocks[0].startswith("project {") and "Topic alpha: open" in blocks[0]
     assert all(p not in system_text(request) for p in parts)
     note = last_user_parts(request)[-1]
-    header = wrap_system(project_turn_note_header(PROJECT_SLUG, has_skill=False, parts=parts), KEY)
+    header = wrap_system(project_turn_note_header(PROJECT_SLUG, has_skill=False), KEY)
     assert note == header + "\n" + "\n".join(parts)
 
 
@@ -346,7 +346,7 @@ async def test_a_skill_alone_still_gets_the_turn_note(project):
                                            skill_source=lambda template: ("v1", "Keep the log."),
                                            nonce_key=b"k" * 32)
     _, request, _, _ = await project.turn([])
-    header = wrap_system(project_turn_note_header(PROJECT_SLUG, has_skill=True, parts=[]), KEY)
+    header = wrap_system(project_turn_note_header(PROJECT_SLUG, has_skill=True), KEY)
     assert last_user_parts(request)[-1] == header
 
 

@@ -45,6 +45,9 @@ offers it. It does not own what specialists do, and it does not own the tables t
   arrive through [prompts](../prompts/README.md).
 - Channels bound to an agent, such as a companion, skip the Router and go straight to that agent; see
   [companion agents](../companion_agents/README.md).
+- A project's channel skips the Router too: the owner's message goes straight to Smart, which runs it on the project's
+  own model, without the memory search and the reminders list the Router brings to the main chat; see
+  [project channels](../project_channels/README.md).
 - A turn that runs very long is the subject of [long running turns](../long_running_turns/README.md).
 - The notes the engine writes for the model are marked as described in [system voice](../system_voice/README.md).
 - The outside task queue is offered to Smart only under its own conditions; see

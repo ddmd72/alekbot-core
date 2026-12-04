@@ -117,7 +117,7 @@ async def test_the_own_words_come_first_and_this_turns_parts_follow_them_marked(
     assert last.parts[0].text.startswith("[") and last.parts[0].text.endswith("] " + OWN[0])
     assert USER_TURN_SYSTEM_ANCHOR not in last.parts[0].text
     assert last.parts[1].text == USER_TURN_SYSTEM_ANCHOR
-    header = wrap_system(project_turn_note_header(SLUG, has_skill=False, parts=PARTS[0]), KEY)
+    header = wrap_system(project_turn_note_header(SLUG, has_skill=False), KEY)
     assert last.parts[2].text == header + "\n" + "\n".join(PARTS[0])
 
 
