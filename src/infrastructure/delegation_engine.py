@@ -32,7 +32,8 @@ from ..domain.file_ref import FileRefKind
 from ..domain.messaging import SmartResponse
 from ..domain.untrusted_text import EXTERNAL_REMINDER, neutralize_system_tag, wrap_untrusted
 from ..ports.llm_port import LLMRequest, LLMResponse, Message, ToolCall
-from ..domain.llm import MessagePart, build_tool_turn
+from ..domain.llm import MessagePart, build_tool_turn, tool_results_message
+from ..domain.native_session import NativeSession
 from ..domain.system_fingerprint import require_valid_key, scrub, wrap_system
 from ..domain.turn_clock import (
     CURRENT_TURN_CLOCK,
@@ -104,6 +105,10 @@ class DelegationResult:
     # uncached leg, src/adapters/CLAUDE.md "Usage legs"); None when that call reported no usage. A project turn's fold
     # ceiling reads it (PROJECT_CHANNELS_RFC §5.5).
     last_input_tokens: Optional[int] = None
+    # A native run (NATIVE_PROJECT_HISTORY_RFC §3.2): the session as of the run's last call, its items extended by every
+    # call's `native_items` (the inputs each call sent, then its output). Tool results not yet sent (the turn ended
+    # before another call) are not in it. None when the run was not native.
+    native_session: Optional[NativeSession] = None
 
 
 def _input_tokens(usage: Any) -> Optional[int]:
@@ -558,6 +563,10 @@ class DelegationEngine:
             require_valid_key(turn_key)
         spent_files: List[str] = temp_files if temp_files is not None else []
         history = list(base_request.messages)
+        # Native mode (NATIVE_PROJECT_HISTORY_RFC §3.2): the accumulator is the native transcript. Each call sends the
+        # session as stored plus `history`, the domain inputs not sent yet; after the call the session extends by the
+        # call's `native_items` and `history` starts empty again.
+        native = base_request.native_session
         total_tokens = 0
         accumulated_contexts: Dict[str, List[Any]] = {}
         all_delivery_items: List[DeliveryItem] = []
@@ -581,7 +590,10 @@ class DelegationEngine:
             if wrap_up:
                 _append_user_note(history, wrap_system(WRAP_UP_NOTE, turn_key) if turn_key else WRAP_UP_NOTE)
             # Build request with current history
-            request = base_request.model_copy(update={"messages": history})
+            update: Dict[str, Any] = {"messages": history}
+            if native is not None:
+                update["native_session"] = native
+            request = base_request.model_copy(update=update)
             if wrap_up:
                 request = request.model_copy(update={"timeout": clock.wrap_up_timeout()})
             if clock is not None:
@@ -593,6 +605,12 @@ class DelegationEngine:
             )
 
             response: LLMResponse = await call_llm(request, turn + 1)
+            if native is not None:
+                if response.native_items is None:
+                    raise ValueError(f"[DelegationEngine] a native request came back without native items "
+                                     f"(caller={calling_agent_id}, turn={turn + 1})")
+                native = native.extended(response.native_items)
+                history = []
             if turn_key and response.tool_calls:
                 response = _scrub_tool_calls(
                     response, turn_key, terminal_tool, calling_agent_id, turn + 1,
@@ -616,7 +634,8 @@ class DelegationEngine:
                 return self._wrap_up_result(response, terminal_tool, total_tokens,
                                             all_delivery_items, accumulated_contexts,
                                             accumulated_structured, history,
-                                            async_dispatches=all_async, last_input_tokens=last_input)
+                                            async_dispatches=all_async, last_input_tokens=last_input,
+                                            native_session=native)
 
             # --- Terminal tool check ---
             if terminal_tool and response.tool_calls:
@@ -696,6 +715,7 @@ class DelegationEngine:
                         messages=history,
                         async_dispatches=list(all_async),
                         last_input_tokens=last_input,
+                        native_session=native,
                     )
 
             # --- No tool calls → final text response ---
@@ -713,6 +733,7 @@ class DelegationEngine:
                     messages=history,
                     async_dispatches=list(all_async),
                     last_input_tokens=last_input,
+                    native_session=native,
                 )
 
             # --- Execute tool calls (one parallel batch) ---
@@ -794,7 +815,11 @@ class DelegationEngine:
                     (tc, tr.result_str, tr.file_data)
                     for tc, tr in zip(response.tool_calls, tool_results)
                 ]
-            history.extend(build_tool_turn(response, turn_entries))
+            if native is not None:
+                # The model's output is already in the session; only the results are new inputs of the next call.
+                history.append(tool_results_message(turn_entries))
+            else:
+                history.extend(build_tool_turn(response, turn_entries))
 
         # Max turns exhausted
         logger.warning(
@@ -811,6 +836,7 @@ class DelegationEngine:
             failed=True,
             async_dispatches=list(all_async),
             last_input_tokens=last_input,
+            native_session=native,
         )
 
     @staticmethod
@@ -886,7 +912,8 @@ class DelegationEngine:
     @staticmethod
     def _wrap_up_result(response, terminal_tool, total_tokens, delivery_items,
                         contexts, structured, history,
-                        async_dispatches=None, last_input_tokens=None) -> DelegationResult:
+                        async_dispatches=None, last_input_tokens=None,
+                        native_session=None) -> DelegationResult:
         """The budget's last call: take the answer it gave, dispatch nothing (plan delta D3).
 
         A terminal call wins; otherwise any text is the answer, even when the model also
@@ -909,7 +936,8 @@ class DelegationEngine:
                                     history_contexts=contexts or None,
                                     structured_data=structured, messages=history,
                                     async_dispatches=list(async_dispatches or []),
-                                    last_input_tokens=last_input_tokens)
+                                    last_input_tokens=last_input_tokens,
+                                    native_session=native_session)
         if response.text and response.text.strip():
             if calls:
                 logger.warning(
@@ -921,7 +949,8 @@ class DelegationEngine:
                                     history_contexts=contexts or None,
                                     structured_data=structured, messages=history,
                                     async_dispatches=list(async_dispatches or []),
-                                    last_input_tokens=last_input_tokens)
+                                    last_input_tokens=last_input_tokens,
+                                    native_session=native_session)
         logger.warning(
             "⚠️ [DelegationEngine] wrap-up call gave no answer (no text, no %s); "
             "tool calls not dispatched: %s", terminal_tool, [tc.name for tc in calls],
@@ -931,7 +960,8 @@ class DelegationEngine:
                                 history_contexts=contexts or None,
                                 structured_data=structured, messages=history, failed=True,
                                 async_dispatches=list(async_dispatches or []),
-                                last_input_tokens=last_input_tokens)
+                                last_input_tokens=last_input_tokens,
+                                native_session=native_session)
 
     # ------------------------------------------------------------------ #
     # Metadata accumulation                                               #

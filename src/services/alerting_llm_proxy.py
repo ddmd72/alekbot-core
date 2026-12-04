@@ -24,6 +24,7 @@ import time
 
 from ..domain.exceptions import LLMClientError, LLMRefusalError
 from ..domain.native_format import NativeFormat
+from ..domain.native_session import NativeSession
 from ..domain.user import PerformanceTier
 from ..ports.llm_port import (
     CacheLifetime,
@@ -101,6 +102,9 @@ class AlertingLLMProxy(LLMPort):
 
     def cache_keepalive_s(self, model_name: str, lifetime: CacheLifetime) -> Optional[int]:
         return self._inner.cache_keepalive_s(model_name, lifetime)
+
+    def open_native_session(self, request: LLMRequest) -> NativeSession:
+        return self._inner.open_native_session(request)
 
     def get_model_for_tier(self, tier: PerformanceTier) -> str:
         return self._inner.get_model_for_tier(tier)

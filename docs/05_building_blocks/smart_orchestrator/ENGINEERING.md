@@ -173,6 +173,12 @@ Smart agent directly (`src/services/execute_reminder_task.py`).
    input plus cache read plus cache creation), on every way the loop ends; None when that call reported no usage. In a
    project turn Smart puts it on the response metadata (`LAST_PROMPT_TOKENS_METADATA_KEY`), the stored turn keeps it,
    and the fold's ceiling trigger compares it with `PROJECT_FOLD_CEILING_TOKENS` (`PROJECT_CHANNELS_RFC.md` §5.5).
+7. Native mode (`NATIVE_PROJECT_HISTORY_RFC.md` §3.2; built, no caller yet): a `base_request` carrying a
+   `native_session` makes the loop's accumulator the native transcript. Each call sends the session as stored plus the
+   domain messages not sent yet; after the call the session extends by the response's `native_items` (the inputs the
+   call sent, then its whole output), and the next call's only new input is the tool results
+   (`domain/llm.py::tool_results_message`, no `build_tool_turn`). `DelegationResult.native_session` is the session as
+   of the last call. A response without `native_items` to a native request raises.
 
 ### 4. Quick: fallback and notifications
 

@@ -32,6 +32,7 @@ Migration from Chat Completions to Responses API (2026-04):
 
 import asyncio
 import base64
+import copy
 import hashlib
 import json
 import os
@@ -56,6 +57,7 @@ from ..domain.user import PerformanceTier
 from ..domain.drive_image_mime import VISION_MIME_TYPES
 from ..domain.document_limits import native_ceiling
 from ..domain.native_format import NativeFormat
+from ..domain.native_session import NativeSession
 from ..domain.exceptions import (
     LLMAccountError,
     LLMClientError,
@@ -79,6 +81,17 @@ _ACCOUNT_ERROR_CODES = frozenset({"insufficient_quota", "billing_hard_limit_reac
 _RETENTION_30M_KEEPALIVE_S = 30 * 60 - PING_LEAD_S
 # The smallest `max_output_tokens` the Responses API accepts (an integer of at least 16).
 _MIN_OUTPUT_TOKENS = 16
+# json_object mode requires the literal word "json" in the input: a leading developer item says it.
+_JSON_OBJECT_FORMAT: Dict[str, Any] = {"format": {"type": "json_object"}}
+_JSON_DEVELOPER_ITEM: Dict[str, Any] = {"role": "developer", "content": "Respond in JSON."}
+
+# The native codec (NATIVE_PROJECT_HISTORY_RFC §3.3). The version changes whenever what the codec builds changes for
+# the same inputs (the head's shape, the item encoding): a session opened by another version is another build.
+OPENAI_NATIVE_CODEC = "openai.responses/1"
+# What every native request asks of the provider: nothing kept server-side, and every reasoning item returned with its
+# encrypted content, so the session replays from its own items alone.
+_NATIVE_INCLUDE = ["reasoning.encrypted_content"]
+_NATIVE_BREAKPOINT: Dict[str, Any] = {"mode": "explicit"}
 
 
 # What OpenAI models read natively (EXTERNAL_FILES_RFC §4.3): the four image formats up to 5 MiB, a PDF up to 20 MiB.
@@ -172,6 +185,7 @@ class OpenAIAdapter(LLMPort):
         supports_system_prompt=True,
         supports_json_mode=True,
         native_grounding=True,  # {"type": "web_search"} with url_citation annotations
+        native_codec=OPENAI_NATIVE_CODEC,
     )
 
     def __init__(self, api_key: str) -> None:
@@ -206,6 +220,8 @@ class OpenAIAdapter(LLMPort):
 
     async def generate_content(self, request: LLMRequest) -> LLMResponse:
         """Generate content using OpenAI Responses API."""
+        if request.native_session is not None:
+            return await self._generate_native(request, request.native_session)
         model_name = request.model_name
         system_instruction = request.system_instruction
         messages = request.messages
@@ -306,19 +322,9 @@ class OpenAIAdapter(LLMPort):
         #                    conforming JSON only on the final text turn.
         #   mime_type only → json_object (valid JSON, no schema). OpenAI requires the literal
         #                    word "json" in the input when json_object is active.
-        text_format = None
-        if use_grounding:
-            pass
-        elif isinstance(response_schema, dict):
-            text_format = {"format": {
-                "type": "json_schema",
-                "name": "response",
-                "schema": self._to_openai_json_schema(response_schema),
-                "strict": False,
-            }}
-        elif response_mime_type == "application/json":
-            text_format = {"format": {"type": "json_object"}}
-            input_items.insert(0, {"role": "developer", "content": "Respond in JSON."})
+        text_format = self._text_format(response_schema, response_mime_type, use_grounding)
+        if text_format == _JSON_OBJECT_FORMAT:
+            input_items.insert(0, dict(_JSON_DEVELOPER_ITEM))
 
         # Build developer_message combining extracted anchor + personality anchor.
         # Both are high-priority overrides for OpenAI (developer role has higher
@@ -385,6 +391,44 @@ class OpenAIAdapter(LLMPort):
         #   2. Grounding without explicit thinking → force "low" so agentic
         #      search stays enabled (gpt-5.4 default "none" disables it).
         # Combined case (thinking + grounding): the explicit thinking value wins.
+        reasoning_config = self._reasoning_config(model_name, thinking, use_grounding)
+        if reasoning_config:
+            create_kwargs["reasoning"] = reasoning_config
+
+        if text_format:
+            create_kwargs["text"] = text_format
+        if cache_config and cache_config.enabled:
+            if self._deprecates_retention(model_name):
+                # GPT-5.6+: `prompt_cache_retention` is deprecated (ignored, ttl 30m-only). Implicit
+                # caching is automatic — no breakpoints. Set `prompt_cache_key` for the reliable
+                # prefix matching OpenAI recommends on 5.6+. SDK 2.30 has no kwarg → send via extra_body.
+                cache_key = self._prompt_cache_key(cache_key_seed)
+                if cache_key:
+                    create_kwargs.setdefault("extra_body", {})["prompt_cache_key"] = cache_key
+            else:
+                create_kwargs["prompt_cache_retention"] = "24h"
+
+        response = await self._create(create_kwargs, request.timeout)
+        return self._parse_response(response)
+
+    def _text_format(self, response_schema: Any, response_mime_type: Optional[str],
+                     use_grounding: bool) -> Optional[Dict[str, Any]]:
+        """The `text` value for a request's output format, or None (see the comment at its call site)."""
+        if use_grounding:
+            return None
+        if isinstance(response_schema, dict):
+            return {"format": {
+                "type": "json_schema",
+                "name": "response",
+                "schema": self._to_openai_json_schema(response_schema),
+                "strict": False,
+            }}
+        if response_mime_type == "application/json":
+            return {"format": {"type": "json_object"}}
+        return None
+
+    def _reasoning_config(self, model_name: str, thinking: Optional[str], use_grounding: bool) -> Optional[Dict[str, Any]]:
+        """The `reasoning` value for a request, or None (not a reasoning model, or no effort to send)."""
         reasoning_effort: Optional[str] = None
         if self._is_reasoning_model(model_name):
             if thinking:
@@ -404,29 +448,18 @@ class OpenAIAdapter(LLMPort):
             model_name.startswith(p) for p in self._MIN_MEDIUM_EFFORT_PREFIXES
         ):
             reasoning_effort = "medium"
-        if reasoning_effort:
-            reasoning_config: Dict[str, Any] = {"effort": reasoning_effort}
-            # Gate reasoning.summary to the PERFORMANCE/ULTRA models for observability (bounds
-            # extra tokens). Read from the tier map so it follows a tier flip.
-            if model_name in (self.MODEL_TIERS[PerformanceTier.PERFORMANCE],
-                              self.MODEL_TIERS[PerformanceTier.ULTRA]):
-                reasoning_config["summary"] = "concise"
-            create_kwargs["reasoning"] = reasoning_config
+        if not reasoning_effort:
+            return None
+        reasoning_config: Dict[str, Any] = {"effort": reasoning_effort}
+        # Gate reasoning.summary to the PERFORMANCE/ULTRA models for observability (bounds
+        # extra tokens). Read from the tier map so it follows a tier flip.
+        if model_name in (self.MODEL_TIERS[PerformanceTier.PERFORMANCE],
+                          self.MODEL_TIERS[PerformanceTier.ULTRA]):
+            reasoning_config["summary"] = "concise"
+        return reasoning_config
 
-        if text_format:
-            create_kwargs["text"] = text_format
-        if cache_config and cache_config.enabled:
-            if self._deprecates_retention(model_name):
-                # GPT-5.6+: `prompt_cache_retention` is deprecated (ignored, ttl 30m-only). Implicit
-                # caching is automatic — no breakpoints. Set `prompt_cache_key` for the reliable
-                # prefix matching OpenAI recommends on 5.6+. SDK 2.30 has no kwarg → send via extra_body.
-                cache_key = self._prompt_cache_key(cache_key_seed)
-                if cache_key:
-                    create_kwargs.setdefault("extra_body", {})["prompt_cache_key"] = cache_key
-            else:
-                create_kwargs["prompt_cache_retention"] = "24h"
-
-        request_timeout = request.timeout
+    async def _create(self, create_kwargs: Dict[str, Any], request_timeout: Optional[int]) -> Any:
+        """One `responses.create` call, mapping SDK errors to typed LLMError."""
         # Honor an explicit caller timeout at the SDK level via the per-request
         # `timeout` kwarg — otherwise the client's 300s ceiling fires first and
         # clamps the effective timeout, cutting off long reasoning generations
@@ -465,19 +498,18 @@ class OpenAIAdapter(LLMPort):
                 raise LLMClientError(str(e), http_status=status) from e
             logger.error(
                 "❌ [OpenAIAdapter] API error: model=%s status=%s error=%s",
-                model_name, status, str(e),
+                create_kwargs.get("model"), status, str(e),
                 exc_info=True,
             )
             raise
         except Exception as e:
             logger.error(
                 "❌ [OpenAIAdapter] Unexpected error: model=%s error=%s",
-                model_name, str(e),
+                create_kwargs.get("model"), str(e),
                 exc_info=True,
             )
             raise
-
-        return self._parse_response(response)
+        return response
 
     def _is_reasoning_model(self, model_name: str) -> bool:
         """Return True for reasoning models (no sampling params; reasoning.effort applies)."""
@@ -567,6 +599,154 @@ class OpenAIAdapter(LLMPort):
     # ------------------------------------------------------------------
     # Input conversion (domain Messages → Responses API input items)
     # ------------------------------------------------------------------
+
+    # ------------------------------------------------------------------
+    # Native sessions (NATIVE_PROJECT_HISTORY_RFC §3.1-§3.3)
+    # ------------------------------------------------------------------
+
+    def open_native_session(self, request: LLMRequest) -> NativeSession:
+        """The head of a native session: `instructions` (the system prompt, its boundary marker turned into a line
+        break), the leading developer items (the persona anchor of that prompt; "Respond in JSON." in json_object
+        mode), the tools and tool choice, the reasoning setting, the output format and the cache routing, exactly as
+        `generate_content` builds them for an ordinary request. Grounding is refused: web search answers are not part
+        of a stored session."""
+        if request.use_grounding:
+            raise ValueError("a native OpenAI session takes no grounding")
+        model_name = request.model_name
+        system_instruction = request.system_instruction
+        cache_key_seed = system_instruction
+        if system_instruction and PROMPT_CACHE_BOUNDARY in system_instruction:
+            cache_key_seed = system_instruction.split(PROMPT_CACHE_BOUNDARY, 1)[0]
+            system_instruction = system_instruction.replace(PROMPT_CACHE_BOUNDARY, "\n")
+        params: Dict[str, Any] = {"model": model_name}
+        if system_instruction:
+            params["instructions"] = system_instruction
+        tools = self._convert_tools(request.tools) if request.tools else []
+        if tools:
+            params["tools"] = tools
+            params["tool_choice"] = "required" if request.force_tool_use else "auto"
+        reasoning = self._reasoning_config(model_name, request.thinking, use_grounding=False)
+        if reasoning:
+            params["reasoning"] = reasoning
+        text_format = self._text_format(request.response_schema, request.response_mime_type, use_grounding=False)
+        if text_format:
+            params["text"] = text_format
+        if self._deprecates_retention(model_name):
+            cache_key = self._prompt_cache_key(cache_key_seed)
+            if cache_key:
+                params["extra_body"] = {"prompt_cache_key": cache_key}
+        else:
+            params["prompt_cache_retention"] = "24h"
+        lead: List[Dict[str, Any]] = []
+        persona_anchor = build_persona_anchor(system_instruction)
+        if persona_anchor:
+            lead.append({"role": "developer", "content": persona_anchor})
+        if text_format == _JSON_OBJECT_FORMAT:
+            lead.append(dict(_JSON_DEVELOPER_ITEM))
+        digest_source = {"codec": OPENAI_NATIVE_CODEC, "tools": tools, "format": text_format}
+        return NativeSession(
+            codec=OPENAI_NATIVE_CODEC,
+            head={"params": params, "lead": lead},
+            build_digest=hashlib.sha256(
+                json.dumps(digest_source, sort_keys=True, ensure_ascii=False).encode("utf-8")
+            ).hexdigest(),
+        )
+
+    async def _generate_native(self, request: LLMRequest, session: NativeSession) -> LLMResponse:
+        """A native request: the head's leading items, the stored items, then `request.messages` encoded once.
+
+        Sent with `store=false` and the reasoning items' encrypted content included, so every reasoning item replays
+        from the session itself. Breakpoints are placed here, on copies: the last text block of the last two user
+        items and, when the request ends in a tool result (a request inside a tool loop, or its keep-alive), the last
+        text block of that `function_call_output`; a request-local message's items are skipped. The answer's
+        `native_items` are the encoded new items (no markers) and every output item, as the provider returned it."""
+        if session.codec != OPENAI_NATIVE_CODEC:
+            raise ValueError(f"OpenAIAdapter cannot send a {session.codec} session")
+        create_kwargs: Dict[str, Any] = copy.deepcopy(session.head["params"])
+        if request.model_name != create_kwargs["model"]:
+            raise ValueError(
+                f"a native session runs on its head's model {create_kwargs['model']}, not {request.model_name}"
+            )
+        new_items, local = self._encode_native(request.messages)
+        stored = len(session.items)
+        marked = self._native_breakpoints([*session.items, *new_items], skip={stored + i for i in local})
+        create_kwargs["input"] = [*copy.deepcopy(session.head["lead"]), *marked]
+        create_kwargs["store"] = False
+        create_kwargs["include"] = list(_NATIVE_INCLUDE)
+        if request.prefill_only:
+            create_kwargs["max_output_tokens"] = _MIN_OUTPUT_TOKENS
+        elif request.max_tokens:
+            create_kwargs["max_output_tokens"] = request.max_tokens
+        logger.info(
+            "🔍 [OpenAIAdapter] event=native_request model=%s stored_items=%s new_items=%s",
+            create_kwargs["model"], stored, len(new_items),
+        )
+        response = await self._create(create_kwargs, request.timeout)
+        llm_response = self._parse_response(response)
+        output = [item.model_dump(mode="json", exclude_none=True) for item in response.output]
+        return llm_response.model_copy(update={"native_items": [*new_items, *output]})
+
+    def _encode_native(self, messages: List[Message]) -> Tuple[List[Dict[str, Any]], Set[int]]:
+        """This call's new domain messages as Responses API input items, with no marker, and the indices of the items
+        of request-local messages. A tool result is a `function_call_output` by the provider's own call id (never
+        searched), its `output` always a list of content blocks (a string cannot carry a breakpoint), a file the tool
+        returned nested in it; the message's text and other files are one `user` item with list content after its
+        tool results. Only user messages: a model output enters a session only as the provider returned it."""
+        items: List[Dict[str, Any]] = []
+        local: Set[int] = set()
+        for msg in messages:
+            if msg.role != "user":
+                raise ValueError(f"a native request's new messages are user messages, not {msg.role}")
+            start = len(items)
+            blocks: List[Dict[str, Any]] = []
+            last_output: Optional[List[Dict[str, Any]]] = None
+            for part in msg.parts:
+                if part.text:
+                    blocks.append({"type": "input_text", "text": part.text})
+                    last_output = None
+                elif part.tool_call:
+                    raise ValueError("a native request's new messages carry no tool call")
+                elif part.tool_response:
+                    call_id = part.tool_response.get("tool_use_id")
+                    if not call_id:
+                        raise ValueError(f"tool result '{part.tool_response.get('name')}' has no call id")
+                    last_output = [{"type": "input_text", "text": str(part.tool_response.get("response", ""))}]
+                    items.append({"type": "function_call_output", "call_id": call_id, "output": last_output})
+                elif part.file_data:
+                    if "ref" in part.file_data:
+                        continue
+                    block = self._file_input_part(part.file_data)
+                    if last_output is not None:
+                        last_output.append(block)
+                    else:
+                        blocks.append(block)
+            if blocks:
+                items.append({"role": "user", "content": blocks})
+            if len(items) == start:
+                raise ValueError("a native request's new message has no content")
+            if msg.request_local:
+                local.update(range(start, len(items)))
+        return items, local
+
+    @classmethod
+    def _native_breakpoints(cls, items: List[Dict[str, Any]], skip: Set[int]) -> List[Dict[str, Any]]:
+        """`items` with `_NATIVE_BREAKPOINT` on the last text block of the last two user items not in `skip`, and on
+        the last text block of the final item when it is a `function_call_output` not in `skip`. The marked items and
+        their blocks are copies; the stored dicts are never touched."""
+        marked = list(items)
+        targets = [i for i, item in enumerate(marked) if item.get("role") == "user" and i not in skip][-2:]
+        last = len(marked) - 1
+        if marked and last not in skip and marked[last].get("type") == "function_call_output":
+            targets.append(last)
+        for i in targets:
+            key = "content" if marked[i].get("role") == "user" else "output"
+            blocks = marked[i].get(key)
+            if not isinstance(blocks, list):
+                continue
+            copied = [dict(block) for block in blocks]
+            cls._mark_breakpoint(copied)
+            marked[i] = {**marked[i], key: copied}
+        return marked
 
     @staticmethod
     def _turn_local_message(messages: List[Message]) -> Optional[int]:

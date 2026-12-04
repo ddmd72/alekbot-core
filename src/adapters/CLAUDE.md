@@ -94,6 +94,16 @@ mocks cannot detect translation regressions) + contract validators in
   (the fold's final message): ClaudeAdapter leaves it out of the multi-turn breakpoints, which then go on the last two
   user messages before it (positions the owner's turns already wrote: read, never written). A write on it would be
   read by nothing. The other adapters place no breakpoint on an unmarked request, so they ignore it.
+- **Native sessions (`NATIVE_PROJECT_HISTORY_RFC.md` §3.1-§3.3; Claude and OpenAI; no caller yet).**
+  `open_native_session(request)` builds the head (wire system, tools, thinking, format; OpenAI also `instructions`, the
+  leading developer items and the cache key) with no marker; `LLMRequest.native_session` sends head + stored items as
+  stored, then `messages` encoded once (tool results by the provider's own id only, OpenAI `function_call_output.output`
+  always a list); `LLMResponse.native_items` = the encoded new inputs + the whole output (`model_dump(mode="json",
+  exclude_none=True)`, thinking and reasoning items included). Breakpoints only at send, on copies: Claude the first
+  system block and the last block of the last two user messages, all `ttl: 1h`; OpenAI the last text block of the
+  last two user items and of a trailing `function_call_output`; a `request_local` message is skipped. Native requests
+  never use `_MODEL_FALLBACK` (Claude) and always send `store=false` + `include=["reasoning.encrypted_content"]`
+  (OpenAI). A stored item is never mutated: a change of the encoding is a new codec version (`*_NATIVE_CODEC`).
 - **Prefill-only requests and keep-alive intervals (the project cache keep-alive,
   `decisions/project_cache_keepalive.md`).** `LLMRequest.prefill_only`: ClaudeAdapter sends `max_tokens` 1 on its one call site,
   `messages.stream` (0, the API's pre-warm form, is refused with `stream`; 1 with adaptive thinking was probed live,

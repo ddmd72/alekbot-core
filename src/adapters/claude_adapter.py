@@ -1,11 +1,12 @@
 import asyncio
 import copy
+import hashlib
 import json
 import os
 import time
 import anthropic
 from anthropic import types, AsyncAnthropic
-from typing import List, Any, Optional, Dict, Tuple
+from typing import List, Any, Optional, Dict, Set, Tuple
 from ..ports.llm_port import (
     LLMPort,
     LLMResponse,
@@ -24,6 +25,7 @@ from ..domain.user import PerformanceTier
 from ..domain.drive_image_mime import MAX_VISION_IMAGE_BYTES, VISION_MIME_TYPES
 from ..domain.document_limits import native_ceiling
 from ..domain.native_format import NativeFormat
+from ..domain.native_session import NativeSession
 from ..domain.exceptions import (
     LLMAccountError,
     LLMClientError,
@@ -194,6 +196,13 @@ _LONG_TTL_KEEPALIVE_S = 60 * 60 - PING_LEAD_S
 # The output ceiling of a prefill-only request (the keep-alive's ping): the answer is discarded.
 _PREFILL_ONLY_MAX_TOKENS = 1
 
+# The native codec (NATIVE_PROJECT_HISTORY_RFC §3.3). The version changes whenever what the codec builds changes for
+# the same inputs (the head's shape, the item encoding): a session opened by another version is another build.
+CLAUDE_NATIVE_CODEC = "claude.messages/1"
+# Every breakpoint of a native request: one TTL, one hour (a project session lives longer than five minutes between
+# turns). Placed by `_generate_native` at send; never stored.
+_NATIVE_BREAKPOINT = {"type": "ephemeral", "ttl": "1h"}
+
 
 class ClaudeAdapter(LLMPort):
     """
@@ -298,6 +307,7 @@ class ClaudeAdapter(LLMPort):
         max_context_window=1000000,  # model-dependent: sonnet-4-6 1M (verified via API + empirical 224K req, no beta header); haiku-4-5/opus 200K. Declarative only — not consumed for truncation.
         native_grounding=True,  # web_search_20250305 built-in tool
         schema_reaches_model_with_tools=False,  # `deliver_response(response: string)` carries the answer
+        native_codec=CLAUDE_NATIVE_CODEC,
     )
 
     def __init__(self, api_key: str, performance_model: Optional[str] = None):
@@ -323,6 +333,8 @@ class ClaudeAdapter(LLMPort):
             }
 
     async def generate_content(self, request: LLMRequest) -> LLMResponse:
+        if request.native_session is not None:
+            return await self._generate_native(request, request.native_session)
         model_name = request.model_name
         system_instruction = request.system_instruction
         messages = request.messages
@@ -365,17 +377,8 @@ class ClaudeAdapter(LLMPort):
         if cache_config and cache_config.enabled and cache_config.lifetime == CacheLifetime.LONG:
             cache_marker = {"type": "ephemeral", "ttl": "1h"}
         if cache_config and cache_config.enabled and system_instruction:
-            if PROMPT_CACHE_BOUNDARY in system_instruction:
-                static_part, dynamic_part = system_instruction.split(PROMPT_CACHE_BOUNDARY, 1)
-                static_text = static_part.strip()
-                dynamic_text = dynamic_part.strip()
-                system_parts = [
-                    {"type": "text", "text": static_text, "cache_control": dict(cache_marker)},
-                ]
-                if dynamic_text:
-                    system_parts.append({"type": "text", "text": dynamic_text})
-            else:
-                system_parts = [{"type": "text", "text": system_instruction, "cache_control": dict(cache_marker)}]
+            system_parts = self._system_blocks(system_instruction)
+            system_parts[0]["cache_control"] = dict(cache_marker)
         else:
             # Empty or None system_instruction → no system parts.
             # Claude API rejects empty text content blocks (400 invalid_request_error).
@@ -510,63 +513,8 @@ class ClaudeAdapter(LLMPort):
         else:
             request_timeout = request.timeout
 
-            async def _attempt(kwargs: dict) -> Any:
-                """Run one streamed request, mapping SDK errors to typed LLMError."""
-                async def _do_stream() -> Any:
-                    async with self.client.messages.stream(**kwargs) as stream:
-                        return await stream.get_final_message()
-                try:
-                    if request_timeout:
-                        return await asyncio.wait_for(_do_stream(), timeout=request_timeout)
-                    return await _do_stream()
-                except asyncio.TimeoutError as e:
-                    # Wall-clock budget from request.timeout exhausted.
-                    raise LLMTimeoutError(f"request timeout after {request_timeout}s") from e
-                except anthropic.APITimeoutError as e:
-                    # SDK-level timeout (default httpx read=120s when request.timeout is None).
-                    raise LLMTimeoutError(str(e)) from e
-                except anthropic.RateLimitError as e:
-                    raise LLMRateLimitError(str(e), http_status=429) from e
-                except anthropic.APIConnectionError as e:
-                    raise LLMNetworkError(str(e)) from e
-                except anthropic.APIStatusError as e:
-                    status = getattr(e, "status_code", None)
-                    # overloaded_error (HTTP 529) frequently arrives mid-stream as an SSE
-                    # error event — the connection already returned 200, so the SDK builds
-                    # an APIStatusError with status_code unset. Detect it by type (mirrors
-                    # ClaudeDeepResearchRunnerAgent._call_with_overload_retry) so it still
-                    # classifies as a transient server error and triggers provider failover
-                    # via FAILOVER_TRIGGER_TYPES, instead of bubbling raw and degrading
-                    # Smart → Quick.
-                    if status == 529 or "overloaded_error" in str(e):
-                        raise LLMServerError(str(e), http_status=529) from e
-                    if status == 503:
-                        raise LLMUnavailableError(str(e), http_status=503) from e
-                    if isinstance(status, int) and 500 <= status < 600:
-                        raise LLMServerError(str(e), http_status=status) from e
-                    # Grammar compilation timeout: a 400 by HTTP status, but a
-                    # transient SERVER-side fault — Anthropic's constrained-decoding
-                    # grammar compiler timed out building the response_schema, not a
-                    # malformed request. Classify as a failover trigger (like the
-                    # overloaded_error case above) so Smart is served by another
-                    # provider instead of failing terminally. A chronic recurrence
-                    # accumulates provider failures and trips the breaker, which
-                    # alerts — so we recover transients silently and escalate only
-                    # the persistent case, rather than masking it.
-                    if status == 400 and "Grammar compilation timed out" in str(e):
-                        raise LLMServerError(str(e), http_status=status) from e
-                    # 4xx (non-429) → deterministic client error. Not a failover trigger;
-                    # surfaces immediately + alerts. An account-level one (credit balance,
-                    # billing) is LLMAccountError: the same status as a refusal of the
-                    # request, but not about the request (drive indexer: an outage).
-                    if isinstance(status, int) and 400 <= status < 500:
-                        if _is_account_error(e):
-                            raise LLMAccountError(str(e), http_status=status) from e
-                        raise LLMClientError(str(e), http_status=status) from e
-                    raise
-
             try:
-                response = await _attempt(create_kwargs)
+                response = await self._stream_once(create_kwargs, request_timeout)
             except (LLMServerError, LLMUnavailableError) as e:
                 # Same-provider model fallback: a transient/capacity error on a brand-new
                 # model (Sonnet 5) retries once on the next model down (Opus 5.5 → Sonnet 5.5, Sonnet → previous Sonnet) before the request
@@ -600,10 +548,65 @@ class ClaudeAdapter(LLMPort):
                 else:
                     create_kwargs.pop("output_config", None)
                 create_kwargs.update(fallback_params)
-                response = await _attempt(create_kwargs)
+                response = await self._stream_once(create_kwargs, request_timeout)
             llm_response = self._parse_response(response, deliver_path=deliver_path)
 
         return llm_response
+
+    async def _stream_once(self, kwargs: dict, request_timeout: Optional[int]) -> Any:
+        """Run one streamed request, mapping SDK errors to typed LLMError."""
+        async def _do_stream() -> Any:
+            async with self.client.messages.stream(**kwargs) as stream:
+                return await stream.get_final_message()
+        try:
+            if request_timeout:
+                return await asyncio.wait_for(_do_stream(), timeout=request_timeout)
+            return await _do_stream()
+        except asyncio.TimeoutError as e:
+            # Wall-clock budget from request.timeout exhausted.
+            raise LLMTimeoutError(f"request timeout after {request_timeout}s") from e
+        except anthropic.APITimeoutError as e:
+            # SDK-level timeout (default httpx read=120s when request.timeout is None).
+            raise LLMTimeoutError(str(e)) from e
+        except anthropic.RateLimitError as e:
+            raise LLMRateLimitError(str(e), http_status=429) from e
+        except anthropic.APIConnectionError as e:
+            raise LLMNetworkError(str(e)) from e
+        except anthropic.APIStatusError as e:
+            status = getattr(e, "status_code", None)
+            # overloaded_error (HTTP 529) frequently arrives mid-stream as an SSE
+            # error event — the connection already returned 200, so the SDK builds
+            # an APIStatusError with status_code unset. Detect it by type (mirrors
+            # ClaudeDeepResearchRunnerAgent._call_with_overload_retry) so it still
+            # classifies as a transient server error and triggers provider failover
+            # via FAILOVER_TRIGGER_TYPES, instead of bubbling raw and degrading
+            # Smart → Quick.
+            if status == 529 or "overloaded_error" in str(e):
+                raise LLMServerError(str(e), http_status=529) from e
+            if status == 503:
+                raise LLMUnavailableError(str(e), http_status=503) from e
+            if isinstance(status, int) and 500 <= status < 600:
+                raise LLMServerError(str(e), http_status=status) from e
+            # Grammar compilation timeout: a 400 by HTTP status, but a
+            # transient SERVER-side fault — Anthropic's constrained-decoding
+            # grammar compiler timed out building the response_schema, not a
+            # malformed request. Classify as a failover trigger (like the
+            # overloaded_error case above) so Smart is served by another
+            # provider instead of failing terminally. A chronic recurrence
+            # accumulates provider failures and trips the breaker, which
+            # alerts — so we recover transients silently and escalate only
+            # the persistent case, rather than masking it.
+            if status == 400 and "Grammar compilation timed out" in str(e):
+                raise LLMServerError(str(e), http_status=status) from e
+            # 4xx (non-429) → deterministic client error. Not a failover trigger;
+            # surfaces immediately + alerts. An account-level one (credit balance,
+            # billing) is LLMAccountError: the same status as a refusal of the
+            # request, but not about the request (drive indexer: an outage).
+            if isinstance(status, int) and 400 <= status < 500:
+                if _is_account_error(e):
+                    raise LLMAccountError(str(e), http_status=status) from e
+                raise LLMClientError(str(e), http_status=status) from e
+            raise
 
     def _model_dependent_params(
         self,
@@ -795,6 +798,174 @@ class ClaudeAdapter(LLMPort):
                 cache_creation_1h_tokens=total_cache_creation_1h,
             ),
         )
+
+    # ====================================================================
+    # Native sessions (NATIVE_PROJECT_HISTORY_RFC §3.1-§3.3)
+    # ====================================================================
+
+    def open_native_session(self, request: LLMRequest) -> NativeSession:
+        """The head of a native session: the request's system blocks, tools (with the synthesized `deliver_response`
+        on the deliver path), thinking, effort, tool choice and output format, exactly as `generate_content` builds
+        them for an ordinary request, without any cache marker. Grounding is refused: its pause-turn loop and server
+        tools have no place in a stored session."""
+        if request.use_grounding:
+            raise ValueError("a native Claude session takes no grounding")
+        if request.automatic_function_calling and request.automatic_function_calling.mode:
+            raise ValueError("Claude does not support automatic function calling (native tools)")
+        model_name = request.model_name
+        tools = self._convert_tools(request.tools) if request.tools else []
+        deliver_path = isinstance(request.response_schema, dict) and bool(tools)
+        if deliver_path and not any(t.get("name") == self.DELIVER_RESPONSE_TOOL_NAME for t in tools):
+            tools = tools + [copy.deepcopy(_DELIVER_RESPONSE_TOOL)]
+        params: Dict[str, Any] = {
+            "model": model_name,
+            "system": self._system_blocks(request.system_instruction) if request.system_instruction else [],
+            "tools": tools,
+        }
+        params.update(self._model_dependent_params(
+            model_name, request.thinking or None, force_tool_use=bool(request.force_tool_use and tools),
+        ))
+        if isinstance(request.response_schema, dict) and not deliver_path:
+            output_config = params.get("output_config") or {}
+            output_config["format"] = {
+                "type": "json_schema",
+                "schema": _make_strict(_nullable_to_union(request.response_schema)),
+            }
+            params["output_config"] = output_config
+        digest_source = {
+            "codec": CLAUDE_NATIVE_CODEC,
+            "tools": tools,
+            "format": (params.get("output_config") or {}).get("format"),
+        }
+        return NativeSession(
+            codec=CLAUDE_NATIVE_CODEC,
+            head={"params": params, "deliver_path": deliver_path},
+            build_digest=hashlib.sha256(
+                json.dumps(digest_source, sort_keys=True, ensure_ascii=False).encode("utf-8")
+            ).hexdigest(),
+        )
+
+    async def _generate_native(self, request: LLMRequest, session: NativeSession) -> LLMResponse:
+        """A native request: the head and the stored items as stored, then `request.messages` encoded once.
+
+        Breakpoints are placed here, on copies: the head's first system block and the last block of the last two user
+        messages (a request-local message is skipped: nothing re-sends it), every one `_NATIVE_BREAKPOINT`. No
+        same-provider model fallback: another model cannot continue the session. The answer's `native_items` are the
+        encoded new messages (no markers) and the assistant message of the whole output, every block kept."""
+        if session.codec != CLAUDE_NATIVE_CODEC:
+            raise ValueError(f"ClaudeAdapter cannot send a {session.codec} session")
+        params = copy.deepcopy(session.head["params"])
+        if request.model_name != params["model"]:
+            raise ValueError(
+                f"a native session runs on its head's model {params['model']}, not {request.model_name}"
+            )
+        has_format = "format" in (params.get("output_config") or {})
+        new_items = await self._encode_native(request.messages, drop_citations=has_format)
+        local = {len(session.items) + i for i, m in enumerate(request.messages) if m.request_local}
+        messages = self._native_breakpoints([*session.items, *new_items], skip=local)
+        system = params.pop("system")
+        if system:
+            system = [{**system[0], "cache_control": dict(_NATIVE_BREAKPOINT)}, *system[1:]]
+        max_tokens = request.max_tokens if request.max_tokens else 16_000
+        if request.prefill_only:
+            max_tokens = _PREFILL_ONLY_MAX_TOKENS
+        create_kwargs: Dict[str, Any] = dict(
+            extra_headers={"anthropic-beta": "prompt-caching-2024-07-31"},
+            max_tokens=max_tokens,
+            system=system,
+            messages=messages,
+            **params,
+        )
+        self._diagnose_tool_pairing(messages)
+        logger.info(
+            "[ClaudeAdapter] event=native_request model=%s stored_items=%s new_items=%s",
+            params["model"], len(session.items), len(new_items),
+        )
+        response = await self._stream_once(create_kwargs, request.timeout)
+        llm_response = self._parse_response(response, deliver_path=bool(session.head.get("deliver_path")))
+        output = {"role": "assistant", "content": [b.model_dump(mode="json", exclude_none=True) for b in response.content]}
+        return llm_response.model_copy(update={"native_items": [*new_items, output]})
+
+    async def _encode_native(self, messages: List[Message], drop_citations: bool) -> List[Dict[str, Any]]:
+        """This call's new domain messages as Claude messages, one each, with no marker: text, tool results (by the
+        provider's own `tool_use_id`, never searched or minted) and files (a file after a tool result nests in it, as
+        on the ordinary path). Only user messages: a model output enters a session only as the provider returned it."""
+        encoded: List[Dict[str, Any]] = []
+        for msg in messages:
+            if msg.role != "user":
+                raise ValueError(f"a native request's new messages are user messages, not {msg.role}")
+            blocks: List[Dict[str, Any]] = []
+            last_tool_result: Optional[Dict[str, Any]] = None
+            for part_idx, part in enumerate(msg.parts):
+                if part.text:
+                    blocks.append({"type": "text", "text": part.text})
+                    last_tool_result = None
+                elif part.tool_call:
+                    raise ValueError("a native request's new messages carry no tool call")
+                elif part.tool_response:
+                    tool_use_id = part.tool_response.get("tool_use_id")
+                    if not tool_use_id:
+                        raise ValueError(f"tool result '{part.tool_response.get('name')}' has no tool_use_id")
+                    last_tool_result = {
+                        "type": "tool_result",
+                        "tool_use_id": tool_use_id,
+                        "content": str(part.tool_response["response"]),
+                    }
+                    blocks.append(last_tool_result)
+                elif part.file_data:
+                    block = await self._build_file_content_block(part.file_data, part_idx)
+                    if block is None:
+                        continue
+                    if last_tool_result is not None:
+                        self._nest_file_block(last_tool_result, block)
+                    else:
+                        blocks.append(block)
+            if not blocks:
+                raise ValueError("a native request's new message has no content")
+            encoded.append({"role": "user", "content": blocks})
+        if drop_citations:
+            _drop_document_citations(encoded)
+        return encoded
+
+    @staticmethod
+    def _native_breakpoints(messages: List[Dict[str, Any]], skip: Set[int]) -> List[Dict[str, Any]]:
+        """`messages` with `_NATIVE_BREAKPOINT` on the last block of the last two user messages not in `skip` (the
+        rolling pair: the previous request's last user message is this one's second-to-last, so the pair always lands
+        on bytes the previous request wrote). The marked messages and blocks are copies; the stored dicts are never
+        touched."""
+        marked = list(messages)
+        users = [i for i, m in enumerate(marked) if m.get("role") == "user" and i not in skip]
+        for i in users[-2:]:
+            content = marked[i].get("content")
+            if not isinstance(content, list) or not content:
+                continue
+            last = {**content[-1], "cache_control": dict(_NATIVE_BREAKPOINT)}
+            marked[i] = {**marked[i], "content": [*content[:-1], last]}
+        return marked
+
+    @staticmethod
+    def _system_blocks(system_instruction: str) -> List[Dict[str, Any]]:
+        """The system prompt as Claude text blocks, without markers: split at `PROMPT_CACHE_BOUNDARY` into the static
+        block (first) and the dynamic one (omitted when empty); unsplit when the prompt has no boundary."""
+        if PROMPT_CACHE_BOUNDARY not in system_instruction:
+            return [{"type": "text", "text": system_instruction}]
+        static_part, dynamic_part = system_instruction.split(PROMPT_CACHE_BOUNDARY, 1)
+        blocks = [{"type": "text", "text": static_part.strip()}]
+        dynamic_text = dynamic_part.strip()
+        if dynamic_text:
+            blocks.append({"type": "text", "text": dynamic_text})
+        return blocks
+
+    @staticmethod
+    def _nest_file_block(tool_result: Dict[str, Any], block: Dict[str, Any]) -> None:
+        """Put a file block into the tool_result it belongs to. Anthropic requires the tool_result blocks that answer
+        a parallel tool_use turn to be contiguous at the start of the user message, so a file returned by a tool goes
+        inside its tool_result's content (a list of text/image blocks) instead of beside it."""
+        existing = tool_result["content"]
+        if isinstance(existing, str):
+            existing = [{"type": "text", "text": existing}] if existing else []
+            tool_result["content"] = existing
+        existing.append(block)
 
     def supports_caching(self) -> bool:
         return True
@@ -1111,11 +1282,7 @@ class ClaudeAdapter(LLMPort):
                         # 400s ("tool_use ids ... without tool_result blocks immediately
                         # after"). Nest the file INTO its owning tool_result.content
                         # instead (Anthropic accepts a list of text/image blocks there).
-                        existing = last_tool_result["content"]
-                        if isinstance(existing, str):
-                            existing = [{"type": "text", "text": existing}] if existing else []
-                            last_tool_result["content"] = existing
-                        existing.append(block)
+                        self._nest_file_block(last_tool_result, block)
                     else:
                         content_parts.append(block)
 

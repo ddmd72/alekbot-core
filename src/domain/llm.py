@@ -15,6 +15,8 @@ from enum import Enum
 from typing import List, Any, Optional, Dict
 from pydantic import BaseModel, ConfigDict, Field
 
+from .native_session import NativeSession
+
 
 # Prompt cache boundary marker — used by prompt assembly and LLM adapters.
 PROMPT_CACHE_BOUNDARY = "<!-- CACHE_BOUNDARY -->"
@@ -280,6 +282,9 @@ class ProviderCapabilities(BaseModel):
     supports_reasoning: bool = False  # Extended reasoning / thinking mode
     # False when, with tools offered, the response is delivered through a terminal tool whose argument is one string, so the response schema never reaches the model
     schema_reaches_model_with_tools: bool = True
+    # The adapter's native codec (NATIVE_PROJECT_HISTORY_RFC §3.2-§3.3): it opens a `NativeSession`, takes one on a
+    # request and returns the call's canonical wire items. None: no native mode.
+    native_codec: Optional[str] = None
 
 
 class LLMRequest(BaseModel):
@@ -332,6 +337,11 @@ class LLMRequest(BaseModel):
     # The orchestrator's key for this execution attempt (SYSTEM_TURN_FINGERPRINT_RFC §4.8): the Claude and Gemini
     # adapters key the turn anchor with it. None (specialists, consolidation, Lelik) = no keying. Never in a repr.
     turn_key: Optional[str] = Field(default=None, repr=False)
+    # A native request (NATIVE_PROJECT_HISTORY_RFC §3.2): the session's head and stored items, sent as stored, then
+    # `messages` (this call's new domain inputs only) rendered once by the adapter. The head replaces the request's
+    # system instruction, tools, response format, model settings and cache config; no breakpoint comes from it. The
+    # adapter refuses a session of another codec. None: an ordinary request, unchanged.
+    native_session: Optional[NativeSession] = Field(default=None, repr=False)
 
 
 class FinishReason(str, Enum):
@@ -373,6 +383,35 @@ class LLMResponse(BaseModel):
     # primary answered. A safety block the fallback returns as a response is then the fallback's verdict, not the
     # primary's (USER_DRIVE_INDEXING_RFC §25.4.6, review M2).
     served_by_fallback: Optional[str] = None
+    # A native request's answer (NATIVE_PROJECT_HISTORY_RFC §3.2): the canonical wire items this call appended to the
+    # session, in order: its new inputs as sent (without breakpoints), then the model's whole output. None on an
+    # ordinary request.
+    native_items: Optional[List[Dict[str, Any]]] = Field(default=None, repr=False)
+
+
+def tool_results_message(tool_results: List[Any]) -> Message:
+    """The user message that answers one batch of tool calls, in the order the calls were made.
+
+    Each entry is (ToolCall, result_string) or (ToolCall, result_string, file_data), where file_data is one file dict or
+    a list of them (several vision files of one tool result, in order: one file part each, right after its
+    tool_response). The provider's call id rides on the tool_response as `tool_use_id`.
+    """
+    tool_parts: List[MessagePart] = []
+    for entry in tool_results:
+        tc, result_str = entry[0], entry[1]
+        file_data = entry[2] if len(entry) > 2 else None
+        # Carry the originating tool_use id explicitly so adapters never have to
+        # re-derive it. `thought_signature` holds the provider's tool-call id
+        # (e.g. Claude's tool_use block id, set in the adapter's _parse_response).
+        # Re-deriving it downstream by name search is fragile when many same-named
+        # calls (delegate_to_specialist) repeat across turns / fan out in parallel.
+        tool_response = {"name": tc.name, "response": {"result": result_str}}
+        if tc.thought_signature:
+            tool_response["tool_use_id"] = tc.thought_signature
+        tool_parts.append(MessagePart(tool_response=tool_response))
+        files = file_data if isinstance(file_data, list) else [file_data] if file_data else []
+        tool_parts.extend(MessagePart(file_data=f) for f in files if f)
+    return Message(role="user", parts=tool_parts)
 
 
 def build_tool_turn(response: "LLMResponse", tool_results: List[Any]) -> List[Message]:
@@ -391,30 +430,14 @@ def build_tool_turn(response: "LLMResponse", tool_results: List[Any]) -> List[Me
     Returns:
         List of Message objects to append to the conversation history.
     """
-    messages: List[Message] = [
+    return [
         Message(
             role="model",
             parts=[MessagePart(tool_call=tc) for tc in response.tool_calls],
             raw_content=response.raw_content,
         ),
+        tool_results_message(tool_results),
     ]
-    tool_parts: List[MessagePart] = []
-    for entry in tool_results:
-        tc, result_str = entry[0], entry[1]
-        file_data = entry[2] if len(entry) > 2 else None
-        # Carry the originating tool_use id explicitly so adapters never have to
-        # re-derive it. `thought_signature` holds the provider's tool-call id
-        # (e.g. Claude's tool_use block id, set in the adapter's _parse_response).
-        # Re-deriving it downstream by name search is fragile when many same-named
-        # calls (delegate_to_specialist) repeat across turns / fan out in parallel.
-        tool_response = {"name": tc.name, "response": {"result": result_str}}
-        if tc.thought_signature:
-            tool_response["tool_use_id"] = tc.thought_signature
-        tool_parts.append(MessagePart(tool_response=tool_response))
-        files = file_data if isinstance(file_data, list) else [file_data] if file_data else []
-        tool_parts.extend(MessagePart(file_data=f) for f in files if f)
-    messages.append(Message(role="user", parts=tool_parts))
-    return messages
 
 
 # Correction message for the one retry after a RECITATION block. Not a system prompt and

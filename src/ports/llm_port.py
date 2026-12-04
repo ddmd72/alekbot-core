@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 from typing import Any, Optional, Tuple, TYPE_CHECKING
 from pydantic import BaseModel, ConfigDict
 from ..domain.native_format import NativeFormat
+from ..domain.native_session import NativeSession
 from ..domain.user import PerformanceTier
 
 if TYPE_CHECKING:
@@ -97,6 +98,16 @@ class LLMPort(ABC):
         no ping), and the answer is a static property of the provider. Adapters override it; proxies forward it.
         """
         return None
+
+    def open_native_session(self, request: LLMRequest) -> NativeSession:
+        """The head of a new native session built from `request` (NATIVE_PROJECT_HISTORY_RFC §3.1): the wire system
+        value, the wire tools and the response format, the model and its thinking setting, as this adapter's codec
+        sends them; no items, no model call. `request.messages` is not read: the first call sends them.
+
+        Concrete and synchronous, like `native_formats`: an adapter whose `ProviderCapabilities.native_codec` is None
+        has no native mode, and this default refuses. Adapters with a codec override it; proxies forward it.
+        """
+        raise NotImplementedError(f"{type(self).__name__} has no native codec")
 
     @abstractmethod
     def get_model_for_tier(self, tier: PerformanceTier) -> str:
