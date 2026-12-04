@@ -252,6 +252,30 @@ class TestTheRequestIsTheOwnerTurnsPrefix:
         assert thread not in turns_block
         assert llm.unanswered == 0 and llm.pending() == 0
 
+    async def test_the_turns_block_numbers_the_turns_in_the_order_the_history_shows_them(self, world):
+        """A background turn stored while an owner turn ran has the lower seq, but the owner turn (its history mark
+        below that seq) comes first in the history; the turns block follows the history, so `keep` and `off_topic`
+        name the turn the model read at that place."""
+        await world.owner_turn("Plan topic beta")
+        started = await world.sessions.mark_owner_turn_start("u1", SLUG)
+        await world.sessions.append_background_turn("u1", SLUG, turn_id="t5", text="Reminder run two",
+                                                    tool_activity="", answer="Checked.", prompt_tokens=None)
+        late = await world.sessions.append_owner_turn(
+            "u1", SLUG, turn_id="t6", started_at=started, text="Plan topic gamma", tool_activity="",
+            answer="Planned.", prompt_tokens=None, history_mark=5)
+        assert late is not None and late.seq == 6 and await world.seqs() == [1, 2, 3, 4, 5, 6]
+        llm = ScriptedLLM([envelope(FOLD)])
+        response, _ = await run_fold(world, llm)
+        assert response.status == AgentStatus.SUCCESS
+        [fold] = llm.requests
+        turns_block = final_text(fold).split("turns {\n", 1)[1].split("\n}", 1)[0]
+        assert [line.strip().split(" · ")[0] for line in turns_block.split("\n")] == ["1", "2", "3", "4", "6", "5"]
+        said = ["".join(p.text or "" for p in m.parts) for m in fold.messages[:-1]]
+        gamma = next(i for i, t in enumerate(said) if "Plan topic gamma" in t)
+        two = next(i for i, t in enumerate(said) if "Reminder run two" in t)
+        assert gamma < two
+        assert llm.unanswered == 0 and llm.pending() == 0
+
     async def test_the_provider_is_resolved_like_smarts_project_turn(self, world):
         await world.owner_turn()
         llm = ScriptedLLM([envelope(FOLD)])

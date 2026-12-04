@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, 
 from ..domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentResponse
 from ..domain.complexity_settings import ComplexitySettings
 from ..domain.llm import PROMPT_CACHE_BOUNDARY, CacheLifetime, LLMRequest, LLMResponse, Message, MessagePart, UsageMetadata
-from ..domain.project import ProjectSession, RequestFrame, generation_history, is_valid_slug
+from ..domain.project import ProjectSession, RequestFrame, generation_history, history_order, is_valid_slug
 from ..domain.project_spend import ProjectBillingTag, ProjectSpendKind
 from ..domain.project_fold import FoldOutput, parse_fold_output
 from ..domain.project_fold_request import (
@@ -213,7 +213,9 @@ class ProjectFoldAgent(BaseAgent):
                   live_state: Optional[str], frame: RequestFrame, instruction: str, key: str) -> List[Message]:
         """The folded turns as Smart renders the history, then the one final message."""
         wanted = set(seqs)
-        turns = [t for t in session.turns if t.seq in wanted]
+        # In the history's order (an owner turn before the turns stored while it ran): the turns block below numbers
+        # them in the order the model reads them above it, so `keep` and `off_topic` name the turn the model saw.
+        turns = history_order([t for t in session.turns if t.seq in wanted])
         missing = sorted(wanted - {t.seq for t in turns})
         if missing:
             raise _FoldFailure(FOLD_TURNS_MISSING, f"turns {missing} are not in the session")
