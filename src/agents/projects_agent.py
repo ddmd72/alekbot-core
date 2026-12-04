@@ -47,7 +47,13 @@ from ..domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentResponse
 from ..domain.external_task_entry import TaskEntry, task_entry
 from ..domain.llm import PROMPT_CACHE_BOUNDARY, LLMRequest, LLMResponse, Message, MessagePart, ToolCall
 from ..domain.project_draft_receipt import PROJECT_DRAFT_DELIVERY
-from ..domain.project_inbox_sending import QUOTED_OWNER_WORDS_FIELD, InboxSender, inbox_sender, is_background_run
+from ..domain.project_inbox_sending import (
+    QUOTED_OWNER_WORDS_FIELD,
+    InboxSender,
+    inbox_sender,
+    is_background_run,
+    project_room,
+)
 from ..domain.project_management_texts import (
     ANSWER_CUT,
     ANSWER_CUT_BEFORE_ANY_TOOL,
@@ -222,6 +228,9 @@ class ProjectsAgent(BaseAgent):
             return AgentResponse.failure(task_id=message.task_id, agent_id=self.agent_id, error=EMPTY_INSTRUCTION)
         platform, channel_id, channel_type = turn_channel(context)
         run_kind = run_place_kind(context)
+        if run_kind is None and platform != SLACK and project_room(context, user_id) is not None:
+            # Off Slack only the owner's primary chat is served, and a project's turn is never his primary chat.
+            return self._unavailable(message, "not_slack")
 
         async def read_place() -> Optional[ProjectPlace]:
             if run_kind is not None:     # a call or a background run: no channel decides anything

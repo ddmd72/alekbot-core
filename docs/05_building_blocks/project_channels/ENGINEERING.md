@@ -758,7 +758,8 @@ cap stayed held 30 minutes and "come with the next message" was false); the port
 adapter on the evaluating fake in tests (no separate in-memory class). S3: a background run with no `turn_id` and no
 fire key (the daily email review) keys its items by `<run_origin>:<specialist task id>` (the RFC names no turn id for
 it); `withdraw_inbox_item` is also offered in another project's channel (the owner's own turn); a Telegram chat that is
-not the owner's primary answers `ANSWER_UNAVAILABLE_TURN` as before; an item marked as the owner's words is keyed by its
+not the owner's primary answers `ANSWER_UNAVAILABLE_TURN` as before (a project's turn off Slack before the place is
+read, since a workroom is never the primary chat); an item marked as the owner's words is keyed by its
 quote (RFC §4.3), so a second item in the same run resting on the same quote is "already sent", not stored.
 
 ## Invariants and traps
