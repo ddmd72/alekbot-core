@@ -180,7 +180,7 @@ so "say it in the main chat, the bot puts it in the project" keeps working until
 
 | Field | Set by | Meaning |
 |---|---|---|
-| `item_id` | code | the document id: a hash of (sender turn id, slug, checked quoted words; for an item with none, its normalized text) |
+| `item_id` | code | the document id: a hash of (sender turn id, slug, the checked quoted words when there are any, the normalized text) |
 | `user_id`, `account_id` | code | the owner, from the run's context |
 | `addressee` | code | `{kind: "project", ref: <slug>}` (the bus shape, §4.8) |
 | `source` | code | `{kind: main_chat \| project \| voice \| background, ref, turn_id}`: `ref` is the sending project's slug (a workroom, or a background run in one) or the run's `run_origin` (background) |
@@ -201,8 +201,12 @@ so "say it in the main chat, the bot puts it in the project" keeps working until
   the handler puts on the context under its own key (`OWNER_TEXT_KEY`, from `context.text`): never in
   `current_message_parts`, whose code-written parts would let a quote of a label pass. Not found: the item is stored as
   `sender_judgement` and the result says so (a paraphrase must not lose the owner's item).
-- `voice` (`is_voice_call`): `owner_words` (A2), with `quoted_owner_words` = the relayed request itself, the run's
-  `current_message_parts` text that the gateway set (`alek_gateway_agent.py:109`), copied by code.
+- `voice` (`is_voice_call`): `owner_words` (A2), with `quoted_owner_words` = only the owner's own lines on the call: the
+  last two runs of `user`-role exchanges of the structured call context (a run ends where a line not his begins: the
+  request that started this errand and his answer to Lelik's offer to pass it on, or the one run when there is one; at
+  most `CALL_OWNER_WORDS_MAX_CHARS`, its end kept), which the Alek gateway joins in code and puts on the routed
+  run's context (`CALL_OWNER_WORDS_KEY`, `voice_errand.call_owner_words`); with no line of his, Lelik's request alone
+  (timestamp stripped), still as his words. Lelik's lines, the gateway's header and caveat and "Lelik's note" never count.
 - `background` (a `notify` run: `run_origin` starts with `background:`): always `sender_judgement`, never a quote (A4).
 
 **Storage.** A subcollection of the project record, `{prefix}projects/{user_id}:{slug}/project_inbox/{item_id}`, beside
@@ -224,6 +228,8 @@ in the database, so a generic name would expire any other store's `inbox` too.
 
 **Dedup.** The id makes a retry (the engine's, the coordinator's, the specialist re-calling) one item; the result of
 every send lists the items this turn already sent to that project, so the model does not send one twice in other words.
+The id holds the normalized text beside the quote, so two different items resting on one quote stay two items, the same
+text sent twice in a turn is stored once, and a resend of an item withdrawn earlier in the turn is not sent again.
 
 ### 4.4 Sending: through the projects specialist
 

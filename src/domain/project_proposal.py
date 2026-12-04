@@ -64,6 +64,8 @@ class ProjectPlaceKind(str, Enum):
     PROJECT = "project"      # the owner's project channel (`slug` names it)
     UNBOUND = "unbound"      # a channel bound to nothing that passes every BIND check
     PRIMARY = "primary"      # the owner's primary chat
+    VOICE = "voice"          # the owner's request in a voice call, relayed (PROJECT_INBOX_RFC §4.4): sending only
+    BACKGROUND = "background"   # a run `notify` started (a reminder, the daily email review): sending only
 
 
 @dataclass(frozen=True)

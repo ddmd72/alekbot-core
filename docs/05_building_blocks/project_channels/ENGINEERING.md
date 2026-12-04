@@ -62,6 +62,7 @@ covers:
   src/ports/project_spend_recorder.py
   src/domain/project_inbox.py
   src/domain/project_inbox_texts.py
+  src/domain/project_inbox_sending.py
   src/ports/project_inbox_port.py
   src/adapters/firestore_project_inbox.py
   src/skills/projects/
@@ -509,7 +510,9 @@ The owner describes the work in words; the specialist proposes the whole setup a
 `ProjectsAgent` (`internal=True`, lazy, `NO_RETRY_POLICY`) is offered by Smart under its own gate (`_offer_projects`):
 the owner's interactive Slack turn, no call chain, and a place from `ProjectManagementService.place`: his project's
 channel (`PROJECT`), an unbound channel that passes every BIND check (`UNBOUND`, `bind_refusal` is None), or his
-primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself before any model call.
+primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself before any model call. For the inbox
+(§ 12 item 7) both gates also admit, decided first, the owner's request on a call (`VOICE`) and a run `notify` started
+(`BACKGROUND`), and the owner's primary chat on any platform.
 
 - **The prompt** (profile `projects`: `COGNITIVE_PROCESS_PROJECTS`, `LANG_MIRROR`, `OUTPUT_FORMAT_PROJECTS`; blueprint
   `projects_agent_v1` renders `policies`) carries the owner's response language: `LANG_MIRROR` is overridable, so his
@@ -692,15 +695,18 @@ RFC "Delta as built (2026-12-03, per-project spend, S6)". Display only: no cap, 
 1. **The tag.** `domain/project_spend.py`: `ProjectBillingTag(user_id, slug, kind)`, kind `turn`, `fold` or
    `keepalive`, held in a ContextVar beside the TokenLedger's. `BaseAgent.process` opens `project_billing_scope` outside
    the ledger scope, with the tag `_project_billing_tag(message)` resolves: by default `turn` when the context's
-   `history_session_id` parses as a project session id (`parse_project_session_id`), else None. `ProjectFoldAgent` and
+   `history_session_id` parses as a project session id (`parse_project_session_id`), else `turn` of the project the
+   context's `project_run_slug` names (set by `notify` whenever it runs a project's own work, § 12), else None.
+   `ProjectFoldAgent` and
    `ProjectKeepaliveAgent` override it (the payload's slug, the context's user; `fold`, `keepalive`).
 2. **Inheritance.** A tag already current is kept: a specialist delegated from a project turn (awaited inline, or
    gathered: a Task copies the context) records under the turn's tag whatever its own context says, and the scope's
    `reset` keeps an inline execution's tag from leaking to its caller. Every turn in the project's history carries the
    project id: the owner's and members' turns (the chat handler, § 1) and every background run delivered into the
    workroom (`UserNotificationService.notify` sets `history_session_id` for a project's own reminder and for any run
-   whose channel is a workroom, the draft event's included). A background run delivered elsewhere (a project reminder
-   whose project has no channel, a draft event answered in the main chat) is main-chat work and has no tag.
+   whose channel is a workroom, the draft event's included). A project reminder whose project has no channel fires in
+   the main chat and is still that project's `turn` spend (`project_run_slug`); any other background run delivered
+   elsewhere (a draft event answered in the main chat) is main-chat work and has no tag.
 3. **Recording.** `BaseAgent._flush_billing` records the execution's cost to the account (`QuotaService`, unchanged)
    and, under a tag, through `ProjectSpendRecorder.record(tag, cost, day)` (`ports/project_spend_recorder.py`; the day
    is today in UTC), whenever tokens accrued. Each execution flushes its own ledger, so nested executions never count
@@ -719,12 +725,12 @@ RFC "Delta as built (2026-12-03, per-project spend, S6)". Display only: no cap, 
    `get_project` (`ProjectManagementService.project_view`) adds `render_project_spend`, in every place except a channel
    bound to nothing.
 
-### 12. The inbox (PROJECT_INBOX_RFC, slices S1 and S2)
+### 12. The inbox (PROJECT_INBOX_RFC, slices S1, S2 and S3)
 
 `docs/10_rfcs/PROJECT_INBOX_RFC.md` is the design. Only a project's own channel writes its files, so what another
 place hands to a project waits in its inbox until the owner's next message there; nothing runs when it arrives. Built:
-the store and the delivery. Not built yet: sending (S3, the projects specialist's `send_to_project_inbox`), the board
-block in the main chat (S4) and the write gate (S5); until S3 nothing puts an item, so delivery is inert.
+the store, the delivery and the sending (item 7). Not built yet: the board block in the main chat (S4) and the write
+gate (S5).
 
 1. **The store.** `InboxItem` (`src/domain/project_inbox.py`: provenance set by code, state `new` → `taken` /
    `dropped`, `purge_after` = then + 30 days once it leaves `new`; the pure transitions `held`, `released`, `taken`,
@@ -766,11 +772,44 @@ block in the main chat (S4) and the write gate (S5); until S3 nothing puts an it
 6. **Waiting and closing.** `$project` status adds `PROJECT_INBOX_WAITING` (the count) only when items wait; a failed
    count leaves the line out. `close_project` calls `drop_all(project_closed)` after the close; a repeated close drops
    nothing more.
+7. **Sending (S3).** Through the projects specialist, never a Smart tool: Smart delegates `manage_project` with the
+   target and the item in `query` and the owner's words in the `context_schemas` field `quoted_owner_words`, which the
+   agent reads from the payload in code. Places (§ 8): `PRIMARY` (on any platform; off Slack with the reads and the
+   inbox only, `declarations(proposals=False)`) and `PROJECT` add `send_to_project_inbox` and `withdraw_inbox_item`;
+   two new `ProjectPlaceKind`s are decided before the platform and the place: `VOICE` (`task_entry` VOICE, chain exactly
+   `[*VOICE_CALL_CHAIN, projects_agent]`: `list_projects`, send, withdraw) and `BACKGROUND` (a run `notify` started,
+   `run_origin` `background:…`, chain exactly `[projects_agent]`: `list_projects` with the open projects' names only,
+   send). `UNBOUND` gets no sending. A run that cannot propose reads only where it is (no catalogue, no cost table).
+   The provenance is `domain/project_inbox_sending.py`, from the run's context alone (the tools have no source or
+   whose field): the source is `main_chat`, `project` (the sending project's slug: another project's channel, a
+   background run in a workroom, or a project's own reminder), `voice` or `background` (its `run_origin`); `owner_words`
+   only when the quote, normalised as a decision quote, is found in `OWNER_TEXT_KEY` (`MessageContext.text`, set by the
+   chat handler; never `current_message_parts`, whose labels would pass), on a call always, with only his own lines as
+   the quote (`CALL_OWNER_WORDS_KEY`: the Alek gateway joins his last two runs of `user`-role exchanges of the
+   structured call context, so a request followed by Lelik's offer and his "yes" keeps the request, or the one run when
+   there is one, or with none passes Lelik's request alone, capped at
+   `CALL_OWNER_WORDS_MAX_CHARS` with only the end kept; never the commission's header, caveat, Lelik's lines or note, nor
+   a model's quote), and never for a background run. `OWNER_TEXT_KEY` is taken before the handler writes a file prompt
+   or a transcription alert in the owner's place (a transcript stays his). The sending turn is `turn_id`, else
+   `run_fire_key`, else `<run_origin>:<task id>`. `ProjectManagementService.send_to_inbox` finds the target by an exact
+   name (near names listed in `PRIMARY` and `VOICE` only) and refuses a closed project, the room's own project (the
+   slug of `history_session_id`, else `project_run_slug`), an empty or over-long text, a file ref that is not a
+   workspace, drive or chat-file ref, and a project with `MAX_OPEN_ITEMS` waiting (`InboxSendRefused`, a `Tool note:`
+   result). The result names the item's label, how it is marked and why, where it waits and the items this turn sent
+   there; an id already stored and waiting answers "already sent", one withdrawn (or shown, or dropped at a close)
+   earlier in the turn answers "not sent again" (`render_inbox_not_resent`); a call's result says the item is withdrawn
+   by its label in the main chat. `withdraw_inbox_item` drops a `new` item by its label (`owner`). `match_projects` also
+   takes a list line's `Title (slug)` head copied whole. `notify` puts `project_run_slug` on every run passed `project_slug`.
 
 **As built, beside the RFC** (no behaviour of §4 changed): `take` names the turn (`turn_id`) and releases that turn's unshown holds (without it the items past the
 cap stayed held 30 minutes and "come with the next message" was false); the port has `list_open` (the export) and takes
 `now`; an item's "number" is the first 8 characters of its id (the RFC names no counter); the store is the Firestore
-adapter on the evaluating fake in tests (no separate in-memory class).
+adapter on the evaluating fake in tests (no separate in-memory class). S3: a background run with no `turn_id` and no
+fire key (the daily email review) keys its items by `<run_origin>:<specialist task id>` (the RFC names no turn id for
+it); `withdraw_inbox_item` is also offered in another project's channel (the owner's own turn); a Telegram chat that is
+not the owner's primary answers `ANSWER_UNAVAILABLE_TURN` as before (a project's turn off Slack before the place is
+read, since a workroom is never the primary chat); an item's id holds its normalised text beside the checked quote
+(RFC §4.3), so two different items resting on one quote are two items and the same text sent twice in a turn is one.
 
 ## Invariants and traps
 

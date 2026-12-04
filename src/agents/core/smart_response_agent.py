@@ -71,7 +71,9 @@ from ...domain.project import (
 from ...domain.project_inbox import (
     INBOX_SHOWN_METADATA_KEY, SHOW_MAX, InboxItem, InboxShown, items_from_context,
 )
+from ...domain.project_inbox_sending import is_background_run
 from ...domain.project_inbox_texts import INBOX_HEADER, inbox_lines, inbox_note
+from ...domain.project_proposal import ProjectPlaceKind
 from ...domain.project_prompt import project_turn_note_header
 from ...domain.project_turn_keys import (
     HISTORY_MARK_METADATA_KEY, HISTORY_NEXT_SEQ_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY,
@@ -1085,7 +1087,9 @@ class SmartResponseAgent(BaseAgent):
         """Whether this turn offers the projects specialist: the owner's own interactive turn on Slack (the proposal's
         button lives there), reached by nothing (no call chain), in a place where projects are managed: his project's
         channel (a project turn), or by `ProjectManagementService.place` an unbound channel that passes every BIND check
-        or his primary chat. A failed read offers nothing (logged). The specialist repeats the gate in code.
+        or his primary chat. For the project inbox (PROJECT_INBOX_RFC §4.4): the owner's request in a voice call (this
+        Smart is the one the call reaches, `_entry_chain_holds`), a run `notify` started (no call chain), and his
+        primary chat on any platform. A failed read offers nothing (logged). The specialist repeats the gate in code.
 
         A project turn offers it on every run, whatever started it: the tool list is part of the generation's one
         cached prefix (PROJECT_CHANNELS_RFC §5.3), and the specialist refuses a run that is not the owner's turn."""
@@ -1095,18 +1099,23 @@ class SmartResponseAgent(BaseAgent):
             return False
         if project_turn:
             return True
-        if (task_entry(context) is not TaskEntry.CHAT or context.get(AgentCoordinator.CALL_CHAIN_KEY)
-                or context.get("origin_platform") != "slack"):
+        entry = task_entry(context)
+        if entry is TaskEntry.VOICE:
+            return self._entry_chain_holds(message)
+        if is_background_run(context):
+            return not context.get(AgentCoordinator.CALL_CHAIN_KEY)
+        if entry is not TaskEntry.CHAT or context.get(AgentCoordinator.CALL_CHAIN_KEY):
             return False
+        platform = str(context.get("origin_platform") or "")
         metadata = context.get("metadata") or {}
         try:
             place = await self._project_management.place(
-                user_id, "slack", str(context.get("origin_channel_id") or ""),
+                user_id, platform, str(context.get("origin_channel_id") or ""),
                 str(metadata.get("channel_type") or "") if isinstance(metadata, dict) else "")
         except Exception as e:
             logger.warning("[SmartResponseAgent] project place not read; projects not offered: %s", type(e).__name__)
             return False
-        return place is not None
+        return place is not None and (platform == "slack" or place.kind is ProjectPlaceKind.PRIMARY)
 
     def _build_smart_response(
         self, result: DelegationResult, *, silence_allowed: bool = False,

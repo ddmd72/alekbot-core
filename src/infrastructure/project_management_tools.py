@@ -29,15 +29,24 @@ Public interface:
     make_propose_model_handler(propose) / make_propose_unbind_handler(propose)
     build_propose_close_declaration(place_kind) / make_propose_close_handler(propose)
     build_propose_rename_declaration(place_kind) / make_propose_rename_handler(propose)
+    build_send_to_project_inbox_declaration(place_kind) / make_send_to_project_inbox_handler(send)
+    build_withdraw_inbox_item_declaration() / make_withdraw_inbox_item_handler(withdraw)
+
+The inbox (docs/10_rfcs/PROJECT_INBOX_RFC.md §4.4): a project's files are written only from its own channel, so what
+another place wants a project to have is handed to its inbox (`send_to_project_inbox`) and shown on the owner's next
+message there. The tool names the project, the text and an optional file ref, nothing else: where the item comes from
+and whose words it rests on are set by code from the run's context. `withdraw_inbox_item` takes back an item still
+waiting. A send or a withdrawal changes no project file and starts no run in the project.
 """
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from ..domain.agent import DeliveryItem
-from ..domain.exceptions import ProjectDraftRejected
+from ..domain.exceptions import InboxSendRefused, ProjectDraftRejected
 from ..domain.llm import ToolCall
 from ..domain.project_cost_table import SMART_TIERS
 from ..domain.project_draft import ProjectDraftStored
 from ..domain.project_draft_receipt import PROJECT_DRAFT_DELIVERY, draft_data
+from ..domain.project_inbox import TEXT_MAX_CHARS
 from ..domain.project_management_texts import (
     GET_PROJECT_TOOL,
     LIST_PROJECTS_TOOL,
@@ -49,6 +58,9 @@ from ..domain.project_management_texts import (
     PROPOSE_NEW_PROJECT_TOOL,
     PROPOSE_RENAME_TOOL,
     PROPOSE_UNBIND_TOOL,
+    SEND_TO_PROJECT_INBOX_TOOL,
+    WITHDRAW_INBOX_ITEM_TOOL,
+    render_inbox_refused,
 )
 from ..domain.project_names import ALIAS_MAX_CHARS, DESCRIPTION_MAX_CHARS, MAX_ALIASES, TITLE_MAX_CHARS
 from ..domain.project_owner_text import BRIEF_MAX_CHARS, REASON_MAX_CHARS
@@ -61,6 +73,8 @@ ReadAll = Callable[[], Awaitable[str]]
 ProposeNew = Callable[[Mapping[str, Any]], Awaitable[Tuple[ProjectDraftStored, str]]]
 ProposeBind = Callable[[str, str], Awaitable[ProjectDraftStored]]
 ProposeChange = Callable[[Mapping[str, Any]], Awaitable[ProjectDraftStored]]
+Send = Callable[[str, str, Optional[str]], Awaitable[str]]        # (project, text, file_ref) -> the result line
+Withdraw = Callable[[str, str], Awaitable[str]]                   # (project, item label) -> the result line
 
 _REASON = (f"At most {REASON_MAX_CHARS} characters, in the owner's response language (the output-language rule of your "
            "instructions), whatever language the instruction came in: he reads it next to the proposal.")
@@ -108,17 +122,30 @@ def build_get_project_declaration(place_kind: ProjectPlaceKind) -> Dict[str, Any
     }
 
 
-def build_list_projects_declaration() -> Dict[str, Any]:
-    return {
-        "name": LIST_PROJECTS_TOOL,
-        "description": (
+def build_list_projects_declaration(place_kind: Optional[ProjectPlaceKind] = None,
+                                    proposals: bool = True) -> Dict[str, Any]:
+    """`place_kind` VOICE or BACKGROUND, or `proposals` False, word the tool for a run that cannot propose."""
+    if place_kind is ProjectPlaceKind.BACKGROUND:
+        description = (
+            "Lists the names of the owner's open projects, one line each, and changes nothing: a run started by code "
+            "may have read outside content, so it is shown no project's description, channel or setup, only the "
+            "names a send to a project's inbox is addressed by.")
+    elif place_kind is ProjectPlaceKind.VOICE or not proposals:
+        description = (
+            "Lists every project of the owner, one line each: its names, its one-sentence description, its type, "
+            "modules and channel; it changes nothing. Use it to find the project the owner means before handing "
+            "something to its inbox. Nobody but the owner reads this conversation, so it answers in full here.")
+    else:
+        description = (
             "Lists every project of the owner, one line each: its names, its one-sentence description, its type, "
             "modules and channel; it changes nothing. A project made before descriptions reads 'no description yet' "
             "there: such a project gets one proposed once, with propose_rename, the first time it matters to the "
             "owner (he asks about it, works on it or names it), because the list helps him only when every line says "
             "what its project is, and a proposal he passed over is his answer, never repeated. It names every project "
-            "and where it lives, so it answers only in the owner's main chat; anywhere else it says so."
-        ),
+            "and where it lives, so it answers only in the owner's main chat; anywhere else it says so.")
+    return {
+        "name": LIST_PROJECTS_TOOL,
+        "description": description,
         "parameters": {"type": "object", "properties": {}, "required": []},
     }
 
@@ -425,6 +452,121 @@ def build_propose_bind_declaration() -> Dict[str, Any]:
     }
 
 
+_INBOX_TARGET = ("The project's name exactly as the owner or the request names it, in those words and that script: its "
+                 "title, one of its aliases, or its id. Do not translate or transliterate it into an id: code compares "
+                 "it with every name of every project of the owner's, and only an exact name finds one.")
+_INBOX_HERE = {
+    ProjectPlaceKind.PRIMARY: (" When the words name no project exactly, the result lists the near ones: ask the owner "
+                               "which he means in your note, and never pick one for him."),
+    ProjectPlaceKind.VOICE: (" When the words name no project exactly, the result lists the near ones: say in your "
+                             "note which he may mean, and never pick one for him."),
+    ProjectPlaceKind.PROJECT: (" This channel's own project takes nothing through its inbox: what concerns it is said "
+                               "and written here. Another project is found only by its exact name, and no near names "
+                               "are listed here, because other members may read this channel."),
+    ProjectPlaceKind.BACKGROUND: (" Pass one name from its line in list_projects: the title, the id in brackets, "
+                                  "or one alias, never the whole line. Every item from this run is the sender's "
+                                  "judgement, whatever the request says, and the project puts it to the owner before "
+                                  "acting on it."),
+}
+
+
+def build_send_to_project_inbox_declaration(place_kind: ProjectPlaceKind) -> Dict[str, Any]:
+    """The send tool; its last sentences depend on where the run is (how a project is found, who may read)."""
+    return {
+        "name": SEND_TO_PROJECT_INBOX_TOOL,
+        "description": (
+            "Hands one item to one of the owner's projects, into its inbox. A project's files are written only from "
+            "its own channel, so that its conversation and its fold (the summary that keeps its files current) stay "
+            "the one account of the work; the inbox is how anything said or found elsewhere reaches the project. "
+            "Nothing runs when the item arrives: the project reads its inbox on the owner's next message in its "
+            "channel, which may be days away, and shows him what came. Its bot reads the item there without this "
+            "conversation, in a channel other members may read, so the item holds what belongs to the project's work "
+            "and nothing private beyond it. Code marks whether an item rests on the owner's own words, from where "
+            "this run is and from the owner's words code holds for it (the words the orchestrator quoted from his "
+            "message, or on a call his own last lines), and the result says which mark the item got and why. The project may carry out the owner's quoted words themselves; whatever your text adds "
+            "beyond them it puts to him first. A file goes by its ref only, and it may be gone by the time the project "
+            "reads it. One call per item: the same text sent again in this turn is stored once, an item withdrawn in "
+            "this turn is not sent again in it, and the result lists what this turn already sent to that project, so "
+            "a thing sent is not sent again in other words." + _INBOX_HERE.get(place_kind, "")
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "project": {"type": "string", "description": _INBOX_TARGET},
+                "text": {"type": "string", "description": (
+                    f"The item, at most {TEXT_MAX_CHARS} characters, in the owner's response language: one "
+                    "self-contained piece the project can act on when it reads it days later with nothing else of "
+                    "where it came from: what it is, which part of the work it concerns, and every figure, date or "
+                    "name it needs.")},
+                "file_ref": {"type": "string", "description": (
+                    "Optional: the ref of one file that goes with the item, exactly as it was given (a workspace path "
+                    "with its workspace: prefix, a drive ref, or a chat file's ref). Only the ref is handed over: the "
+                    "file is not copied.")},
+            },
+            "required": ["project", "text"],
+        },
+    }
+
+
+def build_withdraw_inbox_item_declaration() -> Dict[str, Any]:
+    return {
+        "name": WITHDRAW_INBOX_ITEM_TOOL,
+        "description": (
+            "Takes back one item still waiting in a project's inbox, when the owner asks for it to be withdrawn, so "
+            "the project never shows it. An item the project has already shown to the owner cannot be withdrawn: its "
+            "conversation has it, and a correction is then said in that project's channel."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "project": {"type": "string", "description": _INBOX_TARGET},
+                "item": {"type": "string", "description": (
+                    "The item's label, the eight characters its send's result named it by.")},
+            },
+            "required": ["project", "item"],
+        },
+    }
+
+
+def make_send_to_project_inbox_handler(send: Send) -> LocalToolHandler:
+    async def handle(tool_call: ToolCall) -> ToolResult:
+        args = tool_call.args or {}
+        project, text, file_ref = args.get("project"), args.get("text"), args.get("file_ref")
+        if not isinstance(project, str) or not isinstance(text, str):
+            return _inbox_refused(tool_call, "project and text must be text")
+        if file_ref is not None and not isinstance(file_ref, str):
+            return _inbox_refused(tool_call, "file_ref must be text or left out")
+        return await _inbox_call(tool_call, lambda: send(project, text, file_ref), "Tool error: the item was not sent.")
+    return handle
+
+
+def make_withdraw_inbox_item_handler(withdraw: Withdraw) -> LocalToolHandler:
+    async def handle(tool_call: ToolCall) -> ToolResult:
+        args = tool_call.args or {}
+        project, item = args.get("project"), args.get("item")
+        if not isinstance(project, str) or not isinstance(item, str):
+            return _inbox_refused(tool_call, "project and item must be text")
+        return await _inbox_call(tool_call, lambda: withdraw(project, item),
+                                 "Tool error: the item was not withdrawn.")
+    return handle
+
+
+async def _inbox_call(tool_call: ToolCall, call: Callable[[], Awaitable[str]], error: str) -> ToolResult:
+    try:
+        return ToolResult(name=tool_call.name, result_str=await call())
+    except InboxSendRefused as e:
+        logger.info("[%s] refused: %s", tool_call.name, e)
+        return _inbox_refused(tool_call, str(e))
+    except Exception as e:
+        logger.error("[%s] failed: %s", tool_call.name, type(e).__name__)
+        return ToolResult(name=tool_call.name, result_str=error, failed=True)
+
+
+def _inbox_refused(tool_call: ToolCall, line: str) -> ToolResult:
+    return ToolResult(name=tool_call.name, failed=True,
+                      result_str=render_inbox_refused(line, withdrawing=tool_call.name == WITHDRAW_INBOX_ITEM_TOOL))
+
+
 def make_get_project_handler(read: ReadOne) -> LocalToolHandler:
     async def handle(tool_call: ToolCall) -> ToolResult:
         slug = (tool_call.args or {}).get("project")
@@ -618,10 +760,22 @@ def _rejected(tool_call: ToolCall, line: str) -> ToolResult:
 
 
 def declarations(place_kind: ProjectPlaceKind, types: Sequence[str], modules: Sequence[str],
-                 providers: Sequence[str], efforts: Sequence[str]) -> List[Dict[str, Any]]:
-    """The tools of a place: both reads everywhere; a new project in an unbound channel and the main chat; a bind in an
-    unbound channel only; the changes of a project in its own channel only; a close and a rename in a project's channel
-    and in the main chat."""
+                 providers: Sequence[str], efforts: Sequence[str], *, proposals: bool = True) -> List[Dict[str, Any]]:
+    """The tools of a place: both reads everywhere a chat is (on a call and in a background run the list only); a new
+    project in an unbound channel and the main chat; a bind in an unbound channel only; the changes of a project in
+    its own channel only; a close and a rename in a project's channel and in the main chat; then the inbox: a send
+    everywhere but an unbound channel, a withdrawal where the owner himself asks (not in a background run).
+    `proposals` False (a main chat whose platform cannot post a proposal's button): the reads and the inbox only."""
+    if place_kind in (ProjectPlaceKind.VOICE, ProjectPlaceKind.BACKGROUND):
+        tools = [build_list_projects_declaration(place_kind), build_send_to_project_inbox_declaration(place_kind)]
+        if place_kind is ProjectPlaceKind.VOICE:
+            tools.append(build_withdraw_inbox_item_declaration())
+        return tools
+    if not proposals:
+        tools = [build_get_project_declaration(place_kind), build_list_projects_declaration(place_kind, proposals)]
+        if place_kind is ProjectPlaceKind.PRIMARY:
+            tools.extend([build_send_to_project_inbox_declaration(place_kind), build_withdraw_inbox_item_declaration()])
+        return tools
     tools = [build_get_project_declaration(place_kind), build_list_projects_declaration()]
     if place_kind in (ProjectPlaceKind.UNBOUND, ProjectPlaceKind.PRIMARY):
         tools.append(build_propose_new_project_declaration(place_kind, types, modules, providers, efforts))
@@ -632,4 +786,5 @@ def declarations(place_kind: ProjectPlaceKind, types: Sequence[str], modules: Se
                       build_propose_model_declaration(providers, efforts), build_propose_unbind_declaration()])
     if place_kind in (ProjectPlaceKind.PROJECT, ProjectPlaceKind.PRIMARY):
         tools.extend([build_propose_close_declaration(place_kind), build_propose_rename_declaration(place_kind)])
+        tools.extend([build_send_to_project_inbox_declaration(place_kind), build_withdraw_inbox_item_declaration()])
     return tools

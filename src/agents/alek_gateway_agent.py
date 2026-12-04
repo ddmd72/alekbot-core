@@ -28,7 +28,12 @@ from ..domain.messaging import SmartResponse
 from ..domain.result_links import build_link_copy
 from ..domain.retry_policy import NO_RETRY_POLICY
 from ..domain.turn_identity import TURN_ID_CONTEXT_KEY
-from ..domain.voice_errand import ASK_ALEK_RUN_ORIGIN, SEND_TO_CHAT_RUN_ORIGIN
+from ..domain.voice_errand import (
+    ASK_ALEK_RUN_ORIGIN,
+    CALL_OWNER_WORDS_KEY,
+    SEND_TO_CHAT_RUN_ORIGIN,
+    call_owner_words,
+)
 from ..infrastructure.agent_manifest import Intent
 from ..utils.logger import logger
 from .base_agent import BaseAgent
@@ -91,10 +96,11 @@ class AlekGatewayAgent(BaseAgent):
         account_id = message.context.get("account_id")
         errand = message.payload.get("intent") == Intent.SEND_TO_CHAT
         origin = SEND_TO_CHAT_RUN_ORIGIN if errand else ASK_ALEK_RUN_ORIGIN
+        call_context = message.payload.get("call_context") or []
         text = _commission(
             message.payload.get("query", ""),
             message.payload.get("reasoning"),
-            message.payload.get("call_context") or [],
+            call_context,
             errand=errand,
         )
         routed = AgentMessage.create(
@@ -110,6 +116,10 @@ class AlekGatewayAgent(BaseAgent):
                 "run_origin": origin,
                 # The call's turn (LelikAgent fixed it per delegation); this message's own id when it came without one.
                 TURN_ID_CONTEXT_KEY: message.context.get(TURN_ID_CONTEXT_KEY) or f"{origin}:{message.task_id}",
+                # The owner's own lines on the call, from the structured call context, never from the commission text:
+                # what a project's inbox stores as his words (PROJECT_INBOX_RFC §4.3, A2).
+                CALL_OWNER_WORDS_KEY: call_owner_words(strip_delegation_timestamp(message.payload.get("query", "")),
+                                                       call_context),
             },
             # Explicit, so Smart's own 300 s config cap does not cut an answer the relay abandoned.
             timeout_ms=ASK_ALEK_TIMEOUT_MS,

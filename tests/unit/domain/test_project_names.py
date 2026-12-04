@@ -105,6 +105,16 @@ def test_anything_else_is_candidates_to_ask_from_never_a_guess(words, candidates
     assert match.project is None and [p.slug for p in match.candidates] == candidates
 
 
+@pytest.mark.parametrize("words, exact", [
+    ("Garden shed (garden-shed)", "garden-shed"), ("garden SHED  (garden shed)", "garden-shed"),
+    ("Garden shed (herb-bed)", None),                # a title with another project's id names neither
+    ("Garden shed (garden-shed); also called shed", None),     # the whole line is no name
+])
+def test_the_title_and_id_head_of_a_list_line_copied_whole_finds_its_project(words, exact):
+    match = match_projects(OWNER, words)
+    assert (match.project.slug if match.project else None) == exact
+
+
 def test_two_projects_with_one_name_are_both_candidates():
     twin = _project("shed-two", "Garden shed")       # cannot be stored, but a match must not pick one
     match = match_projects([SHED, twin], "garden shed")

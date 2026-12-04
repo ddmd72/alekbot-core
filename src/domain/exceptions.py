@@ -344,6 +344,11 @@ class ProjectDraftRejected(Exception):
     Tool note, the fold's warning) reads."""
 
 
+class InboxSendRefused(Exception):
+    """A send to a project's inbox (or a withdrawal from it) was refused before anything was stored; the message is the
+    one line the projects specialist's model reads (PROJECT_INBOX_RFC §4.4 Refusals)."""
+
+
 class ProjectDraftRefused(Exception):
     """The owner's save of a project draft was refused: `reason` is a `project_draft.SaveRefusal`; `draft` is the draft
     when one was found (its project and kind name the refusal to the owner); `reply` is the answer of a kind whose

@@ -36,10 +36,19 @@ def _nonce() -> str:
 # ------------------------------------------------------------------------------------------------ the dedup id
 
 @pytest.mark.parametrize("a, b, same", [
-    # A retried send of the same quote, worded differently by the specialist, is one item.
-    (("chat:t1", "garden-shed", "Order the felt", "text one"), ("chat:t1", "garden-shed", "order  the FELT", "two"), True),
+    # A retried send of the same quote and text, differing only in case and whitespace, is one item.
+    (("chat:t1", "garden-shed", "Order the felt", "Felt is ordered"),
+     ("chat:t1", "garden-shed", "order  the FELT", " felt is  ORDERED "), True),
+    # Two different items resting on one quote are two items.
+    (("chat:t1", "garden-shed", "Order the felt", "Felt is ordered"),
+     ("chat:t1", "garden-shed", "Order the felt", "Hinge is in"), False),
     # The quote is normalised as the fold compares a decision quote: a curly apostrophe is the straight one.
-    (("chat:t1", "garden-shed", "the shed’s roof", "x"), ("chat:t1", "garden-shed", "the shed's roof", "y"), True),
+    (("chat:t1", "garden-shed", "the shed’s roof", "x"), ("chat:t1", "garden-shed", "the shed's roof", "x"), True),
+    # The text is normalised the same way.
+    (("chat:t1", "garden-shed", "Order the felt", "the shed’s roof"),
+     ("chat:t1", "garden-shed", "Order the felt", "the shed's roof"), True),
+    # One text resting on two different quotes is two items.
+    (("chat:t1", "garden-shed", "Order the felt", "x"), ("chat:t1", "garden-shed", "Fix the hinge", "x"), False),
     # No quote: the item is keyed by its normalised text.
     (("chat:t1", "garden-shed", "", "Felt is ordered"), ("chat:t1", "garden-shed", "", "felt is  ORDERED"), True),
     (("chat:t1", "garden-shed", "", "Felt is ordered"), ("chat:t1", "garden-shed", "", "Hinge is in"), False),

@@ -126,8 +126,10 @@ Smart agent directly (`src/services/execute_reminder_task.py`).
    (`src/domain/intent_access_texts.py`). Smart adds two internal intents
    itself. The projects specialist's `manage_project` only on the owner's own interactive Slack turn with no call chain,
    in his project's channel or in a place `ProjectManagementService.place` accepts (an unbound channel that passes every
-   BIND check, or his primary chat; a failed read offers nothing), `_offer_projects`
-   (`docs/05_building_blocks/project_channels/ENGINEERING.md` § 8). The task specialist's `work_with_external_tasks`, only on the owner's own interactive turn, the owner's
+   BIND check, or his primary chat; a failed read offers nothing), and, for the project inbox, decided first, on the
+   owner's request in a voice call (`_entry_chain_holds`), in a run `notify` started with no call chain, and in his
+   primary chat on any platform, `_offer_projects`
+   (`docs/05_building_blocks/project_channels/ENGINEERING.md` § 8, § 12). The task specialist's `work_with_external_tasks`, only on the owner's own interactive turn, the owner's
    request in a voice call (reached through Lelik and the Alek gateway, `VOICE_CALL_CHAIN` in
    `src/infrastructure/agent_manifest.py`) or a run of one of the owner's reminders (`task_entry`,
    `src/domain/external_task_entry.py`), never when Smart is reached by any other delegation, and only for a user with

@@ -31,7 +31,7 @@ from ..domain.exceptions import (
     TRANSIENT_RETRY_TYPES,
 )
 from ..domain.retry_policy import DEFAULT_RETRY_POLICY, NO_RETRY_POLICY, RetryPolicy
-from ..domain.project import HISTORY_SESSION_ID_KEY, parse_project_session_id
+from ..domain.project import HISTORY_SESSION_ID_KEY, PROJECT_RUN_SLUG_KEY, is_valid_slug, parse_project_session_id
 from ..domain.project_spend import (
     ProjectBillingTag, ProjectSpendKind, current_project_tag, project_billing_scope,
 )
@@ -541,13 +541,17 @@ class BaseAgent(ABC):
 
     def _project_billing_tag(self, message: AgentMessage) -> Optional[ProjectBillingTag]:
         """The project whose work this execution is, when no project's work is current yet: a turn read from a
-        project's history (`history_session_id` is a project session id: owner, member and background turns in the
-        project) is `turn`; any other execution is no project's (None). Agents that run a project's own work outside a
-        turn (the fold, the keep-alive) override it."""
+        project) is `turn`, and so is a project's own background run that has no workroom (`project_run_slug`, set
+        by `notify` for a project reminder that fires in the main chat, PROJECT_INBOX_RFC §4.2); any other execution is
+        no project's (None). Agents that run a project's own work outside a turn (the fold, the keep-alive) override
+        it."""
         parsed = parse_project_session_id(message.context.get(HISTORY_SESSION_ID_KEY))
-        if parsed is None:
-            return None
-        return ProjectBillingTag(user_id=parsed[0], slug=parsed[1], kind=ProjectSpendKind.TURN)
+        if parsed is not None:
+            return ProjectBillingTag(user_id=parsed[0], slug=parsed[1], kind=ProjectSpendKind.TURN)
+        slug, user_id = message.context.get(PROJECT_RUN_SLUG_KEY), message.context.get("user_id")
+        if is_valid_slug(slug) and isinstance(user_id, str) and user_id:
+            return ProjectBillingTag(user_id=user_id, slug=slug, kind=ProjectSpendKind.TURN)
+        return None
 
     @contextmanager
     def _execution_billing_scope(self, account_id: Optional[str]) -> Iterator[TokenLedger]:

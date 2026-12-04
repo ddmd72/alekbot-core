@@ -18,6 +18,13 @@ and a place where projects are managed (`ProjectManagementService.place`: his pr
 passes every BIND check, or his primary chat), read fresh here whatever Smart read. A refusal is a success carrying one
 code-written line (`ANSWER_UNAVAILABLE_*`).
 
+The project inbox (docs/10_rfcs/PROJECT_INBOX_RFC.md §4.4) widens the gate for sending only, decided first: the owner's
+request in a voice call (call chain exactly `VOICE_CALL_CHAIN` then this agent: place VOICE) and a run `notify` started
+(chain exactly this agent: place BACKGROUND) are served with the list and the send (and, on a call, the withdrawal);
+the owner's primary chat on any other platform than Slack with the reads, the send and the withdrawal, never a
+proposal. The send's provenance (`InboxSender`) is read here from the run's context, and the quote from the delegation
+payload's `quoted_owner_words`; no tool argument names either.
+
 The model sees its prompt (profile `projects`), then a state block after the cache boundary: where the turn is (with the
 place's open proposal, which a correction builds on), the built types and modules (`render_catalogue`), and the cost table against the owner's main Smart setting
 (`CostTable.render`). No memory facts, no directives, no other project's files.
@@ -32,6 +39,7 @@ Nothing of the instruction or a proposal is logged: one start line and one summa
 
 import asyncio
 import time
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 from ..agents.base_agent import BaseAgent
@@ -39,6 +47,13 @@ from ..domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentResponse
 from ..domain.external_task_entry import TaskEntry, task_entry
 from ..domain.llm import PROMPT_CACHE_BOUNDARY, LLMRequest, LLMResponse, Message, MessagePart, ToolCall
 from ..domain.project_draft_receipt import PROJECT_DRAFT_DELIVERY
+from ..domain.project_inbox_sending import (
+    QUOTED_OWNER_WORDS_FIELD,
+    InboxSender,
+    inbox_sender,
+    is_background_run,
+    project_room,
+)
 from ..domain.project_management_texts import (
     ANSWER_CUT,
     ANSWER_CUT_BEFORE_ANY_TOOL,
@@ -59,20 +74,24 @@ from ..domain.project_management_texts import (
     PROPOSE_NEW_PROJECT_TOOL,
     PROPOSE_RENAME_TOOL,
     PROPOSE_UNBIND_TOOL,
+    SEND_TO_PROJECT_INBOX_TOOL,
+    WITHDRAW_INBOX_ITEM_TOOL,
     render_place,
 )
-from ..domain.project_proposal import ProjectPlace
+from ..domain.project_proposal import ProjectPlace, ProjectPlaceKind
 from ..domain.retry_policy import NO_RETRY_POLICY
 from ..domain.run_deadline import CURRENT_RUN_DEADLINE
 from ..domain.setting_registry import THINKING_EFFORTS
 from ..domain.turn_clock import CURRENT_TURN_CLOCK
 from ..infrastructure.agent_config import PROJECTS as CONFIG
 from ..infrastructure.agent_coordinator import AgentCoordinator
-from ..infrastructure.agent_manifest import PROJECTS
+from ..infrastructure.agent_manifest import PROJECTS, VOICE_CALL_CHAIN
 from ..infrastructure.delegation_engine import DelegationEngine, DelegationResult, LocalToolHandler, ToolResult
 from ..infrastructure.external_task_tools import recorded
 from ..infrastructure.project_management_tools import (
     declarations,
+    make_send_to_project_inbox_handler,
+    make_withdraw_inbox_item_handler,
     make_get_project_handler,
     make_list_projects_handler,
     make_propose_bind_handler,
@@ -98,16 +117,32 @@ EMPTY_INSTRUCTION = "The instruction is empty: give the owner's own description 
 Record = List[Tuple[ToolCall, ToolResult]]
 
 
+def run_place_kind(context: Mapping[str, Any]) -> Optional[ProjectPlaceKind]:
+    """The place a run that is not a chat turn is in, decided first and by code (PROJECT_INBOX_RFC §4.4): the owner's
+    request in a voice call (`VOICE`), a run `notify` started (`BACKGROUND`); None for a chat turn or no entry."""
+    if task_entry(context) is TaskEntry.VOICE:
+        return ProjectPlaceKind.VOICE
+    if is_background_run(context):
+        return ProjectPlaceKind.BACKGROUND
+    return None
+
+
 def refusal_reason(context: Mapping[str, Any], has_service: bool) -> Optional[str]:
-    """Why this run may not touch projects (a short log word), or None: the owner's own chat turn, on Slack, reached
-    straight from its Smart (the call chain is exactly this agent), a service in this deployment and a user. The place
-    is checked after."""
-    if task_entry(context) is not TaskEntry.CHAT:
+    """Why this run may not touch projects (a short log word), or None. A voice request and a background run are
+    decided first, before any platform or place: a voice request reached through exactly `VOICE_CALL_CHAIN` then this
+    agent, a background run straight from its Smart (the call chain is exactly this agent). Otherwise the owner's own
+    chat turn, reached straight from its Smart. Then a service in this deployment and a user. The platform and the
+    place are checked after (`execute`)."""
+    kind = run_place_kind(context)
+    chain = list(context.get(AgentCoordinator.CALL_CHAIN_KEY) or [])
+    if kind is ProjectPlaceKind.VOICE:
+        expected = [*VOICE_CALL_CHAIN, PROJECTS.agent_id]
+    elif kind is ProjectPlaceKind.BACKGROUND or task_entry(context) is TaskEntry.CHAT:
+        expected = [PROJECTS.agent_id]
+    else:
         return "no_turn"
-    if list(context.get(AgentCoordinator.CALL_CHAIN_KEY) or []) != [PROJECTS.agent_id]:
+    if chain != expected:
         return "not_top_level"
-    if context.get("origin_platform") != SLACK:
-        return "not_slack"
     if not has_service:
         return "no_service"
     if not context.get("user_id"):
@@ -192,10 +227,18 @@ class ProjectsAgent(BaseAgent):
         if not instruction.strip():
             return AgentResponse.failure(task_id=message.task_id, agent_id=self.agent_id, error=EMPTY_INSTRUCTION)
         platform, channel_id, channel_type = turn_channel(context)
+        run_kind = run_place_kind(context)
+        if run_kind is None and platform != SLACK and project_room(context, user_id) is not None:
+            # Off Slack only the owner's primary chat is served, and a project's turn is never his primary chat.
+            return self._unavailable(message, "not_slack")
+
+        async def read_place() -> Optional[ProjectPlace]:
+            if run_kind is not None:     # a call or a background run: no channel decides anything
+                return ProjectPlace(run_kind, platform, channel_id, channel_type)
+            return await service.place(user_id, platform, channel_id, channel_type)
 
         place_result, prompt_result = await asyncio.gather(
-            service.place(user_id, platform, channel_id, channel_type),
-            self._build_prompt(user_id, context.get("account_id")), return_exceptions=True)
+            read_place(), self._build_prompt(user_id, context.get("account_id")), return_exceptions=True)
         for result in (place_result, prompt_result):
             if isinstance(result, BaseException) and not isinstance(result, Exception):
                 raise result     # a cancel of this turn, never an answer
@@ -206,20 +249,31 @@ class ProjectsAgent(BaseAgent):
         if isinstance(place_result, Exception):
             logger.error("[ProjectsAgent] user=%s place not read: %s", user_id[:8], type(place_result).__name__)
             return self._reply(message, ERROR_FAILED, [])
+        # A chat turn off Slack is served only in the owner's primary chat (A3), and there without proposals, whose
+        # button lives in Slack.
+        if run_kind is None and platform != SLACK and not (
+                isinstance(place_result, ProjectPlace) and place_result.kind is ProjectPlaceKind.PRIMARY):
+            return self._unavailable(message, "not_slack")
         if not isinstance(place_result, ProjectPlace):
             return self._unavailable(message, "place")
         place = place_result
+        proposals = run_kind is None and platform == SLACK
         try:
-            state = await self._state(service, user_id, place)
+            state = await self._state(service, user_id, place, proposals)
         except Exception as e:
             logger.error("[ProjectsAgent] user=%s state not read: %s", user_id[:8], type(e).__name__)
             return self._reply(message, ERROR_FAILED, [])
 
         record: Record = []
-        handlers = self._handlers(service, user_id, place)
         providers = service.smart_providers()
         tools = declarations(place.kind, sorted(t.value for t in service.packages.types),
-                             sorted(service.packages.modules), providers, THINKING_EFFORTS)
+                             sorted(service.packages.modules), providers, THINKING_EFFORTS, proposals=proposals)
+        sending = _sending(message, place, user_id)
+        if sending is None:
+            tools = [tool for tool in tools if tool["name"] not in _INBOX_TOOLS]
+        offered = {tool["name"] for tool in tools}
+        handlers = {name: handler for name, handler in self._handlers(service, user_id, place, sending).items()
+                    if name in offered}
         prompt = str(prompt_result)
         boundary = "" if PROMPT_CACHE_BOUNDARY in prompt else f"\n\n{PROMPT_CACHE_BOUNDARY}"
         base = LLMRequest(model_name=self.model_name, system_instruction=f"{prompt}{boundary}\n\n{state}",
@@ -249,8 +303,13 @@ class ProjectsAgent(BaseAgent):
             include_directives=False, include_location=False)
 
     @staticmethod
-    async def _state(service: "ProjectManagementService", user_id: str, place: ProjectPlace) -> str:
-        """The block after the cache boundary: where the turn is, the catalogue, the cost table."""
+    async def _state(service: "ProjectManagementService", user_id: str, place: ProjectPlace,
+                     proposals: bool = True) -> str:
+        """The block after the cache boundary: where the turn is, the catalogue, the cost table. A run that cannot
+        propose (a call, a background run, a main chat off Slack) reads where it is only: the catalogue, the costs and
+        an open proposal serve proposals."""
+        if not proposals:
+            return f"WHERE THIS TURN IS\n{render_place(place, proposals=False)}"
         table = await service.cost_table(user_id)
         proposal = await service.open_proposal(user_id, place)
         where = render_place(place) + (f"\n{proposal}" if proposal is not None else "")
@@ -261,8 +320,8 @@ class ProjectsAgent(BaseAgent):
         ])
 
     @staticmethod
-    def _handlers(service: "ProjectManagementService", user_id: str,
-                  place: ProjectPlace) -> Dict[str, LocalToolHandler]:
+    def _handlers(service: "ProjectManagementService", user_id: str, place: ProjectPlace,
+                  sending: Optional["_Sending"] = None) -> Dict[str, LocalToolHandler]:
         async def propose_new(args: Mapping[str, Any]) -> Any:
             return await service.propose_new_project(
                 user_id, place, slug=args["slug"], project_type=args["project_type"], modules=args["modules"],
@@ -304,7 +363,20 @@ class ProjectsAgent(BaseAgent):
         async def read_all() -> str:
             return await service.projects_view(user_id, place)
 
+        inbox: Dict[str, LocalToolHandler] = {}
+        if sending is not None:
+            async def send(project: str, text: str, file_ref: Optional[str]) -> str:
+                return await service.send_to_inbox(user_id, sending.account_id, place, sending.sender, project=project,
+                                                   text=text, file_ref=file_ref, quoted=sending.quoted)
+
+            async def withdraw(project: str, item: str) -> str:
+                return await service.withdraw_inbox_item(user_id, place, project=project, item=item)
+
+            inbox = {SEND_TO_PROJECT_INBOX_TOOL: make_send_to_project_inbox_handler(send),
+                     WITHDRAW_INBOX_ITEM_TOOL: make_withdraw_inbox_item_handler(withdraw)}
+
         return {
+            **inbox,
             GET_PROJECT_TOOL: make_get_project_handler(read_one),
             LIST_PROJECTS_TOOL: make_list_projects_handler(read_all),
             PROPOSE_NEW_PROJECT_TOOL: make_propose_new_project_handler(propose_new),
@@ -349,6 +421,31 @@ class ProjectsAgent(BaseAgent):
     def _reply(self, message: AgentMessage, text: str, record: Record) -> AgentResponse:
         return AgentResponse.success(task_id=message.task_id, agent_id=self.agent_id, result=text,
                                      delivery_items=_proposals(record), history_context=None)
+
+
+_INBOX_TOOLS = frozenset({SEND_TO_PROJECT_INBOX_TOOL, WITHDRAW_INBOX_ITEM_TOOL})
+
+
+@dataclass(frozen=True)
+class _Sending:
+    """What a send of this run carries besides the model's arguments, all set by code: the sender read from the run's
+    context, the account, and the quote Smart passed in the delegation payload (`quoted_owner_words`)."""
+    sender: InboxSender
+    account_id: str
+    quoted: str
+
+
+def _sending(message: AgentMessage, place: ProjectPlace, user_id: str) -> Optional[_Sending]:
+    """The sending side of this run, or None where nothing is sent (a channel bound to nothing; a project's channel
+    whose project the run's context does not name)."""
+    context = message.context
+    try:
+        sender = inbox_sender(place.kind, context, user_id, f"{context.get('run_origin') or 'run'}:{message.task_id}",
+                              place_slug=place.slug)
+    except ValueError:
+        return None
+    return _Sending(sender=sender, account_id=str(context.get("account_id") or ""),
+                    quoted=str(message.payload.get(QUOTED_OWNER_WORDS_FIELD) or ""))
 
 
 def _proposals(record: Record) -> List[DeliveryItem]:

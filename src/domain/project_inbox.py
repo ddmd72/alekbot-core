@@ -23,7 +23,7 @@ live, so a turn that died frees its items (§4.6). The transitions below are pur
 
 Public interface:
     TEXT_MAX_CHARS, SHOW_MAX, MAX_OPEN_ITEMS, HOLD_LIVE_FOR, RETAIN_FOR
-    PROJECT_INBOX_KEY, INBOX_SHOWN_METADATA_KEY
+    PROJECT_INBOX_KEY, OWNER_TEXT_KEY, INBOX_SHOWN_METADATA_KEY
     InboxState, InboxSourceKind, InboxWhose, InboxDropReason, InboxAddressee, InboxSource, InboxItem, InboxShown
     inbox_item_id(sender_turn_id, slug, quoted_owner_words, text) -> str
     item_label(item_id) -> str
@@ -52,6 +52,10 @@ _LABEL_LENGTH = 8                       # the characters of an item's id a model
 # Context key of an owner turn in a workroom: the items the handler held for it, as `items_to_context` writes them.
 # Dropped from every specialist message and Cloud Task body (`AgentCoordinator`'s `_specialist_context`).
 PROJECT_INBOX_KEY = "project_inbox"
+# Context key of the owner's interactive chat turn: his own message (`MessageContext.text`), set by the chat handler.
+# The inbox checks a quote of his words against it alone, never against `current_message_parts`, whose code-written
+# parts (an attachment label, a geo note) would let a quote of a label pass as his words (§4.3).
+OWNER_TEXT_KEY = "owner_text"
 # Response metadata key: the `InboxShown` of the items Smart showed in the turn (set by Smart, read by the handler).
 INBOX_SHOWN_METADATA_KEY = "project_inbox_shown"
 
@@ -160,9 +164,12 @@ class InboxShown:
 
 def inbox_item_id(sender_turn_id: str, slug: str, quoted_owner_words: str, text: str) -> str:
     """The item's document id: one item per sending turn, project and content, so a retried send (the engine's, the
-    coordinator's, the specialist calling again) stores one item (§4.3 Dedup). The content is the checked quote,
-    normalised as the fold compares a decision quote; an item with no quote is keyed by its normalised text."""
-    content = plain_quote(quoted_owner_words) if quoted_owner_words.strip() else plain_quote(text)
+    coordinator's, the specialist calling again) stores one item (§4.3 Dedup). The content is the item's text,
+    normalised as the fold compares a decision quote, and the checked quote beside it when there is one: two different
+    items resting on one quote stay two items, and the same text sent twice in a turn is one."""
+    content = plain_quote(text)
+    if quoted_owner_words.strip():
+        content = f"{plain_quote(quoted_owner_words)}\x1f{content}"
     joined = "\x1f".join((sender_turn_id, slug, content))
     return hashlib.sha256(joined.encode("utf-8")).hexdigest()[:32]
 
