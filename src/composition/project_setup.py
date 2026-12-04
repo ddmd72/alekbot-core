@@ -3,7 +3,9 @@ the history reader that serves `project:` ids from it and every other id from th
 and module packages (§5.7), read from `src/skills/projects/` once at startup and never added to the skills catalog
 (a package that does not compose fails startup), the fold's trigger scheduler (§5.5) and the prompt-cache keep-alive's
 ping scheduler (decisions/project_cache_keepalive.md; both None without a task queue).
-Built after the `ServiceContainer` (the reader takes its session store). `build_project_commands` builds the `$project`
+Built after the `ServiceContainer` (the reader takes its session store), from the store and the packages
+`build_project_basis` builds before it: the container's workspace service checks a registry line when the agent writes
+it, and which path is a registry is the project's (`ProjectRegistryGuard`). `build_project_commands` builds the `$project`
 service (§5.6) once the notifications exist (it reads their state store and posts nothing); `project_skill_source` is
 what the project block's procedure is read from (the type's `SKILL.md` and the modules' `AGENT.md`, §5.7)."""
 import os
@@ -34,6 +36,7 @@ from ..services.project_fold_scheduler import DEFAULT_CEILING_TOKENS, ProjectFol
 from ..services.project_keepalive_scheduler import ProjectKeepaliveScheduler
 from ..services.project_owner_access import ProjectOwnerAccess
 from ..services.project_prompt_service import SkillSource
+from ..services.project_registry_guard import ProjectRegistryGuard
 from ..services.project_prefix_service import ProjectPrefixService
 from ..services.project_session_service import ProjectSessionService
 from ..services.workspace_service import WorkspaceService
@@ -64,6 +67,21 @@ def fold_knob(name: str, default: _Default) -> Union[int, _Default]:
 
 
 @dataclass(frozen=True)
+class ProjectBasis:
+    """What the projects are built on and the workspace service needs first: the one project store, the packages and
+    the registry guard over both."""
+    store: FirestoreProjectStore
+    packages: ProjectPackages
+    registry_guard: ProjectRegistryGuard
+
+
+def build_project_basis(db_client: Any, env_config: EnvironmentConfig) -> ProjectBasis:
+    store = FirestoreProjectStore(db_client, env_config.projects_collection, draw_key=draw_turn_key)
+    packages = load_project_packages(PROJECT_PACKAGES_ROOT)
+    return ProjectBasis(store=store, packages=packages, registry_guard=ProjectRegistryGuard(store, packages))
+
+
+@dataclass(frozen=True)
 class Projects:
     store: FirestoreProjectStore
     sessions: ProjectSessionService
@@ -82,8 +100,9 @@ class Projects:
 def build_projects(db_client: Any, env_config: EnvironmentConfig, *, session_store: SessionStore,
                    users: Optional[UserRepository] = None,
                    whitelist: Optional[WhitelistRepository] = None,
-                   task_queue: Optional[TaskQueue] = None) -> Projects:
-    store = FirestoreProjectStore(db_client, env_config.projects_collection, draw_key=draw_turn_key)
+                   task_queue: Optional[TaskQueue] = None, basis: Optional[ProjectBasis] = None) -> Projects:
+    basis = basis if basis is not None else build_project_basis(db_client, env_config)
+    store = basis.store
     # A member's message is stored only while the owner is active and whitelisted (read fresh, §5.1).
     access = ProjectOwnerAccess(users, whitelist) if users is not None and whitelist is not None else None
     inbox = FirestoreProjectInbox(db_client, env_config.projects_collection)
@@ -91,7 +110,7 @@ def build_projects(db_client: Any, env_config: EnvironmentConfig, *, session_sto
                                      owner_allowed=access.allowed if access is not None else None, inbox=inbox)
     return Projects(store=store, sessions=sessions, inbox=inbox, prefixes=ProjectPrefixService(store),
                     history_reader=ProjectHistoryReader(session_store, sessions),
-                    packages=load_project_packages(PROJECT_PACKAGES_ROOT),
+                    packages=basis.packages,
                     fold_scheduler=ProjectFoldScheduler(
                         task_queue, store, idle_s=fold_knob(FOLD_IDLE_ENV, None),
                         ceiling_tokens=fold_knob(FOLD_CEILING_ENV, DEFAULT_CEILING_TOKENS),

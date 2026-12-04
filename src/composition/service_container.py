@@ -94,7 +94,7 @@ from ..adapters.security.composite_adapter import CompositeAdapter
 from ..adapters.security.regex_adapter import RegexSecurityAdapter
 from ..services.skill_service import SkillService
 from ..services.memory_fact_service import MemoryFactService
-from ..services.workspace_service import WorkspaceService
+from ..services.workspace_service import RegistryLedger, WorkspaceService
 from ..adapters.firestore_memory_fact_draft_repository import FirestoreMemoryFactDraftRepository
 from ..adapters.firestore_fact_lifecycle_counters import FirestoreFactLifecycleCounters
 from ..adapters.firestore_fact_review_store import FirestoreFactReviewStore
@@ -148,6 +148,7 @@ class ServiceContainer:
         user_repo: Optional[UserRepository] = None,
         bill_usage: bool = False,
         document_backends: Optional[DocumentBackends] = None,
+        registry_ledger: Optional[RegistryLedger] = None,
     ) -> None:
         # ------------------------------------------------------------------
         # LLM adapters
@@ -525,10 +526,9 @@ class ServiceContainer:
         self.fact_review_store: FactReviewStore = FirestoreFactReviewStore(db_client, env_config)
 
         # Built after FileConversionService: copy sources (uploads, delivered documents) go through it (§12).
-        self.workspace_service = (
-            WorkspaceService(store=self.workspace_store, file_conversion=self.file_conversion_service)
-            if self.workspace_store else None
-        )
+        self.workspace_service = WorkspaceService(  # registry_ledger: a project's registry is checked when written
+            store=self.workspace_store, file_conversion=self.file_conversion_service, registry_ledger=registry_ledger,
+        ) if self.workspace_store else None
 
     # ------------------------------------------------------------------
     # Public API

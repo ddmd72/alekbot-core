@@ -230,6 +230,7 @@ class UIMessage(Enum):
     PROJECT_FOLD_WARN_QUARANTINED_NO_ID = "project_fold_warn_quarantined_no_id"
     PROJECT_FOLD_WARN_QUARANTINED_ID_TAKEN = "project_fold_warn_quarantined_id_taken"
     PROJECT_FOLD_WARN_QUARANTINED_UNPARSED = "project_fold_warn_quarantined_unparsed"
+    PROJECT_FOLD_WARN_LINE_UNPARSED_KEPT = "project_fold_warn_line_unparsed_kept"
     PROJECT_FOLD_WARN_RECORD_RESTORED = "project_fold_warn_record_restored"
     PROJECT_FOLD_WARN_ROW_RESTORED = "project_fold_warn_row_restored"
     PROJECT_FOLD_WARN_CODE_FIELD_INVALID = "project_fold_warn_code_field_invalid"

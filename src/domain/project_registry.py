@@ -32,7 +32,11 @@ A defect the registry already holds when the fold starts never blocks the fold, 
 code repairs it with a warning and keeps the text. A line that is not a record (and a malformed row of an append-only
 registry that is new since the previous fold, which no edit may rewrite) moves to the log as
 `[quarantined] <file>: <line>`; a padded id (`CH03`) becomes canonical (`CH3`), or is quarantined when that id already
-leads another line. A defect the fold's own edits would bring is a violation.
+leads another line. A defect the fold's own edits would bring is a violation. A record line that does not parse (its id is sound, its fields
+are not) is the fold's to repair with an `update`, but one the fold leaves exactly as it found it does not fail the
+fold: an edit-free fold must not stall on a line written before it, since nothing else in the session would be saved.
+The line stays as written, the record stays out of the views, and the owner is told once: the fold that first finds
+it warns (`REGISTRY_LINE_MALFORMED` as a warning); a line the previous fold already left in the file was reported then.
 
 Checks on the result (`check_registry`): every non-blank line that is not a `#` heading is a record; ids unique and
 canonical; every record line parses in the declared fields; a `merged→` id names another live record (no chains, no
@@ -206,12 +210,15 @@ def apply_registries(template: ProjectTemplate, inputs: Mapping[str, RegistryInp
             raise ValueError(f"registry {ledger.path}: no input given; pass every registry of the template")
         seen = _canonical_seen(given.seen, ledger)
         current, moved = _quarantine(given.current.split("\n"), ledger, seen, warnings)
+        unparsed = _unparsed_lines("\n".join(current), ledger)
         log_lines.extend(template.log_line_format.render(fold_date, QUARANTINED_TAG, f"{ledger.path}: {line}")
                          for line in moved)
         lines = _apply_one(ledger, current, seen, routed.get(ledger.path, []), fold_date, violations, warnings,
                            live_paths)
         text = "\n".join(lines)
-        violations.extend(check_registry(text, ledger, seen=seen, today=fold_date, live_paths=live_paths))
+        kept = unparsed & _unparsed_lines(text, ledger)
+        violations.extend(check_registry(text, ledger, seen=seen, today=fold_date, live_paths=live_paths, kept=kept))
+        warnings.extend(_kept_warnings(kept, ledger, _unparsed_lines(seen or "", ledger)))
         if text != given.current:
             texts[ledger.path] = text
         records[ledger.path] = tuple((r.record_id, r.fields) for r in read_registry(text, ledger)
@@ -221,9 +228,11 @@ def apply_registries(template: ProjectTemplate, inputs: Mapping[str, RegistryInp
 
 
 def check_registry(text: str, ledger: LedgerFile, *, seen: Optional[str] = None,
-                   today: Optional[date] = None, live_paths: Optional[Collection[str]] = None) -> List[FoldViolation]:
+                   today: Optional[date] = None, live_paths: Optional[Collection[str]] = None,
+                   kept: Collection[str] = ()) -> List[FoldViolation]:
     """The checks of one registry text (see the module docstring); `seen` as for `RegistryInput`; `today` (the fold
-    day) bounds a review's date; `live_paths` as for `apply_registries` (a record gone with its file never vanished)."""
+    day) bounds a review's date; `live_paths` as for `apply_registries` (a record gone with its file never vanished);
+    `kept`: record lines (stripped) that do not parse and that the fold left as it found them, not a violation."""
     violations: List[FoldViolation] = []
     path = ledger.path
     pattern = ledger.record_pattern()
@@ -241,6 +250,8 @@ def check_registry(text: str, ledger: LedgerFile, *, seen: Optional[str] = None,
             "write one"))
     statuses = {r.record_id: r.fields.get(STATUS_FIELD, "") for r in records if r.fields is not None}
     for record in records:
+        if record.fields is None and record.line.strip() in kept:
+            continue
         if record.fields is None or not is_canonical_id(record.record_id):
             violations.append(FoldViolation(
                 FoldCheck.REGISTRY_LINE_MALFORMED,
@@ -287,6 +298,46 @@ def check_registry(text: str, ledger: LedgerFile, *, seen: Optional[str] = None,
     if ledger.role is RegistryRole.CATALOGUE:
         violations.extend(_duplicate_names(records, ledger, seen))
     return violations
+
+
+def check_written_lines(old_text: str, new_text: str, ledger: LedgerFile) -> List[str]:
+    """The defects a write brings to a registry, checked when it is written (the agent's workspace tool): every line of
+    `new_text` that `old_text` does not hold must be blank, a `#` heading, or a record led by a canonical id whose fields
+    parse as the declaration, read by the fold's own reader. One message per bad line, naming it and the shape; [] when
+    the write brings none. A line `old_text` already holds is never judged: a defect written before is the fold's to
+    report, and refusing it here would block every later write to the file."""
+    before = {line.strip() for line in old_text.split("\n")}
+    pattern = ledger.record_pattern()
+    problems: List[str] = []
+    for line in new_text.split("\n"):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or stripped in before:
+            continue
+        found = pattern.fullmatch(line)
+        if found is None:
+            problems.append(f"line {stripped!r} is led by no {ledger.id_prefix} id; write it as {_shape(ledger)}, or "
+                            "as a '#' heading")
+        elif not is_canonical_id(found.group(1)):
+            problems.append(f"line {stripped!r}: the id {found.group(1)} carries a leading zero; write "
+                            f"{canonical_id(found.group(1))}")
+        elif read_fields(found.group(2) or "", ledger.fields) is None:
+            problems.append(f"line {stripped!r} does not parse as {_shape(ledger)}")
+    return problems
+
+
+def _unparsed_lines(text: str, ledger: LedgerFile) -> Set[str]:
+    """The record lines (stripped) of `text` whose fields do not parse."""
+    return {r.line.strip() for r in read_registry(text, ledger) if r.fields is None}
+
+
+def _kept_warnings(kept: Collection[str], ledger: LedgerFile, reported: Collection[str]) -> List[FoldViolation]:
+    """The owner's notice of each unparsed line the fold left as it was, unless the previous fold left it too."""
+    return [warning(FoldCheck.REGISTRY_LINE_MALFORMED,
+                    f"{ledger.path}: line {line!r} does not parse as {_shape(ledger)}; left as written, outside the "
+                    "views, until it is rewritten",
+                    UIMessage.PROJECT_FOLD_WARN_LINE_UNPARSED_KEPT, path=ledger.path, line=repr(line),
+                    shape=_shape(ledger))
+            for line in sorted(kept) if line not in reported]
 
 
 def gone_file_ids(seen_records: Sequence["RegistryRecord"], ledger: LedgerFile,
