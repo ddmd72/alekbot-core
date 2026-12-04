@@ -75,3 +75,31 @@ async def test_a_brief_save_quotes_the_brief_under_its_sections_name():
     assert own.endswith("] " + draft_event_frame(SLUG, "d-2", ProjectDraftKind.BRIEF, DraftEventResult.DONE,
                                                  SAVED_BRIEF, "Brief"))
     assert "the project's Brief (its section of state.md)" in own and SAVED_BRIEF in own
+
+
+async def test_the_turn_after_an_attach_quotes_the_modules_procedure_on_the_unchanged_prefix():
+    """A module attached mid-generation changes the record, never the block; the turn after the press quotes the
+    procedure the module adds, stored as sent, so the model follows it now and the block takes it at the fold."""
+    from src.domain.project import AttachedModule
+    from src.domain.project_proposal import ModulePayload
+    from tests.support.project_text_world import PACKAGES
+    from tests.unit.agents.core.project_prefix_world import ROOM
+
+    world = await PrefixWorld().create()
+    first = await world.owner_turn(OWN[0])
+    learning = AttachedModule(name="learning")
+    await world.store.attach_module(USER, SLUG, learning, expected_count=0)
+    draft = ProjectDraft(user_id=USER, slug=SLUG, kind=ProjectDraftKind.ATTACH, origin=DraftOrigin.MODEL,
+                         reason="He asked for it.", generation=0,
+                         payload=ModulePayload(module=learning, expected=[], channel_id=ROOM, origin=f"slack:{ROOM}"))
+    event = draft_event(draft, "d-3", DraftEventResult.DONE, "applied", "", PACKAGES)
+
+    assert await _task(world)({"task_type": "project_draft_event", **event.model_dump(mode="json")}, {}) == (
+        {"status": "told"}, 200)
+    run = world.requests[-1]
+    [own] = _own(run.messages[-1])
+    assert own.endswith("] " + event.frame()) and "The procedure module learning adds" in own
+    await _assert_same_prefix("claude", first, run)
+    stored = (await world.store.load_session(USER, SLUG)).turns[-1]
+    assert (stored.text, stored.sent_text) == (event.frame(), event.frame())
+    _assert_resends(run, await world.owner_turn(OWN[1]))

@@ -9,9 +9,10 @@ from tests.unit.prompts.test_consolidation_project_setup_event import _rule
 
 def test_the_rule_names_the_saved_text_that_follows_a_project_texts_press_line():
     rule = _rule()
-    assert ("When the proposal was a project text (<kind> rules or brief) and it was saved, that USER part goes on "
-            "inside its brackets after <result>") in rule
-    assert "the saved text itself, quoted in full" in rule and "not the owner speaking" in rule
+    assert ("When the proposal was a project text (<kind> rules or brief) and it was saved, or a module added or removed "
+            "(<kind> attach or detach) and it was done, that USER part goes on inside its brackets after <result>") in rule
+    assert "the text itself, quoted in full (the saved text, or the module's procedure)" in rule
+    assert "not the owner speaking" in rule
     assert rule.index("goes on inside its brackets") < rule.index("DISCARD both")
 
 

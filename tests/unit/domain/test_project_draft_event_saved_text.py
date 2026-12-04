@@ -10,6 +10,7 @@ from src.domain.project_prompt import own_text
 from src.services.project_draft_event_sender import ProjectDraftEventSender
 from tests.support.memory_inbox_rhythm import RecordingTaskQueue
 from tests.support.project_draft_events import SLUG, draft
+from tests.support.project_text_world import PACKAGES
 
 SAVED = "Purpose: a garden shed by June."      # the text of every owner-text draft in `project_draft_events`
 BARE = "project garden-shed — the owner pressed Save on proposal ab12 ({kind}): {result}"
@@ -52,7 +53,7 @@ def test_the_quoted_text_cannot_end_its_value_or_forge_the_system_tag():
 
 async def test_the_queued_task_carries_the_saved_text_and_its_heading():
     queue = RecordingTaskQueue()
-    sender = ProjectDraftEventSender(queue, FileLocalizationAdapter(), deadline_seconds=720)
+    sender = ProjectDraftEventSender(queue, FileLocalizationAdapter(), deadline_seconds=720, packages=PACKAGES)
     await sender.saved("ab12", ProjectDraftSaved(outcome=SaveOutcome.SAVED, draft=draft(ProjectDraftKind.BRIEF)))
     event = ProjectDraftEvent.model_validate(queue.created[0]["payload"])
     assert (event.saved_text, event.heading) == (SAVED, "Brief")

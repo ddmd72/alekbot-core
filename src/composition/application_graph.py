@@ -278,7 +278,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         db_client, env_config, projects, workspace=container.workspace_service,
         workspace_store=container.workspace_store, security=container.shared_security_port,
         events=(ProjectDraftEventSender(ops.task_queue, languages.localization_port,
-                                        dispatch_deadline_s(DRAFT_EVENT_KIND))
+                                        dispatch_deadline_s(DRAFT_EVENT_KIND), packages=projects.packages)
                 if ops.task_queue is not None else None),
         management=ProjectManagementDeps(commands=project_commands, bindings=routing.channel_binding_service,
                                          notification_state=notifications.state_repo,
