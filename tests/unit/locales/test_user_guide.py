@@ -56,8 +56,8 @@ def _shape(guide: UserGuide) -> list[Any]:
 
 
 def test_section_ids_are_the_fixed_anchors_in_order():
-    assert SECTION_IDS == ("why", "memory", "chats", "projects", "skills", "workspace", "cases", "workers", "search",
-                           "improve", "commands")
+    assert SECTION_IDS == ("why", "connect", "memory", "chats", "projects", "skills", "workspace", "cases", "workers",
+                           "search", "improve", "commands")
 
 
 @pytest.mark.parametrize("lang", _LANGUAGES)
@@ -125,7 +125,11 @@ def test_english_splits_projects_into_its_fixed_subsections_and_two_groups():
         "recipe-model", "recipe-close"]
     assert [p.title for p in projects.parts if isinstance(p, GuideGroup)] == ["How to start a project", "Recipes"]
     assert projects.blocks == ()
-    assert all(not s.parts for s in _EN.sections if s.id != PROJECTS_SECTION_ID)
+    connect = next(s for s in _EN.sections if s.id == "connect")
+    assert [(type(p).__name__, p.id) for p in connect.parts] == [
+        ("GuideSubsection", sub_id)
+        for sub_id in ("slack-dm", "slack-channels", "slash-commands", "primary", "telegram", "problems")]
+    assert all(not s.parts for s in _EN.sections if s.id not in (PROJECTS_SECTION_ID, "connect"))
     assert _EN.common_commands == ("$help", "$guide", "$consolidate", "$skill list", "$new", "$primary")
 
 
@@ -137,7 +141,7 @@ def test_every_language_has_the_english_subsections_groups_targets_and_common_co
 @pytest.mark.parametrize("lang", _LANGUAGES)
 def test_every_section_has_a_summary_and_the_home_view_its_texts(lang):
     guide = GUIDES[lang]
-    assert len(guide.start) == 4 and len(guide.quick_answers) == len(_EN.quick_answers) > 0
+    assert len(guide.start) == 5 and len(guide.quick_answers) == len(_EN.quick_answers) > 0
     texts = ([s.summary for s in guide.sections] + [x for link in guide.start for x in (link.title, link.text)]
              + [x for qa in guide.quick_answers for x in (qa.question, qa.answer)])
     for text in texts:
@@ -172,11 +176,13 @@ def test_no_body_keeps_a_heading_shaped_paragraph(lang):
 # A hash, not a copy of the text: the four texts already live in the locale files, and a second copy in the tests would
 # be one more place to keep in step. A deliberate edit of a Projects text changes the hash: regenerate it with
 # `_flattened_digest` and say so in the change.
+# Regenerated once, deliberately: each language's five "invite the bot" places gained the link phrase to
+# Connecting the bot › Slack channels; with that phrase taken out, the blocks equal the pre-split text exactly.
 _PROJECTS_BEFORE_SPLIT = {
-    "en": "ca2b1210a5fa82a161439f7a610bb2a6002287802ea36d02c423eabf380f3612",
-    "uk": "abefea3e87707e7bd476af1381f7c5b7f89273f50290191b43c350ab547aff35",
-    "fr": "6cbb6413d9f2ba5aa41612eeff9df9fe9f1daef34a14d73d1bf9e361ce0b3bf5",
-    "es": "9017bbdd34d899c98154c1172c9e981d8b9b8785b1c53134454a9cfa98819f06",
+    "en": "467d8c1ccfc1dade71014b93dede6befc7afdc675e4eb793639ed8687558113e",
+    "uk": "9b8795b1dd02cd9655d67f80b52eee4b14e6547d9bdd002b3cabbcf1f5c8da83",
+    "fr": "689f3bc0d30c8de574d8d58d7cc02c4194323a73c663f4488b2db6ed77fce821",
+    "es": "6fa42eaa58eacb89f893eabf333022d4745be5e751c81f2ea4fcc13d376db034",
 }
 
 
