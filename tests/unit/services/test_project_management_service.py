@@ -202,8 +202,8 @@ async def test_the_list_answers_only_in_the_main_chat(world):
     await world.existing(bound_channel=P2)
     await world.existing("pond-plan")
     assert await world.service.projects_view(U, primary()) == (
-        f"The owner's projects:\n- {SLUG}: type goal; modules: none; channel: <#{P2}>\n"
-        "- pond-plan: type goal; modules: none; channel: no channel")
+        f"The owner's projects:\n- {SLUG}: no description yet; type goal; modules: none; channel: <#{P2}>\n"
+        "- pond-plan: no description yet; type goal; modules: none; channel: no channel")
     assert "only in the owner's main chat." in await world.service.projects_view(U, unbound())
     assert f"read project {SLUG} instead" in await world.service.projects_view(U, in_project())
 
@@ -894,9 +894,9 @@ async def test_a_closed_project_reads_as_closed_and_lists_apart(closing):
         f"Project {SLUG}: type goal. In a channel bound to nothing only that it exists and its type are read. It is "
         "closed; binding it here reopens it.")
     assert await closing.service.projects_view(U, primary()) == (
-        "The owner's projects:\n- pond-plan: type goal; modules: none; channel: no channel\n"
+        "The owner's projects:\n- pond-plan: no description yet; type goal; modules: none; channel: no channel\n"
         "Closed projects (their names stay taken; binding one to a channel reopens it):\n"
-        f"- {SLUG}: type goal (closed on 2026-11-20 as reached)")
+        f"- {SLUG}: no description yet; type goal (closed on 2026-11-20 as reached)")
 
 
 async def test_the_close_sets_the_passports_status_and_a_reopen_sets_it_back(world):
@@ -999,7 +999,8 @@ async def test_a_project_is_found_by_its_title_or_an_alias_as_the_owner_says_it(
     assert (stored.draft.slug, stored.draft.title) == (SHED, "Garden shed")
     view = await world.service.project_view(U, primary(), "the hut")
     assert view.startswith("Project Garden shed (garden-shed); also called the hut: type goal;")
-    assert "- Garden shed (garden-shed); also called the hut: type goal;" in await world.service.projects_view(U, primary())
+    assert ("- Garden shed (garden-shed); also called the hut: no description yet; type goal;"
+            in await world.service.projects_view(U, primary()))
 
 
 async def test_words_that_name_no_project_exactly_are_never_resolved_to_one(world):
