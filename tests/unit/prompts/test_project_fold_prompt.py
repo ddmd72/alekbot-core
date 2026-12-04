@@ -65,3 +65,18 @@ def test_the_owners_save_press_reads_as_his_yes_to_that_proposal_and_nothing_mor
     assert "and to nothing the agent said in the turn that answers the note" in static
     assert "pressed Save on proposal" in draft_event_frame("garden-shed", "ab12", ProjectDraftKind.ATTACH,
                                                            DraftEventResult.DONE)
+
+
+def test_an_inbox_note_reads_as_material_handed_to_the_agent_and_needs_a_later_owner_yes():
+    """A turn that showed inbox items stores `Inbox note:` lines at the head of its model text
+    (`domain.project_inbox_texts.inbox_note`, PROJECT_INBOX_RFC §4.6): the fold token names that prefix and the note's
+    own words, and lets a decision drawn from an item stand only on a later owner turn that agreed once it was put
+    to him, never on the turn the item came with."""
+    from src.domain.project_inbox_texts import NOTE_PREFIX, inbox_note
+    from tests.support.project_inbox_items import inbox_item
+
+    static = pr.render_static(AGENT_TYPE)
+    assert f"opens with {NOTE_PREFIX.strip()} lines" in static
+    assert "which were handed to the agent in that turn" in static
+    assert "stands only where a later owner turn, after the agent put it to him, agreed to it" in static
+    assert "· handed to the agent in this turn\n" in inbox_note([inbox_item("Felt is ordered")], lambda: "ab" * 8)

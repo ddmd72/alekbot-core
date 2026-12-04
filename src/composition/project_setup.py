@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, List, Optional, Tuple, TypeVar, Union
 
 from ..adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
+from ..adapters.firestore_project_inbox import FirestoreProjectInbox
 from ..adapters.firestore_project_store import FirestoreProjectStore
 from ..adapters.slack.channel_info_adapter import SlackChannelInfoAdapter
 from ..config.environment import EnvironmentConfig
@@ -70,6 +71,8 @@ class Projects:
     fold_scheduler: Optional[ProjectFoldScheduler] = None   # the fold's triggers; None without a task queue
     # The prompt-cache keep-alive's pings (kill switch PROJECT_CACHE_KEEPALIVE, read at each call); None without a queue.
     keepalive_scheduler: Optional[ProjectKeepaliveScheduler] = None
+    # What other places hand to a project (PROJECT_INBOX_RFC), under each project's record; `sessions` holds it too.
+    inbox: Optional[FirestoreProjectInbox] = None
 
 
 def build_projects(db_client: Any, env_config: EnvironmentConfig, *, session_store: SessionStore,
@@ -79,9 +82,10 @@ def build_projects(db_client: Any, env_config: EnvironmentConfig, *, session_sto
     store = FirestoreProjectStore(db_client, env_config.projects_collection, draw_key=draw_turn_key)
     # A member's message is stored only while the owner is active and whitelisted (read fresh, §5.1).
     access = ProjectOwnerAccess(users, whitelist) if users is not None and whitelist is not None else None
+    inbox = FirestoreProjectInbox(db_client, env_config.projects_collection)
     sessions = ProjectSessionService(store, draw_key=draw_turn_key,
-                                     owner_allowed=access.allowed if access is not None else None)
-    return Projects(store=store, sessions=sessions,
+                                     owner_allowed=access.allowed if access is not None else None, inbox=inbox)
+    return Projects(store=store, sessions=sessions, inbox=inbox,
                     history_reader=ProjectHistoryReader(session_store, sessions),
                     packages=load_project_packages(PROJECT_PACKAGES_ROOT),
                     fold_scheduler=ProjectFoldScheduler(

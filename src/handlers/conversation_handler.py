@@ -107,9 +107,10 @@ from ..domain.channel_binding import BINDING_KIND_AGENT, ChannelBinding
 from ..domain.session_mode import SessionMode
 from ..domain.project import (
     UNANSWERED_FALLBACK, HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, Project, ProjectTurn,
-    RequestFrame, message_instant, owner_words, project_session_id,
+    RequestFrame, message_instant, owner_words, parse_project_session_id, project_session_id,
 )
 from ..domain.project_fold_task_keys import FoldTrigger
+from ..domain.project_inbox import PROJECT_INBOX_KEY, InboxShown, items_to_context, shown_from_metadata
 from ..domain.project_tool_activity import build_turn_prompt_text
 from ..domain.project_turn_keys import (
     FALLBACK_ANSWER_METADATA_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY,
@@ -1057,6 +1058,8 @@ class ConversationHandler(ConversationHandlerPort):
                             None if project_record is None else project_record.execution.model_dump(mode="json"))
                         if project_record is not None and project_record.model_notice:
                             await self._post_model_notice(context, project_record, response_channel)
+                        if project_record is not None:
+                            await self._hold_inbox(mode, agent_context)
                     except _ProjectRecordUnreadable:
                         agent_context[PROJECT_EXECUTION_KEY] = None
                         agent_context[_PROJECT_RECORD_UNREADABLE_KEY] = True
@@ -1382,6 +1385,41 @@ class ConversationHandler(ConversationHandlerPort):
             stored = stamped if await self._save_request_frame(mode, stamped) else None
         await self._schedule_folds(mode, turn, stored)
         await self._schedule_keepalive(mode, turn, stored)
+        if turn is not None:
+            await self._take_inbox(mode.project_owner_id, mode.project_slug, turn_id, shown_from_metadata(meta), turn)
+
+    async def _hold_inbox(self, mode: SessionMode, agent_context: dict) -> None:
+        """The owner's turn in a workroom holds the items waiting in the project's inbox and carries them to Smart
+        under `PROJECT_INBOX_KEY` (PROJECT_INBOX_RFC §4.6; never a member turn, which runs no model). Holding by the
+        turn's id keeps a concurrent owner turn from showing them again. A failed read is logged at ERROR and the turn
+        goes on without them: they wait for the next message."""
+        inbox = self._projects.inbox if self._projects is not None else None
+        if inbox is None or mode.project_owner_id is None or mode.project_slug is None:
+            return
+        try:
+            items = await inbox.hold_open(mode.project_owner_id, mode.project_slug,
+                                          agent_context[TURN_ID_CONTEXT_KEY], datetime.now(timezone.utc))
+        except Exception:
+            logger.error("[ProjectTurn] inbox of %s not read; the turn goes on without it", mode.project_slug,
+                         exc_info=True)
+            return
+        if items:
+            agent_context[PROJECT_INBOX_KEY] = items_to_context(items)
+
+    async def _take_inbox(self, owner_id: Optional[str], slug: Optional[str], turn_id: str,
+                          shown: Optional[InboxShown], turn: ProjectTurn) -> None:
+        """The inbox items Smart showed in a stored turn (`shown`) are taken by that turn's seq (an owner turn, or a
+        long turn's late pair); the items this turn held and did not show are released for the next message. A
+        failed take is logged: the items show once more, and the earlier turn's note lets the bot see they were
+        raised already."""
+        inbox = self._projects.inbox if self._projects is not None else None
+        if inbox is None or shown is None or owner_id is None or slug is None:
+            return
+        try:
+            await inbox.take(owner_id, slug, turn_id, shown.item_ids, turn.seq, shown.generation,
+                             datetime.now(timezone.utc))
+        except Exception:
+            logger.error("[ProjectTurn] inbox items of %s not taken by turn %d", slug, turn.seq, exc_info=True)
 
     async def _schedule_folds(self, mode: SessionMode, turn: Optional[ProjectTurn],
                               frame: Optional[RequestFrame] = None) -> None:
@@ -1665,10 +1703,15 @@ class ConversationHandler(ConversationHandlerPort):
             # must not reach history, where it is re-injected into later prompts.
             history_text, full_text = await self._prepare_history_texts(
                 response, shown, history_text, structured, context)
-            await self._close_long_turn_in_session(
+            inbox_shown = shown_from_metadata(response.metadata)
+            late_turn = await self._close_long_turn_in_session(
                 context, long_turns, link, history_text,
                 full_text=full_text, session_id=lt.history_session_id,
+                inbox_note=inbox_shown.note if inbox_shown is not None else "",
             )
+            owner_slug = parse_project_session_id(lt.history_session_id)
+            if late_turn is not None and owner_slug is not None:
+                await self._take_inbox(*owner_slug, lt.turn_id, inbox_shown, late_turn)
             try:
                 await response_channel.send_late_answer(
                     shown, prefix, origin, link_list=link_list or None, link=link)
@@ -1729,19 +1772,23 @@ class ConversationHandler(ConversationHandlerPort):
 
     async def _close_long_turn_in_session(self, context, long_turns, link: Optional[str],
                                           model_text: str, *, full_text: Optional[str] = None,
-                                          session_id: Optional[str] = None) -> None:
+                                          session_id: Optional[str] = None,
+                                          inbox_note: str = "") -> Optional[ProjectTurn]:
         """Append the late-answer pair that closes a long turn's question in the session.
 
         Used for every outcome — answer, failure, cancel, lost — so history never ends on an
         open question. Best effort: a failed write is logged, the user still gets the post.
+        `inbox_note` (a project turn that showed inbox items) heads the pair's model text. Returns the stored
+        project turn of the pair (None for a chat session or a failed write).
         """
         asked_at = _local_hhmm(
             context.metadata.get("event_time") or time.time(),
             await self._user_timezone(context.user_id))
         try:
-            await long_turns.save_late_answer(
+            return await long_turns.save_late_answer(
                 session_id=session_id or context.session_id, owner_id=context.user_id,
                 **({"turn_id": context.metadata.get("turn_id")} if session_id else {}),
+                **({"inbox_note": inbox_note} if inbox_note else {}),
                 note_text=render_late_answer_note(context.text or "", asked_at, link),
                 history_text=model_text,
                 full_text=full_text if full_text is not None else model_text,
@@ -1749,6 +1796,7 @@ class ConversationHandler(ConversationHandlerPort):
         except Exception as e:
             logger.error("❌ [LongTurn] closing the turn in session %s failed: %s",
                          context.session_id, e, exc_info=True)
+            return None
 
     async def _prepare_history_texts(
         self, response, response_text: str, history_text: str, structured_data, context,

@@ -288,6 +288,7 @@ class UIMessage(Enum):
     PROJECT_STATUS = "project_status"
     PROJECT_SPEND = "project_spend"
     PROJECT_SPEND_NONE = "project_spend_none"
+    PROJECT_INBOX_WAITING = "project_inbox_waiting"   # `$project` status: items wait in the inbox (PROJECT_INBOX_RFC A1)
     PROJECT_LIST = "project_list"
     PROJECT_LIST_ITEM = "project_list_item"
     PROJECT_LIST_NO_CHANNEL = "project_list_no_channel"

@@ -209,6 +209,8 @@ FIELDS = {
     # `$project status`: the spend line (design S6, ENGINEERING.md "Spend").
     "SPEND": {"week": "$2.50", "total": "$3.50", "since": "2026-12-01", "turns": "$2.00", "keepalive": "$0.50",
               "folds": "$1.00"},
+    # `$project status`: the line that new items wait in the inbox (PROJECT_INBOX_RFC A1, §4.6 "Waiting items").
+    "INBOX_WAITING": {"count": "3"},
 }
 NEW_KEYS = [m for m in UIMessage if m.name.startswith("PROJECT_") and not m.name.startswith("PROJECT_FOLD_")
             and m is not M.PROJECT_CHANNEL_BINDING_LOCKED]
@@ -270,6 +272,8 @@ PROJECT_NAME_KEY_NAMES = {
 PROJECT_HELP_KEY_NAMES = {"PROJECT_HELP_GUIDE", "PROJECT_HELP_GUIDE_FILE"}
 # `$project status`'s spend line (design S6): the last 7 days, the total and its kinds, or that nothing is counted yet.
 PROJECT_SPEND_KEY_NAMES = {"PROJECT_SPEND", "PROJECT_SPEND_NONE"}
+# `$project status`'s inbox line (PROJECT_INBOX_RFC A1): new items wait, with their count.
+PROJECT_INBOX_KEY_NAMES = {"PROJECT_INBOX_WAITING"}
 
 
 def test_the_new_keys_are_the_documented_ones():
@@ -281,8 +285,9 @@ def test_the_new_keys_are_the_documented_ones():
     # PROJECT_DRAFT_FILE_FALLBACK (a draft whose file did not upload gets its text inline, fix 42c966fcf), pinned with
     # the draft keys; 123 = those 119 plus the 4 keys of a project's names, pinned by name; 125 = those 123 plus the 2
     # keys of `$project help`, pinned by name; 127 = those 125 plus the 2 keys of the status's spend line, pinned by name;
-    # 128 = those 127 plus PROJECT_DESCRIPTION_LINE (a project's one-sentence description), pinned with the names keys.
-    assert len(NEW_KEYS) == 128
+    # 128 = those 127 plus PROJECT_DESCRIPTION_LINE (a project's one-sentence description), pinned with the names keys;
+    # 129 = those 128 plus the status's inbox line (PROJECT_INBOX_RFC A1), pinned by name.
+    assert len(NEW_KEYS) == 129
     assert "PROJECT_NOT_AVAILABLE_YET" not in UIMessage.__members__
     new_names = {m.name for m in NEW_KEYS}
     assert len(PROJECT_PROPOSAL_KEY_NAMES) == 21 and PROJECT_PROPOSAL_KEY_NAMES <= new_names
@@ -291,6 +296,7 @@ def test_the_new_keys_are_the_documented_ones():
     assert len(PROJECT_NAME_KEY_NAMES) == 5 and PROJECT_NAME_KEY_NAMES <= new_names
     assert len(PROJECT_HELP_KEY_NAMES) == 2 and PROJECT_HELP_KEY_NAMES <= new_names
     assert len(PROJECT_SPEND_KEY_NAMES) == 2 and PROJECT_SPEND_KEY_NAMES <= new_names
+    assert len(PROJECT_INBOX_KEY_NAMES) == 1 and PROJECT_INBOX_KEY_NAMES <= new_names
     assert not PROJECT_CHANGE_KEY_NAMES & PROJECT_PROPOSAL_KEY_NAMES
     assert not PROJECT_CLOSE_KEY_NAMES & (PROJECT_PROPOSAL_KEY_NAMES | PROJECT_CHANGE_KEY_NAMES)
     assert not PROJECT_NAME_KEY_NAMES & (PROJECT_PROPOSAL_KEY_NAMES | PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES)
@@ -298,8 +304,10 @@ def test_the_new_keys_are_the_documented_ones():
                                          | PROJECT_NAME_KEY_NAMES)
     assert not PROJECT_SPEND_KEY_NAMES & (PROJECT_PROPOSAL_KEY_NAMES | PROJECT_CHANGE_KEY_NAMES
                                           | PROJECT_CLOSE_KEY_NAMES | PROJECT_NAME_KEY_NAMES | PROJECT_HELP_KEY_NAMES)
+    assert not PROJECT_INBOX_KEY_NAMES & (PROJECT_PROPOSAL_KEY_NAMES | PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES
+                                          | PROJECT_NAME_KEY_NAMES | PROJECT_HELP_KEY_NAMES | PROJECT_SPEND_KEY_NAMES)
     assert len(new_names - PROJECT_PROPOSAL_KEY_NAMES - PROJECT_CHANGE_KEY_NAMES - PROJECT_CLOSE_KEY_NAMES
-               - PROJECT_NAME_KEY_NAMES - PROJECT_HELP_KEY_NAMES - PROJECT_SPEND_KEY_NAMES) == 62
+               - PROJECT_NAME_KEY_NAMES - PROJECT_HELP_KEY_NAMES - PROJECT_SPEND_KEY_NAMES - PROJECT_INBOX_KEY_NAMES) == 62
     # The 48th: the notice of an owner turn whose project record could not be read (no model runs). Each locale has its
     # own text, read from the locale module itself so a fallback to English cannot stand in for a missing one.
     from src.locales import en, es, fr, uk
@@ -315,10 +323,11 @@ def test_the_new_keys_are_the_documented_ones():
     assert all(mod.UI_STRINGS.get(UIMessage[name].value) for name in PROJECT_PROPOSAL_KEY_NAMES
                for mod in (en, uk, fr, es))
     assert {m.name for m in PROPOSAL_KEYS} == PROJECT_PROPOSAL_KEY_NAMES
-    # The 22 change keys, the 14 close keys, the 4 name keys, the 2 help keys and the 2 spend keys: each present in
-    # every locale module itself, and each formats there with its documented fields (FIELDS) leaving no placeholder.
+    # The 22 change keys, the 14 close keys, the 4 name keys, the 2 help keys, the 2 spend keys and the inbox key: each
+    # present in every locale module itself, and each formats there with its documented fields (FIELDS) leaving no
+    # placeholder.
     for name in sorted(PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES | PROJECT_NAME_KEY_NAMES
-                       | PROJECT_HELP_KEY_NAMES | PROJECT_SPEND_KEY_NAMES):
+                       | PROJECT_HELP_KEY_NAMES | PROJECT_SPEND_KEY_NAMES | PROJECT_INBOX_KEY_NAMES):
         for mod in (en, uk, fr, es):
             raw = mod.UI_STRINGS.get(UIMessage[name].value)
             assert raw, (name, mod.__name__)

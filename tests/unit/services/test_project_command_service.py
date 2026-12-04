@@ -1350,3 +1350,64 @@ async def test_the_status_and_the_bind_reply_name_the_project_by_its_title(world
     assert bound.done and "workroom of project Garden shed (`garden-shed`)" in _rendered(bound.reply)
     assert "This channel is the workroom of project Garden shed (`garden-shed`) (" in _rendered(
         await world.run("project"))
+
+
+# ------------------------------------------------------------------------------------------------ the inbox
+# PROJECT_INBOX_RFC A1 (the status says items wait, nothing is posted) and A5 (closing a project clears its inbox).
+
+from unittest.mock import AsyncMock  # noqa: E402
+
+def _with_inbox(world: World):
+    from src.adapters.firestore_project_inbox import FirestoreProjectInbox
+    inbox = FirestoreProjectInbox(world.db, "eval_projects")
+    world.sessions._inbox = inbox
+    return inbox
+
+
+async def _waiting(inbox, n: int) -> None:
+    from tests.support.project_inbox_items import inbox_item
+    for k in range(n):
+        await inbox.put(inbox_item(f"felt note {k}", slug=SLUG, sender_turn=f"chat:t{k}"))
+
+
+async def test_status_says_how_many_items_wait_in_the_inbox(world):
+    await _created(world)
+    await _waiting(_with_inbox(world), 2)
+    reply = await world.run("project")
+    assert reply.messages() == (M.PROJECT_STATUS, M.PROJECT_SPEND_NONE, M.PROJECT_INBOX_WAITING)
+    assert fields(reply, M.PROJECT_INBOX_WAITING) == {"count": "2"}
+    assert "New items wait in the inbox: 2." in _render(reply, "en")
+
+
+async def test_status_has_no_inbox_line_when_nothing_waits_or_the_count_fails(world, monkeypatch, caplog):
+    await _created(world)
+    inbox = _with_inbox(world)
+    assert (await world.run("project")).messages() == (M.PROJECT_STATUS, M.PROJECT_SPEND_NONE)
+    await _waiting(inbox, 1)
+    monkeypatch.setattr(inbox, "open_count", AsyncMock(side_effect=RuntimeError("store down")))
+    assert (await world.run("project")).messages() == (M.PROJECT_STATUS, M.PROJECT_SPEND_NONE)
+    assert any(r.levelname == "ERROR" and "not counted" in r.getMessage() for r in caplog.records)
+
+
+async def test_close_drops_every_waiting_item_and_a_repeated_close_drops_nothing_more(world):
+    await world.existing(bound_channel=P2)
+    inbox = _with_inbox(world)
+    await _waiting(inbox, 3)
+    world.service._clock = lambda: CLOSED.archived_at
+    assert (await world.service.close_project("u1", SLUG, "reached", channel_id=P2)).done
+    docs = world.db.collection(f"eval_projects/u1:{SLUG}/project_inbox").docs
+    assert {(d["state"], d["drop_reason"], d["dropped_at"]) for d in docs.values()} == {
+        ("dropped", "project_closed", CLOSED.archived_at)}
+    assert await inbox.open_count("u1", SLUG) == 0
+    before = {k: dict(v) for k, v in docs.items()}
+    await world.service.close_project("u1", SLUG, "reached", channel_id=None)   # a repeated press
+    assert {k: dict(v) for k, v in world.db.collection(f"eval_projects/u1:{SLUG}/project_inbox").docs.items()} == before
+
+
+async def test_a_failed_inbox_clear_is_logged_and_the_close_stands(world, monkeypatch, caplog):
+    await world.existing(bound_channel=P2)
+    inbox = _with_inbox(world)
+    monkeypatch.setattr(inbox, "drop_all", AsyncMock(side_effect=RuntimeError("store down")))
+    applied = await world.service.close_project("u1", SLUG, "reached", channel_id=P2)
+    assert applied.done and (await world.store.get_project("u1", SLUG)).archived is not None
+    assert any(r.levelname == "ERROR" and "not cleared" in r.getMessage() for r in caplog.records)

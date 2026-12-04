@@ -375,6 +375,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
     UIMessage.PROJECT_STATUS.value: "Ce canal est l'espace de travail du projet {project} (`{template}`). Ses fichiers sont dans `projects/{slug}/` de tes fichiers de travail. Il fonctionne sur `{model}`.",
     UIMessage.PROJECT_SPEND.value: 'Dépensé : {week} sur les 7 derniers jours, {total} depuis le {since} (échanges {turns}, maintien du cache {keepalive}, synthèses {folds}).',
     UIMessage.PROJECT_SPEND_NONE.value: "Dépensé : rien n'a encore été compté pour ce projet.",
+    UIMessage.PROJECT_INBOX_WAITING.value: "De nouveaux éléments attendent dans la boîte de réception : {count}. Ils viendront avec ton prochain message ici.",
     UIMessage.PROJECT_LIST.value: 'Tes projets :\n{projects}\n\nTypes pour un nouveau projet : {types}. Modules : {modules}. Crée-en un dans un canal fait pour lui : `$project NAME TYPE [MODULE ...]`.',
     UIMessage.PROJECT_LIST_ITEM.value: '- {project} (`{template}`) — {channel}',
     UIMessage.PROJECT_LIST_NO_CHANNEL.value: 'pas de canal',

@@ -523,6 +523,12 @@ def _plain(text: str) -> str:
     return " ".join(unicodedata.normalize("NFKC", text).translate(_QUOTE_MARKS).casefold().split())
 
 
+def plain_quote(text: str) -> str:
+    """`text` normalised as a decision quote is compared (`_plain`): the project inbox checks and keys the owner's quoted
+    words the same way (PROJECT_INBOX_RFC §4.3)."""
+    return _plain(text)
+
+
 def _check_decision_basis(previous_state: str, fold: FoldOutput, template: ProjectTemplate,
                           owner_turns: Optional[Sequence[str]]) -> List[FoldViolation]:
     """A decision added or given a new basis rests on the owner's word (module docstring). A decision binds every later

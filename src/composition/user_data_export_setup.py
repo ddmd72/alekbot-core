@@ -16,6 +16,7 @@ from ..adapters.firestore_mail_index_restore import FirestoreMailIndexRestore
 from ..adapters.firestore_user_data_export_source import FirestoreUserDataExportSource
 from ..config.environment import EnvironmentConfig
 from ..ports.account_repository import AccountRepository
+from ..ports.project_inbox_port import ProjectInboxPort
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.user_file_listing_port import UserFileListingPort
 from ..ports.user_repository import UserRepository
@@ -27,12 +28,14 @@ from .service_container import ServiceContainer
 
 def build_user_data_export(db_client: Any, env_config: EnvironmentConfig, *, container: ServiceContainer,
                            user_repo: UserRepository, account_repo: AccountRepository,
-                           projects: Optional[ProjectStorePort] = None) -> UserDataExportService:
+                           projects: Optional[ProjectStorePort] = None,
+                           inbox: Optional[ProjectInboxPort] = None) -> UserDataExportService:
     uploads = container.file_storage if isinstance(container.file_storage, UserFileListingPort) else None
     return UserDataExportService(
         source=FirestoreUserDataExportSource(db_client, env_config), users=user_repo, accounts=account_repo,
         drive_connections=container.drive_connection_repo, credentials=container.oauth_credentials,
-        workspace=container.workspace_store, uploads=uploads, projects=projects)
+        workspace=container.workspace_store, uploads=uploads, projects=projects,
+        inbox=inbox)
 
 
 def build_user_data_import(db_client: Any, env_config: EnvironmentConfig, *, container: ServiceContainer,

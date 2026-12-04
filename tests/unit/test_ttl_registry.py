@@ -101,8 +101,9 @@ def test_draft_files_is_an_unprefixed_subcollection_group():
 def test_the_runbook_keeps_its_original_words():
     block = gen.render_block(ENTRIES)
     # Reviewer edits: `memory_inbox` is the eighth `purge_after` policy (MCP_MEMORY_SUBMISSIONS_RFC §6.3),
-    # `invite_codes_v2` the ninth (decisions/team_invite_lifecycle.md).
-    assert "Nine collections expire on a different field, **`purge_after`**, which exists only in storage:" in block
+    # `invite_codes_v2` the ninth (decisions/team_invite_lifecycle.md), `project_inbox` the tenth (PROJECT_INBOX_RFC §4.3
+    # "Retention"). The count stays spelled out, as in the original hand-written sentence.
+    assert "Ten collections expire on a different field, **`purge_after`**, which exists only in storage:" in block
     assert "unsaved skill drafts (30 days) and their staged file contents |" in block
 
 

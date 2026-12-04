@@ -24,6 +24,7 @@ from ..domain.project import (
     parse_project_session_id,
 )
 from ..domain.project_tool_activity import build_turn_prompt_text
+from ..ports.project_inbox_port import ProjectInboxPort
 from ..ports.project_store_port import ProjectStorePort
 from ..utils.logger import logger
 
@@ -36,12 +37,21 @@ class ProjectSessionService:
     """The session operations the turn path, notify and the fold use, over `ProjectStorePort`."""
 
     def __init__(self, store: ProjectStorePort, draw_key: Callable[[], str],
-                 owner_allowed: Optional[Callable[[str], Awaitable[bool]]] = None) -> None:
+                 owner_allowed: Optional[Callable[[str], Awaitable[bool]]] = None,
+                 inbox: Optional[ProjectInboxPort] = None) -> None:
         """`owner_allowed`: whether a project's owner is still active and whitelisted (`ProjectOwnerAccess.allowed`);
-        a member's message is stored only then. None: no check."""
+        a member's message is stored only then. None: no check. `inbox`: the projects' inbox (PROJECT_INBOX_RFC), which
+        the owner's turn path and the `$project` service reach through this service; None: no inbox."""
         self._store = store
         self._draw_key = draw_key
         self._owner_allowed = owner_allowed
+        self._inbox = inbox
+
+    @property
+    def inbox(self) -> Optional[ProjectInboxPort]:
+        """The projects' inbox (PROJECT_INBOX_RFC §4.6): held at an owner turn's read, taken once the turn is stored,
+        counted by `$project` status, cleared when the project closes. None when none is wired."""
+        return self._inbox
 
     async def create_project(self, user_id: str, slug: str, template: str, execution: ProjectExecutionSetting,
                              state_snapshot: str = "", modules: Sequence[AttachedModule] = (),
