@@ -147,6 +147,249 @@ _CONNECT = GuideSection(id="connect", emoji="🔌", title="Connecter le bot : Sl
     _CONNECT_PROBLEMS,
 ))
 
+_MEMORY_QUESTIONS = GuideSubsection(id="questions", title="Quand le bot demande si un fait est toujours vrai", blocks=(
+    Paragraph(
+        "Les faits vieillissent : un numéro de téléphone change, un projet est annulé. Quand le bot ne peut pas dire "
+        "si un fait ancien tient toujours, il te pose la question. Ainsi la mémoire reste juste sans que tu aies à la "
+        "vérifier toi-même."),
+    Bullets((
+        "Le bot pose **une seule question à la fois** et cite le fait.",
+        "Réponds par un seul chiffre, en réponse à sa question : **1** oui, toujours vrai ; **2** plus maintenant ; "
+        "**3** jamais ; **4** je ne me souviens pas. Tes propres mots dans une réponse marchent aussi.",
+        "Dans Slack, tu peux plutôt appuyer sur un bouton sous la question.",
+        "Les questions en attente sont aussi dans le Cabinet (Cabinet → Mémoire) : chaque fait en entier, avec ses "
+        "boutons.",
+        "Une fois par semaine, le bot envoie la liste des faits qu'il a mis de côté. Pour en ramener un, dis au bot "
+        "dans le chat qu'il est toujours vrai.",
+    )),
+))
+
+_MEMORY_ASSISTANTS = GuideSubsection(id="from-assistants", title="La mémoire venue de tes autres assistants IA", blocks=(
+    Paragraph(
+        "Tu parles peut-être aussi à d'autres assistants IA. Si tu les connectes à la boîte de réception de la "
+        "mémoire du bot (un connecteur à part, que tu ajoutes toi-même), ils peuvent envoyer au bot ce qu'ils ont "
+        "appris sur toi, et tu n'as pas à raconter deux fois la même chose. Rien de ce qu'ils envoient ne devient "
+        "mémoire tout seul : c'est toi qui confirmes chaque élément."),
+    Steps((
+        "Les assistants envoient ce qu'ils ont appris. Une fois par jour, le bot fait le tri et ne garde que ce qui "
+        "vaut la peine d'être retenu.",
+        "Chaque élément t'attend dans Cabinet → Mémoire → De vos assistants. Corrige la formulation ou les dates si "
+        "besoin, puis appuie sur « Vrai » ou « Faux ».",
+        "Environ une heure après ton dernier « Vrai », les éléments confirmés entrent dans la mémoire comme "
+        "n'importe quel autre fait.",
+    )),
+    Bullets((
+        "Un élément laissé sans réponse pendant 30 jours expire.",
+        "Quels assistants sont connectés, à quelle fréquence le bot trie ce qu'ils envoient (chaque jour, tous les "
+        "2 ou 3 jours, une fois par semaine) et « Révoquer », qui coupe un assistant aussitôt : Cabinet → "
+        "Paramètres → Connexions → Mémoire des assistants.",
+    )),
+))
+
+_MEMORY_DATA = GuideSubsection(id="your-data", title="Une copie de tes données", blocks=(
+    Paragraph(
+        "Tes données t'appartiennent. Tu peux en télécharger une copie à tout moment, et récupérer tes faits depuis "
+        "une telle copie."),
+    Bullets((
+        "Dans le Cabinet (Cabinet → Paramètres → Plus → Données et confidentialité), le bouton « Télécharger mes "
+        "données » donne une seule archive ZIP : la mémoire, les conversations, les rappels et l'index de ton "
+        "courrier et de ton drive. Si tu as défini un PIN de la Mémoire, le Cabinet te le demande d'abord. Tu peux "
+        "aussi verrouiller le fichier avec un mot de passe à toi.",
+        "« Restaurer depuis une archive », au même endroit, ramène les faits de la mémoire depuis une archive que tu "
+        "as téléchargée. Il demande quoi restaurer, et la mémoire n'est restaurée que si tu la choisis. Il rajoute "
+        "les faits qui manquent, et ceux qui sont déjà en mémoire restent tels quels.",
+    )),
+))
+
+_CHATS_VOICE = GuideSubsection(id="voice", title="Les messages vocaux", blocks=(
+    Paragraph(
+        "Quand taper est peu pratique, enregistre un message vocal dans Slack ou Telegram. Le bot le transforme en "
+        "texte et le traite exactement comme si tu l'avais écrit : il marche avec tout le reste et entre dans la "
+        "mémoire de la même façon."),
+    Bullets((
+        "Indique au bot quelles langues tu parles dans Cabinet → Paramètres → Profil → Langues des messages vocaux. "
+        "Tu peux en choisir plusieurs, donc changer de langue au milieu d'une phrase ne pose pas de problème.",
+        "Si le bot ne comprend pas un enregistrement, il le dit au lieu de deviner.",
+        "Un fichier audio que tu envoies, c'est autre chose : il reste une pièce jointe, et le bot le lit comme un "
+        "fichier.",
+    )),
+))
+
+_CHATS_LANGUAGE = GuideSubsection(id="language", title="Dans quelle langue le bot répond", blocks=(
+    Paragraph("Deux réglages en décident, tous deux dans Cabinet → Paramètres → Profil."),
+    Bullets((
+        "**Langue de l'interface** : la langue du Cabinet lui-même.",
+        "**Langue des réponses** : la langue des réponses du bot. « Comme j'écris » (par défaut) : le bot répond "
+        "dans la langue dans laquelle tu as écrit. « Toujours en … » : le bot répond toujours dans la langue de "
+        "l'interface, quelle que soit la langue dans laquelle tu écris.",
+    )),
+))
+
+_CHATS_GEO = GuideSubsection(id="geo", title="Partager où tu es", blocks=(
+    Paragraph(
+        "Parfois la réponse dépend de l'endroit où tu es : la pharmacie la plus proche, si tu arriveras à temps. Tu "
+        "peux donner exprès ta position au bot. Il la garde dans la conversation et peut s'y rapporter plus tard "
+        "(« si tu es encore à la salle de sport »)."),
+    Bullets((
+        "**Slack**, dans tes messages directs avec le bot : envoie `$geo`. Le bot répond avec un lien à usage unique, "
+        "valable 10 minutes. Ouvre-le sur ton téléphone ou ton ordinateur, et la page partage ta position. "
+        "`$geo la salle Iron Temple est-elle encore ouverte ?` pose la question en même temps que l'endroit.",
+        "**Telegram** : envoie une position (le menu 📎, puis Position). Le bot note le point et l'adresse la plus "
+        "proche, et répond si tu as écrit un texte avec.",
+        "**Un appel avec Lelik** depuis le navigateur : appuie sur le bouton de position de la page d'appel.",
+        "Ton lieu de domicile ne change pas pour autant.",
+    )),
+))
+
+_CHATS_CALLS = GuideSubsection(id="calls", title="Les appels avec Lelik", blocks=(
+    Paragraph(
+        "Parfois parler est plus simple qu'écrire. Pendant un appel, tu parles à Lelik, le partenaire vocal du bot. "
+        "Il sait ce que le bot sait de toi, y compris votre chat récent, et tu peux l'interrompre comme une "
+        "personne."),
+    Bullets((
+        "**Par téléphone** : compose le numéro du bot depuis ton téléphone relié (Cabinet → Paramètres → Connexions, "
+        "la ligne « Telegram, Slack, téléphone »). Le bot raccroche et te rappelle en quelques secondes. Le rappel "
+        "prouve que c'est toi, donc il n'y a pas de PIN.",
+        "**Depuis le navigateur** : le bouton d'appel sur le premier écran du Cabinet. Pas de numéro à composer ni de "
+        "rappel, et le son est plus net. La façon dont l'écran d'appel s'ouvre se règle dans Cabinet → Paramètres → "
+        "Voix → Modes d'appel.",
+        "Pendant l'appel, Lelik vérifie lui-même ta mémoire et des faits rapides sur internet. Une course (« rappelle-"
+        "moi… », « envoie-moi les liens »), il la confie au bot et continue de parler ; le bot donne le résultat "
+        "dans le chat.",
+        "Quand tu raccroches, une courte note sur l'appel arrive dans le chat, et le bot se souvient de l'appel "
+        "ensuite.",
+    )),
+))
+
+_WORKSPACE_REMINDERS = GuideSubsection(id="reminders", title="Les rappels : ce qu'ils savent faire", blocks=(
+    Paragraph(
+        "Un rappel, c'est une tâche avec une heure. Quand l'heure arrive, le bot ouvre une nouvelle conversation et "
+        "fait ce que dit le rappel : il cherche, écrit, résume et t'envoie le résultat. Ce n'est pas qu'une "
+        "sonnerie."),
+    Bullets((
+        "**N'importe quel horaire.** Une fois, ou encore et encore : chaque jour, certains jours de la semaine, un "
+        "jour du mois, toutes les quelques heures. Plusieurs jours ou heures tiennent dans un seul rappel : « chaque "
+        "mardi et vendredi à 8 h ». Le pas le plus court est de 5 minutes.",
+        "**Quand il s'arrête.** Un rappel répété tourne jusqu'à ce qu'on le supprime. Tu peux aussi y écrire sa fin : "
+        "« toutes les 10 minutes, vérifie le vol jusqu'à son départ ».",
+        "**Chaque changement est confirmé.** À chaque fois qu'un rappel est créé, modifié ou supprimé, un message "
+        "arrive aussitôt.",
+        "**Tous les rappels au même endroit.** L'onglet Rappels du Cabinet les montre tous, ceux du bot compris ; tu "
+        "peux aussi y en créer, modifier et supprimer.",
+    )),
+    Paragraph(
+        "**Le bot se fixe aussi des rappels à lui-même.** De sa propre initiative, il peut créer, modifier ou "
+        "supprimer un rappel : pour revenir à un sujet dont vous avez parlé, vérifier une tâche qu'il a confiée, ou "
+        "ne pas rater quelque chose d'urgent. C'est voulu, pas une erreur. Chaque fois, tu reçois le même message que "
+        "pour tes propres rappels, donc tu peux le supprimer ou le modifier si tu n'en veux pas."),
+))
+
+_WORKSPACE_MAKE = GuideSubsection(id="make", title="Ce que le bot sait fabriquer", blocks=(
+    Paragraph(
+        "En plus de répondre, le bot sait fabriquer des choses finies et les envoyer dans le chat. Dis avec tes mots "
+        "ce dont tu as besoin et à quoi ça doit servir."),
+    Bullets((
+        "**Un document Word (DOCX)** : « écris une lettre de réclamation au propriétaire pour le chauffage en panne, "
+        "en fichier Word ».",
+        "**Un PDF** : « fais une facture en PDF ». Tu reçois le fichier et un lien pour le voir dans le navigateur.",
+        "**Une page web** : « fais un résumé d'une page de mon épargne avec des graphiques ». Elle arrive sous forme "
+        "de lien, et toute personne qui a le lien peut ouvrir la page.",
+        "**Une image** : décris-la, ou joins une photo et dis quoi changer. Le bot peut d'abord poser quelques "
+        "questions : le style, à quoi elle sert, le texte qui doit y figurer.",
+        "**Une courte vidéo** : décris-la, ou joins une photo ou une vidéo et dis quoi faire. Par défaut, le clip dure "
+        "5 secondes en qualité standard ; demande si tu la veux plus longue ou plus nette. Une vidéo prend quelques "
+        "minutes : le bot dit qu'elle est en route et l'envoie ici quand elle est prête.",
+    )),
+    Paragraph(
+        "Les documents se font aussi en arrière-plan : le bot confirme la demande, et le fichier arrive un peu plus "
+        "tard. Un fichier du chat peut servir de matière : « fais un PDF à partir de ce fichier »."),
+))
+
+_SEARCH_MAIL = GuideSubsection(id="mail", title="Ton courrier", blocks=(
+    Paragraph(
+        "Quand Gmail est connecté (Cabinet → Paramètres → Connexions → Gmail), le bot indexe ta boîte, et tu peux "
+        "travailler avec ton courrier dans la conversation. Il y a trois niveaux, qui s'enchaînent dans la même "
+        "conversation :"),
+    Steps((
+        "**Trouver** : « trouve les e-mails de l'école sur la sortie scolaire ». Par sujet, expéditeur, date ou "
+        "contenu.",
+        "**Lire l'e-mail en entier** : « montre-moi le texte complet de cet e-mail ».",
+        "**Lire une pièce jointe** : « lis le PDF joint à cette facture », scans compris.",
+    )),
+    Paragraph(
+        "Ensuite, le bot peut envoyer la pièce jointe ici, en fichier : « envoie-moi le PDF de cette facture »."),
+))
+
+_SEARCH_ATTACHMENTS = GuideSubsection(id="attachments", title="Les fichiers que tu envoies dans le chat", blocks=(
+    Paragraph(
+        "Envoie des fichiers au bot directement dans le chat : documents, PDF, tableurs, images. Il les garde, donc "
+        "tu n'as pas à renvoyer un fichier :"),
+    Bullets((
+        "il lit un fichier à n'importe quel tour suivant : « quel était le total dans le tableau que je t'ai envoyé "
+        "hier ? » ;",
+        "il se sert d'un fichier comme matière pour un nouveau document : « fais un PDF à partir de ce fichier » ;",
+        "il supprime un fichier dont tu n'as plus besoin ;",
+        "il renvoie n'importe quel fichier dans le chat : un fichier que tu as envoyé, un document qu'il a fait, un "
+        "fichier de ton drive ou une pièce jointe d'un e-mail.",
+    )),
+    Paragraph(
+        "Les fichiers du chat sont gardés 30 jours. Pour en garder un pour de bon, demande : « enregistre ce fichier "
+        "sur mon drive ». Le bot lit tout ce qui peut être converti en texte (DOCX, PDF, CSV, TXT, XLSX et "
+        "similaires) et regarde les images."),
+))
+
+_SEARCH_DRIVE = GuideSubsection(id="drive", title="Ton drive", blocks=(
+    Paragraph(
+        "Le drive, c'est là où tes fichiers sont gardés pour de bon, contrairement aux fichiers du chat. Connecte "
+        "Google Drive ou OneDrive dans le Cabinet, dans l'onglet Disques ; plusieurs drives, c'est possible. Ensuite "
+        "tu travailles avec tes fichiers dans la conversation :"),
+    Bullets((
+        "**Trouver** : « trouve le contrat de location », « les photos du voyage d'août dernier », « tous mes "
+        "tableurs ». Par nom (les fautes de frappe ne gênent pas), type, date, dossier, et lieu où une photo a été "
+        "prise.",
+        "**Répondre d'après le contenu** : « quel est le préavis dans mon bail ? ». Le bot lit aussi les scans et "
+        "les tickets photographiés, et dit de quel fichier vient la réponse.",
+        "**Les enregistrements** : une fois la transcription activée, le bot trouve l'audio et la vidéo d'après ce "
+        "qui y est dit et ouvre la transcription ; l'enregistrement lui-même arrive sous forme de lien.",
+        "**Garder et ranger** : « garde ce fichier » (il va dans le dossier Inbox du drive, ou dans le dossier que "
+        "tu nommes), « note ça », « qu'y a-t-il dans Meetings ? », renommer, déplacer, créer des dossiers.",
+        "**Supprimer** : un fichier ou un dossier entier va dans la corbeille du drive, et le bot écrit dans le chat "
+        "ce qu'il a supprimé.",
+        "**Les fichiers supprimés** : demande au bot de « chercher dans les fichiers supprimés ». Les transcriptions "
+        "des enregistrements supprimés et ce que tu as dit sur des fichiers supprimés sont gardés.",
+    )),
+    Paragraph("Bon à savoir :"),
+    Bullets((
+        "Google Docs, Sheets et Slides sont lus et fouillés, mais pas modifiés.",
+        "Le bot écrit seulement dans le dossier que tu as autorisé ; tout le reste reste en lecture seule.",
+        "Avec plusieurs drives, donne un nom à chacun. Le bot cherche dans tous, sauf dans un drive marqué pour "
+        "n'être fouillé que quand tu le nommes : dis alors « sur mon drive de travail ».",
+        "Dis au bot ce qu'est un drive entier : « mon drive de travail, ce sont les fichiers Acme ». Il garde cette "
+        "note et s'en sert pour distinguer tes drives.",
+        "Tous les réglages d'un drive (son nom, les dossiers, l'indexation, la transcription, la déconnexion) sont "
+        "dans le Cabinet. Dans le chat, le bot te dit seulement où.",
+    )),
+))
+
+_SEARCH_FILE_NOTES = GuideSubsection(id="file-notes", title="Ce que tu dis au bot sur un fichier", blocks=(
+    Paragraph(
+        "Le nom d'un fichier en dit souvent peu. Dis au bot ce qu'est un fichier ou un dossier : « c'est la facture "
+        "de la réparation de la salle de bain », « c'est une facture, pas un ticket de caisse ». Le bot garde tes "
+        "mots avec ce fichier, et la recherche retrouve ensuite le fichier grâce à eux. Ils ne sont gardés ni sur le "
+        "drive lui-même ni dans la mémoire."),
+    Bullets((
+        "Tu vois exactement ce qui a été gardé. Tu peux le compléter (« ajoute le montant de la TVA »), annuler le "
+        "dernier changement (« annule ça ») ou l'enlever (« oublie ce que j'ai dit dessus »). Pour effacer pour de bon "
+        "la note d'un fichier, avec son historique, le bot envoie une commande de confirmation, "
+        "`$drive-notes erase CODE` : renvoie-la.",
+        "Ce que tu as dit sur un fichier que tu as supprimé ensuite est gardé aussi : demande au bot de « chercher "
+        "dans les fichiers supprimés » pour le retrouver.",
+        "Pour effacer tout ce que tu as dit au bot sur **tous** tes fichiers, présents et supprimés, avec son "
+        "historique, envoie `$drive-notes erase-all`. Le bot répond avec une commande de confirmation : renvoie-la, "
+        "et tout est effacé pour de bon.",
+    )),
+))
+
 _MEMORY = GuideSection(id="memory", emoji="🧠", title="Comment fonctionne la mémoire : où tout est gardé", summary=(
     "Le bot a deux sortes de mémoire. **L'historique du chat** est court, et chaque chat a le sien. **La mémoire "
     "à long terme** (les faits sur toi) est commune à tous les chats, mais elle se remplit seulement à partir de "
@@ -190,6 +433,10 @@ _MEMORY = GuideSection(id="memory", emoji="🧠", title="Comment fonctionne la m
         "**Une erreur dans la mémoire se corrige dans le Cabinet** (l'onglet Mémoire) : supprime le fait, ou clique "
         "sur Modifier et envoie au bot le texte généré.",
     )),
+), parts=(
+    _MEMORY_QUESTIONS,
+    _MEMORY_ASSISTANTS,
+    _MEMORY_DATA,
 ))
 
 _CHATS = GuideSection(id="chats", emoji="💬", title="Les chats : comment fonctionne l'historique", summary=(
@@ -222,6 +469,11 @@ _CHATS = GuideSection(id="chats", emoji="💬", title="Les chats : comment fonct
         "Un cas particulier est le **chat lié à un agent** (`$agent NAME`) : tous les messages vont directement à "
         "un seul spécialiste, par exemple un chercheur. Ce que tu écris dans un tel chat **n'entre pas dans ta "
         "mémoire à long terme**. La liste des agents est `$agent list` ; pour délier le chat, envoie `$agent off`."),
+), parts=(
+    _CHATS_VOICE,
+    _CHATS_LANGUAGE,
+    _CHATS_GEO,
+    _CHATS_CALLS,
 ))
 
 _PROJECTS_RULE = GuideSubsection(id="rule", title="La règle principale", blocks=(
@@ -788,6 +1040,9 @@ _WORKSPACE = GuideSection(id="workspace", emoji="📂", title="Workspace : les f
         "tâche que le bot exécute lui-même à l'heure fixée. Un rappel peut être lié à un fichier : « chaque "
         "dimanche, ouvre le fichier d'entraînement, fais le bilan de la semaine et écris-moi le plan de la "
         "suivante ». Ainsi le fichier se tient à jour tout seul."),
+), parts=(
+    _WORKSPACE_REMINDERS,
+    _WORKSPACE_MAKE,
 ))
 
 _CASES = GuideSection(
@@ -925,6 +1180,11 @@ _SEARCH = GuideSection(id="search", emoji="🔎", title="La recherche : où le b
         "chat, le bot ne les trouvera pas avant que le traitement en arrière-plan ait eu lieu (ou avant que tu "
         "envoies `$consolidate`).",
     )),
+), parts=(
+    _SEARCH_MAIL,
+    _SEARCH_ATTACHMENTS,
+    _SEARCH_DRIVE,
+    _SEARCH_FILE_NOTES,
 ))
 
 _IMPROVE = GuideSection(id="improve", emoji="✨", title="Comment remarquer qu'il est temps d'améliorer ta façon de travailler", summary=(

@@ -303,8 +303,9 @@ agents/   → Inherit BaseAgent. Receive dependencies via constructor.
 ## Adding a New Specialist Agent
 
 Follow [`docs/how_to/NEW_AGENT_PLAYBOOK.md`](docs/how_to/NEW_AGENT_PLAYBOOK.md) — **mandatory protocol**; read Phase 0
-before writing code, follow the steps in order. Also update [`src/utils/capabilities.py`](src/utils/capabilities.py), the
-user-facing capabilities reference returned by the `user_guide` intent.
+before writing code, follow the steps in order. Also add the agent's feature to
+[`src/locales/capability_catalog_en.py`](src/locales/capability_catalog_en.py), the capability catalog returned by the
+`user_guide` intent (a test fails on a user-facing intent no feature names).
 
 ## Adding or Modifying an LLM Adapter
 

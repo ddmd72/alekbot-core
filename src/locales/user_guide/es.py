@@ -146,6 +146,235 @@ _CONNECT = GuideSection(id="connect", emoji="🔌", title="Conectar el bot: Slac
     _CONNECT_PROBLEMS,
 ))
 
+_MEMORY_QUESTIONS = GuideSubsection(id="questions", title="Cuando el bot pregunta si un hecho sigue siendo cierto", blocks=(
+    Paragraph(
+        "Los hechos envejecen: cambia un número de teléfono, se cancela un plan. Cuando el bot no sabe si un hecho "
+        "antiguo sigue siendo cierto, te lo pregunta. Así la memoria sigue siendo cierta sin que tengas que "
+        "revisarla tú."),
+    Bullets((
+        "El bot hace **una sola pregunta cada vez** y cita el hecho.",
+        "Responde con un solo dígito, como respuesta a su pregunta: **1** sí, sigue siendo cierto; **2** ya no; **3** "
+        "nunca lo fue; **4** no lo recuerdo. Tus propias palabras en una respuesta también sirven.",
+        "En Slack puedes pulsar un botón bajo la pregunta en su lugar.",
+        "Las preguntas pendientes también están en el Cabinet (Cabinet → Memoria): cada hecho completo, con sus "
+        "botones.",
+        "Una vez por semana el bot envía la lista de los hechos que apartó. Para recuperar uno, dile al bot en el "
+        "chat que sigue siendo cierto.",
+    )),
+))
+
+_MEMORY_ASSISTANTS = GuideSubsection(id="from-assistants", title="Memoria de tus otros asistentes de IA", blocks=(
+    Paragraph(
+        "Puede que también hables con otros asistentes de IA. Si los conectas al buzón de memoria del bot (un "
+        "conector aparte, que añades tú), pueden enviarle al bot lo que aprendieron sobre ti, y no tienes que contar "
+        "lo mismo dos veces. Nada de lo que envían se convierte en memoria por sí solo: tú confirmas cada elemento."),
+    Steps((
+        "Los asistentes envían lo que aprendieron. Una vez al día el bot lo ordena y se queda solo con lo que vale la "
+        "pena recordar.",
+        "Cada elemento te espera en Cabinet → Memoria → De tus asistentes. Corrige la redacción o las fechas si hace "
+        "falta, y luego pulsa «Verdad» o «Falso».",
+        "Más o menos una hora después de tu último «Verdad», los elementos confirmados pasan a la memoria como "
+        "cualquier otro hecho.",
+    )),
+    Bullets((
+        "Un elemento que dejas sin responder durante 30 días caduca.",
+        "Qué asistentes están conectados, cada cuánto ordena el bot lo que envían (cada día, cada 2 o 3 días, una "
+        "vez por semana) y «Revocar», que corta a un asistente al instante: Cabinet → Ajustes → Conexiones → "
+        "Memoria de los asistentes.",
+    )),
+))
+
+_MEMORY_DATA = GuideSubsection(id="your-data", title="Una copia de tus datos", blocks=(
+    Paragraph(
+        "Tus datos son tuyos. Puedes descargar una copia cuando quieras y recuperar tus hechos desde esa copia."),
+    Bullets((
+        "En el Cabinet (Cabinet → Ajustes → Más → Datos y privacidad), el botón «Descargar mis datos» da un solo "
+        "archivo ZIP: la memoria, las conversaciones, los recordatorios y el índice de tu correo y tu Drive. Si "
+        "pusiste un PIN de la Memoria, el Cabinet te lo pide primero. También puedes cerrar el archivo con una "
+        "contraseña propia.",
+        "«Restaurar desde un archivo», en el mismo sitio, devuelve los hechos de la memoria desde un archivo que "
+        "descargaste. Pregunta qué restaurar, y la memoria solo se restaura si la eliges. Añade los hechos que "
+        "faltan, y los que ya están en la memoria se quedan como están.",
+    )),
+))
+
+_CHATS_VOICE = GuideSubsection(id="voice", title="Mensajes de voz", blocks=(
+    Paragraph(
+        "Cuando escribir es incómodo, graba un mensaje de voz en Slack o Telegram. El bot lo convierte en texto y lo "
+        "trata exactamente como si lo hubieras escrito: funciona con todo lo demás y entra en la memoria igual."),
+    Bullets((
+        "Dile al bot qué idiomas hablas en Cabinet → Ajustes → Perfil → Idiomas de los mensajes de voz. Puedes elegir "
+        "varios, así que cambiar de idioma a mitad de frase no es problema.",
+        "Si el bot no entiende una grabación, lo dice en vez de adivinar.",
+        "Un archivo de audio que subes es otra cosa: sigue siendo un adjunto, y el bot lo lee como un archivo.",
+    )),
+))
+
+_CHATS_LANGUAGE = GuideSubsection(id="language", title="En qué idioma responde el bot", blocks=(
+    Paragraph("Lo deciden dos ajustes, ambos en Cabinet → Ajustes → Perfil."),
+    Bullets((
+        "**Idioma de la interfaz**: el idioma del propio Cabinet.",
+        "**Idioma de respuesta**: el idioma de las respuestas del bot. «Como escribo» (por defecto): el bot responde "
+        "en el idioma en que escribiste. «Siempre en …»: el bot responde siempre en el idioma de la interfaz, "
+        "escribas en el idioma que escribas.",
+    )),
+))
+
+_CHATS_GEO = GuideSubsection(id="geo", title="Compartir dónde estás", blocks=(
+    Paragraph(
+        "A veces la respuesta depende de dónde estás: la farmacia más cercana, si llegarás a tiempo. Puedes decirle "
+        "al bot tu posición a propósito. La guarda en la conversación y puede tenerla en cuenta después («si sigues "
+        "en el gimnasio»)."),
+    Bullets((
+        "**Slack**, en tus mensajes directos con el bot: envía `$geo`. El bot responde con un enlace de un solo uso "
+        "que vale 10 minutos. Ábrelo en el móvil o el ordenador, y la página comparte tu posición. `$geo ¿sigue "
+        "abierto el gimnasio Iron Temple?` hace la pregunta junto con el lugar.",
+        "**Telegram**: envía una ubicación (el menú 📎, luego Ubicación). El bot anota el punto y la dirección más "
+        "cercana, y responde si escribiste texto con ella.",
+        "**Una llamada con Lelik** desde el navegador: pulsa el botón de ubicación de la página de la llamada.",
+        "Tu ubicación de casa no cambia por nada de esto.",
+    )),
+))
+
+_CHATS_CALLS = GuideSubsection(id="calls", title="Llamadas con Lelik", blocks=(
+    Paragraph(
+        "A veces hablar es más fácil que escribir. En una llamada hablas con Lelik, el compañero de voz del bot. Sabe "
+        "lo que el bot sabe de ti, incluido vuestro chat reciente, y puedes interrumpirlo como a una persona."),
+    Bullets((
+        "**Por teléfono**: marca el número del bot desde tu teléfono vinculado (Cabinet → Ajustes → Conexiones, la "
+        "fila «Telegram, Slack, teléfono»). El bot cuelga y te devuelve la llamada en unos segundos. La llamada de "
+        "vuelta demuestra que eres tú, así que no hay PIN.",
+        "**Desde el navegador**: el botón de llamada en la primera pantalla del Cabinet. Sin marcar ni llamada de "
+        "vuelta, y el sonido es más claro. Cómo se abre la pantalla de la llamada se ajusta en Cabinet → Ajustes → "
+        "Voz → Modos de llamada.",
+        "Durante la llamada Lelik consulta él mismo tu memoria y datos rápidos en internet. Un encargo («recuérdame…», "
+        "«mándame los enlaces») se lo pasa al bot y sigue hablando; el bot te da el resultado en el chat.",
+        "Cuando cuelgas, llega al chat una nota breve sobre la llamada, y desde entonces el bot la recuerda.",
+    )),
+))
+
+_WORKSPACE_REMINDERS = GuideSubsection(id="reminders", title="Recordatorios: qué pueden hacer", blocks=(
+    Paragraph(
+        "Un recordatorio es una tarea con una hora. Cuando llega la hora, el bot empieza una conversación nueva y "
+        "hace lo que dice el recordatorio: busca, escribe, resume y te envía el resultado. No es solo un aviso."),
+    Bullets((
+        "**Cualquier horario.** Una vez, o una y otra vez: cada día, ciertos días de la semana, un día del mes, cada "
+        "pocas horas. Varios días u horas caben en un solo recordatorio: «cada martes y viernes a las 8». El paso "
+        "más corto es de 5 minutos.",
+        "**Cuándo se detiene.** Un recordatorio repetido funciona hasta que se borra. También puedes escribirle el "
+        "final: «cada 10 minutos revisa el vuelo hasta que salga».",
+        "**Cada cambio se confirma.** Cada vez que se crea, cambia o borra un recordatorio, llega un mensaje al "
+        "momento.",
+        "**Todos los recordatorios en un sitio.** La pestaña Recordatorios del Cabinet los muestra todos, incluidos "
+        "los del propio bot; ahí también puedes crearlos, cambiarlos y borrarlos.",
+    )),
+    Paragraph(
+        "**El bot también se pone recordatorios a sí mismo.** Por iniciativa propia puede crear, cambiar o borrar un "
+        "recordatorio: para volver a algo que hablasteis, para revisar una tarea que encargó o para no perderse algo "
+        "urgente. Es a propósito, no un error. Cada vez recibes el mismo mensaje que con tus propios recordatorios, "
+        "así que puedes borrarlo o cambiarlo si no lo quieres."),
+))
+
+_WORKSPACE_MAKE = GuideSubsection(id="make", title="Lo que el bot puede hacer", blocks=(
+    Paragraph(
+        "Además de responder, el bot puede hacer cosas terminadas y enviarlas al chat. Di con tus palabras qué "
+        "necesitas y para qué."),
+    Bullets((
+        "**Un documento de Word (DOCX)**: «escribe una carta de queja al casero por la calefacción rota, como archivo "
+        "de Word».",
+        "**Un PDF**: «haz una factura en PDF». Recibes el archivo y un enlace para verlo en el navegador.",
+        "**Una página web**: «haz un resumen de una página de mis ahorros con gráficos». Llega como enlace, y "
+        "cualquiera que tenga el enlace puede abrir la página.",
+        "**Una imagen**: descríbela, o adjunta una foto y di qué cambiar. Antes el bot puede hacer un par de "
+        "preguntas: el estilo, para qué es, el texto que debe aparecer.",
+        "**Un vídeo corto**: descríbelo, o adjunta una foto o un vídeo y di qué hacer. Por defecto el clip dura 5 "
+        "segundos con calidad estándar; pide si lo quieres más largo o más nítido. Un vídeo tarda unos minutos: el "
+        "bot te dice que está en camino y lo envía aquí cuando está listo.",
+    )),
+    Paragraph(
+        "Los documentos también se hacen en segundo plano: el bot confirma la petición, y el archivo llega un poco "
+        "después. Un archivo del chat puede ser el material: «haz un PDF con este archivo»."),
+))
+
+_SEARCH_MAIL = GuideSubsection(id="mail", title="Tu correo", blocks=(
+    Paragraph(
+        "Cuando Gmail está conectado (Cabinet → Ajustes → Conexiones → Gmail), el bot indexa tu buzón, y puedes "
+        "trabajar con tu correo en la conversación. Hay tres niveles, que se encadenan en la misma conversación:"),
+    Steps((
+        "**Encontrar**: «busca los correos del colegio sobre la excursión». Por tema, remitente, fecha o contenido.",
+        "**Leer el correo entero**: «enséñame el texto completo de ese correo».",
+        "**Leer un adjunto**: «lee el PDF adjunto a esa factura», escaneos incluidos.",
+    )),
+    Paragraph(
+        "Después el bot puede enviar el adjunto aquí como archivo: «mándame el PDF de esa factura»."),
+))
+
+_SEARCH_ATTACHMENTS = GuideSubsection(id="attachments", title="Los archivos que envías al chat", blocks=(
+    Paragraph(
+        "Envía archivos al bot directamente en el chat: documentos, PDF, hojas de cálculo, imágenes. Los guarda, así "
+        "que no tienes que volver a enviar un archivo:"),
+    Bullets((
+        "lee un archivo en cualquier turno posterior: «¿cuál era el total de la tabla que te mandé ayer?»;",
+        "usa un archivo como material para un documento nuevo: «haz un PDF con este archivo»;",
+        "borra un archivo que ya no necesitas;",
+        "envía de vuelta al chat cualquier archivo: uno que enviaste, un documento que hizo, un archivo de tu Drive "
+        "o un adjunto de un correo.",
+    )),
+    Paragraph(
+        "Los archivos del chat se guardan 30 días. Para guardar uno para siempre, pide: «guarda este archivo en mi "
+        "Drive». El bot lee todo lo que se puede convertir en texto (DOCX, PDF, CSV, TXT, XLSX y similares) y mira "
+        "las imágenes."),
+))
+
+_SEARCH_DRIVE = GuideSubsection(id="drive", title="Tu Drive", blocks=(
+    Paragraph(
+        "El Drive es donde tus archivos se guardan para siempre, a diferencia de los archivos del chat. Conecta "
+        "Google Drive u OneDrive en el Cabinet, en la pestaña Unidades; puedes conectar varios. Después trabajas con "
+        "tus archivos en la conversación:"),
+    Bullets((
+        "**Encontrar**: «busca el contrato de alquiler», «las fotos del viaje del agosto pasado», «todas mis hojas "
+        "de cálculo». Por nombre (las erratas no importan), tipo, fecha, carpeta y lugar donde se hizo una foto.",
+        "**Responder con el contenido**: «¿cuál es el plazo de preaviso de mi contrato de alquiler?». El bot lee "
+        "también escaneos y tiques fotografiados, y dice de qué archivo sale la respuesta.",
+        "**Grabaciones**: con la transcripción activada, el bot encuentra audio y vídeo por lo que se dijo y abre la "
+        "transcripción; la grabación misma llega como enlace.",
+        "**Guardar y ordenar**: «recuerda este archivo» (va a la carpeta Inbox del Drive, o a la carpeta que "
+        "nombres), «apunta esto como nota», «¿qué hay en Meetings?», renombrar, mover, crear carpetas.",
+        "**Borrar**: un archivo o una carpeta entera va a la papelera del Drive, y el bot escribe en el chat qué "
+        "borró.",
+        "**Archivos borrados**: pídele al bot que «busque en los archivos borrados». Las transcripciones de las "
+        "grabaciones borradas y lo que dijiste sobre archivos borrados se guardan.",
+    )),
+    Paragraph("Conviene saber:"),
+    Bullets((
+        "Google Docs, Sheets y Slides se leen y se buscan, pero no se editan.",
+        "El bot escribe solo en la carpeta que permitiste; todo lo demás queda de solo lectura.",
+        "Con varios Drives, ponle nombre a cada uno. El bot busca en todos, salvo en uno marcado para buscarse solo "
+        "cuando lo nombras: entonces di «en mi Drive del trabajo».",
+        "Dile al bot qué es un Drive entero: «mi Drive del trabajo son los archivos de Acme». Guarda esa nota y la "
+        "usa para distinguir tus Drives.",
+        "Todos los ajustes de un Drive (su nombre, las carpetas, la indexación, la transcripción, la desconexión) "
+        "están en el Cabinet. En el chat el bot solo te dice dónde.",
+    )),
+))
+
+_SEARCH_FILE_NOTES = GuideSubsection(id="file-notes", title="Lo que le dices al bot sobre un archivo", blocks=(
+    Paragraph(
+        "El nombre de un archivo a menudo dice poco. Dile al bot qué es un archivo o una carpeta: «esta es la factura "
+        "de la reparación del baño», «es una factura, no un tique». El bot guarda tus palabras con ese archivo, y la "
+        "búsqueda luego encuentra el archivo por ellas. No se guardan ni en el propio Drive ni en la memoria."),
+    Bullets((
+        "Ves exactamente qué se guardó. Puedes ampliarlo («añade el importe del IVA»), deshacer el último cambio "
+        "(«deshaz eso») o quitarlo («olvida lo que dije de él»). Para borrar para siempre la nota de un archivo, con "
+        "su historial, el bot envía un comando de confirmación, `$drive-notes erase CODE`: envíalo de vuelta.",
+        "Lo que dijiste sobre un archivo que luego borraste también se guarda: pídele al bot que «busque en los "
+        "archivos borrados» para encontrarlo.",
+        "Para borrar todo lo que le dijiste al bot sobre **todos** tus archivos, presentes y borrados, con su "
+        "historial, envía `$drive-notes erase-all`. El bot responde con un comando de confirmación: envíalo de "
+        "vuelta, y se borra para siempre.",
+    )),
+))
+
 _MEMORY = GuideSection(id="memory", emoji="🧠", title="Cómo funciona la memoria: dónde se guarda cada cosa", summary=(
     "El bot tiene dos tipos de memoria. **El historial del chat** es corto, y cada chat tiene el suyo. **La "
     "memoria a largo plazo** (los hechos sobre ti) es común a todos los chats, pero se llena solo a partir de "
@@ -188,6 +417,10 @@ _MEMORY = GuideSection(id="memory", emoji="🧠", title="Cómo funciona la memor
         "**Un error en la memoria se corrige en el Cabinet** (la pestaña Memoria): borra el hecho, o pulsa Editar y "
         "envíale al bot el texto generado.",
     )),
+), parts=(
+    _MEMORY_QUESTIONS,
+    _MEMORY_ASSISTANTS,
+    _MEMORY_DATA,
 ))
 
 _CHATS = GuideSection(id="chats", emoji="💬", title="Los chats: cómo funciona el historial", summary=(
@@ -220,6 +453,11 @@ _CHATS = GuideSection(id="chats", emoji="💬", title="Los chats: cómo funciona
         "directamente a un solo especialista, por ejemplo un investigador. Lo que escribes en un chat así **no "
         "pasa a tu memoria a largo plazo**. La lista de agentes es `$agent list`; para desvincular el chat, envía "
         "`$agent off`."),
+), parts=(
+    _CHATS_VOICE,
+    _CHATS_LANGUAGE,
+    _CHATS_GEO,
+    _CHATS_CALLS,
 ))
 
 _PROJECTS_RULE = GuideSubsection(id="rule", title="La regla principal", blocks=(
@@ -773,6 +1011,9 @@ _WORKSPACE = GuideSection(id="workspace", emoji="📂", title="Workspace: los ar
         "despertador, sino una tarea que el bot cumple por sí mismo a la hora fijada. Un recordatorio se puede "
         "vincular a un archivo: «cada domingo abre el archivo de entrenamiento, haz el balance de la semana y "
         "escríbeme el plan de la siguiente». Así el archivo se mantiene al día solo."),
+), parts=(
+    _WORKSPACE_REMINDERS,
+    _WORKSPACE_MAKE,
 ))
 
 _CASES = GuideSection(
@@ -902,6 +1143,11 @@ _SEARCH = GuideSection(id="search", emoji="🔎", title="Búsqueda: dónde busca
         "**La memoria aún no conoce las novedades de la conversación de hoy**: en otro chat el bot no las "
         "encontrará hasta que se ejecute el procesamiento en segundo plano (o hasta que envíes `$consolidate`).",
     )),
+), parts=(
+    _SEARCH_MAIL,
+    _SEARCH_ATTACHMENTS,
+    _SEARCH_DRIVE,
+    _SEARCH_FILE_NOTES,
 ))
 
 _IMPROVE = GuideSection(id="improve", emoji="✨", title="Cómo notar que es hora de mejorar tu forma de trabajar", summary=(

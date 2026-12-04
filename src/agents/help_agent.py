@@ -8,7 +8,8 @@ bot") with its page addresses. No LLM calls — pure static lookup.
 Triggered by the user_guide intent. The orchestrator (Quick/Smart) answers from the text in the user's language,
 in its own words.
 
-To update the capabilities list, edit src/utils/capabilities.py.
+To update the capabilities list, edit its content in src/locales/capability_catalog_en.py (rendered by
+src/utils/capabilities.py); how to work with a feature goes into the guide, src/locales/user_guide/.
 """
 
 from typing import Optional
