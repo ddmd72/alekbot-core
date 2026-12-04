@@ -141,7 +141,11 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
    `ProjectFoldScheduler.after_owner_turn` enqueues the idle fold (its delay from the stored frame's provider, § 10)
    and, over the ceiling, the ceiling fold, then, when
    the frame was stored, `ProjectKeepaliveScheduler.after_owner_turn` enqueues the first cache keep-alive ping (§ 10). A
-   reply that is the fallback's is stored as an unanswered owner turn (the owner's message alone).
+   reply that is the fallback's is stored as an unanswered owner turn (the owner's message alone). A turn that passed
+   the long-turn mark goes the same way: `_finish_long_turn` stores its answer through `_save_project_owner_turn`
+   (`message_at`, frame, folds, keep-alive, the inbox take), and `LongTurnService.mark` writes no pair into a project
+   session, so the owner's words are stored once. A long turn that failed, was cancelled or was lost keeps the `late:`
+   background pair, whose note quotes the words.
 6. Background writers aimed at the channel (`UserNotificationService.notify`, `notify_document_link`) store a
    background turn through `ProjectSessionTarget` when the channel is the caller's workroom. The last-active fallback
    of `UserNotificationService.resolve_channel` skips any workroom, and a failed read of the primary or of the last
@@ -201,6 +205,16 @@ While the record's generation is 0 (the project was never folded) the block carr
 the project's first session, nothing is set up beyond what it was created with, and the first session in
 `project_skill` applies (`render_project_block(..., generation=)`, keyword-only). The generation is part of the stamp
 the block is held by, so the line leaves with the first cut and the block stays one cached unit per generation.
+
+**The nonce of the marked bodies** (`state_snapshot`, `recent_log`, one nonce for both) is derived, never drawn:
+`project_prompt_service.block_nonce` is `keyed_digest(SECRET_DIGEST_KEY, "project_block_nonce", …)` of the user, the
+slug, the project's creation instant and the stamp, cut to 16 hex characters; composition passes the key
+(`ProjectPromptService(nonce_key=…)`), a test may pass a fixed `nonce_source`, and a service with neither is refused.
+So every process (a deploy, a second instance) builds the same block for one stamp, and the keep-alive's stored frame
+and a rebuilt block agree; a random nonce per process broke every project's cache on each new instance. The marking
+keeps its strength: the wrapped texts are written before the stamp they are shown under exists (the fold that starts
+the generation, the owner's save that bumps the snapshot revision), and the key is server-only, never
+`project.current_key` or anything else a model sees.
 
 ### 4. The fold
 
@@ -414,8 +428,9 @@ command (`$project save CODE`) and one button binding (`project_draft_save`, `Pr
 A kind may offer a second button (`SAVE_OPTIONS`: only `model`, option `fresh`): its option id is `{code}.{option}`
 (`option_id`, `split_option`), and `ProjectDraftService.save` refuses an option the kind does not take as not found.
 
-**The owner texts.** Drafted by Smart (`propose_project_text`, offered only on an interactive
-turn with a project and a project text service; the handler binds the owner and the turn's project) or by the fold
+**The owner texts.** Drafted by Smart (`propose_project_text`, declared on every run with a project and a project text
+service, so the tool list is one per generation, and refused with a `Tool error:` on a run the owner is not in; the
+handler binds the owner and the turn's project) or by the fold
 (`owner_drafts`, `FoldOutput.owner_drafts`, parsed by `parse_owner_drafts`). `ProjectTextService.draft` checks
 (`proposal_problem`, the template, `check_state` on the replaced document for a Brief, sameness, security as UNTRUSTED)
 and stores the draft (payload: the text, its base, the section heading). The notice files the exact text.
@@ -701,10 +716,10 @@ block in the main chat (S4) and the write gate (S5); until S3 nothing puts an it
    `OUTPUT_FORMAT_PROJECT_FOLD` says what an inbox note is (`whose_words`; token upload).
 5. **Taken.** After `_save_project_owner_turn` stores the turn, `_take_inbox` calls `take` with the turn id, the shown
    ids and the stored seq: the shown items become `taken` (`taken_seq`, `taken_generation`), every other item this turn
-   held is released at once, so "K more wait" come with the next message. A long turn stores its answer as the `late:`
-   background pair: `LongTurnService.save_late_answer` takes the note (`inbox_note`, stored as the pair's tool
-   activity, so it heads the pair's model text) and returns the stored turn, and `_finish_long_turn`'s success branch
-   takes by that seq. A fallback answer, an unanswered or failed turn, or a failed save takes nothing: the hold lapses
+   held is released at once, so "K more wait" come with the next message. A project long turn's answer is the owner
+   turn (§ 1, point 5), so the note heads its tool activity and the take uses its seq, as above.
+   `LongTurnService.save_late_answer`'s `inbox_note` (stored as the `late:` pair's tool activity) and the take by the
+   pair's seq remain for a `_finish_long_turn` called without the project mode. A fallback answer, an unanswered or failed turn, or a failed save takes nothing: the hold lapses
    and the items show again. A failed take is logged; the items show once more.
 6. **Waiting and closing.** `$project` status adds `PROJECT_INBOX_WAITING` (the count) only when items wait; a failed
    count leaves the line out. `close_project` calls `drop_all(project_closed)` after the close; a repeated close drops
@@ -717,6 +732,13 @@ adapter on the evaluating fake in tests (no separate in-memory class).
 
 ## Invariants and traps
 
+- **One prefix per generation, whatever runs the request** (RFC §5.3). An owner turn, a background run (creation, a
+  module attach, `external_task_deliver`, a project reminder), the keep-alive and a late answer send the same tools,
+  system prompt and history up to the owner's last words, built by any process: the block's nonce is derived (§ 3),
+  the project-mode tool list has no gate on the run type (owner-only tools are declared and refused at execution:
+  Smart map, project mode, step 5), and a long turn is stored as an owner turn (§ 1, point 5). A new tool or gate in
+  project mode keeps this; `tests/unit/agents/core/test_smart_project_cache_prefix.py` compares an owner turn and a
+  system run byte for byte.
 - **The history is the next turn's cache prefix up to the previous owner message** (RFC §5.3, delta 2026-12-03). The
   owner's own words lead the last user message and are what the store keeps; the anchor and the notes are
   `MessagePart.turn_local` parts after them, never stored (the flag is excluded from every dump). The stored owner turn

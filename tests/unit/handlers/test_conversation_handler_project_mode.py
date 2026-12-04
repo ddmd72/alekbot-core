@@ -818,6 +818,78 @@ class TestCacheKeepalive:
         assert self._pings(client) == []
 
 
+class _LateChannel(Channel):
+    """A channel a long turn can post its late answer to."""
+
+    async def send_late_answer(self, text, prefix, origin, link_list=None, link=None):
+        self.sent.append(text)
+
+    async def on_long_turn(self):
+        return None
+
+    async def message_link(self, origin):
+        return None
+
+
+class TestLongTurnLateAnswer:
+    """A project owner turn that passes the long-turn mark (LONG_RUNNING_TURNS_RFC §5.6) is stored as the normal path
+    stores it (PROJECT_CHANNELS_RFC §5.3): the owner's words once, with the instant Smart stamped them with, the request
+    frame and the keep-alive. The real `LongTurnService` over the real long-turn registry and the world's project
+    session, on the evaluating Firestore fake; Smart is the scripted coordinator, answering after the mark."""
+
+    LIVE = datetime(2026, 11, 2, 9, 59, 59, 600000, tzinfo=timezone.utc).timestamp()
+
+    @staticmethod
+    def _long_turns(world: World, response: AgentResponse) -> None:
+        import asyncio
+
+        from src.adapters.firestore_long_turn_registry import FirestoreLongTurnRegistry
+        from src.services.long_turn_service import LongTurnService
+
+        service = LongTurnService(FirestoreLongTurnRegistry(EvalDb(), "eval_long_turns"), MagicMock(),
+                                  projects=world.projects)
+        service.notice_after_s, service.heartbeat_s = 0.02, 0.01
+        world.handler._long_turns = service
+
+        async def slow(message):
+            world.contexts.append(message.context)
+            await asyncio.sleep(0.1)                           # past the mark: the answer goes out late
+            return response
+
+        world.coordinator.route_message = AsyncMock(side_effect=slow)
+
+    async def test_the_late_answer_is_the_owner_turn_with_its_instant_its_frame_and_its_keepalive(self, world):
+        from src.domain.project import message_instant, turns_to_history
+        from src.domain.project_turn_keys import USER_MESSAGE_AT_METADATA_KEY
+
+        await world.bind()
+        pings = TestCacheKeepalive._keepalive(world)
+        TestCacheKeepalive._frame(world)
+        world.response.metadata[USER_MESSAGE_AT_METADATA_KEY] = self.LIVE
+        self._long_turns(world, world.response)
+        channel = _LateChannel()
+        await world.handler.handle_message(turn_context(OWN, turn_id="slack:E1", event_time=100.1), channel)
+
+        [turn] = await world.turns()                        # the words once: no mark pair, no late pair
+        assert (turn.kind, turn.turn_id, turn.text, turn.answer) == (TurnKind.OWNER, "slack:E1", OWN, ANSWER)
+        assert turn.message_at == message_instant(self.LIVE) and channel.sent[-1] == ANSWER
+        said, answered = turns_to_history([turn])           # the user message the next request re-sends
+        assert (said.role, [p.text for p in said.parts], said.created_at) == ("user", [OWN], self.LIVE)
+        frame = await world.projects.get_request_frame(OWNER, SLUG)
+        assert frame is not None and frame.owner_seq == turn.seq
+        assert TestCacheKeepalive._pings(pings) == [(turn.seq, 1, 3300, 0)]
+        project = await world.projects.get_project(OWNER, SLUG)
+        assert project is not None and project.session.last_finished_owner_turn_started_at == turn.started_at
+
+    async def test_a_failed_long_turn_keeps_the_words_once_in_its_late_note(self, world):
+        await world.bind()
+        self._long_turns(world, AgentResponse.failure(task_id="t1", agent_id="smart", error="provider down"))
+        await world.handler.handle_message(turn_context(OWN, turn_id="slack:E2", event_time=100.1), _LateChannel())
+
+        [turn] = await world.turns()
+        assert (turn.kind, turn.turn_id) == (TurnKind.BACKGROUND, "late:slack:E2") and OWN in turn.text
+
+
 class _LiteralChannel(Channel):
     async def send_literal(self, text, thread_id=None):
         self.sent.append(text)
@@ -1103,27 +1175,22 @@ class TestInbox:
         assert channel.sent == [ANSWER] and PROJECT_INBOX_KEY not in world.contexts[0]
         assert any(r.levelname == "ERROR" and "inbox" in r.getMessage() for r in caplog.records)
 
-    async def test_a_long_turn_takes_its_items_with_the_late_pairs_seq_and_its_note_heads_the_pair(self, world):
-        from src.handlers.conversation_handler import _LongTurn
-        from src.services.long_turn_service import LongTurnService
-
+    async def test_a_project_long_turn_answered_late_takes_its_items_by_the_owner_turns_seq_under_its_note(self, world):
+        # Through the chat path: the late answer is the owner turn (TestLongTurnLateAnswer), so the note Smart put at
+        # the head of the turn's tool activity heads its stored model text and the shown items are taken by its seq.
         await world.bind()
         self._wire(world)
         first, second = await self._two(world)
-        await world.inbox.hold_open(OWNER, SLUG, "ev-1", datetime.now(timezone.utc))
         self._shown(world, first)
-        long_turns = LongTurnService(registry=AsyncMock(), session_store=MagicMock(), projects=world.projects)
-        lt = _LongTurn(turn_id="ev-1", clock=MagicMock(), agent_task=MagicMock(),
-                       history_session_id=f"project:{OWNER}:{SLUG}")
-        channel = Channel()
-        channel.message_link = AsyncMock(return_value=None)
-        channel.send_late_answer = AsyncMock()
+        activity = world.response.metadata[TOOL_ACTIVITY_METADATA_KEY]
+        world.response.metadata[TOOL_ACTIVITY_METADATA_KEY] = f"Inbox note: item x\n\n{activity}"   # as Smart writes it
+        TestLongTurnLateAnswer._long_turns(world, world.response)
 
-        await world.handler._finish_long_turn(lt, world.response, turn_context("price the felt", turn_id="ev-1"),
-                                              channel, long_turns)
+        await world.handler.handle_message(turn_context("price the felt", turn_id="ev-1", event_time=100.1),
+                                           _LateChannel())
 
-        [late] = await world.turns()
-        assert late.turn_id == "late:ev-1" and late.kind is TurnKind.BACKGROUND
-        assert late.prompt_text.startswith("Inbox note: item x\n\n")
-        assert await self._states(world) == {first.item_id: ("taken", "ev-1", late.seq),
+        [turn] = await world.turns()
+        assert (turn.turn_id, turn.kind, turn.text) == ("ev-1", TurnKind.OWNER, "price the felt")
+        assert turn.prompt_text.startswith("Inbox note: item x\n\n")
+        assert await self._states(world) == {first.item_id: ("taken", "ev-1", turn.seq),
                                              second.item_id: ("new", None, None)}

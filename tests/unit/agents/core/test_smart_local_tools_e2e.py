@@ -571,17 +571,43 @@ async def test_a_draft_store_failure_comes_back_as_a_tool_note(kit_db, monkeypat
     assert llm.unanswered == 0 and llm.pending() == 0
 
 
-async def test_the_tool_is_offered_only_on_an_interactive_project_turn(kit_db):
+def _declaration(request) -> dict:
+    [tool] = [t for t in request.tools if t.get("name") == "propose_project_text"]
+    return tool
+
+
+async def test_the_tool_is_offered_on_every_project_run_and_only_there(kit_db):
+    # One prefix per project generation (PROJECT_CHANNELS_RFC §5.3): a project run without the owner declares the
+    # tool exactly as the owner's turn does; outside a project, or with no texts service, it is never offered.
     world = await _text_world(kit_db)
+    requests = []
     for message, offered in ((smart_message("go on", **GARDEN_CONTEXT), True),
-                             (smart_message("go on", interactive=False, **GARDEN_CONTEXT), False),
+                             (smart_message("go on", interactive=False, **GARDEN_CONTEXT), True),
                              (smart_message("go on"), False)):
         llm = ScriptedLLM([text("done")])
         await smart_rig(llm, project_prompts=world.prompts, project_texts=world.texts).execute(message)
         assert _offered(llm.requests[0]) is offered
+        requests.append(llm.requests[0])
+    assert _declaration(requests[1]) == _declaration(requests[0])
     llm = ScriptedLLM([text("done")])
     await smart_rig(llm, project_prompts=world.prompts).execute(smart_message("go on", **GARDEN_CONTEXT))
     assert not _offered(llm.requests[0])
+
+
+async def test_a_project_run_without_the_owner_is_refused_and_drafts_nothing(kit_db):
+    # The tool the old gate withheld from a run with no owner in it is refused at execution: a code-written
+    # `Tool error:`, nothing stored and nothing delivered.
+    world = await _text_world(kit_db)
+    llm = ScriptedLLM([tools(("propose_project_text", PROJECT_TEXT_CALL)), text("Noted for the owner.")])
+
+    response = await smart_rig(llm, project_prompts=world.prompts, project_texts=world.texts).execute(
+        smart_message("go on", interactive=False, **GARDEN_CONTEXT))
+
+    [(name, result)] = tool_results(llm)
+    assert name == "propose_project_text"
+    assert str(result).startswith("Tool error: propose_project_text works only in a turn the owner is in")
+    assert world.stored_drafts() == {} and response.delivery_items == []
+    assert llm.unanswered == 0 and llm.pending() == 0
 
 
 def test_the_scripted_project_text_call_uses_every_declared_field():

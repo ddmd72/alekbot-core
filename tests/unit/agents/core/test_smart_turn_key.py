@@ -156,7 +156,7 @@ class _ProjectWorld:
     def __init__(self) -> None:
         self.store = FirestoreProjectStore(EvalDb(), "eval_projects")
         self.workspace = InMemoryWorkspaceStore()
-        self.service = ProjectPromptService(self.store, self.workspace)
+        self.service = ProjectPromptService(self.store, self.workspace, nonce_key=b"k" * 32)
         self.sessions = ProjectSessionService(self.store, draw_key=lambda: KEY)
 
     async def create(self) -> None:
@@ -233,7 +233,7 @@ async def test_a_project_turn_without_its_project_fails():
     llm = ScriptedLLM([_answer()])
     agent = smart_rig(llm, prompt_builder=ProjectPromptBuilder([]))
     agent._project_prompts = ProjectPromptService(
-        FirestoreProjectStore(EvalDb(), "eval_projects"), InMemoryWorkspaceStore())
+        FirestoreProjectStore(EvalDb(), "eval_projects"), InMemoryWorkspaceStore(), nonce_key=b"k" * 32)
     response = await agent.execute(smart_message(
         "hi", **{HISTORY_SESSION_ID_KEY: project_session_id("u1", PROJECT_SLUG)}))
     assert response.status != AgentStatus.SUCCESS and llm.requests == []
@@ -343,7 +343,8 @@ async def test_no_turn_note_when_there_are_no_per_turn_parts_and_no_skill(projec
 
 async def test_a_skill_alone_still_gets_the_turn_note(project):
     project.service = ProjectPromptService(project.store, project.workspace,
-                                           skill_source=lambda template: ("v1", "Keep the log."))
+                                           skill_source=lambda template: ("v1", "Keep the log."),
+                                           nonce_key=b"k" * 32)
     _, request, _, _ = await project.turn([])
     header = wrap_system(project_turn_note_header(PROJECT_SLUG, has_skill=True, parts=[]), KEY)
     assert last_user_parts(request)[-1] == header

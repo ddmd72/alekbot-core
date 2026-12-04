@@ -16,19 +16,39 @@ The template skill text is an optional input: `skill_source(project)` returns `(
 passes the project's type `SKILL.md` followed by its attached modules' `AGENT.md` (PROJECT_CHANNELS_RFC §5.7
 "Composition"); the version is the text itself, so attaching a module rebuilds the block at the next turn. Without a
 source the block holds the rules and the snapshot.
+
+The nonce that marks the block's file bodies (`state_snapshot`, `recent_log`) is derived, never drawn: it is the keyed
+digest (`keyed_digest`, purpose `PROJECT_BLOCK_NONCE_PURPOSE`) of what the block is held by (the user, the project's
+slug and creation instant, and the stamp: generation, snapshot revision, rules generation, skill version, title and
+aliases), under the server's digest key, cut to 16 hex characters. So every process (a deploy, a second instance)
+builds the same block for the same stamp, and every request of one generation sends the same system prompt, whoever
+runs it (PROJECT_CHANNELS_RFC §5.3). A random nonce per process broke the prompt cache of every project on each new
+instance.
+
+Why the marking keeps its strength: the nonce exists so text inside a marked body cannot forge its closing tag. The
+texts it wraps are written before the stamp they are shown under exists — the snapshot and the log tail by the fold
+that starts the generation, a saved Brief by the owner's save that bumps the snapshot revision — and the key the
+digest is taken under is server-only (never `project.current_key` or anything else a model sees), so no writer of
+those texts could know the nonce they would be wrapped in. Within one stamp the nonce is as stable as the in-memory
+block of a single process always was.
 """
 import asyncio
-import secrets
+import json
 from dataclasses import dataclass, field
 from typing import Callable, Dict, Optional, Tuple
 
 from ..domain.project import Project, ProjectExecutionSetting
 from ..domain.project_prompt import project_log_path, project_rules_path, recent_log_tail, render_project_block
+from ..domain.secret_digest import keyed_digest
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..utils.logger import logger
 
 SkillSource = Callable[[Project], Optional[Tuple[str, str]]]
+NonceSource = Callable[[], str]
+
+PROJECT_BLOCK_NONCE_PURPOSE = "project_block_nonce"
+_NONCE_HEX = 16
 
 
 def no_template_skill(project: Project) -> Optional[Tuple[str, str]]:
@@ -36,8 +56,12 @@ def no_template_skill(project: Project) -> Optional[Tuple[str, str]]:
     return None
 
 
-def _nonce() -> str:
-    return secrets.token_hex(8)
+def block_nonce(key: bytes, user_id: str, project: Project, stamp: tuple) -> str:
+    """The block's nonce for `stamp` (16 hex characters): the keyed digest of the project's identity and the stamp
+    under the server's digest key. The same inputs give the same nonce in any process; another key, another nonce."""
+    value = json.dumps([user_id, project.slug, project.created_at.isoformat(), list(stamp)],
+                       ensure_ascii=False)
+    return keyed_digest(key, PROJECT_BLOCK_NONCE_PURPOSE, value)[:_NONCE_HEX]
 
 
 @dataclass(frozen=True)
@@ -58,11 +82,22 @@ class ProjectPromptService:
     """Reads a project's prompt inputs; keeps one built block per project, keyed by what it was built from."""
 
     def __init__(self, store: ProjectStorePort, workspace: WorkspaceStorePort,
-                 skill_source: SkillSource = no_template_skill, nonce_source: Callable[[], str] = _nonce) -> None:
+                 skill_source: SkillSource = no_template_skill, nonce_source: Optional[NonceSource] = None, *,
+                 nonce_key: Optional[bytes] = None) -> None:
+        """`nonce_key` is the server's digest key (`SECRET_DIGEST_KEY`), the default nonce's key (`block_nonce`).
+        `nonce_source` replaces that nonce with a fixed one (tests that pin the block's bytes). One of the two is
+        required: a block with no nonce is never built."""
+        if nonce_source is not None:
+            fixed = nonce_source
+            self._nonce: Callable[[str, Project, tuple], str] = lambda user_id, project, stamp: fixed()
+        elif nonce_key:
+            key = nonce_key
+            self._nonce = lambda user_id, project, stamp: block_nonce(key, user_id, project, stamp)
+        else:
+            raise ValueError("ProjectPromptService needs the digest key for the block's nonce")
         self._store = store
         self._workspace = workspace
         self._skill_source = skill_source
-        self._nonce_source = nonce_source
         self._lock = asyncio.Lock()
         self._built: Dict[Tuple[str, str], Tuple[tuple, str, bool]] = {}
 
@@ -86,7 +121,7 @@ class ProjectPromptService:
             log_tail = recent_log_tail(await self._read_text(user_id, project_log_path(slug)))
             snapshot = await self._store.get_state_snapshot(user_id, slug) or ""
             skill_text = skill[1] if skill else ""
-            block = render_project_block(slug, skill_text, rules, snapshot, self._nonce_source(),
+            block = render_project_block(slug, skill_text, rules, snapshot, self._nonce(user_id, project, stamp),
                                          generation=project.session.generation, recent_log=log_tail,
                                          title=project.title, aliases=project.aliases)
             has_skill = bool(skill_text.strip())

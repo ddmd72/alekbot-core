@@ -48,7 +48,7 @@ class World:
             code_source=lambda: self.codes.pop(0))
         self.saves = ProjectDraftService(self.drafts, {ProjectDraftKind.BRIEF: self.texts,
                                                        ProjectDraftKind.RULES: self.texts})
-        self.prompts = ProjectPromptService(self.store, self.ws)
+        self.prompts = ProjectPromptService(self.store, self.ws, nonce_key=b"k" * 32)
         self.project_type, self.bound = project_type, bound
 
     async def create(self) -> None:

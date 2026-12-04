@@ -56,7 +56,7 @@ class _World:
         self.store = FirestoreProjectStore(EvalDb(), "eval_projects")
         self.workspace = InMemoryWorkspaceStore()
         self.sessions = ProjectSessionService(self.store, draw_key=lambda: KEY)
-        self.prompts = ProjectPromptService(self.store, self.workspace)
+        self.prompts = ProjectPromptService(self.store, self.workspace, nonce_key=b"k" * 32)
         self.reader = ProjectHistoryReader(HistorySessions([]), self.sessions)
         self.seq = 0
         pin_datetime(monkeypatch, session_module, STORE_CLOCK)
@@ -220,6 +220,160 @@ async def test_a_message_with_attachments_is_resent_with_the_same_parts_and_boun
     assert second.messages[cut].role == "user" and _texts(second.messages[cut]) == sent_own
     assert not any(p.turn_local for p in second.messages[cut].parts)
     assert [(m.role, _texts(m)) for m in second.messages[:cut]] == [(m.role, _texts(m)) for m in first.messages[:cut]]
+
+
+# --- one prefix per generation, whoever runs the request (§5.3) ------------------------------------------------------
+
+SHED_SKILL = "shed-check"
+SYSTEM_NOTE = "[System: the external task «price the roofing felt» is done]"
+OWNER_ONLY = ("draft_skill", "propose_project_text")
+GATED = ["delegate_to_specialist", "use_skill", "draft_skill", "propose_project_text", "cancel_long_turn"]
+
+
+class _Skills:
+    """The owner's one skill; a draft would be stored here."""
+
+    def __init__(self) -> None:
+        self.drafts: list = []
+
+    async def list_skills(self, user_id):
+        from src.domain.skill import Skill
+        return [Skill(name=SHED_SKILL, description="When the shed is checked after a storm",
+                      body="Look at the roof first.", version=1)]
+
+    async def draft(self, user_id, skill, changes):
+        self.drafts.append(skill.name)
+        raise RuntimeError("a system run never drafts")
+
+
+class _ProjectTexts:
+    """The project's owner texts; a draft would be stored here."""
+
+    def __init__(self) -> None:
+        self.drafts: list = []
+
+    def brief_heading(self, project_type: str) -> str:
+        return "Brief"
+
+    async def draft(self, *args, **kwargs):
+        self.drafts.append(args)
+        raise RuntimeError("a system run never drafts")
+
+
+class _NoPlace:
+    """The projects service's place: the main chat's C0SHED is no place where projects are managed."""
+
+    async def place(self, *args):
+        return None
+
+
+class _NoJobs:
+    """A long-turn registry with nothing running."""
+
+    async def list_running(self, user_id):
+        return []
+
+
+def _full_rig(world: _World, llm, skills: _Skills, texts: _ProjectTexts, *, project: bool = True):
+    """Smart with every tool whose declaration a gate decides: skills, project texts, the projects and task queue
+    specialists (the user has both, the queue flag on), the long-turn registry. One turn key for every run."""
+    from src.domain.user import UserBotConfig
+    from tests.support.denied_profile import coordinator_denying
+    return smart_rig(llm, user_id=USER, prompt_builder=ProjectPromptBuilder([]),
+                     session_store=world.reader if project else HistorySessions([]), user_timezone=ZONE,
+                     coordinator=coordinator_denying({}), user_config=UserBotConfig(external_tasks_enabled=True),
+                     skill_service=skills, project_texts=texts, project_management=_NoPlace(),
+                     long_turn_registry=_NoJobs(), project_prompts=world.prompts if project else None,
+                     turn_key_source=lambda: KEY)
+
+
+def _history(project: bool) -> dict:
+    return {HISTORY_SESSION_ID_KEY: project_session_id(USER, SLUG), HISTORY_WINDOW_KEY: HISTORY_WINDOW_FULL} \
+        if project else {}
+
+
+def _owner_message(text: str, *, project: bool = True):
+    return smart_message(text, user_id=USER, account_id=ACCOUNT, session_id=CHANNEL, origin_platform="slack",
+                         origin_channel_id="C0SHED", metadata={"channel_type": "channel"}, **_history(project))
+
+
+def _system_message(*, project: bool = True):
+    """A run the system starts with no owner present, as notify builds it (a delivered external task)."""
+    from src.domain.llm import MessagePart
+    return smart_message("", interactive=False, user_id=USER, account_id=ACCOUNT, session_id=CHANNEL,
+                         current_message_parts=[MessagePart(text=SYSTEM_NOTE)], origin_platform="slack",
+                         origin_channel_id="C0SHED", run_origin="background:external_task_deliver",
+                         **_history(project))
+
+
+async def _first_request(world: _World, message, *, project: bool = True):
+    llm = ScriptedLLM([tools(("deliver_response", {"response": "Roof first."}))])
+    response = await _full_rig(world, llm, _Skills(), _ProjectTexts(), project=project).execute(message)
+    assert response.status == AgentStatus.SUCCESS and llm.pending() == 0 and llm.unanswered == 0
+    return llm.requests[0]
+
+
+def _names(request) -> list:
+    return [t["name"] for t in request.tools]
+
+
+async def test_an_owner_turn_and_a_system_run_of_one_generation_send_one_prefix(world):
+    from src.infrastructure.agent_manifest import Intent
+    from tests.support.denied_profile import delegate_intents, delegate_tool
+
+    await world.turn(OWN[0], PARTS[0])                     # one stored turn: the history both runs re-send
+    owner = await _first_request(world, _owner_message(OWN[1]))
+    system = await _first_request(world, _system_message())
+
+    assert owner.tools == system.tools and owner.system_instruction == system.system_instruction
+    cut = len(owner.messages) - 1                          # everything before this run's own message
+    assert cut == 2 and [(m.role, _texts(m), m.created_at) for m in owner.messages[:cut]] == [
+        (m.role, _texts(m), m.created_at) for m in system.messages[:cut]]
+    # Stable by declaring, not by leaving out: every gated tool and both internal intents are in the one list.
+    assert _names(owner) == GATED
+    intents = delegate_intents(delegate_tool(owner.tools))
+    assert Intent.MANAGE_PROJECT in intents and Intent.WORK_WITH_EXTERNAL_TASKS in intents
+
+
+async def test_owner_only_tools_in_a_system_run_answer_a_tool_error_and_draft_nothing(world):
+    from tests.support.scripted_llm import tool_results
+
+    skills, texts = _Skills(), _ProjectTexts()
+    llm = ScriptedLLM([
+        tools(("draft_skill", {"name": "roof-check", "description": "When the roof leaks", "body": "Check the felt."}),
+              ("propose_project_text", {"target": "brief", "text": "Purpose: a dry shed.", "reason": "Asked."})),
+        tools(("deliver_response", {"response": "The felt price is in."})),
+    ])
+    response = await _full_rig(world, llm, skills, texts).execute(_system_message())
+
+    assert response.status == AgentStatus.SUCCESS and llm.pending() == 0 and llm.unanswered == 0
+    results = dict(tool_results(llm))
+    assert sorted(results) == sorted(OWNER_ONLY)
+    for name in OWNER_ONLY:
+        assert results[name].startswith(f"Tool error: {name} works only in a turn the owner is in")
+    assert skills.drafts == [] and texts.drafts == [] and response.delivery_items == []
+
+
+async def test_a_main_chat_request_keeps_its_tool_list_for_the_owner_and_for_a_background_run(world):
+    """The main chat is untouched by the project's one-prefix rule: the owner-only tools only on the owner's turn, no
+    cancel tool with nothing running, the task queue's intent only where its entry gate holds, the projects intent
+    only in a place the service names, and no project block in the system prompt."""
+    from src.agents.core.smart_response_agent import _EXTERNAL_TASKS_OFFER
+    from src.infrastructure.agent_manifest import SMART_RESPONSE, Intent
+    from tests.support.denied_profile import coordinator_denying, delegate_intents, delegate_tool
+
+    coordinator = coordinator_denying({})
+    own_intents = [i["name"] for i in coordinator.get_available_intents_for(SMART_RESPONSE)]
+    queue = [i["name"] for i in coordinator.get_available_intents_for(_EXTERNAL_TASKS_OFFER)]
+    owner = await _first_request(world, _owner_message(OWN[1], project=False), project=False)
+    background = await _first_request(world, _system_message(project=False), project=False)
+
+    assert _names(owner) == ["delegate_to_specialist", "use_skill", "draft_skill"]
+    assert _names(background) == ["delegate_to_specialist", "use_skill"]
+    assert Intent.MANAGE_PROJECT not in own_intents and queue == [Intent.WORK_WITH_EXTERNAL_TASKS]
+    assert delegate_intents(delegate_tool(owner.tools)) == own_intents + queue
+    assert delegate_intents(delegate_tool(background.tools)) == own_intents
+    assert owner.system_instruction == background.system_instruction and "project" not in owner.system_instruction
 
 
 # ------------------------------------------------------------------------------------------------ the inbox (S2)
