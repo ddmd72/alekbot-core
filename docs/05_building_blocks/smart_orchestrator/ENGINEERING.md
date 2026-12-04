@@ -269,8 +269,7 @@ either history key is set.
    runs (the running-jobs note stays turn-local; with none running a call finds no job). The internal intents: step 1
    of the loop above. Gates left as they are, being equal across runs: `use_skill` and `draft_skill` follow the user's
    skills (a skills-store failure means none that request), `workspace` the wired service. The response schema is the project variant
-   (`_PROJECT_RESPONSE_SCHEMA`: `response_summary` is only a label, the full answer stays in view), with one more
-   required array, the tool-result choices, when `PROJECT_TOOL_RESULT_SELECTION` is on.
+   (`_PROJECT_RESPONSE_SCHEMA`: `response_summary` is only a label, the full answer stays in view).
 6. **Metadata out.** This turn's tool calls and results as text, the last call's prompt size (step 6 of the loop
    above), the history mark, and the request frame (the generation's prefix frame when the service is wired, else
    `SmartResponseAgent._request_frame`: provider, model, thinking effort, system prompt,

@@ -37,11 +37,11 @@ assistant is the one that notices "this should be a rule", and the fold is the o
   owner's own `$project save CODE`, from any chat. A save is refused, writing nothing, when the draft is gone (used,
   expired after 7 days, wrong code), the project is gone or has no channel, the security check flags it again, or the
   target changed since the draft (stale: the base no longer matches, or the write met another generation).
-- **In force from the next message.** `rules.md` is read by its generation, so the next block carries it. The prompt
-  carries the generation's state snapshot, not the live `state.md`, so a Brief save also replaces the Brief inside the
-  snapshot (`replace_state_snapshot`, which bumps `snapshot_revision`, part of the block's cache stamp). While a fold's
-  output is stored the snapshot is left to that fold's cut, which reads the live `state.md`; the owner is told the text
-  applies once the fold is done.
+- **In force from the next message** (amended 2026-12-04, `project_prefix_frozen_per_generation.md` § "Nothing
+  mid-session"). The turn after the save quotes the saved text in its stored frame, so the model follows it from then
+  on; the project block, keyed by the generation alone, takes it at the next fold (the cut builds the snapshot from the
+  live `state.md`, the next block reads the live `rules.md`). A Brief save no longer replaces the generation's snapshot:
+  doing so, like keying the block with the `rules.md` generation, rewrote the whole cached prefix on every save.
 - **A Brief save needs no fold to be absent.** The fold never writes the owner-only section and re-applies its writes
   over the live text, so a Brief write between two folds commutes with the fold; the save retries once when the fold's
   write landed in between.

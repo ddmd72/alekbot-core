@@ -948,11 +948,11 @@ invalidate still answers 200, and the baseline keeps the fact until the next con
 `FactRepository.count_owner_removal`: one field-level server increment of `owner_removals` on the baseline document
 (merged, no read). The owner's review answer that sets a fact aside (`answer_closes_fact`: `ended`, `never`, a
 `dont_know` whose fallback archives; `FactAnswerService._write_answer`) counts one too. A project's prompt prefix is
-frozen per generation and keyed with the count (`get_biographical_context_and_removals` reads the baseline and the
-count in one read), so a fact the owner removed leaves a project at its next request
-(`decisions/project_prefix_frozen_per_generation.md`). Counted after the refresh, a request that reads the new count
-reads the refreshed facts with it. A failed count is logged at ERROR and the removal stands; the project drops the fact
-at its next fold. Not counted: the janitor, consolidation, the review's timeouts and folds.
+frozen per generation: a project request reads the count with the baseline (`get_biographical_context_and_removals`,
+one read) and records it on its frame, but the count is no part of the prefix's key, so a fact the owner removed
+leaves a project at its next fold, like every other change (owner rule; `decisions/project_prefix_frozen_per_generation.md`).
+A failed count is logged at ERROR and the removal stands. Not counted: the janitor, consolidation, the review's
+timeouts and folds.
 
 Failures: a fact **merged** into another lineage, a closed document with no successor, a chain that is too long, a
 rewritten text or a second conflict is **409** (`FactResolutionError` / `FactWriteConflict`), logged as a WARNING

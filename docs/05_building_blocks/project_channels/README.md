@@ -109,9 +109,9 @@ list of reminders there: both belong to the main chat, and in a project they onl
 away from the work.
 
 What the main chat learns about the owner (a new fact, a standing wish, a new skill, where he is) reaches a project
-after its next fold, or sooner when he saves its brief or rules or attaches a module; until then the project keeps what
-it knew when its session began, so that the conversation stays cheap to continue. What the owner deletes himself (a
-fact removed in the Cabinet, or one he says in a memory review is no longer or never true) leaves every project at once.
+after its next fold; until then the project keeps what it knew when its session began, so that the conversation stays
+cheap to continue. The same holds for what the owner deletes himself (a fact removed in the Cabinet, or one he says in a
+memory review is no longer or never true): it leaves a project at its next fold.
 
 What a project costs is counted apart from the rest of the owner's usage. The project command's status line in the
 workroom says how much the project spent in the last 7 days (today and the six days before, by the UTC calendar), how
@@ -227,8 +227,10 @@ The brief and the rules steer every later session, so the assistant never writes
 asks for a change, or settles in the project channel something the brief or the rules should say, the assistant
 prepares the whole new text; the fold may propose one too after reading the session. The owner gets, in the project's
 channel, the new text as a file, a line saying why, and a save command with a Save button. Nothing
-changes until the owner presses Save or sends the command; the new text then holds from the owner's next message (if
-the project is being folded at that moment, once the fold is done). A draft is refused before it reaches the owner
+changes until the owner presses Save or sends the command; the new text then holds at once: the assistant's answer to
+the press quotes it, and that answer stays in the conversation, so the assistant follows the new text for the rest of
+the session. The project's standing instructions take it in at the next fold, so the save does not make the rest of the
+session more expensive. A draft is refused before it reaches the owner
 when it is empty, too long (the brief 4,000 characters, the rules 8,000), the same as the current text, would break
 the state file, or fails the safety check; a save is refused when the text was changed after the draft was made, and
 an unused draft expires after a week. Why it is built this way: the decision record listed at the end of this page.

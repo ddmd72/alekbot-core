@@ -292,7 +292,8 @@ history is sent back, a past turn is one user message and one model message whos
 by the answer. No provider tool parts are stored, so provider rotation keeps working, and a past turn reads as a record
 of what was done. Results are kept in full (owner rule).
 
-**Trimming tool results (behind a switch, off at launch).** With `PROJECT_TOOL_RESULT_SELECTION` on, Smart's answer in
+**Trimming tool results (behind a switch, off at launch; never turned on, and the switch and its code were deleted
+on 2026-12-04).** With `PROJECT_TOOL_RESULT_SELECTION` on, Smart's answer in
 a project turn carries one more field: for each of this turn's tool results, keep it word for word in the session, or
 drop it with one line saying what it was and what mattered in it. Code builds the turn's prompt text from that choice;
 the full result stays in the turn object and later in the archive, and the agent can open it there. The choice is
