@@ -1152,12 +1152,12 @@ class TestProjectResponseSchemaVariant:
     ordinary schema keeps the premise that later turns see the answer only through the summary."""
 
     def test_ordinary_turn_keeps_the_ordinary_schema(self):
-        assert SmartResponseAgent._response_schema_for(False) is SmartResponseAgent._RESPONSE_SCHEMA
-        assert SmartResponseAgent._response_schema_for(False, project_full=False) is SmartResponseAgent._RESPONSE_SCHEMA
+        assert SmartResponseAgent._response_schema_for() is SmartResponseAgent._RESPONSE_SCHEMA
+        assert SmartResponseAgent._response_schema_for(project_full=False) is SmartResponseAgent._RESPONSE_SCHEMA
         assert "only through this summary" in SmartResponseAgent._RESPONSE_SCHEMA["properties"]["response_summary"]["description"]
 
     def test_project_turn_changes_only_the_summary_description(self):
-        schema = SmartResponseAgent._response_schema_for(False, project_full=True)
+        schema = SmartResponseAgent._response_schema_for(project_full=True)
         ordinary = SmartResponseAgent._RESPONSE_SCHEMA
         summary = schema["properties"]["response_summary"]
         assert "only through" not in summary["description"]
