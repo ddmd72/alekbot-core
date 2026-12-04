@@ -258,15 +258,22 @@ def render_project_list(projects: Sequence[Project]) -> str:
 
 # The board in the main chat's prompt (PROJECT_INBOX_RFC §4.9, A7): what the block is for comes first, then the rule.
 OPEN_PROJECTS_HEADER = (
-    "    // The owner's open projects, one line each: the project's names (its title, its id in parentheses, the other\n"
-    "    // names it answers to) and one sentence on what it is about.\n"
-    "    // Each project has its own channel, and only that channel writes the project's files, so that its\n"
-    "    // conversation and its fold stay the one account of the work. Anything for a project from here goes to\n"
-    "    // its inbox through the projects specialist, and waits there for the owner's next message in that channel.\n"
-    "    // The list is here so that you notice when what the owner says concerns one of these projects: when it\n"
-    "    // does, hand it over by delegating to the projects specialist as his skills or his request say;\n"
-    "    // otherwise offer it to him in one line. Never write a project's files from here.\n"
-    "    // Names and descriptions only: the projects specialist reads a project's setup, state and channel.\n"
+    "    // The owner's open projects, one line each: the project's names (its title with its id in parentheses, or\n"
+    "    // the id alone, then the other names it answers to) and a sentence on what it is about, once the owner\n"
+    "    // has written one.\n"
+    "    // A project's files are written only by its own conversation in its channel, so that the conversation and\n"
+    "    // its fold stay the one account of the work. Something the project's work needs (a decision, a fact, a\n"
+    "    // task, a file) reaches it from here only as an item in its inbox, through the projects specialist, and\n"
+    "    // waits there until the owner next writes in the project's channel (a project without a channel keeps it\n"
+    "    // until it has one). Never write a project's files from here.\n"
+    "    // The list is here so that a skill in available_skills that routes his words to a project can fire, and so\n"
+    "    // that you know which project he means when he asks to pass something on. Hand an item over when such a\n"
+    "    // skill or his own request says so. When neither does but his message carries something the project's work\n"
+    "    // needs, you may say so once, in one line, as a statement; if he agrees later, the item rests on words\n"
+    "    // outside his current message, so it is stored as your judgement and the project asks him before acting.\n"
+    "    // A question about a project, or a project merely named, is answered, never offered.\n"
+    "    // Names and descriptions only. The projects specialist has the rest: a project's type, modules and\n"
+    "    // channel, and in the main chat also its state; on a call, only its list.\n"
     "    // A snapshot taken when the request started, not refreshed between delegation turns; closed projects\n"
     "    // are left out.")
 

@@ -11,7 +11,7 @@ the reminders. It is present in the owner's primary chat (any platform) and on h
 workroom, a channel bound to nothing, another project's channel, a background run and a call reached any other way.
 """
 from datetime import datetime, timezone
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Tuple
 
 import pytest
 
@@ -22,7 +22,7 @@ from src.domain.project_management_texts import render_open_projects
 from src.domain.project_proposal import ProjectPlace, ProjectPlaceKind
 from src.domain.user import PerformanceTier
 from src.domain.voice_errand import ASK_ALEK_RUN_ORIGIN
-from src.infrastructure.agent_manifest import VOICE_CALL_CHAIN
+from src.infrastructure.agent_manifest import VOICE_CALL_CHAIN, Intent
 from src.ports.llm_port import PROMPT_CACHE_BOUNDARY
 from src.services.prompt_builder import PromptBuilder
 from tests.support.denied_profile import coordinator_denying
@@ -86,10 +86,11 @@ async def builder() -> PromptBuilder:
     return PromptBuilder(None, assembly_service=build_prompt_assembly_service(db, env)[0])  # type: ignore[arg-type]
 
 
-async def _system(builder: Any, projects: _Projects, **context: Any) -> str:
-    """The system prompt of the one request a real Smart sends for a turn with `context` (the main chat by default)."""
+async def _system(builder: Any, projects: _Projects, denied: Tuple[str, ...] = (), **context: Any) -> str:
+    """The system prompt of the one request a real Smart sends for a turn with `context` (the main chat by default);
+    `denied`: the intents turned off on the owner's profile."""
     llm = ScriptedLLM([text("ok")])
-    agent = smart_rig(llm, user_id=USER, prompt_builder=builder, coordinator=coordinator_denying({}),
+    agent = smart_rig(llm, user_id=USER, prompt_builder=builder, coordinator=coordinator_denying({USER: denied}),
                       project_management=projects, turn_key_source=lambda: KEY)
     ctx = {**MAIN_CHAT, **context}
     await agent.execute(smart_message("the shed roof leaks again", user_id=USER, account_id=ACCOUNT,
@@ -188,3 +189,13 @@ async def test_a_failed_board_read_leaves_the_block_out_and_the_turn_answers(bui
     projects = _Projects(_primary(), board_error=True)
     system = await _system(builder, projects)
     assert "open_projects" not in system and projects.boards_read == 1
+
+
+@pytest.mark.parametrize("context", [{}, CALL])
+async def test_the_board_is_absent_and_never_read_when_the_projects_intent_is_turned_off(builder, context):
+    """The board exists to be acted on through the projects specialist: with `manage_project` turned off on the owner's
+    profile, neither the primary chat nor a call carries it, and the projects are not read."""
+    projects = _Projects(_primary())
+    system = await _system(builder, projects, denied=(Intent.MANAGE_PROJECT,), **context)
+    assert "open_projects" not in system
+    assert projects.boards_read == 0

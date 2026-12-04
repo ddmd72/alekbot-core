@@ -807,8 +807,9 @@ the store, the delivery, the sending (item 7) and the board in the main chat (it
    right after `active_reminders`** (`PromptAssemblyService._inject_runtime_context`, keyword `open_projects`), so the
    main chat's cached static part never changes with it. Read by `SmartResponseAgent._place_and_board` concurrently
    with the facts and the skills: the owner's own turn in his primary chat (any platform; the place is read once by
-   `_chat_place` and reused by `_offer_projects`) or the Smart a call reaches (`_entry_chain_holds`); then one
-   `ProjectManagementService.open_projects_board` (one `list_projects`). Never in a project turn, an unbound or another
+   `_chat_place` and reused by `_offer_projects`) or the Smart a call reaches (`_entry_chain_holds`), and only when
+   the projects specialist is offered there and `manage_project` is available to the user (`is_intent_available`);
+   then one `ProjectManagementService.open_projects_board` (one `list_projects`). Never in a project turn, an unbound or another
    project's channel, a `notify` run or a Smart reached by other delegation; no open project, or a failed read
    (logged), is no block.
 

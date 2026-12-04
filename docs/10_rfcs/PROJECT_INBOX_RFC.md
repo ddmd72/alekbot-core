@@ -388,11 +388,18 @@ board's open projects.
 **The block** `open_projects`, shaped like `active_reminders` (`prompt_assembly_service.py:599-643`): a named block whose
 `//` header lines say what it is and how to act on it, then one `    - ` line per open project, oldest first:
 `model_name` (`src/domain/project_names.py:136-139`) and the description (`render_board_line`, the head of the
-specialist's own list line, so the board has one format). The header carries the one rule, explaining first: these are
-the owner's open projects, each with its own channel and files that only that channel writes; when what he says
-concerns one of them, hand it over through the projects specialist as his skills or his request say, and otherwise
-offer it in one line; the list is a snapshot taken at the start of the request. Closed projects are left out; with no
-open project there is no block.
+specialist's own list line, so the board has one format). The header explains first, then gives the rule: these are
+the owner's open projects; a project's files are written only by its own conversation in its channel, and what its
+work needs (a decision, a fact, a task, a file) reaches it from elsewhere only as an inbox item through the projects
+specialist, waiting until the owner next writes in the project's channel (or until it has one). The list is there so
+that a skill in `available_skills` that routes his words to a project can fire, and so that Smart knows which project
+he means when he asks to pass something on. An item is handed over when such a skill or his own request says so; when
+neither does but his message carries something the project's work needs, Smart may say so once, in one line, as a
+statement (if he agrees later, the item rests on words outside his current message, so it is stored as the sender's
+judgement and the project asks him before acting); a question about a project, or a project merely named, is answered,
+never offered. Names and descriptions only: the specialist has the rest. The list is a snapshot taken at the start of
+the request. Closed projects are left out; with no open project there is no block. The block is shown only where the
+projects specialist is offered and `manage_project` is available to the user (not turned off on his profile).
 
 **Where it sits** (owner, 2026-12-04, §2). After the cache marker, right after `active_reminders` and before the date,
 the query context and the turn key: the main chat's cached static part is never touched, whatever the board holds, as
@@ -407,10 +414,10 @@ on.
 
 **Size and cost.** A line is the title (≤ 80 characters, `project_names.py:37`), the slug, the aliases (≤ 5 × 40,
 `:38-39`) and the description (≤ 160): about 170 characters, ~45 tokens, for a typical project with a title and no
-aliases, ~115 at every cap; the header ~230 tokens (about 1,000 characters). Ten open projects: ~680 tokens, uncached
+aliases, ~115 at every cap; the header ~380 tokens (about 1,700 characters). Ten open projects: ~830 tokens, uncached
 input on every turn's first call (the dynamic part is never cached): at the main tier's Sonnet 5 input price
-(`src/domain/billing.py:236`, $2/M) about $0.0014 a turn. The owner chose this over the cached placement (before the marker, ~$0.0001 a warm call)
-to keep the main chat's cached prefix as it is.
+(`src/domain/billing.py:236`, $2/M) about $0.0017 a turn. The owner chose this over the cached placement (before the
+marker, ~$0.0001 a warm call) to keep the main chat's cached prefix as it is.
 
 **What it does not do.** The block helps Smart notice; it routes nothing. The specialist resolves the target (§4.4) and
 code sets the provenance (§4.3).

@@ -1143,18 +1143,24 @@ class SmartResponseAgent(BaseAgent):
         The board is read where the owner may hand something to a project and nobody else reads the answer: his own
         turn in his primary chat (any platform), and his request relayed from a call (this Smart is the one the call
         reaches, `_entry_chain_holds`). Never in a project turn (its prompt is the generation's cached prefix), a channel
-        bound to nothing, another project's channel or a `notify` run. One read of the projects per such request; a
-        failed read leaves the block out (logged) and the turn goes on."""
+        bound to nothing, another project's channel or a `notify` run. Only where the projects specialist is offered
+        (`_offer_projects`) and `manage_project` is available to the user (not turned off on his profile): the board
+        exists to be acted on through that specialist. One read of the projects per such request; a failed read leaves
+        the block out (logged) and the turn goes on."""
         place = await self._chat_place(message, project_turn, user_id)
-        if self._project_management is None or not user_id or project_turn:
+        if self._project_management is None or not user_id or project_turn or self.coordinator is None:
             return place, None
         on_call = task_entry(message.context) is TaskEntry.VOICE and self._entry_chain_holds(message)
         if not on_call and (place is None or place.kind is not ProjectPlaceKind.PRIMARY):
             return place, None
+        if not self._offer_projects(message, project_turn, user_id, place):
+            return place, None
         try:
+            if not await self.coordinator.is_intent_available(Intent.MANAGE_PROJECT, user_id):
+                return place, None
             return place, await self._project_management.open_projects_board(user_id)
         except Exception as e:
-            logger.warning("[SmartResponseAgent] open projects not read; no board this turn: %s", type(e).__name__)
+            logger.warning("[SmartResponseAgent] open projects board not read; no board this turn: %s", type(e).__name__)
             return place, None
 
     def _build_smart_response(
