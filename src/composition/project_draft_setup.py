@@ -20,11 +20,26 @@ from ..ports.workspace_store_port import WorkspaceStorePort
 from ..services.channel_binding_service import ChannelBindingService
 from ..services.project_close_reminders import ProjectCloseReminders
 from ..services.project_command_service import ProjectCommandService
+from ..infrastructure.notification_sla import dispatch_deadline_s
+from ..ports.localization_port import LocalizationPort
+from ..ports.task_queue import TaskQueue
+from ..services.project_draft_event_sender import ProjectDraftEventSender
+from ..services.project_draft_event_task import DRAFT_EVENT_KIND
 from ..services.project_draft_service import ProjectDraftApplier, ProjectDraftEvents, ProjectDraftService
 from ..services.project_management_service import ProjectManagementService
 from ..services.project_text_service import ProjectTextService
 from ..services.workspace_service import WorkspaceService
 from .project_setup import Projects
+
+
+def build_draft_events(task_queue: Optional[TaskQueue], localization: LocalizationPort,
+                       projects: Projects) -> Optional[ProjectDraftEventSender]:
+    """The one sender of the turn after a project change: a saved proposal's (the save) and a module attached by the
+    `$project add` command's (the command service). None without a task queue: no such turn."""
+    if task_queue is None:
+        return None
+    return ProjectDraftEventSender(task_queue, localization, dispatch_deadline_s(DRAFT_EVENT_KIND),
+                                   packages=projects.packages)
 
 
 @dataclass(frozen=True)

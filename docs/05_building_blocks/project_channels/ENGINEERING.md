@@ -537,7 +537,13 @@ with until the next fold) and which text is in force (this one), then the saved 
 block escapes the project's own text (`project_prompt.own_text`). A done `attach` or `detach` whose module name enters or
 leaves the project goes the same way (`module_procedure`, the sender holding the loaded packages; `module`,
 `module_text`): the frame quotes the module's agent text, on an attach as part of the procedure in force for the rest
-of the session, on a detach as the part of `project_skill` no longer followed. Being the turn's own words, stored as
+of the session, on a detach as the part of `project_skill` no longer followed. A module the owner attaches with
+`$project add` (no draft; the command and its reply never enter the conversation) gets the same turn: the command
+service, given the same sender (`events`), queues `command_event` once the attach is done, under a fresh code, in the
+channel the command ran in; the frame names the command instead of a press (`[System: project <slug> — the owner ran
+the command `$project add <module>`: done]`, `ProjectDraftEvent.command`), the header says the command and its reply
+never reach the conversation, and both tokens read that frame too (the consolidator discards it, the fold records the
+command as the owner's decision). There is no command that removes a module. Being the turn's own words, stored as
 sent, the frame is re-sent by every later request of the generation: the model reads the text at once without the
 prefix changing; the consolidation rule names the continuation as part of the same discarded event. What
 the model reads besides is a `TurnEvent` (`src/domain/turn_event.py`): the keyed header of

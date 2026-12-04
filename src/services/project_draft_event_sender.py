@@ -7,16 +7,22 @@ shown beside the button, rendered in English for the model from the same `saved_
 and the command render) and enqueues one `project_draft_event` worker task, named by the event's key: a second queue of
 the same outcome of the same draft is one task while it lives (the worker task's own mark covers the rest). Backend
 errors propagate; the save logs them.
+
+`ProjectCommandService` calls `module_added` once a `$project add` command attached a module: the same event and task
+(`command_event`), with the command's reply rendered in English the same way. Backend errors propagate; the command
+logs them.
 """
-from typing import Mapping
+from typing import Mapping, Sequence
 
 from ..domain.exceptions import ProjectDraftRefused
 from ..domain.language import LanguageCode
+from ..domain.project import AttachedModule
 from ..domain.project_command import ProjectReply
 from ..domain.project_draft import ProjectDraftSaved
 from ..domain.project_draft_event import (
     DraftEventResult,
     ProjectDraftEvent,
+    command_event,
     draft_event,
 )
 from ..domain.project_draft_receipt import refusal_answer, saved_answer
@@ -53,6 +59,13 @@ class ProjectDraftEventSender:
         await self._enqueue(draft_event(draft, code, DraftEventResult.REFUSED, refused.reason.value,
                                         self._english(refusal_answer(refused))))
 
+    async def module_added(self, user_id: str, code: str, slug: str, channel: str, module: AttachedModule,
+                           before: Sequence[AttachedModule], command: str, reply: ProjectReply) -> None:
+        """A `$project add` (`command`) attached `module` to `slug` in `channel` (`platform:channel_id`), the
+        project's modules having been `before`; `code` names this one event."""
+        await self._enqueue(command_event(user_id, code, slug, channel, module, before, command,
+                                          self._english(reply), self._packages))
+
     def _english(self, reply: ProjectReply) -> str:
         def text(message: UIMessage, fields: Mapping[str, str]) -> str:
             return self._localization.get_ui_string(_MODEL_LANGUAGE, message).format(**fields)
@@ -66,7 +79,7 @@ class ProjectDraftEventSender:
              "result": event.result.value, "outcome": event.outcome, "channel": event.channel,
              "changes": list(event.changes), "reply": event.reply, "model": event.model,
              "saved_text": event.saved_text, "heading": event.heading, "module": event.module,
-             "module_text": event.module_text},
+             "module_text": event.module_text, "command": event.command},
             deadline_seconds=self._deadline_s, dedup_key=event.key)
         logger.info("[ProjectDraft] turn after the save queued: %s of %s for %s (%s)", event.kind.value, event.slug,
                     event.user_id[:8], event.result.value)

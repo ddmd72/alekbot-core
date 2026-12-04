@@ -55,7 +55,9 @@ prefix never changes mid-session; every change reaches it at the fold.
   changing. No new mechanism: the save already queued that turn.
 - *A module attached or detached reaches the model the same way.* The block's procedure takes a module's agent text
   only at the fold; the turn after the press quotes the text an attach adds (in force for the rest of the session) or
-  the part a detach takes away (no longer followed), when the module's name enters or leaves the project.
+  the part a detach takes away (no longer followed), when the module's name enters or leaves the project. A module
+  the owner attaches with `$project add` gets the same turn, queued by the command through the same sender
+  (`command_event`), its frame naming the command instead of a press.
 - *The owner-removal exception is dropped* (owner: removals apply at the fold). The first version put the account's
   count of the owner's own fact removals in the key, so a Cabinet delete or a review answer that sets a fact aside
   rebuilt every open project's prefix at its next request. The counter, its writes and its read are deleted with it

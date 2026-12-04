@@ -35,15 +35,23 @@ longer applies, so the model can tell which part of `project_skill` to set aside
 leaves the project: a second module of a name already attached adds no text (the block holds one per name), and a
 removal that leaves another of its name keeps it in force.
 
+A module the owner attaches with the `$project add` command (no draft: the command and its reply never enter the
+conversation) gets the same event and turn (`command_event`, queued by the command service through the same sender): a
+fresh code, the project's channel as its place, and a frame that names the command instead of a press
+(`ProjectDraftEvent.command`). There is no command that removes a module; a removal is always a proposal's save.
+
 Public interface:
-    DRAFT_EVENT_ORIGIN, DRAFT_EVENT_MARK_TTL_S
+    DRAFT_EVENT_ORIGIN, DRAFT_EVENT_MARK_TTL_S, COMMAND_OUTCOME
     EVENT_KINDS, FINAL_REFUSALS
     emits_on_save(kind, option) -> bool, emits_on_refusal(kind, reason, option) -> bool
     DraftEventResult                done or refused
     ProjectDraftEvent               the worker task's payload; `.key`, `.place()`
     draft_event(draft, code, result, outcome, reply, packages=None) -> ProjectDraftEvent
+    command_event(user_id, code, slug, channel, module, before, command, reply, packages) -> ProjectDraftEvent
+    module_procedure(draft, packages), procedure_change(kind, module, before, packages) -> agent text or None
     change_lines(draft, result, outcome) -> list of str
-    draft_event_label(slug, code, kind, result, saved_text=None, heading="", *, module="", module_text=None) -> str
+    draft_event_label(slug, code, kind, result, saved_text=None, heading="", *, module="", module_text=None,
+                      command="") -> str
     draft_event_frame(... the same ...) -> str     `[System: <label>]`
     ProjectDraftEvent.label() / .frame()           the two of an event's own fields
 
@@ -52,11 +60,11 @@ The module holds the small types of one concept (the save's event) on purpose, w
 from __future__ import annotations
 
 from enum import Enum
-from typing import Final, FrozenSet, List, Optional, Tuple
+from typing import Final, FrozenSet, List, Optional, Sequence, Tuple
 
 from pydantic import BaseModel, ConfigDict
 
-from .project import is_valid_slug
+from .project import AttachedModule, is_valid_slug
 from .project_draft import ProjectDraft, ProjectDraftKind, SaveRefusal
 from .project_draft_receipt import render_model, render_module
 from .project_owner_text import OwnerTextPayload
@@ -67,6 +75,8 @@ from .project_proposal import BindPayload, ModelPayload, ModulePayload, NewProje
 
 # The `notify` origin of the event's turn: its context carries run_origin "background:project_draft_event".
 DRAFT_EVENT_ORIGIN: Final[str] = "project_draft_event"
+# The outcome of a done `$project add` command's event (`command_event`): no draft, so no `SaveOutcome`.
+COMMAND_OUTCOME: Final[str] = "added"
 # How long a turn's mark keeps a redelivered or re-queued event from running again: a draft lives 7 days.
 DRAFT_EVENT_MARK_TTL_S: Final[int] = 7 * 24 * 3600
 
@@ -97,7 +107,8 @@ class ProjectDraftEvent(BaseModel):
     (`platform:channel_id`, None: the project's workroom), the code-built change lines, the reply the owner was shown
     (in English, for the model), the model a switch now runs on (for the one-time notice), for a done owner-text save
     the text saved and the heading of the section it replaced (the Brief's; "" for the rules), and for a done attach or
-    detach whose module name enters or leaves the project the module (rendered) and its agent text."""
+    detach whose module name enters or leaves the project the module (rendered) and its agent text; for the event of a
+    `$project add` command (`command_event`) the command as it reads, else ""."""
     model_config = ConfigDict(extra="forbid", frozen=True)
     user_id: str
     code: str
@@ -113,6 +124,7 @@ class ProjectDraftEvent(BaseModel):
     heading: str = ""
     module: str = ""
     module_text: Optional[str] = None
+    command: str = ""
 
     @property
     def key(self) -> str:
@@ -129,7 +141,7 @@ class ProjectDraftEvent(BaseModel):
     def label(self) -> str:
         """`draft_event_label` of this event."""
         return draft_event_label(self.slug, self.code, self.kind, self.result, self.saved_text, self.heading,
-                                 module=self.module, module_text=self.module_text)
+                                 module=self.module, module_text=self.module_text, command=self.command)
 
     def frame(self) -> str:
         """`draft_event_frame` of this event."""
@@ -155,20 +167,43 @@ def draft_event(draft: ProjectDraft, code: str, result: DraftEventResult, outcom
         module_text=module_text)
 
 
+def command_event(user_id: str, code: str, slug: str, channel: str, module: AttachedModule,
+                  before: Sequence[AttachedModule], command: str, reply: str,
+                  packages: ProjectPackages) -> ProjectDraftEvent:
+    """The event of a done `$project add` (`command`, as the owner's command reads in canonical form) of `module` to
+    `slug` in `channel` (`platform:channel_id`), the project's modules having been `before`: the same turn as a saved
+    attach proposal, under a fresh `code`, with the module's agent text when its name enters the project."""
+    module_text = procedure_change(ProjectDraftKind.ATTACH, module, before, packages)
+    return ProjectDraftEvent(
+        user_id=user_id, code=code, kind=ProjectDraftKind.ATTACH, slug=slug, result=DraftEventResult.DONE,
+        outcome=COMMAND_OUTCOME, channel=channel,
+        changes=[f"Module {render_module(module)} is attached to project {slug}."], reply=reply,
+        module=render_module(module) if module_text is not None else "", module_text=module_text, command=command)
+
+
 def module_procedure(draft: ProjectDraft, packages: ProjectPackages) -> Optional[str]:
-    """The agent text an `attach` adds to the block's procedure, or a `detach` takes from it: only when the module's
-    name enters or leaves the project (the procedure holds one text per name), and only a text that says something.
-    None otherwise, for any other kind, and for a module no package holds."""
+    """`procedure_change` of a module proposal's save; None for any other kind."""
     payload = draft.payload
-    if not isinstance(payload, ModulePayload) or draft.kind not in (ProjectDraftKind.ATTACH, ProjectDraftKind.DETACH):
+    if not isinstance(payload, ModulePayload):
         return None
-    others = list(payload.expected)
-    if draft.kind is ProjectDraftKind.DETACH and payload.module in others:
-        others.remove(payload.module)
-    if any(m.name == payload.module.name for m in others):
+    return procedure_change(draft.kind, payload.module, payload.expected, packages)
+
+
+def procedure_change(kind: ProjectDraftKind, module: AttachedModule, before: Sequence[AttachedModule],
+                     packages: ProjectPackages) -> Optional[str]:
+    """The agent text an `attach` of `module` adds to the block's procedure, or a `detach` takes from it, the
+    project's modules having been `before`: only when the module's name enters or leaves the project (the procedure
+    holds one text per name), and only a text that says something. None otherwise, for any other kind, and for a
+    module no package holds."""
+    if kind not in (ProjectDraftKind.ATTACH, ProjectDraftKind.DETACH):
+        return None
+    others = list(before)
+    if kind is ProjectDraftKind.DETACH and module in others:
+        others.remove(module)
+    if any(m.name == module.name for m in others):
         return None
     try:
-        text = packages.module_package(payload.module.name).agent_text
+        text = packages.module_package(module.name).agent_text
     except TemplateError:
         return None
     return text if text.strip() else None
@@ -207,14 +242,15 @@ def change_lines(draft: ProjectDraft, result: DraftEventResult, outcome: str) ->
 
 def draft_event_label(slug: str, code: str, kind: ProjectDraftKind, result: DraftEventResult,
                       saved_text: Optional[str] = None, heading: str = "", *, module: str = "",
-                      module_text: Optional[str] = None) -> str:
+                      module_text: Optional[str] = None, command: str = "") -> str:
     """What the frame says: which press, on which proposal of which project, and whether it was done; with
     `saved_text` (a done `rules` or `brief` save; `heading` names the Brief's section) the text saved follows, and with
     `module_text` (a done `attach` or `detach` of `module`) the module's procedure, each quoted with why it is here and
-    what is in force (module docstring)."""
+    what is in force (module docstring). With `command` the act was the owner's `$project` command, not a press."""
     if not is_valid_slug(slug):
         raise ValueError(f"not a project name: {slug!r}")
-    label = f"project {slug} — the owner pressed Save on proposal {code} ({kind.value}): {result.value}"
+    label = (f"project {slug} — the owner ran the command {command}: {result.value}" if command
+             else f"project {slug} — the owner pressed Save on proposal {code} ({kind.value}): {result.value}")
     if saved_text is not None:
         return label + _saved_text_note(kind, heading, saved_text)
     if module_text is not None:
@@ -224,10 +260,11 @@ def draft_event_label(slug: str, code: str, kind: ProjectDraftKind, result: Draf
 
 def draft_event_frame(slug: str, code: str, kind: ProjectDraftKind, result: DraftEventResult,
                       saved_text: Optional[str] = None, heading: str = "", *, module: str = "",
-                      module_text: Optional[str] = None) -> str:
+                      module_text: Optional[str] = None, command: str = "") -> str:
     """The user part history keeps: the system wrote it, the owner never typed it; it says what his press was, and
     quotes the owner text it saved or the module procedure it added or removed."""
-    label = draft_event_label(slug, code, kind, result, saved_text, heading, module=module, module_text=module_text)
+    label = draft_event_label(slug, code, kind, result, saved_text, heading, module=module, module_text=module_text,
+                              command=command)
     return f"[System: {label}]"
 
 

@@ -103,3 +103,33 @@ async def test_the_turn_after_an_attach_quotes_the_modules_procedure_on_the_unch
     stored = (await world.store.load_session(USER, SLUG)).turns[-1]
     assert (stored.text, stored.sent_text) == (event.frame(), event.frame())
     _assert_resends(run, await world.owner_turn(OWN[1]))
+
+
+async def test_the_turn_after_a_project_add_command_quotes_the_procedure_under_the_commands_line():
+    """A module the owner attaches with `$project add` gets the same turn (`command_event`): the frame names his
+    command, quotes the procedure, is stored as sent, and the prefix stays the generation's."""
+    from src.domain.project import AttachedModule
+    from src.domain.project_draft_event import command_event
+    from tests.support.project_text_world import PACKAGES
+    from tests.unit.agents.core.project_prefix_world import ROOM
+
+    world = await PrefixWorld().create()
+    first = await world.owner_turn(OWN[0])
+    learning = AttachedModule(name="learning")
+    await world.store.attach_module(USER, SLUG, learning, expected_count=0)
+    event = command_event(USER, "n-1", SLUG, f"slack:{ROOM}", learning, [], "`$project add learning`",
+                          "Module `learning` is attached.", PACKAGES)
+
+    assert await _task(world)({"task_type": "project_draft_event", **event.model_dump(mode="json")}, {}) == (
+        {"status": "told"}, 200)
+    run = world.requests[-1]
+    [own] = _own(run.messages[-1])
+    assert own.endswith("] " + event.frame())
+    assert "the owner ran the command `$project add learning`: done" in own
+    assert "The procedure module learning adds" in own
+    assert "The owner has just run the command `$project add learning`" in run.system_instruction + "".join(
+        part.text or "" for message in run.messages for part in message.parts)
+    await _assert_same_prefix("claude", first, run)
+    stored = (await world.store.load_session(USER, SLUG)).turns[-1]
+    assert (stored.text, stored.sent_text) == (event.frame(), event.frame())
+    _assert_resends(run, await world.owner_turn(OWN[1]))

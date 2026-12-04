@@ -69,7 +69,8 @@ In a project's channel the owner says what to change, and the specialist propose
 adding a module ("Add module"), removing one ("Remove module": its files stay as plain files, its sections of the
 project's state go at the next fold, and attaching it again later takes back the files that still read correctly;
 the assistant's answer to either press quotes the module's working rules as now in force or no longer followed, so
-the change holds at once, and the project's standing instructions take it in at the next fold),
+the change holds at once, and the project's standing instructions take it in at the next fold; a module the owner
+adds with the project command gets the same answer),
 running the project on another model ("Switch", with the cost next to the current model and to the usual setting, and
 the one-time cost of the first message, which reads the whole conversation again without the cache), and making the
 channel an ordinary chat again ("Unbind": the conversation is folded first; the project and its files stay). When the

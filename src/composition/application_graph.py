@@ -66,9 +66,7 @@ from src.services.project_keepalive_scheduler import ProjectKeepaliveScheduler
 from src.services.project_prompt_service import ProjectPromptService
 from src.services.project_session_service import ProjectSessionService
 from src.services.project_session_target import ProjectSessionTarget
-from src.composition.project_draft_setup import ProjectManagementDeps, build_project_drafts
-from src.services.project_draft_event_sender import ProjectDraftEventSender
-from src.services.project_draft_event_task import DRAFT_EVENT_KIND
+from src.composition.project_draft_setup import ProjectManagementDeps, build_draft_events, build_project_drafts
 from src.services.project_draft_save_choice import ProjectDraftSaveChoice
 from src.services.project_draft_service import ProjectDraftService
 from src.composition.session_routing_setup import SessionRouting, build_session_routing
@@ -90,7 +88,6 @@ from src.config.environment import EnvironmentConfig, validate_telegram_config
 from src.handlers.agent_worker_handler import AgentWorkerHandler
 from src.handlers.worker_handler import WorkerHandler
 from src.infrastructure.agent_coordinator import AgentCoordinator
-from src.infrastructure.notification_sla import dispatch_deadline_s
 from src.infrastructure.agent_manifest import ALL_DESCRIPTORS
 from src.infrastructure.agent_registry import AgentRegistry
 from src.ports.cipher_port import CipherPort
@@ -268,18 +265,17 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                         project_target=ProjectSessionTarget(routing.channel_binding_adapter,
                                                                             projects.sessions, identity.user_repo))
     main_setting = main_setting_source(container.config_service, container.context_builder)
+    draft_events = build_draft_events(ops.task_queue, languages.localization_port, projects)
     project_commands = build_project_commands(
         projects, workspace=container.workspace_service, workspace_store=container.workspace_store,
         bindings=routing.channel_binding_service, session_store=container.session_store,
         route=routing.overflow_callback, batch_size=batch_size_source(container.config_service),
         notification_state=notifications.state_repo, slack_client=notifications.slack_app.client,
-        main_setting=main_setting, users=identity.user_repo)
+        main_setting=main_setting, users=identity.user_repo, events=draft_events)
     drafts = build_project_drafts(
         db_client, env_config, projects, workspace=container.workspace_service,
         workspace_store=container.workspace_store, security=container.shared_security_port,
-        events=(ProjectDraftEventSender(ops.task_queue, languages.localization_port,
-                                        dispatch_deadline_s(DRAFT_EVENT_KIND), packages=projects.packages)
-                if ops.task_queue is not None else None),
+        events=draft_events,
         management=ProjectManagementDeps(commands=project_commands, bindings=routing.channel_binding_service,
                                          notification_state=notifications.state_repo,
                                          catalogue=container.config_service.built_in.catalogue,

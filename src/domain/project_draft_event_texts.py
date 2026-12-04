@@ -7,7 +7,7 @@ it reached the model only when he wrote again), then what to do with it, then it
 words is held by code: the run is not the owner's interactive turn, so no proposal tool is offered in it.
 
 Public interface:
-    render_event_header(kind, slug, code, result) -> str
+    render_event_header(kind, slug, code, result, command="") -> str
 """
 from typing import Dict
 
@@ -30,6 +30,11 @@ _HEAD = (
     "already carried out his choice; the lines below say what came of it and quote the reply he was shown beside the "
     "button. You receive this note because his press used to reach you only when he wrote again, so a step you had "
     "agreed with him waited for nothing. This turn exists so that you answer it once, now. ")
+_HEAD_COMMAND = (
+    "This note is about project {slug}. The owner has just run the command {command} in this channel, and code has "
+    "already carried it out; the lines below say what came of it and quote the reply he was shown. You receive this "
+    "note because a command and its reply never enter this conversation, so without it you would not know the "
+    "project changed. This turn exists so that you answer it once, now. ")
 _DONE = (
     "His choice is in force. Tell him in a sentence or two, in the language of this conversation, what his press "
     "did, without repeating the reply word for word; then take the next step the two of you agreed before the press, "
@@ -37,13 +42,22 @@ _DONE = (
 _REFUSED = (
     "The save was refused and nothing changed. Say so plainly, with the reason the reply gives and what he can do "
     "about it; never present the change as made. ")
+_LIMIT_COMMAND = (
+    "His command made this one change and nothing more. Any further change to the project's setup or to its owner "
+    "texts goes to him as a new proposal on his own next message, the only turn where proposals can be made; do not "
+    "describe such a change as made or agreed.")
 _LIMIT = (
     "His press approved this one proposal and nothing more. Any further change to the project's setup or to its owner "
     "texts goes to him as a new proposal on his own next message, the only turn where proposals can be made; do not "
     "describe such a change as made or agreed.")
 
 
-def render_event_header(kind: ProjectDraftKind, slug: str, code: str, result: DraftEventResult) -> str:
-    """The keyed header of the event's turn: what the note is, what to do with it for this result, and its limits."""
+def render_event_header(kind: ProjectDraftKind, slug: str, code: str, result: DraftEventResult,
+                        command: str = "") -> str:
+    """The keyed header of the event's turn: what the note is, what to do with it for this result, and its limits;
+    with `command` the event of the owner's `$project` command (always done), which no proposal of the model's
+    preceded."""
+    if command:
+        return _HEAD_COMMAND.format(slug=slug, command=command) + _DONE + _LIMIT_COMMAND
     head = _HEAD.format(slug=slug, code=code, what=_WHAT.get(kind, "your proposal"))
     return head + (_DONE if result is DraftEventResult.DONE else _REFUSED) + _LIMIT
