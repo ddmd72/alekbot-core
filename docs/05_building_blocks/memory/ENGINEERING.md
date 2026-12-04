@@ -195,7 +195,7 @@ are `EnvironmentConfig` properties (`src/config/environment.py::EnvironmentConfi
 | Facts | `domain_facts_collection` | one document per fact **version** (a content change adds a document, a lifecycle change edits one, §2.4), three 768-dim vectors each | consolidation tools (§3), Cabinet invalidate (§5.2), the janitor (state to `stale` only, §5.5), the review pass and the owner's answers (§5.6) |
 | Sessions | `sessions_collection`, doc id `{user_id}:{channel_id}` | the channel's recent messages (the sliding window) | `ConversationHandler`, notifications, `$memory save` |
 | Consolidation queue | `consolidation_queue_collection` | batches cut from sessions, until consolidated | overflow routing (§3 step 3), `$consolidate` |
-| Baseline cache | `user_context_collection`, doc id = account id | `biographical_facts`, `principles`, `directives` lists (plus `refreshed_at`, which keys the fact-search snapshot) | `BiographicalContextService.refresh_cache` (§3 step 9) |
+| Baseline cache | `user_context_collection`, doc id = account id | `biographical_facts`, `principles`, `directives` lists (plus `refreshed_at`, which keys the fact-search snapshot), and `owner_removals` (the owner's own removals, a counter) | `BiographicalContextService.refresh_cache` (§3 step 9); `owner_removals`: `count_owner_removal` (§5.2, §5.6) |
 | Memory-write lease | `memory_write_leases_collection`, doc id = account id | `lease_owner`, `lease_until`, `acquired_at` | `ConsolidationService`, `FactReviewService` (§3 step 3) |
 | Memory drafts | `memory_fact_drafts_collection`, doc id `{user_id}:{code}` | facts Smart proposed, TTL policy on `expires_at` | `propose_memory_facts` (§5.1) |
 | Janitor day | `fact_lifecycle_daily_collection`, doc id `{account_id}:{UTC day}` | the day's janitor snapshot (last run of the day wins) plus counters other code increments (§5.5) | the janitor, the consolidator, the review (§5.5) |
@@ -941,6 +941,16 @@ same text (tags, metadata or class changed) is deleted at once.
 Search stops returning the fact at once, and **the service then rebuilds the baseline** with `refresh_cache`, so the fact
 leaves the next prompt too. That method never raises: on a failure it logs `Failed to refresh biographical cache`, the
 invalidate still answers 200, and the baseline keeps the fact until the next consolidation run.
+
+**The owner's removals are counted.** After the refresh, never before, the service calls
+`FactRepository.count_owner_removal`: one field-level server increment of `owner_removals` on the baseline document
+(merged, no read). The owner's review answer that sets a fact aside (`answer_closes_fact`: `ended`, `never`, a
+`dont_know` whose fallback archives; `FactAnswerService._write_answer`) counts one too. A project's prompt prefix is
+frozen per generation and keyed with the count (`get_biographical_context_and_removals` reads the baseline and the
+count in one read), so a fact the owner removed leaves a project at its next request
+(`decisions/project_prefix_frozen_per_generation.md`). Counted after the refresh, a request that reads the new count
+reads the refreshed facts with it. A failed count is logged at ERROR and the removal stands; the project drops the fact
+at its next fold. Not counted: the janitor, consolidation, the review's timeouts and folds.
 
 Failures: a fact **merged** into another lineage, a closed document with no successor, a chain that is too long, a
 rewritten text or a second conflict is **409** (`FactResolutionError` / `FactWriteConflict`), logged as a WARNING

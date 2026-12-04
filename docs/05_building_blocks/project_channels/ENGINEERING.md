@@ -200,7 +200,11 @@ never saw it. The owner turn stores `history_mark`: the `next_seq` its request r
 `HISTORY_MARK_METADATA_KEY`). `history_order` places that owner turn right before every turn whose seq is at least
 the mark; every other turn keeps its seq's place. `generation_history` renders in this order and the keep-alive cuts
 in it (`ProjectKeepaliveAgent._messages`), so the next request's history up to the owner's own words is what his
-request sent. The seq itself is unchanged: the inbox take, the frame stamp and the fold use it as before.
+request sent. The fold's turns block and the archive list the turns in this order too, so `keep` and `off_topic`
+name the turn the model read at that place (`ProjectFoldAgent._messages`, `project_fold_inputs.archive_turns`). The
+seq itself is unchanged: the inbox take, the frame stamp and the fold's seqs use it as before. A mark below the
+generation's `active_from_seq` (the owner turn ran across a fold cut) is dropped when the turn is stored
+(`append_turn`): the turn keeps its seq's place, after the turns the cut kept.
 
 ### 3. The project prompt
 
@@ -233,16 +237,27 @@ the generation, the owner's save that bumps the snapshot revision), and the key 
 prompt and the response schema on every project run, as a candidate frame, and sends what
 `ProjectPrefixService.prefix_for` (`src/services/project_prefix_service.py`) returns: the frame stored in the
 record's `frames/prefix` while its `prefix_key` (`domain/project.py::prefix_key`: generation, block stamp, provider,
-model, thinking effort, `PREFIX_VERSION`) equals the candidate's; otherwise the candidate, stored by
+model, thinking effort, `PREFIX_VERSION`, the account's count of the owner's own fact removals, and one digest of the
+prompt tokens' text, the tools and the response schema) equals the candidate's; otherwise the candidate, stored by
 `claim_prefix_frame` (one transaction over the record and that document: the first writer of a key wins and a
 concurrent writer of the same key gets the winner's frame back; another key replaces it). The returned frame is
 also the request frame the handler stores for the fold and the keep-alive (§ 10). So within one generation and one
 block stamp, everything the account adds to the system prompt (life facts, standing directives, location, the
 skills catalog) is what the stamp's first request read; what the main chat learns later reaches the project when
-the stamp changes: a fold, `$new`, a module attach or detach, a Brief or `rules.md` save. A store error or a missing
+the stamp changes: a fold, `$new`, a module attach or detach, a Brief or `rules.md` save. Two exceptions reach it at
+the next request instead. A fact the owner removed himself (a Cabinet delete, a review answer that sets it aside)
+bumps `owner_removals` on the account's baseline document after its refresh (memory ENGINEERING § 5.2), which Smart
+reads with the facts in one read (`get_biographical_context_and_removals`). A token upload, a tool or intent switched,
+or a schema change alters the digest: the token text comes from the assembly's cached static template
+(`build_for_agent(template_out=…)`: no fact, no extra read). A request whose facts or skills could not be read
+(`degraded`) sends the stored prefix of the same generation, stamp, provider, model, thinking and version whatever its
+content, and never stores its own. A store error or a missing
 record sends the built frame and stores nothing (logged; the cost is the cache, never the turn). Smart's local
 tool handlers follow the prefix's declarations (`SmartResponseAgent._prefix_local_tools`). `PREFIX_VERSION` is
 raised with any change to how Smart builds the frame, so a deploy never reuses a prefix the old build made.
+Known limits: the keep-alive interval (`keepalive_s`) is the first writer's of the key; two processes whose caches
+disagree (a template cached before a token upload, an agent built before an intent was switched) replace each
+other's prefix until their caches refresh, which the main service's single instance limits to a deploy's overlap.
 
 ### 4. The fold
 
@@ -818,7 +833,9 @@ adapter on the evaluating fake in tests (no separate in-memory class).
   only an unreadable project record stops the fallback too (Flow 1, step 3).
 - **The request frame must not leave the system:** it holds a generation key inside one JSON string that the export's
   secret stripping cannot reach (`FirestoreProjectStore.save_request_frame`), so the export leaves it out, with the pending
-  fold.
+  fold. Neither frame outlives a closed project: the close (`archive_project`) deletes the prefix, which no request
+  reads after it; the owner frame stays for the closing fold, which re-sends it, and that fold's cut deletes it
+  (`commit_cut` of a `closing` fold). A reopened project builds both again.
 - **The record's `pending_fold_id` blocks a module attach or detach, and a close**: the fold re-applies its stored
   output over `state.md`, computed against the modules it read; a close waits for it so that the last fold sees the
   whole session.

@@ -105,7 +105,8 @@ switches it by a proposal. The model, the brief and the rules are not changed by
 
 What the main chat learns about the owner (a new fact, a standing wish, a new skill, where he is) reaches a project
 after its next fold, or sooner when he saves its brief or rules or attaches a module; until then the project keeps what
-it knew when its session began, so that the conversation stays cheap to continue.
+it knew when its session began, so that the conversation stays cheap to continue. What the owner deletes himself (a
+fact removed in the Cabinet, or one he says in a memory review is no longer or never true) leaves every project at once.
 
 What a project costs is counted apart from the rest of the owner's usage. The project command's status line in the
 workroom says how much the project spent in the last 7 days (today and the six days before, by the UTC calendar), how

@@ -224,8 +224,11 @@ either history key is set.
    deploys. **The generation's prefix:** once the tools and the schema are built, Smart hands the candidate frame to
    `ProjectPrefixService.prefix_for` (through `ProjectPromptContext.prefixes`) and sends the frame it returns: the
    generation's stored prefix while its key (generation, block stamp, provider, model, thinking effort, prefix
-   version) matches, so account parts of the system prompt (facts, directives, location, skills) stay as the
-   stamp's first request read them (project channels ENGINEERING § 3). Without the service (a test's context) the
+   version, the account's owner-removal count, a digest of the tokens' text, the tools and the schema) matches, so
+   account parts of the system prompt (facts, directives, location, skills) stay as the stamp's first request read
+   them (project channels ENGINEERING § 3). In project mode Smart reads the facts with the removal count
+   (`get_biographical_context_and_removals`), takes the tokens' text through `build_for_agent(template_out=…)`, and
+   passes `degraded` when the facts or the skills could not be read. Without the service (a test's context) the
    built frame is sent as before.
 4. **Per-turn parts move into the last user message.** Smart passes `turn_parts_out` to the prompt build, and
    `PromptAssemblyService` returns the per-turn parts (active reminders, the current time, the query-specific facts,
