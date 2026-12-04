@@ -81,6 +81,18 @@
    ]
   },
   {
+   "id": "project_inbox",
+   "collection": "project_inbox",
+   "field": "purge_after",
+   "deleted_by": "ttl-policy",
+   "what_expires": "a project's inbox items 30 days after they were taken or dropped (a waiting item has no purge_after and stays)",
+   "note": "an unprefixed subcollection group under each project record (firestore_project_inbox.py `INBOX_SUBCOLLECTION`), named apart from a bare `inbox` so the policy covers no other collection",
+   "writers": [
+    "src/domain/project_inbox.py"
+   ],
+   "prefixed": false
+  },
+  {
    "id": "worker_task_dedup",
    "collection": "worker_task_dedup",
    "field": "expires_at",

@@ -9,7 +9,7 @@ import uuid
 from typing import TYPE_CHECKING, List, Optional
 
 from ..domain.llm import Message, MessagePart
-from ..domain.project import TurnKind, parse_project_session_id, turns_to_history
+from ..domain.project import ProjectTurn, TurnKind, parse_project_session_id, turns_to_history
 from ..domain.long_turn import LongTurnRecord, LongTurnStatus, RetryVerdict
 from ..domain.turn_clock import HEARTBEAT_S, NOTICE_AFTER_S, STALE_AFTER_S, TurnClock
 from ..ports.long_turn_registry import LongTurnRegistry
@@ -91,17 +91,21 @@ class LongTurnService:
     def _is_project(self, session_id: str) -> bool:
         return self._projects is not None and parse_project_session_id(session_id) is not None
 
-    async def _append_project_pair(self, session_id: str, turn_id: str, text: str, answer: str) -> None:
-        """A pair into a project session: a background turn (not owner activity), stored once per `turn_id`."""
+    async def _append_project_pair(self, session_id: str, turn_id: str, text: str, answer: str,
+                                   tool_activity: str = "") -> Optional[ProjectTurn]:
+        """A pair into a project session: a background turn (not owner activity), stored once per `turn_id`; the
+        stored turn is returned (None for a project that is gone)."""
         parsed = parse_project_session_id(session_id)
         if parsed is None or self._projects is None:
             raise ValueError(f"not a project session id: {session_id}")
         user_id, slug = parsed
-        await retry_store_write(
+        turn: Optional[ProjectTurn] = await retry_store_write(
             lambda: self._projects.append_background_turn(  # type: ignore[union-attr]
-                user_id, slug, turn_id=turn_id, text=text, tool_activity="", answer=answer, prompt_tokens=None),
+                user_id, slug, turn_id=turn_id, text=text, tool_activity=tool_activity, answer=answer,
+                prompt_tokens=None),
             label="Project long-turn save",
         )
+        return turn
 
     async def mark(self, *, turn_id: str, user_id: str, session_id: str, title: str,
                    user_parts: List[MessagePart], event_time: float, notice_text: str,
@@ -152,11 +156,15 @@ class LongTurnService:
             logger.error("❌ [LongTurnService] finish(%s, %s) failed: %s", turn_id, status.value, e)
 
     async def save_late_answer(self, *, session_id: str, owner_id: str, note_text: str,
-                               history_text: str, full_text: str, turn_id: Optional[str] = None) -> None:
+                               history_text: str, full_text: str, turn_id: Optional[str] = None,
+                               inbox_note: str = "") -> Optional[ProjectTurn]:
+        """The pair that closes a long turn's question. In a project session it is the `late:` background turn,
+        returned once stored, so the handler can take the inbox items the turn showed by its seq; `inbox_note` (the
+        `Inbox note:` record Smart wrote, PROJECT_INBOX_RFC §4.6) is stored as the pair's tool activity, so it heads the
+        pair's model text as it heads an owner turn's. Any other session: the user/model pair, and None."""
         if self._is_project(session_id):
-            await self._append_project_pair(
-                session_id, f"late:{turn_id or uuid.uuid4().hex}", note_text, full_text)
-            return
+            return await self._append_project_pair(
+                session_id, f"late:{turn_id or uuid.uuid4().hex}", note_text, full_text, tool_activity=inbox_note)
         messages = [
             Message(role="user", parts=[MessagePart(text=note_text)]),
             Message(role="model", parts=[MessagePart(text=history_text, full_text=full_text)]),
@@ -167,3 +175,4 @@ class LongTurnService:
             ),
             label="Late answer save",
         )
+        return None

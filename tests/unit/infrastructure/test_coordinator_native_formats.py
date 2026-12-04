@@ -5,6 +5,7 @@ import pytest
 
 from src.domain.agent import AgentResponse
 from src.domain.native_format import NATIVE_FORMATS_KEY
+from src.domain.project_inbox import PROJECT_INBOX_KEY
 from src.infrastructure.agent_coordinator import AgentCoordinator
 from src.infrastructure.agent_manifest import NATIVE_OPENING_INTENTS
 
@@ -67,3 +68,25 @@ async def test_a_context_without_the_key_passes_through_unchanged():
     coordinator = _sync_coordinator()
     await coordinator._execute_sync("web_search_agent", "search_web", "q", {"user_id": "u"})
     assert coordinator.route_message.call_args.args[0].context == {"user_id": "u"}
+
+
+# The items a project turn holds from its inbox are that turn's alone (PROJECT_INBOX_RFC §4.6): no specialist message
+# and no Cloud Task body carries them, whatever the intent, opening ones included.
+INBOX_ITEMS = [{"item_id": "3f9a2c1b", "text": "The roofing felt is ordered."}]
+
+
+@pytest.mark.parametrize("intent", [*sorted(NATIVE_OPENING_INTENTS), *NON_OPENING])
+async def test_a_specialist_delegated_from_a_project_turn_gets_no_inbox_items(intent):
+    coordinator = _sync_coordinator()
+    context = {**_context(), PROJECT_INBOX_KEY: list(INBOX_ITEMS)}
+    await coordinator._execute_sync("drive_agent", intent, "q", context)
+    assert PROJECT_INBOX_KEY not in coordinator.route_message.call_args.args[0].context
+    assert context[PROJECT_INBOX_KEY] == INBOX_ITEMS   # the turn's own context keeps them
+
+
+@pytest.mark.parametrize("intent", [*sorted(NATIVE_OPENING_INTENTS), *NON_OPENING])
+async def test_a_cloud_task_body_never_carries_inbox_items(intent):
+    coordinator, queue = _async_coordinator()
+    await coordinator._execute_async("deep_research_agent", intent, "q",
+                                     {"user_id": "u", PROJECT_INBOX_KEY: list(INBOX_ITEMS)})
+    assert PROJECT_INBOX_KEY not in queue.enqueue_agent_task.call_args.kwargs["context"]

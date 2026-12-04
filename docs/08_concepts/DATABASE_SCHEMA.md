@@ -204,9 +204,10 @@ drive-scoped on purpose (drive map, "Keys by scope").
 ### 3.8 Project channels
 
 Meaning, flows and invariants: `../05_building_blocks/project_channels/ENGINEERING.md`. One collection,
-`{p}projects` (`EnvironmentConfig.projects_collection`), written only by `FirestoreProjectStore`
-(`src/adapters/firestore_project_store.py`, whose module docstring is the layout's definition). No TTL policy, no
-composite index (the user listing is one equality on `user_id`, sorted in code). The project's files live in the
+`{p}projects` (`EnvironmentConfig.projects_collection`), written by `FirestoreProjectStore`
+(`src/adapters/firestore_project_store.py`, whose module docstring is the layout's definition) and, for the
+`project_inbox` subcollection only, by `FirestoreProjectInbox` (`src/adapters/firestore_project_inbox.py`). One TTL
+policy, on the `project_inbox` collection group's `purge_after`; no composite index (the user listing is one equality on `user_id`, sorted in code). The project's files live in the
 workspace bucket, not here; the channel binding lives in `{p}channel_bindings` (`kind: "project"`, `project_slug`,
 `created_by` = the owner). Project drafts awaiting the owner's save (every kind; today a project's Brief and `rules.md`) live in
 `{p}project_drafts` (`EnvironmentConfig.project_drafts_collection`, id `{user_id}:{code}`, a `ProjectDraft` with its
@@ -224,12 +225,15 @@ workspace bucket, not here; the channel binding lives in `{p}channel_bindings` (
 | `folds/pending/paths/{sha256(path)[:32]}` | digest of the workspace path | `FoldPathRecord`: `path`, `landed_generation`, `skipped`, `extra_log_lines`, `warning` |
 | `folds/blocked` | fixed | the "cannot fold" notices claimed for one generation: `generation`, `kinds` (the owner is told once per generation and reason) |
 | `frames/last_owner` | fixed | the request frame of the last owner turn by seq: `owner_seq`, `saved_at`, and the rest of `RequestFrame` (provider, model, thinking effort, system prompt, tools, response schema, generation, generation key) as one JSON string; never exported |
+| `project_inbox/{item_id}` | a hash of the sending turn, the slug and the checked quote (or the item's normalised text) | `InboxItem` (`src/domain/project_inbox.py`, `../10_rfcs/PROJECT_INBOX_RFC.md` §4.3): what another place handed to the project — `user_id`, `account_id`, `addressee`, `source` (`kind`, `ref`, `turn_id`), `whose`, `quoted_owner_words`, `text`, `file_ref`, `created_at`, `state` (`new` → `taken` / `dropped`), `held_by` / `held_at`, `taken_seq` / `taken_generation` / `taken_at`, `dropped_at` / `drop_reason`, `purge_after` (set once the item leaves `new`, then + 30 days; the TTL policy's field; never `expires_at`). Queried by one equality on `state`. The open items are exported |
 
 **Text documents** (a turn, the snapshot, a baseline, the pending fold, the frame) carry `version`, `chunks` and
 `payload`: the text is inline in `payload` up to `CHUNK_BYTES`, else split into `<doc>/chunks/{version}.{n}` (`data`).
 The version is fixed per content, and the replaced version's chunks are deleted in the replacing commit. A text past
 `MAX_CUT_BYTES` is refused before any write. The subcollection names (`turns`, `turn_ids`, `state`, `folds`, `paths`,
 `frames`, `chunks`) are unprefixed literals: never put a TTL policy or a collection-group query on one of them.
+`project_inbox` is the one exception, named apart from a bare `inbox` on purpose: its policy covers every collection of
+that name in the database.
 
 ## 4. Adding a collection
 

@@ -60,7 +60,7 @@ conventions and per-agent traps. What an agent does lives in `docs/` (map below)
 
 Follow [`docs/how_to/NEW_AGENT_PLAYBOOK.md`](../../docs/how_to/NEW_AGENT_PLAYBOOK.md) — mandatory protocol (manifest
 `Intent` + `AgentDescriptor` in `ALL_DESCRIPTORS`, `user_agent_factory.py` wiring, eager or lazy,
-`src/utils/capabilities.py`).
+a feature in `src/locales/capability_catalog_en.py`).
 
 ## Agent Roster
 

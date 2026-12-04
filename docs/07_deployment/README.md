@@ -391,10 +391,11 @@ gcloud firestore fields ttls update expires_at --collection-group=<collection-gr
   --enable-ttl --database=us-production --project=<PROJECT_ID>
 ```
 
-Nine collections expire on a different field, **`purge_after`**, which exists only in storage:
+Ten collections expire on a different field, **`purge_after`**, which exists only in storage:
 
 | Collection group | What expires |
 |---|---|
+| `project_inbox` | a project's inbox items 30 days after they were taken or dropped (a waiting item has no purge_after and stays) |
 | `<prefix>invite_codes_v2` | finished invite codes (7 days after an accept completes, or 8 days after the code expires unused); records stored before the field existed are never purged |
 | `<prefix>auth_device_sessions_v1` | ended or expired Cabinet device sessions (the record is kept for a grace period after its absolute end or its revocation) |
 | `<prefix>fact_review_questions` | closed memory-review questions (90 days after closing; an open question has no `purge_after`) |

@@ -205,7 +205,7 @@ so "say it in the main chat, the bot puts it in the project" keeps working until
   `current_message_parts` text that the gateway set (`alek_gateway_agent.py:109`), copied by code.
 - `background` (a `notify` run: `run_origin` starts with `background:`): always `sender_judgement`, never a quote (A4).
 
-**Storage.** A subcollection of the project record, `{prefix}projects/{user_id}:{slug}/inbox/{item_id}`, beside
+**Storage.** A subcollection of the project record, `{prefix}projects/{user_id}:{slug}/project_inbox/{item_id}`, beside
 `usage/summary` (ENG §11.4): prefix and tenant come with the record, export and the future project data deletion cover
 one tree, and the query "state == new" is a single-field equality (the few open items are ordered in code), so
 "Composite indexes: none" (ENG Invariants) still holds.
@@ -218,7 +218,9 @@ become held by this one, and are returned), `take(user, slug, ids, seq, generati
 with a test substitute, narrow so the specialist and the handler never hold the whole project store.
 
 **Retention.** `taken` and `dropped`: `purge_after` = then + 30 days (the stored turn and later the archive hold what
-was shown); `new`: none; a Firestore TTL policy on the `inbox` collection group's `purge_after`.
+was shown); `new`: none; a Firestore TTL policy on the `project_inbox` collection group's `purge_after`. The name is
+`project_inbox`, not `inbox`: a TTL policy is set on a collection-group name and covers every collection of that name
+in the database, so a generic name would expire any other store's `inbox` too.
 
 **Dedup.** The id makes a retry (the engine's, the coordinator's, the specialist re-calling) one item; the result of
 every send lists the items this turn already sent to that project, so the model does not send one twice in other words.

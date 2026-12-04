@@ -39,7 +39,8 @@ Closing a project (`close_project`, the owner's save of an `archive` proposal; n
 record first (`archive_project`, refused while a fold's output is stored), sets the `status:` line of the Passport in
 `state.md` and in the snapshot to the close's outcome (so whoever reads the files sees it even when no fold follows),
 requests the `close` fold (the last one, which records the outcome and, for a Goal, its lessons) and releases the
-project's channel as OFF does. A closed project is refused by every BIND (`PROJECT_IS_ARCHIVED`) and by every change
+project's channel as OFF does, then drops every item still waiting in the project's inbox (PROJECT_INBOX_RFC A5: a closed
+project takes nothing; a reopened one starts with an empty inbox). A closed project is refused by every BIND (`PROJECT_IS_ARCHIVED`) and by every change
 of a project; `bind_here` with `reopen` clears the close (`reopen_project`), sets the Passport's status back to the
 type's first, and binds. A repeated save finishes what a crash left: the close stands and the steps after it run again.
 LIST names the closed projects apart, after the others.
@@ -66,6 +67,7 @@ from ..domain.project import (
     ProjectExecutionSetting,
 )
 from ..domain.project_draft_receipt import render_model, render_module
+from ..domain.project_inbox import InboxDropReason
 from ..domain.project_names import display_name
 from ..domain.project_proposal import NewProject
 from ..domain.project_spend import ProjectSpendKind, format_usd, summarize_project_spend
@@ -337,6 +339,7 @@ class ProjectCommandService:
             await self._set_passport_status(user_id, project, closed_as)
             queued = await self._folds.request(user_id, slug, FoldTrigger.CLOSE) if self._folds is not None else False
             await self._release(user_id, slug, {c for c in (channel_id, project.bound_channel) if c is not None})
+            await self._clear_inbox(user_id, slug)
             logger.info("[ProjectCommand] project %s of %s closed as %s (%s, fold queued=%s)", slug, user_id[:8],
                         closed_as, outcome_of.value, queued)
             message = UIMessage.PROJECT_CLOSED if queued else UIMessage.PROJECT_CLOSED_FOLD_NOT_QUEUED
@@ -351,6 +354,18 @@ class ProjectCommandService:
             await self._bindings.unbind_if(channel_id, kind=BINDING_KIND_PROJECT, owner=user_id, slug=slug)
         if channels:
             await self._store.set_bound_channel(user_id, slug, None)
+
+    async def _clear_inbox(self, user_id: str, slug: str) -> None:
+        """Every item still waiting in the closed project's inbox dropped (`project_closed`); a repeated close drops
+        nothing more. Never refuses: a failure is logged, and the close stands either way."""
+        inbox = self._sessions.inbox
+        if inbox is None:
+            return
+        try:
+            await inbox.drop_all(user_id, slug, InboxDropReason.PROJECT_CLOSED, self._clock())
+        except Exception:
+            logger.error("[ProjectCommand] inbox of %s for %s not cleared at the close", slug, user_id[:8],
+                         exc_info=True)
 
     async def _set_passport_status(self, user_id: str, project: Project, status: str) -> None:
         """The `status:` line of the Passport in the live `state.md` and in the generation's snapshot set to `status`
@@ -817,7 +832,20 @@ class ProjectCommandService:
                                  project=display_name(project.slug, project.title),
                                  template=render_template(project.template, project.modules),
                                  model=render_model(project.execution))
-        return status + await self._spend(user_id, project.slug)
+        return status + await self._spend(user_id, project.slug) + await self._inbox_waiting(user_id, project.slug)
+
+    async def _inbox_waiting(self, user_id: str, slug: str) -> ProjectReply:
+        """The status's inbox line, only when items wait (PROJECT_INBOX_RFC A1: an indicator, nothing is posted
+        anywhere else). A failed count leaves the line out (logged): the status still answers."""
+        inbox = self._sessions.inbox
+        if inbox is None:
+            return ProjectReply(())
+        try:
+            count = await inbox.open_count(user_id, slug)
+        except Exception:
+            logger.error("[ProjectCommand] inbox of %s for %s not counted", slug, user_id[:8], exc_info=True)
+            return ProjectReply(())
+        return ProjectReply.of(UIMessage.PROJECT_INBOX_WAITING, count=str(count)) if count > 0 else ProjectReply(())
 
     async def _spend(self, user_id: str, slug: str) -> ProjectReply:
         """The status's spend line: the last 7 days, the total since counting began and its breakdown by kind; that

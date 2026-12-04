@@ -403,6 +403,7 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.PROJECT_STATUS.value: 'Цей канал — робочий простір проєкту {project} (`{template}`). Його файли лежать у `projects/{slug}/` у твоїх робочих файлах. Він працює на `{model}`.',
     UIMessage.PROJECT_SPEND.value: 'Витрачено: {week} за останні 7 днів, {total} з {since} (репліки {turns}, підтримка кешу {keepalive}, підсумки сесії {folds}).',
     UIMessage.PROJECT_SPEND_NONE.value: 'Витрачено: для цього проєкту ще нічого не пораховано.',
+    UIMessage.PROJECT_INBOX_WAITING.value: 'У вхідних чекають нові елементи: {count}. Вони з’являться з твоїм наступним повідомленням тут.',
     UIMessage.PROJECT_LIST.value: 'Твої проєкти:\n{projects}\n\nТипи для нового проєкту: {types}. Модулі: {modules}. Створи проєкт у каналі, зробленому для нього: `$project NAME TYPE [MODULE ...]`.',
     UIMessage.PROJECT_LIST_ITEM.value: '- {project} (`{template}`) — {channel}',
     UIMessage.PROJECT_LIST_NO_CHANNEL.value: 'без каналу',
