@@ -144,6 +144,6 @@ def test_the_note_is_one_inbox_note_entry_per_item():
     items = [inbox_item("felt", sender_turn="chat:t1"), inbox_item("hinge", sender_turn="chat:t2")]
     note = inbox_note(items, _nonce)
     heads = [line for line in note.split("\n") if line.startswith("Inbox note: ")]
-    assert heads == [f"Inbox note: item {i.label} · from the main chat · 2026-12-04 · sender's judgement · shown to the "
-                     "owner in this turn" for i in items]
+    assert heads == [f"Inbox note: item {i.label} · from the main chat · 2026-12-04 · sender's judgement · handed to "
+                     "the agent in this turn" for i in items]
     assert note.startswith("Inbox note: ")

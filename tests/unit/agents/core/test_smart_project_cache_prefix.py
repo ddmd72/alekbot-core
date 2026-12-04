@@ -269,8 +269,12 @@ async def test_nine_items_show_eight_and_a_count_line(world):
     response, request = await _inbox_turn(world, OWN[0], items)
 
     inbox = request.messages[-1].parts[-1].text
-    assert inbox.count("<external_content nonce=") == 8 and items[8].label not in inbox
-    assert "- and 1 more wait; they come with the owner's next message in this channel" in inbox
+    header = wrap_system(INBOX_HEADER, KEY)
+    assert inbox.startswith(header + "\n")
+    lines = inbox[len(header) + 1:]                          # the header's reminder names the tag; count the items'
+    assert lines.count("<external_content nonce=") == 8 and lines.count('ref="inbox:') == 8
+    assert items[8].label not in inbox
+    assert "- and 1 more waits; it comes with the owner's next message in this channel" in inbox
     assert response.metadata[INBOX_SHOWN_METADATA_KEY].item_ids == tuple(i.item_id for i in items[:8])
 
 
