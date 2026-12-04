@@ -28,6 +28,7 @@ from src.domain.project import (
     SessionCut,
     SnapshotReplace,
     TurnKind,
+    prefix_key,
 )
 from src.domain.project_spend import DaySpend, ProjectBillingTag, ProjectSpendKind
 from src.domain.user import PerformanceTier
@@ -494,6 +495,74 @@ async def test_a_frame_of_the_same_owner_turn_is_written_once(kit):
     assert await kit.store.save_request_frame("u1", "demo-project", _frame(5, "first")) is True
     assert await kit.store.save_request_frame("u1", "demo-project", _frame(5, "second")) is False
     assert (await kit.store.get_request_frame("u1", "demo-project")).system_prompt == "first"
+
+
+# ------------------------------------------------------------------------------------------------ prefix frame
+# decisions/project_prefix_frozen_per_generation.md: one prefix per key, first writer wins.
+
+def _prefix(system_prompt: str = "You are Alek.", generation: int = 0, stamp: str = "[0, 0]") -> RequestFrame:
+    return _frame(0, system_prompt).model_copy(update={"generation": generation, "block_stamp": stamp,
+                                                       "prefix_version": 1, "generation_key": "amber-falcon-river"})
+
+
+async def test_the_first_prefix_of_a_key_is_stored_chunked_and_a_later_one_of_that_key_gets_it_back(kit_db):
+    kit = Kit(kit_db, chunk_bytes=60)
+    await _seed(kit)
+    first = _prefix(system_prompt=WIDE * 8)
+    assert await kit.store.claim_prefix_frame("u1", "demo-project", first) == first
+    require(len(kit.chunks("frames/prefix")) > 1, "the long prefix is chunked")
+    assert kit.db.collection(f"{PROJECTS}/{REC}/frames").docs["prefix"]["prefix_key"] == prefix_key(first)
+
+    # Another process built the same key with other bytes (it read the account later): it sends the stored one.
+    assert await kit.store.claim_prefix_frame("u1", "demo-project", _prefix(system_prompt="later facts")) == first
+    assert await kit.store.get_prefix_frame("u1", "demo-project") == first
+    # The owner turn's frame is another document: the prefix never touches it.
+    assert await kit.store.get_request_frame("u1", "demo-project") is None
+
+
+async def test_a_prefix_of_another_key_replaces_the_stored_one_and_its_chunks(kit_db):
+    kit = Kit(kit_db, chunk_bytes=60)
+    await _seed(kit)
+    require(await kit.store.claim_prefix_frame("u1", "demo-project", _prefix(WIDE * 8)) is not None, "first stored")
+    nxt = _prefix("the next generation", generation=1, stamp="[1, 0]")
+    assert await kit.store.claim_prefix_frame("u1", "demo-project", nxt) == nxt
+    assert await kit.store.get_prefix_frame("u1", "demo-project") == nxt
+    doc = kit.db.collection(f"{PROJECTS}/{REC}/frames").docs["prefix"]
+    # The replaced prefix's chunks are gone: only the new version's remain.
+    assert sorted(kit.chunks("frames/prefix")) == sorted(f"{doc['version']}.{n}" for n in range(doc["chunks"]))
+    assert await kit.store.claim_prefix_frame("u1", "missing", nxt) is None
+    assert await kit.store.get_prefix_frame("u1", "missing") is None
+
+
+async def test_two_writers_of_one_key_at_once_store_one_prefix_and_both_get_it(kit):
+    """Both read the prefix document before either commits: the loser's transaction re-runs, finds the winner's
+    prefix of its key and returns it, so both requests send the same bytes."""
+    await _seed(kit)
+    rv = Rendezvous(parties=2)
+    rv.wrap(kit.store, "_read_record")
+
+    async def claim(system_prompt: str):
+        try:
+            return await kit.store.claim_prefix_frame("u1", "demo-project", _prefix(system_prompt))
+        finally:
+            rv.done()
+
+    a, b = await asyncio.gather(claim("built by process A"), claim("built by process B"))
+    require(rv.met and not rv.stalled, "both claims read before either committed")
+    assert a == b and a.system_prompt in ("built by process A", "built by process B")
+    assert await kit.store.get_prefix_frame("u1", "demo-project") == a
+
+
+async def test_a_background_turn_keeps_its_sent_text_and_an_owner_turn_its_history_mark(kit):
+    await _seed(kit)
+    sent = "[System: The reminder is due now. Your response to this message will be read by the user.]"
+    background = _background("The reminder is due now.").model_copy(update={"sent_text": sent, "message_at": T0})
+    owner = _owner().model_copy(update={"history_mark": 1})
+    stored = [await kit.store.append_turn("u1", "demo-project", draft, f"turn-{n}")
+              for n, draft in enumerate((background, owner))]
+    assert await kit.store.load_turns("u1", "demo-project", [1, 2]) == stored
+    assert stored[0].sent_text == sent and stored[0].text == "The reminder is due now."
+    assert stored[1].history_mark == 1 and kit.turns()["000000002"]["history_mark"] == 1
 
 
 async def test_load_session_overtaken_by_a_fold_reads_again_whole(kit, monkeypatch):
