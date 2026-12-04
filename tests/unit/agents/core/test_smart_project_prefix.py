@@ -167,7 +167,7 @@ class TestDrift:
     async def test_a_change_mid_generation_leaves_the_prefix_and_the_next_generation_takes_it(self, change):
         world = await PrefixWorld().create()
         first = await world.owner_turn(OWN[0])
-        marker = {"fact": "Alex now keeps bees", "directive": "Always name the cost",
+        marker = {"fact": "Alex ordered the roofing felt", "directive": "Always name the cost",
                   "skill": "roof-felt", "location": "Shelbyville"}[change]
         account = world.account
         if change == "fact":
@@ -191,11 +191,11 @@ class TestDrift:
         facts are not (they stay frozen). The rebuilt prefix takes the account as it is then."""
         world = await PrefixWorld().create()
         first = await world.owner_turn(OWN[0])
-        world.account.facts.append("Alex now keeps bees")
+        world.account.facts.append("Alex ordered the roofing felt")
         await _assert_same_prefix("claude", first, await world.owner_turn(OWN[1]))
         world.account.tokens = "SYSTEM v2"
         rebuilt = await world.owner_turn(OWN[2])
-        assert rebuilt.system_instruction.startswith("SYSTEM v2\n") and "Alex now keeps bees" in rebuilt.system_instruction
+        assert rebuilt.system_instruction.startswith("SYSTEM v2\n") and "Alex ordered the roofing felt" in rebuilt.system_instruction
         stored = await world.store.get_prefix_frame(USER, SLUG)
         assert stored is not None and stored.system_prompt == rebuilt.system_instruction
         await _assert_same_prefix("claude", rebuilt, await world.run("project_reminder"))
@@ -208,12 +208,12 @@ class TestDrift:
         first = await world.owner_turn(OWN[0])
         removed = world.account.facts[0]
         assert removed in first.system_instruction
-        world.account.facts.append("Alex now keeps bees")              # an ordinary add: no rebuild
+        world.account.facts.append("Alex ordered the roofing felt")              # an ordinary add: no rebuild
         await _assert_same_prefix("claude", first, await world.owner_turn(OWN[1]))
         world.account.facts.remove(removed)
         world.account.removals += 1                                      # the owner's removal, counted after the refresh
         after = await world.run("project_reminder")
-        assert removed not in after.system_instruction and "Alex now keeps bees" in after.system_instruction
+        assert removed not in after.system_instruction and "Alex ordered the roofing felt" in after.system_instruction
         await _assert_same_prefix("claude", after, await world.owner_turn(OWN[2]))
 
     async def test_a_failed_account_read_sends_the_stored_prefix_and_stores_nothing(self, monkeypatch):
