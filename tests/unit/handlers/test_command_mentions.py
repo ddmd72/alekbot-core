@@ -30,7 +30,7 @@ _ROOT = Path(__file__).resolve().parents[3]
 _HANDLER = _ROOT / "src" / "handlers" / "conversation_handler.py"
 
 _TEXT_SOURCES = (
-    [_ROOT / "src/utils/capabilities.py", _ROOT / "src/agents/help_agent.py"]
+    [_ROOT / "src/utils/capabilities.py", _ROOT / "src/locales/capability_catalog_en.py", _ROOT / "src/agents/help_agent.py"]
     + [_ROOT / f"src/locales/{lang}.py" for lang in ("en", "uk", "fr", "es")]
     + [_ROOT / f"src/locales/user_guide/{lang}.py" for lang in ("en", "uk", "fr", "es")]
     + sorted((_ROOT / "prompts_snapshot").rglob("*.groovy"))
