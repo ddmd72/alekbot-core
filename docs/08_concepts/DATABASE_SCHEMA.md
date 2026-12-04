@@ -94,7 +94,7 @@ What the fact fields mean (versions, `lineage_id`, `state`, expiry) is in `../05
 | Collection | Doc id | Model / code |
 | :--- | :--- | :--- |
 | `{p}domain_facts_v2` (one document per fact **version**) | fact id | `FactEntity`, `src/domain/entities.py` |
-| `{p}user_context` (cached biographical context; `owner_removals`, the count of the owner's own fact removals that keys a project's prefix) | account id | `FirestoreFactRepository`, `src/adapters/firestore_repo.py` |
+| `{p}user_context` (cached biographical context) | account id | `FirestoreFactRepository`, `src/adapters/firestore_repo.py` |
 | `{p}memory_write_leases` | `account_id` | `src/adapters/firestore_memory_write_lease.py` |
 | `{p}memory_fact_drafts` (awaiting `$memory save`) | `{user_id}:{code}` | `src/adapters/firestore_memory_fact_draft_repository.py` |
 | `{p}fact_lifecycle_daily` | `{account_id}:{YYYY-MM-DD}` | `EnvironmentConfig.fact_lifecycle_daily_collection` |

@@ -256,9 +256,8 @@ concurrent writer of the same key gets the winner's frame back; another key repl
 also the request frame the handler stores for the fold and the keep-alive (§ 10). So within one generation,
 everything the account adds to the system prompt (life facts, standing directives, location, the skills catalog) is
 what the generation's first request read; what the main chat learns later reaches the project at the next fold or
-`$new`, and so does a fact the owner removed himself (a Cabinet delete, a review answer that sets it aside): the
-removal is still counted on the account (`owner_removals`, memory ENGINEERING § 5.2) and recorded on the frame, but it
-is no part of the key. What still rebuilds the prefix mid-generation is a change the key holds: a model or
+`$new`, and so does a fact the owner removed himself (a Cabinet delete, a review answer that sets it aside): no count of
+removals keys the prefix. What still rebuilds the prefix mid-generation is a change the key holds: a model or
 thinking-effort switch, and a token upload, a tool or intent switched, or a schema change, which alter the digest: the token text comes from the assembly's cached static template
 (`build_for_agent(template_out=…)`: no fact, no extra read). A request whose facts or skills could not be read
 (`degraded`) sends the stored prefix of the same generation, stamp, provider, model, thinking and version whatever its
@@ -518,8 +517,7 @@ rules through `WorkspaceService.replace_owner_file` under the generation the dra
 `replace_background` of `state.md` with only that section replaced (`replace_section_body`, one retry on a generation
 conflict). Either save is `SAVED` and leaves the running session's prompt as it is (§ 3): the turn after the save
 quotes the saved text (below), the fold's cut builds the next snapshot from the live `state.md`, and the next block
-reads the live `rules.md`. (`SAVED_NEXT_FOLD`, the answer of a Brief saved while a fold's output was stored, is no
-longer returned.)
+reads the live `rules.md`.
 
 **The turn after a save** (`src/domain/project_draft_event.py`). Once the applier wrote, or refused for good,
 `ProjectDraftService.save` hands the result to `ProjectDraftEventSender`, which queues one `project_draft_event` worker
@@ -536,9 +534,12 @@ the fold reads the frame as the owner's yes to exactly that proposal (`OUTPUT_FO
 done `rules` or `brief` save carries its text (`ProjectDraftEvent.saved_text`, `heading`), and the frame goes on after
 the press line, inside its brackets, with why the text is quoted (the project block keeps the text the session began
 with until the next fold) and which text is in force (this one), then the saved text in a `'''` value, escaped as the
-block escapes the project's own text (`project_prompt.own_text`). Being the turn's own words, stored as sent, it is
-re-sent by every later request of the generation: the model reads the saved text at once without the prefix
-changing; the consolidation rule names the continuation as part of the same discarded event. What
+block escapes the project's own text (`project_prompt.own_text`). A done `attach` or `detach` whose module name enters or
+leaves the project goes the same way (`module_procedure`, the sender holding the loaded packages; `module`,
+`module_text`): the frame quotes the module's agent text, on an attach as part of the procedure in force for the rest
+of the session, on a detach as the part of `project_skill` no longer followed. Being the turn's own words, stored as
+sent, the frame is re-sent by every later request of the generation: the model reads the text at once without the
+prefix changing; the consolidation rule names the continuation as part of the same discarded event. What
 the model reads besides is a `TurnEvent` (`src/domain/turn_event.py`): the keyed header of
 `project_draft_event_texts.render_event_header`, then the change lines and the owner's reply in English outside the key,
 appended by `SmartResponseAgent._with_turn_event` to the request only, never stored. The run is not interactive, so no
@@ -574,7 +575,8 @@ primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself 
 - **Tools** (`project_management_tools.declarations`): `get_project` and `list_projects` everywhere (`list_projects`
   answers only in the primary chat; in a project channel `get_project` reads only that project, with its session's
   turn count; in an unbound channel, which other people may read, it says only whether the project exists and its
-  type; elsewhere its view names the project's folder, each registry file by its path, as
+  type; elsewhere its view shows the Passport, the Brief and the next step of the live `state.md` (a tool result, not
+  the cached prompt, so a Brief saved mid-session shows at once), names the project's folder, each registry file by its path, as
   `ProjectPackages.registry_paths` resolves it from the composed template, and the notes folder, so Smart reads an
   exact count or list from the live file; the `manage_project` description says so), `propose_new_project` in `UNBOUND` and `PRIMARY`, `propose_bind` in `UNBOUND`, and in `PROJECT` the changes of
   that project: `propose_module_attach`, `propose_module_detach`, `propose_model`, `propose_unbind`; `propose_close` in

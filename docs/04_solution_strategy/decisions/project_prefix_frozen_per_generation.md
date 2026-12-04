@@ -10,10 +10,9 @@ alone and the owner-removal exception is dropped (§ Decision, "Nothing mid-sess
 `src/adapters/firestore_project_store.py` (`claim_prefix_frame`, `get_prefix_frame`, the `frames/prefix` document),
 `src/agents/core/smart_response_agent.py` (project mode sends the stored prefix), `src/services/user_notification_service.py`
 (a background turn stored as sent), `src/agents/project_keepalive_agent.py` (the cut in history order),
-`FactRepository.count_owner_removal` and `get_biographical_context_and_removals` (the owner's removals),
 `PromptBuilderPort.build_for_agent(template_out=…)` (the tokens' text); since the amendment also
 `src/services/project_prompt_service.py` (the stamp), `src/services/project_text_service.py` (the Brief save) and
-`src/domain/project_draft_event.py` (the saved text in the frame). Builds on
+`src/domain/project_draft_event.py` (the saved text and a module's procedure in the frame). Builds on
 `docs/10_rfcs/PROJECT_CHANNELS_RFC.md` §5.3.
 
 ## Context
@@ -54,10 +53,14 @@ prefix never changes mid-session; every change reaches it at the fold.
   saved rules or Brief text in its frame, with why it is quoted and which text is in force until the fold. The frame is
   that turn's own words, stored as sent, so every later request of the generation re-sends it without the prefix
   changing. No new mechanism: the save already queued that turn.
+- *A module attached or detached reaches the model the same way.* The block's procedure takes a module's agent text
+  only at the fold; the turn after the press quotes the text an attach adds (in force for the rest of the session) or
+  the part a detach takes away (no longer followed), when the module's name enters or leaves the project.
 - *The owner-removal exception is dropped* (owner: removals apply at the fold). The first version put the account's
   count of the owner's own fact removals in the key, so a Cabinet delete or a review answer that sets a fact aside
-  rebuilt every open project's prefix at its next request. The count is still kept and recorded on the frame; it is no
-  part of the key.
+  rebuilt every open project's prefix at its next request. The counter, its writes and its read are deleted with it
+  (`count_owner_removal`, `get_biographical_context_and_removals`, `RequestFrame.owner_removals`); an account document
+  may still hold the old `owner_removals` field, which nothing reads.
 
 - **The frame is the prefix.** Smart still builds the request on every project run, as a candidate frame, then sends
   what `ProjectPrefixService.prefix_for` returns. The stored frame (`frames/prefix` under the project record) is reused
@@ -70,11 +73,8 @@ prefix never changes mid-session; every change reaches it at the fold.
 - **Failure costs the cache, never the turn.** A store error or a missing record sends the built frame and stores nothing.
   A request whose facts or skills could not be read sends the stored prefix of the same generation, stamp, model and
   version, and never stores its own: a transient read failure must not replace the prefix with a poorer one.
-- **The owner's removals.** The Cabinet delete and the review answer that sets a fact aside bump `owner_removals` on
-  the account's baseline document, after the baseline is refreshed and never before. Smart reads the facts and the
-  count in its one baseline read and records the count on the frame; since the amendment the count keys nothing, so the
-  removed fact leaves a project at its next fold. The janitor, consolidation and the review's own timeouts and folds
-  are not counted.
+- **The owner's removals.** Since the amendment none is counted: a fact the owner removed leaves the baseline at its
+  refresh, and a project's frozen prefix at its next fold, like every other change.
 - **The tokens' text** is the assembly's cached static template (`template_out`), so the digest costs no read and no
   model call beyond the template the prompt is built from anyway.
 - **Version.** `PREFIX_VERSION` is raised by any change to how the frame is built, so a deploy never reuses an old build's
@@ -106,8 +106,9 @@ prefix never changes mid-session; every change reaches it at the fold.
 
 - A fact learned in the main chat reaches a project after its next fold, not on the next message, and so does a fact
   the owner removed. A saved `rules.md` or Brief is in the project block from the next fold; until then the model reads
-  it in the stored turn after the save. A module attached or detached, or a rename, reaches the block at the next fold
-  too; the turn after its save says what changed. The human page says so.
+  it in the stored turn after the save. A module attached or detached reaches the block at the next fold too, and the
+  model at once through the turn after the press, which quotes its procedure; a rename reaches the block at the fold,
+  and the turn after it says what changed. The human page says so.
 - What still rebuilds the prefix mid-generation is what the key holds beyond the generation: a model or thinking-effort
   switch, a token upload, a tool or intent switched, a schema change, and a deploy that raises `PREFIX_VERSION`.
 - A process that builds the block later in a generation (a restart, a second instance) reads the files as they are

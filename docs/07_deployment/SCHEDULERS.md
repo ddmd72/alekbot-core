@@ -386,7 +386,7 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   wrote or refused for good (`src/domain/project_draft_event.py`: every kind but `unbind` and `archive`, no save with an
   option, a refusal only when it removes the button). Body: the `ProjectDraftEvent` (user, code, kind, slug, done or
   refused and the outcome, the proposal's place, the change lines, the owner's reply in English, the model of a done
-  switch); dedup key `project_draft_event:<user>:<code>:<result>:<outcome>`. The runner takes a 7-day mark under the
+  switch, a done owner text's saved text, a done attach's or detach's module and procedure); dedup key `project_draft_event:<user>:<code>:<result>:<outcome>`. The runner takes a 7-day mark under the
   same key (`FirestoreDedupStore` on `worker_task_dedup`, `DRAFT_EVENT_MARK_TTL_S`) before the turn, so a redelivery or
   the same outcome queued again answers 200 `already`. It answers 400 on a malformed body, 200 `skipped` (no active
   profile with an account), 503 when the turn never started (no channel, the project not read: the mark is released and
