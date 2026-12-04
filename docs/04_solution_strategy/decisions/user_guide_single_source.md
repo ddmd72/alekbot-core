@@ -12,6 +12,8 @@ The guide "How to work with the bot" is kept once as structured content: a model
 2. `HelpAgent` answers the `user_guide` intent with the capability catalog, a preface, the English guide and one page address per subsection (`?lang=<UI language>`, carried to agents as `ui_language`), so the bot links to the exact subsection that answers the question.
 3. `GET /cabinet/help/guide` (static page) is a docs centre (home, sections, subsections, word search in the browser) fed by `GET /cabinet/help/guide/content?lang=` (JSON). Both are public, like `/cabinet/help/workers`; the guide holds no user data.
 
+The capability catalog `HelpAgent` sends with the guide is a separate structured list that points into the guide and holds no "how to work" text: [capability_catalog_structured.md](capability_catalog_structured.md).
+
 ## Rejected alternatives
 
 - **A separate text per surface:** the three copies drift apart.
