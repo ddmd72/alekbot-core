@@ -170,10 +170,59 @@ async def test_the_owners_turn_in_his_project_channel_offers_the_projects_intent
     assert places.asked == []
 
 
-async def test_a_project_turn_reached_through_a_call_chain_does_not_offer_the_projects_intent():
+async def _project_run_delegating_to_projects(context: dict):
+    """A project turn whose Smart calls `manage_project`; the real projects specialist is registered in the real
+    coordinator over its own scripted model and the place answer of an owner's project channel."""
+    from src.agents.projects_agent import ProjectsAgent
+    from src.domain.agent import AgentConfig
+    from src.infrastructure.agent_manifest import PROJECTS
+    from tests.support.scripted_llm import execution_context, tools
+    from tests.support.tool_e2e import FixedProjectPrompts, StubPromptBuilder
+
     places = _Places(ProjectPlace(ProjectPlaceKind.PROJECT, "slack", "C1", "channel", slug="herb-bed"))
-    offered = await _offered_on_a_project_turn(places, _call_chain=["lelik_agent", "alek_agent"])
-    assert Intent.MANAGE_PROJECT not in offered and Intent.SEARCH_MEMORY in offered and places.asked == []
+    coordinator = coordinator_denying({})
+    specialist_llm = ScriptedLLM([])
+    specialist = ProjectsAgent(
+        config=AgentConfig(agent_id=f"{PROJECTS.agent_id}_usr-1", agent_type=PROJECTS.agent_type, timeout_ms=120_000),
+        execution_context=execution_context(specialist_llm, PROJECTS.agent_type), service=places,
+        prompt_builder=StubPromptBuilder("PROJECTS SPECIALIST PROMPT"))
+    specialist.coordinator = coordinator
+    coordinator.register_agent(specialist)
+    llm = ScriptedLLM([tools(("delegate_to_specialist", {"intent": Intent.MANAGE_PROJECT,
+                                                          "query": "Add a watering module to the herb bed."})),
+                       text("ok")])
+    agent = smart_rig(llm, user_id="usr-1", coordinator=coordinator, project_management=places,
+                      project_prompts=FixedProjectPrompts(("usr-1", "herb-bed")))
+    ctx = {"origin_platform": "slack", "origin_channel_id": "C1", "metadata": {"channel_type": "channel"},
+           "history_session_id": "project:usr-1:herb-bed", "history_window": "full", **context}
+    response = await agent.execute(smart_message("add a module for the herbs", user_id="usr-1", account_id="acc-1",
+                                                 session_id="usr-1:C1", **ctx))
+    return response, llm, specialist_llm, places
+
+
+@pytest.mark.parametrize("context", [
+    {"_call_chain": ["lelik_agent", "alek_agent"]},          # reached through delegation
+    {"interactive_delivery": False},                         # a system run: not the owner's own chat turn
+    {"origin_platform": "telegram"},                         # not Slack, where the proposal's button lives
+])
+async def test_a_project_run_that_is_not_the_owners_slack_turn_offers_the_projects_intent_and_its_call_is_refused(
+        context):
+    """One prefix per project generation (PROJECT_CHANNELS_RFC §5.3): the intent is offered on every run of the project,
+    exactly as on the owner's own turn, and the specialist refuses every run the old offering gate excluded, before it
+    reads the place or calls its model, so nothing is proposed, stored or delivered."""
+    from src.domain.project_management_texts import ANSWER_UNAVAILABLE_TURN
+    from tests.support.scripted_llm import tool_results
+
+    owners_turn = await _offered_on_a_project_turn(_Places(None))
+    response, llm, specialist_llm, places = await _project_run_delegating_to_projects(context)
+
+    offered = delegate_intents(delegate_tool(llm.requests[0].tools))
+    assert Intent.MANAGE_PROJECT in offered and offered == owners_turn
+    [(name, result)] = tool_results(llm)
+    assert name == "delegate_to_specialist" and ANSWER_UNAVAILABLE_TURN in str(result)
+    assert specialist_llm.requests == [] and places.asked == []
+    assert response.status == AgentStatus.SUCCESS and response.delivery_items == []
+    assert llm.unanswered == 0 and llm.pending() == 0
 
 
 async def test_a_project_turn_offers_the_user_guide_and_every_intent_of_an_ordinary_chat():

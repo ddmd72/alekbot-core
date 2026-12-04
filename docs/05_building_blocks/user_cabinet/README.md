@@ -12,6 +12,9 @@ about:
   src/web/static/join.html
   src/web/static/workers_help.html
   src/web/static/user_guide.html
+  src/domain/capability_catalog.py
+  src/locales/capability_catalog_en.py
+  src/utils/capabilities.py
   src/services/cabinet_fact_service.py
   src/services/fact_answer_service.py
   src/services/language_preference_service.py
@@ -47,6 +50,12 @@ It is one page with a few sections: a home with a status line per area, memory, 
 built from plain static files with no build step, behind a set of JSON routes that other pages, like the voice call page,
 reuse only for their session check. Home also links a public guide page, "How to work with the bot", which needs no session;
 it shows the same guide the bot sends when asked for the guide, in the reader's language, as a small docs centre with sections, subsections and search.
+
+When the bot is asked what it can do, it answers from two texts: a catalog and that same guide. The catalog is a list of
+features, each saying in a few lines what exists, where in the Cabinet it is switched on, which chat commands belong to it
+and which part of the guide explains it. How to work with a feature is written only in the guide; the catalog never
+repeats it. Tests check every place, command and guide part the catalog names, and fail when a new agent or Cabinet row
+is in neither, so the answer cannot drift from the product ([decision](../../04_solution_strategy/decisions/capability_catalog_structured.md)).
 
 The site's root address is the public front door. A visitor without a session sees a static page about the project,
 with the privacy and terms pages beside it; an owner who is signed in goes straight to the Cabinet. Nothing on the

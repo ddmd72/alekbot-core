@@ -1175,31 +1175,6 @@ class TestInbox:
         assert channel.sent == [ANSWER] and PROJECT_INBOX_KEY not in world.contexts[0]
         assert any(r.levelname == "ERROR" and "inbox" in r.getMessage() for r in caplog.records)
 
-    async def test_a_long_turn_takes_its_items_with_the_late_pairs_seq_and_its_note_heads_the_pair(self, world):
-        from src.handlers.conversation_handler import _LongTurn
-        from src.services.long_turn_service import LongTurnService
-
-        await world.bind()
-        self._wire(world)
-        first, second = await self._two(world)
-        await world.inbox.hold_open(OWNER, SLUG, "ev-1", datetime.now(timezone.utc))
-        self._shown(world, first)
-        long_turns = LongTurnService(registry=AsyncMock(), session_store=MagicMock(), projects=world.projects)
-        lt = _LongTurn(turn_id="ev-1", clock=MagicMock(), agent_task=MagicMock(),
-                       history_session_id=f"project:{OWNER}:{SLUG}")
-        channel = Channel()
-        channel.message_link = AsyncMock(return_value=None)
-        channel.send_late_answer = AsyncMock()
-
-        await world.handler._finish_long_turn(lt, world.response, turn_context("price the felt", turn_id="ev-1"),
-                                              channel, long_turns)
-
-        [late] = await world.turns()
-        assert late.turn_id == "late:ev-1" and late.kind is TurnKind.BACKGROUND
-        assert late.prompt_text.startswith("Inbox note: item x\n\n")
-        assert await self._states(world) == {first.item_id: ("taken", "ev-1", late.seq),
-                                             second.item_id: ("new", None, None)}
-
     async def test_a_project_long_turn_answered_late_takes_its_items_by_the_owner_turns_seq_under_its_note(self, world):
         # Through the chat path: the late answer is the owner turn (TestLongTurnLateAnswer), so the note Smart put at
         # the head of the turn's tool activity heads its stored model text and the shown items are taken by its seq.
