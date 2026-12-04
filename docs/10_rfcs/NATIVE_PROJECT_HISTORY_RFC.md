@@ -175,8 +175,7 @@ event.
 
 ### 3.6 Session boundaries
 
-A session ends only at a cut, and every cut is the fold's (`project_fold`) except the one-time cutover (§5, S4) and,
-if the owner chooses it, O1.
+A session ends only at a cut, and every cut is the fold's (`project_fold`) except the model-gone cut below.
 - **Idle, ceiling, `$new`, unbind:** today's triggers and schedule (`domain/project_cache_schedule.py`), unchanged.
 - **Model, tier or effort.** The owner's switch records `pending_execution` and enqueues the fold; the fold runs on the
   old model, warm; the cut applies the new setting. A fold that cannot be queued leaves the switch pending and tells
@@ -187,6 +186,10 @@ if the owner chooses it, O1.
   session: its input becomes pending, a fold is enqueued, and the cut's queued run (§3.4) answers it. The fold runs on
   the head's own tools and schema, so the fold's answer channel (`deliver_response`, `full_response`) must stay
   readable across deploys.
+- **A head model gone for good** (the provider answers "model not found", 404): the fold cannot run on it. The cut runs
+  with no model call: the archive from records, `state.md` and `log.md` untouched, the next session on the setting's
+  current model, the owner's words answered by the queued run, one notice to the owner. One rule for the class; a cold
+  fold on the new model would add a second path for a case that happens once.
 - **The cut** writes the files and the archive as today (`state.md`, registries, notes, `log.md` last, then the
   archive from records), builds the next head (Smart's project request build run without a message, in composition;
   facts, skills and tokens read fresh; a new generation key; the thread note as the opening), commits it in the cut's
@@ -288,14 +291,10 @@ serialised; `system` and `tools` are byte-equal; on both wires.
 |---|---|---|
 | **S2. Codecs** | Claude and OpenAI canonical `native_items`; the `NativeSession` request path; the engine's native accumulator; adapter-placed breakpoints; `_MODEL_FALLBACK` off and `store=false` + encrypted reasoning for native requests. No caller uses it yet | Wire tests (ADAPTER_WIRE_TESTING): in-loop request k+1 = request k + canonical output k + tool results; a request rebuilt from stored canonical dicts is byte-equal to the live one; no stored item carries a breakpoint marker; an OpenAI `function_call_output` is always list-form. `test_smart_main_chat_golden.py` unchanged |
 | **S3. Store** | `heads/`, segments with `items` and `record`, `pending/`, the lease, on the existing chunking; the render, archive and export from records | Store kit over the fake: head and segments read back byte-equal (a 2 MiB segment across chunks); `load()` returns exactly the concatenation of the stored item strings; a commit without the lease is refused; a run at the native budget fits one commit; the render holds no key, thinking or turn note |
-| **S4. Cutover** | Native Smart, keep-alive and fold; closure; commit on every exit; pending inputs, events and the queued owner message; heads at create and cut; the build-digest cut; model switch through the fold; outage notice; §4 deleted. Deploy: (1) on the old release, fold every open project (a script enqueues `project_fold` `new` per project and waits for the cuts); (2) deploy; (3) a one-time worker task per open project archives the old-form turns stored between (1) and (2) and writes the head of a new generation. The old-form reader of step 3 is deleted in the next PR. A project set to a provider other than Claude or OpenAI moves to Claude at the same tier at step 3, and the owner is told once | The golden for: owner → owner; owner → reminder run → owner; a turn with tool rounds and a `deliver_response` closure; a member message between; an event between; a failed run, then the next owner turn as a new user message; a message queued under the lease. Each across two processes, across midnight and DST, and across account drift (a new fact, a removed fact, a new skill, a token upload): `system` and `tools` stay byte-equal. The keep-alive body equals the last run's last request; the fold body starts with it plus its output; a rules save appends one keyed block and changes nothing before it; a build-digest change cuts before the run |
+| **S4. Cutover** | Native Smart, keep-alive and fold; closure; commit on every exit; pending inputs, events and the queued owner message; heads at create and cut; the build-digest cut; model switch through the fold; outage notice; §4 deleted. Deploy: the owner is told the cutover window (minutes) and does not write in projects during it; (1) on the old release, fold every open project (a script enqueues `project_fold` `new` per project and waits for the cuts); (2) deploy; (3) the first request of each project on the new release opens a new session from the folded state (no one-time task, no old-format reader). A project set to a provider other than Claude or OpenAI moves to Claude at the same tier at that first request, and the owner is told once | The golden for: owner → owner; owner → reminder run → owner; a turn with tool rounds and a `deliver_response` closure; a member message between; an event between; a failed run, then the next owner turn as a new user message; a message queued under the lease. Each across two processes, across midnight and DST, and across account drift (a new fact, a removed fact, a new skill, a token upload): `system` and `tools` stay byte-equal. The keep-alive body equals the last run's last request; the fold body starts with it plus its output; a rules save appends one keyed block and changes nothing before it; a build-digest change cuts before the run |
 
 ## 6. Open items
 
-- **O1. A head model gone for good** (the provider answers "model not found"): the fold cannot run on it, and no owner
-  decision covers it. Proposed: a mechanical cut with no model call (the archive from records, `state.md` and `log.md`
-  untouched, a new head on the setting's current resolution), the owner's words answered by the queued run. The
-  alternative is one cold fold on the new model reading the records.
 - **O2. The 1-hour TTL across a replay** is not probed: the probes' gaps were under 5 minutes. One paid probe in S2
   with a gap over 5 minutes.
 - **O3. An OpenAI reasoning item directly before a `function_call` in one output, replayed** is not probed:
