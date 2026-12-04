@@ -196,13 +196,17 @@ def _append_user_note(history: List[Message], text: str) -> None:
     After a tool turn the history ends in a user message carrying tool results; the note
     becomes a text part of that message (plan delta D6). The last message is replaced,
     never mutated — it may be shared with the agent's base request.
+
+    A note that joins a message laid out as a project turn (it already carries turn-local parts: the own words, then
+    this turn's parts) is turn-local too, after the own words and outside the cached prefix (PROJECT_CHANNELS_RFC §5.3).
+    Every other message (the main chat's, a tool-results message) gets an unmarked part, as before.
     """
-    note = MessagePart(text=text)
     if history and history[-1].role == "user":
         last = history[-1]
+        note = MessagePart(text=text, turn_local=any(p.turn_local for p in last.parts))
         history[-1] = last.model_copy(update={"parts": [*last.parts, note]})
-    else:
-        history.append(Message(role="user", parts=[note]))
+        return
+    history.append(Message(role="user", parts=[MessagePart(text=text)]))
 
 
 def normalize_delegate_context(raw: Any) -> Dict[str, Any]:

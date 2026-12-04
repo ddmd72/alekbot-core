@@ -6,6 +6,7 @@ project, §5.8) and `holds` re-checks that channel just before the post;
 `append_background` stores the pair as a background turn of the project session, which is not owner activity.
 """
 from dataclasses import dataclass
+from datetime import datetime
 from typing import TYPE_CHECKING, Optional
 
 from ..domain.project import ProjectExecutionSetting, project_session_id
@@ -111,7 +112,8 @@ class ProjectSessionTarget:
 
     async def append_background(self, target: ProjectTarget, *, turn_id: str, text: str, answer: str,
                                 tool_activity: str = "", prompt_tokens: Optional[int] = None,
-                                prompt_text: Optional[str] = None) -> None:
+                                prompt_text: Optional[str] = None, sent_text: str = "",
+                                message_at: Optional[datetime] = None) -> None:
         await self._sessions.append_background_turn(
             target.owner_id, target.slug, turn_id=turn_id, text=text, tool_activity=tool_activity, answer=answer,
-            prompt_tokens=prompt_tokens, prompt_text=prompt_text)
+            prompt_tokens=prompt_tokens, prompt_text=prompt_text, sent_text=sent_text, message_at=message_at)

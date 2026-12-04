@@ -6,6 +6,7 @@ A project history that cannot be read raises: the turn fails, it is never answer
 top of the real one. Every other id keeps the session store's own contract.
 """
 from ..domain.project import parse_project_session_id
+from ..domain.project_turn_keys import HISTORY_NEXT_SEQ_KEY
 from ..domain.session import SessionState
 from ..ports.session_store import SessionStore
 from ..services.project_session_service import ProjectSessionService
@@ -29,4 +30,8 @@ class ProjectHistoryReader:
         except Exception:
             logger.exception("[ProjectHistory] reading %s failed; the turn fails", session_id)
             raise
-        return SessionState(session_id=session_id, owner_id=user_id, history=history or [])
+        # The next seq read with these turns rides the session's metadata: Smart returns it as the owner turn's history
+        # mark, which places the turn in the next request's history (PROJECT_CHANNELS_RFC §5.3, `history_order`).
+        next_seq = getattr(history, "next_seq", 0)
+        return SessionState(session_id=session_id, owner_id=user_id, history=list(history or []),
+                            metadata={HISTORY_NEXT_SEQ_KEY: next_seq} if next_seq else {})

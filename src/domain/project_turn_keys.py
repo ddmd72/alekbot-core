@@ -10,6 +10,9 @@ the delegation engine; None when that call reported no usage);
 after an owner turn only, stamped with the stored turn's seq.
 `USER_MESSAGE_AT_METADATA_KEY` carries the `created_at` (epoch seconds) Smart stamped the turn's live user message with
 (set by Smart in project mode): the handler stores it on the owner turn, so the history renders the same stamp (§5.3).
+`HISTORY_NEXT_SEQ_KEY` is the key of a project history's `Session.metadata` (set by `ProjectHistoryReader`): the seq
+the store would give the next turn, read with the history's turns (`GenerationHistory.next_seq`). Smart returns it under
+`HISTORY_MARK_METADATA_KEY` in project mode, and the handler stores it on the owner turn as its `history_mark` (§5.3).
 """
 PROJECT_EXECUTION_KEY = "project_execution"
 TOOL_ACTIVITY_METADATA_KEY = "tool_activity"
@@ -18,3 +21,5 @@ TOOL_ACTIVITY_PROMPT_METADATA_KEY = "tool_activity_prompt"   # the same activity
 LAST_PROMPT_TOKENS_METADATA_KEY = "last_prompt_tokens"
 FALLBACK_ANSWER_METADATA_KEY = "fallback_answer"   # on a response that is the fallback's, not the routed turn's
 USER_MESSAGE_AT_METADATA_KEY = "user_message_at"   # the live user message's stamp instant (epoch seconds); project mode
+HISTORY_NEXT_SEQ_KEY = "project_next_seq"         # Session.metadata of a project history: the next seq when it was read
+HISTORY_MARK_METADATA_KEY = "history_mark"         # that next seq, returned by Smart in project mode for the owner turn

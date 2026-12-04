@@ -12,7 +12,7 @@ Layout under the collection `{prefix}projects`:
   its `run_inputs` and `note_paths`, and `path_docs`: the paths that have a record), `folds/pending/paths/
   {sha256(path)[:32]}` (one small record per path the fold wrote or skipped), `folds/blocked` (the "cannot fold"
   notices claimed for one generation: `generation`, `kinds`), `frames/last_owner` (the request frame of the last owner
-  turn), `usage/summary` (what the project cost, `ProjectSpendRecorder`: `total_usd`, `by_kind.<kind>` and
+  turn), `frames/prefix` (the generation's prefix frame, with its `prefix_key`: first writer of a key wins), `usage/summary` (what the project cost, `ProjectSpendRecorder`: `total_usd`, `by_kind.<kind>` and
   `by_day.<YYYY-MM-DD>.total` / `.<kind>`, in USD; days are never trimmed, so the first one is when counting began).
 
 A text is inline in `payload` when it fits in `chunk_bytes` (UTF-8), else split into `<doc>/chunks/{version}.{n}`
@@ -59,6 +59,7 @@ from ..domain.project import (
     SessionCut,
     SnapshotReplace,
     TurnKind,
+    prefix_key,
     project_record_id,
 )
 from ..domain.project_spend import DaySpend, ProjectBillingTag, ProjectSpendKind
@@ -72,8 +73,9 @@ MAX_CONTENT_BYTES = MAX_CUT_BYTES     # one commit holds at most 10 MiB; the rec
 _TURNS = "turns"
 _TURN_IDS = "turn_ids"
 _CHUNKS = "chunks"
-_TURN_CONTENT = ("text", "text_parts", "tool_activity", "answer", "prompt_text")
+_TURN_CONTENT = ("text", "text_parts", "tool_activity", "answer", "prompt_text", "sent_text")
 _FRAME_META = ("owner_seq", "saved_at")
+_PREFIX_KEY = "prefix_key"
 _FOLD_META = ("fold_id", "generation", "active_from_seq", "kept_seqs", "stored_at", "closing")
 _PATHS = "paths"
 _BASELINE_PREFIX = "baseline_"
@@ -179,6 +181,10 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
     @staticmethod
     def _frame_ref(record: Any) -> Any:
         return record.collection("frames").document("last_owner")
+
+    @staticmethod
+    def _prefix_ref(record: Any) -> Any:
+        return record.collection("frames").document("prefix")
 
     @staticmethod
     def _spend_ref(record: Any) -> Any:
@@ -915,6 +921,50 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
         if text is None:
             logger.error("[ProjectStore] %s: frame replaced on every read", frame_ref.id)
             raise RuntimeError("the request frame kept changing while it was read")
+        return RequestFrame(**{k: data[k] for k in _FRAME_META}, **json.loads(text))
+
+    async def claim_prefix_frame(self, user_id: str, slug: str, frame: RequestFrame) -> Optional[RequestFrame]:
+        # One JSON string, as the owner turn's frame: it stays out of the user data export (the generation key is in it).
+        key = prefix_key(frame)
+        content = json.dumps(frame.model_dump(exclude=set(_FRAME_META)), ensure_ascii=False)
+        _check_size("prefix frame", content)
+        ref = self._ref(user_id, slug)
+        prefix_ref = self._prefix_ref(ref)
+
+        @firestore.async_transactional
+        async def _claim(transaction: Any) -> Optional[bool]:
+            record = await self._read_record(ref, transaction)
+            stored = await prefix_ref.get(transaction=transaction)
+            if not record.exists:
+                return None
+            old = stored.to_dict() if stored.exists else None
+            if old is not None and old.get(_PREFIX_KEY) == key:
+                return False      # an earlier writer's prefix with this key: it stays, and the caller uses it
+            # The chunks are keyed by the prefix key, so one key's text is written once per key change.
+            self._put_text(transaction, prefix_ref, {**frame.model_dump(include=set(_FRAME_META)), _PREFIX_KEY: key},
+                           content, "p" + _digest(key)[:16], old=old)
+            return True
+
+        written: Optional[bool] = await _claim(self._db.transaction())
+        if written is None:
+            return None
+        if written:
+            return frame
+        stored = await self.get_prefix_frame(user_id, slug)
+        if stored is not None and prefix_key(stored) == key:
+            return stored
+        # Replaced by a writer of another key between the two reads: this request's own frame is its prefix.
+        logger.info("[ProjectStore] %s: prefix replaced while it was read; the built one is used", ref.id)
+        return frame
+
+    async def get_prefix_frame(self, user_id: str, slug: str) -> Optional[RequestFrame]:
+        read = await self._read_text(self._prefix_ref(self._ref(user_id, slug)))
+        if read is None:
+            return None
+        data, text = read
+        if text is None:
+            logger.warning("[ProjectStore] prefix of %s:%s replaced on every read", user_id[:8], slug)
+            return None
         return RequestFrame(**{k: data[k] for k in _FRAME_META}, **json.loads(text))
 
     # ------------------------------------------------------------------------------------------------ spend

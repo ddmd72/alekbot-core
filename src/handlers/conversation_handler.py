@@ -113,8 +113,9 @@ from ..domain.project_fold_task_keys import FoldTrigger
 from ..domain.project_inbox import PROJECT_INBOX_KEY, InboxShown, items_to_context, shown_from_metadata
 from ..domain.project_tool_activity import build_turn_prompt_text
 from ..domain.project_turn_keys import (
-    FALLBACK_ANSWER_METADATA_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY,
-    TOOL_ACTIVITY_METADATA_KEY, TOOL_ACTIVITY_PROMPT_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY,
+    FALLBACK_ANSWER_METADATA_KEY, HISTORY_MARK_METADATA_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY,
+    REQUEST_FRAME_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY, TOOL_ACTIVITY_PROMPT_METADATA_KEY,
+    USER_MESSAGE_AT_METADATA_KEY,
 )
 from ..utils.telemetry import get_trace_ids
 
@@ -1365,6 +1366,10 @@ class ConversationHandler(ConversationHandlerPort):
         # The stamp Smart put on the live user message: stored, so the next turn's history renders the same bytes.
         said = meta.get(USER_MESSAGE_AT_METADATA_KEY)
         message_at = message_instant(said) if isinstance(said, (int, float)) and not isinstance(said, bool) else None
+        # The next seq Smart's history was read at: the history places this turn right after what its request sent,
+        # before any turn stored while it ran (PROJECT_CHANNELS_RFC §5.3, `history_order`).
+        mark = meta.get(HISTORY_MARK_METADATA_KEY)
+        history_mark = mark if isinstance(mark, int) and not isinstance(mark, bool) and mark > 0 else None
         try:
             turn = await retry_store_write(
                 lambda: self._projects.append_owner_turn(   # type: ignore[union-attr]
@@ -1372,7 +1377,7 @@ class ConversationHandler(ConversationHandlerPort):
                     started_at=started_at or datetime.now(timezone.utc), text=text,
                     tool_activity=meta.get(TOOL_ACTIVITY_METADATA_KEY) or "", answer=answer,
                     prompt_tokens=tokens if isinstance(tokens, int) else None, prompt_text=prompt_text,
-                    message_at=message_at, text_parts=text_parts),
+                    message_at=message_at, text_parts=text_parts, history_mark=history_mark),
                 label="Project turn save", max_attempts=3)
             self._log_project_turn("owner", mode.project_slug)
         except Exception as e:

@@ -42,8 +42,10 @@ from ..domain.project_close_reminders import CloseReminder, close_reminders_fram
 from ..domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY
 from ..domain.project_turn_keys import (
     LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, TOOL_ACTIVITY_METADATA_KEY,
-    TOOL_ACTIVITY_PROMPT_METADATA_KEY,
+    TOOL_ACTIVITY_PROMPT_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY,
 )
+from ..domain.fact_review_task import SYSTEM_FRAME_PREFIX
+from ..domain.project import message_instant
 from ..domain.project_tool_activity import build_turn_prompt_text
 from ..domain.request_context import RequestContext
 from ..domain.ui_messages import UIMessage
@@ -780,6 +782,13 @@ class UserNotificationService:
                              exc_info=True)
                 return NotifyResult(delivered=False, agent_status=AgentStatus.SUCCESS, error="project_read_failed")
         framed = MessagePart(text=f"[System: {system_alert}{framing_suffix}]")
+        live_parts = [framed]
+        sent_text = ""
+        if project is not None:
+            # A project run's user message is stored as it was sent (PROJECT_CHANNELS_RFC §5.3): its own words are what
+            # the history keeps, so the next owner turn re-sends them byte for byte; an alert whose history form
+            # differs (`system_alert_history`) sends that form as its own words and the live one after it, turn-local.
+            sent_text, live_parts = self._project_message(framed.text, system_alert_history, framing_suffix)
         message = AgentMessage.create(
             sender="notification_service",
             recipient=recipient,
@@ -790,7 +799,7 @@ class UserNotificationService:
                 "account_id": account_id,
                 "session_id": effective_session_id,
                 "thread_id": None,
-                "current_message_parts": [framed],
+                "current_message_parts": live_parts,
                 # Where this run spoke: a document it hands to async delivery lands here, not on whatever channel is
                 # last active by the time the document is ready (P13-D2).
                 "origin_channel_id": channel_info.channel_id,
@@ -875,8 +884,12 @@ class UserNotificationService:
                     try:
                         meta = getattr(response, "metadata", None) or {}
                         stored_alert = system_alert if system_alert_history is None else system_alert_history
+                        said = meta.get(USER_MESSAGE_AT_METADATA_KEY)
                         await self._project_target.append_background(
                             project, turn_id=fire_key or f"notify:{uuid.uuid4().hex}", text=stored_alert, answer=text,
+                            sent_text=sent_text,
+                            message_at=message_instant(said) if isinstance(said, (int, float))
+                            and not isinstance(said, bool) else None,
                             tool_activity=meta.get(TOOL_ACTIVITY_METADATA_KEY) or "",
                             prompt_tokens=meta.get(LAST_PROMPT_TOKENS_METADATA_KEY),
                             prompt_text=(build_turn_prompt_text(meta[TOOL_ACTIVITY_PROMPT_METADATA_KEY], text)
@@ -931,6 +944,21 @@ class UserNotificationService:
                 sent=sent,
                 turn_started=turn_started,
             )
+
+    @staticmethod
+    def _project_message(framed: str, history_alert: Optional[str], framing_suffix: str) -> tuple:
+        """A project run's user message: `(sent_text, parts)`. The own words are the framed alert, or, when the history
+        keeps another form of it (`history_alert`: an external task's alert without the bot-written note, a draft
+        event's frame), that form framed the same way (a form that already opens with `[System:` is the frame) and the
+        live alert after it as a turn-local part, so nothing the history leaves out is stored and the next request's
+        history still re-sends this request's own words."""
+        if history_alert is None:
+            return framed, [MessagePart(text=framed)]
+        own = (history_alert if history_alert.lstrip().startswith(SYSTEM_FRAME_PREFIX)
+               else f"[System: {history_alert}{framing_suffix}]")
+        if own == framed:
+            return framed, [MessagePart(text=framed)]
+        return own, [MessagePart(text=own), MessagePart(text=framed, turn_local=True)]
 
     @staticmethod
     async def _with_owner_mention(target: "ProjectSessionTarget", user_id: str, text: str) -> str:

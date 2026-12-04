@@ -7,9 +7,8 @@ drawing function is injected
 (composition passes the turn-key source of `src/infrastructure/turn_key.py`, which services may not import).
 """
 from datetime import datetime, timezone
-from typing import Awaitable, Callable, List, Optional, Sequence
+from typing import Awaitable, Callable, Optional, Sequence
 
-from ..domain.llm import Message
 from ..domain.project import (
     AttachedModule,
     Project,
@@ -17,6 +16,7 @@ from ..domain.project import (
     ProjectSession,
     ProjectSessionState,
     ProjectTurn,
+    GenerationHistory,
     ProjectTurnDraft,
     RequestFrame,
     TurnKind,
@@ -84,15 +84,19 @@ class ProjectSessionService:
         """The project and the turns of its current generation, in order; None when there is no such project."""
         return await self._store.load_session(user_id, slug)
 
-    async def load_history(self, session_id: str) -> Optional[List[Message]]:
+    async def load_history(self, session_id: str) -> Optional[GenerationHistory]:
         """The current generation of a `project:` history id as conversation messages, opened by the generation's note
-        on where the conversation stopped when it has one (`generation_history`); None for any other id or a project
-        that does not exist."""
+        on where the conversation stopped when it has one (`generation_history`), with the seq the store would give the
+        next turn, read with these turns (`GenerationHistory.next_seq`); None for any other id or a project that does
+        not exist."""
         parsed = parse_project_session_id(session_id)
         if parsed is None:
             return None
         session = await self._store.load_session(*parsed)
-        return None if session is None else generation_history(session.project.session.thread, session.turns)
+        if session is None:
+            return None
+        return GenerationHistory(generation_history(session.project.session.thread, session.turns),
+                                 next_seq=session.project.session.next_seq)
 
     async def provenance_key(self, user_id: str, slug: str) -> Optional[str]:
         """The provenance key of the project's current generation; None when there is no such project."""
@@ -110,16 +114,19 @@ class ProjectSessionService:
                                 tool_activity: str, answer: str, prompt_tokens: Optional[int],
                                 prompt_text: Optional[str] = None,
                                 message_at: Optional[datetime] = None,
-                                text_parts: Sequence[str] = ()) -> Optional[ProjectTurn]:
+                                text_parts: Sequence[str] = (),
+                                history_mark: Optional[int] = None) -> Optional[ProjectTurn]:
         """Store an owner turn once per `turn_id` (the chat turn's id). `prompt_text` defaults to the tool activity
         followed by the answer; `message_at` is the instant the turn's live user message was stamped with (None:
         unknown, the history then stamps the message with the turn's `created_at`); `text_parts` are the own words as
-        the live message's parts when there were several, `text` being them joined (`owner_words`). A turn one store
+        the live message's parts when there were several, `text` being them joined (`owner_words`); `history_mark` is
+        the next seq its request's history was read at (`history_order` places the turn by it). A turn one store
         commit cannot hold raises `ProjectContentTooLarge` (the turn path trims tool results and stores again — later
         slice)."""
         return await self._append(user_id, slug, turn_id, ProjectTurnDraft(
             kind=TurnKind.OWNER, created_at=_now(), started_at=started_at, text=text, tool_activity=tool_activity,
             answer=answer, prompt_tokens=prompt_tokens, message_at=message_at, text_parts=list(text_parts),
+            history_mark=history_mark,
             prompt_text=build_turn_prompt_text(tool_activity, answer) if prompt_text is None else prompt_text))
 
     async def append_unanswered_owner_turn(self, user_id: str, slug: str, *, turn_id: str, started_at: datetime,
@@ -147,12 +154,15 @@ class ProjectSessionService:
 
     async def append_background_turn(self, user_id: str, slug: str, *, turn_id: str, text: str, tool_activity: str,
                                      answer: str, prompt_tokens: Optional[int],
-                                     prompt_text: Optional[str] = None) -> Optional[ProjectTurn]:
+                                     prompt_text: Optional[str] = None, sent_text: str = "",
+                                     message_at: Optional[datetime] = None) -> Optional[ProjectTurn]:
         """Store a background run into the project session (a reminder) once per `turn_id` (the run's fire key);
-        not owner activity."""
+        not owner activity. `sent_text` is the user message exactly as the run sent it and `message_at` the instant it
+        was stamped with: the history re-sends both, so the next owner turn's prefix holds through this turn (§5.3);
+        "" / None: the bare `text`, stamped with the turn's `created_at`."""
         return await self._append(user_id, slug, turn_id, ProjectTurnDraft(
             kind=TurnKind.BACKGROUND, created_at=_now(), text=text, tool_activity=tool_activity, answer=answer,
-            prompt_tokens=prompt_tokens,
+            prompt_tokens=prompt_tokens, sent_text=sent_text, message_at=message_at,
             prompt_text=build_turn_prompt_text(tool_activity, answer) if prompt_text is None else prompt_text))
 
     async def save_request_frame(self, user_id: str, slug: str, frame: RequestFrame) -> bool:

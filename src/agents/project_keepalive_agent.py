@@ -42,7 +42,7 @@ from typing import TYPE_CHECKING, Any, List, Mapping, Optional
 from ..domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentResponse
 from ..domain.complexity_settings import ComplexitySettings
 from ..domain.llm import USER_TURN_SYSTEM_ANCHOR, CacheLifetime, LLMRequest, Message, MessagePart, UsageMetadata
-from ..domain.project import ProjectSession, RequestFrame, generation_history, is_valid_slug
+from ..domain.project import ProjectSession, RequestFrame, generation_history, history_order, is_valid_slug
 from ..domain.project_spend import ProjectBillingTag, ProjectSpendKind
 from ..domain.project_keepalive import (
     KEEPALIVE_NO_FRAME,
@@ -155,10 +155,13 @@ class ProjectKeepaliveAgent(BaseAgent):
 
     def _messages(self, session: ProjectSession, seq: int) -> List[Message]:
         """The session's turns up to and including owner turn `seq`, as Smart renders the history, ending with that
-        turn's own words (its answer left out) and the anchor as a turn-local part."""
-        turns = [t for t in session.turns if t.seq <= seq]
-        if not turns or turns[-1].seq != seq:
+        turn's own words (its answer left out) and the anchor as a turn-local part. "Up to" is in history order
+        (`history_order`): an owner turn stored after a turn written while it ran comes before that turn."""
+        ordered = history_order(session.turns)
+        at = next((i for i, t in enumerate(ordered) if t.seq == seq), None)
+        if at is None:
             raise _PingRefused(KEEPALIVE_TURN_MISSING, f"turn {seq} is not in the session")
+        turns = ordered[:at + 1]
         history = generation_history(session.project.session.thread, turns)   # the note first, as Smart sends it
         if history[-1].role == "model":
             history = history[:-1]

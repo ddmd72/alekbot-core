@@ -252,7 +252,8 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     container.history_reader = projects.history_reader
     if container.workspace_store is not None:   # a project's rules live in the workspace
         container.project_prompts = ProjectPromptService(   # the block's nonce: keyed with the digest key (§5.3)
-            projects.store, container.workspace_store, project_skill_source(projects.packages), nonce_key=boot.digest_key)
+            projects.store, container.workspace_store, project_skill_source(projects.packages), nonce_key=boot.digest_key,
+            prefixes=projects.prefixes)
     coordinator = _build_coordinator(container, ops, billing_agent)
     job_registry, image_registry, video_registry = _build_generation_registries(
         config, boot.deploy_topology, ops.task_queue)

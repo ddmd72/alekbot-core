@@ -260,6 +260,17 @@ class ProjectStorePort(ABC):
         """The stored frame, or None."""
 
     @abstractmethod
+    async def claim_prefix_frame(self, user_id: str, slug: str, frame: RequestFrame) -> Optional[RequestFrame]:
+        """Store `frame` as the project's prefix (decisions/project_prefix_frozen_per_generation.md) unless the stored
+        prefix has the same key (`prefix_key`): first writer wins. Returns the prefix stored now (`frame`, or the
+        earlier writer's frame with that key), None for no such project. Every check runs in one transaction on the
+        prefix's own document. Raises `ProjectContentTooLarge` for a frame one commit cannot hold."""
+
+    @abstractmethod
+    async def get_prefix_frame(self, user_id: str, slug: str) -> Optional[RequestFrame]:
+        """The stored prefix frame, or None."""
+
+    @abstractmethod
     async def get_spend(self, user_id: str, slug: str) -> Dict[date, DaySpend]:
         """The project's recorded spend, one bucket per UTC day a cost was recorded on (`ProjectSpendRecorder.record`
         writes it); empty when nothing was recorded or there is no such project. A kind the reader does not know counts
