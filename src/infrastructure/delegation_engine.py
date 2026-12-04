@@ -566,7 +566,9 @@ class DelegationEngine:
         # Native mode (NATIVE_PROJECT_HISTORY_RFC §3.2): the accumulator is the native transcript. Each call sends the
         # session as stored plus `history`, the domain inputs not sent yet; after the call the session extends by the
         # call's `native_items` and `history` starts empty again.
-        native = base_request.native_session
+        # Only a real NativeSession enters native mode (a request double's auto-created attribute never does).
+        session = getattr(base_request, "native_session", None)
+        native = session if isinstance(session, NativeSession) else None
         total_tokens = 0
         accumulated_contexts: Dict[str, List[Any]] = {}
         all_delivery_items: List[DeliveryItem] = []
