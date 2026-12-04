@@ -681,7 +681,8 @@ block in the main chat (S4) and the write gate (S5); until S3 nothing puts an it
    specialist and no Cloud Task body gets the items.
 3. **Shown as a turn-local part.** Smart (project turns only) takes the held items oldest first, at most `SHOW_MAX`
    (8), and ends the last user message with one more `turn_local` part after the turn note: `INBOX_HEADER`
-   (`src/domain/project_inbox_texts.py`, keyed with the turn's key) and the lines outside the key — the item's label
+   (`src/domain/project_inbox_texts.py`, keyed with the turn's key; it says only the quoted owner words on the item's
+   own line count as his request, and ends with `EXTERNAL_REMINDER`) and the lines outside the key — the item's label
    (its id's first 8 characters), source, day (UTC), `owner's words: "…"` or `sender's judgement`, the sender's text in
    the untrusted wrapper (store `chat`, a nonce per wrapper), the file ref; past the cap one line saying how many more
    wait. Never stored: the project block, the frame and the stored history are untouched, and a turn with no items
