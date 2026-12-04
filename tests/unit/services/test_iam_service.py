@@ -104,6 +104,27 @@ class TestIAMServiceMessageGeneration:
         # Should NOT have ID placeholder
         assert "(ID:" not in message
 
+    def test_slack_message_shows_member_id_when_known(self, iam_service):
+        message = iam_service.get_rejection_message(
+            platform="slack",
+            platform_user_id="U0EXAMPLE01",
+            reason="not_registered"
+        )
+
+        assert "**Step 3:** Link your Slack account (ID: `U0EXAMPLE01`)" in message
+        assert iam_service.cabinet_url in message
+        assert "come back" in message
+
+    def test_slack_message_without_user_id_has_no_id_placeholder(self, iam_service):
+        message = iam_service.get_rejection_message(
+            platform="slack",
+            platform_user_id=None,
+            reason="not_registered"
+        )
+
+        assert "Link your Slack account" in message
+        assert "(ID:" not in message
+
 
 class TestIAMServiceAuthorization:
     """Test IAMService authorization logic."""
