@@ -25,13 +25,16 @@ class CloudTaskDelivery:
     @classmethod
     def from_headers(cls, headers: Mapping[str, str]) -> Optional["CloudTaskDelivery"]:
         """None when the request did not come from Cloud Tasks (scheduler, manual curl)."""
-        task_name = headers.get(TASK_NAME_HEADER) or ""
+        # HTTP header names are case-insensitive (RFC 9110 5.1); a plain dict of Quart's request headers arrives
+        # title-cased (`X-Cloudtasks-Taskretrycount`), so every lookup goes through a lower-cased copy.
+        folded = {str(k).lower(): v for k, v in headers.items()}
+        task_name = folded.get(TASK_NAME_HEADER.lower()) or ""
         if not task_name:
             return None
         return cls(
             task_name=task_name,
-            retry_count=_int_or_none(headers.get(RETRY_COUNT_HEADER)),
-            execution_count=_int_or_none(headers.get(EXECUTION_COUNT_HEADER)),
+            retry_count=_int_or_none(folded.get(RETRY_COUNT_HEADER.lower())),
+            execution_count=_int_or_none(folded.get(EXECUTION_COUNT_HEADER.lower())),
         )
 
 
