@@ -399,10 +399,18 @@ async def test_a_proposed_brief_is_stored_as_a_draft_and_delivered_and_the_owner
     assert "Nothing has changed yet" in str(result)
     assert "Purpose: plan the community garden." not in world.live(STATE)       # nothing written yet
 
+    from src.domain.project import PendingFold, SessionCut
+    from tests.support.project_text_world import T0
+    before = (await world.prompts.load("u1", "garden-plan")).block
     await world.saves.save("u1", "ab12")
     assert "Purpose: plan the community garden." in world.live(STATE)
     project = await world.prompts.load("u1", "garden-plan")
-    assert "Purpose: plan the community garden." in project.block
+    assert project.block is before and "Purpose: plan the community garden." not in project.block   # held to the fold
+    assert await world.store.save_pending_fold("u1", "garden-plan", PendingFold(
+        fold_id="fold-0", generation=0, active_from_seq=1, kept_seqs=[], output={}, stored_at=T0)) is not None
+    assert await world.store.commit_cut("u1", "garden-plan", SessionCut(
+        fold_id="fold-0", expected_generation=0, active_from_seq=1, kept_seqs=[], state_snapshot=world.live(STATE)))
+    assert "Purpose: plan the community garden." in (await world.prompts.load("u1", "garden-plan")).block
     assert llm.unanswered == 0 and llm.pending() == 0
 
 

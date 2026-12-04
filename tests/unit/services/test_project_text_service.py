@@ -4,7 +4,7 @@ owner's save of them (through `ProjectDraftService`, which dispatches by kind as
 import pytest
 
 from src.domain.exceptions import ProjectDraftRefused, ProjectDraftRejected
-from src.domain.project import PendingFold
+from src.domain.project import PendingFold, SessionCut
 from src.domain.project_catalogue import section_text
 from src.domain.project_fold import check_state
 from src.domain.project_draft import DraftOrigin, ProjectDraftKind, SaveOutcome, SaveRefusal
@@ -92,7 +92,20 @@ async def test_a_code_already_taken_is_drawn_again_and_five_taken_codes_fail(wor
 
 # ------------------------------------------------------------------------------------------------ saves
 
-async def test_a_saved_rules_draft_writes_rules_md_and_the_next_block_carries_it(world):
+async def _next_generation(world) -> str:
+    """The fold's cut as `ProjectFoldTask._cut` makes it (the next snapshot is the live `state.md`), then the block of
+    the generation it starts."""
+    generation = (await world.store.get_project(U, SLUG)).session.generation
+    fold_id = f"fold-{generation}"
+    assert await world.store.save_pending_fold(U, SLUG, PendingFold(
+        fold_id=fold_id, generation=generation, active_from_seq=1, kept_seqs=[], output={}, stored_at=T0)) is not None
+    assert await world.store.commit_cut(U, SLUG, SessionCut(
+        fold_id=fold_id, expected_generation=generation, active_from_seq=1, kept_seqs=[],
+        state_snapshot=world.live(STATE)))
+    return (await world.prompts.load(U, SLUG)).block
+
+
+async def test_a_saved_rules_draft_writes_rules_md_and_the_next_generations_block_carries_it(world):
     before = await world.prompts.load(U, SLUG)
     assert "Answer in short lines." not in before.block
     code = (await world.texts.draft(U, SLUG, OwnerTextTarget.RULES, "Answer in short lines.", "You asked.",
@@ -102,10 +115,11 @@ async def test_a_saved_rules_draft_writes_rules_md_and_the_next_block_carries_it
     assert world.live(RULES) == "Answer in short lines."
     assert world.ws.versions_of(U, RULES)[-1].origin == OWNER_TEXT_ORIGIN
     assert world.stored_drafts() == {}
-    assert "Answer in short lines." in (await world.prompts.load(U, SLUG)).block
+    assert (await world.prompts.load(U, SLUG)).block is before.block     # the running session's block holds
+    assert "Answer in short lines." in await _next_generation(world)
 
 
-async def test_a_saved_brief_replaces_only_that_section_and_the_next_block_carries_it(world):
+async def test_a_saved_brief_replaces_only_that_section_and_the_next_generations_block_carries_it(world):
     before = await world.prompts.load(U, SLUG)
     assert "Purpose: plan the community garden." not in before.block
     code = (await world.texts.draft(U, SLUG, OwnerTextTarget.BRIEF, BRIEF, "You set the purpose.",
@@ -114,11 +128,13 @@ async def test_a_saved_brief_replaces_only_that_section_and_the_next_block_carri
     assert result.outcome is SaveOutcome.SAVED
     expected = GOAL_STATE.replace(START_BRIEF + "\n", BRIEF + "\n")
     assert world.live(STATE) == expected
-    assert await world.store.get_state_snapshot(U, SLUG) == expected
-    assert (await world.store.get_project(U, SLUG)).session.snapshot_revision == 1
-    block = (await world.prompts.load(U, SLUG)).block      # the block indents the snapshot's lines
-    assert all(line in block for line in BRIEF.split("\n")) and "Purpose: -" not in block
+    assert await world.store.get_state_snapshot(U, SLUG) == GOAL_STATE          # the generation's snapshot holds
+    assert (await world.store.get_project(U, SLUG)).session.snapshot_revision == 0
+    assert (await world.prompts.load(U, SLUG)).block is before.block
     assert world.stored_drafts() == {}
+    block = await _next_generation(world)                   # the block indents the snapshot's lines
+    assert await world.store.get_state_snapshot(U, SLUG) == expected
+    assert all(line in block for line in BRIEF.split("\n")) and "Purpose: -" not in block
 
 
 # A Brief in the owner's response language, each field on its own line, several items listed under a field and a blank
@@ -130,7 +146,7 @@ LISTED_BRIEF = ("Purpose: спільний город на подвір'ї\n"
                 "Out of scope: сарай\nConstraints: -")
 
 
-async def test_a_listed_multi_line_brief_survives_the_draft_the_save_and_the_next_block_unchanged(world):
+async def test_a_listed_multi_line_brief_survives_the_draft_the_save_and_the_next_generations_block_unchanged(world):
     code = (await world.texts.draft(U, SLUG, OwnerTextTarget.BRIEF, LISTED_BRIEF, "Пропозиції: Resources.",
                                     origin=DraftOrigin.MODEL)).code
     assert world.stored_drafts()[f"{U}:{code}"]["payload"]["text"] == LISTED_BRIEF      # what the file shows
@@ -139,8 +155,8 @@ async def test_a_listed_multi_line_brief_survives_the_draft_the_save_and_the_nex
     assert section_text(state, "Brief") == LISTED_BRIEF
     assert state == GOAL_STATE.replace(START_BRIEF + "\n", LISTED_BRIEF + "\n")
     assert check_state(state, PACKAGES.compose(SLUG, "goal", [])) == []
+    block = await _next_generation(world)                   # the block indents the snapshot's lines
     assert section_text(await world.store.get_state_snapshot(U, SLUG), "Brief") == LISTED_BRIEF
-    block = (await world.prompts.load(U, SLUG)).block      # the block indents the snapshot's lines
     assert all(line in block for line in LISTED_BRIEF.split("\n") if line)
 
 

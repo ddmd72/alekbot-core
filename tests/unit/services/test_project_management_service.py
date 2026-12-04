@@ -82,7 +82,7 @@ async def test_a_project_reads_with_its_cost_and_its_state_and_names_its_channel
     assert view.startswith(f"Project {SLUG}: type goal; modules: none; model: claude · balanced · medium (cost medium, "
                            f"x1 the main setting's price); channel: <#{P2}>; folds so far: 0; a fold is being written "
                            "now: no.")
-    assert "Passport (as this session started):\n-" in view
+    assert "Passport (as it stands now):\n-" in view
     # A channel bound to nothing may be read by other people: only that the project exists and its type, never its
     # channel, model, Brief, Passport or next step.
     elsewhere = await world.service.project_view(U, unbound(), SLUG)
@@ -127,11 +127,11 @@ async def test_a_spend_that_cannot_be_read_says_so_and_the_rest_of_the_view_stan
     assert view.startswith(f"Project {SLUG}: type goal;") and SPEND_UNREADABLE in view
 
 
-async def test_the_state_sections_come_from_the_snapshot(world):
+async def test_the_state_sections_come_from_the_live_state_file(world):
     await world.service.propose_new_project(U, primary(), **new_args())
     await world.saves.save(U, "ab12")
     view = await world.service.project_view(U, primary(), SLUG)
-    assert f"Brief (as this session started):\n{BRIEF}" in view
+    assert f"Brief (as it stands now):\n{BRIEF}" in view
     assert "model: openai · eco · low (cost low, x0.05 the main setting's price); channel: no channel" in view
 
 
@@ -151,7 +151,7 @@ async def test_the_view_names_every_registry_by_the_path_of_the_file_that_holds_
         f"{folder}mistakes.md (learning); {folder}bugs.md (catalogue:kind=bugs). Notes: {folder}notes/. ")
     created = world.files()
     assert all(f"{folder}{name}" in created for name in ("materials.md", "review.md", "mistakes.md"))
-    assert view.index("Files: ") < view.index("Passport (as this session started)")
+    assert view.index("Files: ") < view.index("Passport (as it stands now)")
 
 
 async def test_a_project_whose_modules_no_longer_compose_points_to_its_folder(world):

@@ -59,10 +59,10 @@ async def test_a_done_save_hands_its_result_over_once_the_draft_is_gone(kind):
 
 
 async def test_an_owner_text_save_hands_over_its_own_outcome():
-    world = World(Applier(result=SaveOutcome.SAVED_NEXT_FOLD))
+    world = World(Applier(result=SaveOutcome.SAVED))
     code = await world.store(ProjectDraftKind.BRIEF)
     saved = await world.service.save(USER, code)
-    assert world.events.calls == [("saved", code, saved)] and saved.outcome is SaveOutcome.SAVED_NEXT_FOLD
+    assert world.events.calls == [("saved", code, saved)] and saved.outcome is SaveOutcome.SAVED
 
 
 @pytest.mark.parametrize("kind", [ProjectDraftKind.UNBIND, ProjectDraftKind.ARCHIVE])

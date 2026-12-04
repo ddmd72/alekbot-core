@@ -285,9 +285,12 @@ def test_the_new_keys_are_the_documented_ones():
     # the draft keys; 123 = those 119 plus the 4 keys of a project's names, pinned by name; 125 = those 123 plus the 2
     # keys of `$project help`, pinned by name; 127 = those 125 plus the 2 keys of the status's spend line, pinned by name;
     # 128 = those 127 plus PROJECT_DESCRIPTION_LINE (a project's one-sentence description), pinned with the names keys;
-    # 129 = those 128 plus the status's inbox line (PROJECT_INBOX_RFC A1), pinned by name.
-    assert len(NEW_KEYS) == 129
+    # 129 = those 128 plus the status's inbox line (PROJECT_INBOX_RFC A1), pinned by name; 128 = those 129 less
+    # PROJECT_TEXT_SAVED_NEXT_FOLD (a Brief save no longer touches the generation's snapshot, so no save waits for a
+    # fold: decisions/project_prefix_frozen_per_generation.md, owner rule 2026-12-04).
+    assert len(NEW_KEYS) == 128
     assert "PROJECT_NOT_AVAILABLE_YET" not in UIMessage.__members__
+    assert "PROJECT_TEXT_SAVED_NEXT_FOLD" not in UIMessage.__members__
     new_names = {m.name for m in NEW_KEYS}
     assert len(PROJECT_PROPOSAL_KEY_NAMES) == 21 and PROJECT_PROPOSAL_KEY_NAMES <= new_names
     assert len(PROJECT_CHANGE_KEY_NAMES) == 22 and PROJECT_CHANGE_KEY_NAMES <= new_names
@@ -306,17 +309,17 @@ def test_the_new_keys_are_the_documented_ones():
     assert not PROJECT_INBOX_KEY_NAMES & (PROJECT_PROPOSAL_KEY_NAMES | PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES
                                           | PROJECT_NAME_KEY_NAMES | PROJECT_HELP_KEY_NAMES | PROJECT_SPEND_KEY_NAMES)
     assert len(new_names - PROJECT_PROPOSAL_KEY_NAMES - PROJECT_CHANGE_KEY_NAMES - PROJECT_CLOSE_KEY_NAMES
-               - PROJECT_NAME_KEY_NAMES - PROJECT_HELP_KEY_NAMES - PROJECT_SPEND_KEY_NAMES - PROJECT_INBOX_KEY_NAMES) == 62
+               - PROJECT_NAME_KEY_NAMES - PROJECT_HELP_KEY_NAMES - PROJECT_SPEND_KEY_NAMES - PROJECT_INBOX_KEY_NAMES) == 61
     # The 48th: the notice of an owner turn whose project record could not be read (no model runs). Each locale has its
     # own text, read from the locale module itself so a fallback to English cannot stand in for a missing one.
     from src.locales import en, es, fr, uk
     assert M.PROJECT_SETTINGS_UNREADABLE in NEW_KEYS
     texts = [mod.UI_STRINGS[M.PROJECT_SETTINGS_UNREADABLE.value] for mod in (en, uk, fr, es)]
     assert all(texts) and len(set(texts)) == 4
-    # The 49th to the 62nd: a project draft's notice, its Save button and every outcome of the save (decision
+    # The 49th to the 61st: a project draft's notice, its Save button and every outcome of the save (decision
     # project_owner_texts_by_draft.md), plus the line before a draft's text sent inline when its file did not upload,
-    # each present in every locale module itself.
-    assert all(key in NEW_KEYS for key in PROJECT_DRAFT_KEYS) and len(set(PROJECT_DRAFT_KEYS)) == 15
+    # each present in every locale module itself; PROJECT_TEXT_SAVED_NEXT_FOLD is gone with the outcome it answered.
+    assert all(key in NEW_KEYS for key in PROJECT_DRAFT_KEYS) and len(set(PROJECT_DRAFT_KEYS)) == 14
     assert all(mod.UI_STRINGS.get(key.value) for key in PROJECT_DRAFT_KEYS for mod in (en, uk, fr, es))
     # The 21 proposal keys: each present in every locale module itself, and each in the per-locale format check below.
     assert all(mod.UI_STRINGS.get(UIMessage[name].value) for name in PROJECT_PROPOSAL_KEY_NAMES
