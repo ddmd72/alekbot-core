@@ -56,6 +56,11 @@ handle all of these matters", translated):
   and they fire only if the projects are in front of the bot ("if the block of projects isn't in front of him, he simply
   won't remember it"). This is his explicit exception to keeping the main chat's prompt as it is.
 
+**2026-12-04, the board's place** (at the build of S4, translated): the board sits **after the cache marker, next to
+the reminders** ("like reminders"): the main bot's caching is not touched, so nothing is added to the cached static
+part. And it is **also shown on a call** (the Smart a call reaches through Lelik and the Alek gateway): the owner routes
+things to projects from calls too. It stays absent in a workroom, a channel bound to nothing and a background run.
+
 **Requirements** carried from the project channels design (each cited where it is met):
 - **R1 Cache layout.** Items enter the owner's turn only as a turn-local part after his own words
   (`MessagePart.turn_local`, `src/domain/llm.py:200`; `src/adapters/CLAUDE.md` "Turn-local parts"): never the system
@@ -377,31 +382,42 @@ reminders are (ENG §9).
 
 Sending starts with Smart noticing that what the owner said belongs to a project. It cannot ask the specialist on
 every message, the intent description names no project (`agent_manifest.py:766-779`), and the owner's routing skills
-fire only when the projects are in front of it. So Smart's prompt in the primary chat carries the board's open
-projects.
+fire only when the projects are in front of it. So Smart's prompt in the primary chat, and on a call, carries the
+board's open projects.
 
 **The block** `open_projects`, shaped like `active_reminders` (`prompt_assembly_service.py:599-643`): a named block whose
 `//` header lines say what it is and how to act on it, then one `    - ` line per open project, oldest first:
-`model_name` (`src/domain/project_names.py:136-139`) and the description. The header carries the one rule, explaining
-first: these are the owner's open projects, each with its own channel and files that only that channel writes; when
-what he says concerns one of them, hand it over through the projects specialist as his skills or his request say, and
-otherwise offer it in one line; the list is a snapshot taken at the start of the request. Closed projects are left out.
+`model_name` (`src/domain/project_names.py:136-139`) and the description (`render_board_line`, the head of the
+specialist's own list line, so the board has one format). The header explains first, then gives the rule: these are
+the owner's open projects; a project's files are written only by its own conversation in its channel, and what its
+work needs (a decision, a fact, a task, a file) reaches it from elsewhere only as an inbox item through the projects
+specialist, waiting until the owner next writes in the project's channel (or until it has one). The list is there so
+that a skill in `available_skills` that routes his words to a project can fire, and so that Smart knows which project
+he means when he asks to pass something on. An item is handed over when such a skill or his own request says so; when
+neither does but his message carries something the project's work needs, Smart may say so once, in one line, as a
+statement (if he agrees later, the item rests on words outside his current message, so it is stored as the sender's
+judgement and the project asks him before acting); a question about a project, or a project merely named, is answered,
+never offered. Names and descriptions only: the specialist has the rest. The list is a snapshot taken at the start of
+the request. Closed projects are left out; with no open project there is no block. The block is shown only where the
+projects specialist is offered and `manage_project` is available to the user (not turned off on his profile).
 
-**Where it sits.** Before the cache marker, after the skills catalog and before the standing directives, which keep
-the last static slot (`prompt_assembly_service.py:573-590`): the owner chose the cached option. Its format follows the
-reminders block; its placement does not, because the reminders block changes on every set or fire and so sits after
-the marker (`:596`, `:643`), while the board changes only on a create, a rename, a description edit or a close. Shown
-only when the turn's place is the owner's primary chat: never in a workroom (there the system prompt precedes the whole
-cached history at the one-hour lifetime, so a board change would rewrite every project's history,
-PROJECT_CHANNELS_RFC §5.3), never in an unbound channel others may read, never in a background run.
+**Where it sits** (owner, 2026-12-04, §2). After the cache marker, right after `active_reminders` and before the date,
+the query context and the turn key: the main chat's cached static part is never touched, whatever the board holds, as
+the reminders block already does. Shown when the turn is the owner's own in his primary chat (any platform, A3) and
+when the Smart is the one a call reaches (`VOICE_CALL_CHAIN`, `_entry_chain_holds`): nobody else reads either. Never in
+a workroom (there the system prompt is the generation's cached prefix, PROJECT_CHANNELS_RFC §5.3, and the per-turn
+parts move into the last user message), never in an unbound channel others may read or another project's channel,
+never in a background run, never in a Smart reached by any other delegation. Smart reads the place once per turn
+(`_chat_place`, shared with the specialist's offer) and the board once (`ProjectManagementService.open_projects_board`,
+one `list_projects`), concurrently with the facts and the skills; a failed read leaves the block out and the turn goes
+on.
 
 **Size and cost.** A line is the title (≤ 80 characters, `project_names.py:37`), the slug, the aliases (≤ 5 × 40,
 `:38-39`) and the description (≤ 160): about 170 characters, ~45 tokens, for a typical project with a title and no
-aliases, ~115 at every cap; the header ~100 tokens. Ten open projects: ~550 tokens. At the main tier's Sonnet 5 prices
-(`src/domain/billing.py:236`: input $2/M, cache read ×0.10, write ×1.25) that is about $0.0001 a call while the cache
-is warm; the main chat's cache lives five minutes (`src/adapters/claude_adapter.py:364-366`) and its prefix already
-changes after every consolidation run, so a board change adds at most one extra prefix write: a few cents, a few times
-a month. The rejected alternative, the same block after the marker, would cost ~$0.0011 on every turn's first call.
+aliases, ~115 at every cap; the header ~380 tokens (about 1,700 characters). Ten open projects: ~830 tokens, uncached
+input on every turn's first call (the dynamic part is never cached): at the main tier's Sonnet 5 input price
+(`src/domain/billing.py:236`, $2/M) about $0.0017 a turn. The owner chose this over the cached placement (before the
+marker, ~$0.0001 a warm call) to keep the main chat's cached prefix as it is.
 
 **What it does not do.** The block helps Smart notice; it routes nothing. The specialist resolves the target (§4.4) and
 code sets the provenance (§4.3).
@@ -443,10 +459,13 @@ VOICE before the Slack check; a Telegram primary is offered reads and sending on
 under that project's `turn` tag; a project reminder fired in the main chat carries `project_run_slug` and is that
 project's `turn` spend; a close drops every `new` item. No new entry point (the specialist runs inside existing ones).
 
-**S4 — the board block.** `open_projects` in Smart's static prompt in the primary chat. Tests: the block sits after
-the skills catalog and before `standing_directives`, before the cache marker; it lists open projects only, one line
-each with name and description; it is absent in a workroom, an unbound channel and a background run; two requests with
-the same board give the same prompt bytes; a rename changes it.
+**S4 — the board block.** `open_projects` in Smart's prompt after the cache marker, next to `active_reminders`, in the
+primary chat and on a call (§2, 2026-12-04). Tests: the static part before the marker is byte-identical with and
+without open projects, and the block follows `active_reminders` and precedes the turn key; it lists open projects only,
+one line each with name and description (or "no description yet"), and no open project is no block; a call request
+carries it after the marker; it is absent (and not read) in a workroom, an unbound channel, another project's channel,
+a background run and a Smart reached by other delegation; two requests with the same board give the same prompt bytes;
+a rename changes only the part after the marker; a failed read leaves it out and the turn answers.
 
 **S5 — the gate.** `parse_workspace_path(room, projects)`, `WorkspaceCall.room`, the lazy resolver, the note. Tests
 (a domain table and the service): every mutating command (`create`, `str_replace`, `insert`, `delete`, `rename` source
@@ -474,7 +493,8 @@ command; a project reminder fired in the main chat writes its own project's file
 - **The specialist's model sets whose words or the source:** a model's claim; code reads both from the context.
 - **An inbox file in the project's folder:** an outside write into the folder the gate closes, with no state, no dedup
   and no delivery unless the model happens to read it. **Copying handed-over files** into a file inbox: rejected (A6).
-- **The board after the cache marker:** paid uncached on every turn for a list that changes a few times a month (A7).
+- **The board before the cache marker** (after the skills catalog, cached): cheaper per call, but it changes the main
+  chat's cached static part, which the owner keeps as it is (§2, 2026-12-04).
 - **No board:** the owner's routing skills would rarely fire (A7).
 - **The memory inbox's store:** another consumer, another check, another lifecycle.
 - **The general bus now:** deferred by the owner; §4.8 keeps the shape ready.

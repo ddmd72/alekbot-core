@@ -13,7 +13,9 @@ around the model on both ends:
   snapshot; another project's channel is named only in the primary chat, in a project's channel only that project is
   read, and in a channel bound to nothing, which other people may read, only whether it exists and its type), the list
   of all projects (`projects_view`, the primary chat only: it names every project and its channel), and the place's
-  open proposal (`open_proposal`: the one the owner has not taken yet, which a correction builds on).
+  open proposal (`open_proposal`: the one the owner has not taken yet, which a correction builds on). Smart reads the
+  board of open projects (`open_projects_board`) for its prompt in the owner's main chat and on a call
+  (PROJECT_INBOX_RFC §4.9).
 - Proposals (`propose_new_project`, `propose_bind`): code checks the proposal (module docstring of
   `domain.project_proposal`; the type is built and the modules compose with the Brief in the skeleton; the execution is
   one Smart runs on; the name is free, else the specialist is told to propose a bind; the project to bind exists; the
@@ -88,6 +90,7 @@ from ..domain.project_management_texts import (
     render_inbox_not_resent,
     render_inbox_sent,
     render_inbox_withdrawn,
+    render_open_projects,
     render_open_proposal,
     render_project,
     render_project_files,
@@ -294,6 +297,11 @@ class ProjectManagementService:
                                                 if place.kind is ProjectPlaceKind.PROJECT else ""))
         projects: List[Project] = await self._store.list_projects(user_id)
         return render_project_list(projects)
+
+    async def open_projects_board(self, user_id: str) -> Optional[str]:
+        """The `open_projects` block of Smart's prompt (`render_open_projects`): the owner's open projects, oldest first,
+        one board line each; None when none is open. One read of the store; backend errors propagate."""
+        return render_open_projects(await self._store.list_projects(user_id))
 
     async def _match(self, user_id: str, words: str) -> ProjectMatch:
         """The project the owner's words name among all of his (closed ones too): never a guess (`match_projects`)."""
