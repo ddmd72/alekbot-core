@@ -106,7 +106,7 @@ from ..services.channel_binding_service import ChannelBindingService
 from ..domain.channel_binding import BINDING_KIND_AGENT, ChannelBinding
 from ..domain.session_mode import SessionMode
 from ..domain.project import (
-    UNANSWERED_FALLBACK, HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, Project, ProjectTurn,
+    UNANSWERED_FALLBACK, UNANSWERED_LONG_TURN, HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, Project, ProjectTurn,
     RequestFrame, message_instant, owner_words, project_session_id,
 )
 from ..domain.project_fold_task_keys import FoldTrigger
@@ -778,8 +778,11 @@ class ConversationHandler(ConversationHandlerPort):
                 origin = context.metadata.get("origin_message_id")
                 line = self._ui_string(context, UIMessage.LONG_TURN_LOST)
                 link = await self._origin_link(response_channel, origin)
-                await self._close_long_turn_in_session(context, long_turns, link, line,
-                                                       session_id=mode.history_session_id)
+                if mode.is_project and mode.history_session_id:
+                    await self._save_unanswered_long_turn(mode, [context.text or ""], None, str(turn_id))
+                else:
+                    await self._close_long_turn_in_session(context, long_turns, link, line,
+                                                           session_id=mode.history_session_id)
                 await response_channel.send_late_answer(
                     line, self._ui_string(context, UIMessage.LATE_ANSWER_PREFIX), origin,
                     link=link,
@@ -1466,17 +1469,29 @@ class ConversationHandler(ConversationHandlerPort):
             logger.error("[ProjectTurn] request frame not stored for %s", mode.project_slug, exc_info=True)
             return False
 
+    async def _save_unanswered_long_turn(self, mode: Optional[SessionMode], parts: List[str],
+                                         started_at: Optional[datetime], turn_id: str) -> None:
+        """A project owner's long turn that ended with no answer (failed, cancelled or lost): his words are stored as his
+        own turn, unanswered (`UNANSWERED_LONG_TURN`), never quoted inside a system note, so the session, the fold and
+        a decision's basis read them as the owner's. The failure line he was shown is the system's and is not stored."""
+        if mode is None:
+            return
+        text, text_parts = owner_words(parts)
+        await self._save_unanswered_owner_message(mode, text, text_parts, started_at, turn_id,
+                                                  reason=UNANSWERED_LONG_TURN)
+
     async def _save_unanswered_owner_message(self, mode: SessionMode, text: str, text_parts: List[str],
-                                             started_at: Optional[datetime], turn_id: str) -> None:
-        """The owner's message of a turn whose reply was the fallback's: an owner turn with no assistant part, so nothing
-        the owner wrote is lost, the fallback's words never become the assistant's answer, and the owner keeps the
-        authority of his own message."""
+                                             started_at: Optional[datetime], turn_id: str,
+                                             reason: str = UNANSWERED_FALLBACK) -> None:
+        """The owner's message of a turn with no model answer (`reason`: the reply was the fallback's, or a long turn
+        ended without one): an owner turn with no assistant part, so nothing the owner wrote is lost, no fallback or
+        failure line becomes the assistant's answer, and the owner keeps the authority of his own message."""
         if not text.strip() or self._projects is None or mode.project_owner_id is None or mode.project_slug is None:
             return
         try:
             turn = await self._projects.append_unanswered_owner_turn(
                 mode.project_owner_id, mode.project_slug, turn_id=turn_id,
-                started_at=started_at or datetime.now(timezone.utc), text=text, reason=UNANSWERED_FALLBACK,
+                started_at=started_at or datetime.now(timezone.utc), text=text, reason=reason,
                 text_parts=text_parts)
             self._log_project_turn("owner_unanswered", mode.project_slug)
         except Exception:
@@ -1687,17 +1702,24 @@ class ConversationHandler(ConversationHandlerPort):
         (`_save_project_owner_turn`: the owner's words with the instant Smart stamped them with, the
         request frame, the folds and the cache keep-alive), so the next request's prefix matches
         this turn's (PROJECT_CHANNELS_RFC §5.3); `mode`, `user_parts` and `owner_started_at` are that
-        path's inputs.
+        path's inputs. A project owner turn that ends with no answer (cancelled, failed) stores his words as his own
+        unanswered turn (`_save_unanswered_long_turn`), never only quoted in a late system note.
         """
         status = LongTurnStatus.FAILED
+        project_owner_turn = mode is not None and mode.is_project and bool(lt.history_session_id)
         try:
             prefix = self._ui_string(context, UIMessage.LATE_ANSWER_PREFIX)
             origin = context.metadata.get("origin_message_id")
             link = await self._origin_link(response_channel, origin)
             if lt.cancelled:
                 line = self._ui_string(context, UIMessage.LONG_TURN_CANCELLED)
-                await self._close_long_turn_in_session(context, long_turns, link, line,
-                                                       session_id=lt.history_session_id)
+                if project_owner_turn:
+                    await self._save_unanswered_long_turn(
+                        mode, [p.text for p in self._clean_user_parts(user_parts or []) if p.text], owner_started_at,
+                        lt.turn_id)
+                else:
+                    await self._close_long_turn_in_session(context, long_turns, link, line,
+                                                           session_id=lt.history_session_id)
                 await response_channel.send_late_answer(line, prefix, origin, link=link)
                 status = LongTurnStatus.CANCELLED
                 return
@@ -1705,8 +1727,13 @@ class ConversationHandler(ConversationHandlerPort):
                 logger.warning("⚠️ [LongTurn] %s ended %s: %s", lt.turn_id,
                                response.status.value, response.error)
                 line = self._ui_string(context, UIMessage.LONG_TURN_FAILED)
-                await self._close_long_turn_in_session(context, long_turns, link, line,
-                                                       session_id=lt.history_session_id)
+                if project_owner_turn:
+                    await self._save_unanswered_long_turn(
+                        mode, [p.text for p in self._clean_user_parts(user_parts or []) if p.text], owner_started_at,
+                        lt.turn_id)
+                else:
+                    await self._close_long_turn_in_session(context, long_turns, link, line,
+                                                           session_id=lt.history_session_id)
                 await response_channel.send_late_answer(line, prefix, origin, link=link)
                 return
 
