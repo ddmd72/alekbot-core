@@ -17,10 +17,16 @@ Where the turn runs (`ProjectDraftEvent.channel`): a proposal of the projects sp
 (`origin`), which after a create or a bind there is the project's workroom; an owner text (Brief, rules), which has no
 place, in the project's workroom (`notify(project_slug=)`).
 
-What history keeps is the bare frame `draft_event_frame` (the consolidator discards the pair by its own rule,
+What history keeps is the frame `draft_event_frame` (the consolidator discards the pair by its own rule,
 `CONSOLIDATION_POLICIES` `Domain_Scope.project_setup_event`, which quotes the frame; the fold reads a background turn as
 the system's, and its token reads this frame as the owner's press). What the turn's model reads besides is the keyed
 header (`project_draft_event_texts`) and the lines here, turn-local.
+
+A saved owner text (a done `rules` or `brief` save) is quoted in full in that frame (`ProjectDraftEvent.saved_text`),
+as saved. The running session's prompt never changes before the fold (owner rule 2026-12-04; ProjectPromptService):
+its project block keeps the text the session began with, so the frame is where the saved text reaches the model at
+once, in this turn and, as stored history, in every later request of the session, while the fold's next block takes it
+in. The frame is the turn's own words, stored as sent (`sent_text`), so every later request re-sends the same bytes.
 
 Public interface:
     DRAFT_EVENT_ORIGIN, DRAFT_EVENT_MARK_TTL_S
@@ -30,8 +36,8 @@ Public interface:
     ProjectDraftEvent               the worker task's payload; `.key`, `.place()`
     draft_event(draft, code, result, outcome, reply, model) -> ProjectDraftEvent
     change_lines(draft, result, outcome) -> list of str
-    draft_event_label(slug, code, kind, result) -> str     what the frame says
-    draft_event_frame(slug, code, kind, result) -> str     `[System: <label>]`
+    draft_event_label(slug, code, kind, result, saved_text=None, heading="") -> str     what the frame says
+    draft_event_frame(slug, code, kind, result, saved_text=None, heading="") -> str     `[System: <label>]`
 
 The module holds the small types of one concept (the save's event) on purpose, waiving the one-public-class rule.
 """
@@ -46,6 +52,7 @@ from .project import is_valid_slug
 from .project_draft import ProjectDraft, ProjectDraftKind, SaveOutcome, SaveRefusal
 from .project_draft_receipt import render_model, render_module
 from .project_owner_text import OwnerTextPayload
+from .project_prompt import own_text
 from .project_proposal import BindPayload, ModelPayload, ModulePayload, NewProjectPayload, RenamePayload
 
 # The `notify` origin of the event's turn: its context carries run_origin "background:project_draft_event".
@@ -78,7 +85,8 @@ class ProjectDraftEvent(BaseModel):
     """What the worker task is given: whose draft (`user_id`, `code`), its kind and project, whether the save was done
     or refused and the outcome's own value (a `SaveOutcome` or a `SaveRefusal`), the place the proposal was made in
     (`platform:channel_id`, None: the project's workroom), the code-built change lines, the reply the owner was shown
-    (in English, for the model), and the model a switch now runs on (for the one-time notice)."""
+    (in English, for the model), the model a switch now runs on (for the one-time notice), and for a done owner-text
+    save the text saved and the heading of the section it replaced (the Brief's; "" for the rules)."""
     model_config = ConfigDict(extra="forbid", frozen=True)
     user_id: str
     code: str
@@ -90,6 +98,8 @@ class ProjectDraftEvent(BaseModel):
     changes: List[str] = []
     reply: str = ""
     model: Optional[str] = None
+    saved_text: Optional[str] = None
+    heading: str = ""
 
     @property
     def key(self) -> str:
@@ -105,14 +115,17 @@ class ProjectDraftEvent(BaseModel):
 
 
 def draft_event(draft: ProjectDraft, code: str, result: DraftEventResult, outcome: str, reply: str) -> ProjectDraftEvent:
-    """The event of the save of `draft` (`code`): its place, its change lines and, for a done model switch, the model."""
+    """The event of the save of `draft` (`code`): its place, its change lines, for a done model switch the model, and
+    for a done owner-text save the text saved with its section's heading."""
     payload = draft.payload
-    model = (render_model(payload.execution)
-             if isinstance(payload, ModelPayload) and result is DraftEventResult.DONE else None)
+    done = result is DraftEventResult.DONE
+    model = render_model(payload.execution) if isinstance(payload, ModelPayload) and done else None
+    saved = payload if isinstance(payload, OwnerTextPayload) and done else None
     return ProjectDraftEvent(
         user_id=draft.user_id, code=code, kind=draft.kind, slug=draft.slug, result=result, outcome=outcome,
         channel=getattr(payload, "origin", None), changes=change_lines(draft, result, outcome), reply=reply,
-        model=model)
+        model=model, saved_text=saved.text if saved is not None else None,
+        heading=saved.heading if saved is not None and draft.kind is ProjectDraftKind.BRIEF else "")
 
 
 def change_lines(draft: ProjectDraft, result: DraftEventResult, outcome: str) -> List[str]:
@@ -148,13 +161,32 @@ def change_lines(draft: ProjectDraft, result: DraftEventResult, outcome: str) ->
     return [f"The {draft.kind.value} proposal of project {slug} was saved."]
 
 
-def draft_event_label(slug: str, code: str, kind: ProjectDraftKind, result: DraftEventResult) -> str:
-    """What the frame says: which press, on which proposal of which project, and whether it was done."""
+def draft_event_label(slug: str, code: str, kind: ProjectDraftKind, result: DraftEventResult,
+                      saved_text: Optional[str] = None, heading: str = "") -> str:
+    """What the frame says: which press, on which proposal of which project, and whether it was done; with
+    `saved_text` (a done `rules` or `brief` save; `heading` names the Brief's section) the text saved follows, quoted
+    as saved, with why it is here and which text is in force (module docstring)."""
     if not is_valid_slug(slug):
         raise ValueError(f"not a project name: {slug!r}")
-    return f"project {slug} — the owner pressed Save on proposal {code} ({kind.value}): {result.value}"
+    label = f"project {slug} — the owner pressed Save on proposal {code} ({kind.value}): {result.value}"
+    if saved_text is None:
+        return label
+    return label + _saved_text_note(kind, heading, saved_text)
 
 
-def draft_event_frame(slug: str, code: str, kind: ProjectDraftKind, result: DraftEventResult) -> str:
-    """The user part history keeps: the system wrote it, the owner never typed it; it says what his press was."""
-    return f"[System: {draft_event_label(slug, code, kind, result)}]"
+def draft_event_frame(slug: str, code: str, kind: ProjectDraftKind, result: DraftEventResult,
+                      saved_text: Optional[str] = None, heading: str = "") -> str:
+    """The user part history keeps: the system wrote it, the owner never typed it; it says what his press was, and
+    quotes the owner text it saved."""
+    return f"[System: {draft_event_label(slug, code, kind, result, saved_text, heading)}]"
+
+
+def _saved_text_note(kind: ProjectDraftKind, heading: str, text: str) -> str:
+    """Why the saved text is quoted here and which text binds the rest of the session, then the text (model-facing)."""
+    what = ("the project's rules (rules.md)" if kind is ProjectDraftKind.RULES
+            else f"the project's {heading or 'Brief'} (its section of state.md)")
+    return (f"\nHe saved this new text of {what}, quoted below as saved. It is here in the conversation because your "
+            f"instructions take it only when this stretch of the project is folded: until then the project block in "
+            f"them still shows {what} as this session began, and the fold puts this text in its place. So for the "
+            f"rest of this session the text below is {what} in force; where it differs from the block, follow it."
+            f"\n'''\n{own_text(text)}\n'''")
