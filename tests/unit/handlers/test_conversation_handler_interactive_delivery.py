@@ -6,8 +6,11 @@ conversational turn must carry it so the preview/save-command flow is reachable.
 from unittest.mock import AsyncMock, MagicMock
 
 from src.domain.agent import AgentResponse
-from src.domain.messaging import MessageContext, SmartResponse
-from src.domain.project_inbox import OWNER_TEXT_KEY
+from src.domain.messaging import FileAttachment, MessageContext, SmartResponse
+from src.domain.project_inbox import OWNER_TEXT_KEY, InboxWhose
+from src.domain.project_inbox_sending import inbox_sender, provenance
+from src.domain.project_proposal import ProjectPlaceKind
+from src.locales import uk
 from src.domain.settings import ConsolidationSettings
 from src.handlers.conversation_handler import ConversationHandler
 
@@ -70,3 +73,23 @@ async def test_the_owners_own_words_ride_the_turn_apart_from_its_parts():
 
     context = coordinator.route_message.await_args.args[0].context
     assert context[OWNER_TEXT_KEY] == "The roofing felt arrived today."
+
+
+async def test_a_file_sent_without_words_carries_no_words_of_his_so_a_quote_of_its_prompt_is_judgement():
+    """PROJECT_INBOX_RFC §4.3: the prompt code writes for a file sent with no text is not the owner's; a quote of it
+    makes an inbox item the sender's judgement."""
+    response = AgentResponse.success(task_id="t", agent_id="smart", result=SmartResponse(text="Got the file."))
+    handler, coordinator = _handler(response)
+    ctx = MessageContext(text="", session_id="s", user_id="u", account_id="a", metadata={}, attachments=[
+        FileAttachment(url="https://files.example.com/felt.pdf", mime_type="application/pdf", filename="felt.pdf")])
+
+    channel = _channel()
+    channel.download_file = AsyncMock(return_value=None)     # the file's own path is not what this test reads
+
+    await handler.handle_message(ctx, channel)
+
+    context = coordinator.route_message.await_args.args[0].context
+    prompt = uk.FILE_FALLBACK_PDF
+    assert ctx.text == prompt and context[OWNER_TEXT_KEY] == ""
+    marked = provenance(inbox_sender(ProjectPlaceKind.PRIMARY, context, "u", "f"), prompt)
+    assert (marked.whose, marked.quote) == (InboxWhose.SENDER_JUDGEMENT, "")

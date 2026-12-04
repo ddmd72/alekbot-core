@@ -16,14 +16,15 @@ Public interface:
     render_description(project) -> str               its description, or NO_DESCRIPTION
     render_open_proposal(draft) -> str               the place's open proposal, in the state block
     render_project_names(projects) -> str            the open projects' names only (a background run's list)
-    render_inbox_sent(...) / render_inbox_withdrawn(...) / render_inbox_refused(line)   the inbox tools' results
+    render_inbox_sent(...) / render_inbox_not_resent(...) / render_inbox_withdrawn(...) / render_inbox_refused(line)
+                                                     the inbox tools' results
 """
 from __future__ import annotations
 
 from typing import Optional, Sequence, Tuple
 
 from .project import Project
-from .project_inbox import InboxItem, InboxWhose
+from .project_inbox import InboxDropReason, InboxItem, InboxSourceKind, InboxState, InboxWhose
 from .project_cost_table import render_ratio
 from .project_draft import ProjectDraft, ProjectDraftKind
 from .project_draft_receipt import render_model, render_module
@@ -69,15 +70,17 @@ ANSWER_CUT = "Tool note: the projects specialist was cut off before it finished;
 ANSWER_CUT_BEFORE_ANY_TOOL = "Tool note: the projects specialist was cut off before it did anything."
 ANSWER_RESULTS_HEAD = "Results of the projects specialist's tools, in order:"
 ANSWER_NOTE_HEAD = "The projects specialist's note:"
-ERROR_FAILED = "Tool error: the projects could not be read just now. Nothing was proposed."
+ERROR_FAILED = "Tool error: the projects could not be read just now. Nothing was proposed or sent."
 
 _PLACES = {
     ProjectPlaceKind.PROJECT: (
         "This turn is in the channel of the owner's project {slug}: its workroom. Read that project when asked about "
         "it, and propose its changes here: a module attached or removed, another model, this channel unbound, a new "
         "title, aliases or description, or the project closed. A new project starts in a new channel or in the owner's main chat, and the list of all "
-        "projects answers only in the main chat. What concerns another of his projects is handed to that project's "
-        "inbox, the project named exactly; what concerns this project is said and written here."),
+        "projects answers only in the main chat. What the owner explicitly hands over to another of his projects, or "
+        "says for that project to have, goes to its inbox, the project named exactly; a question about another "
+        "project is no item, and is read in that project's channel or in the main chat. What concerns this project is "
+        "said and written here."),
     ProjectPlaceKind.UNBOUND: (
         "This turn is in a channel bound to nothing, which passed every check a project's workroom needs. Here you can "
         "propose a new project with this channel as its workroom, or propose binding one of the owner's existing "
@@ -91,28 +94,32 @@ _PLACES = {
         "binds it later by telling you, in a new channel, that the channel is for it), and propose closing one of "
         "his projects or giving one a new title, aliases or description, naming it as the owner does. Its other changes (a module, "
         "its model, unbinding) are proposed only in that project's own channel: say so in your note. What the owner "
-        "says here about one of his projects is handed to that project's inbox, and an item still waiting there can "
-        "be withdrawn when he asks."),
+        "explicitly hands over to one of his projects, or says for that project to have, goes to that project's "
+        "inbox, and an item still waiting there can be withdrawn when he asks; a question about a project is no item: "
+        "it is answered by reading the project."),
     ProjectPlaceKind.VOICE: (
         "This run is the owner's request relayed from a voice call with him; nobody else hears or reads it. Here you "
         "can hand information to the inbox of one of his projects, withdraw an item still waiting there when he asks, "
-        "and list his projects to find the one he means. Code marks an item from a call as his own words, since the "
-        "relay is his request. Nothing is proposed or read in detail here: a project's setup and its changes are made "
-        "in his chats, so say so in your note when that is what he asked for."),
+        "and list his projects to find the one he means. Code marks an item from a call as resting on his own words "
+        "and quotes his own lines on the call for it; whatever your text adds beyond them the project puts to him "
+        "first. Nothing is proposed or read in detail here: a project's setup and its changes are made in his chats, "
+        "so say so in your note when that is what he asked for."),
     ProjectPlaceKind.BACKGROUND: (
         "This run was started by code, not by the owner (a reminder's run, a background review), and may have read "
-        "outside content. Here you can only hand information to the inbox of one of his projects, named exactly as "
-        "the list of projects gives it, and list the projects' names. Every item from here is put to the owner as the "
-        "sender's judgement and acted on only after his yes in the project's channel. Nothing is proposed or read in "
-        "detail here."),
+        "outside content. Here you can only hand information to the inbox of one of his projects, named by one name "
+        "from its line in list_projects, and list the projects' names. Every item from here is put to the owner as "
+        "the sender's judgement and acted on only after his yes in the project's channel. The project whose run this "
+        "is (its own reminder, a review delivered to its channel) takes nothing from it: what concerns that project "
+        "is said in this run's answer. Nothing is proposed or read in detail here."),
 }
 
 # The owner's main chat on a platform where a proposal cannot be posted (its button lives in Slack, A3).
 _PRIMARY_NO_PROPOSALS = (
     "This turn is in the owner's main chat, on a platform where a proposal cannot be posted (its button lives in "
-    "Slack). Here you can list and read all his projects, hand what he says about one of them to that project's "
-    "inbox, and withdraw an item still waiting there when he asks. A new project, a close, a rename or any other "
-    "change of a project is proposed only in Slack: say so in your note.")
+    "Slack). Here you can list and read all his projects, hand to a project's inbox what he explicitly hands over "
+    "to it or says for it to have, and withdraw an item still waiting there when he asks; a question about a project "
+    "is no item: it is answered by reading the project. A new project, a close, a rename or any other change of a "
+    "project is proposed only in Slack: say so in your note.")
 
 
 def render_place(place: ProjectPlace, proposals: bool = True) -> str:
@@ -298,9 +305,10 @@ def _inbox_items(items: Sequence[InboxItem]) -> str:
 def render_inbox_sent(item: InboxItem, project: Project, why: str, this_turn: Sequence[InboxItem], *,
                       repeated: bool) -> str:
     """The result of a send: the item's label and the project, how it is marked and why, where it waits, and the items
-    this run already sent there (so the model does not send one twice in other words)."""
-    head = ("Tool note: already sent. An item resting on the same quoted words of the owner (or, quoting none, with "
-            "the same text) was stored earlier in this run, and it is not stored twice: " if repeated
+    this turn already sent there (so the model does not send one twice in other words). An item sent from a call is
+    withdrawn by its label in the owner's main chat, where he can read the label."""
+    head = ("Tool note: already sent. An item with the same text (resting on the same quoted words of the owner, when "
+            "it rests on any) was stored earlier in this turn, and it is not stored twice: " if repeated
             else "Tool note: Done. ")
     mark = ("marked as the owner's own words, which the project may act on" if item.whose is InboxWhose.OWNER_WORDS
             else "marked as the sender's judgement, which the project puts to the owner before acting on it")
@@ -308,10 +316,27 @@ def render_inbox_sent(item: InboxItem, project: Project, why: str, this_turn: Se
              if project.bound_channel else
              "The project has no channel now, so it waits until the project has a channel again and the owner "
              "writes there.")
+    where = " in his main chat" if item.source.kind is InboxSourceKind.VOICE else ""
     return (f"{head}Item {item.label} is in the inbox of project {model_name(project)}, {mark} ({why}). {waits} "
-            f"Items this run has sent to that project: {_inbox_items(this_turn)}. The orchestrator tells the owner in "
-            f"one line where it went, under which label and how it is marked; it can be withdrawn by its label while "
-            f"it waits.")
+            f"Items this turn has sent to that project: {_inbox_items(this_turn)}. The orchestrator tells the owner in "
+            f"one line where it went, under which label and how it is marked; it can be withdrawn by its label"
+            f"{where} while it waits.")
+
+
+def render_inbox_not_resent(item: InboxItem, project: Project) -> str:
+    """The result of a send whose item this turn already sent and that no longer waits: withdrawn on the owner's
+    request, shown by the project, or dropped when the project was closed. Nothing is stored again."""
+    name = model_name(project)
+    if item.state is InboxState.DROPPED and item.drop_reason is InboxDropReason.OWNER:
+        return (f"Tool note: not sent again. Item {item.label}, with this same text, was withdrawn from the inbox of "
+                f"project {name} earlier in this turn, and a withdrawn item is not sent again in the same turn: "
+                f"nothing was stored, and the project will not see it. If the owner wants it sent after all, it is "
+                f"sent from his next message.")
+    if item.state is InboxState.TAKEN:
+        return (f"Tool note: not sent again. Item {item.label}, with this same text, was sent earlier in this turn "
+                f"and project {name} has already shown it to the owner: nothing was stored again.")
+    return (f"Tool note: not sent again. Item {item.label}, with this same text, was sent earlier in this turn and "
+            f"dropped when project {name} was closed: nothing was stored again.")
 
 
 def render_inbox_withdrawn(label: str, project: Project) -> str:

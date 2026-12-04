@@ -743,16 +743,20 @@ gate (S5).
    background run in a workroom, or a project's own reminder), `voice` or `background` (its `run_origin`); `owner_words`
    only when the quote, normalised as a decision quote, is found in `OWNER_TEXT_KEY` (`MessageContext.text`, set by the
    chat handler; never `current_message_parts`, whose labels would pass), on a call always, with only his own lines as
-   the quote (`CALL_OWNER_WORDS_KEY`: the Alek gateway joins the `user`-role exchanges of the structured call context,
-   or with none passes Lelik's request alone; never the commission's header, caveat, Lelik's lines or note, nor a model's
-   quote), and never for a background run. The sending turn is `turn_id`, else
+   the quote (`CALL_OWNER_WORDS_KEY`: the Alek gateway joins the trailing run of `user`-role exchanges of the
+   structured call context, after the last line not his, or with none passes Lelik's request alone, capped at
+   `CALL_OWNER_WORDS_MAX_CHARS` with only the end kept; never the commission's header, caveat, Lelik's lines or note, nor
+   a model's quote), and never for a background run. `OWNER_TEXT_KEY` is taken before the handler writes a file prompt
+   or a transcription alert in the owner's place (a transcript stays his). The sending turn is `turn_id`, else
    `run_fire_key`, else `<run_origin>:<task id>`. `ProjectManagementService.send_to_inbox` finds the target by an exact
    name (near names listed in `PRIMARY` and `VOICE` only) and refuses a closed project, the room's own project (the
    slug of `history_session_id`, else `project_run_slug`), an empty or over-long text, a file ref that is not a
    workspace, drive or chat-file ref, and a project with `MAX_OPEN_ITEMS` waiting (`InboxSendRefused`, a `Tool note:`
-   result). The result names the item's label, how it is marked and why, where it waits and the items this run sent
-   there; an id already stored answers "already sent". `withdraw_inbox_item` drops a `new` item by its label
-   (`owner`). `notify` puts `project_run_slug` on every run passed `project_slug`.
+   result). The result names the item's label, how it is marked and why, where it waits and the items this turn sent
+   there; an id already stored and waiting answers "already sent", one withdrawn (or shown, or dropped at a close)
+   earlier in the turn answers "not sent again" (`render_inbox_not_resent`); a call's result says the item is withdrawn
+   by its label in the main chat. `withdraw_inbox_item` drops a `new` item by its label (`owner`). `match_projects` also
+   takes a list line's `Title (slug)` head copied whole. `notify` puts `project_run_slug` on every run passed `project_slug`.
 
 **As built, beside the RFC** (no behaviour of §4 changed): `take` names the turn (`turn_id`) and releases that turn's unshown holds (without it the items past the
 cap stayed held 30 minutes and "come with the next message" was false); the port has `list_open` (the export) and takes
@@ -761,8 +765,8 @@ adapter on the evaluating fake in tests (no separate in-memory class). S3: a bac
 fire key (the daily email review) keys its items by `<run_origin>:<specialist task id>` (the RFC names no turn id for
 it); `withdraw_inbox_item` is also offered in another project's channel (the owner's own turn); a Telegram chat that is
 not the owner's primary answers `ANSWER_UNAVAILABLE_TURN` as before (a project's turn off Slack before the place is
-read, since a workroom is never the primary chat); an item marked as the owner's words is keyed by its
-quote (RFC §4.3), so a second item in the same run resting on the same quote is "already sent", not stored.
+read, since a workroom is never the primary chat); an item's id holds its normalised text beside the checked quote
+(RFC §4.3), so two different items resting on one quote are two items and the same text sent twice in a turn is one.
 
 ## Invariants and traps
 

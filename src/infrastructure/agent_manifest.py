@@ -780,18 +780,22 @@ PROJECTS = AgentDescriptor(
             "project's contents, ask this specialist for the project, whose view names each registry by its path, and "
             "read that file with the workspace tool; when it cannot be read, say so rather than give a precise figure."
             " A project's files are written only from its own channel, so this specialist is also the way to put "
-            "something into a project from anywhere else: it hands information to that project's inbox, and the "
-            "project takes it up when the owner next writes in its channel. For that, write which project, as he "
-            "named it, and what to hand over, complete enough to be read there without this conversation."
+            "something into a project from the owner's main chat, another project's channel, a call or a run code "
+            "started: it hands information to that project's inbox, and the project takes it up when the owner next "
+            "writes in its channel. For that, write which project, as he or the request names it, and what to hand "
+            "over, complete enough to be read there without this conversation. Proposals are posted only in Slack; on "
+            "a call or in another chat it only reads and hands items over."
         ),
     },
     # PROJECT_INBOX_RFC §4.4: read by code from the payload (`ProjectsAgent`), never through the specialist's model.
     context_schemas={
         Intent.MANAGE_PROJECT: {
             QUOTED_OWNER_WORDS_FIELD: (
-                "Only when handing something to a project's inbox: the owner's own words from his current message "
-                "that the item rests on, copied exactly. Code checks them against his message; words he did not "
-                "write make the item your judgement, which the project will put to him before acting."
+                "Only when handing something to a project's inbox from the owner's chat message: the words of his "
+                "current message that the item rests on, copied exactly from it. Code checks them against his "
+                "message; words he did not write make the item your judgement, which the project puts to him before "
+                "acting. On a call code takes his own lines itself, and a run code started never carries his words: "
+                "leave it empty in both."
             ),
         },
     },

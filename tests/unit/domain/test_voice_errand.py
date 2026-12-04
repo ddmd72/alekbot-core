@@ -3,7 +3,7 @@ revised 2026-10-29)."""
 import pytest
 
 from src.domain.voice_errand import (
-    SEND_TO_CHAT, SEND_TO_CHAT_INTENT, call_owner_words, delegation_arguments, is_errand,
+    CALL_OWNER_WORDS_MAX_CHARS, SEND_TO_CHAT, SEND_TO_CHAT_INTENT, call_owner_words, delegation_arguments, is_errand,
 )
 
 
@@ -57,3 +57,12 @@ def test_the_owners_words_on_a_call_are_his_user_lines_only_in_call_order():
 ])
 def test_with_no_line_of_his_the_request_stands_in_as_his_words(call_context):
     assert call_owner_words(f"  {REQUEST}  ", call_context) == REQUEST
+
+
+def test_past_the_cap_only_the_end_of_his_words_is_kept_from_a_whole_word_behind_the_cut_mark():
+    long_words = " ".join(f"word{i}" for i in range(400))      # well over the cap, one line
+    kept = call_owner_words(REQUEST, [{"role": "user", "text": long_words}])
+    assert len(kept) <= CALL_OWNER_WORDS_MAX_CHARS and kept.startswith("… word")
+    assert long_words.endswith(kept[len("… "):]) and kept.endswith("word399")
+    assert call_owner_words(REQUEST, [{"role": "user", "text": "x" * CALL_OWNER_WORDS_MAX_CHARS}]) == (
+        "x" * CALL_OWNER_WORDS_MAX_CHARS)                       # at the cap nothing is cut

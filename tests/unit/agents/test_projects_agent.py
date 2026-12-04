@@ -13,7 +13,7 @@ from src.domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentStatus
 from src.domain.delegation_timestamp import strip_delegation_timestamp
 from src.domain.llm import PROMPT_CACHE_BOUNDARY, MessagePart
 from src.domain.project import AttachedModule, ProjectArchive
-from src.domain.project_inbox import MAX_OPEN_ITEMS, OWNER_TEXT_KEY
+from src.domain.project_inbox import MAX_OPEN_ITEMS, OWNER_TEXT_KEY, inbox_item_id
 from src.domain.project_inbox_sending import QUOTED_OWNER_WORDS_FIELD
 from src.domain.project_proposal import ProjectPlaceKind
 from src.domain.voice_errand import CALL_OWNER_WORDS_KEY, call_owner_words
@@ -857,6 +857,38 @@ async def test_an_item_still_waiting_is_withdrawn_on_the_owners_request_and_only
     [stored] = _inbox_docs(world).values()
     assert (stored["state"], stored["drop_reason"]) == ("dropped", "owner")
     assert llm2.unanswered == 0 and llm2.pending() == 0
+
+
+async def test_an_item_withdrawn_in_a_turn_and_sent_again_in_it_is_not_sent_again_and_the_result_says_so(world):
+    await _two_projects(world)
+    label = inbox_item_id("slack:Ev1", SHED, QUOTE, SEND_CALL["text"])[:8]
+    llm = ScriptedLLM([tools(("send_to_project_inbox", SEND_CALL)),
+                       tools(("withdraw_inbox_item", {"project": SHED, "item": label})),
+                       tools(("send_to_project_inbox", SEND_CALL)),
+                       tools(("withdraw_inbox_item", {"project": SHED, "item": "felt"})), text("Done.")])
+    await rig(llm, world).execute(chat_message(quoted=QUOTE))
+    sent, withdrawn, resent, unknown = [r for _, r in tool_results(llm)]
+    assert sent.startswith(f"Tool note: Done. Item {label} ") and withdrawn.startswith(f"Tool note: Done. Item {label}")
+    assert resent.startswith(f"Tool note: not sent again. Item {label}, with this same text, was withdrawn")
+    assert "earlier in this turn" in resent and "next message in the project's channel" not in resent
+    [stored] = _inbox_docs(world).values()
+    assert (stored["state"], stored["drop_reason"]) == ("dropped", "owner")
+    assert unknown.startswith("Tool note: nothing withdrawn") and "or 'felt' is not an item's label" in unknown
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+async def test_a_call_s_result_says_its_item_is_withdrawn_by_its_label_in_his_main_chat(world):
+    await _two_projects(world)
+    llm = ScriptedLLM([tools(("send_to_project_inbox", {"project": SHED, "text": "The door hinge is broken."})),
+                       text("Handed over.")])
+    await rig(llm, world).execute(voice_message())
+    (_, result), = tool_results(llm)
+    assert "it can be withdrawn by its label in his main chat while it waits" in result
+    llm2 = ScriptedLLM([tools(("send_to_project_inbox", SEND_CALL)), text("Handed over.")])
+    await rig(llm2, world).execute(chat_message(turn_id="slack:Ev3"))
+    (_, chat_result), = tool_results(llm2)
+    assert "it can be withdrawn by its label while it waits" in chat_result
+    assert llm.unanswered == 0 and llm2.unanswered == 0 and llm.pending() == llm2.pending() == 0
 
 
 def test_the_inbox_calls_use_every_declared_field():

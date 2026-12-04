@@ -164,9 +164,12 @@ class InboxShown:
 
 def inbox_item_id(sender_turn_id: str, slug: str, quoted_owner_words: str, text: str) -> str:
     """The item's document id: one item per sending turn, project and content, so a retried send (the engine's, the
-    coordinator's, the specialist calling again) stores one item (§4.3 Dedup). The content is the checked quote,
-    normalised as the fold compares a decision quote; an item with no quote is keyed by its normalised text."""
-    content = plain_quote(quoted_owner_words) if quoted_owner_words.strip() else plain_quote(text)
+    coordinator's, the specialist calling again) stores one item (§4.3 Dedup). The content is the item's text,
+    normalised as the fold compares a decision quote, and the checked quote beside it when there is one: two different
+    items resting on one quote stay two items, and the same text sent twice in a turn is one."""
+    content = plain_quote(text)
+    if quoted_owner_words.strip():
+        content = f"{plain_quote(quoted_owner_words)}\x1f{content}"
     joined = "\x1f".join((sender_turn_id, slug, content))
     return hashlib.sha256(joined.encode("utf-8")).hexdigest()[:32]
 

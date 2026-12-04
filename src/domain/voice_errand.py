@@ -9,7 +9,7 @@ question: no dispatch filler, no waiting notes, no abandon at call end.
 The names live here because services/ may not import infrastructure/ (the manifest reads them from here
 too, so they have one source).
 """
-from typing import Any, Dict, FrozenSet, Mapping, Optional, Sequence
+from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Sequence
 
 # The tool the session declares and the internal intent it runs as: one vocabulary.
 SEND_TO_CHAT = "send_to_chat"
@@ -28,17 +28,33 @@ VOICE_RUN_ORIGINS: FrozenSet[str] = frozenset({ASK_ALEK_RUN_ORIGIN, SEND_TO_CHAT
 # context of the run it routes, built by code from the structured call context (`call_owner_words`), so the projects
 # specialist stores it as the quote of an item that rests on his words. A model never writes it.
 CALL_OWNER_WORDS_KEY = "call_owner_words"
+# The longest quote taken from a call. Past it only the last characters are kept, from the first whole word, behind
+# `_CUT_MARK`: the end of what he said is the request itself.
+CALL_OWNER_WORDS_MAX_CHARS = 1_000
+_CUT_MARK = "… "
 _OWNER_ROLE = "user"
 
 
 def call_owner_words(request: str, call_context: Sequence[Any]) -> str:
-    """The owner's own words on a call: the texts of the call context's `user`-role exchanges, one per line, in call
-    order. With none, Lelik's request (`request`, already stripped of the delegation timestamp) stands in, still as his
-    words. Never the gateway's header, the caveat line, Lelik's lines or Lelik's note: none of them is his."""
-    lines = [str(e.get("text") or "").strip() for e in call_context
-             if isinstance(e, Mapping) and e.get("role") == _OWNER_ROLE]
-    owner_lines = [line for line in lines if line]
-    return "\n".join(owner_lines) if owner_lines else request.strip()
+    """The owner's own words that started this delegation: the texts of the trailing run of the call context's
+    `user`-role exchanges (after the last line that is not his), one per line, in call order; earlier lines answered
+    something else. With none, Lelik's request (`request`, already stripped of the delegation timestamp) stands in,
+    still as his words. Never the gateway's header, the caveat line, Lelik's lines or Lelik's note: none of them is
+    his. Capped at `CALL_OWNER_WORDS_MAX_CHARS` (see there)."""
+    run: List[str] = []
+    for exchange in call_context:
+        if not isinstance(exchange, Mapping) or exchange.get("role") != _OWNER_ROLE:
+            run = []
+            continue
+        line = str(exchange.get("text") or "").strip()
+        if line:
+            run.append(line)
+    words = "\n".join(run) if run else request.strip()
+    if len(words) <= CALL_OWNER_WORDS_MAX_CHARS:
+        return words
+    tail = words[len(words) - (CALL_OWNER_WORDS_MAX_CHARS - len(_CUT_MARK)):]
+    whole = tail.split(maxsplit=1)
+    return _CUT_MARK + (whole[1] if len(whole) == 2 and not words[-len(tail) - 1].isspace() else tail.lstrip())
 
 
 def delegation_arguments(tool_name: Optional[str], arguments: Mapping[str, Any]) -> Dict[str, Any]:

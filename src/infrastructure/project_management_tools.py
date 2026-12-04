@@ -463,9 +463,10 @@ _INBOX_HERE = {
     ProjectPlaceKind.PROJECT: (" This channel's own project takes nothing through its inbox: what concerns it is said "
                                "and written here. Another project is found only by its exact name, and no near names "
                                "are listed here, because other members may read this channel."),
-    ProjectPlaceKind.BACKGROUND: (" Name the project exactly as list_projects gives it. Every item from this run is "
-                                  "the sender's judgement, whatever the request says, and the project puts it to the "
-                                  "owner before acting on it."),
+    ProjectPlaceKind.BACKGROUND: (" Pass one name from its line in list_projects: the title, the id in brackets, "
+                                  "or one alias, never the whole line. Every item from this run is the sender's "
+                                  "judgement, whatever the request says, and the project puts it to the owner before "
+                                  "acting on it."),
 }
 
 
@@ -480,12 +481,13 @@ def build_send_to_project_inbox_declaration(place_kind: ProjectPlaceKind) -> Dic
             "Nothing runs when the item arrives: the project reads its inbox on the owner's next message in its "
             "channel, which may be days away, and shows him what came. Its bot reads the item there without this "
             "conversation, in a channel other members may read, so the item holds what belongs to the project's work "
-            "and nothing private beyond it. The project carries out an item marked as the owner's own words and puts "
-            "every other item to him first; code sets that mark from where this run is and from the words the "
-            "orchestrator quoted from his message, and the result says which mark the item got and why. A file goes "
-            "by its ref only, and it may be gone by the time the project reads it. One call per item: the same item "
-            "sent again in this run is stored once, and the result lists what this run already sent to that project, "
-            "so a thing sent is not sent again in other words." + _INBOX_HERE.get(place_kind, "")
+            "and nothing private beyond it. Code marks whether an item rests on the owner's own words, from where "
+            "this run is and from the words the orchestrator quoted from him, and the result says which mark the item "
+            "got and why. The project may carry out the owner's quoted words themselves; whatever your text adds "
+            "beyond them it puts to him first. A file goes by its ref only, and it may be gone by the time the project "
+            "reads it. One call per item: the same text sent again in this turn is stored once, an item withdrawn in "
+            "this turn is not sent again in it, and the result lists what this turn already sent to that project, so "
+            "a thing sent is not sent again in other words." + _INBOX_HERE.get(place_kind, "")
         ),
         "parameters": {
             "type": "object",

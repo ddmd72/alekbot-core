@@ -85,6 +85,7 @@ from ..domain.project_inbox import (
 from ..domain.project_inbox_sending import InboxSender, file_ref_problem, provenance
 from ..domain.project_management_texts import (
     SPEND_UNREADABLE,
+    render_inbox_not_resent,
     render_inbox_sent,
     render_inbox_withdrawn,
     render_open_proposal,
@@ -640,8 +641,8 @@ class ProjectManagementService:
                                    f"{target.archived.archived_at.date().isoformat()} as {target.archived.outcome}; "
                                    "a closed project takes nothing")
         if sender.room == target.slug:
-            raise InboxSendRefused(f"this run is project {target.slug}'s own (its channel or its own background work): "
-                                   "what belongs to it is said and written here, never sent to its inbox")
+            raise InboxSendRefused(f"this run is project {target.slug}'s own work, which is never sent to its own "
+                                   "inbox: say it in this run's answer")
         marked = provenance(sender, quoted)
         item_id = inbox_item_id(sender.turn_id, target.slug, marked.quote, body)
         waiting = await inbox.list_open(user_id, target.slug)
@@ -657,7 +658,12 @@ class ProjectManagementService:
                 quoted_owner_words=marked.quote, text=body, file_ref=ref, created_at=datetime.now(timezone.utc))
             stored = await inbox.put(item)
             repeated = stored != item
-            if stored.state is InboxState.NEW and not repeated:
+            if stored.state is not InboxState.NEW:
+                # Sent earlier in this turn and no longer waiting (withdrawn, shown, or dropped at a close).
+                logger.info("[ProjectManage] inbox item %s to %s for %s not sent again: %s", stored.label,
+                            target.slug, user_id[:8], stored.state.value)
+                return render_inbox_not_resent(stored, target)
+            if not repeated:
                 waiting = [*waiting, stored]
         this_run = [i for i in in_order(waiting) if i.source.turn_id == sender.turn_id]
         logger.info("[ProjectManage] inbox item %s to %s for %s: source=%s whose=%s repeated=%s", stored.label,
@@ -678,7 +684,8 @@ class ProjectManagementService:
         if found is None or not await inbox.drop(user_id, target.slug, found.item_id, InboxDropReason.OWNER,
                                                  datetime.now(timezone.utc)):
             raise InboxSendRefused(f"no item {label!r} waits in the inbox of project {target.slug}: it was never sent "
-                                   "there, was withdrawn already, or the project has shown it to the owner")
+                                   f"there, was withdrawn already, the project has shown it to the owner, or {label!r} "
+                                   "is not an item's label")
         logger.info("[ProjectManage] inbox item %s of %s withdrawn for %s", found.label, target.slug, user_id[:8])
         return render_inbox_withdrawn(found.label, target)
 
@@ -700,7 +707,8 @@ class ProjectManagementService:
             raise InboxSendRefused(f"no project is named exactly {words!r}; the owner may mean one of these: {names}. "
                                    "Ask him which one; never pick one for him")
         hint = {ProjectPlaceKind.PROJECT: "; ask the owner for the project's exact name, and do not guess",
-                ProjectPlaceKind.BACKGROUND: "; send only to a project named exactly as the list of projects gives it"}
+                ProjectPlaceKind.BACKGROUND: ("; pass one name from its line in list_projects: the title, the id in "
+                                              "brackets, or one alias, never the whole line")}
         raise InboxSendRefused(f"the owner has no project named exactly {words!r}{hint.get(place.kind, '')}")
 
     # ------------------------------------------------------------------------------------------------ the save
