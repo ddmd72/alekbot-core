@@ -377,6 +377,9 @@ _PROJECTS_BY_COMMAND = GuideSubsection(id="by-command", title="Con un comando (s
         "Es el nombre de la carpeta, y no cambia nunca. En cambio, el título con tus palabras («Cobertizo del "
         "jardín») y los otros nombres se pueden cambiar en cualquier momento: «llama a este proyecto “Cobertizo de "
         "herramientas”»."),
+    Paragraph("Un proyecto tiene además una descripción de una frase que lo distingue en la lista de tus proyectos; "
+              "para cambiarla, dile al bot: «describe este proyecto como “un cobertizo de jardín seco, en pie y con "
+              "cerradura para junio”»."),
     Paragraph(
         "Si en el canal ya había mensajes antes del proyecto, irán a tu memoria normal, como desde cualquier chat. "
         "Todo lo que escribas después de vincularlo se queda en el proyecto."),

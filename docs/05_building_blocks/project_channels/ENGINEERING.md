@@ -529,6 +529,12 @@ primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself 
   `PROJECT_CREATED_NO_CHANNEL`, `PROJECT_BOUND`, `PROJECT_MOVED`, `PROJECT_REOPENED`, `PROJECT_CLOSED`,
   `PROJECT_CLOSED_FOLD_NOT_QUEUED` and the create, bind, reopen and close notices; every other string keeps `{slug}` (paths, commands, refusals). A draft carries the project's `title`
   for its notice. `$project <slug> <type>` stays slug-only and creates no title. The Passport's `name:` stays the slug.
+  **Description:** `Project.description`, one sentence of at most 160 characters, one line, no backtick/`<`/`>`
+  (`description_problem`, stored stripped; None before it): required by the `propose_new_project` tool (not the
+  service), changed by `propose_rename`'s optional `description` (left out: kept) and written only by the owner's save
+  (`NewProject` → `create_project`; `set_names` compares and writes it beside the names); never by the fold.
+  `list_projects` shows it on each line (`- names: description; type …`, "no description yet" without one) and
+  `get_project` on its second line; the cards show `PROJECT_DESCRIPTION_LINE`; it is not in the project block.
 
 ### 9. Closing a project, and reopening it
 

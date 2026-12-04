@@ -6,7 +6,8 @@ nothing (which reopens a closed project), the changes of a project (a module att
 channel unbound) in that project's own channel, and its close or rename in its own channel or in the main chat.
 
 A project has an id (its slug: the folder, the record, every link; it never changes) and the names the owner calls it
-by: a title and a few aliases (`domain.project_names`). The tools that find a project (`get_project`, `propose_bind`,
+by: a title and a few aliases (`domain.project_names`), and a one-sentence description of what it is about, which
+`list_projects` shows on each project's line. The tools that find a project (`get_project`, `propose_bind`,
 and `propose_close` / `propose_rename` in the main chat) take it in the field `project`: any of these names, as the
 owner said it; words that name no project exactly are never resolved to a guess. Only `propose_new_project` takes a
 `slug`, the id it creates.
@@ -49,7 +50,7 @@ from ..domain.project_management_texts import (
     PROPOSE_RENAME_TOOL,
     PROPOSE_UNBIND_TOOL,
 )
-from ..domain.project_names import ALIAS_MAX_CHARS, MAX_ALIASES, TITLE_MAX_CHARS
+from ..domain.project_names import ALIAS_MAX_CHARS, DESCRIPTION_MAX_CHARS, MAX_ALIASES, TITLE_MAX_CHARS
 from ..domain.project_owner_text import BRIEF_MAX_CHARS, REASON_MAX_CHARS
 from ..domain.project_proposal import ProjectPlaceKind
 from ..utils.logger import logger
@@ -74,6 +75,12 @@ _TITLE = (f"What the owner calls the project, shown to him first wherever the pr
 _ALIASES = (f"Other short names the owner uses or is likely to use for the project, so a later mention by that name "
             f"finds it; at most {MAX_ALIASES}, each one line of at most {ALIAS_MAX_CHARS} characters, none equal to the "
             f"title or to another project's name.")
+_DESCRIPTION = (f"One sentence on what the project is about. The owner's list of his projects gives each project one "
+                f"line: the title is what he calls it, and this sentence is what tells him at a glance which work it "
+                f"is and sets it apart from his other projects, so it names the work and its aim, not the type or the "
+                f"setup. In his response language, in his own words where he gave them. One line of at most "
+                f"{DESCRIPTION_MAX_CHARS} characters, without backticks, '<' or '>'. It is no name: no project is "
+                f"found by it.")
 
 
 def build_get_project_declaration(place_kind: ProjectPlaceKind) -> Dict[str, Any]:
@@ -86,7 +93,8 @@ def build_get_project_declaration(place_kind: ProjectPlaceKind) -> Dict[str, Any
         "name": GET_PROJECT_TOOL,
         "description": (
             "Reads one of the owner's projects and changes nothing: its type, its modules, the model it runs on with "
-            "that model's cost, its channel, how many times its session has been folded into its files, the path of "
+            "that model's cost, its channel, how many times its session has been folded into its files, its "
+            "description (or that it has none yet), the path of "
             "each of its registry files and its notes folder, and, from "
             "its state as the current session started, the Passport (status and dates), the owner's Brief and the "
             "next step. Use it to answer the owner about a project, and before proposing anything that depends on "
@@ -104,8 +112,12 @@ def build_list_projects_declaration() -> Dict[str, Any]:
     return {
         "name": LIST_PROJECTS_TOOL,
         "description": (
-            "Lists every project of the owner with its type, modules and channel, and changes nothing. It names every "
-            "project and where it lives, so it answers only in the owner's main chat; anywhere else it says so."
+            "Lists every project of the owner, one line each: its names, its one-sentence description, its type, "
+            "modules and channel; it changes nothing. A project made before descriptions reads 'no description yet' "
+            "there: such a project gets one proposed once, with propose_rename, the first time it matters to the "
+            "owner (he asks about it, works on it or names it), because the list helps him only when every line says "
+            "what its project is, and a proposal he passed over is his answer, never repeated. It names every project "
+            "and where it lives, so it answers only in the owner's main chat; anywhere else it says so."
         ),
         "parameters": {"type": "object", "properties": {}, "required": []},
     }
@@ -122,8 +134,8 @@ def build_propose_new_project_declaration(place_kind: ProjectPlaceKind, types: S
     return {
         "name": PROPOSE_NEW_PROJECT_TOOL,
         "description": (
-            "Proposes a new project, whole: its id and title, its type, its modules, its Brief and the model it runs "
-            "on, each "
+            "Proposes a new project, whole: its id, title and description, its type, its modules, its Brief and the "
+            "model it runs on, each "
             "choice with the reason the owner reads next to it. It creates nothing by itself. Code checks the "
             "proposal (the name is free and well formed, the type is built, the modules and their parameters "
             "compose with it, the Brief fits, the model is one Smart runs on here) and either refuses it with the "
@@ -142,6 +154,7 @@ def build_propose_new_project_declaration(place_kind: ProjectPlaceKind, types: S
                     "the owner reads the title first, so the id may be a plain transliteration of it.")},
                 "title": {"type": "string", "description": _TITLE},
                 "aliases": {"type": "array", "items": {"type": "string"}, "description": _ALIASES},
+                "description": {"type": "string", "description": _DESCRIPTION},
                 "project_type": {"type": "string", "enum": list(types), "description": (
                     "The built type whose shape fits the work, as the catalogue in your instructions describes it.")},
                 "modules": {
@@ -178,8 +191,8 @@ def build_propose_new_project_declaration(place_kind: ProjectPlaceKind, types: S
                     "Why this model for this work, against the owner's main setting: what the work needs and what "
                     "it costs. " + _REASON)},
             },
-            "required": ["slug", "title", "project_type", "modules", "brief", "provider", "tier", "type_reason",
-                         "modules_reason", "model_reason"],
+            "required": ["slug", "title", "description", "project_type", "modules", "brief", "provider", "tier",
+                         "type_reason", "modules_reason", "model_reason"],
         },
     }
 
@@ -362,6 +375,9 @@ def build_propose_rename_declaration(place_kind: ProjectPlaceKind) -> Dict[str, 
         "aliases": {"type": "array", "items": {"type": "string"}, "description": (
             _ALIASES + " The full list the project answers to after the rename: an alias left out is dropped. Leave "
             "the field out to keep the aliases it has.")},
+        "description": {"type": "string", "description": (
+            _DESCRIPTION + " Give it to set or change the description; leave it out to keep the one the project has. "
+            "When only the description changes, the title is the one the project already has.")},
         "reason": {"type": "string", "description": (
             "Which of the owner's words this follows from, in one sentence. " + _REASON)},
     }
@@ -372,11 +388,16 @@ def build_propose_rename_declaration(place_kind: ProjectPlaceKind) -> Dict[str, 
     return {
         "name": PROPOSE_RENAME_TOOL,
         "description": (
-            "Proposes a new title and aliases for one of the owner's open projects, when he asks to call it otherwise "
-            "or a name he keeps using is missing. Only the names he reads and finds it by change: its id, its files, "
-            "its channel and its history stay as they are. It changes nothing by itself: code checks the names (well "
-            "formed, no name of another of his projects, closed ones included) and stores the proposal, posted to the "
-            "owner after your answer with a button. A closed project keeps its names. " + which
+            "Proposes a new title, aliases or description for one of the owner's open projects, when he asks to call "
+            "it otherwise or to describe it otherwise, when a name he keeps using is missing, or when it has no "
+            "description yet. Only the names he reads and finds it by and the sentence that tells him what it is "
+            "change: its id, its files, its channel and its history stay as they are. A project with no description "
+            "yet gets one proposed once, the first time it matters to the owner, so that his list of projects tells "
+            "each one apart; a proposal he passed over is his answer, and the same one made again in the same place "
+            "before the project's next fold is refused. It changes nothing by itself: code checks the names (well "
+            "formed, no name of another of his projects, closed ones included) and the description, and stores the "
+            "proposal, posted to the owner after your answer with a button. A closed project keeps its names and its "
+            "description. " + which
         ),
         "parameters": {"type": "object", "properties": properties, "required": required},
     }
@@ -442,6 +463,10 @@ def make_propose_new_project_handler(propose: ProposeNew) -> LocalToolHandler:
             # Required here, not in the service: a `$project` command creates an untitled project on purpose.
             return _rejected(tool_call, "title is missing: add the project's title, what the owner calls it, in his "
                                         "response language and in his own words where he gave them, then propose again")
+        if not isinstance(args.get("description"), str) or not args["description"].strip():
+            # Required here for the same reason: a `$project` command creates a project with no description.
+            return _rejected(tool_call, "description is missing: add one sentence on what the project is about, in "
+                                        "the owner's response language, then propose again")
         try:
             stored, heading = await propose(args)
         except ProjectDraftRejected as e:
@@ -494,11 +519,13 @@ def make_propose_bind_handler(propose: ProposeBind) -> LocalToolHandler:
 
 
 def _names_shape(args: Mapping[str, Any]) -> Optional[str]:
-    """The type refusal of `title` and `aliases` (each may be left out here; the service decides what is required), or
-    None."""
+    """The type refusal of `title`, `aliases` and `description` (each may be left out here; the handler or the service
+    decides what is required), or None."""
     title, aliases = args.get("title"), args.get("aliases")
     if title is not None and not isinstance(title, str):
         return "title must be text"
+    if args.get("description") is not None and not isinstance(args["description"], str):
+        return "description must be text"
     if aliases is not None and not (isinstance(aliases, list) and all(isinstance(a, str) for a in aliases)):
         return "aliases must be a list of texts"
     return None
@@ -510,7 +537,7 @@ _CHANGE_DONE = {
     PROPOSE_MODEL_TOOL: "switch the model",
     PROPOSE_UNBIND_TOOL: "unbind this channel",
     PROPOSE_CLOSE_TOOL: "close the project",
-    PROPOSE_RENAME_TOOL: "give it a new title and aliases",
+    PROPOSE_RENAME_TOOL: "give it a new title, aliases or description",
 }
 _CHANGE_TEXTS: Dict[str, Tuple[str, ...]] = {
     PROPOSE_MODULE_ATTACH_TOOL: ("reason",), PROPOSE_MODULE_DETACH_TOOL: ("module", "reason"),

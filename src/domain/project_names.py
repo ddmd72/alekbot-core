@@ -15,10 +15,17 @@ Finding a project by the owner's words (`match_projects`) never guesses: an exac
 project; anything else is a list of candidates (a name that contains the words or is contained in them, or shares all
 of their words), which the caller shows to the owner to choose from, or none.
 
+A project also has a description (`Project.description`): one sentence in the owner's language saying what the project is
+about, so the list of his projects reads as one line per project and he tells them apart at a glance. It is no name:
+nothing finds a project by it, and two projects may share one. It is one line (a line break would split the list's
+line), at most `DESCRIPTION_MAX_CHARS`, never empty, and without a backtick, `<` or `>` for the same reason as a name.
+It is stored stripped (`clean_description`).
+
 Public interface:
-    TITLE_MAX_CHARS, ALIAS_MAX_CHARS, MAX_ALIASES
+    TITLE_MAX_CHARS, ALIAS_MAX_CHARS, MAX_ALIASES, DESCRIPTION_MAX_CHARS
     normalize(text) -> str
     title_problem(title) -> str?, aliases_problem(aliases) -> str?
+    description_problem(description) -> str?, clean_description(description) -> str
     names_of(project) -> set of normalized names
     name_clash(projects, slug, title, aliases) -> str?      the first clash with another project, as a line
     ProjectMatch, match_projects(projects, words) -> ProjectMatch
@@ -37,6 +44,7 @@ from .project import Project
 TITLE_MAX_CHARS: Final[int] = 80
 ALIAS_MAX_CHARS: Final[int] = 40
 MAX_ALIASES: Final[int] = 5
+DESCRIPTION_MAX_CHARS: Final[int] = 160
 # Characters a name never holds: a line break would split a notice; a backtick, `<` or `>` would let Slack format,
 # link or ping (`<!channel>`) where the name is shown.
 _FORBIDDEN = re.compile(r"[\n\r`<>]")
@@ -74,6 +82,17 @@ def aliases_problem(aliases: Sequence[str]) -> Optional[str]:
     if len({normalize(a) for a in aliases}) != len(aliases):
         return "two aliases are the same name"
     return None
+
+
+def clean_description(description: str) -> str:
+    """The description as it is stored and shown: without the spaces around it."""
+    return description.strip()
+
+
+def description_problem(description: str) -> Optional[str]:
+    """The one-line refusal of a description, or None: checked as stored (`clean_description`), it says something, is
+    one line of at most `DESCRIPTION_MAX_CHARS` and holds no backtick, `<` or `>`."""
+    return _name_problem("description", clean_description(description), DESCRIPTION_MAX_CHARS)
 
 
 def names_of(project: Project) -> Set[str]:

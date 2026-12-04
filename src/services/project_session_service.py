@@ -45,15 +45,16 @@ class ProjectSessionService:
 
     async def create_project(self, user_id: str, slug: str, template: str, execution: ProjectExecutionSetting,
                              state_snapshot: str = "", modules: Sequence[AttachedModule] = (),
-                             title: Optional[str] = None, aliases: Sequence[str] = ()) -> Project:
+                             title: Optional[str] = None, aliases: Sequence[str] = (),
+                             description: Optional[str] = None) -> Project:
         """The user's project `slug`, created with a freshly drawn provenance key (generation 0's), the first
-        generation's state snapshot, the attached `modules` (in attach order) and the owner's `title` and `aliases`
-        when it does not exist yet; an existing project is returned as stored (its key is never drawn again; the store
+        generation's state snapshot, the attached `modules` (in attach order) and the owner's `title`, `aliases` and
+        `description` when it does not exist yet; an existing project is returned as stored (its key is never drawn again; the store
         draws the next generation's key at each cut)."""
         key = self._draw_key()
         project = Project(user_id=user_id, slug=slug, template=template, created_at=_now(), execution=execution,
                           provenance_key=key, session=ProjectSessionState(generation_key=key), modules=list(modules),
-                          title=title, aliases=list(aliases))
+                          title=title, aliases=list(aliases), description=description)
         if await self._store.create_project(project, state_snapshot):
             logger.info("[ProjectSession] created %s (template %s)", project.record_id, template)
             return project

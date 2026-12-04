@@ -197,11 +197,13 @@ FIELDS = {
     "CLOSED_REMINDERS": {"slug": "garden-plan", "reminders": "- water the seedlings: 2026-12-03 08:00, once"},
     "CLOSED_REMINDER_ONCE": {"text": "water the seedlings", "when": "2026-12-03 08:00"},
     "CLOSED_REMINDER_REPEATS": {"text": "check the frost cover", "when": "2026-12-04 07:00", "recurrence": "daily"},
-    # A project's names (ENGINEERING.md § 8 "Names"): the rename notice and answer, and a new project's aliases line.
+    # A project's names (ENGINEERING.md § 8 "Names"): the rename notice and answer, a new project's aliases line, and
+    # the description line of the new-project and rename notices and of the rename's answer.
     "RENAME_DRAFT": {"slug": "garden-plan", "project": "Garden plan (`garden-plan`)", "title": "Spring garden",
                      "aliases": "beds, veg patch", "reason": "you call it the spring garden"},
     "RENAMED": {"slug": "garden-plan", "title": "Spring garden", "aliases": "beds, veg patch"},
     "NEW_ALIASES_LINE": {"aliases": "beds, veg patch"},
+    "DESCRIPTION_LINE": {"description": "raised beds for herbs, planted by May"},
     # `$project help`: the line that links the guide's projects section on its page.
     "HELP_GUIDE": {"url": "https://bot.example.test/cabinet/help/guide?lang=en#projects"},
     # `$project status`: the spend line (design S6, ENGINEERING.md "Spend").
@@ -257,10 +259,11 @@ PROJECT_CLOSE_KEY_NAMES = {
     "PROJECT_REOPEN_DRAFT", "PROJECT_REOPEN_BUTTON", "PROJECT_REOPENED", "PROJECT_CLOSED_REMINDERS",
     "PROJECT_CLOSED_REMINDER_ONCE", "PROJECT_CLOSED_REMINDER_REPEATS",
 }
-# A project's names (ENGINEERING.md § 8 "Names"): the rename notice, its button and its answer, and the aliases line of
-# a new-project notice.
+# A project's names (ENGINEERING.md § 8 "Names"): the rename notice, its button and its answer, the aliases line of
+# a new-project notice, and the description line of the new-project and rename notices and of the rename's answer.
 PROJECT_NAME_KEY_NAMES = {
     "PROJECT_RENAME_DRAFT", "PROJECT_RENAME_BUTTON", "PROJECT_RENAMED", "PROJECT_NEW_ALIASES_LINE",
+    "PROJECT_DESCRIPTION_LINE",
 }
 # `$project help`: the line after the usage that links the guide's projects section, and its variant naming `$guide`
 # when no guide page is wired.
@@ -277,14 +280,15 @@ def test_the_new_keys_are_the_documented_ones():
     # 104 plus the 14 keys of a project's close and reopen, pinned by name; 119 = those 118 plus
     # PROJECT_DRAFT_FILE_FALLBACK (a draft whose file did not upload gets its text inline, fix 42c966fcf), pinned with
     # the draft keys; 123 = those 119 plus the 4 keys of a project's names, pinned by name; 125 = those 123 plus the 2
-    # keys of `$project help`, pinned by name; 127 = those 125 plus the 2 keys of the status's spend line, pinned by name.
-    assert len(NEW_KEYS) == 127
+    # keys of `$project help`, pinned by name; 127 = those 125 plus the 2 keys of the status's spend line, pinned by name;
+    # 128 = those 127 plus PROJECT_DESCRIPTION_LINE (a project's one-sentence description), pinned with the names keys.
+    assert len(NEW_KEYS) == 128
     assert "PROJECT_NOT_AVAILABLE_YET" not in UIMessage.__members__
     new_names = {m.name for m in NEW_KEYS}
     assert len(PROJECT_PROPOSAL_KEY_NAMES) == 21 and PROJECT_PROPOSAL_KEY_NAMES <= new_names
     assert len(PROJECT_CHANGE_KEY_NAMES) == 22 and PROJECT_CHANGE_KEY_NAMES <= new_names
     assert len(PROJECT_CLOSE_KEY_NAMES) == 14 and PROJECT_CLOSE_KEY_NAMES <= new_names
-    assert len(PROJECT_NAME_KEY_NAMES) == 4 and PROJECT_NAME_KEY_NAMES <= new_names
+    assert len(PROJECT_NAME_KEY_NAMES) == 5 and PROJECT_NAME_KEY_NAMES <= new_names
     assert len(PROJECT_HELP_KEY_NAMES) == 2 and PROJECT_HELP_KEY_NAMES <= new_names
     assert len(PROJECT_SPEND_KEY_NAMES) == 2 and PROJECT_SPEND_KEY_NAMES <= new_names
     assert not PROJECT_CHANGE_KEY_NAMES & PROJECT_PROPOSAL_KEY_NAMES
