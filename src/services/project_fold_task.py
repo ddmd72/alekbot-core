@@ -20,6 +20,14 @@ baseline (`failed` + owner notice without one) -> the call, budget-guarded, with
 as the pending fold -> the writes -> the archive -> the cut with the registry baseline -> the folded turns deleted and
 the warnings told to the owner (`folded`).
 
+Content is never a redelivery. Only a provider error, a timeout or a missing budget before the first call asks Cloud
+Tasks for another delivery (503): a redelivery pays the whole fold again from zero and has no memory of what was wrong.
+An answer the checks refuse twice, an answer that is no fold object even after the agent's own retry, or a check retry
+with no budget left ends the delivery `failed` (200); the next trigger folds afresh.
+
+Each delivery runs inside one `project_fold.delivery` span (the fold's model calls are its children), with ERROR status
+when it ends `failed`.
+
 The writes (from the stored pending fold only). The base application is recomputed from the inputs at the generations
 the fold read (`PendingFold.run_inputs`), never from the live files: after `state.md` landed the live file already holds
 the fold's adds. Order: `state.md`, each edited registry, each note appended to, `log.md` LAST — its lines are the base
@@ -132,6 +140,7 @@ from ..domain.project_fold_inputs import (
 )
 from ..domain.project_fold_request import (
     FOLD_BAD_INPUT,
+    FOLD_INVALID_OUTPUT,
     FOLD_NO_FRAME,
     FOLD_NO_PROJECT,
     FOLD_STALE_FRAME,
@@ -155,6 +164,7 @@ from ..domain.workspace import BackgroundWrite
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
+from ..utils.telemetry import mark_span_error, start_span
 
 if TYPE_CHECKING:
     from .project_fold_files import LiveFiles, ProjectFoldFiles
@@ -262,6 +272,15 @@ def _owner_texts(turns: Sequence[ProjectTurn], seqs: Sequence[int]) -> Tuple[str
     return tuple(t.text for t in turns if t.kind is TurnKind.OWNER and t.seq in folded)
 
 
+def _codes(violations: Sequence[FoldViolation]) -> str:
+    """The checks that failed, as `code×count`, sorted: a log line names the checks, never their text
+    (a violation's detail quotes the answer and the files)."""
+    counts: Dict[str, int] = {}
+    for violation in violations:
+        counts[violation.check.value] = counts.get(violation.check.value, 0) + 1
+    return ", ".join(f"{code}×{n}" if n > 1 else code for code, n in sorted(counts.items()))
+
+
 def _one_line(violations: Sequence[FoldViolation]) -> str:
     return "; ".join(f"{v.check.value}: {v.detail}" for v in violations).replace("\n", " ")
 
@@ -320,15 +339,22 @@ class ProjectFoldTask:
         run = self._parse(payload, headers)
         if run is None:
             return {"error": "malformed project_fold payload"}, 400
-        try:
-            status, code = await self._fold(run), 200
-        except _Answer as answer:
-            status, code = answer.status, answer.code
-        if run.trigger is FoldTrigger.NEW and code < 500:
-            await self._settle_switch(run, status)
+        with start_span("project_fold.delivery", {"project.slug": run.slug, "fold.trigger": run.trigger.value,
+                                                  "fold.generation": run.generation,
+                                                  "fold.retry_count": run.retry_count}) as span:
+            try:
+                status, code = await self._fold(run), 200
+            except _Answer as answer:
+                status, code = answer.status, answer.code
+            if run.trigger is FoldTrigger.NEW and code < 500:
+                await self._settle_switch(run, status)
+            span.set_attribute("fold.status", status)
+            span.set_attribute("fold.calls", run.calls)
+            if status == FAILED:
+                mark_span_error(span, f"project fold {status}")
         line = (f"[ProjectFold] user={run.user_id[:8]} slug={run.slug} trigger={run.trigger.value} "
-                f"gen={run.generation} status={status} calls={run.calls} skipped={run.skipped_paths} "
-                f"ms={int((self._monotonic() - run.started) * 1000)}")
+                f"gen={run.generation} status={status} calls={run.calls} "
+                f"skipped={run.skipped_paths} ms={int((self._monotonic() - run.started) * 1000)}")
         (logger.error if status == FAILED else logger.info)(line)
         return {"status": status}, (503 if code >= 500 else code)
 
@@ -397,13 +423,15 @@ class ProjectFoldTask:
         result = self._closing(run, await self._call(run, seqs, blocks, live_state), closing)
         application = fold_ctx.compute(result.fold, live.texts)
         if not application.ok:
+            logger.warning("[ProjectFold] %s: the answer failed %d checks (%s); one retry", run.slug,
+                           len(application.violations), _codes(application.violations))
             retry_blocks = {**blocks, "check_failures": render_check_failures(application.violations, self._nonce())}
-            result = self._closing(run, await self._call(run, seqs, retry_blocks, live_state), closing)
+            result = self._closing(run, await self._call(run, seqs, retry_blocks, live_state, retry=True), closing)
             application = fold_ctx.compute(result.fold, live.texts)
             if not application.ok:
-                self._log_by_cap(run, "[ProjectFold] %s: second answer failed %d checks; nothing written", run.slug,
-                                 len(application.violations))
-                raise self._by_cap(run)
+                logger.error("[ProjectFold] %s: the second answer failed %d checks (%s); nothing written", run.slug,
+                             len(application.violations), _codes(application.violations))
+                raise _Answer(FAILED)
         await self._size_check(run, fold_ctx, application, live.texts)
         for relative in application.appends:            # the notes the output appends to, as they are now
             path = fold_ctx.path(relative)
@@ -503,10 +531,16 @@ class ProjectFoldTask:
         }
 
     async def _call(self, run: _Run, seqs: Sequence[int], blocks: Mapping[str, str],
-                    live_state: str) -> FoldCallResult:
-        """One fold call within the dispatch deadline; any failure ends the delivery (`_Answer`)."""
+                    live_state: str, retry: bool = False) -> FoldCallResult:
+        """One fold call within the dispatch deadline (`retry`: the one retry after a check failure); any failure ends
+        the delivery (`_Answer`): 503 under the delivery cap only for a provider error, a timeout or a missing budget
+        before the first call; an answer that is no fold object, or a check retry with no budget left, `failed`."""
         left = FOLD_DEADLINE_S - (self._monotonic() - run.started) - DEADLINE_RESERVE_S
         if left < self._agent_budget_s:
+            if retry:
+                logger.error("[ProjectFold] %s: %ds left, under one call's budget; no check retry, nothing written",
+                             run.slug, int(left))
+                raise _Answer(FAILED)
             self._log_by_cap(run, "[ProjectFold] %s: %ds left, under one call's budget; no call", run.slug, int(left))
             raise self._by_cap(run)
         run.calls += 1
@@ -533,9 +567,11 @@ class ProjectFoldTask:
             raise _Answer(NO_PROJECT)
         if code == FOLD_TURNS_MISSING:
             raise _Answer(STALE)
-        if code == FOLD_BAD_INPUT:
+        if code in (FOLD_BAD_INPUT, FOLD_INVALID_OUTPUT):
+            # An answer that is no fold object was already retried in the call: a redelivery would pay the fold
+            # again blind.
             raise _Answer(FAILED)
-        raise self._by_cap(run)     # the prompt, an invalid answer, a transient error, a timeout, the breaker
+        raise self._by_cap(run)     # the prompt, a transient error, a timeout, the breaker
 
     @staticmethod
     def _log_by_cap(run: _Run, message: str, *args: Any) -> None:
