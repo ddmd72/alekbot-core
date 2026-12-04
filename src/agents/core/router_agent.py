@@ -15,7 +15,6 @@ from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from typing import Optional, Set, List, TYPE_CHECKING
 from ..base_agent import BaseAgent
-from ...domain.project import HISTORY_SESSION_ID_KEY
 from ...domain.agent_note import AgentNote
 from ...domain.retry_policy import NO_RETRY_POLICY
 from ...domain.agent import (
@@ -259,8 +258,8 @@ class RouterAgent(BaseAgent):
             AgentResponse from the target agent
         """
         text = message.payload.get("text", "")
-        # A project channel's history lives under its own session id (PROJECT_CHANNELS_RFC §5.2); the window stays 5.
-        session_id = message.context.get(HISTORY_SESSION_ID_KEY) or message.context.get("session_id")
+        # The main chat's session: a project's owner turn never reaches the Router (PROJECT_CHANNELS_RFC §5.1).
+        session_id = message.context.get("session_id")
         current_parts = message.context.get("current_message_parts", [])
         
         # ====================================================================

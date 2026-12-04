@@ -831,7 +831,7 @@ class SmartResponseAgent(BaseAgent):
             if project and (turn_parts or project.has_skill or choice_note):
                 # The per-turn parts end the last user message, keyed: the system prompt and the history before
                 # stay the same between turns (PROJECT_CHANNELS_RFC §5.3). In memory only, never stored.
-                header = project_turn_note_header(project.slug, has_skill=project.has_skill, parts=turn_parts,
+                header = project_turn_note_header(project.slug, has_skill=project.has_skill,
                                                   tool_result_choices=choice_note)
                 end_last_user_message(keyed_header(header, turn_parts, turn_key))
 

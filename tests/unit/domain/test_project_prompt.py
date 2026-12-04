@@ -37,15 +37,6 @@ def test_rules_and_state_name_the_live_state_file_and_only_the_state_is_data():
     assert len(authority) == 1 and authority[0].startswith("    // state_snapshot is a workspace file")
 
 
-def test_the_heading_names_only_the_sections_present():
-    assert project_turn_note_header(SLUG, has_skill=False, parts=["current_date_time {"]) \
-        == "This turn's context (project demo-project)."
-    both = project_turn_note_header(SLUG, has_skill=False, parts=["active_reminders { a }", "query_specific_context: b"])
-    assert both == "This turn's context (project demo-project). Below: your reminders and facts found for this message."
-    assert project_turn_note_header(SLUG, has_skill=False, parts=["query_specific_context: b"]).endswith(
-        "Below: facts found for this message.")
-
-
 def test_the_skill_clause_only_when_a_skill_is_present():
     with_skill = project_turn_note_header(SLUG, has_skill=True, parts=[])
     assert with_skill == ("This turn's context (project demo-project). "
