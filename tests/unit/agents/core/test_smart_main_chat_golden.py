@@ -6,7 +6,8 @@ chat for each kind of run: the owner's own turn, a reminder, an external task's 
 the live one), a draft event (a `TurnEvent`) and the daily email review (an `email_for_triage` block). Every run goes
 the way production sends it: the owner's turn as the chat handler delivers it, every other run through the real
 `UserNotificationService.notify` into the owner's primary chat, the pairs stored in the real session store and read back
-through the real `ProjectHistoryReader`.
+through the real `ProjectHistoryReader`. Each run's model first calls a tool (`use_skill`) and then answers, so both
+requests of a run are pinned: the first, and the one the tool loop sends with the call and its result.
 
 Only what a run cannot pin is normalised: the time stamp in front of a user message (it is the live clock) and the
 nonce of the untrusted email wrapper (drawn per run). `UPDATE_GOLDEN=1` rewrites the file from the current code; the
@@ -106,7 +107,7 @@ class _MainChat:
         sessions = ProjectSessionService(FirestoreProjectStore(db, "eval_projects"), draw_key=lambda: KEY)
         self.reader = ProjectHistoryReader(self.chat, sessions)
         self.state = FakeNotificationState(datetime(2026, 11, 2, tzinfo=timezone.utc))
-        self.requests: List[Any] = []
+        self.requests: List[List[Any]] = []
         self.notify = UserNotificationService(
             state_repo=self.state, channel_factory=_Channels(), coordinator=self,
             notification_sla=NOTIFICATION_SLA, session_store=self.chat,
@@ -124,10 +125,12 @@ class _MainChat:
         return await self._run(message)
 
     async def _run(self, message):
-        llm = ScriptedLLM([tools(("deliver_response", {"response": ANSWER}))])
+        llm = ScriptedLLM([tools(("use_skill", {"name": "shed-check"})),
+                           tools(("deliver_response", {"response": ANSWER}))])
         response = await self.smart(llm).execute(message)
         assert response.status == AgentStatus.SUCCESS and llm.pending() == 0 and llm.unanswered == 0
-        self.requests.append(llm.requests[0])
+        assert len(llm.requests) == 2
+        self.requests.append(list(llm.requests))
         return response
 
     async def owner_turn(self):
@@ -152,8 +155,11 @@ def _plain(request) -> Dict[str, Any]:
         "model": request.model_name, "thinking": request.thinking, "turn_key": request.turn_key,
         "system": _NONCE.sub('nonce="NONCE"', request.system_instruction or ""),
         "tools": request.tools, "response_schema": request.response_schema,
-        "messages": [{"role": m.role, "parts": [{"text": text(m, p), "turn_local": p.turn_local} for p in m.parts]}
-                     for m in request.messages],
+        "messages": [{"role": m.role, "parts": [
+            {"text": text(m, p), "turn_local": p.turn_local,
+             "tool_call": p.tool_call.model_dump(mode="json") if p.tool_call is not None else None,
+             "tool_response": p.tool_response, "file_data": p.file_data} for p in m.parts]}
+            for m in request.messages],
     }
 
 
@@ -177,7 +183,7 @@ async def _runs() -> Dict[str, Any]:
                           email_for_triage=EMAIL, origin_detail="daily_email_review")
     names = ["owner_turn", "reminder", "external_task", "draft_event", "daily_email_review"]
     assert len(main.requests) == len(names)
-    return {name: _plain(request) for name, request in zip(names, main.requests)}
+    return {name: [_plain(r) for r in requests] for name, requests in zip(names, main.requests)}
 
 
 async def test_the_main_chats_smart_requests_are_the_golden_ones():
@@ -189,4 +195,7 @@ async def test_the_main_chats_smart_requests_are_the_golden_ones():
     for name in golden:
         assert runs[name] == golden[name], name
     # The main chat never marks a part turn-local: its requests are laid out as before the project's cache layout.
-    assert not any(p["turn_local"] for run in runs.values() for m in run["messages"] for p in m["parts"])
+    assert not any(p["turn_local"] for run in runs.values() for request in run for m in request["messages"]
+                   for p in m["parts"])
+    # The second request carries the skill call and its result.
+    assert all("shed-check" in json.dumps(run[1]["messages"][-2:]) for run in runs.values())
