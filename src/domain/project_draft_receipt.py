@@ -59,7 +59,6 @@ from .project_draft import (
     ProjectDraft,
     ProjectDraftKind,
     ProjectDraftSaved,
-    SaveOutcome,
     SaveRefusal,
 )
 from .project_owner_text import OwnerTextPayload

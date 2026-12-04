@@ -49,7 +49,7 @@ from typing import Final, FrozenSet, List, Optional, Tuple
 from pydantic import BaseModel, ConfigDict
 
 from .project import is_valid_slug
-from .project_draft import ProjectDraft, ProjectDraftKind, SaveOutcome, SaveRefusal
+from .project_draft import ProjectDraft, ProjectDraftKind, SaveRefusal
 from .project_draft_receipt import render_model, render_module
 from .project_owner_text import OwnerTextPayload
 from .project_prompt import own_text
