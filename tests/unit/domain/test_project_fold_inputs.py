@@ -87,7 +87,7 @@ def test_template_block_lists_every_section_registry_status_and_log_format():
     assert "item line: MS<n> · milestone · target · status" in block
     assert "target: a date, year-month-day in digits (YYYY-MM-DD); never empty" in block
     assert "box: written by code" in block
-    assert "last_result: one of the words pass, partial, fail; empty is written -" in block
+    assert "last_result: one of the words pass, partial, fail; empty is '-' or an empty string" in block
     assert "aliases: the record's other names, separated by '; '" in block
     assert "merged→<the id it was merged into>" in block
     assert "next free id: MS1," in block
@@ -96,11 +96,14 @@ def test_template_block_lists_every_section_registry_status_and_log_format():
     assert "notes folder: topics" in area and "next free id" not in area
 
 
-def test_template_block_gives_the_decision_basis_its_checked_form_and_names_the_note_batch_date():
+def test_template_block_gives_the_decision_basis_its_pointer_form_and_names_the_note_batch_date():
     block = render_template_block(GOAL, {})
     assert "item line: D<n> · decision · since · basis" in block
-    assert ("basis: the owner's own words in quotation marks, as his turn wrote them, or 'accepted your proposal: ' "
-            "followed by the wording of the proposal he said yes to; never empty") in block
+    assert ("basis: what the decision rests on, which must be the owner's word: when it rests on his own words, an "
+            "object {\"turn\": the number turns gives the owner turn that holds them, \"quote\": the words of that "
+            "turn it rests on}, from which code copies his exact words; when it rests on his yes to a proposal of the "
+            "agent's, 'accepted your proposal: ' followed by the wording of that proposal; on an update that keeps "
+            "the basis, the basis as the line holds it; never empty") in block
     assert "code puts the line '### <fold date> (fold)' above each note's lines" in render_template_block(AREA, {})
     notes_goal = PACKAGES.compose("demo-project", "goal")
     assert "notes folder: notes (one file per subject, notes/<subject>.md;" in render_template_block(notes_goal, {})
