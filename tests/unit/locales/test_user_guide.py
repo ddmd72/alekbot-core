@@ -129,7 +129,18 @@ def test_english_splits_projects_into_its_fixed_subsections_and_two_groups():
     assert [(type(p).__name__, p.id) for p in connect.parts] == [
         ("GuideSubsection", sub_id)
         for sub_id in ("slack-dm", "slack-channels", "slash-commands", "primary", "telegram", "problems")]
-    assert all(not s.parts for s in _EN.sections if s.id not in (PROJECTS_SECTION_ID, "connect"))
+    # Sections split as intro blocks + subsections: the intro stays, the parts are plain subsections in this order.
+    split = {
+        "memory": ("questions", "from-assistants", "your-data"),
+        "chats": ("voice", "language", "geo", "calls"),
+        "workspace": ("reminders", "make"),
+        "search": ("mail", "attachments", "drive", "file-notes"),
+    }
+    for section_id, sub_ids in split.items():
+        section = next(s for s in _EN.sections if s.id == section_id)
+        assert section.blocks, section_id
+        assert [(type(p).__name__, p.id) for p in section.parts] == [("GuideSubsection", i) for i in sub_ids]
+    assert all(not s.parts for s in _EN.sections if s.id not in (PROJECTS_SECTION_ID, "connect", *split))
     assert _EN.common_commands == ("$help", "$guide", "$consolidate", "$skill list", "$new", "$primary")
 
 

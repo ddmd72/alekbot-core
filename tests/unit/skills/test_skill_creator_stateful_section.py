@@ -1,6 +1,9 @@
 """skill-creator teaches skills that keep state in a workspace file they describe themselves (AGENT_WORKSPACE_RFC
 §11.2, D14, D16), and the user help names working files and reminders that carry one (§13)."""
 from src.adapters.filesystem_skill_loader import SYSTEM_SKILLS_ROOT, load_system_skill_bundle
+from src.domain.capability_catalog import guide_place
+from src.domain.user_guide import render_markdown as render_guide
+from src.locales.user_guide import guide_for
 from src.utils.capabilities import CAPABILITIES_TEXT
 
 _SKILL_MD = SYSTEM_SKILLS_ROOT / "skill-creator" / "SKILL.md"
@@ -38,6 +41,12 @@ def test_the_bundle_still_loads():
 
 
 def test_the_user_help_names_both():
+    """The help answer is the catalog, then the English guide. The catalog carries no examples, so the phrase a user
+    sends to ask for a working file lives in the guide's Workspace section, which the catalog's Working files entry
+    points to."""
     assert "*Working files*" in CAPABILITIES_TEXT
-    assert "keep a file for the garden shed" in CAPABILITIES_TEXT
+    working_files = next(b for b in CAPABILITIES_TEXT.split("\n\n---\n\n") if b.startswith("*Working files*"))
+    assert "keep my own working files" in working_files and "show them to you when you ask" in working_files
+    assert f"How to work with it: guide → {guide_place(guide_for('en'), 'workspace')}" in working_files
+    assert "“set up a file for exam prep”" in render_guide(guide_for("en"))
     assert "can also carry a workspace file" in CAPABILITIES_TEXT
