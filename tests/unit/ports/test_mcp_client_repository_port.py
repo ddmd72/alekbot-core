@@ -41,7 +41,7 @@ class InMemoryMCPRepo(MCPClientRepository):
     async def get_refresh_token(self, token_hash: str) -> Optional[MCPRefreshToken]:
         return self.refresh_tokens.get(token_hash)
 
-    async def revoke_refresh_token(self, token_hash: str) -> bool:
+    async def revoke_refresh_token(self, token_hash: str, replaced_by: Optional[str] = None) -> bool:
         existing = self.refresh_tokens.get(token_hash)
         if not existing:
             return False
@@ -49,6 +49,11 @@ class InMemoryMCPRepo(MCPClientRepository):
             update={"revoked_at": datetime.now(timezone.utc)}
         )
         return existing.revoked_at is None
+
+    async def recover_refresh_token(
+        self, old_hash: str, expected_successor_hash: str, new_token: MCPRefreshToken, now: datetime
+    ) -> bool:
+        raise NotImplementedError
 
     async def has_active_grant(self, user_id: str, grant_id: str, now: datetime) -> bool:
         raise NotImplementedError
