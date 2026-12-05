@@ -79,7 +79,7 @@ harness used during the pilot are not part of the repository.
 - **State.** The ledger of placed entries (per user, project and generation) lives in process memory and is written
   only when the turn succeeds; a fold starts a new generation, so an entry is placed again when next pointed at.
   A restart re-places an entry once at worst.
-- **Model-facing text** writes the owner without gendered pronouns.
+- **Model-facing text** writes the owner without gendered pronouns (a writing convention, not checked by code).
 - **Off by default.** With the knob off every pilot object is absent and every path runs as before it; the playbook tree
   is not loaded.
 - **Pilot, not a finished design.** The `goal/` folder has no entries; the group-per-call split and parallel routers

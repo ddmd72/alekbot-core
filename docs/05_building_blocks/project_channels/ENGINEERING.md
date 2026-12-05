@@ -921,9 +921,11 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   form differs from the live one.
 - **Prompt documents** (`PROTOCOL_PROJECT_STANDING_RULES`, `PROTOCOL_PLAYBOOK_SELECTOR`, `OUTPUT_FORMAT_PLAYBOOK_SELECTOR`,
   the blueprint `playbook_selector_v1`, the profiles `playbook_selector` and `smart_project_pilot`) ship by token upload
-  (`firestore_utils/snapshot_upload.py`), not by deploy: upload them before turning the knob on, or the pilot turn fails
-  its prompt build.
-- **Model-facing text** writes the owner without gendered pronouns.
+  (`firestore_utils/snapshot_upload.py`), not by deploy: upload them before turning the knob on. Without the profile
+  `smart_project_pilot` every pilot turn fails its prompt build; without the token `PROTOCOL_PROJECT_STANDING_RULES`
+  the turn runs silently with no lead protocol; without the selector's documents the selector chooses nothing
+  (`[PlaybookSelector] prompt build failed`) and the turn runs on.
+- **Model-facing text** writes the owner without gendered pronouns (a writing convention, not checked by code).
 
 ## Invariants and traps
 

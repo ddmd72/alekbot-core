@@ -122,8 +122,8 @@ class PlaybookPilot:
         return trace
 
     async def select(self, trace: PlaybookTrace, owner_message: str, *, account_id: Optional[str]) -> List[str]:
-        """The owner's turn: one selector call per group, concurrently; the chosen paths ride the turn note. Nothing is
-        chosen without a selector, on another run, or for a group whose selector failed."""
+        """The owner's turn: one selector call over all groups; the chosen paths ride the turn note. Nothing is
+        chosen without a selector, on another run, or when the selector call failed."""
         if self._selector is None or not trace.owner_turn:
             return []
         async with self._shared.lock:
