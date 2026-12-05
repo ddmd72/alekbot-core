@@ -278,6 +278,18 @@ either history key is set.
    never the own words) and `INBOX_SHOWN_METADATA_KEY` carries the shown ids, which the handler takes once the turn is
    stored.
 
+**Under the playbook pilot** (`PROJECT_PLAYBOOK_PILOT`; `project_channels/ENGINEERING.md` § 13; the knob is read once in
+composition, off by default). Smart then holds a `PlaybookPilot` and a project turn differs in four points:
+- The prompt profile is `smart_project_pilot`: `PROTOCOL_PROJECT_STANDING_RULES` replaces `PROTOCOL_PROJECT_LEAD`, and
+  the project block carries no template skill (the playbook replaces it).
+- On an owner turn the selector call (`pilot.select`, one call over the `common/` and project-type groups) runs among the
+  pre-turn work, before the delegation loop starts; the pilot's `begin` has already recorded the run's code events.
+- Placement: each chosen or event-pointed entry's text is placed as a synthetic workspace `view` after every turn-local
+  part, once per generation; the delegation engine's `result_guidance` hook adds a `guidance` field to a delegated
+  specialist's result and places an unplaced body right after that tool turn.
+- The turn note carries the pointers (the anchor, turn-local, never stored); the workspace tool is declared with the
+  read-only `playbook/` root. A success calls `pilot.commit`, any other end `pilot.end`.
+
 ## Invariants and traps
 
 - **Router always routes to Smart.** `RouterAgent._apply_routing_rules` ignores the metadata. Reviving a cheap Quick

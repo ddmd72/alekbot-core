@@ -490,3 +490,9 @@ class ProjectSessionOvertaken(RuntimeError):
     """A project session read was overtaken by a fold commit on every attempt (PROJECT_CHANNELS_RFC §5.2): the turns of
     the generation it read were gone, or the state snapshot belonged to another generation. Never answered with a
     partial session or an empty snapshot; the caller retries the turn."""
+
+
+class PlaybookError(ValueError):
+    """The playbook tree cannot be used (a missing `index.md`, a child its folder's index does not list, a path deeper
+    than the tree allows, a file that is not Markdown or not UTF-8, a symlink, an event pointer that names no entry).
+    Raised at startup, naming the path at fault: a broken tree never runs."""

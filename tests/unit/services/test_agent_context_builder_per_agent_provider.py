@@ -322,6 +322,8 @@ _FACTORY_AGENT_TYPES = [
     "external_tasks",  # the task specialist: UserAgentFactory builds it lazily (_build_external_tasks)
     "projects",  # the projects specialist: UserAgentFactory builds it lazily (_build_projects)
     "fact_query_slots",  # memory-search slots: UserAgentFactory builds it via composition/fact_query_slots_setup.py
+    "playbook_selector",  # the project pilot's selector: UserAgentFactory builds it per user via
+                          # composition/playbook_pilot_setup.py (user_playbook_pilot), only while PROJECT_PLAYBOOK_PILOT is on
 ]
 
 
@@ -460,3 +462,9 @@ class TestHtmlPageProviderStrategy:
         """Switching the default must not narrow the rotation pool."""
         allowed = self._strategy()["allowed_providers"]
         assert {"claude", "gemini", "openai"} <= set(allowed)
+
+
+def test_playbook_selector_runs_on_openai_with_a_claude_fallback():
+    strategy = AgentProviderStrategy.get_strategy("playbook_selector")
+    assert strategy["default_provider"] == "openai" and "openai" in strategy["allowed_providers"]
+    assert strategy["fallback"] == "claude"

@@ -41,6 +41,7 @@ _CONTAINER_ATTRIBUTE = {
     "project_prompts": "project_prompts",
     "project_texts": "project_texts",
     "project_management": "project_management",
+    "playbook_pilot": "playbook_pilot",
 }
 
 

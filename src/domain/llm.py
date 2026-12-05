@@ -386,7 +386,10 @@ def build_tool_turn(response: "LLMResponse", tool_results: List[Any]) -> List[Me
         tool_results: List of tuples, one per tool call in execution order.
             Each tuple: (ToolCall, result_string) or (ToolCall, result_string, file_data), where
             file_data is one file dict or a list of them (several vision files of one tool
-            result, in order: one file part each, right after its tool_response).
+            result, in order: one file part each, right after its tool_response), or
+            (ToolCall, result_string, file_data, guidance): `guidance` (the project pilot's pointers
+            on a delegated result) goes beside `result` as the declared field `guidance`; None or
+            empty adds no field.
 
     Returns:
         List of Message objects to append to the conversation history.
@@ -402,12 +405,15 @@ def build_tool_turn(response: "LLMResponse", tool_results: List[Any]) -> List[Me
     for entry in tool_results:
         tc, result_str = entry[0], entry[1]
         file_data = entry[2] if len(entry) > 2 else None
+        guidance = entry[3] if len(entry) > 3 else None
         # Carry the originating tool_use id explicitly so adapters never have to
         # re-derive it. `thought_signature` holds the provider's tool-call id
         # (e.g. Claude's tool_use block id, set in the adapter's _parse_response).
         # Re-deriving it downstream by name search is fragile when many same-named
         # calls (delegate_to_specialist) repeat across turns / fan out in parallel.
         tool_response = {"name": tc.name, "response": {"result": result_str}}
+        if guidance:
+            tool_response["response"]["guidance"] = guidance
         if tc.thought_signature:
             tool_response["tool_use_id"] = tc.thought_signature
         tool_parts.append(MessagePart(tool_response=tool_response))

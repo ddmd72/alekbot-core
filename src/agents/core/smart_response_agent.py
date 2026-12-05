@@ -75,6 +75,7 @@ from ...domain.project_inbox_sending import is_background_run
 from ...domain.project_inbox_texts import INBOX_HEADER, inbox_lines, inbox_note
 from ...domain.project_proposal import ProjectPlace, ProjectPlaceKind
 from ...domain.project_prompt import project_turn_note_header
+from ...domain.playbook import PlaybookTrace, with_guidance_sentence
 from ...domain.project_turn_keys import (
     HISTORY_MARK_METADATA_KEY, HISTORY_NEXT_SEQ_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY,
     REQUEST_FRAME_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY,
@@ -112,6 +113,7 @@ if TYPE_CHECKING:
     from ...services.memory_fact_service import MemoryFactService
     from ...services.skill_service import SkillService
     from ...services.workspace_service import WorkspaceService
+    from ...infrastructure.playbook_pilot import PlaybookPilot
     from ...infrastructure.task_execution_resolver import TaskExecutionResolver
     from ...domain.config_resolution import EffectiveConfig
     from ...infrastructure.agent_coordinator import AgentCoordinator
@@ -128,6 +130,9 @@ _PROJECTS_OFFER = replace(SMART_RESPONSE, allowed_intents=frozenset({Intent.MANA
 # uploaded before the code that names it deploys.
 _PROMPT_PROFILE = "smart"
 _PROJECT_PROMPT_PROFILE = "smart_project"
+# The project pilot's profile (alek-ops design project_pm_concept.md, "Pilot"): smart_project with PROTOCOL_PROJECT_LEAD
+# replaced by PROTOCOL_PROJECT_STANDING_RULES; used only while Smart holds the pilot (PROJECT_PLAYBOOK_PILOT).
+_PROJECT_PILOT_PROMPT_PROFILE = "smart_project_pilot"
 
 
 def _nonce() -> str:
@@ -325,6 +330,7 @@ class SmartResponseAgent(BaseAgent):
         project_prompts: Optional["ProjectPromptService"] = None,
         project_texts: Optional["ProjectTextService"] = None,
         project_management: Optional["ProjectManagementService"] = None,
+        playbook_pilot: Optional["PlaybookPilot"] = None,
     ):
         super().__init__(config)
         self.execution_context = execution_context
@@ -360,6 +366,9 @@ class SmartResponseAgent(BaseAgent):
         self._project_texts = project_texts
         # Where the projects specialist is offered (`manage_project`, alek-ops design project_conversational_management.md).
         self._project_management = project_management
+        # The project pilot's playbook engine (infrastructure/playbook_pilot.py), this user's copy; None: the pilot is
+        # off (PROJECT_PLAYBOOK_PILOT) and every project turn runs as without it.
+        self._playbook_pilot = playbook_pilot
         # Draws the key of each attempt (SYSTEM_TURN_FINGERPRINT_RFC §4.8); `_run` draws it, as a local.
         self._turn_key_source: TurnKeySource = turn_key_source or draw_turn_key
 
@@ -600,6 +609,8 @@ class SmartResponseAgent(BaseAgent):
 
         self._on_agent_start(text)
 
+        pilot = self._playbook_pilot
+        pilot_trace: Optional[PlaybookTrace] = None
         try:
             project = await self._project_context(history_session_id)
             # A project's key is drawn once and stored on its record (PROJECT_CHANNELS_RFC §5.3): a key per turn would
@@ -610,6 +621,14 @@ class SmartResponseAgent(BaseAgent):
             enriched_context = None if project_mode else message.context.get("enriched_context")
             agent_notes = [] if project_mode else (message.context.get("agent_notes") or [])
             prompt_user_id = self.user_id or user_id
+            if pilot is not None and project is not None:
+                # The project pilot's turn: its code events and their pointers (U8); the owner's turn also selects.
+                pilot_trace = await pilot.begin(
+                    user_id=prompt_user_id or "", slug=project.slug, project_type=project.project_type,
+                    generation=project.generation,
+                    run_origin=str(message.context.get("run_origin")
+                                   or ("chat" if message.context.get("interactive_delivery") else "")),
+                    owner_turn=bool(message.context.get("interactive_delivery")))
 
             # Biographical and skills are two independent reads — fetch concurrently.
             # Each keeps its own failure handling: biographical warns and degrades to [],
@@ -633,10 +652,14 @@ class SmartResponseAgent(BaseAgent):
 
             # The turn's place is read once, here: the projects board needs it before the prompt, the projects
             # specialist's offer reuses it below (`_offer_projects`).
-            cached_biographical, skills, (chat_place, open_projects) = await asyncio.gather(
+            pre_turn: List[Any] = [
                 _load_biographical(), self._load_skills(prompt_user_id, failed_out=failed_reads),
                 self._place_and_board(message, project is not None, prompt_user_id),
-            )
+            ]
+            if pilot is not None and pilot_trace is not None and pilot_trace.owner_turn:
+                # The selectors run beside the other pre-turn reads (build plan D7).
+                pre_turn.append(pilot.select(pilot_trace, text, account_id=account_id))
+            cached_biographical, skills, (chat_place, open_projects), *_ = await asyncio.gather(*pre_turn)
 
             biographical_facts = self.prompt_builder.merge_enriched_context_with_biographical(
                 enriched_context=enriched_context,
@@ -682,7 +705,8 @@ class SmartResponseAgent(BaseAgent):
                 prompt_extra["template_out"] = template_parts
 
             system_prompt = await self.prompt_builder.build_for_agent(
-                agent_type=_PROJECT_PROMPT_PROFILE if project else _PROMPT_PROFILE,
+                agent_type=((_PROJECT_PILOT_PROMPT_PROFILE if pilot_trace is not None else _PROJECT_PROMPT_PROFILE)
+                            if project else _PROMPT_PROFILE),
                 user_id=prompt_user_id,
                 account_id=account_id,
                 routing_metadata=routing_metadata,
@@ -731,8 +755,10 @@ class SmartResponseAgent(BaseAgent):
                 part = MessagePart(text=text, turn_local=project_mode)
                 clean_history[-1] = last.model_copy(update={"parts": [*last.parts, part]})
 
-            if project_mode and clean_history and clean_history[-1].role == "user":
-                # The same anchor the main chat prepends, as this turn's first part after the owner's words.
+            if project_mode and clean_history and clean_history[-1].role == "user" and pilot_trace is None:
+                # The same anchor the main chat prepends, as this turn's first part after the owner's words. The
+                # project pilot sends none: its standing rules replace it (project_pm_concept.md, "What the pilot
+                # holds").
                 end_last_user_message(USER_TURN_SYSTEM_ANCHOR)
 
             # The external task queue (EXTERNAL_TASK_QUEUE_RFC §5.3, E2, D11): offered as the task specialist's intent on
@@ -753,6 +779,9 @@ class SmartResponseAgent(BaseAgent):
             offer_projects = self._offer_projects(message, project_tools, prompt_user_id, chat_place)
             offered, turned_off = await self._offered_intents(offer_external_tasks, prompt_user_id, offer_projects)
             tools = self._get_tool_declarations(offer_external_tasks, offered, turned_off)
+            if pilot_trace is not None:
+                # The guidance field of a delegated result is declared once, on the delegate tool (U6).
+                tools = [with_guidance_sentence(tools[0]), *tools[1:]]
             local_tools = None
             if skills:
                 tools.append(build_use_skill_tool_declaration())
@@ -795,7 +824,7 @@ class SmartResponseAgent(BaseAgent):
             # Every path, interactive or not (D2, D5): background writes are labelled with their origin, not
             # forbidden. Outside `if skills:` — a skills-store failure must not take the workspace away (§7.1).
             if self.workspace_service and prompt_user_id:
-                tools.append(build_workspace_tool_declaration())
+                tools.append(build_workspace_tool_declaration(playbook=pilot_trace is not None))
                 local_tools = dict(local_tools or {})
                 local_tools[WORKSPACE_TOOL] = make_workspace_handler(
                     self.workspace_service,
@@ -806,12 +835,15 @@ class SmartResponseAgent(BaseAgent):
                         skills=tuple((s.name, s.body) for s in skills),
                         notes=tuple(n for n in agent_notes if isinstance(n, dict)),
                     ),
+                    playbook=pilot_trace is not None,
                 )
 
-            if project and (turn_parts or project.has_skill):
+            note_pointers = pilot.note_pointer_block(pilot_trace) if pilot and pilot_trace is not None else ""
+            if project and (turn_parts or project.has_skill or note_pointers):
                 # The per-turn parts end the last user message, keyed: the system prompt and the history before
-                # stay the same between turns (PROJECT_CHANNELS_RFC §5.3). In memory only, never stored.
-                header = project_turn_note_header(project.slug, has_skill=project.has_skill)
+                # stay the same between turns (PROJECT_CHANNELS_RFC §5.3). In memory only, never stored. The project
+                # pilot's selected pointers ride it (U5).
+                header = project_turn_note_header(project.slug, has_skill=project.has_skill, pointers=note_pointers)
                 end_last_user_message(keyed_header(header, turn_parts, turn_key))
 
             # The project's inbox (PROJECT_INBOX_RFC §4.6): what other places handed to it, held for this owner turn by
@@ -841,7 +873,9 @@ class SmartResponseAgent(BaseAgent):
                 # The daily email review in a workroom: the emails are this run's input, after the own words (§5.3).
                 end_last_user_message(email_block)
 
-            clean_history = self._with_turn_event(clean_history, message, turn_key, turn_local=project_mode)
+            clean_history = self._with_turn_event(
+                clean_history, message, turn_key, turn_local=project_mode,
+                pointers=pilot.event_pointer_block(pilot_trace) if pilot and pilot_trace is not None else "")
 
             response_schema = self._response_schema_for(project_full=history_window == HISTORY_WINDOW_FULL)
             prefix: Optional["ProjectPrefix"] = None
@@ -860,11 +894,27 @@ class SmartResponseAgent(BaseAgent):
                 system_prompt, tools, response_schema = prefix.system_prompt, prefix.tool_list(), prefix.schema()
                 local_tools = self._prefix_local_tools(tools, local_tools, skills, clean_history)
 
+            request_history = clean_history
+            pilot_hooks: Dict[str, Any] = {}
+            if pilot is not None and pilot_trace is not None and project is not None:
+                # The project pilot places the pointed entries' bodies after every turn-local part, as a synthetic
+                # workspace view (U4); the stored tool activity below starts at len(clean_history), so it keeps them.
+                workspace_handler = (local_tools or {}).get(WORKSPACE_TOOL)
+                placement = await pilot.place(
+                    workspace_handler, prompt_user_id or "", project.slug, project.generation,
+                    [*pilot_trace.note_pointers, *pilot_trace.event_pointers], pilot_trace)
+                request_history = [*clean_history, *placement.messages]
+                trace, guided = pilot_trace, pilot
+
+                async def result_guidance(tc: Any, tr: Any) -> Any:
+                    return await guided.result_guidance(trace, workspace_handler, tc, tr)
+                pilot_hooks["result_guidance"] = result_guidance
+
             engine = DelegationEngine(self.coordinator)
             base_request = LLMRequest(
                 model_name=eff.ctx.model_name,
                 system_instruction=system_prompt,
-                messages=clean_history,
+                messages=request_history,
                 tools=tools,
                 response_schema=response_schema,
                 thinking=eff.thinking_effort,
@@ -905,6 +955,7 @@ class SmartResponseAgent(BaseAgent):
                 use_turn_clock=True,
                 turn_key=turn_key,
                 offered_intents=frozenset(item["name"] for item in offered),
+                **pilot_hooks,
             )
 
             if delegation_result.failed:
@@ -997,6 +1048,8 @@ class SmartResponseAgent(BaseAgent):
                     "💾 [SmartResponseAgent] history_contexts set: %s",
                     {k: len(v) for k, v in delegation_result.history_contexts.items()}
                 )
+            if pilot is not None and pilot_trace is not None:
+                await pilot.commit(pilot_trace, smart_response.text)
 
             return AgentResponse.success(
                 task_id=message.task_id,
@@ -1018,6 +1071,9 @@ class SmartResponseAgent(BaseAgent):
                 agent_id=self.agent_id,
                 error=f"Smart response failed: {str(e)}"
             )
+        finally:
+            if pilot is not None and pilot_trace is not None:
+                pilot.end(pilot_trace)   # a turn that did not commit reaches the trace sink uncommitted
 
     @staticmethod
     def _prefix_local_tools(tools: List[Dict[str, Any]], local_tools: Optional[Dict[str, Any]], skills: list,
@@ -1047,16 +1103,24 @@ class SmartResponseAgent(BaseAgent):
 
     @staticmethod
     def _with_turn_event(history: List[Message], message: AgentMessage, turn_key: str, *,
-                         turn_local: bool = False) -> List[Message]:
+                         turn_local: bool = False, pointers: str = "") -> List[Message]:
         """The event a code-started run reports (`TurnEvent`, set only by `notify`): one more part at the end of the
         last user message, its header keyed with this attempt's key and its lines outside the key. Turn-local: it
         is added to the request in memory and never stored; in project mode (`turn_local`) the part is marked so, after
-        the own words and outside the cached prefix (§5.3). No event, or no user message last: `history` as is."""
+        the own words and outside the cached prefix (§5.3). No event, or no user message last: `history` as is.
+
+        `pointers` (the project pilot's code-event pointers, U5) go on lines after the event's header, inside the key;
+        with no event they are a keyed part of their own."""
         event = TurnEvent.from_context(message.context)
-        if event is None or not history or history[-1].role != "user":
+        if not history or history[-1].role != "user" or (event is None and not pointers):
             return history
         last = history[-1]
-        part = MessagePart(text=keyed_header(event.header, list(event.lines), turn_key), turn_local=turn_local)
+        if event is None:
+            text = keyed_header(pointers, [], turn_key)
+        else:
+            header = f"{event.header}\n{pointers}" if pointers else event.header
+            text = keyed_header(header, list(event.lines), turn_key)
+        part = MessagePart(text=text, turn_local=turn_local)
         return [*history[:-1], last.model_copy(update={"parts": [*last.parts, part]})]
 
     def _offer_projects(self, message: AgentMessage, project_turn: bool, user_id: Optional[str],
@@ -1339,6 +1403,7 @@ def create_smart_response_agent(
     project_prompts: Optional["ProjectPromptService"] = None,
     project_texts: Optional["ProjectTextService"] = None,
     project_management: Optional["ProjectManagementService"] = None,
+    playbook_pilot: Optional["PlaybookPilot"] = None,
 ) -> SmartResponseAgent:
     """Factory function to create SmartResponseAgent."""
     agent_id = f"smart_response_agent_{user_id}" if user_id else "smart_response_agent"
@@ -1379,5 +1444,6 @@ def create_smart_response_agent(
         project_prompts=project_prompts,
         project_texts=project_texts,
         project_management=project_management,
+        playbook_pilot=playbook_pilot,
     )
 

@@ -1,0 +1,9 @@
+agent_id: playbook_selector
+blueprint_id: playbook_selector_v1
+tokens:
+  PROTOCOL_PLAYBOOK_SELECTOR:
+    non_overridable: true
+    order: 10
+  OUTPUT_FORMAT_PLAYBOOK_SELECTOR:
+    non_overridable: true
+    order: 20

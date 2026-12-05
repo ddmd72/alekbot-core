@@ -1072,6 +1072,9 @@ class WorkspaceCall:
     # at a middle line valid, and nothing else (D18).
     line_known: Mapping[str, int] = field(default_factory=dict)
     references: WorkspaceReferences = field(default_factory=WorkspaceReferences)
+    # The run may read the read-only `playbook/` root (the project pilot's project turns, `domain/playbook.py`); False:
+    # a `playbook/` path is refused by the path rule as before.
+    playbook: bool = False
 
 
 @dataclass(frozen=True)

@@ -6,6 +6,11 @@ result reports. `run` never raises for a rule, a conflict, a missing file or a s
 `Tool note:` result (§7.5). Every command writes exactly one `[Workspace]` line (§16) — a failed mutation at WARNING, a
 store error at ERROR, everything else at INFO. Content is never logged.
 
+The project pilot's playbook (`domain/playbook.py`) is served as a read-only `playbook/` root when composition gives a
+tree (`playbook`) and the call opts in (`WorkspaceCall.playbook`, the pilot's project turns): `view` of a file shows the
+entry, `view` of a folder its listing and its `index.md`, `grep` searches it; any other command naming a `playbook/`
+path is refused (`read_only`). Served before the path rule, which stays as it is (`FOLDERS` holds no `playbook/`).
+
 A project's registry (PROJECT_CHANNELS_RFC §5.7) is checked when create, str_replace or insert writes it: every line the
 write brings must read as a record by the fold's own reader (`project_registry.check_written_lines`), or the write is
 refused naming the lines. Which path is a registry is the project's to say (`registry_ledger`, given by composition:
@@ -20,6 +25,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping,
 
 from ..domain import drive_ref
 from ..domain.exceptions import EmailFileNotTransferable, WorkspaceConflict, WorkspaceFileTooLarge, WorkspaceRefused
+from ..domain.playbook import Playbook, PlaybookFile, is_playbook_path, playbook_path
 from ..domain.project_registry import check_written_lines
 from ..domain.project_template import LedgerFile
 from ..domain.untrusted_text import EXTERNAL_REMINDER, EXTERNAL_TAG, wrap_untrusted
@@ -149,13 +155,22 @@ class WorkspaceService:
         file_conversion: Optional["FileConversionService"] = None,
         nonce: Callable[[], str] = _nonce,
         registry_ledger: Optional[RegistryLedger] = None,
+        playbook: Optional[Playbook] = None,
     ) -> None:
         self._store = store
+        # The pilot's read-only `playbook/` root (module docstring). None → no playbook path is served.
+        self._playbook = playbook
         self._nonce = nonce
         # Copy sources from chat uploads and delivered documents (§7.3 copy). None → such copies are refused.
         self._file_conversion = file_conversion
         # Which path is a project's registry (module docstring). None → no write is checked.
         self._registry_ledger = registry_ledger
+
+    def with_playbook(self, playbook: Playbook) -> "WorkspaceService":
+        """The same service (store, copy sources, nonce, registry ledger) that also serves `playbook` (composition, when
+        the project pilot is on)."""
+        return WorkspaceService(self._store, self._file_conversion, self._nonce, self._registry_ledger,
+                                playbook=playbook)
 
     async def run(self, call: WorkspaceCall, command: str, args: Mapping[str, Any]) -> WorkspaceResult:
         started = time.monotonic()
@@ -184,6 +199,10 @@ class WorkspaceService:
     async def _dispatch(
         self, call: WorkspaceCall, command: str, args: Mapping[str, Any], log: _LogFields,
     ) -> WorkspaceResult:
+        if call.playbook and self._playbook is not None:
+            served = self._playbook_command(self._playbook, command, args, log)
+            if served is not None:
+                return served
         if command == "view":
             return await self._view(call, args, log)
         if command == "history":
@@ -230,6 +249,85 @@ class WorkspaceService:
             return text
         return wrap_untrusted(text, nonce=self._nonce(), store="workspace", ref=f"{WORKSPACE_REF_PREFIX}{path}",
                               label=path)
+
+    # -- the read-only playbook root ---------------------------------------------------------------------------
+
+    def _playbook_command(self, playbook: Playbook, command: str, args: Mapping[str, Any],
+                          log: _LogFields) -> Optional[WorkspaceResult]:
+        """The answer to a command that names a `playbook/` path; None when it names none (the usual commands run)."""
+        if command == "view" and is_playbook_path(args.get("path")):
+            return self._view_playbook(playbook, playbook_path(args.get("path")), args, log)
+        if command == "grep" and is_playbook_path(args.get("path")):
+            return self._grep_playbook(playbook, args, log)
+        named = [args.get(key) for key in ("path", "new_path") if is_playbook_path(args.get(key))]
+        if not named:
+            return None
+        log.path = playbook_path(named[0])
+        if command == "history":
+            raise WorkspaceRefused(f"{log.path} is in the read-only playbook, which keeps no versions; view it",
+                                   reason="read_only")
+        raise WorkspaceRefused(f"{log.path} is in the read-only playbook: view and grep read it, nothing changes it",
+                               reason="read_only")
+
+    def _view_playbook(self, playbook: Playbook, path: str, args: Mapping[str, Any],
+                       log: _LogFields) -> WorkspaceResult:
+        log.path = path
+        if path.endswith("/"):
+            if not playbook.is_folder(path):
+                raise WorkspaceRefused(f"{path} is not a folder of the playbook; view playbook/ lists it",
+                                       reason="not_found")
+            entries = [WorkspaceEntry(path=f.path, generation=0, size=len(f.text.encode("utf-8")),
+                                      updated=playbook.updated, origin="background:playbook")
+                       for f in playbook.files_under(path)]
+            parts = [render_listing(path, entries, args.get("depth"))]
+            index = playbook.index_of(path)
+            if index is not None:
+                parts += ["", *self._playbook_file_view(index, {})]
+            return WorkspaceResult(text="\n".join(parts))
+        entry = playbook.get(path)
+        if entry is None:
+            raise WorkspaceRefused(f"{path} is not in the playbook; view playbook/ lists its entries",
+                                   reason="not_found")
+        log.nbytes = len(entry.text.encode("utf-8"))
+        return WorkspaceResult(text="\n".join(self._playbook_file_view(entry, args)))
+
+    def _playbook_file_view(self, entry: PlaybookFile, args: Mapping[str, Any]) -> List[str]:
+        """A playbook file as `view` shows it: a neutral header (path, version, lines, size, read-only), then the text
+        window (or a long file's outline) as any workspace file's."""
+        if not entry.is_index:
+            # An entry always reads as its named tag around its text (owner's form, 2026-12-05).
+            return [f"<{entry.tag}>", entry.text.rstrip("\n"), f"</{entry.tag}>"]
+        size = len(entry.text.encode("utf-8"))
+        header = (f"[workspace:{entry.path} · version {entry.version} · {_lines(entry.text)} · {format_size(size)}"
+                  " · read-only]")
+        return [header, *self._body(entry.path, entry.text, size, args)]
+
+    def _grep_playbook(self, playbook: Playbook, args: Mapping[str, Any], log: _LogFields) -> WorkspaceResult:
+        pattern = str(args.get("pattern") if args.get("pattern") is not None else "")
+        if not pattern:
+            raise WorkspaceRefused("grep needs a pattern: the text to search for", reason="pattern")
+        if len(pattern) > GREP_MAX_PATTERN_CHARS:
+            raise WorkspaceRefused(
+                f"pattern is {len(pattern)} characters; at most {GREP_MAX_PATTERN_CHARS}. Search for a shorter part of it",
+                reason="pattern",
+            )
+        path = playbook_path(args.get("path"))
+        log.path = path
+        try:
+            matcher = compile_line_matcher(
+                pattern, regex=parse_flag(args.get("regex")), ignore_case=parse_flag(args.get("ignore_case")),
+            )
+        except InvalidPattern as e:
+            raise WorkspaceRefused(str(e), reason="pattern") from e
+        scope = playbook.files_under(path)
+        if not scope:
+            raise WorkspaceRefused(f"{path} is not in the playbook; view playbook/ lists its entries",
+                                   reason="not_found")
+        files = [(f.path, f.text) for f in scope]
+        text, matches = render_grep(pattern, path, files, matcher, context=parse_context(args.get("context")),
+                                    files_only=parse_flag(args.get("files_only")))
+        log.files, log.matches = len(files), matches
+        return WorkspaceResult(text=text)
 
     # -- view / history ----------------------------------------------------------------------------------------
 

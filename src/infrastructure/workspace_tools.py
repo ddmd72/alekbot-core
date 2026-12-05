@@ -13,6 +13,7 @@ import asyncio
 from typing import TYPE_CHECKING, Any, Dict, Mapping, Optional, Set
 
 from ..domain.llm import ToolCall
+from ..domain.playbook import WORKSPACE_PLAYBOOK_SENTENCE
 from ..domain.workspace import (
     COMMANDS,
     MAX_PATH_CHARS,
@@ -60,12 +61,13 @@ _DESCRIPTION = (
 )
 
 
-def build_workspace_tool_declaration() -> Dict[str, Any]:
+def build_workspace_tool_declaration(playbook: bool = False) -> Dict[str, Any]:
     """Flat, liberal input (§7.2): only `command` is required, no unions, limits stated in prose and enforced in code
-    (decisions/mcp_tool_schema_liberal_input.md)."""
+    (decisions/mcp_tool_schema_liberal_input.md). `playbook`: the project pilot's turns, whose handler serves the
+    read-only `playbook/` root; the description then names it (one sentence)."""
     return {
         "name": WORKSPACE_TOOL,
-        "description": _DESCRIPTION,
+        "description": f"{_DESCRIPTION} {WORKSPACE_PLAYBOOK_SENTENCE}" if playbook else _DESCRIPTION,
         "parameters": {
             "type": "object",
             "properties": {
@@ -81,7 +83,9 @@ def build_workspace_tool_declaration() -> Dict[str, Any]:
                     "type": "string",
                     "description": (
                         "Workspace path: lowercase letters, digits, - _ . and /, starting "
-                        "with projects/, references/, scratch/ or binary_files/, with a file extension, "
+                        + ("with projects/, references/, scratch/, binary_files/ or (view and grep only) playbook/, "
+                           if playbook else "with projects/, references/, scratch/ or binary_files/, ")
+                        + "with a file extension, "
                         f"at most {MAX_PATH_CHARS} characters. For view, history and grep also a folder (projects/) or \"\" for the whole workspace. "
                         "For copy: the destination."
                     ),
@@ -217,8 +221,10 @@ def make_workspace_handler(
     fire_key: Optional[str],
     references: WorkspaceReferences,
     session: Optional[WorkspaceSession] = None,
+    playbook: bool = False,
 ) -> LocalToolHandler:
-    """Build per execution attempt; `session` is injectable for tests only."""
+    """Build per execution attempt; `session` is injectable for tests only. `playbook`: the run may read the read-only
+    `playbook/` root (the project pilot's project turns, `WorkspaceCall.playbook`)."""
     state = session if session is not None else WorkspaceSession()
 
     async def mutate(call: WorkspaceCall, command: str, args: Mapping[str, Any]) -> WorkspaceResult:
@@ -249,7 +255,7 @@ def make_workspace_handler(
             call = WorkspaceCall(
                 user_id=user_id, origin=origin, fire_key=fire_key, known=dict(state.generations),
                 line_known=dict(state.line_generations),
-                references=references,
+                references=references, playbook=playbook,
             )
             if command in MUTATING_COMMANDS:
                 task = asyncio.ensure_future(mutate(call, command, args))

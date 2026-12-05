@@ -21,6 +21,8 @@ about:
   src/services/project_text_service.py
   src/composition/project_setup.py
   src/skills/projects/
+  src/skills/playbook/
+  src/infrastructure/playbook_pilot.py
 -->
 # Project channels
 
@@ -145,6 +147,18 @@ Help for the owner lives in the user guide's Projects section, step by step with
 project command with the word for help answers in any chat, Telegram included, with the short list of the commands and
 a link to that section on the guide's page; asked in words, in a project's channel too, the assistant answers from the
 same guide.
+
+## How the assistant leads the project (playbook pilot)
+
+In a pilot, the assistant leads the project from a small playbook: short guidance notes, one for each kind of moment
+that comes up in project work, such as new work being added, a choice being handed over, a step being reported, a
+question about where things stand, a result coming back from a helper, or the first turn after a fold. On each of the
+owner's messages a quick, cheap pass picks the notes that fit the message, none, one or several, and the assistant reads
+them before it answers, as guidance and not as a script. The aim is that each turn takes what the owner brought as far
+as it can go now. What stays open is the assistant's to carry, and it sets a reminder so the item comes back on its
+date instead of waiting for the owner to ask. The notes are never kept in the conversation, so they add nothing to what
+the fold has to condense. The pilot is a switch for the whole service, not for one project, and it is off until the
+owner turns it on.
 
 ## Types and modules
 

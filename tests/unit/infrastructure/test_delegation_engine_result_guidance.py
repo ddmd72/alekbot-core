@@ -1,0 +1,83 @@
+"""The engine's `result_guidance` hook (the project pilot's): each tool result of a batch goes through it; the returned
+guidance rides beside the result as the declared field, the returned messages follow the batch's tool turn; no hook (or
+no guidance) changes nothing, with or without a turn key."""
+from unittest.mock import MagicMock
+
+import pytest
+
+from src.domain.agent import AgentResponse
+from src.domain.llm import LLMRequest, LLMResponse, Message, MessagePart, ToolCall
+from src.infrastructure.delegation_engine import DelegationEngine
+
+KEY = "lamp-orbit-fern"
+
+
+class _Coordinator:
+    def get_execution_mode(self, intent):
+        return None
+
+    async def handle_delegation(self, intent, query, context, calling_agent_id):
+        return AgentResponse.success(task_id="t", agent_id="x", result=f"result of {query}")
+
+
+def _calls(*queries):
+    return LLMResponse(text="", tool_calls=[ToolCall(name="delegate_to_specialist", thought_signature=f"toolu_{i}",
+                                                     args={"intent": "search_web", "query": q})
+                                            for i, q in enumerate(queries)])
+
+
+async def _run(script, **kw):
+    seen, queue = [], list(script)
+
+    async def call_llm(req, turn):
+        seen.append(req.model_copy(deep=True))
+        return queue.pop(0)
+
+    request = LLMRequest(model_name="m", messages=[Message(role="user", parts=[MessagePart(text="hi")])])
+    await DelegationEngine(_Coordinator()).execute(
+        call_llm=call_llm, base_request=request, context={}, max_turns=5, terminal_tool="deliver_response", **kw)
+    return seen
+
+
+def _responses(request):
+    return [p.tool_response["response"] for m in request.messages for p in m.parts if p.tool_response]
+
+
+def _after_tool_turn(request):
+    return request.messages[3:]
+
+
+NOTE = Message(role="model", parts=[MessagePart(text="placed")])
+
+
+@pytest.mark.parametrize("turn_key", [None, KEY])
+async def test_guidance_rides_beside_the_result_and_the_messages_follow_the_tool_turn(turn_key):
+    seen_calls = []
+
+    async def hook(tool_call, tool_result):
+        seen_calls.append((tool_call.args["query"], tool_result.result_str))
+        return f"guidance for {tool_call.args['query']}", [NOTE]
+
+    seen = await _run([_calls("felt"), LLMResponse(text="done")], result_guidance=hook, turn_key=turn_key)
+    [first] = _responses(seen[1])
+    assert seen_calls == [("felt", "result of felt")]
+    assert first["guidance"] == "guidance for felt" and "result of felt" in first["result"]
+    assert _after_tool_turn(seen[1]) == [NOTE]
+
+
+async def test_each_result_of_a_batch_is_guided_and_the_follow_ups_keep_the_batch_order():
+    async def hook(tool_call, tool_result):
+        query = tool_call.args["query"]
+        return (None if query == "a" else f"G-{query}"), [Message(role="model", parts=[MessagePart(text=query)])]
+
+    seen = await _run([_calls("a", "b"), LLMResponse(text="done")], result_guidance=hook)
+    a, b = _responses(seen[1])
+    assert "guidance" not in a and b["guidance"] == "G-b"
+    assert [m.parts[0].text for m in _after_tool_turn(seen[1])] == ["a", "b"]
+
+
+@pytest.mark.parametrize("turn_key", [None, KEY])
+async def test_without_a_hook_nothing_is_added(turn_key):
+    seen = await _run([_calls("felt"), LLMResponse(text="done")], turn_key=turn_key)
+    [response] = _responses(seen[1])
+    assert set(response) == {"result"} and _after_tool_turn(seen[1]) == []

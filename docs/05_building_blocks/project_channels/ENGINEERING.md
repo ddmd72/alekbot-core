@@ -66,6 +66,12 @@ covers:
   src/ports/project_inbox_port.py
   src/adapters/firestore_project_inbox.py
   src/skills/projects/
+  src/skills/playbook/
+  src/domain/playbook.py
+  src/adapters/filesystem_playbook_loader.py
+  src/agents/playbook_selector_agent.py
+  src/infrastructure/playbook_pilot.py
+  src/composition/playbook_pilot_setup.py
 -->
 # Project channels: engineering map
 
@@ -874,6 +880,53 @@ not the owner's primary answers `ANSWER_UNAVAILABLE_TURN` as before (a project's
 read, since a workroom is never the primary chat); an item's id holds its normalised text beside the checked quote
 (RFC §4.3), so two different items resting on one quote are two items and the same text sent twice in a turn is one.
 
+### 13. The playbook pilot (`PROJECT_PLAYBOOK_PILOT`)
+
+Decision record: `decisions/project_pm_playbook_pilot.md`. Off by default; on, every project channel of the service runs
+under it (no per-project switch). Off, every pilot object is `None` and every path runs as without it.
+
+- **Where it lives.** The tree `src/skills/playbook/` (an `index.md` per folder; `common/` entries for moments of any
+  project, `common/events/` entries code places on events, `area/` entries of one project type, `goal/` prose only, no
+  entries yet), loaded by `src/adapters/filesystem_playbook_loader.py` (a broken tree fails startup) into
+  `src/domain/playbook.py::Playbook`. The workspace tool reads it through a read-only `playbook/` root
+  (`WorkspaceService`, `workspace_tools.py`). Entries are guidance text, not skills. The engine is
+  `src/infrastructure/playbook_pilot.py::PlaybookPilot`; the selector `src/agents/playbook_selector_agent.py`; the wiring
+  `src/composition/playbook_pilot_setup.py::install_playbook_pilot`, which also drops the template skill from the project
+  block (`no_template_skill`) and gives each user's Smart a pilot copy holding that user's selector.
+- **A turn.** (1) `begin` records the run and its code events. (2) On an owner turn, `select` makes ONE selector call
+  over the group blocks of `common/` and of the project type's folder (agent `playbook_selector`; tokens
+  `PROTOCOL_PLAYBOOK_SELECTOR`, `OUTPUT_FORMAT_PLAYBOOK_SELECTOR`; strategy in `AgentContextBuilder`: OpenAI gpt-6-luna
+  at ECO with no reasoning, Claude fallback). Its input: the generation's earlier turns as history (owner messages and the
+  bot's answers, background answers labelled, never tool activity; read by `project_history_reader` through
+  `ProjectSessionService.load_session`), then the owner's message and the bot's last reply. A turn can be mixed: several
+  entries are as ordinary as one or none. (3) `place` puts a chosen entry's text into the request as a synthetic
+  workspace `view` once per generation (an entry already placed in this generation is not placed again), after every
+  turn-local part; the turn-local anchor names each entry ("read and additionally apply the instructions from <tag>"),
+  says it is a hint and not an algorithm, and carries a close-the-loop line. (4) `commit` on success (the ledger is
+  written only then) or `end` on any other outcome hands the turn's `PlaybookTrace` to the trace sink.
+- **Code events** (`EVENT_POINTERS`, `src/domain/playbook.py`): an outside worker's result (the run `notify` starts,
+  `WORKER_RESULT_RUN_ORIGIN`), a delegated specialist's result (`result_guidance`: the tool result carries a `guidance`
+  field naming entries, and an unplaced body is placed right after that tool turn; code writes the field, never the
+  data), and the first run of a higher generation than the process last saw (the first turn after a fold). They are never
+  chosen from the owner's words and ride the TurnEvent header.
+- **Smart's side.** The profile is `smart_project_pilot`: `PROTOCOL_PROJECT_STANDING_RULES` replaces
+  `PROTOCOL_PROJECT_LEAD`. See Smart orchestrator § Flows, 6.
+- **Never stored.** The anchor and the `guidance` field live only in the turn that carries
+  them. Stored tool activity keeps only its `Tool call:` / `Tool result:` lines (`project_tool_activity.py`).
+- **State** is in process memory under one `asyncio.Lock`, shared by every per-user copy: the ledger of placed
+  (path, hash) pairs per user, project and generation, the last generation seen, and the bot's last reply per project
+  (the selector's second input, kept on success). A fold starts a new generation with an empty ledger.
+- **Prompt cache.** Placements sit at the tail of the turn and the anchor is turn-local, so the cached prefix of earlier
+  turns is untouched. As before the pilot, the next turn re-writes the previous turn's tool activity, because the stored
+  form differs from the live one.
+- **Prompt documents** (`PROTOCOL_PROJECT_STANDING_RULES`, `PROTOCOL_PLAYBOOK_SELECTOR`, `OUTPUT_FORMAT_PLAYBOOK_SELECTOR`,
+  the blueprint `playbook_selector_v1`, the profiles `playbook_selector` and `smart_project_pilot`) ship by token upload
+  (`firestore_utils/snapshot_upload.py`), not by deploy: upload them before turning the knob on. Without the profile
+  `smart_project_pilot` every pilot turn fails its prompt build; without the token `PROTOCOL_PROJECT_STANDING_RULES`
+  the turn runs silently with no lead protocol; without the selector's documents the selector chooses nothing
+  (`[PlaybookSelector] prompt build failed`) and the turn runs on.
+- **Model-facing text** writes the owner without gendered pronouns (a writing convention, not checked by code).
+
 ## Invariants and traps
 
 - **One prefix per generation, whatever runs the request** (RFC §5.3,
@@ -964,6 +1017,9 @@ levers.
   (the default), the idle fold's delay follows the cache schedule (§ 10, point 2); set, it overrides it.
 - `PROJECT_CACHE_KEEPALIVE`: read at every call (`src/infrastructure/project_flags.py::cache_keepalive_enabled`); on
   unless `0`/`false`/`no`/`off`. Off, no owner turn schedules a ping and a ping already queued sends nothing.
+- `PROJECT_PLAYBOOK_PILOT`: read once when the graph is built (`src/infrastructure/project_flags.py::playbook_pilot_enabled`,
+  `src/composition/playbook_pilot_setup.py`); off unless `1`/`true`/`yes`/`on`; global for the service (§ 13). Set as a live
+  Cloud Run env override, not in `.env` or the cloudbuild substitutions; a change needs a new revision.
 - The cache lifetime class `long` of a project execution is not a knob (`decisions/prompt_cache_lifetime_class.md`).
 
 ## Where to start reading
@@ -976,5 +1032,6 @@ levers.
 - `src/agents/project_keepalive_agent.py::ProjectKeepaliveAgent` and `src/services/project_keepalive_task.py` — the cache
   keep-alive.
 - `src/services/project_command_service.py::ProjectCommandService` — `$project`.
+- `src/infrastructure/playbook_pilot.py::PlaybookPilot` and `src/composition/playbook_pilot_setup.py` — the playbook pilot.
 - `src/domain/project_spend.py` and `src/agents/base_agent.py::BaseAgent._flush_billing` — what a project costs.
 - `src/domain/project_composition.py::compose_template` — types and modules into a template.

@@ -1,0 +1,296 @@
+"""Smart's project-pilot path (`agents/core/smart_response_agent.py`): the owner's turn selects, the pointers ride the
+keyed turn note, the pointed entries are placed as a synthetic workspace `view` before the model is called, code events
+(a worker's result, the first run after a fold) ride the TurnEvent header, a delegated result gets the guidance field,
+and a failed turn leaves no ledger entry. Real Smart, real pilot, real workspace service serving the stub tree, the
+real project world of the prefix tests; only the model, the selector and the delegated specialist are scripted. Text
+constants are referred to by name; the stub tree's entries are the harness's, not the shipped texts."""
+from pathlib import Path
+from typing import Any, List
+
+import pytest
+
+from src.adapters.filesystem_playbook_loader import load_playbook
+from src.agents.core.smart_response_agent import SmartResponseAgent
+from src.domain.agent import AgentResponse, AgentStatus
+from src.domain.channel_binding import BINDING_KIND_PROJECT, ChannelBinding
+from src.domain.llm import USER_TURN_SYSTEM_ANCHOR
+from src.domain.playbook import GUIDANCE_FIELD_SENTENCE, POINTER_LINE, PlaybookTrace
+from src.domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, project_session_id
+from src.domain.project_turn_keys import PROJECT_EXECUTION_KEY, TOOL_ACTIVITY_METADATA_KEY
+from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
+from src.infrastructure.agent_coordinator import AgentCoordinator
+from src.infrastructure.playbook_pilot import PlaybookPilot
+from src.services.workspace_service import WorkspaceService
+from tests.support.scripted_llm import ScriptedLLM, text, tools
+from tests.support.tool_e2e import smart_message, smart_rig
+from tests.unit.agents.core.project_prefix_world import (
+    ACCOUNT, ANSWER, CHANNEL, OWN, ROOM, SLUG, USER, AccountPromptBuilder, PrefixWorld, Process, _Facts, _NoJobs,
+    _NoPlace, _ProjectTexts, _Skills,
+)
+from tests.unit.agents.core.turn_key_world import KEY
+from tests.unit.agents.test_project_keepalive_agent import Resolver
+from tests.support.denied_profile import coordinator_denying
+
+STUB = Path(__file__).resolve().parents[4] / "scripts" / "validation" / "playbook_pilot" / "stub_playbook"
+PLAYBOOK = load_playbook(STUB)
+COMMON, GOAL = "playbook/common/stub-common.md", "playbook/goal/stub-goal.md"
+WORKER, DELEGATED, FOLD = ("playbook/common/events/worker-result.md", "playbook/common/events/delegated-result.md",
+                           "playbook/common/events/after-fold.md")
+DELIVER = tools(("deliver_response", {"response": ANSWER}))
+
+
+def _line(path: str) -> str:
+    return POINTER_LINE.format(tag=PLAYBOOK.get(path).tag, path=path)
+
+
+class _Specialist(AgentCoordinator):
+    """The real coordinator's gates with the delegated specialist answered by a fixed result."""
+
+    async def handle_delegation(self, intent, query, context, calling_agent_id):
+        return AgentResponse.success(task_id="t", agent_id="specialist", result=f"specialist says: {query}")
+
+
+class _Selector:
+    def __init__(self, entries: List[str]) -> None:
+        self.entries, self.calls = entries, []
+
+    async def __call__(self, **kwargs: Any) -> List[str]:
+        self.calls.append(kwargs)
+        return list(self.entries)
+
+
+class _PilotProcess(Process):
+    """The prefix world's process whose Smart also holds the pilot and a workspace serving the playbook."""
+
+    def __init__(self, world: "_PilotWorld", pilot: PlaybookPilot) -> None:
+        super().__init__(world)
+        self.pilot, self.builders = pilot, []
+
+    def smart(self, llm) -> SmartResponseAgent:
+        w = self.world
+        builder = AccountPromptBuilder(w.account)
+        self.builders.append(builder)
+        return smart_rig(
+            llm, user_id=USER, prompt_builder=builder, session_store=w.reader,
+            resolver=Resolver(llm, w.provider, w.model, w.capabilities), user_timezone=w.zone,
+            coordinator=_Specialist(), repository=_Facts(w.account), skill_service=_Skills(w.account),
+            project_texts=_ProjectTexts(), project_management=_NoPlace(), long_turn_registry=_NoJobs(),
+            project_prompts=self.prompts, turn_key_source=lambda: KEY, playbook_pilot=self.pilot,
+            workspace_service=WorkspaceService(w.workspace).with_playbook(PLAYBOOK))
+
+
+class _PilotWorld(PrefixWorld):
+    """The prefix world with one scripted model per run, taken from `scripts` in order (default: just the answer)."""
+
+    def __init__(self, selector: _Selector, **pilot_kw: Any) -> None:
+        super().__init__()
+        self.traces: List[PlaybookTrace] = []
+        self.pilot = PlaybookPilot(PLAYBOOK, selector=selector, trace_sink=self.traces.append, **pilot_kw)
+        self.process = _PilotProcess(self, self.pilot)
+        self.scripts: List[List[Any]] = []
+        self.llms: List[ScriptedLLM] = []
+        self.responses: List[AgentResponse] = []
+
+    async def create(self) -> "_PilotWorld":
+        """The prefix world's project, of the `goal` type (the stub tree's type folder)."""
+        await self.sessions.create_project(USER, SLUG, "goal", self.setting, state_snapshot="Roof: open")
+        await self.store.set_bound_channel(USER, SLUG, ROOM)
+        await self.bindings.save(ChannelBinding(channel_id=ROOM, agent_type="project", intent="project",
+                                                created_by=USER, kind=BINDING_KIND_PROJECT, project_slug=SLUG))
+        await self.state.save_primary(USER, "slack", "D0PRIMARY")
+        return self
+
+    async def route_message(self, message, process=None):
+        llm = ScriptedLLM(self.scripts.pop(0) if self.scripts else [DELIVER])
+        response = await (process or self.process).smart(llm).execute(message)
+        assert response.status == AgentStatus.SUCCESS and llm.pending() == 0 and llm.unanswered == 0
+        self.llms.append(llm)
+        self.requests.append(llm.requests[0])
+        self.responses.append(response)
+        return response
+
+
+async def _world(entries=(COMMON, GOAL)) -> _PilotWorld:
+    selector = _Selector([e.removeprefix("playbook/") for e in entries])
+    world = _PilotWorld(selector)
+    world.selector = selector
+    return await world.create()
+
+
+def _carried_parts(request) -> List[str]:
+    """Every text part of the turn's own user message (the owner's words, the keyed note, the event part)."""
+    own = [m for m in request.messages if m.role == "user" and any(p.text for p in m.parts)][-1]
+    return [p.text for p in own.parts if p.text]
+
+
+def _carried(request) -> str:
+    return "\n".join(_carried_parts(request))
+
+
+def _results(request) -> List[str]:
+    return [p.tool_response["response"]["result"] for m in request.messages for p in m.parts if p.tool_response]
+
+
+def _viewed(request) -> List[str]:
+    return [p.tool_call.args["path"] for m in request.messages for p in m.parts
+            if p.tool_call and p.tool_call.name == "workspace"]
+
+
+class TestOwnersTurn:
+    async def test_pointers_ride_the_turn_note_and_the_entries_are_placed_before_the_model_runs(self):
+        world = await _world()
+        request = await world.owner_turn(OWN[0])
+        note = _carried(request)
+        assert _line(COMMON) in note and _line(GOAL) in note and "<system_note" in note   # inside the keyed note
+        assert _viewed(request) == [COMMON, GOAL]
+        results = _results(request)
+        assert results[0].startswith("<stub-common>") and results[1].startswith("<stub-goal>")
+        assert [m.role for m in request.messages[-2:]] == ["model", "user"]   # the placement comes last
+        assert [c["owner_message"] for c in world.selector.calls] == [OWN[0]]
+
+    async def test_the_pilot_profile_is_used_and_no_anchor_is_sent(self):
+        world = await _world()
+        request = await world.owner_turn(OWN[0])
+        agent_types = [c["agent_type"] for c in world.process.builders[0].calls]
+        assert agent_types == ["smart_project_pilot"]
+        assert USER_TURN_SYSTEM_ANCHOR not in _carried(request)
+
+    async def test_the_tools_name_the_playbook_and_the_guidance_field(self):
+        world = await _world()
+        request = await world.owner_turn(OWN[0])
+        by_name = {t["name"]: t for t in request.tools}
+        assert by_name["delegate_to_specialist"]["description"].endswith(GUIDANCE_FIELD_SENTENCE)
+        assert "playbook/" in by_name["workspace"]["description"]
+
+    async def test_the_stored_tool_activity_keeps_the_placement(self):
+        world = await _world()
+        await world.owner_turn(OWN[0])
+        activity = world.responses[0].metadata[TOOL_ACTIVITY_METADATA_KEY]
+        assert GOAL in activity and "<stub-goal>" in activity
+
+    async def test_the_next_turn_of_the_generation_points_again_but_places_nothing(self):
+        world = await _world()
+        await world.owner_turn(OWN[0])
+        request = await world.owner_turn(OWN[1])
+        assert _line(GOAL) in _carried(request)
+        assert _viewed(request) == []                  # no view this turn (a past turn's activity is one text)
+        assert world.traces[1].already_placed == [COMMON, GOAL] and world.traces[1].placed == []
+
+    async def test_the_selector_sees_the_bots_last_reply(self):
+        world = await _world()
+        await world.owner_turn(OWN[0])
+        await world.owner_turn(OWN[1])
+        assert world.selector.calls[1]["last_reply"] == "Roof first, then the door."
+
+    async def test_a_fold_starts_a_new_generation_with_its_event_and_places_again(self):
+        world = await _world(entries=())
+        await world.owner_turn(OWN[0])
+        await world.cut()
+        world.selector.entries = ["goal/stub-goal.md"]
+        request = await world.owner_turn(OWN[1])
+        assert _line(FOLD) in _carried(request)
+        assert _viewed(request)[-2:] == [FOLD, GOAL] or set(_viewed(request)) >= {FOLD, GOAL}
+        assert world.traces[1].events == ["fold"]
+
+    async def test_a_filtered_pointer_is_neither_carried_nor_placed(self):
+        selector = _Selector(["common/stub-common.md", "goal/stub-goal.md"])
+        world = _PilotWorld(selector, pointer_filter=lambda trace, path: path != COMMON)
+        await world.create()
+        request = await world.owner_turn(OWN[0])
+        assert _line(COMMON) not in _carried(request) and _viewed(request) == [GOAL]
+        assert world.traces[0].filtered == [COMMON]
+
+
+class TestCodeEvents:
+    async def test_a_workers_result_carries_its_pointer_on_the_header_and_selects_nothing(self):
+        world = await _world()
+        request = await world.run("external_task_delivery")
+        assert _line(WORKER) in _carried(request)
+        assert world.selector.calls == []                                 # not the owner's turn
+        assert world.traces[0].events == ["worker_result"] and world.traces[0].owner_turn is False
+        assert "<worker-result>" in "".join(_results(request))
+
+    async def test_a_background_run_without_an_event_changes_nothing(self):
+        world = await _world()
+        request = await world.run("project_reminder")
+        assert _viewed(request) == [] and world.traces[0].events == []
+
+
+    async def test_pointers_join_the_header_of_a_run_that_already_carries_an_event(self):
+        world = await _world(entries=())
+        await world.owner_turn(OWN[0])
+        await world.cut()
+        request = await world.run("draft_event")                           # a TurnEvent header, and the fold's pointer
+        carried = _carried(request)
+        assert _line(FOLD) in carried and world.traces[1].events == ["fold"]
+        part = next(t for t in _carried_parts(request) if _line(FOLD) in t)
+        assert part.index(_line(FOLD)) < part.index("</system_note>") < part.index("rules.md")   # inside the header
+        assert "rules.md: the roof comes first" in carried
+
+
+class TestDelegatedResult:
+    async def test_the_result_carries_the_guidance_field_and_the_body_is_placed_after_it(self):
+        world = await _world(entries=())
+        world.scripts.append([tools(("delegate_to_specialist", {"intent": "search_web", "query": "felt price"})),
+                              DELIVER])
+        await world.owner_turn(OWN[2])
+        second = world.llms[0].requests[1]
+        [response] = [p.tool_response["response"] for m in second.messages for p in m.parts
+                      if p.tool_response and p.tool_response["name"] == "delegate_to_specialist"]
+        assert response["result"].endswith("specialist says: felt price") or "felt price" in response["result"]
+        assert _line(DELEGATED) in response["guidance"]
+        assert _viewed(second)[-1] == DELEGATED and "<delegated-result>" in _results(second)[-1]
+        assert world.traces[0].guidance == [("search_web", [DELEGATED])]
+
+    async def test_the_guidance_pointer_is_not_stored_with_the_turn(self):
+        world = await _world(entries=())
+        world.scripts.append([tools(("delegate_to_specialist", {"intent": "search_web", "query": "felt price"})),
+                              DELIVER])
+        await world.owner_turn(OWN[2])
+        activity = world.responses[0].metadata[TOOL_ACTIVITY_METADATA_KEY]
+        assert "felt price" in activity and _line(DELEGATED) not in activity
+
+
+class TestTraceAndLedger:
+    async def test_a_successful_turn_commits_its_trace(self):
+        world = await _world()
+        await world.owner_turn(OWN[0])
+        [trace] = world.traces
+        assert (trace.committed, trace.ended, trace.owner_turn, trace.slug) == (True, True, True, SLUG)
+
+    async def test_a_failed_turn_ends_uncommitted_and_leaves_no_ledger_entry(self):
+        world = await _world()
+        message = _owner_message(world, OWN[0], 1)
+        llm = ScriptedLLM([RuntimeError("provider down")] * 6)
+        response = await world.process.smart(llm).execute(message)
+        assert response.status != AgentStatus.SUCCESS
+        [trace] = world.traces
+        assert (trace.committed, trace.ended) == (False, True)
+        request = await world.owner_turn(OWN[1])                          # the retry places the entries again
+        assert _viewed(request) == [COMMON, GOAL]
+
+    async def test_without_a_pilot_a_project_turn_is_as_before(self):
+        world = await _world()
+        process = Process(world)                                           # the prefix world's own, pilot-less
+        request = await world.owner_turn(OWN[0], process)
+        assert world.selector.calls == [] and _viewed(request) == [] and world.traces == []
+        assert USER_TURN_SYSTEM_ANCHOR in _carried(request)
+        assert _line(COMMON) not in _carried(request)
+
+
+def _owner_message(world: _PilotWorld, own: str, n: int):
+    return smart_message(
+        own, user_id=USER, account_id=ACCOUNT, session_id=CHANNEL, origin_platform="slack", origin_channel_id=ROOM,
+        metadata={"channel_type": "channel"},
+        **{HISTORY_SESSION_ID_KEY: project_session_id(USER, SLUG), HISTORY_WINDOW_KEY: HISTORY_WINDOW_FULL,
+           PROJECT_EXECUTION_KEY: world.setting.model_dump(mode="json"), TURN_ID_CONTEXT_KEY: f"{ROOM}:f{n}"})
+
+
+async def test_the_main_chat_never_runs_the_pilot():
+    world = await _world()
+    llm = ScriptedLLM([DELIVER])
+    message = smart_message("hello there", user_id=USER, account_id=ACCOUNT, session_id=f"{USER}:D0MAIN")
+    response = await world.process.smart(llm).execute(message)
+    assert response.status == AgentStatus.SUCCESS
+    assert world.traces == [] and world.selector.calls == []
+    assert [c["agent_type"] for c in world.process.builders[0].calls] == ["smart"]

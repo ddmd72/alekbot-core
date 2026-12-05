@@ -1,0 +1,1 @@
+A Goal project has no entries of its own yet: its moments (new work, a choice handed over, a planned step reported, a question about where things stand) come up in any project with a plan, and their entries live in common/.
