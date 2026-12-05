@@ -337,14 +337,17 @@ class FactProfileService:
         items = plan.items
         tally.scan = self._count(items)
 
+        derived = [item for item in items if self._rederives(item)]
+        # derive_profile is pure CPU per fact (a derivation bump re-derives every fact): off the event loop, in item order.
+        outcomes = dict(zip((id(i) for i in derived), await asyncio.to_thread(self._derive_all, derived, plan)))
         pending: List[_Pending] = []
         for item in items:
             if item.status in (ProfileStatus.FRESH, ProfileStatus.ABANDONED):
                 continue
             if item.is_directive:
                 pending.append(self._directive_write(item))
-            elif item.status is ProfileStatus.STALE_DERIVATION and item.answer is not None:
-                pending.append(self._derived_write(item, item.answer, plan))
+            elif id(item) in outcomes:
+                pending.append(self._derived_write(item, outcomes[id(item)]))
 
         targets = sorted((i for i in items if i.needs_call),
                          key=lambda i: (-i.fact.created_at.timestamp(), i.fact.id))
@@ -426,9 +429,18 @@ class FactProfileService:
         return _Pending(fact, _DIRECTIVE, fields,
                         outcome="rederived" if item.status is ProfileStatus.STALE_DERIVATION else "written")
 
-    def _derived_write(self, item: _Item, answer: ProfileAnswer, plan: _Plan) -> _Pending:
-        outcome = derive_profile(answer, item.fact.text, item.fact.metadata, plan.names, item.year, item.listed,
-                                 plan.answers, item.fact.lineage_id)
+    @staticmethod
+    def _rederives(item: _Item) -> bool:
+        """The item is re-derived from its stored answer, with no model call."""
+        return (item.status is ProfileStatus.STALE_DERIVATION and not item.is_directive and item.answer is not None)
+
+    @staticmethod
+    def _derive_all(items: List[_Item], plan: _Plan) -> List[DeriveOutcome]:
+        """The stored answer of each item derived against the fact. Blocking and pure: the caller runs it off the loop."""
+        return [derive_profile(item.answer, item.fact.text, item.fact.metadata, plan.names, item.year, item.listed,
+                               plan.answers, item.fact.lineage_id) for item in items if item.answer is not None]
+
+    def _derived_write(self, item: _Item, outcome: DeriveOutcome) -> _Pending:
         if outcome.redo_reason is not None:
             return self._failure(item, outcome.profile.profile_drops)
         return _Pending(item.fact, _REDERIVED, self._rederived_fields(outcome.profile, item.derivation),

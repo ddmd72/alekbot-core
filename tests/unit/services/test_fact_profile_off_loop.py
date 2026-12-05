@@ -11,7 +11,7 @@ from src.services import fact_profile_service as service_module
 from tests.support.fact_kit import ACC
 from tests.unit.services.test_fact_profile_answers_step import Answers
 from tests.unit.services.test_fact_profile_cards_step import Cards, maria
-from tests.unit.services.test_fact_profile_service import World, ok
+from tests.unit.services.test_fact_profile_service import World, fid, ok
 
 FACTS = ["Maria Doe likes tea", "Taras Melnyk works in Lviv"]
 
@@ -28,7 +28,7 @@ def threads(monkeypatch) -> Dict[str, List[int]]:
             return real(*args, **kwargs)
         monkeypatch.setattr(service_module, name, wrapper)
 
-    for name in ("named_people", "classify_profile", "open_points", "build_person_cards_counted"):
+    for name in ("named_people", "classify_profile", "open_points", "build_person_cards_counted", "derive_profile"):
         record(name)
     return seen
 
@@ -47,3 +47,21 @@ async def test_planning_open_points_and_cards_run_in_a_worker_thread(threads):
     for name in ("named_people", "classify_profile", "open_points", "build_person_cards_counted"):
         assert threads[name], f"{name} never ran"
         assert loop_thread not in threads[name], f"{name} ran on the event loop"
+
+
+async def test_a_rederivation_of_stored_answers_runs_in_a_worker_thread(threads):
+    world = World()
+    for text in FACTS:
+        await world.seed(text)
+        world.profiler.replies[text] = ok(maria())
+    await world.profile_everything()
+    for text in FACTS:
+        world.docs[fid(text)]["profile_derivation"] = "old"
+    threads.clear()
+    loop_thread = threading.get_ident()
+
+    run = await world.run()
+
+    assert (run.rederived, run.written, run.called) == (2, 2, 0) and not run.error
+    assert threads["derive_profile"] and loop_thread not in threads["derive_profile"]
+    assert all(world.docs[fid(text)]["profile_derivation"] == world.derivation() for text in FACTS)
