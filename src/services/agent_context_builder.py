@@ -38,6 +38,15 @@ class AgentProviderStrategy:
             "required_capabilities": ["fast_inference"],
             "fallback": "gemini"
         },
+        # The project pilot's selectors: RouterAgent's providers (one structured JSON reply, schema enforced natively).
+        "playbook_selector": {
+            # gpt-6-luna at ECO without reasoning (owner, 2026-12-05: the selector lab put it first — clean on chat
+            # turns, no failed calls); Haiku is the fallback.
+            "default_provider": "openai",
+            "allowed_providers": ["openai", "claude", "gemini", "grok"],
+            "required_capabilities": ["fast_inference"],
+            "fallback": "claude"
+        },
         "quick": {
             "default_provider": "claude",
             "allowed_providers": ["grok", "gemini", "claude", "openai"],

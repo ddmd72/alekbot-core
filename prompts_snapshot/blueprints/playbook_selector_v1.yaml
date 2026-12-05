@@ -1,0 +1,5 @@
+blueprint_id: playbook_selector_v1
+class_order:
+- protocols
+- output_format
+outer_class: PlaybookSelectorAgent extends Agent

@@ -1,0 +1,165 @@
+"""The pilot's composition (`composition/playbook_pilot_setup.py`, `infrastructure/project_flags.py`): the knob read
+once, off by default and then nothing is touched; on, the tree is loaded and installed, the workspace serves the
+playbook root, the project block carries no template skill and each user's Smart gets a pilot with its own selector."""
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from src.composition.playbook_pilot_setup import install_playbook_pilot, playbook_skill_source, user_playbook_pilot
+from src.domain.exceptions import PlaybookError
+from src.domain.workspace import WorkspaceCall
+from src.infrastructure.playbook_pilot import PlaybookPilot
+from src.infrastructure.project_flags import playbook_pilot_enabled
+from src.services.workspace_service import WorkspaceService
+from tests.support.scripted_llm import ScriptedLLM, execution_context, text
+from tests.unit.agents.test_playbook_selector_agent import _Builder
+from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
+
+STUB = Path(__file__).resolve().parents[3] / "scripts" / "validation" / "playbook_pilot" / "stub_playbook"
+KNOB = "PROJECT_PLAYBOOK_PILOT"
+
+
+@pytest.mark.parametrize("value, enabled", [
+    (None, False), ("", False), ("0", False), ("false", False), ("off", False), ("2", False),
+    ("1", True), ("true", True), (" YES ", True), ("On", True),
+])
+def test_the_knob_is_off_unless_set_to_a_true_word(monkeypatch, value, enabled):
+    monkeypatch.delenv(KNOB, raising=False)
+    if value is not None:
+        monkeypatch.setenv(KNOB, value)
+    assert playbook_pilot_enabled() is enabled
+
+
+class TestInstall:
+    def test_off_touches_nothing(self, monkeypatch):
+        monkeypatch.delenv(KNOB, raising=False)
+        service = WorkspaceService(InMemoryWorkspaceStore())
+        container = SimpleNamespace(workspace_service=service, playbook_pilot=None)
+        assert install_playbook_pilot(container, STUB) is None
+        assert container.workspace_service is service and container.playbook_pilot is None
+
+    async def test_on_installs_the_pilot_and_a_workspace_that_serves_the_playbook(self, monkeypatch):
+        monkeypatch.setenv(KNOB, "1")
+        container = SimpleNamespace(workspace_service=WorkspaceService(InMemoryWorkspaceStore()), playbook_pilot=None)
+        bundle = install_playbook_pilot(container, STUB)
+        assert container.playbook_pilot is bundle.pilot and bundle.pilot.playbook is bundle.playbook
+        result = await container.workspace_service.run(
+            WorkspaceCall(user_id="usr-1", origin="chat", fire_key=None, playbook=True), "view",
+            {"path": "playbook/goal/stub-goal.md"})
+        assert result.text.startswith("<stub-goal>")
+
+    def test_on_without_a_workspace_still_installs_the_pilot(self, monkeypatch):
+        monkeypatch.setenv(KNOB, "true")
+        container = SimpleNamespace(workspace_service=None, playbook_pilot=None)
+        bundle = install_playbook_pilot(container, STUB)
+        assert container.workspace_service is None and container.playbook_pilot is bundle.pilot
+
+    def test_a_broken_tree_fails_startup(self, monkeypatch, tmp_path):
+        monkeypatch.setenv(KNOB, "1")
+        (tmp_path / "stray.md").write_text("x")
+        with pytest.raises(PlaybookError):
+            install_playbook_pilot(SimpleNamespace(workspace_service=None, playbook_pilot=None), tmp_path)
+
+
+class TestSkillSource:
+    PROJECT = SimpleNamespace(template="goal", modules=[], record_id="usr-1:garden-shed")
+    PACKAGES = SimpleNamespace(skill_text=lambda template, modules: "the template procedure")
+
+    def test_the_pilot_carries_no_template_skill(self, monkeypatch):
+        monkeypatch.setenv(KNOB, "1")
+        bundle = install_playbook_pilot(SimpleNamespace(workspace_service=None), STUB)
+        assert playbook_skill_source(bundle, self.PACKAGES)(self.PROJECT) is None
+
+    def test_without_the_pilot_the_packages_text_stays(self):
+        assert playbook_skill_source(None, self.PACKAGES)(self.PROJECT) == ("the template procedure",) * 2
+
+
+class TestUserPilot:
+    def test_off_is_none(self):
+        assert user_playbook_pilot(None, None, None, _Builder(), "usr-1") is None
+
+    async def test_each_user_gets_a_copy_whose_selector_is_the_selector_agent(self):
+        llm = ScriptedLLM([text(json.dumps({"entries": ["goal/stub-goal.md"]}))])
+        built = []
+
+        class Context:
+            def build(self, agent_type, effective):
+                built.append((agent_type, effective))
+                return execution_context(llm, agent_type)
+
+        shared = PlaybookPilot(install_bundle().playbook)
+        effective = object()
+        copy = user_playbook_pilot(shared, Context(), effective, _Builder(), "usr-1")
+        assert copy is not shared and copy.playbook is shared.playbook
+        assert built == [("playbook_selector", effective)]
+        trace = await copy.begin(user_id="usr-1", slug="garden-shed", project_type="goal", generation=1,
+                                 run_origin="chat", owner_turn=True)
+        assert await copy.select(trace, "the step is done", account_id="acc-1") == ["playbook/goal/stub-goal.md"]
+        assert len(llm.requests) == 1                              # one call for both groups
+
+
+def install_bundle():
+    from src.adapters.filesystem_playbook_loader import load_playbook
+    return SimpleNamespace(playbook=load_playbook(STUB))
+
+
+class TestHistoryReader:
+    """The selector's history: the current generation's owner and background turns from the project store."""
+
+    @staticmethod
+    async def _world():
+        from src.adapters.firestore_project_store import FirestoreProjectStore
+        from src.domain.project import ProjectExecutionSetting
+        from src.domain.user import PerformanceTier
+        from src.services.project_session_service import ProjectSessionService
+        from tests.support.firestore_eval import EvalDb
+        store = FirestoreProjectStore(EvalDb(), "eval_projects")
+        sessions = ProjectSessionService(store, draw_key=lambda: "amber-falcon-river")
+        await sessions.create_project("u1", "demo-project", "demo-template", ProjectExecutionSetting(
+            provider="claude", tier=PerformanceTier.PERFORMANCE, thinking_effort="medium"))
+        return store, sessions
+
+    @staticmethod
+    async def _owner(sessions, n: int, text: str, answer: str, tools: str = "Tool call: workspace({})"):
+        started = await sessions.mark_owner_turn_start("u1", "demo-project")
+        await sessions.append_owner_turn("u1", "demo-project", turn_id=f"C0:{n}", started_at=started, text=text,
+                                         tool_activity=tools, answer=answer, prompt_tokens=10)
+
+    async def test_owner_and_background_turns_in_order_without_tool_activity_or_members(self):
+        from src.composition.playbook_pilot_setup import project_history_reader
+        from src.domain.playbook import PlaybookHistoryTurn
+        _, sessions = await self._world()
+        await self._owner(sessions, 1, "plan the week", "Monday: topic alpha", tools="SECRET TOOL RESULT")
+        await sessions.append_member_turn("u1", "demo-project", turn_id="C0:m", author_user_id="u2",
+                                          author_display_name="Member", text="member words", prompt_text="[Member] x")
+        await sessions.append_background_turn("u1", "demo-project", turn_id="reminder:1", text="reminder",
+                                              tool_activity="", answer="Topic beta starts now", prompt_tokens=None)
+        read = project_history_reader(sessions)
+        got = await read("u1", "demo-project")
+        assert got == [PlaybookHistoryTurn("plan the week", "Monday: topic alpha"),
+                       PlaybookHistoryTurn("", "Topic beta starts now")]
+        assert "SECRET" not in repr(got) and "member" not in repr(got)
+
+    async def test_only_the_current_generation_is_read(self):
+        from datetime import datetime, timezone
+        from src.composition.playbook_pilot_setup import project_history_reader
+        from src.domain.project import PendingFold, SessionCut
+        store, sessions = await self._world()
+        await self._owner(sessions, 1, "old words", "old answer")
+        await self._owner(sessions, 2, "kept words", "kept answer")
+        next_seq = (await sessions.load_session("u1", "demo-project")).project.session.next_seq
+        await store.save_pending_fold("u1", "demo-project", PendingFold(
+            fold_id="f1", generation=0, active_from_seq=next_seq, kept_seqs=[2], output={},
+            stored_at=datetime(2026, 11, 2, tzinfo=timezone.utc)))
+        assert await store.commit_cut("u1", "demo-project", SessionCut(
+            fold_id="f1", expected_generation=0, active_from_seq=next_seq, kept_seqs=[2]))
+        await self._owner(sessions, 3, "new words", "new answer")
+        got = await project_history_reader(sessions)("u1", "demo-project")
+        assert [(t.owner_text, t.answer) for t in got] == [("kept words", "kept answer"), ("new words", "new answer")]
+
+    async def test_a_missing_project_is_an_empty_history(self):
+        from src.composition.playbook_pilot_setup import project_history_reader
+        _, sessions = await self._world()
+        assert await project_history_reader(sessions)("u1", "missing") == []

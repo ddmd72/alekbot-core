@@ -72,12 +72,18 @@ class ToolResult:
     # Set when this call successfully dispatched an ASYNC intent (the coordinator returned only
     # an acknowledgement; the deliverable arrives later). Fed into DelegationResult.async_dispatches.
     async_intent: Optional[str] = None
+    # The declared guidance field of this result (the project pilot's pointers on a delegated result), set by the
+    # caller's `result_guidance` hook; `build_tool_turn` puts it beside `result`. None: no field.
+    guidance: Optional[str] = None
 
 
 DELEGATE_TOOL_NAME = "delegate_to_specialist"
 
 # A tool the calling agent serves itself (e.g. Smart's use_skill) — never goes to the coordinator.
 LocalToolHandler = Callable[[ToolCall], Awaitable[ToolResult]]
+# The caller's hook on each tool result of a batch whose results go back to the model (the project pilot): the
+# result's guidance field (None: none) and the messages to append after the batch's tool turn (a synthetic placement).
+ResultGuidance = Callable[[ToolCall, ToolResult], Awaitable[Tuple[Optional[str], List[Message]]]]
 
 
 @dataclass
@@ -456,8 +462,12 @@ class DelegationEngine:
         allow_delegation: bool = True,
         turn_key: Optional[str] = None,
         offered_intents: FrozenSet[str] = frozenset(),
+        result_guidance: Optional[ResultGuidance] = None,
     ) -> DelegationResult:
         """Run the delegation loop, wrapped in a ``delegation.loop`` tracing span.
+
+        ``result_guidance``: the caller's hook on each tool result fed back to the model (the project pilot's
+        guidance field and its placement); None (every caller but the pilot's Smart) changes nothing.
 
         ``offered_intents``: the intent names the caller's delegate tool offers; an intent name the model calls as a
         top-level tool is told to go through ``delegate_to_specialist`` only when it is in this set (no set, no hint).
@@ -490,6 +500,7 @@ class DelegationEngine:
                     turn_key=turn_key,
                     temp_files=temp_files,
                     offered_intents=offered_intents,
+                    result_guidance=result_guidance,
                 )
             finally:
                 _remove_temp_files(temp_files)
@@ -512,6 +523,7 @@ class DelegationEngine:
         turn_key: Optional[str] = None,
         temp_files: Optional[List[str]] = None,
         offered_intents: FrozenSet[str] = frozenset(),
+        result_guidance: Optional[ResultGuidance] = None,
     ) -> DelegationResult:
         """Run the delegation loop.
 
@@ -776,13 +788,22 @@ class DelegationEngine:
                     turn + 1, len(response.tool_calls), len(tool_results),
                     calling_agent_id,
                 )
+            follow_up: List[Message] = []
+            if result_guidance is not None:
+                guided = []
+                for tc, tr in zip(response.tool_calls, tool_results):
+                    guidance, extra = await result_guidance(tc, tr)
+                    guided.append(replace(tr, guidance=guidance) if guidance else tr)
+                    follow_up.extend(extra)
+                tool_results = guided
             if turn_key:
                 hygiene_hits = 0
                 turn_entries = []
                 for tc, tr in zip(response.tool_calls, tool_results):
                     clean, n = neutralize_system_tag(tr.result_str)
                     hygiene_hits += n
-                    turn_entries.append((tc, clean, tr.file_data))
+                    turn_entries.append((tc, clean, tr.file_data, tr.guidance) if tr.guidance
+                                        else (tc, clean, tr.file_data))
                 if hygiene_hits:
                     logger.warning(
                         "🔑 [DelegationEngine] system-tag neutralised in tool results: "
@@ -791,10 +812,11 @@ class DelegationEngine:
                     )
             else:
                 turn_entries = [
-                    (tc, tr.result_str, tr.file_data)
+                    (tc, tr.result_str, tr.file_data, tr.guidance) if tr.guidance else (tc, tr.result_str, tr.file_data)
                     for tc, tr in zip(response.tool_calls, tool_results)
                 ]
             history.extend(build_tool_turn(response, turn_entries))
+            history.extend(follow_up)
 
         # Max turns exhausted
         logger.warning(

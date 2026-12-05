@@ -1,0 +1,3 @@
+- `worker-result.md` — how to accept the work an outside worker returned and bring it to the owner as news about their project rather than a retold report; code places it on the run that a finished or failed task you handed over starts.
+- `delegated-result.md` — how to judge a specialist's work inside the turn, and send it back re-briefed when it falls short, before any conclusion reaches the owner; the guidance field of a specialist's result names it.
+- `after-fold.md` — how to keep the conversation continuous for the owner once its earlier turns were folded into the project's files; code places it on the first run after a fold.

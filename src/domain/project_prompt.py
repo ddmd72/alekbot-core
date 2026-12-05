@@ -11,7 +11,7 @@ Public interface:
     own_text(text) -> str                         # the project's own text made safe inside a `'''` value
     render_project_block(slug, skill_text, rules_text, state_snapshot, nonce, *, generation, recent_log="", title=None,
                          aliases=()) -> str
-    project_turn_note_header(slug, *, has_skill) -> str     # the text the provenance key wraps
+    project_turn_note_header(slug, *, has_skill, pointers="") -> str     # the text the provenance key wraps
 """
 import re
 from typing import List, Optional, Sequence
@@ -166,13 +166,17 @@ def render_project_block(slug: str, skill_text: str, rules_text: str, state_snap
     return "\n".join(lines)
 
 
-def project_turn_note_header(slug: str, *, has_skill: bool) -> str:
+def project_turn_note_header(slug: str, *, has_skill: bool, pointers: str = "") -> str:
     """The code-written heading of the turn note, the one text the provenance key wraps. It names the project and
     mentions the project skill only when the block holds one. A project turn carries no reminders and no facts found for
-    the message (the main chat's, PROJECT_CHANNELS_RFC §5.1), so it names none."""
+    the message (the main chat's, PROJECT_CHANNELS_RFC §5.1), so it names none. `pointers`: the project pilot's
+    playbook pointers for this turn (`domain.playbook.render_pointer_block`), on lines after the heading; empty, the
+    heading alone."""
     text = f"This turn's context (project {slug})."
     if has_skill:
         text += (" The procedure in force for this project is project_skill in your instructions, together with any "
                  "module procedure a system note in this conversation quoted as added since, and without any it quoted "
                  "as removed.")
+    if pointers:
+        text += "\n" + pointers
     return text

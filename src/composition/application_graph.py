@@ -50,6 +50,7 @@ from src.composition.notification_setup import Notifications, build_notification
 from src.composition.operations_setup import Operations, build_billing_agent, build_operations
 from src.composition.project_fold_setup import ProjectFold, build_project_fold
 from src.composition.project_keepalive_setup import ProjectKeepalive, build_project_keepalive
+from src.composition.playbook_pilot_setup import install_playbook_pilot, playbook_skill_source
 from src.composition.project_setup import (
     Projects,
     batch_size_source,
@@ -57,7 +58,6 @@ from src.composition.project_setup import (
     build_project_basis,
     build_projects,
     main_setting_source,
-    project_skill_source,
 )
 from src.services.project_close_reminders import ProjectCloseReminders
 from src.services.project_command_service import ProjectCommandService
@@ -249,9 +249,10 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     projects = build_projects(db_client, env_config, session_store=container.session_store, users=identity.user_repo,
                               whitelist=identity.whitelist_repo, task_queue=ops.task_queue, basis=project_basis)
     container.history_reader = projects.history_reader
+    pilot = install_playbook_pilot(container, sessions=projects.sessions)   # PROJECT_PLAYBOOK_PILOT, read once; off (None): every path as without it
     if container.workspace_store is not None:   # a project's rules live in the workspace
         container.project_prompts = ProjectPromptService(projects.store, container.workspace_store,  # §5.3: keyed
-            project_skill_source(projects.packages), nonce_key=boot.digest_key, prefixes=projects.prefixes)
+            playbook_skill_source(pilot, projects.packages), nonce_key=boot.digest_key, prefixes=projects.prefixes)
     coordinator = _build_coordinator(container, ops, billing_agent)
     job_registry, image_registry, video_registry = _build_generation_registries(
         config, boot.deploy_topology, ops.task_queue)

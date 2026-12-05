@@ -94,6 +94,9 @@ _DEFAULT_AGENT_TIERS: Dict[str, "PerformanceTier"] = {
     # manifest-registered, so
     # test_every_llm_agent_has_a_default_tier can't catch a missing entry here.
     "lelik_summarizer": PerformanceTier.ECO,
+    # The project pilot's selectors (alek-ops design project_pm_concept.md, "Pilot"): one short JSON choice per group
+    # before the owner's turn, on RouterAgent's pattern; not manifest-registered, so the tier is pinned here.
+    "playbook_selector": PerformanceTier.ECO,
     # Stays BALANCED for the agent as a whole — this tier serves the `search_web` intent,
     # which is genuine multi-angle research. Measured 2026-07-29 on real user queries
     # (scripts/websearch/ab_user_queries.py): ECO/nano was 3.7x cheaper but returned 6.0

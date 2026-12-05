@@ -81,6 +81,7 @@ from ..services.history_summary_service import HistorySummaryService
 from ..agents.core.router_agent import create_router_agent
 from ..agents.fact_query_slots_agent import FactQuerySlotsAgent
 from .fact_query_slots_setup import build_search_slots_agent, search_slots_model
+from .playbook_pilot_setup import user_playbook_pilot
 from ..agents.memory_search_agent import FactsMemoryAgent
 from ..agents.web_search_agent import WebSearchAgent
 from ..agents.web_search_light_agent import WebSearchLightAgent
@@ -217,6 +218,7 @@ class UserAgentFactory(AgentFactoryPort):
         self.project_prompts = services.project_prompts
         self.project_texts = services.project_texts
         self.project_management = services.project_management
+        self.playbook_pilot = services.playbook_pilot   # the project pilot's shared engine; None: off
         self.embedding_service = services.embedding_service
         self.fact_search = fact_search
         self.repository = services.repository
@@ -497,6 +499,7 @@ class UserAgentFactory(AgentFactoryPort):
             workspace_service=self.workspace_service,
             long_turn_registry=self.long_turn_registry, external_tasks_enabled=effective.external_tasks_enabled,
             project_prompts=self.project_prompts, project_texts=self.project_texts, project_management=self.project_management,
+            playbook_pilot=user_playbook_pilot(self.playbook_pilot, self.context_builder, effective, prompt_builder, user_id),
         )
 
         notes_agent = None

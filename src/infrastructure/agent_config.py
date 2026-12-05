@@ -142,6 +142,18 @@ class FactQuerySlotsAgentConfig:
 
 
 # ---------------------------------------------------------------------------
+# PlaybookSelectorAgent (src/agents/playbook_selector_agent.py) — the project pilot
+# ---------------------------------------------------------------------------
+
+@dataclass
+class PlaybookSelectorAgentConfig:
+    """One group's selector: one short JSON object per call (the chosen entries), one retry on invalid output."""
+    max_tokens: int = 512
+    max_parse_retries: int = 1
+    timeout_ms: int = 20_000
+
+
+# ---------------------------------------------------------------------------
 # WebSearchAgent (src/agents/web_search_agent.py)
 # ---------------------------------------------------------------------------
 
@@ -443,6 +455,7 @@ QUICK = QuickAgentConfig()
 SMART = SmartAgentConfig()
 MEMORY_SEARCH = MemorySearchAgentConfig()
 FACT_QUERY_SLOTS = FactQuerySlotsAgentConfig()
+PLAYBOOK_SELECTOR = PlaybookSelectorAgentConfig()
 WEB_SEARCH = WebSearchAgentConfig()
 CONSOLIDATION = ConsolidationAgentConfig()
 VOICE_SUMMARIZER = VoiceSummarizerAgentConfig()

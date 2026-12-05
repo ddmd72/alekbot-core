@@ -1,0 +1,3 @@
+- `common/` — entries for moments that come up in a project of any type, so that the project is led the same way whatever its shape: some apply when the owner's message is their moment, the ones in its events/ folder when code sees an event.
+- `goal/` — the group of a Goal project, work toward one result that ends the work; it has no entries of its own yet, since a Goal's moments come up in any project with a plan and live in common/.
+- `area/` — entries for moments of an Area project, an ongoing zone kept to a standard or a topic of interest with no end; they apply only in an Area project, where the plan is checks on a cadence held against the standard.

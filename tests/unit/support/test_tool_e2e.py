@@ -139,6 +139,7 @@ PASSTHROUGH = [
     ("external_tasks_enabled", "_external_tasks_enabled"), ("project_prompts", "_project_prompts"),
     ("project_texts", "_project_texts"),
     ("project_management", "_project_management"),
+    ("playbook_pilot", "_playbook_pilot"),
 ]
 
 

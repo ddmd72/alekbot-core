@@ -1,0 +1,86 @@
+"""The project pilot's playbook engine (alek-ops design `project_pm_concept.md`, "Pilot"; build plan "Decisions").
+
+`PROJECT_PLAYBOOK_PILOT` is read once, here. Off (the default): `install_playbook_pilot` returns None and touches
+nothing, the project texts keep their skill source, every user's Smart gets no pilot: every path runs as without it.
+On: the playbook tree is loaded (a broken tree fails startup), the container's workspace service is replaced by the same
+service serving the read-only `playbook/` root, the container hands the shared `PlaybookPilot` to the agent factory,
+the project block carries no template skill (`no_template_skill`: the playbook replaces it), and each user's Smart gets
+the pilot with that user's selector (`user_playbook_pilot`). The selector reads the generation's earlier turns through `project_history_reader`.
+"""
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, List, Optional
+
+from ..adapters.filesystem_playbook_loader import PLAYBOOK_PACKAGE_ROOT, load_playbook
+from ..agents.playbook_selector_agent import AGENT_TYPE as SELECTOR_AGENT_TYPE, PlaybookSelectorAgent
+from ..domain.agent import AgentConfig
+from ..domain.playbook import Playbook, PlaybookHistoryTurn
+from ..domain.project import TurnKind, history_order
+from ..domain.project_packages import ProjectPackages
+from ..infrastructure.agent_config import PLAYBOOK_SELECTOR
+from ..infrastructure.playbook_pilot import HistoryReader, PlaybookPilot
+from ..infrastructure.project_flags import playbook_pilot_enabled
+from ..ports.prompt_builder_port import PromptBuilderPort
+from ..services.project_prompt_service import SkillSource, no_template_skill
+from ..utils.logger import logger
+from .project_setup import project_skill_source
+
+
+@dataclass(frozen=True)
+class PlaybookPilotBundle:
+    """The loaded tree and the shared engine (its per-user copies come from `user_playbook_pilot`)."""
+    playbook: Playbook
+    pilot: PlaybookPilot
+
+
+def project_history_reader(sessions: Any) -> HistoryReader:
+    """The selector's history: the project's current generation (`ProjectSessionService.load_session`: the turns the
+    generation holds, kept ones included) in history order. An owner turn gives its words and its answer, a background
+    turn its answer only; a member turn and every turn's tool activity are left out."""
+    async def read(user_id: str, slug: str) -> List[PlaybookHistoryTurn]:
+        session = await sessions.load_session(user_id, slug)
+        if session is None:
+            return []
+        out: List[PlaybookHistoryTurn] = []
+        for turn in history_order(session.turns):
+            if turn.kind is TurnKind.OWNER:
+                out.append(PlaybookHistoryTurn(owner_text=turn.text, answer=turn.answer))
+            elif turn.kind is TurnKind.BACKGROUND:
+                out.append(PlaybookHistoryTurn(owner_text="", answer=turn.answer))
+        return out
+    return read
+
+
+def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT,
+                           sessions: Any = None) -> Optional[PlaybookPilotBundle]:
+    """The pilot when `PROJECT_PLAYBOOK_PILOT` is on, installed on the container (its `workspace_service` and
+    `playbook_pilot`, both read by everything built after it); None, and nothing touched, when it is off."""
+    if not playbook_pilot_enabled():
+        return None
+    playbook = load_playbook(root)
+    pilot = PlaybookPilot(playbook, history_reader=project_history_reader(sessions) if sessions is not None else None)
+    if container.workspace_service is not None:
+        container.workspace_service = container.workspace_service.with_playbook(playbook)
+    container.playbook_pilot = pilot
+    logger.warning("[PlaybookPilot] PROJECT_PLAYBOOK_PILOT is on: %d playbook files from %s",
+                   len(playbook.files), root)
+    return PlaybookPilotBundle(playbook=playbook, pilot=pilot)
+
+
+def playbook_skill_source(bundle: Optional[PlaybookPilotBundle], packages: ProjectPackages) -> SkillSource:
+    """The project block's procedure: none under the pilot (the playbook and the standing rules replace the template
+    texts), else the packages' text as before."""
+    return no_template_skill if bundle is not None else project_skill_source(packages)
+
+
+def user_playbook_pilot(pilot: Optional[PlaybookPilot], context_builder: Any, effective: Any,
+                        prompt_builder: PromptBuilderPort, user_id: str) -> Optional[PlaybookPilot]:
+    """One user's copy of the pilot, with that user's selector (ECO, `STRATEGIES["playbook_selector"]`); None when the
+    pilot is off."""
+    if pilot is None:
+        return None
+    selector = PlaybookSelectorAgent(
+        AgentConfig(agent_id=f"playbook_selector_{user_id}", agent_type=SELECTOR_AGENT_TYPE,
+                    timeout_ms=PLAYBOOK_SELECTOR.timeout_ms),
+        execution_context=context_builder.build(SELECTOR_AGENT_TYPE, effective), prompt_builder=prompt_builder)
+    return pilot.with_selector(selector.select)
