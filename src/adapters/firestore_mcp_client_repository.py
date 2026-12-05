@@ -13,7 +13,10 @@ Three collections, env-prefixed via EnvironmentConfig:
                                (user_id, worker_id or grant_id, revoked_at null) with equality only, as
                                has_active_grant does; revoke_user_refresh_tokens
                                filters on (user_id, revoked_at null) the same way, so a token stored without a
-                               revoked_at field (none since slice 4, all long expired) is not matched
+                               revoked_at field (none since slice 4, all long expired) is not matched;
+                               `replaced_by` (the successor's hash, written by rotation's claim) and
+                               `revoked_reason` are fields too, absent on older documents (read as None):
+                               recover_refresh_token reads and writes them in one transaction
 
 Reads go by the presented value only (port contract): a code is found by digesting the code the caller presents, so a
 document keyed by a raw code is never read (§2.7, no legacy branch). A decrypt or cipher failure propagates (I4).
@@ -26,7 +29,7 @@ from google.cloud import firestore
 from google.cloud.firestore import FieldFilter
 
 from ..config.environment import EnvironmentConfig
-from ..domain.mcp import MCPAuthCode, MCPClient, MCPRefreshToken
+from ..domain.mcp import MCPAuthCode, MCPClient, MCPRefreshToken, RefreshRevocation, refresh_recovery_refusal
 from ..domain.secret_digest import keyed_digest
 from ..ports.cipher_port import CipherPort
 from ..ports.mcp_client_repository import MCPClientRepository
@@ -208,6 +211,8 @@ class FirestoreMCPClientRepository(MCPClientRepository):
             "worker_id": t.worker_id,
             "granted_at": t.granted_at,
             "issued_at": t.issued_at,
+            "replaced_by": t.replaced_by,
+            "revoked_reason": t.revoked_reason.value if t.revoked_reason else None,
         }
 
     @staticmethod
@@ -215,6 +220,7 @@ class FirestoreMCPClientRepository(MCPClientRepository):
         revoked_raw = data.get("revoked_at")
         granted_raw = data.get("granted_at")
         issued_raw = data.get("issued_at")
+        reason_raw = data.get("revoked_reason")
         return MCPRefreshToken(
             token_hash=data["token_hash"],
             client_id=data["client_id"],
@@ -228,6 +234,8 @@ class FirestoreMCPClientRepository(MCPClientRepository):
             worker_id=data.get("worker_id"),
             granted_at=_to_utc(granted_raw) if granted_raw else None,
             issued_at=_to_utc(issued_raw) if issued_raw else None,
+            replaced_by=data.get("replaced_by"),
+            revoked_reason=RefreshRevocation(reason_raw) if reason_raw else None,
         )
 
     async def save_refresh_token(self, token: MCPRefreshToken) -> None:
@@ -243,17 +251,76 @@ class FirestoreMCPClientRepository(MCPClientRepository):
         ref = self._refresh.document(token_hash)
 
         # One transaction reads and revokes: of concurrent revokers of an active token exactly one sees it active.
+        # A revoke clears the successor link, so the token is never recovered.
         @firestore.async_transactional
         async def _revoke(transaction) -> bool:
             doc = await ref.get(transaction=transaction)
             if not doc.exists:
                 return False
             was_active = not doc.to_dict().get("revoked_at")
-            transaction.update(ref, {"revoked_at": datetime.now(timezone.utc)})
+            transaction.update(ref, {"revoked_at": datetime.now(timezone.utc), "replaced_by": None,
+                                     "revoked_reason": None})
             return was_active
 
         revoked: bool = await _revoke(self.db.transaction())
         return revoked
+
+    async def rotate_refresh_token_record(self, old_hash: str, new_token: MCPRefreshToken) -> bool:
+        old_ref = self._refresh.document(old_hash)
+        new_ref = self._refresh.document(new_token.token_hash)
+
+        # The claim and the successor's save in one transaction: of concurrent rotations of an active token exactly
+        # one sees it active; no revoke (kill switch, grant revoke) falls between them; and a retried or stale run
+        # re-reads the old token revoked and writes nothing, so it never brings back a successor revoked since. The
+        # successor is created, never set: an existing document under its hash fails the commit, nothing written.
+        @firestore.async_transactional
+        async def _rotate(transaction) -> bool:
+            doc = await old_ref.get(transaction=transaction)
+            if not doc.exists or doc.to_dict().get("revoked_at"):
+                return False
+            transaction.update(old_ref, {
+                "revoked_at": datetime.now(timezone.utc),
+                "replaced_by": new_token.token_hash,
+                "revoked_reason": RefreshRevocation.ROTATED.value,
+            })
+            transaction.create(new_ref, self._refresh_to_fs(new_token))
+            return True
+
+        rotated: bool = await _rotate(self.db.transaction())
+        return rotated
+
+    async def recover_refresh_token(
+        self, old_hash: str, expected_successor_hash: str, new_token: MCPRefreshToken, now: datetime
+    ) -> bool:
+        old_ref = self._refresh.document(old_hash)
+        successor_ref = self._refresh.document(expected_successor_hash)
+        new_ref = self._refresh.document(new_token.token_hash)
+
+        # Both reads, the check and the three writes in one transaction: a concurrent recovery, rotation or revoke of
+        # either token makes this re-run and re-check, so at most one successor of the old token is ever active.
+        @firestore.async_transactional
+        async def _recover(transaction) -> bool:
+            old_snap = await old_ref.get(transaction=transaction)
+            successor_snap = await successor_ref.get(transaction=transaction)
+            if not old_snap.exists:
+                return False
+            old = self._refresh_from_fs(old_snap.to_dict())
+            if old.replaced_by != expected_successor_hash:
+                return False
+            successor = self._refresh_from_fs(successor_snap.to_dict()) if successor_snap.exists else None
+            if refresh_recovery_refusal(old, successor, now) is not None:
+                return False
+            transaction.update(successor_ref, {
+                "revoked_at": now,
+                "replaced_by": None,
+                "revoked_reason": RefreshRevocation.SUPERSEDED_BY_RECOVERY.value,
+            })
+            transaction.create(new_ref, self._refresh_to_fs(new_token))
+            transaction.update(old_ref, {"replaced_by": new_token.token_hash})
+            return True
+
+        recovered: bool = await _recover(self.db.transaction())
+        return recovered
 
     async def revoke_user_refresh_tokens(self, user_id: str, now: datetime) -> int:
         # Two equality filters (user_id, revoked_at null): the automatic single-field indexes serve them. One

@@ -81,6 +81,12 @@ for a signed-in Cabinet user, and for an owner who has set a facts PIN only whil
 session. A chat notice tells the owner that a connector was approved. After approval the client trades a one-time code
 for an access token and a refresh token.
 
+**A refresh token works once, with one forgiveness.** Each refresh replaces the refresh token with a new one. If the
+client never received the answer (the server was too slow and the client gave up), it still holds the old token and
+would otherwise be locked out until the owner connects it again. So the old token is accepted once more as long as the
+new one it was replaced by has never been used: that unused token is cancelled and a fresh one is issued. Once the
+replacement has been used, or the grant was revoked or the owner locked out, the old token is refused as before.
+
 **A token is bound to one resource.** Each token names the resource it is for, and the scope must belong to that
 resource. A facts token cannot open the drive; a drive token cannot claim tasks. A task grant is further bound to one
 worker the owner picks at consent.
