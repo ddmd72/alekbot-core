@@ -17,6 +17,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,12 +26,13 @@ from urllib.parse import urlencode
 import pytest
 from mcp.server.auth.handlers.token import TokenHandler
 from mcp.server.auth.middleware.client_auth import ClientAuthenticator
+from mcp.server.auth.provider import TokenError
 from pydantic import ValidationError
 from starlette.requests import Request
 
 from src.adapters.firestore_mcp_client_repository import FirestoreMCPClientRepository
 from src.composition.mcp_sdk_oauth_provider import MCPSdkOAuthProvider
-from src.domain.mcp import MCPAuthCode, MCPClient, MCPRefreshToken
+from src.domain.mcp import MCPAuthCode, MCPClient, MCPRefreshToken, RefreshRevocation
 from src.domain.secret_digest import keyed_digest
 from src.services.mcp_authorization_service import MCPAuthorizationService, MCPInvalidGrant
 from tests.support.aes_gcm_cipher import AesGcmTestCipher
@@ -594,3 +596,273 @@ async def test_a_backend_error_fails_the_token_endpoint_and_never_grants(store, 
     with pytest.raises(RuntimeError, match="backend down"):
         await exchange(store)
     assert {c: store.docs(c) for c in (CODES, REFRESH)} == before
+
+
+# ------------------------------------------------------ refresh reuse recovery (decisions/mcp_refresh_reuse_recovery.md)
+#
+# A client that lost a rotation's response still holds the old token R; the rotation stored its successor S. R is
+# exchanged once more only while S is unused (active, unexpired) and R is unexpired, through the real token endpoint.
+
+def rotated(old="rt-a", successor="rt-s", **over) -> MCPRefreshToken:
+    """R as a rotation leaves it: revoked, naming its successor."""
+    return refresh(old, revoked_at=PAST, replaced_by=sha(successor), revoked_reason=RefreshRevocation.ROTATED, **over)
+
+
+async def lost_rotation(store, old="rt-a", successor="rt-s", r_over=None, s_over=None) -> None:
+    """R rotated into S, whose response never reached the client: both stored as the rotation stores them."""
+    await store.repo.save_client(client("cli-a"))
+    await store.repo.save_refresh_token(rotated(old, successor, **(r_over or {})))
+    await store.repo.save_refresh_token(refresh(successor, grant_id="grant-a", **(s_over or {})))
+
+
+def active(store) -> set:
+    return {h for h, doc in store.docs(REFRESH).items() if doc["revoked_at"] is None}
+
+
+async def test_rotation_records_the_successor_on_the_revoked_token_in_the_claim(store):
+    await store.repo.save_refresh_token(refresh(grant_id="grant-a"))
+    issued = await store.service.rotate_refresh_token("rt-a")
+    old, new = store.docs(REFRESH)[sha("rt-a")], store.docs(REFRESH)[sha(issued.refresh_token)]
+    assert (old["replaced_by"], old["revoked_reason"]) == (sha(issued.refresh_token), "rotated")
+    assert old["revoked_at"] is not None
+    assert (new["replaced_by"], new["revoked_reason"], new["revoked_at"], new["grant_id"]) == (None, None, None, "grant-a")
+    got = await store.repo.get_refresh_token(sha("rt-a"))
+    assert (got.replaced_by, got.revoked_reason) == (sha(issued.refresh_token), RefreshRevocation.ROTATED)
+
+
+async def test_of_concurrent_rotations_the_loser_never_repoints_the_old_token(store):
+    await store.repo.save_refresh_token(refresh())
+    store.db.collection(REFRESH).yield_on_get = True      # both exchanges read the token before either revokes it
+    results = await asyncio.gather(store.service.rotate_refresh_token("rt-a"), store.service.rotate_refresh_token("rt-a"),
+                                   return_exceptions=True)
+    [won] = [r for r in results if not isinstance(r, Exception)]
+    assert store.docs(REFRESH)[sha("rt-a")]["replaced_by"] == sha(won.refresh_token)
+    assert active(store) == {sha(won.refresh_token)}
+
+
+async def test_a_claim_on_a_revoked_token_writes_nothing(store):
+    await store.repo.save_refresh_token(rotated())
+    before = dict(store.docs(REFRESH)[sha("rt-a")])
+    assert await store.repo.revoke_refresh_token(sha("rt-a"), replaced_by=sha("rt-other")) is False
+    assert store.docs(REFRESH)[sha("rt-a")] == before
+
+
+async def test_a_revoke_without_a_successor_makes_a_rotated_token_unrecoverable(store):
+    await lost_rotation(store)
+    assert await store.repo.revoke_refresh_token(sha("rt-a")) is False
+    doc = store.docs(REFRESH)[sha("rt-a")]
+    assert (doc["replaced_by"], doc["revoked_reason"]) == (None, None) and doc["revoked_at"] is not None
+    status, body = await store.exchange_refresh("cli-a", "rt-a")
+    assert (status, body["error"]) == (400, "invalid_grant")
+    assert active(store) == {sha("rt-s")}
+
+
+async def test_a_lost_rotation_is_recovered_once_more_while_its_successor_is_unused(store, caplog):
+    await store.repo.save_client(client("cli-a"))
+    await store.repo.save_refresh_token(refresh(user_id="usr-1", account_id="acc-1", grant_id="grant-a",
+                                                worker_id=None, granted_at=PAST))
+    status, lost = await store.exchange_refresh("cli-a", "rt-a")          # the client never reads this response
+    assert status == 200
+    with caplog.at_level(logging.WARNING):
+        status, body = await store.exchange_refresh("cli-a", "rt-a")
+    assert status == 200 and body["refresh_token"] not in ("rt-a", lost["refresh_token"])
+    docs = store.docs(REFRESH)
+    old, unused, new = docs[sha("rt-a")], docs[sha(lost["refresh_token"])], docs[sha(body["refresh_token"])]
+    assert old["replaced_by"] == sha(body["refresh_token"]) and old["revoked_at"] is not None
+    assert (unused["revoked_reason"], unused["replaced_by"]) == ("superseded_by_recovery", None)
+    assert unused["revoked_at"] is not None
+    assert (new["client_id"], new["user_id"], new["account_id"], new["grant_id"], new["granted_at"], new["scopes"],
+            new["resource"], new["revoked_at"]) == (
+        "cli-a", "usr-1", "acc-1", "grant-a", PAST, ["user_context"], "https://dev.example/mcp", None)
+    assert active(store) == {sha(body["refresh_token"])}
+    verified = store.service.verify_access_token(body["access_token"])
+    assert (verified.user_id, verified.account_id, verified.client_id, verified.grant_id) == (
+        "usr-1", "acc-1", "cli-a", "grant-a")
+    [line] = [r.getMessage() for r in caplog.records if "refresh reuse recovered" in r.getMessage()]
+    assert line.startswith("[MCP] refresh reuse recovered:") and "client=cli-a" in line
+    assert "rt-a" not in line and sha("rt-a") not in line and sha("rt-a")[:8] in line
+    # The successor the client never received is refused; the new token rotates normally.
+    status, refused = await store.exchange_refresh("cli-a", lost["refresh_token"])
+    assert (status, refused["error"]) == (400, "invalid_grant")
+    status, rotated_body = await store.exchange_refresh("cli-a", body["refresh_token"])
+    assert status == 200
+    assert active(store) == {sha(rotated_body["refresh_token"])}
+
+
+async def test_a_recovery_repeats_while_each_new_token_stays_unused(store):
+    await lost_rotation(store)
+    issued = []
+    for _ in range(3):
+        status, body = await store.exchange_refresh("cli-a", "rt-a")
+        assert status == 200
+        issued.append(body["refresh_token"])
+        assert active(store) == {sha(body["refresh_token"])}
+        assert store.docs(REFRESH)[sha("rt-a")]["replaced_by"] == sha(body["refresh_token"])
+    assert len(set(issued)) == 3 and len(store.docs(REFRESH)) == 5
+
+
+@pytest.mark.parametrize("case,s_over,r_over,description", [
+    ("successor expired", {"expires_at": PAST}, {}, "refresh token does not exist"),
+    ("successor revoked without a successor", {"revoked_at": PAST}, {}, "refresh token does not exist"),
+    ("successor of another client", {"client_id": "cli-b"}, {}, "refresh token does not exist"),
+    ("old token expired", {}, {"expires_at": PAST}, "refresh token does not exist"),
+])
+async def test_a_rotated_token_is_refused_unless_the_rule_holds(store, case, s_over, r_over, description):
+    # PAST here is the import-time instant: earlier still, so an expiry or revocation in the past either way
+    await lost_rotation(store, s_over=s_over, r_over=r_over)
+    before = {h: dict(doc) for h, doc in store.docs(REFRESH).items()}
+    status, body = await store.exchange_refresh("cli-a", "rt-a")
+    assert (status, body["error"], body["error_description"]) == (400, "invalid_grant", description), case
+    assert store.docs(REFRESH) == before
+
+
+async def test_a_rotated_token_whose_successor_was_used_is_refused(store):
+    await lost_rotation(store)
+    status, used = await store.exchange_refresh("cli-a", "rt-s")
+    assert status == 200
+    before = {h: dict(doc) for h, doc in store.docs(REFRESH).items()}
+    status, body = await store.exchange_refresh("cli-a", "rt-a")
+    assert (status, body["error"]) == (400, "invalid_grant")
+    assert store.docs(REFRESH) == before and active(store) == {sha(used["refresh_token"])}
+
+
+async def test_a_rotated_token_whose_successor_the_kill_switch_revoked_is_refused(store):
+    await lost_rotation(store)
+    assert await store.repo.revoke_user_refresh_tokens("usr-cli-a", NOW) == 1
+    status, body = await store.exchange_refresh("cli-a", "rt-a")
+    assert (status, body["error"]) == (400, "invalid_grant")
+    assert active(store) == set()
+
+
+async def test_a_legacy_revoked_token_without_the_recovery_fields_is_refused(store):
+    await store.repo.save_client(client("cli-a"))
+    store.docs(REFRESH)[sha("rt-a")] = strip(FirestoreMCPClientRepository._refresh_to_fs(refresh(revoked_at=PAST)),
+                                             replaced_by=DROP, revoked_reason=DROP)
+    await store.repo.save_refresh_token(refresh("rt-s"))
+    got = await store.repo.get_refresh_token(sha("rt-a"))
+    assert (got.replaced_by, got.revoked_reason) == (None, None)
+    status, body = await store.exchange_refresh("cli-a", "rt-a")
+    assert (status, body["error"]) == (400, "invalid_grant")
+    assert active(store) == {sha("rt-s")}
+
+
+async def test_a_recovery_of_a_grant_no_longer_allowed_is_refused_and_revokes_the_presented_token(store):
+    await lost_rotation(store, r_over={"user_id": "usr-gone"}, s_over={"user_id": "usr-gone"})
+    status, body = await store.exchange_refresh("cli-a", "rt-a")
+    assert (status, body["error"], body["error_description"]) == (400, "invalid_grant", "grant no longer allowed")
+    old = store.docs(REFRESH)[sha("rt-a")]
+    assert (old["replaced_by"], old["revoked_reason"]) == (None, None) and old["revoked_at"] is not None
+    assert len(store.docs(REFRESH)) == 2
+
+
+async def test_a_recovery_asking_a_scope_of_another_resource_is_refused(store):
+    await lost_rotation(store, r_over={"scopes": ["user_context", "drive_read"]})
+    before = {h: dict(doc) for h, doc in store.docs(REFRESH).items()}
+    status, body = await store.token(grant_type="refresh_token", client_id="cli-a", client_secret="secret-cli-a",
+                                     refresh_token="rt-a", scope="drive_read")
+    assert (status, body["error"]) == (400, "invalid_grant")
+    assert store.docs(REFRESH) == before
+
+
+async def test_a_successor_used_between_the_load_and_the_exchange_is_refused(store):
+    await lost_rotation(store)
+    provider = MCPSdkOAuthProvider(store.service)
+    sdk_client = await provider.get_client("cli-a")
+    loaded = await provider.load_refresh_token(sdk_client, "rt-a")
+    assert loaded is not None and loaded.unused_successor == sha("rt-s")
+    used = await store.service.rotate_refresh_token("rt-s")
+    with pytest.raises(TokenError) as raised:
+        await provider.exchange_refresh_token(sdk_client, loaded, [])
+    assert raised.value.error == "invalid_grant"
+    assert active(store) == {sha(used.refresh_token)}
+
+
+async def test_a_token_loaded_active_and_rotated_before_its_exchange_is_not_recovered(store):
+    # A concurrent exchange: the SDK's load saw the token active, so its exchange rotates and loses the claim.
+    await store.repo.save_client(client("cli-a"))
+    await store.repo.save_refresh_token(refresh())
+    provider = MCPSdkOAuthProvider(store.service)
+    sdk_client = await provider.get_client("cli-a")
+    loaded = await provider.load_refresh_token(sdk_client, "rt-a")
+    assert loaded.unused_successor is None
+    won = await store.service.rotate_refresh_token("rt-a")
+    with pytest.raises(TokenError):
+        await provider.exchange_refresh_token(sdk_client, loaded, [])
+    assert active(store) == {sha(won.refresh_token)}
+
+
+async def test_a_stale_load_after_another_recovery_is_refused(store):
+    await lost_rotation(store)
+    provider = MCPSdkOAuthProvider(store.service)
+    sdk_client = await provider.get_client("cli-a")
+    first = await provider.load_refresh_token(sdk_client, "rt-a")
+    second = await provider.load_refresh_token(sdk_client, "rt-a")
+    recovered = await provider.exchange_refresh_token(sdk_client, first, [])
+    with pytest.raises(TokenError):
+        await provider.exchange_refresh_token(sdk_client, second, [])
+    assert active(store) == {sha(recovered.refresh_token)}
+
+
+@pytest.mark.h1_only("interfere_on_txn_read: the successor is used between the service's check and the transaction")
+async def test_a_successor_used_inside_the_recovery_window_is_refused_by_the_transaction(store):
+    await lost_rotation(store)
+    store.db.interfere_on_txn_read(REFRESH, sha("rt-s"), {"revoked_at": NOW, "replaced_by": sha("rt-t"),
+                                                          "revoked_reason": "rotated"})
+    with pytest.raises(MCPInvalidGrant):
+        await store.service.recover_refresh_token("rt-a", sha("rt-s"))
+    assert store.docs(REFRESH)[sha("rt-a")]["replaced_by"] == sha("rt-s") and len(store.docs(REFRESH)) == 2
+
+
+async def test_a_recovery_with_a_successor_the_token_does_not_name_is_refused(store):
+    await lost_rotation(store)
+    with pytest.raises(MCPInvalidGrant):
+        await store.service.recover_refresh_token("rt-a", sha("rt-other"))
+    with pytest.raises(MCPInvalidGrant):
+        await store.service.recover_refresh_token("rt-unknown", sha("rt-s"))
+    assert active(store) == {sha("rt-s")}
+
+
+async def test_a_rotation_never_recovers_a_revoked_token(store):
+    await lost_rotation(store)
+    with pytest.raises(MCPInvalidGrant):
+        await store.service.rotate_refresh_token("rt-a")
+    assert active(store) == {sha("rt-s")}
+
+
+async def test_the_recovery_transaction_writes_all_or_nothing(store):
+    await lost_rotation(store)
+    new = refresh("rt-n", grant_id="grant-a")
+    assert await store.repo.recover_refresh_token(sha("rt-a"), sha("rt-other"), new, NOW) is False
+    assert await store.repo.recover_refresh_token(sha("rt-unknown"), sha("rt-s"), new, NOW) is False
+    assert await store.repo.recover_refresh_token(sha("rt-a"), sha("rt-s"), new, NOW + timedelta(days=31)) is False
+    assert sha("rt-n") not in store.docs(REFRESH) and active(store) == {sha("rt-s")}
+    assert await store.repo.recover_refresh_token(sha("rt-a"), sha("rt-s"), new, NOW) is True
+    docs = store.docs(REFRESH)
+    assert docs[sha("rt-n")] == FirestoreMCPClientRepository._refresh_to_fs(new)
+    assert (docs[sha("rt-s")]["revoked_at"], docs[sha("rt-s")]["replaced_by"], docs[sha("rt-s")]["revoked_reason"]) == (
+        NOW, None, "superseded_by_recovery")
+    assert docs[sha("rt-a")]["replaced_by"] == sha("rt-n")
+    got = await store.repo.get_refresh_token(sha("rt-s"))
+    assert got.revoked_reason == RefreshRevocation.SUPERSEDED_BY_RECOVERY
+
+
+async def test_of_concurrent_recoveries_of_one_token_exactly_one_commits(store):
+    await lost_rotation(store)
+    store.db.collection(REFRESH).yield_on_get = True      # both read R and S before either commits
+    results = await asyncio.gather(
+        store.repo.recover_refresh_token(sha("rt-a"), sha("rt-s"), refresh("rt-n1", grant_id="grant-a"), NOW),
+        store.repo.recover_refresh_token(sha("rt-a"), sha("rt-s"), refresh("rt-n2", grant_id="grant-a"), NOW))
+    assert sorted(results) == [False, True]
+    winner = sha("rt-n1") if results[0] else sha("rt-n2")
+    assert active(store) == {winner} and store.docs(REFRESH)[sha("rt-a")]["replaced_by"] == winner
+    assert len(store.docs(REFRESH)) == 3
+
+
+async def test_a_claim_whose_successor_was_never_saved_is_not_recoverable(store):
+    # A crash between rotation's claim and its save leaves R naming a successor that does not exist.
+    await store.repo.save_client(client("cli-a"))
+    await store.repo.save_refresh_token(refresh())
+    assert await store.repo.revoke_refresh_token(sha("rt-a"), replaced_by=sha("rt-never-saved")) is True
+    status, body = await store.exchange_refresh("cli-a", "rt-a")
+    assert (status, body["error"]) == (400, "invalid_grant")
+    assert list(store.docs(REFRESH)) == [sha("rt-a")] and active(store) == set()
