@@ -67,7 +67,7 @@ class InMemoryMCPRepo(MCPClientRepository):
     async def get_refresh_token(self, token_hash: str) -> Optional[MCPRefreshToken]:
         return self.refresh_tokens.get(token_hash)
 
-    async def revoke_refresh_token(self, token_hash: str, replaced_by: Optional[str] = None) -> bool:
+    async def revoke_refresh_token(self, token_hash: str) -> bool:
         existing = self.refresh_tokens.get(token_hash)
         if not existing:
             return False
@@ -75,6 +75,14 @@ class InMemoryMCPRepo(MCPClientRepository):
             update={"revoked_at": datetime.now(timezone.utc)}
         )
         return existing.revoked_at is None
+
+    async def rotate_refresh_token_record(self, old_hash: str, new_token: MCPRefreshToken) -> bool:
+        existing = self.refresh_tokens.get(old_hash)
+        if existing is None or existing.revoked_at is not None:
+            return False
+        await self.revoke_refresh_token(old_hash)
+        await self.save_refresh_token(new_token)
+        return True
 
     async def recover_refresh_token(
         self, old_hash: str, expected_successor_hash: str, new_token: MCPRefreshToken, now: datetime
