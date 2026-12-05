@@ -238,7 +238,7 @@ class FactProfileService:
             async with billed_scope(self._quota, account_id, "fact profile"):
                 await self._run(account_id, deadline, tally)
             if collect_points and self._profile_answers is not None and tally.plan is not None:
-                points = self._collect_points(tally.plan, tally.written_open)
+                points = await asyncio.to_thread(self._collect_points, tally.plan, tally.written_open)
         except Exception:
             tally.error = True
             points = ()
@@ -260,6 +260,16 @@ class FactProfileService:
         facts = await self._repo.list_profile_states(account_id)
         names, atlas = await self._atlas()
         plan = _Plan(names, registry_digest(), atlas, answers, [], confirmed)
+        # Pure CPU over every fact of the account: in a worker thread, so the event loop keeps serving requests.
+        plan.items = await asyncio.to_thread(self._classify_all, plan, facts, confirmed, listed)
+        return plan
+
+    @staticmethod
+    def _classify_all(plan: _Plan, facts: List[FactEntity], confirmed: Optional[ConfirmedPeople],
+                      listed: Tuple[ConfirmedPerson, ...]) -> List[_Item]:
+        """Classify every fact against its content, the list entries it names and the code inputs. Blocking and pure:
+        the caller runs it off the event loop; `plan` is read, never written."""
+        items: List[_Item] = []
         for fact in facts:
             item = _Item(fact, ProfileStatus.MISSING, is_directive(fact), "", _stored_answer(fact),
                          tuple(named_people(confirmed, fact.text, fact.metadata)), listed,
@@ -267,8 +277,8 @@ class FactProfileService:
             # The stored answer is what a re-derivation reads, so its named answers belong to the stored string.
             item.derivation = plan.derivation(item, item.answer)
             item.status = classify_profile(fact, item.derivation, item.named)
-            plan.items.append(item)
-        return plan
+            items.append(item)
+        return items
 
     @staticmethod
     def _collect_points(plan: _Plan, written: Dict[str, Tuple[Any, Any, Any]]) -> Tuple[OpenPoint, ...]:
@@ -327,14 +337,17 @@ class FactProfileService:
         items = plan.items
         tally.scan = self._count(items)
 
+        derived = [item for item in items if self._rederives(item)]
+        # derive_profile is pure CPU per fact (a derivation bump re-derives every fact): off the event loop, in item order.
+        outcomes = dict(zip((id(i) for i in derived), await asyncio.to_thread(self._derive_all, derived, plan)))
         pending: List[_Pending] = []
         for item in items:
             if item.status in (ProfileStatus.FRESH, ProfileStatus.ABANDONED):
                 continue
             if item.is_directive:
                 pending.append(self._directive_write(item))
-            elif item.status is ProfileStatus.STALE_DERIVATION and item.answer is not None:
-                pending.append(self._derived_write(item, item.answer, plan))
+            elif id(item) in outcomes:
+                pending.append(self._derived_write(item, outcomes[id(item)]))
 
         targets = sorted((i for i in items if i.needs_call),
                          key=lambda i: (-i.fact.created_at.timestamp(), i.fact.id))
@@ -369,7 +382,8 @@ class FactProfileService:
         if self._person_cards is None:
             return
         try:
-            built = build_person_cards_counted(await self._repo.list_profile_people(account_id))
+            people = await self._repo.list_profile_people(account_id)
+            built = await asyncio.to_thread(build_person_cards_counted, people)   # pure CPU over the whole account
             await self._person_cards.replace_cards(account_id, built.cards)
         except Exception:
             logger.error(f"[FactProfile] cards failed account={short_account_id(account_id)}", exc_info=True)
@@ -415,9 +429,18 @@ class FactProfileService:
         return _Pending(fact, _DIRECTIVE, fields,
                         outcome="rederived" if item.status is ProfileStatus.STALE_DERIVATION else "written")
 
-    def _derived_write(self, item: _Item, answer: ProfileAnswer, plan: _Plan) -> _Pending:
-        outcome = derive_profile(answer, item.fact.text, item.fact.metadata, plan.names, item.year, item.listed,
-                                 plan.answers, item.fact.lineage_id)
+    @staticmethod
+    def _rederives(item: _Item) -> bool:
+        """The item is re-derived from its stored answer, with no model call."""
+        return (item.status is ProfileStatus.STALE_DERIVATION and not item.is_directive and item.answer is not None)
+
+    @staticmethod
+    def _derive_all(items: List[_Item], plan: _Plan) -> List[DeriveOutcome]:
+        """The stored answer of each item derived against the fact. Blocking and pure: the caller runs it off the loop."""
+        return [derive_profile(item.answer, item.fact.text, item.fact.metadata, plan.names, item.year, item.listed,
+                               plan.answers, item.fact.lineage_id) for item in items if item.answer is not None]
+
+    def _derived_write(self, item: _Item, outcome: DeriveOutcome) -> _Pending:
         if outcome.redo_reason is not None:
             return self._failure(item, outcome.profile.profile_drops)
         return _Pending(item.fact, _REDERIVED, self._rederived_fields(outcome.profile, item.derivation),
