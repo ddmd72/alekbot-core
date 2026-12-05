@@ -1,5 +1,7 @@
 # A rotated MCP refresh token is accepted once more while its successor is unused
 
+Human docs: docs/05_building_blocks/remote_mcp_server/README.md
+
 **Status:** Adopted
 **Date:** 2026-12-05
 **Scope:** the remote MCP server's refresh grant (`MCPAuthorizationService.rotate_refresh_token` /
