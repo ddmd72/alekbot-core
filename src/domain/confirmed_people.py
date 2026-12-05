@@ -15,6 +15,7 @@ on purpose.
 """
 import re
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 from .drive_enrichment import Grade
@@ -198,13 +199,21 @@ def assign_entry_ids(new: ConfirmedPeople, stored: Optional[ConfirmedPeople]) ->
     return result, EntryIdPlan(tuple(kept), tuple(renamed_out), tuple(fresh), retired)
 
 
-def _words(*spellings: str) -> List[str]:
-    return [token for spelling in spellings for token, _, _ in token_spans(spelling)
-            if len(token) >= _MIN_WORD_LETTERS]
+@lru_cache(maxsize=16_384)
+def _words_of(spellings: Tuple[str, ...]) -> Tuple[str, ...]:
+    return tuple(token for spelling in spellings for token, _, _ in token_spans(spelling)
+                 if len(token) >= _MIN_WORD_LETTERS)
 
 
-def _relation_words(relation: str) -> List[str]:
-    return [t for t in _words(relation) if len(t) >= _MIN_RELATION_LETTERS and t.casefold() not in _RELATION_STOP]
+def _words(*spellings: str) -> Tuple[str, ...]:
+    """The words of the spellings that are long enough to look for, in order. Cached: an entry's words are the same
+    for every fact the list is held against."""
+    return _words_of(spellings)
+
+
+@lru_cache(maxsize=16_384)
+def _relation_words(relation: str) -> Tuple[str, ...]:
+    return tuple(t for t in _words(relation) if len(t) >= _MIN_RELATION_LETTERS and t.casefold() not in _RELATION_STOP)
 
 
 def _names_seen(entry: ConfirmedPerson, evidence: TextEvidence) -> bool:

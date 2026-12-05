@@ -32,6 +32,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from datetime import date
+from functools import lru_cache
 from typing import Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
 
 from .drive_content_terms import _MONTH_OF, amount_or_date as _amount_or_date, content_terms, query_terms
@@ -79,6 +80,27 @@ _ISO_BASIC = re.compile(r"\s*(\d{4})(\d{2})(\d{2})(?:T\d{6}Z?)?\s*", re.IGNORECA
 
 def norm(text: str) -> str:
     return " ".join(unicodedata.normalize("NFC", text).casefold().split())
+
+
+@lru_cache(maxsize=16_384)
+def _boundary_pattern(printed: str) -> Tuple[str, "Optional[re.Pattern[str]]"]:
+    """The normalised needle and its word-boundary pattern (None for an empty needle): compiled once per spelling, not
+    once per call (the `re` module's own cache holds 512 patterns and a large people list)."""
+    needle = norm(printed)
+    if not needle:
+        return needle, None
+    return needle, re.compile(rf"(?<!\w){re.escape(needle)}(?!\w)")
+
+
+@lru_cache(maxsize=16_384)
+def _spelling_keys(spelling: str) -> Tuple[Tuple[Optional[str], bool], ...]:
+    """Per word of the spelling: its skeleton key and the script a text word must be in (the other one)."""
+    return tuple((skeleton_key(token), not _is_cyrillic(token)) for token, _, _ in token_spans(spelling))
+
+
+@lru_cache(maxsize=16_384)
+def _phrase_tokens(phrase: str) -> Tuple[str, ...]:
+    return tuple(t for t, _, _ in token_spans(phrase))
 
 
 def normalise_value(printed: str) -> str:
@@ -216,12 +238,13 @@ class TextEvidence:
 
     def occurs(self, printed: str, *, in_name: bool = False) -> bool:
         """`printed` occurs in the text (or, with `in_name`, in the file's name too), on word boundaries."""
-        needle = norm(printed)
-        if not needle:
+        needle, pattern = _boundary_pattern(printed)
+        if pattern is None:
             return False
-        pattern = re.compile(rf"(?<!\w){re.escape(needle)}(?!\w)")
-        return (pattern.search(self.haystack) is not None
-                or (in_name and pattern.search(self.name_norm) is not None))
+        # A match holds the needle verbatim, so a text without it as a substring has none: the cheap test goes first.
+        if needle in self.haystack and pattern.search(self.haystack) is not None:
+            return True
+        return in_name and needle in self.name_norm and pattern.search(self.name_norm) is not None
 
     def _separator_free(self, printed: str) -> str:
         """The text's own spelling of `printed` once separators are ignored ("X1234567A" for "X 1234567 A"), whole
@@ -297,9 +320,8 @@ class TextEvidence:
         ("Maria" and "Mario" share a Cyrillic stem) are not a transliteration (xc F3)."""
         found: List[str] = []
         by_key = self._skeleton_words()
-        for token, _, _ in token_spans(spelling):
-            key = skeleton_key(token)
-            word = by_key.get((key, not _is_cyrillic(token))) if key else None   # the other script's word
+        for key, other_script in _spelling_keys(spelling):
+            word = by_key.get((key, other_script)) if key else None   # the other script's word
             if word is None:
                 return ""
             found.append(word)
@@ -310,7 +332,7 @@ class TextEvidence:
         occurs as written, `in_text_as` when every word is there in some form, else `not_in_text`."""
         if self.occurs(phrase):
             return Grade.IN_TEXT
-        tokens = [t for t, _, _ in token_spans(phrase)]
+        tokens = _phrase_tokens(phrase)
         words = self._words()
         if tokens and all(any(f"w:{form}" in words for form in token_forms(t)) for t in tokens):
             return Grade.IN_TEXT_AS
