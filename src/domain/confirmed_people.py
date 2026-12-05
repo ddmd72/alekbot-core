@@ -216,15 +216,26 @@ def _relation_words(relation: str) -> Tuple[str, ...]:
     return tuple(t for t in _words(relation) if len(t) >= _MIN_RELATION_LETTERS and t.casefold() not in _RELATION_STOP)
 
 
-def _names_seen(entry: ConfirmedPerson, evidence: TextEvidence) -> bool:
-    return any(evidence.occurs(word) or bool(evidence.skeleton_seen(word))
-               for word in _words(entry.name, *entry.forms))
+def _names_seen(entry: ConfirmedPerson, evidence: TextEvidence, memo: Dict[str, bool]) -> bool:
+    for word in _words(entry.name, *entry.forms):
+        seen = memo.get(word)
+        if seen is None:
+            seen = memo[word] = evidence.occurs(word) or bool(evidence.skeleton_seen(word))
+        if seen:
+            return True
+    return False
 
 
-def _relation_seen(entry: ConfirmedPerson, evidence: TextEvidence) -> bool:
+def _relation_seen(entry: ConfirmedPerson, evidence: TextEvidence, memo: Dict[str, bool]) -> bool:
     if entry.is_user:
         return False
-    return any(evidence.words_grade(word) is not Grade.NOT_IN_TEXT for word in _relation_words(entry.relation))
+    for word in _relation_words(entry.relation):
+        seen = memo.get(word)
+        if seen is None:
+            seen = memo[word] = evidence.words_grade(word) is not Grade.NOT_IN_TEXT
+        if seen:
+            return True
+    return False
 
 
 def people_named_in_texts(people: Optional[ConfirmedPeople], texts: Sequence[str]) -> Tuple[ConfirmedPerson, ...]:
@@ -235,8 +246,11 @@ def people_named_in_texts(people: Optional[ConfirmedPeople], texts: Sequence[str
     if people is None:
         return ()
     evidence = TextEvidence(list(texts))
+    # One answer per word for these texts: entries share surnames and relations (the evidence is fixed for the call).
+    named: Dict[str, bool] = {}
+    related: Dict[str, bool] = {}
     return tuple(entry for entry in people.entries()
-                 if _names_seen(entry, evidence) or _relation_seen(entry, evidence))
+                 if _names_seen(entry, evidence, named) or _relation_seen(entry, evidence, related))
 
 
 def render_people_block(entries: Sequence[ConfirmedPerson]) -> str:
