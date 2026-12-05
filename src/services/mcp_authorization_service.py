@@ -8,8 +8,7 @@ Owns:
   verified when the user approves)
 - Authorization code issuance + PKCE verification
 - Access token (stateless JWT) and refresh token (stored by hash) lifecycle
-- Refresh token rotation on every exchange, and the one recovery of a rotated token whose successor was never used
-  (decisions/mcp_refresh_reuse_recovery.md)
+- Refresh token rotation on every exchange
 - The task queue's worker resource (EXTERNAL_TASK_QUEUE_RFC §5.4 "OAuth"): served only when `scope_of` holds its
   scope (its URI is the facts host with `TASKS_PATH`, as the drive URI); a grant of it is bound to one worker
   (`worker_id` on the code and the refresh token, `wid` in the access token) and needs the user's flag at consent,
@@ -31,14 +30,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tupl
 import jwt
 
 from ..domain.config_resolution import EffectiveConfig
-from ..domain.mcp import (
-    MCPTokenTtls,
-    MCPAuthCode,
-    MCPClient,
-    MCPRefreshToken,
-    normalize_client_name,
-    refresh_recovery_refusal,
-)
+from ..domain.mcp import MCPTokenTtls, MCPAuthCode, MCPClient, MCPRefreshToken, normalize_client_name
 from ..domain.mcp_worker_grant import WorkerGrant
 from ..domain.mcp_resource import (
     MCPResource,
@@ -420,24 +412,14 @@ class MCPAuthorizationService:
     # -----------------------------------------------------------------
     #
     # Same contract: the SDK pre-validates (client_id match, expiry,
-    # scope downscoping). We rotate (revoke-old + issue-new) and mint, or recover a rotated token whose successor
-    # was never used (decisions/mcp_refresh_reuse_recovery.md).
+    # scope downscoping). We rotate (revoke-old + issue-new) and mint.
 
     async def load_refresh_token(
         self, refresh_token_value: str
     ) -> Optional[MCPRefreshToken]:
-        """Non-consuming load for SDK's load_refresh_token hook: the token when it is active (`rotate_refresh_token`
-        exchanges it) or revoked but recoverable (`recover_refresh_token` exchanges it, with its `replaced_by` as the
-        expected successor); None otherwise. The grant check runs at the exchange, not here."""
+        """Non-consuming load for SDK's load_refresh_token hook."""
         token = await self._repo.get_refresh_token(self._hash_token(refresh_token_value))
-        if token is None:
-            return None
-        if token.is_active:
-            return token
-        if token.replaced_by is None:
-            return None
-        successor = await self._repo.get_refresh_token(token.replaced_by)
-        if refresh_recovery_refusal(token, successor, datetime.now(timezone.utc)) is not None:
+        if token is None or not token.is_active:
             return None
         return token
 
@@ -446,12 +428,8 @@ class MCPAuthorizationService:
         refresh_token_value: str,
         requested_scopes: Optional[List[str]] = None,
     ) -> IssuedToken:
-        """Exchange an active refresh token: revoke it (recording its successor) and issue the successor. A revoked
-        token is refused here, recoverable or not: only `recover_refresh_token` exchanges one, and only when the SDK's
-        load found it revoked, so a token rotated between that load and this exchange (a concurrent exchange) is
-        refused."""
-        existing = await self._repo.get_refresh_token(self._hash_token(refresh_token_value))
-        if existing is None or not existing.is_active:
+        existing = await self.load_refresh_token(refresh_token_value)
+        if existing is None:
             raise MCPInvalidGrant("refresh token not found or revoked")
         try:
             await self._require_allowed(existing.user_id, existing.resource)
@@ -469,8 +447,9 @@ class MCPAuthorizationService:
         grant_id = existing.grant_id or self._new_grant_id()
 
         # The one-exchange claim and the successor's save are one repository transaction: of concurrent exchanges of
-        # the same token one wins; the old token names its successor (`replaced_by`) from the same commit; no revoke
-        # falls between claim and save; a retried or stale write re-reads the old token revoked and writes nothing.
+        # the same token one wins (a replayed old token never mints again); no revoke (the kill switch, a grant
+        # revoke) falls between claim and save; a retried or stale write re-reads the old token revoked and writes
+        # nothing, so it never brings back a successor revoked since.
         new_refresh = secrets.token_urlsafe(48)
         successor = MCPRefreshToken(
             token_hash=self._hash_token(new_refresh),
@@ -503,88 +482,6 @@ class MCPAuthorizationService:
             expires_in=self._access_token_ttl,
             scopes=final_scopes,
             resource=existing.resource,
-        )
-
-    async def recover_refresh_token(
-        self,
-        refresh_token_value: str,
-        expected_successor_hash: str,
-        requested_scopes: Optional[List[str]] = None,
-    ) -> IssuedToken:
-        """Exchange a rotated refresh token once more while its successor was never used
-        (decisions/mcp_refresh_reuse_recovery.md): the client lost the rotation's response, so it still holds the old
-        token. `expected_successor_hash` is the old token's `replaced_by` as the SDK's load saw it.
-
-        The grant is checked as at rotation (a refusal revokes the presented token, which also clears its
-        `replaced_by`: it is never recovered again). Then one repository transaction re-checks the rule, revokes the
-        unused successor, stores the new token and points the old token at it, so a client that loses this response
-        too can recover again while the new token stays unused. Anything else is `MCPInvalidGrant`, as a revoked
-        token is today.
-        """
-        old_hash = self._hash_token(refresh_token_value)
-        presented = await self._repo.get_refresh_token(old_hash)
-        if presented is None or presented.replaced_by != expected_successor_hash:
-            raise MCPInvalidGrant("refresh token not found or revoked")
-        successor = await self._repo.get_refresh_token(expected_successor_hash)
-        refusal = refresh_recovery_refusal(presented, successor, datetime.now(timezone.utc))
-        if refusal is not None or successor is None:
-            logger.warning(f"MCP refresh reuse refused: user={presented.user_id[:8]} client={presented.client_id} "
-                           f"reason={refusal}")
-            raise MCPInvalidGrant("refresh token not found or revoked")
-        try:
-            await self._require_allowed(presented.user_id, presented.resource)
-        except MCPInvalidGrant:
-            await self._repo.revoke_refresh_token(old_hash)
-            raise
-
-        # Capped to the unused successor's scopes: a recovery never grants more than the lost rotation did (the SDK
-        # checked the request against the presented token's scopes only).
-        asked = list(requested_scopes) if requested_scopes else list(presented.scopes)
-        final_scopes = [s for s in asked if s in successor.scopes]
-        if not final_scopes:
-            raise MCPInvalidGrant("refresh scope not allowed: beyond the grant's current scopes")
-        try:
-            bind_resource(presented.resource, final_scopes, self._uris, self._scope_of)
-        except (ResourceRefused, ScopeRefused) as e:
-            raise MCPInvalidGrant(f"refresh scope not allowed: {e}") from e
-        now = datetime.now(timezone.utc)
-        # The grant id the lost rotation carried on: a token stored before the grant id existed got it there.
-        grant_id = successor.grant_id or presented.grant_id or self._new_grant_id()
-        new_refresh = secrets.token_urlsafe(48)
-        new_token = MCPRefreshToken(
-            token_hash=self._hash_token(new_refresh),
-            client_id=presented.client_id,
-            user_id=presented.user_id,
-            account_id=presented.account_id,
-            scopes=final_scopes,
-            resource=presented.resource,
-            expires_at=now + timedelta(seconds=self._refresh_token_ttl),
-            grant_id=grant_id,
-            worker_id=presented.worker_id,
-            granted_at=presented.granted_at,
-            issued_at=now,
-        )
-        if not await self._repo.recover_refresh_token(old_hash, expected_successor_hash, new_token, now):
-            logger.warning(f"MCP refresh reuse lost a concurrent change for user={presented.user_id[:8]}; refused")
-            raise MCPInvalidGrant("refresh token not found or revoked")
-        logger.warning(f"[MCP] refresh reuse recovered: user={presented.user_id[:8]} client={presented.client_id} "
-                       f"old={old_hash[:8]} unused_successor={expected_successor_hash[:8]} "
-                       f"new={new_token.token_hash[:8]}")
-        access_token = self._mint_access_token(
-            user_id=presented.user_id,
-            account_id=presented.account_id,
-            client_id=presented.client_id,
-            scopes=final_scopes,
-            resource=presented.resource,
-            grant_id=grant_id,
-            worker_id=presented.worker_id,
-        )
-        return IssuedToken(
-            access_token=access_token,
-            refresh_token=new_refresh,
-            expires_in=self._access_token_ttl,
-            scopes=final_scopes,
-            resource=presented.resource,
         )
 
     # -----------------------------------------------------------------

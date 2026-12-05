@@ -67,9 +67,6 @@ class AlekAuthorizationCode(SDKAuthorizationCode):
 class AlekRefreshToken(SDKRefreshToken):
     user_id: str
     account_id: str
-    # Set when the loaded token is revoked but recoverable (decisions/mcp_refresh_reuse_recovery.md): the hash of
-    # the unused successor the load saw. The exchange then recovers instead of rotating; None for an active token.
-    unused_successor: Optional[str] = None
 
 
 class AlekAccessToken(SDKAccessToken):
@@ -289,7 +286,6 @@ class MCPSdkOAuthProvider(
         domain_token = await self._service.load_refresh_token(refresh_token)
         if domain_token is None or domain_token.client_id != client.client_id:
             return None
-        # The SDK checks the client, the expiry and the requested scopes against this object before the exchange.
         return AlekRefreshToken(
             token=refresh_token,
             client_id=domain_token.client_id,
@@ -297,7 +293,6 @@ class MCPSdkOAuthProvider(
             expires_at=int(domain_token.expires_at.timestamp()),
             user_id=domain_token.user_id,
             account_id=domain_token.account_id,
-            unused_successor=None if domain_token.is_active else domain_token.replaced_by,
         )
 
     async def exchange_refresh_token(
@@ -307,17 +302,10 @@ class MCPSdkOAuthProvider(
         scopes: List[str],
     ) -> OAuthToken:
         try:
-            if refresh_token.unused_successor is not None:
-                issued = await self._service.recover_refresh_token(
-                    refresh_token_value=refresh_token.token,
-                    expected_successor_hash=refresh_token.unused_successor,
-                    requested_scopes=scopes or None,
-                )
-            else:
-                issued = await self._service.rotate_refresh_token(
-                    refresh_token_value=refresh_token.token,
-                    requested_scopes=scopes or None,
-                )
+            issued = await self._service.rotate_refresh_token(
+                refresh_token_value=refresh_token.token,
+                requested_scopes=scopes or None,
+            )
         except MCPInvalidGrant as e:
             raise TokenError(error="invalid_grant", error_description=str(e))
 
