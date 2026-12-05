@@ -19,6 +19,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
+from enum import Enum
 from typing import Any, List, Optional
 
 from pydantic import BaseModel, Field
@@ -199,11 +200,28 @@ class MCPAuthCode(BaseModel):
     worker_id: Optional[str] = None
 
 
+class RefreshRevocation(str, Enum):
+    """Why a refresh token was revoked, where the revoking write records it (`MCPRefreshToken.revoked_reason`).
+
+    ROTATED: an exchange replaced it; `replaced_by` names the successor (decisions/mcp_refresh_reuse_recovery.md).
+    SUPERSEDED_BY_RECOVERY: a recovery replaced it while it was still unused; it has no `replaced_by`, so it is never
+    recovered itself. Every other revocation (RFC 7009, a refused grant check, the kill switch, the account lock, a
+    grant or worker revoked in the Cabinet) records no reason.
+    """
+    ROTATED = "rotated"
+    SUPERSEDED_BY_RECOVERY = "superseded_by_recovery"
+
+
 class MCPRefreshToken(BaseModel):
     """
     Refresh token. Stored by sha256 hash of the opaque token value.
     Rotated on every /token exchange: the old token is marked revoked
     and a new one is issued.
+
+    `replaced_by` is the hash of the token a rotation issued in its place, written in the same transaction that revokes
+    it (with `revoked_reason` ROTATED); None on an active token, on a token revoked any other way and on a token stored
+    before the field existed. A recovery re-points it to the token the recovery issued
+    (`refresh_recovery_refusal`).
 
     `grant_id` is the grant's stable id: minted at code exchange and copied
     through every rotation (and into the access token as `gid`). It is None
@@ -229,10 +247,43 @@ class MCPRefreshToken(BaseModel):
     worker_id: Optional[str] = None
     granted_at: Optional[datetime] = None
     issued_at: Optional[datetime] = None
+    replaced_by: Optional[str] = None
+    revoked_reason: Optional[RefreshRevocation] = None
 
     @property
     def is_active(self) -> bool:
         return self.revoked_at is None
+
+
+def refresh_recovery_refusal(
+    presented: MCPRefreshToken, successor: Optional[MCPRefreshToken], now: datetime
+) -> Optional[str]:
+    """Why a revoked refresh token may NOT be exchanged once more, or None when it may
+    (decisions/mcp_refresh_reuse_recovery.md: "successor never used").
+
+    A client that lost the response of a rotation still holds `presented`, which that rotation revoked; its
+    successor was issued but never delivered. The token is accepted again only when `presented` was revoked by a
+    rotation (it names its successor in `replaced_by`), has not expired, and `successor` is that token, of the same
+    client, user and account, still active (never used, never revoked by the kill switch, the account lock or
+    anything else) and not expired. `successor` is the token stored under `presented.replaced_by` (None when absent).
+    The reason strings are log values. The caller checks the grant (user active, whitelisted) separately.
+    """
+    if presented.is_active:
+        return "not_revoked"
+    if presented.replaced_by is None:
+        return "not_rotated"
+    if presented.expires_at <= now:
+        return "expired"
+    if successor is None or successor.token_hash != presented.replaced_by:
+        return "no_successor"
+    if (successor.client_id, successor.user_id, successor.account_id) != (
+            presented.client_id, presented.user_id, presented.account_id):
+        return "other_grant"
+    if not successor.is_active:
+        return "successor_used" if successor.replaced_by is not None else "successor_revoked"
+    if successor.expires_at <= now:
+        return "successor_expired"
+    return None
 
 
 @dataclass(frozen=True)

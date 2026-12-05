@@ -80,19 +80,41 @@ class MCPClientRepository(ABC):
     async def get_refresh_token(self, token_hash: str) -> Optional[MCPRefreshToken]:
         """Return the token, revoked ones included (revoked_at set); None when absent.
 
-        The caller refuses a revoked token (mcp_authorization_service.py:314).
+        The caller refuses a revoked token unless it is recoverable (mcp_authorization_service.py:load_refresh_token).
         Legacy: a missing revoked_at reads as None, i.e. active (observed); a missing grant_id, worker_id,
-        granted_at or issued_at reads as None.
+        granted_at, issued_at, replaced_by or revoked_reason reads as None.
         """
 
     @abstractmethod
-    async def revoke_refresh_token(self, token_hash: str) -> bool:
+    async def revoke_refresh_token(self, token_hash: str, replaced_by: Optional[str] = None) -> bool:
         """Set revoked_at to now; get_refresh_token then returns it revoked. True when this call revoked an active
         token, False when the hash is absent or the token was already revoked.
 
-        Idempotency: an absent hash is a no-op; revoking again moves revoked_at to now (observed).
+        `replaced_by` (rotation's claim): the hash of the successor the caller is about to save. On an active token it
+            is written with revoked_at in the same transaction, with revoked_reason ROTATED; on a token already revoked
+            the call writes nothing (a lost claim never re-points a token at a successor that will not be saved).
+        Without `replaced_by`: revoked_at, replaced_by None and revoked_reason None are written whatever the token's
+            state, so a token revoked this way is never recovered (`refresh_recovery_refusal`).
+        Idempotency: an absent hash is a no-op; revoking again without `replaced_by` moves revoked_at to now (observed).
         Atomicity: rotation allows one exchange per token (mcp_authorization_service.py:rotate_refresh_token): of
             concurrent calls on one active token exactly one returns True.
+        """
+
+    @abstractmethod
+    async def recover_refresh_token(
+        self, old_hash: str, expected_successor_hash: str, new_token: MCPRefreshToken, now: datetime
+    ) -> bool:
+        """Exchange a rotated token once more while its successor is unused (decisions/mcp_refresh_reuse_recovery.md),
+        in one transaction: read the token `old_hash` and the token `expected_successor_hash`; unless the old token's
+        replaced_by is `expected_successor_hash` and `refresh_recovery_refusal(old, successor, now)` is None, write
+        nothing and return False. Otherwise revoke the successor (revoked_at `now`, revoked_reason
+        SUPERSEDED_BY_RECOVERY, replaced_by None: it is never recovered itself), create `new_token`, set the old
+        token's replaced_by to new_token.token_hash (it stays revoked), and return True.
+
+        Atomicity: of concurrent calls on one old token with one expected successor exactly one returns True; a call
+            that reads after that commit finds the old token pointing at the new token, not at the expected one, and
+            returns False. A successor revoked or rotated concurrently makes the call return False. At most one token
+            named by an old token's replaced_by is ever active.
         """
 
     @abstractmethod
