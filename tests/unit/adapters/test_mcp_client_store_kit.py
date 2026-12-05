@@ -325,11 +325,14 @@ async def test_save_refresh_token_stores_every_field_under_the_hash(store):
     # reviewer edit, drive MCP slice 4 (RFC §3.3.8, card DELTA 3): the grant id is a new stored field
     # reviewer edit, task queue step 4.1 (EXTERNAL_TASK_QUEUE_RFC §5.4 "OAuth", §5.6): worker id, granted and issued
     # times are new stored fields
+    # reviewer edit, refresh reuse recovery (decisions/mcp_refresh_reuse_recovery.md, Consequences): the successor's
+    # hash and the revoke reason are new stored fields, None on a token that was never revoked
     await store.repo.save_refresh_token(refresh(grant_id="grant-a"))
     assert store.docs(REFRESH) == {sha("rt-a"): {
         "token_hash": sha("rt-a"), "client_id": "cli-a", "user_id": "usr-cli-a", "account_id": "acc-cli-a",
         "scopes": ["user_context"], "resource": "https://dev.example/mcp", "expires_at": NOW + timedelta(days=30),
         "revoked_at": None, "grant_id": "grant-a", "worker_id": None, "granted_at": None, "issued_at": None,
+        "replaced_by": None, "revoked_reason": None,
     }}
 
 
@@ -505,6 +508,8 @@ async def test_an_expired_code_is_refused_and_stays(store):
 
 
 async def test_a_refresh_exchange_rotates_the_token(store):
+    # reviewer edit, refresh reuse recovery (decisions/mcp_refresh_reuse_recovery.md): the old token is refused once
+    # its successor has been used; while the successor is unused it is recovered instead (the recovery tests below)
     await store.repo.save_client(client("cli-a"))
     await store.repo.save_refresh_token(refresh(user_id="usr-1", account_id="acc-1"))
     status, body = await store.exchange_refresh("cli-a", "rt-a")
@@ -512,8 +517,13 @@ async def test_a_refresh_exchange_rotates_the_token(store):
     assert store.docs(REFRESH)[sha("rt-a")]["revoked_at"] is not None
     new = store.docs(REFRESH)[sha(body["refresh_token"])]
     assert (new["client_id"], new["user_id"], new["account_id"], new["revoked_at"]) == ("cli-a", "usr-1", "acc-1", None)
+    status, next_body = await store.exchange_refresh("cli-a", body["refresh_token"])
+    assert status == 200
+    before = {h: dict(doc) for h, doc in store.docs(REFRESH).items()}
     status, body = await store.exchange_refresh("cli-a", "rt-a")
     assert (status, body["error"]) == (400, "invalid_grant")
+    assert store.docs(REFRESH) == before
+    assert {h for h, doc in before.items() if doc["revoked_at"] is None} == {sha(next_body["refresh_token"])}
 
 
 async def test_a_refresh_token_of_another_client_is_refused(store):

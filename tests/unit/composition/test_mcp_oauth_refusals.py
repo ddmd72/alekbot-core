@@ -225,6 +225,8 @@ class TestToken:
         assert mine.status_code == 200
 
     async def test_refresh_token_reused_after_rotation_is_invalid_grant(self):
+        # reviewer edit, refresh reuse recovery (decisions/mcp_refresh_reuse_recovery.md): reuse is refused once the
+        # successor has been used; an old token whose successor is still unused is recovered (the store kit tests it)
         w = World()
         async with w.http() as http:
             client = await w.register(http)
@@ -232,10 +234,11 @@ class TestToken:
             form = {"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"],
                     "client_id": client["client_id"], "client_secret": client["client_secret"]}
             first = await http.post("/token", data=form)
+            used = await http.post("/token", data={**form, "refresh_token": first.json()["refresh_token"]})
             again = await http.post("/token", data=form)
-        assert first.status_code == 200
+        assert first.status_code == 200 and used.status_code == 200
         assert again.status_code == 400 and again.json()["error"] == "invalid_grant"
-        assert len(w.docs(REFRESH)) == 2   # the original (revoked) and the one rotation minted; no third
+        assert len(w.docs(REFRESH)) == 3   # the original and the first successor (both revoked), the live one; no fourth
 
     async def test_refresh_raced_by_a_concurrent_rotation_is_invalid_grant(self):
         # The provider's own wrap (mcp_sdk_oauth_provider.py:251-259): the token loaded fine, then another request
