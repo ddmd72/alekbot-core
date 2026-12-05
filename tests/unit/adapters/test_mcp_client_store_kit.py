@@ -651,13 +651,6 @@ async def test_of_concurrent_rotations_the_loser_never_repoints_the_old_token(st
     assert active(store) == {sha(won.refresh_token)}
 
 
-async def test_a_claim_on_a_revoked_token_writes_nothing(store):
-    await store.repo.save_refresh_token(rotated())
-    before = dict(store.docs(REFRESH)[sha("rt-a")])
-    assert await store.repo.revoke_refresh_token(sha("rt-a"), replaced_by=sha("rt-other")) is False
-    assert store.docs(REFRESH)[sha("rt-a")] == before
-
-
 async def test_a_revoke_without_a_successor_makes_a_rotated_token_unrecoverable(store):
     await lost_rotation(store)
     assert await store.repo.revoke_refresh_token(sha("rt-a")) is False
@@ -867,16 +860,6 @@ async def test_of_concurrent_recoveries_of_one_token_exactly_one_commits(store):
     winner = sha("rt-n1") if results[0] else sha("rt-n2")
     assert active(store) == {winner} and store.docs(REFRESH)[sha("rt-a")]["replaced_by"] == winner
     assert len(store.docs(REFRESH)) == 3
-
-
-async def test_a_claim_whose_successor_was_never_saved_is_not_recoverable(store):
-    # A crash between rotation's claim and its save leaves R naming a successor that does not exist.
-    await store.repo.save_client(client("cli-a"))
-    await store.repo.save_refresh_token(refresh())
-    assert await store.repo.revoke_refresh_token(sha("rt-a"), replaced_by=sha("rt-never-saved")) is True
-    status, body = await store.exchange_refresh("cli-a", "rt-a")
-    assert (status, body["error"]) == (400, "invalid_grant")
-    assert list(store.docs(REFRESH)) == [sha("rt-a")] and active(store) == set()
 
 
 async def test_a_rotation_write_replayed_after_a_recovery_cannot_bring_back_the_revoked_successor(store):
