@@ -191,31 +191,13 @@ the same way, last: no task queue (no inbox), no prompt token store or a failed 
    code of a user whose account is locked (`CABINET_DEVICE_SESSIONS_RFC.md` §7.8) is consumed and refused.
 6. **Refresh.** `rotate_refresh_token` re-reads the user (exists, is active, has an email, whitelisted); failing that it revokes the
    presented token and answers `invalid_grant`, and a repository error fails closed. It re-binds the grant's resource
-   and scopes, then revokes the old token and saves the new one in one transaction (`rotate_refresh_token_record`):
-   it reads the old token and, only while it is active, revokes it with the successor's hash
-   (`replaced_by`, `revoked_reason` `rotated`) and creates the successor (a create, never an overwrite). This is the
-   one-exchange claim: of two concurrent exchanges one wins, and a claim that finds the token revoked writes nothing.
-   No revoke (the kill switch, a grant revoke) falls between the claim and the save, and a retried or stale write
-   re-reads the old token revoked and writes nothing, so it never brings back a successor revoked since. The code
-   exchange itself does not re-check the whitelist.
-   **A rotated token whose successor was never used** (`decisions/mcp_refresh_reuse_recovery.md`): a client that lost
-   the rotation's response presents the old token again. `load_refresh_token` returns it when
-   `refresh_recovery_refusal` (`src/domain/mcp.py`) finds nothing against it: it was revoked by a rotation (names its
-   successor), it has not expired, and the successor is stored, of the same client, user and account, still active
-   (never rotated, never revoked by the kill switch, the account lock, a Cabinet revoke or a refused check) and not
-   expired. The provider routes the exchange by what that load saw (`AlekRefreshToken.unused_successor`): an active
-   token rotates (a token rotated between the load and the exchange is refused as before), a recoverable one goes to
-   `recover_refresh_token`. It checks the grant as rotation does (a refusal revokes the presented token and clears its
-   `replaced_by`, so it is never recovered again) and the scopes (capped to the unused successor's: a recovery never
-   grants more than the lost rotation did; nothing left is refused), then `recover_refresh_token` of the repository does
-   it in one transaction: re-reads both tokens, re-checks the rule and that the old token still names the successor
-   the load saw, revokes the successor (`revoked_reason` `superseded_by_recovery`, no `replaced_by`: it is never
-   recovered itself), creates the new token (the grant's id, worker, `granted_at`, user, account, client and resource)
-   and re-points the old token's `replaced_by` at it. Access token and response are minted as by rotation; the log line
-   is `[MCP] refresh reuse recovered` with 8-character hash prefixes and the client id. A client that loses this
-   response too recovers again while the new token stays unused. Everything else is refused as a revoked token always
-   was: the successor used, revoked or expired, either token expired, a token revoked without `replaced_by` (every
-   token revoked before this rule existed), a lost concurrent race. A `replaced_by` naming no stored token is refused.
+   and scopes, then revokes the old token and creates the new one in one transaction (`rotate_refresh_token_record`,
+   `decisions/mcp_refresh_rotation_one_transaction.md`): it reads the old token and writes nothing when it is absent or
+   already revoked, so a replayed token cannot mint; otherwise it sets the old token's `revoked_at` and creates the
+   successor (a create, never an overwrite) in the same commit. No revoke (the kill switch, the account lock, a
+   Cabinet grant revoke) falls between the two, and a retried write never brings back a successor revoked since. A
+   rotated token presented again is refused (`invalid_grant`): a client that lost a rotation's response reconnects by
+   hand. The code exchange itself does not re-check the whitelist.
 7. **Bearer check** on every call. `MCPSdkOAuthProvider.load_access_token` (facts) and
    `src/composition/drive_mcp_setup.py::DriveTokenVerifier` (drive) call `verify_access_token`: signature, `type`, and
    `aud` equal to the resource in canonical form (`canonical_resource`: lowercase scheme and host, no trailing slash).
@@ -414,15 +396,9 @@ A second access-token kind for Lelik's own calls (`LELIK_VOICE_MCP_RFC` §5), fo
   verifier compares audiences in canonical form, so tokens minted with the raw configured URI still verify.
 - **One-shot code and one-exchange refresh are transactions.** `consume_auth_code` reads and deletes, and
   `rotate_refresh_token_record` reads the old token, revokes it and creates its successor, each in one Firestore
-  transaction; the rotation reports whether the token was active: of concurrent exchanges exactly one wins, the others
-  get `invalid_grant` (`test_mcp_oauth_refusals.py`). There is no gap between revoke and save.
-- **A rotated token is recovered only while its successor is unused, and one transaction does it.** The rotation
-  records `replaced_by`; `recover_refresh_token` re-reads both tokens, revokes the unused successor, creates the new token and
-  re-points `replaced_by` in one transaction, pinned to the successor the SDK's load saw: two recoveries from one load
-  state commit once, and an old token never has two active successors. A second recovery that loads after the first
-  committed recovers again from the new, still unused token (accepted: the same client retrying). Rotation itself never
-  recovers (`test_mcp_client_store_kit.py`, `tests/unit/domain/test_mcp_refresh_recovery.py`,
-  `decisions/mcp_refresh_reuse_recovery.md`).
+  transaction; the rotation reports whether the old token was active: of concurrent exchanges exactly one wins, the
+  others get `invalid_grant` (`test_mcp_oauth_refusals.py`, `test_mcp_client_store_kit.py`). There is no gap between
+  revoke and save.
 - **Rotation re-checks the user; the grant check does too.** The refresh and `grant_allowed` both re-read user, email
   and whitelist; the log carries the reason, never the email (`test_mcp_refresh_whitelist.py`).
 - **`/revoke` is served** (RFC 7009; `_facts_auth_settings` enables `RevocationOptions`). The SDK authenticates the
