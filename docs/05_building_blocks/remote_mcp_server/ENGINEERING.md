@@ -191,11 +191,13 @@ the same way, last: no task queue (no inbox), no prompt token store or a failed 
    code of a user whose account is locked (`CABINET_DEVICE_SESSIONS_RFC.md` §7.8) is consumed and refused.
 6. **Refresh.** `rotate_refresh_token` re-reads the user (exists, is active, has an email, whitelisted); failing that it revokes the
    presented token and answers `invalid_grant`, and a repository error fails closed. It re-binds the grant's resource
-   and scopes, then revokes the old token and saves the new one (revoke first, so a replayed token cannot mint). The
-   revoke is the one-exchange claim (`revoke_refresh_token`, one transaction: of two concurrent exchanges one wins) and
-   writes the successor's hash on the old token in the same transaction (`replaced_by`, `revoked_reason` `rotated`);
-   a claim that finds the token already revoked writes nothing. The code exchange itself does not re-check the
-   whitelist.
+   and scopes, then revokes the old token and saves the new one in one transaction (`rotate_refresh_token_record`):
+   it reads the old token and, only while it is active, revokes it with the successor's hash
+   (`replaced_by`, `revoked_reason` `rotated`) and creates the successor (a create, never an overwrite). This is the
+   one-exchange claim: of two concurrent exchanges one wins, and a claim that finds the token revoked writes nothing.
+   No revoke (the kill switch, a grant revoke) falls between the claim and the save, and a retried or stale write
+   re-reads the old token revoked and writes nothing, so it never brings back a successor revoked since. The code
+   exchange itself does not re-check the whitelist.
    **A rotated token whose successor was never used** (`decisions/mcp_refresh_reuse_recovery.md`): a client that lost
    the rotation's response presents the old token again. `load_refresh_token` returns it when
    `refresh_recovery_refusal` (`src/domain/mcp.py`) finds nothing against it: it was revoked by a rotation (names its
@@ -204,7 +206,8 @@ the same way, last: no task queue (no inbox), no prompt token store or a failed 
    expired. The provider routes the exchange by what that load saw (`AlekRefreshToken.unused_successor`): an active
    token rotates (a token rotated between the load and the exchange is refused as before), a recoverable one goes to
    `recover_refresh_token`. It checks the grant as rotation does (a refusal revokes the presented token and clears its
-   `replaced_by`, so it is never recovered again) and the scopes, then `recover_refresh_token` of the repository does
+   `replaced_by`, so it is never recovered again) and the scopes (capped to the unused successor's: a recovery never
+   grants more than the lost rotation did; nothing left is refused), then `recover_refresh_token` of the repository does
    it in one transaction: re-reads both tokens, re-checks the rule and that the old token still names the successor
    the load saw, revokes the successor (`revoked_reason` `superseded_by_recovery`, no `replaced_by`: it is never
    recovered itself), creates the new token (the grant's id, worker, `granted_at`, user, account, client and resource)
@@ -212,8 +215,7 @@ the same way, last: no task queue (no inbox), no prompt token store or a failed 
    is `[MCP] refresh reuse recovered` with 8-character hash prefixes and the client id. A client that loses this
    response too recovers again while the new token stays unused. Everything else is refused as a revoked token always
    was: the successor used, revoked or expired, either token expired, a token revoked without `replaced_by` (every
-   token revoked before this rule existed), a lost concurrent race. A crash between the claim and the successor's save
-   leaves `replaced_by` naming no token, which is refused.
+   token revoked before this rule existed), a lost concurrent race. A `replaced_by` naming no stored token is refused.
 7. **Bearer check** on every call. `MCPSdkOAuthProvider.load_access_token` (facts) and
    `src/composition/drive_mcp_setup.py::DriveTokenVerifier` (drive) call `verify_access_token`: signature, `type`, and
    `aud` equal to the resource in canonical form (`canonical_resource`: lowercase scheme and host, no trailing slash).
@@ -411,12 +413,11 @@ A second access-token kind for Lelik's own calls (`LELIK_VOICE_MCP_RFC` §5), fo
   (`tests/unit/services/test_mcp_resource_binding.py`, `tests/unit/composition/test_drive_mcp_auth_seam.py`); the
   verifier compares audiences in canonical form, so tokens minted with the raw configured URI still verify.
 - **One-shot code and one-exchange refresh are transactions.** `consume_auth_code` reads and deletes, and
-  `revoke_refresh_token` reads and revokes, each in one Firestore transaction and the revoke reports whether the token
-  was active: of concurrent exchanges exactly one wins, the others get `invalid_grant`
-  (`test_mcp_oauth_refusals.py`). A link fetch in the gap between revoke and save sees no active token and is refused;
-  the client asks again.
-- **A rotated token is recovered only while its successor is unused, and one transaction does it.** The claim records
-  `replaced_by`; `recover_refresh_token` re-reads both tokens, revokes the unused successor, creates the new token and
+  `rotate_refresh_token_record` reads the old token, revokes it and creates its successor, each in one Firestore
+  transaction; the rotation reports whether the token was active: of concurrent exchanges exactly one wins, the others
+  get `invalid_grant` (`test_mcp_oauth_refusals.py`). There is no gap between revoke and save.
+- **A rotated token is recovered only while its successor is unused, and one transaction does it.** The rotation
+  records `replaced_by`; `recover_refresh_token` re-reads both tokens, revokes the unused successor, creates the new token and
   re-points `replaced_by` in one transaction, pinned to the successor the SDK's load saw: two recoveries from one load
   state commit once, and an old token never has two active successors. A second recovery that loads after the first
   committed recovers again from the new, still unused token (accepted: the same client retrying). Rotation itself never

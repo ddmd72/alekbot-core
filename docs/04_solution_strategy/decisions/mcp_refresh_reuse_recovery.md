@@ -18,10 +18,12 @@ connects it again by hand. One slow stretch of the service is then enough to cut
 
 **"Successor never used."** A revoked refresh token R is exchanged once more only when all of these hold:
 
-- R was revoked by a rotation. The rotation's claim (`revoke_refresh_token`, the one-exchange transaction) now writes
-  the successor's hash on R in the same transaction (`replaced_by`, `revoked_reason = rotated`). Every other revoke (RFC
-  7009, a refused grant check, the kill switch, the account lock, a Cabinet grant or worker revoke) leaves no
-  `replaced_by`, and a revoke without one clears it.
+- R was revoked by a rotation. Rotation is now one transaction (`rotate_refresh_token_record`): it reads R and, only
+  while R is active, revokes it with the successor's hash (`replaced_by`, `revoked_reason = rotated`) and creates S.
+  Before, S was saved by a separate unconditional write after the claim: a write the client library retried after it
+  had been applied could bring back an S that a recovery had revoked in between, and a kill switch falling between the
+  claim and the save missed S. Every other revoke (RFC 7009, a refused grant check, the kill switch, the account lock,
+  a Cabinet grant or worker revoke) leaves no `replaced_by`, and `revoke_refresh_token` clears it.
 - R's successor S is stored, belongs to the same client, user and account, is still active (never rotated, never revoked
   in any other way) and has not expired; R has not expired either (`refresh_recovery_refusal`, `src/domain/mcp.py`).
 - The grant is still allowed (user exists, is active, has an email, is whitelisted; the tasks flag for a tasks grant),
@@ -29,16 +31,15 @@ connects it again by hand. One slow stretch of the service is then enough to cut
 
 Then one Firestore transaction (`recover_refresh_token`) re-reads R and S, re-checks the rule and that R still names
 the successor the SDK's load saw, revokes S (`revoked_reason = superseded_by_recovery`, no `replaced_by`: S is never
-recovered itself), creates a new token N with the grant's id, worker, `granted_at`, scopes, resource, client, user and
-account, and points R's `replaced_by` at N. The access token is minted as by rotation. A client that loses this
+recovered itself), creates a new token N with the grant's id, worker, `granted_at`, resource, client, user and account,
+and the requested scopes capped to S's (never more than the lost rotation granted), and points R's `replaced_by` at N. The access token is minted as by rotation. A client that loses this
 response too can recover again while N stays unused.
 
 The SDK provider routes the exchange by what its load saw: an active token rotates, a recoverable revoked one recovers.
 Rotation never recovers, so of two concurrent exchanges of one active token exactly one still succeeds.
 
 Everything else refuses exactly as before: S used, S revoked by the kill switch or the lock, R revoked without
-`replaced_by` (every token revoked before this change), R or S expired, a lost race. A crash between the claim and the
-successor's save leaves R naming no stored token, which is refused.
+`replaced_by` (every token revoked before this change), R or S expired, a lost race, an R naming no stored token.
 
 ## Security trade-off
 
@@ -68,8 +69,10 @@ a reused revoked token is refused and nothing else happens; that stays so for ev
 
 - Two new fields on refresh-token documents, `replaced_by` and `revoked_reason`, absent on older documents and read as
   None: those tokens are never recoverable. No index is needed (documents are read by id).
-- One new port operation, `MCPClientRepository.recover_refresh_token`; `revoke_refresh_token` takes an optional
-  `replaced_by`.
+- Two new port operations, `MCPClientRepository.rotate_refresh_token_record` (rotation's claim and the successor's
+  create in one transaction) and `recover_refresh_token`; the service no longer saves a rotated successor with
+  `save_refresh_token`. The code exchange still does: its token is known to nobody until the response is sent, and a
+  create there would turn a retried, already applied commit into a failed exchange.
 - A recovery logs `[MCP] refresh reuse recovered` at warning with 8-character hash prefixes and the client id; a
   refused recovery logs `MCP refresh reuse refused` with the rule's reason.
 - Tests: `tests/unit/domain/test_mcp_refresh_recovery.py` (the rule), `tests/unit/adapters/test_mcp_client_store_kit.py`
