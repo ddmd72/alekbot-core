@@ -233,6 +233,9 @@ class UserBotConfig(BaseModel):
 
     # Memory review (FACT_LIFECYCLE_RFC D6): days between reviews; None = the account default, then the system default.
     fact_review_interval_days: Optional[int] = None
+    # False = the daily fact lifecycle sweep (expiry, review, profiling, questions) skips the account; None = inherit,
+    # then on.
+    fact_lifecycle_enabled: Optional[bool] = None
     # Memory inbox (MCP_MEMORY_SUBMISSIONS_RFC §10.2): days between triage runs; None = the account default, then 1.
     memory_inbox_triage_interval_days: Optional[int] = None
 

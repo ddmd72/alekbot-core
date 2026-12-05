@@ -1023,6 +1023,11 @@ Code: `src/services/fact_lifecycle_sweep_service.py::FactLifecycleSweepService.s
    `DEFAULT_FACT_REVIEW_INTERVAL_DAYS`; `ConfigurationService.effective_for`, a stored value below 1 inherits), so an
    edit needs no deploy. Cloud Tasks keeps a task name only while the task is queued or running and for about an
    hour after, so "one review a local day" comes from the interval rule, not from the name.
+   **The per-account switch.** `fact_lifecycle_enabled` (registry, memory group, every level, built-in `true`) is read
+   fresh for the account's owner like the interval, right after the accounts to visit are chosen. An account where it
+   resolves to `false` is not swept at all: no staling, no review task, no questions, no counters row, no refused-expiry
+   alert; one `[FactLifecycle] account=… skipped: lifecycle off` line and a `lifecycle_off` total (present only when
+   non-zero) record it. The switch is checked only in the sweep: a `fact_review` task already enqueued still runs.
 8. *Alerts:* one 🚨 per account per run listing every condition that holds (pool over the cap, oldest stale fact older than
    interval + `OLDEST_STALE_GRACE`, more than `QUEUE_ALERT` queued questions, no successful review for
    `UNSUCCESSFUL_REVIEW_ALERT`, yesterday's `reply_intake_failed` above zero, yesterday's refused expiry calls above

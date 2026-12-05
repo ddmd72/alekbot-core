@@ -23,6 +23,7 @@ from types import SimpleNamespace
 from urllib.parse import urlencode
 
 import pytest
+from google.api_core.exceptions import AlreadyExists
 from mcp.server.auth.handlers.token import TokenHandler
 from mcp.server.auth.middleware.client_auth import ClientAuthenticator
 from pydantic import ValidationError
@@ -594,3 +595,50 @@ async def test_a_backend_error_fails_the_token_endpoint_and_never_grants(store, 
     with pytest.raises(RuntimeError, match="backend down"):
         await exchange(store)
     assert {c: store.docs(c) for c in (CODES, REFRESH)} == before
+
+
+# -------------------------------------------- rotation: the claim and the successor's save are one transaction
+
+def active(store) -> set:
+    return {h for h, doc in store.docs(REFRESH).items() if doc["revoked_at"] is None}
+
+
+async def test_a_rotation_write_replayed_after_a_kill_switch_cannot_bring_back_the_revoked_successor(store):
+    # A rotation's commit retried after it was applied: the claim re-reads the old token, finds it revoked and writes
+    # nothing, so the successor the kill switch revoked in between stays revoked.
+    await store.repo.save_refresh_token(refresh(grant_id="grant-a"))
+    successor = refresh("rt-s", grant_id="grant-a")
+    assert await store.repo.rotate_refresh_token_record(sha("rt-a"), successor) is True
+    assert await store.repo.revoke_user_refresh_tokens("usr-cli-a", NOW) == 1
+    revoked_successor = dict(store.docs(REFRESH)[sha("rt-s")])
+    assert await store.repo.rotate_refresh_token_record(sha("rt-a"), successor) is False
+    assert store.docs(REFRESH)[sha("rt-s")] == revoked_successor
+    assert active(store) == set()
+
+
+async def test_the_claim_and_the_successor_save_are_one_commit(store):
+    # The successor is created, never set: a document already under its hash fails the whole commit, so the old
+    # token is not claimed either and nothing is overwritten.
+    await store.repo.save_refresh_token(refresh())
+    await store.repo.save_refresh_token(refresh("rt-s", revoked_at=PAST))
+    before = {h: dict(doc) for h, doc in store.docs(REFRESH).items()}
+    with pytest.raises(AlreadyExists):
+        await store.repo.rotate_refresh_token_record(sha("rt-a"), refresh("rt-s"))
+    assert store.docs(REFRESH) == before
+
+
+async def test_a_rotation_record_on_an_absent_or_revoked_token_writes_nothing(store):
+    await store.repo.save_refresh_token(refresh(revoked_at=PAST))
+    before = {h: dict(doc) for h, doc in store.docs(REFRESH).items()}
+    assert await store.repo.rotate_refresh_token_record(sha("rt-a"), refresh("rt-other")) is False
+    assert await store.repo.rotate_refresh_token_record(sha("rt-unknown"), refresh("rt-other")) is False
+    assert store.docs(REFRESH) == before
+
+
+async def test_a_rotation_stores_its_successor_with_the_old_tokens_claim(store):
+    await store.repo.save_refresh_token(refresh(grant_id="grant-a"))
+    successor = refresh("rt-s", grant_id="grant-a", issued_at=NOW)
+    assert await store.repo.rotate_refresh_token_record(sha("rt-a"), successor) is True
+    assert store.docs(REFRESH)[sha("rt-a")]["revoked_at"] is not None
+    assert store.docs(REFRESH)[sha("rt-s")] == FirestoreMCPClientRepository._refresh_to_fs(successor)
+    assert active(store) == {sha("rt-s")}

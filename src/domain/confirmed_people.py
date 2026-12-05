@@ -15,6 +15,7 @@ on purpose.
 """
 import re
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 from .drive_enrichment import Grade
@@ -198,24 +199,43 @@ def assign_entry_ids(new: ConfirmedPeople, stored: Optional[ConfirmedPeople]) ->
     return result, EntryIdPlan(tuple(kept), tuple(renamed_out), tuple(fresh), retired)
 
 
-def _words(*spellings: str) -> List[str]:
-    return [token for spelling in spellings for token, _, _ in token_spans(spelling)
-            if len(token) >= _MIN_WORD_LETTERS]
+@lru_cache(maxsize=16_384)
+def _words_of(spellings: Tuple[str, ...]) -> Tuple[str, ...]:
+    return tuple(token for spelling in spellings for token, _, _ in token_spans(spelling)
+                 if len(token) >= _MIN_WORD_LETTERS)
 
 
-def _relation_words(relation: str) -> List[str]:
-    return [t for t in _words(relation) if len(t) >= _MIN_RELATION_LETTERS and t.casefold() not in _RELATION_STOP]
+def _words(*spellings: str) -> Tuple[str, ...]:
+    """The words of the spellings that are long enough to look for, in order. Cached: an entry's words are the same
+    for every fact the list is held against."""
+    return _words_of(spellings)
 
 
-def _names_seen(entry: ConfirmedPerson, evidence: TextEvidence) -> bool:
-    return any(evidence.occurs(word) or bool(evidence.skeleton_seen(word))
-               for word in _words(entry.name, *entry.forms))
+@lru_cache(maxsize=16_384)
+def _relation_words(relation: str) -> Tuple[str, ...]:
+    return tuple(t for t in _words(relation) if len(t) >= _MIN_RELATION_LETTERS and t.casefold() not in _RELATION_STOP)
 
 
-def _relation_seen(entry: ConfirmedPerson, evidence: TextEvidence) -> bool:
+def _names_seen(entry: ConfirmedPerson, evidence: TextEvidence, memo: Dict[str, bool]) -> bool:
+    for word in _words(entry.name, *entry.forms):
+        seen = memo.get(word)
+        if seen is None:
+            seen = memo[word] = evidence.occurs(word) or bool(evidence.skeleton_seen(word))
+        if seen:
+            return True
+    return False
+
+
+def _relation_seen(entry: ConfirmedPerson, evidence: TextEvidence, memo: Dict[str, bool]) -> bool:
     if entry.is_user:
         return False
-    return any(evidence.words_grade(word) is not Grade.NOT_IN_TEXT for word in _relation_words(entry.relation))
+    for word in _relation_words(entry.relation):
+        seen = memo.get(word)
+        if seen is None:
+            seen = memo[word] = evidence.words_grade(word) is not Grade.NOT_IN_TEXT
+        if seen:
+            return True
+    return False
 
 
 def people_named_in_texts(people: Optional[ConfirmedPeople], texts: Sequence[str]) -> Tuple[ConfirmedPerson, ...]:
@@ -226,8 +246,11 @@ def people_named_in_texts(people: Optional[ConfirmedPeople], texts: Sequence[str
     if people is None:
         return ()
     evidence = TextEvidence(list(texts))
+    # One answer per word for these texts: entries share surnames and relations (the evidence is fixed for the call).
+    named: Dict[str, bool] = {}
+    related: Dict[str, bool] = {}
     return tuple(entry for entry in people.entries()
-                 if _names_seen(entry, evidence) or _relation_seen(entry, evidence))
+                 if _names_seen(entry, evidence, named) or _relation_seen(entry, evidence, related))
 
 
 def render_people_block(entries: Sequence[ConfirmedPerson]) -> str:

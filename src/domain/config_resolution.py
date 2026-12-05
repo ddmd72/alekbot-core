@@ -27,7 +27,7 @@ from .provider_catalogue import ProviderCatalogue
 from .setting_registry import (
     AGENT_PROVIDERS, AGENT_THINKING, AGENT_TIERS, BIOGRAPHICAL_CACHE_LIMIT, CHAT_HISTORY_WINDOW, COMPLEXITY_PROVIDER,
     COMPLEXITY_THINKING, COMPLEXITY_TIER, CONSOLIDATION_BATCH_SIZE, CONSOLIDATION_THRESHOLD, DAILY_COST_LIMIT, EXTERNAL_TASKS_ENABLED,
-    FACT_REVIEW_INTERVAL_DAYS, HISTORY_RECENT_FULL_TURNS, INTENT_ACCESS, MAX_VIDEO_DURATION_S, MODEL_PINS,
+    FACT_LIFECYCLE_ENABLED, FACT_REVIEW_INTERVAL_DAYS, HISTORY_RECENT_FULL_TURNS, INTENT_ACCESS, MAX_VIDEO_DURATION_S, MODEL_PINS,
     PRINCIPLES_CACHE_LIMIT, REGISTRY, SEMANTIC_SEARCH_LIMIT, VOICE_FACT_DOMAINS, VOICE_PROVIDER, Level,
     SettingDeclaration, SettingKind, SettingRef, Source,
 )
@@ -217,6 +217,12 @@ class EffectiveConfig:
     def fact_review_interval_days(self) -> int:
         """Owner-local days between memory reviews."""
         return self._count(FACT_REVIEW_INTERVAL_DAYS)
+
+    @property
+    def fact_lifecycle_enabled(self) -> bool:
+        """Whether the daily fact lifecycle sweep visits the account (False = it changes none of its facts)."""
+        resolved = self.values.get(SettingRef(FACT_LIFECYCLE_ENABLED.key))
+        return bool(FACT_LIFECYCLE_ENABLED.built_in if resolved is None else resolved.value)
 
     # -- the models group (reading rules: domain/model_settings.py) ----------------------------------------------
 

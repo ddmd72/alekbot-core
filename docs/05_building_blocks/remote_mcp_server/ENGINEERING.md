@@ -191,8 +191,13 @@ the same way, last: no task queue (no inbox), no prompt token store or a failed 
    code of a user whose account is locked (`CABINET_DEVICE_SESSIONS_RFC.md` §7.8) is consumed and refused.
 6. **Refresh.** `rotate_refresh_token` re-reads the user (exists, is active, has an email, whitelisted); failing that it revokes the
    presented token and answers `invalid_grant`, and a repository error fails closed. It re-binds the grant's resource
-   and scopes, then revokes the old token and saves the new one (revoke first, so a replayed token cannot mint). The
-   code exchange itself does not re-check the whitelist.
+   and scopes, then revokes the old token and creates the new one in one transaction (`rotate_refresh_token_record`,
+   `decisions/mcp_refresh_rotation_one_transaction.md`): it reads the old token and writes nothing when it is absent or
+   already revoked, so a replayed token cannot mint; otherwise it sets the old token's `revoked_at` and creates the
+   successor (a create, never an overwrite) in the same commit. No revoke (the kill switch, the account lock, a
+   Cabinet grant revoke) falls between the two, and a retried write never brings back a successor revoked since. A
+   rotated token presented again is refused (`invalid_grant`): a client that lost a rotation's response reconnects by
+   hand. The code exchange itself does not re-check the whitelist.
 7. **Bearer check** on every call. `MCPSdkOAuthProvider.load_access_token` (facts) and
    `src/composition/drive_mcp_setup.py::DriveTokenVerifier` (drive) call `verify_access_token`: signature, `type`, and
    `aud` equal to the resource in canonical form (`canonical_resource`: lowercase scheme and host, no trailing slash).
@@ -390,10 +395,10 @@ A second access-token kind for Lelik's own calls (`LELIK_VOICE_MCP_RFC` §5), fo
   (`tests/unit/services/test_mcp_resource_binding.py`, `tests/unit/composition/test_drive_mcp_auth_seam.py`); the
   verifier compares audiences in canonical form, so tokens minted with the raw configured URI still verify.
 - **One-shot code and one-exchange refresh are transactions.** `consume_auth_code` reads and deletes, and
-  `revoke_refresh_token` reads and revokes, each in one Firestore transaction and the revoke reports whether the token
-  was active: of concurrent exchanges exactly one wins, the others get `invalid_grant`
-  (`test_mcp_oauth_refusals.py`). A link fetch in the gap between revoke and save sees no active token and is refused;
-  the client asks again.
+  `rotate_refresh_token_record` reads the old token, revokes it and creates its successor, each in one Firestore
+  transaction; the rotation reports whether the old token was active: of concurrent exchanges exactly one wins, the
+  others get `invalid_grant` (`test_mcp_oauth_refusals.py`, `test_mcp_client_store_kit.py`). There is no gap between
+  revoke and save.
 - **Rotation re-checks the user; the grant check does too.** The refresh and `grant_allowed` both re-read user, email
   and whitelist; the log carries the reason, never the email (`test_mcp_refresh_whitelist.py`).
 - **`/revoke` is served** (RFC 7009; `_facts_auth_settings` enables `RevocationOptions`). The SDK authenticates the

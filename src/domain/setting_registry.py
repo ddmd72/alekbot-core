@@ -372,6 +372,14 @@ FACT_REVIEW_INTERVAL_DAYS = _count(
     "fact_review_interval_days", levels=_ALL_LEVELS, built_in=DEFAULT_FACT_REVIEW_INTERVAL_DAYS,
     effects=(), applies_when=AppliesWhen.NEXT_SCHEDULED_RUN)
 
+# The daily fact lifecycle sweep (expiry, review enqueue, profiling, review questions) skips an account whose resolved
+# value is False: its facts stay exactly as they are (a fixed fact base kept for search evaluation). On by default.
+FACT_LIFECYCLE_ENABLED = SettingDeclaration(
+    key="fact_lifecycle_enabled", kind=SettingKind.SCALAR, field="fact_lifecycle_enabled", value_type=bool,
+    group=_MEMORY_GROUP, title_key="admin.fact_lifecycle_enabled.title", hint_key="admin.fact_lifecycle_enabled.hint",
+    levels=_ALL_LEVELS, storage=_IN_LEVEL_MAPS, built_in=True,
+    effects=(), applies_when=AppliesWhen.NEXT_SCHEDULED_RUN)
+
 MEMORY_AND_CONTEXT: Tuple[SettingDeclaration, ...] = (
     SEMANTIC_SEARCH_LIMIT, BIOGRAPHICAL_CACHE_LIMIT, PRINCIPLES_CACHE_LIMIT, HISTORY_RECENT_FULL_TURNS,
     CONSOLIDATION_THRESHOLD, CONSOLIDATION_BATCH_SIZE, CHAT_HISTORY_WINDOW, FACT_REVIEW_INTERVAL_DAYS,
@@ -461,7 +469,7 @@ VOICE_AND_LIMITS: Tuple[SettingDeclaration, ...] = (VOICE_PROVIDER, VOICE_FACT_D
                                                      DAILY_COST_LIMIT)
 
 REGISTRY: Tuple[SettingDeclaration, ...] = (
-    INTENT_ACCESS, EXTERNAL_TASKS_ENABLED, WHITELIST_EMAILS, WHITELIST_DOMAINS, *MEMORY_AND_CONTEXT, *MODEL_SETTINGS,
+    INTENT_ACCESS, EXTERNAL_TASKS_ENABLED, WHITELIST_EMAILS, WHITELIST_DOMAINS, *MEMORY_AND_CONTEXT, FACT_LIFECYCLE_ENABLED, *MODEL_SETTINGS,
     *VOICE_AND_LIMITS,
 )
 

@@ -76,6 +76,14 @@ class InMemoryMCPRepo(MCPClientRepository):
         )
         return existing.revoked_at is None
 
+    async def rotate_refresh_token_record(self, old_hash: str, new_token: MCPRefreshToken) -> bool:
+        existing = self.refresh_tokens.get(old_hash)
+        if existing is None or existing.revoked_at is not None:
+            return False
+        await self.revoke_refresh_token(old_hash)
+        await self.save_refresh_token(new_token)
+        return True
+
     async def has_active_grant(self, user_id: str, grant_id: str, now: datetime) -> bool:
         raise NotImplementedError
 

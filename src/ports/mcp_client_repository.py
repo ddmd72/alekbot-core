@@ -91,8 +91,20 @@ class MCPClientRepository(ABC):
         token, False when the hash is absent or the token was already revoked.
 
         Idempotency: an absent hash is a no-op; revoking again moves revoked_at to now (observed).
+        Atomicity: of concurrent calls on one active token exactly one returns True.
+        """
+
+    @abstractmethod
+    async def rotate_refresh_token_record(self, old_hash: str, new_token: MCPRefreshToken) -> bool:
+        """Rotation's one-exchange claim and the successor's save, in one transaction: read the token `old_hash`; when
+        it is absent or already revoked, write nothing and return False. Otherwise set its revoked_at to now, create
+        `new_token` (a create, never an overwrite: a token already stored under that hash fails the whole transaction
+        and nothing is written), and return True.
+
         Atomicity: rotation allows one exchange per token (mcp_authorization_service.py:rotate_refresh_token): of
-            concurrent calls on one active token exactly one returns True.
+            concurrent calls on one active token exactly one returns True and stores its successor. No revoke (the
+            kill switch, a grant revoke) falls between the claim and the save, and a retried or stale run re-reads the
+            old token revoked and writes nothing, so it never brings back a successor revoked since.
         """
 
     @abstractmethod
@@ -102,8 +114,9 @@ class MCPClientRepository(ABC):
         (CABINET_DEVICE_SESSIONS_RFC §7.6 kill switch, §7.8 account lock). Tokens of other users are untouched; a token
         already revoked keeps its revoked_at. An access token already issued lives to its expiry.
 
-        Race: a rotation that revoked its old token before this call and saves its new one after it leaves the new one
-        active; the account lock's `is_active` check at rotation closes that path.
+        Race: a rotation claims its old token and creates its new one in one transaction (`rotate_refresh_token_record`),
+        so this call sees either the old token active (and revokes it, the rotation then refused) or the new one active
+        (and revokes it); never neither.
         """
 
     @abstractmethod
