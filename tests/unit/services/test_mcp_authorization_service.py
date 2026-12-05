@@ -84,11 +84,6 @@ class InMemoryMCPRepo(MCPClientRepository):
         await self.save_refresh_token(new_token)
         return True
 
-    async def recover_refresh_token(
-        self, old_hash: str, expected_successor_hash: str, new_token: MCPRefreshToken, now: datetime
-    ) -> bool:
-        raise NotImplementedError
-
     async def has_active_grant(self, user_id: str, grant_id: str, now: datetime) -> bool:
         raise NotImplementedError
 
