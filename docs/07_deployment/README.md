@@ -792,6 +792,14 @@ deploy key unless stated; set one by hand only for a test, a lasting value goes 
   keep a project's prompt cache alive for two hours after an owner turn (`decisions/project_cache_keepalive.md`). Off,
   no owner turn schedules a ping and a ping already queued sends nothing (`disabled`); the idle fold of a turn made
   while it is off runs ten minutes before the turn's own cache cools (Claude 0 h 50, OpenAI 0 h 20).
+- **Project playbook pilot.** `PROJECT_PLAYBOOK_PILOT` (main service; **off** unless `1`/`true`/`yes`/`on`;
+  `src/infrastructure/project_flags.py::playbook_pilot_enabled`, read once when the graph is built by
+  `src/composition/playbook_pilot_setup.py`, so a change needs a new revision; no deploy key): global for the service, on
+  every project channel runs under the pilot. Set live as a Cloud Run env override, never in `.env` or the cloudbuild
+  substitutions, so a deploy neither sets nor clears it. **Token upload before turning it on:** the pilot's six prompt
+  documents (`PROTOCOL_PROJECT_STANDING_RULES`, `PROTOCOL_PLAYBOOK_SELECTOR`, `OUTPUT_FORMAT_PLAYBOOK_SELECTOR`,
+  `playbook_selector_v1`, the profiles `playbook_selector` and `smart_project_pilot`) ship by `snapshot_upload.py`, not by
+  deploy. Decision record: `decisions/project_pm_playbook_pilot.md`.
 - **Project channel visibility check.** `PROJECT_CHANNEL_VISIBILITY_CHECK` (main service; **off** unless exactly `1`):
   when `1`, `$project` binding reads the channel from Slack (`conversations.info`; scopes `channels:read`,
   `groups:read`, `mpim:read`, `im:read`), refuses a public, group or outside-shared channel (and a failed lookup) and

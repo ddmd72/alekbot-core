@@ -1,0 +1,89 @@
+# A project channel's bot leads the project by playbook entries chosen once per turn (pilot)
+
+Human docs: docs/05_building_blocks/project_channels/README.md
+
+**Date:** 2026-12-05
+**Status:** Live as a pilot behind `PROJECT_PLAYBOOK_PILOT` (off unless `1`/`true`/`yes`/`on`)
+**Scope:** `src/skills/playbook/`, `src/domain/playbook.py`, `src/infrastructure/playbook_pilot.py`,
+`src/agents/playbook_selector_agent.py`, `src/composition/playbook_pilot_setup.py`,
+`src/infrastructure/project_flags.py`, the `smart_project_pilot` profile of `SmartResponseAgent`.
+
+## Problem
+
+A project channel's assistant was led by one long prompt token (`PROTOCOL_PROJECT_LEAD`) and the project type's
+template skill. Both state how to lead a project in general; neither puts the right guidance in front of the model at
+the moment it matters: a new piece of work, a choice handed over, a step reported, a status asked, a worker's result,
+the first turn after a fold. One text that covers every moment is either long and ignored in part or short and thin.
+
+## Decision
+
+1. **A playbook: a read-only tree of guidance entries, one entry per moment.** `src/skills/playbook/` holds an
+   `index.md` per folder and entries in `common/` (moments of any project), `common/events/` (entries code places on
+   an event, never chosen from the owner's words), `area/` (entries of one project type) and `goal/` (prose only, no
+   entries yet). The workspace tool reads it through a read-only `playbook/` root. Entries are guidance text, not
+   skills: they are never offered in the skill list and never run as one.
+2. **One selector call per owner turn.** The agent `playbook_selector` reads the group blocks of `common/` and of the
+   project type's folder and names the entries that fit the turn. A turn can be mixed, so several entries are as
+   ordinary as one or none. Its input is the generation's earlier turns as history (the owner's messages and the
+   bot's answers, background answers labelled, never tool activity), then the owner's message and the bot's last reply.
+3. **Placement, not instruction.** A chosen entry's text is placed in the turn as a workspace view once per
+   generation; a turn-local note names the entry and tells Smart to read it and apply it in addition to its standing
+   rules, as a hint and not an algorithm, and to close the loop. The note is never stored.
+4. **Code events place entries without the selector:** an outside worker's result, a delegated specialist's result
+   (the tool result carries a `guidance` field naming entries; code writes the field, never the data) and the first
+   turn after a fold.
+5. **Standing rules replace the lead protocol.** Under the pilot Smart runs the profile `smart_project_pilot`, where
+   `PROTOCOL_PROJECT_STANDING_RULES` replaces `PROTOCOL_PROJECT_LEAD`, and the project block carries no template skill:
+   the playbook replaces it. The rules say what holds on every turn (why, precedence, the owner's reply, dates,
+   briefing, results, goal, whose decision it is, close the loop, history, the playbook, the guidance field). Close the
+   loop: each turn takes what the owner brought as far as it can go now; what stays open is the bot's to carry, and a
+   reminder is the tool that brings it back on its date.
+6. **A global knob.** `PROJECT_PLAYBOOK_PILOT` is read once in composition. On, every project channel of the service
+   runs under the pilot; there is no per-project switch. It is set as a live Cloud Run env override, not in `.env` or the
+   cloudbuild substitutions, so a normal deploy neither sets nor clears it.
+7. **Prompt documents ship by token upload.** The six prompt documents of the pilot (the standing rules, the selector's
+   protocol, output format and blueprint, and the two profiles) go through `firestore_utils/snapshot_upload.py`, not by
+   deploy (`CLAUDE.md` § Traps, two delivery paths).
+
+## Alternatives rejected
+
+- **Entries as skills.** Skills are offered to the model, chosen by it and carry a loading step of their own. A
+  playbook entry is guidance the engine places at a known moment; a read-only tree read through the workspace tool
+  keeps one reading path and no skill listing to grow.
+- **One selector call per group (common, type, goal) in parallel.** Three small calls cost more and each sees only its
+  own group, so a mixed turn is judged piecemeal. One call over all groups instead; parallel routers are deferred
+  until a group is large enough to need one.
+- **The model chooses entries itself, by reading the indexes.** Costs a tool round on every turn and relies on the
+  large model remembering to do it; a cheap separate call makes the choice every turn.
+- **Putting every entry in the standing prompt.** Grows the cached prefix with text most turns do not need, and a
+  longer text is followed less closely.
+- **Storing the placed text or the guidance field in history.** A pointer lives only in its turn. Stored, it would
+  re-enter every later turn, be read by the fold as the owner's or the bot's words, and grow without bound. Stored tool
+  activity keeps only its `Tool call:` and `Tool result:` lines.
+- **The selector reading tool results.** Results are too large for a small model and carry what the selector does not
+  need to choose a moment; it reads the owner's messages and the bot's answers only.
+
+## Selector model
+
+The selector's model was chosen by a lab of labelled turns from an invented scenario: Claude Haiku, Gemini flash-lite
+and gpt-6-luna were compared. gpt-6-luna was the cleanest on chat turns, with no failed calls, and runs at the ECO tier
+with no reasoning; Haiku is kept as the fallback (strategy in `AgentContextBuilder`). The lab and the validation
+harness used during the pilot are not part of the repository.
+
+## Consequences
+
+- **Prompt cache.** Placements sit at the tail of the turn and the anchor is turn-local, so the cached prefix of the
+  earlier turns is untouched. As before the pilot, the next turn re-writes the previous turn's tool activity, because
+  its stored form differs from the live one.
+- **Cost.** One small selector call per owner turn; nothing else is added to a turn that selects no entry.
+- **State.** The ledger of placed entries (per user, project and generation) lives in process memory and is written
+  only when the turn succeeds; a fold starts a new generation, so an entry is placed again when next pointed at.
+  A restart re-places an entry once at worst.
+- **Model-facing text** writes the owner without gendered pronouns.
+- **Off by default.** With the knob off every pilot object is absent and every path runs as before it; the playbook tree
+  is not loaded.
+- **Pilot, not a finished design.** The `goal/` folder has no entries; the group-per-call split and parallel routers
+  are open if the tree grows.
+
+Engineering map: `docs/05_building_blocks/project_channels/ENGINEERING.md` § 13; Smart's side:
+`docs/05_building_blocks/smart_orchestrator/ENGINEERING.md` § Flows, 6.
