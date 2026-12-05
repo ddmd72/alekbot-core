@@ -247,29 +247,47 @@ class FirestoreMCPClientRepository(MCPClientRepository):
             return None
         return self._refresh_from_fs(doc.to_dict())
 
-    async def revoke_refresh_token(self, token_hash: str, replaced_by: Optional[str] = None) -> bool:
+    async def revoke_refresh_token(self, token_hash: str) -> bool:
         ref = self._refresh.document(token_hash)
 
         # One transaction reads and revokes: of concurrent revokers of an active token exactly one sees it active.
-        # Rotation's claim records the successor in the same write; a claim that finds the token revoked writes
-        # nothing, so it never re-points the token at a successor its caller will not save.
+        # A revoke clears the successor link, so the token is never recovered.
         @firestore.async_transactional
         async def _revoke(transaction) -> bool:
             doc = await ref.get(transaction=transaction)
             if not doc.exists:
                 return False
             was_active = not doc.to_dict().get("revoked_at")
-            if replaced_by is not None and not was_active:
-                return False
-            transaction.update(ref, {
-                "revoked_at": datetime.now(timezone.utc),
-                "replaced_by": replaced_by,
-                "revoked_reason": RefreshRevocation.ROTATED.value if replaced_by is not None else None,
-            })
+            transaction.update(ref, {"revoked_at": datetime.now(timezone.utc), "replaced_by": None,
+                                     "revoked_reason": None})
             return was_active
 
         revoked: bool = await _revoke(self.db.transaction())
         return revoked
+
+    async def rotate_refresh_token_record(self, old_hash: str, new_token: MCPRefreshToken) -> bool:
+        old_ref = self._refresh.document(old_hash)
+        new_ref = self._refresh.document(new_token.token_hash)
+
+        # The claim and the successor's save in one transaction: of concurrent rotations of an active token exactly
+        # one sees it active; no revoke (kill switch, grant revoke) falls between them; and a retried or stale run
+        # re-reads the old token revoked and writes nothing, so it never brings back a successor revoked since. The
+        # successor is created, never set: an existing document under its hash fails the commit, nothing written.
+        @firestore.async_transactional
+        async def _rotate(transaction) -> bool:
+            doc = await old_ref.get(transaction=transaction)
+            if not doc.exists or doc.to_dict().get("revoked_at"):
+                return False
+            transaction.update(old_ref, {
+                "revoked_at": datetime.now(timezone.utc),
+                "replaced_by": new_token.token_hash,
+                "revoked_reason": RefreshRevocation.ROTATED.value,
+            })
+            transaction.create(new_ref, self._refresh_to_fs(new_token))
+            return True
+
+        rotated: bool = await _rotate(self.db.transaction())
+        return rotated
 
     async def recover_refresh_token(
         self, old_hash: str, expected_successor_hash: str, new_token: MCPRefreshToken, now: datetime

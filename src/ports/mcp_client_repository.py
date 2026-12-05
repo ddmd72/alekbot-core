@@ -86,18 +86,27 @@ class MCPClientRepository(ABC):
         """
 
     @abstractmethod
-    async def revoke_refresh_token(self, token_hash: str, replaced_by: Optional[str] = None) -> bool:
-        """Set revoked_at to now; get_refresh_token then returns it revoked. True when this call revoked an active
-        token, False when the hash is absent or the token was already revoked.
+    async def revoke_refresh_token(self, token_hash: str) -> bool:
+        """Set revoked_at to now, replaced_by and revoked_reason to None; get_refresh_token then returns it revoked,
+        and a token revoked this way is never recovered (`refresh_recovery_refusal`). True when this call revoked an
+        active token, False when the hash is absent or the token was already revoked.
 
-        `replaced_by` (rotation's claim): the hash of the successor the caller is about to save. On an active token it
-            is written with revoked_at in the same transaction, with revoked_reason ROTATED; on a token already revoked
-            the call writes nothing (a lost claim never re-points a token at a successor that will not be saved).
-        Without `replaced_by`: revoked_at, replaced_by None and revoked_reason None are written whatever the token's
-            state, so a token revoked this way is never recovered (`refresh_recovery_refusal`).
-        Idempotency: an absent hash is a no-op; revoking again without `replaced_by` moves revoked_at to now (observed).
+        Idempotency: an absent hash is a no-op; revoking again moves revoked_at to now (observed).
+        Atomicity: of concurrent calls on one active token exactly one returns True.
+        """
+
+    @abstractmethod
+    async def rotate_refresh_token_record(self, old_hash: str, new_token: MCPRefreshToken) -> bool:
+        """Rotation's one-exchange claim and the successor's save, in one transaction: read the token `old_hash`; when
+        it is absent or already revoked, write nothing and return False. Otherwise set its revoked_at to now,
+        replaced_by to new_token.token_hash and revoked_reason to ROTATED, create `new_token` (a create, never an
+        overwrite: a token already stored under that hash fails the whole transaction and nothing is written), and
+        return True.
+
         Atomicity: rotation allows one exchange per token (mcp_authorization_service.py:rotate_refresh_token): of
-            concurrent calls on one active token exactly one returns True.
+            concurrent calls on one active token exactly one returns True and stores its successor. No revoke can fall
+            between the claim and the save, and a re-applied or stale write never brings back a successor revoked since:
+            it re-reads the old token, finds it revoked and writes nothing.
         """
 
     @abstractmethod
