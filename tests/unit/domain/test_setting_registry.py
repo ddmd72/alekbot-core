@@ -260,3 +260,27 @@ def test_lelik_reads_an_old_stored_list_as_the_registry_keys_and_every_choice_is
     assert set(decl.value_labels) == set(decl.allowed_values)
     assert all(set(labels) == {"en", "uk", "fr", "es"} for labels in decl.value_labels.values())
     assert declaration("voice_provider").read("xai") == "xai"
+
+
+# ------------------------------------------------------------------------------------------------ the fact lifecycle switch
+
+def test_the_fact_lifecycle_switch_is_a_boolean_on_by_default_at_every_level_read_at_the_next_scheduled_run():
+    switch = declaration("fact_lifecycle_enabled")
+    assert (switch.kind, switch.value_kind, switch.value_type) == (SettingKind.SCALAR, ValueKind.BOOLEAN, bool)
+    assert switch.built_in is True and BUILT_IN.value(switch) is True
+    assert set(switch.levels) == set(Level) and switch.group == "admin.group.memory"
+    assert (switch.effects, switch.applies_when) == ((), AppliesWhen.NEXT_SCHEDULED_RUN)
+    assert switch in MEMORY_AND_CONTEXT
+    assert switch.stored_path(Level.ACCOUNT) == "account_defaults.fact_lifecycle_enabled"
+    assert switch.stored_path(Level.USER) == "config.fact_lifecycle_enabled"
+    assert [switch.validate(Level.ACCOUNT, None, value) for value in (True, False, None, "false", 0)] == [
+        None, None, None, Invalid.BAD_VALUE, Invalid.BAD_VALUE]
+
+
+def test_the_resolved_fact_lifecycle_switch_follows_user_then_account_then_the_built_in():
+    from src.domain.config_resolution import resolve
+    off, on = UserBotConfig(fact_lifecycle_enabled=False), UserBotConfig(fact_lifecycle_enabled=True)
+    assert resolve(BUILT_IN, None, None).fact_lifecycle_enabled is True
+    assert resolve(BUILT_IN, off, None).fact_lifecycle_enabled is False
+    assert resolve(BUILT_IN, off, on).fact_lifecycle_enabled is True
+    assert resolve(BUILT_IN, on, off).fact_lifecycle_enabled is False

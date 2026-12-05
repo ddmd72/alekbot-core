@@ -139,6 +139,11 @@ class FactLifecycleSweepService:
         today = {row.account_id: row for row in await self._counters.for_day(day)}
         previous_runs = _previous_run_times(today, yesterday)
         accounts = accounts_to_visit(due_by_account, backlog, states, questions_by_account, yesterday.values())
+        progress["stage"] = "the lifecycle switch"
+        switched_off = [account_id for account_id in accounts if not await self._lifecycle_enabled(account_id)]
+        for account_id in switched_off:
+            logger.info(f"[FactLifecycle] account={short_account_id(account_id)} skipped: lifecycle off")
+        accounts = [account_id for account_id in accounts if account_id not in switched_off]
 
         totals = {"accounts": 0, "due": 0, "staled": 0, "would_stale": 0, "deferred": 0, "conflicts": 0,
                   "no_decision": 0, "breaker_tripped": 0, "review_enqueued": 0}
@@ -171,13 +176,15 @@ class FactLifecycleSweepService:
         if purge_overdue:
             await self._post(purge_alert(purge_overdue))
         progress["stage"] = "the ops line"
-        unvisited = unvisited_rows(yesterday.values(), set(accounts), day)
+        unvisited = unvisited_rows(yesterday.values(), {*accounts, *switched_off}, day)
         rows.extend(unvisited)
         for row in unvisited:       # an account the run does not visit has no other way to be told of its refused expiry calls
             line = expiry_errors_alert(row.expiry_tool_errors)
             if line is not None:
                 await self._post(account_message(row.account_id, None, [line]))
         await self._post_line(now, day, rows, waiting, standing, purge_overdue)
+        if switched_off:        # reported only when it happened, so a run with every account on keeps its totals' shape
+            totals["lifecycle_off"] = len(switched_off)
         return {**totals, "purge_overdue": purge_overdue, "dry_run": self._dry_run}
 
     async def _review_reads(self) -> Tuple[Dict[str, List[FactReviewQuestion]], Dict[str, FactReviewState]]:
@@ -266,6 +273,19 @@ class FactLifecycleSweepService:
         if self._review_store is None or self._owner_zones is None:
             return None
         return await self._owner_zones.resolve(account_id)
+
+    async def _lifecycle_enabled(self, account_id: str) -> bool:
+        """Whether the account's fact lifecycle is on, resolved fresh the way the review interval is (the account's
+        owner user: USER → ACCOUNT → SYSTEM → built-in; the account alone when it has no owner user). Without the
+        configuration wired it is on."""
+        if self._configuration is None:
+            return True
+        owner = await self._owner(account_id)
+        if owner is not None and owner.owner_user_id:
+            effective = await self._configuration.effective_for(owner.owner_user_id)
+        else:
+            effective = await self._configuration.effective_for_account(account_id)
+        return effective.fact_lifecycle_enabled
 
     async def _interval(self, account_id: str, owner: Optional[ResolvedOwnerZone]) -> int:
         """Owner-local days between the account's reviews, resolved fresh for the account's owner (USER → ACCOUNT →
