@@ -26,6 +26,7 @@ from urllib.parse import urlencode
 import pytest
 from mcp.server.auth.handlers.token import TokenHandler
 from mcp.server.auth.middleware.client_auth import ClientAuthenticator
+from google.api_core.exceptions import AlreadyExists
 from mcp.server.auth.provider import TokenError
 from pydantic import ValidationError
 from starlette.requests import Request
@@ -876,3 +877,55 @@ async def test_a_claim_whose_successor_was_never_saved_is_not_recoverable(store)
     status, body = await store.exchange_refresh("cli-a", "rt-a")
     assert (status, body["error"]) == (400, "invalid_grant")
     assert list(store.docs(REFRESH)) == [sha("rt-a")] and active(store) == set()
+
+
+async def test_a_rotation_write_replayed_after_a_recovery_cannot_bring_back_the_revoked_successor(store):
+    # A rotation's commit retried after it was applied: the claim re-reads the old token, finds it revoked and writes
+    # nothing, so the successor a recovery revoked in between stays revoked.
+    await store.repo.save_refresh_token(refresh(grant_id="grant-a"))
+    successor = refresh("rt-s", grant_id="grant-a")
+    assert await store.repo.rotate_refresh_token_record(sha("rt-a"), successor) is True
+    assert await store.repo.recover_refresh_token(sha("rt-a"), sha("rt-s"), refresh("rt-n", grant_id="grant-a"),
+                                                  NOW) is True
+    revoked_successor = dict(store.docs(REFRESH)[sha("rt-s")])
+    assert await store.repo.rotate_refresh_token_record(sha("rt-a"), successor) is False
+    assert store.docs(REFRESH)[sha("rt-s")] == revoked_successor
+    assert active(store) == {sha("rt-n")} and store.docs(REFRESH)[sha("rt-a")]["replaced_by"] == sha("rt-n")
+
+
+async def test_the_claim_and_the_successor_save_are_one_commit(store):
+    # The successor is created, never set: a document already under its hash fails the whole commit, so the old
+    # token is not claimed either and nothing is overwritten.
+    await store.repo.save_refresh_token(refresh())
+    await store.repo.save_refresh_token(refresh("rt-s", revoked_at=PAST))
+    before = {h: dict(doc) for h, doc in store.docs(REFRESH).items()}
+    with pytest.raises(AlreadyExists):
+        await store.repo.rotate_refresh_token_record(sha("rt-a"), refresh("rt-s"))
+    assert store.docs(REFRESH) == before
+
+
+async def test_a_rotation_record_on_an_absent_or_revoked_token_writes_nothing(store):
+    await store.repo.save_refresh_token(rotated())
+    before = {h: dict(doc) for h, doc in store.docs(REFRESH).items()}
+    assert await store.repo.rotate_refresh_token_record(sha("rt-a"), refresh("rt-other")) is False
+    assert await store.repo.rotate_refresh_token_record(sha("rt-unknown"), refresh("rt-other")) is False
+    assert store.docs(REFRESH) == before
+
+
+async def test_a_recovery_never_grants_more_scopes_than_the_unused_successor(store):
+    # The client's retry carries no scope, so the SDK asks for the old token's scopes; the lost rotation had
+    # narrowed them. The new token gets the successor's.
+    await lost_rotation(store, r_over={"scopes": ["user_context", "drive_read"]})
+    status, body = await store.exchange_refresh("cli-a", "rt-a")
+    assert status == 200 and body["scope"] == "user_context"
+    assert store.docs(REFRESH)[sha(body["refresh_token"])]["scopes"] == ["user_context"]
+
+
+async def test_a_recovery_whose_scopes_do_not_bind_to_the_resource_is_refused(store):
+    # Rotation binds scopes to the resource; a stored pair that does not bind (a mixed set) is refused at recovery too.
+    mixed = {"scopes": ["user_context", "drive_read"]}
+    await lost_rotation(store, r_over=mixed, s_over=mixed)
+    before = {h: dict(doc) for h, doc in store.docs(REFRESH).items()}
+    status, body = await store.exchange_refresh("cli-a", "rt-a")
+    assert (status, body["error"]) == (400, "invalid_grant") and "scope" in body["error_description"]
+    assert store.docs(REFRESH) == before
