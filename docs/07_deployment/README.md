@@ -147,6 +147,7 @@ refuses).
 | `DRIVE_UPGRADE_PASS_DEV` | `_DRIVE_UPGRADE_PASS` → `DRIVE_UPGRADE_PASS` (indexer) | optional; empty = `on`; `off` holds every version upgrade pass (Standing levers) |
 | `DRIVE_NOTES_ENABLED_DEV` | `_DRIVE_NOTES_ENABLED` → `DRIVE_NOTES_ENABLED` (both services) | optional; empty = `on`; `off` is the notes kill switch (Standing levers) |
 | `EMAIL_CARD_ONLINE_DEV` | `_EMAIL_CARD_ONLINE` → `EMAIL_CARD_ONLINE` (main) | optional; empty = `1`; `0` turns the email card step off across deploys (Standing levers) |
+| `PROJECT_PLAYBOOK_PILOT_DEV` | `_PROJECT_PLAYBOOK_PILOT` → `PROJECT_PLAYBOOK_PILOT` (main) | optional; empty = `1`; `0` turns the project playbook pilot off across deploys (Standing levers) |
 | `VOICE_DEBUG_TRANSCRIPT_USERS_DEV` | `_VOICE_DEBUG_TRANSCRIPT_USERS` → `VOICE_DEBUG_TRANSCRIPT_USERS` (relay) | optional, debug only; empty = off; `;`-separated user ids (relay knob 8) |
 | `SANDBOX_RENDER_URL_DEV`, `SANDBOX_RENDER_SA_DEV`, `SANDBOX_RENDER_CALLERS_DEV` | `_SANDBOX_RENDER*` | see Sandbox render service |
 | `SANDBOX_VPC_NETWORK_DEV`, `SANDBOX_VPC_SUBNET_DEV` | `_SANDBOX_VPC_NETWORK`, `_SANDBOX_VPC_SUBNET` | **required**: the custom VPC and its subnet both sandbox services deploy onto with no egress; `make deploy` refuses when either is empty, and the sandbox deploy scripts exit 4 (see Sandbox network) |
@@ -794,9 +795,10 @@ deploy key unless stated; set one by hand only for a test, a lasting value goes 
   while it is off runs ten minutes before the turn's own cache cools (Claude 0 h 50, OpenAI 0 h 20).
 - **Project playbook pilot.** `PROJECT_PLAYBOOK_PILOT` (main service; **off** unless `1`/`true`/`yes`/`on`;
   `src/infrastructure/project_flags.py::playbook_pilot_enabled`, read once when the graph is built by
-  `src/composition/playbook_pilot_setup.py`, so a change needs a new revision; no deploy key): global for the service, on
-  every project channel runs under the pilot. Set live as a Cloud Run env override, never in `.env` or the cloudbuild
-  substitutions, so a deploy neither sets nor clears it. **Token upload before turning it on:** the pilot's six prompt
+  `src/composition/playbook_pilot_setup.py`, so a change needs a new revision): global for the service, on
+  every project channel runs under the pilot. `make deploy` sets it on the main service from `_PROJECT_PLAYBOOK_PILOT`
+  (default `1`), fed by the deploy-only key `PROJECT_PLAYBOOK_PILOT_DEV` (`0` turns it off across deploys); the main
+  step's `--set-env-vars` replaces every variable, so a hand-set override would not survive a deploy. **Token upload before turning it on:** the pilot's six prompt
   documents (`PROTOCOL_PROJECT_STANDING_RULES`, `PROTOCOL_PLAYBOOK_SELECTOR`, `OUTPUT_FORMAT_PLAYBOOK_SELECTOR`,
   `playbook_selector_v1`, the profiles `playbook_selector` and `smart_project_pilot`) ship by `snapshot_upload.py`, not by
   deploy. Decision record: `decisions/project_pm_playbook_pilot.md`.
