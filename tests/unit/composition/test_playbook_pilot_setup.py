@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from src.agents.agent_runtime import AgentRuntime
 from src.composition.playbook_pilot_setup import install_playbook_pilot, playbook_skill_source, user_playbook_pilot
 from src.domain.exceptions import PlaybookError
 from src.domain.workspace import WorkspaceCall
@@ -78,7 +79,7 @@ class TestSkillSource:
 
 class TestUserPilot:
     def test_off_is_none(self):
-        assert user_playbook_pilot(None, None, None, _Builder(), "usr-1") is None
+        assert user_playbook_pilot(None, None, None, _Builder(), "usr-1", AgentRuntime()) is None
 
     async def test_each_user_gets_a_copy_whose_selector_is_the_selector_agent(self):
         llm = ScriptedLLM([text(json.dumps({"entries": ["goal/stub-goal.md"]}))])
@@ -91,7 +92,7 @@ class TestUserPilot:
 
         shared = PlaybookPilot(install_bundle().playbook)
         effective = object()
-        copy = user_playbook_pilot(shared, Context(), effective, _Builder(), "usr-1")
+        copy = user_playbook_pilot(shared, Context(), effective, _Builder(), "usr-1", AgentRuntime())
         assert copy is not shared and copy.playbook is shared.playbook
         assert built == [("playbook_selector", effective)]
         trace = await copy.begin(user_id="usr-1", slug="garden-shed", project_type="goal", generation=1,
