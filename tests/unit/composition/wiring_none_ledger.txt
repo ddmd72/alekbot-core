@@ -82,10 +82,6 @@ VideoGenerationAgent._agent_execution_context  # by-design STRATEGIES["video_gen
 WebSearchLightAgent._agent_execution_context  # by-design STRATEGIES["web_search_light"] fallback None (agent_context_builder.py:98-103)
 
 # ---- known defects, owner questions open (P9 design §6)
-PlaybookSelectorAgent._prompt_content_store  # defect:D11 user_playbook_pilot builds the per-user selector without bind_runtime (playbook_pilot_setup.py user_playbook_pilot), unlike the factory's other unrouted agents (user_agent_factory.py build_project_fold_agent, build_project_keepalive_agent; src/composition/CLAUDE.md): its model calls write no prompt_content row, though select() sets request_user_scope for that row (playbook_selector_agent.py select)
-PlaybookSelectorAgent._quota_service  # defect:D11 the same missing bind_runtime (playbook_pilot_setup.py user_playbook_pilot); no usage is lost: select() runs inside Smart's process(), so _call_llm adds its tokens to Smart's open ledger and Smart's _flush_billing bills them (base_agent.py _call_llm, _flush_billing)
-PlaybookSelectorAgent._project_spend  # defect:D11 the same missing bind_runtime (playbook_pilot_setup.py user_playbook_pilot); the project spend reaches Smart's _flush_billing through Smart's open ledger (base_agent.py _flush_billing)
-PlaybookSelectorAgent.coordinator  # defect:D11 the same missing bind_runtime (playbook_pilot_setup.py user_playbook_pilot); the selector never delegates, so nothing reads it today (playbook_selector_agent.py)
 app.telegram_adapter.conversation_handler._channel_binding  # by-design owner ruling 2026-10-23: channel binding is Slack-only; only slack_adapter_factory.py passes the service (slack_adapter_factory.py:66,129), so $agent on Telegram answers "not configured" (conversation_handler.py:1634)
 
 # ---- D8: a declared provider fallback that cannot run

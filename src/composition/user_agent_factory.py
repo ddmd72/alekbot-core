@@ -499,7 +499,10 @@ class UserAgentFactory(AgentFactoryPort):
             workspace_service=self.workspace_service,
             long_turn_registry=self.long_turn_registry, external_tasks_enabled=effective.external_tasks_enabled,
             project_prompts=self.project_prompts, project_texts=self.project_texts, project_management=self.project_management,
-            playbook_pilot=user_playbook_pilot(self.playbook_pilot, self.context_builder, effective, prompt_builder, user_id),
+            playbook_pilot=user_playbook_pilot(
+                self.playbook_pilot, self.context_builder, effective, prompt_builder, user_id,
+                AgentRuntime(coordinator=self.coordinator, prompt_content_store=self.prompt_content_store,
+                             quota_service=self.quota_service, project_spend=self.project_spend)),
         )
 
         notes_agent = None
