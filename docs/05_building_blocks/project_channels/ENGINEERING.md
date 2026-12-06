@@ -1018,8 +1018,8 @@ levers.
 - `PROJECT_CACHE_KEEPALIVE`: read at every call (`src/infrastructure/project_flags.py::cache_keepalive_enabled`); on
   unless `0`/`false`/`no`/`off`. Off, no owner turn schedules a ping and a ping already queued sends nothing.
 - `PROJECT_PLAYBOOK_PILOT`: read once when the graph is built (`src/infrastructure/project_flags.py::playbook_pilot_enabled`,
-  `src/composition/playbook_pilot_setup.py`); off unless `1`/`true`/`yes`/`on`; global for the service (§ 13). Set as a live
-  Cloud Run env override, not in `.env` or the cloudbuild substitutions; a change needs a new revision.
+  `src/composition/playbook_pilot_setup.py`); off unless `1`/`true`/`yes`/`on`; global for the service (§ 13). Deployed from
+  `_PROJECT_PLAYBOOK_PILOT` (default `1`; deploy-only key `PROJECT_PLAYBOOK_PILOT_DEV`); a change needs a new revision.
 - The cache lifetime class `long` of a project execution is not a knob (`decisions/prompt_cache_lifetime_class.md`).
 
 ## Where to start reading

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, List, Optional
 
 from ..adapters.filesystem_playbook_loader import PLAYBOOK_PACKAGE_ROOT, load_playbook
+from ..agents.agent_runtime import AgentRuntime
 from ..agents.playbook_selector_agent import AGENT_TYPE as SELECTOR_AGENT_TYPE, PlaybookSelectorAgent
 from ..domain.agent import AgentConfig
 from ..domain.playbook import Playbook, PlaybookHistoryTurn
@@ -74,13 +75,16 @@ def playbook_skill_source(bundle: Optional[PlaybookPilotBundle], packages: Proje
 
 
 def user_playbook_pilot(pilot: Optional[PlaybookPilot], context_builder: Any, effective: Any,
-                        prompt_builder: PromptBuilderPort, user_id: str) -> Optional[PlaybookPilot]:
+                        prompt_builder: PromptBuilderPort, user_id: str,
+                        runtime: AgentRuntime) -> Optional[PlaybookPilot]:
     """One user's copy of the pilot, with that user's selector (ECO, `STRATEGIES["playbook_selector"]`); None when the
-    pilot is off."""
+    pilot is off. The selector is bound to the factory's runtime like its other unrouted agents, so its calls write
+    their prompt-content rows; it bills nothing itself (`select()` runs inside Smart's ledger, without `process()`)."""
     if pilot is None:
         return None
     selector = PlaybookSelectorAgent(
         AgentConfig(agent_id=f"playbook_selector_{user_id}", agent_type=SELECTOR_AGENT_TYPE,
                     timeout_ms=PLAYBOOK_SELECTOR.timeout_ms),
         execution_context=context_builder.build(SELECTOR_AGENT_TYPE, effective), prompt_builder=prompt_builder)
+    selector.bind_runtime(runtime)
     return pilot.with_selector(selector.select)

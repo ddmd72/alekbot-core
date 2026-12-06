@@ -33,7 +33,7 @@ steps:
       - "--service-account=alek-main@$PROJECT_ID.iam.gserviceaccount.com"
       - "--image=gcr.io/$PROJECT_ID/alek-bot-dev:latest"
       - "--region=us-central1"
-      - "--set-env-vars=APP_ENV=development,SLACK_MODE=http,GOOGLE_CLOUD_PROJECT=$PROJECT_ID,CLOUD_RUN_SERVICE_URL=$_SERVICE_URL,FIRESTORE_DATABASE=us-production,OAUTH_REDIRECT_URI=$_OAUTH_REDIRECT_URI,ENABLE_HTML_RENDERER=true,ENABLE_GROUNDING_ATTRIBUTION=false,DEBUG_PROMPTS=true,GCS_MEDIA_BUCKET=$_GCS_MEDIA_BUCKET,SYSTEM_DEFAULT_LANGUAGE=en,MCP_RESOURCE_URI=$_SERVICE_URL/mcp,TRACING_BACKEND=both,LOGFIRE_CAPTURE_CONTENT=true,BIGQUERY_PROMPT_DATASET=alek_observability_dev,VOICE_RELAY_STREAM_URL=$_VOICE_RELAY_URL,DRIVE_INDEXER_URL=$_INDEXER_URL,DRIVE_TRANSCRIBE_USD_CAP=$_DRIVE_TRANSCRIBE_USD_CAP,DRIVE_TRANSCRIBE_ENABLED=$_DRIVE_TRANSCRIBE_ENABLED,SANDBOX_RENDER_URL=$_SANDBOX_RENDER_URL,FACT_LIFECYCLE_SWEEP_DRY_RUN=0,DRIVE_NOTES_ENABLED=$_DRIVE_NOTES_ENABLED,SANDBOX_PARSE_URL=$_SANDBOX_LIGHT_URL,VOICE_CONTROL_CHANNEL=on,VOICE_MCP_TOOLS=on,EMAIL_CARD_ONLINE=$_EMAIL_CARD_ONLINE"
+      - "--set-env-vars=APP_ENV=development,SLACK_MODE=http,GOOGLE_CLOUD_PROJECT=$PROJECT_ID,CLOUD_RUN_SERVICE_URL=$_SERVICE_URL,FIRESTORE_DATABASE=us-production,OAUTH_REDIRECT_URI=$_OAUTH_REDIRECT_URI,ENABLE_HTML_RENDERER=true,ENABLE_GROUNDING_ATTRIBUTION=false,DEBUG_PROMPTS=true,GCS_MEDIA_BUCKET=$_GCS_MEDIA_BUCKET,SYSTEM_DEFAULT_LANGUAGE=en,MCP_RESOURCE_URI=$_SERVICE_URL/mcp,TRACING_BACKEND=both,LOGFIRE_CAPTURE_CONTENT=true,BIGQUERY_PROMPT_DATASET=alek_observability_dev,VOICE_RELAY_STREAM_URL=$_VOICE_RELAY_URL,DRIVE_INDEXER_URL=$_INDEXER_URL,DRIVE_TRANSCRIBE_USD_CAP=$_DRIVE_TRANSCRIBE_USD_CAP,DRIVE_TRANSCRIBE_ENABLED=$_DRIVE_TRANSCRIBE_ENABLED,SANDBOX_RENDER_URL=$_SANDBOX_RENDER_URL,FACT_LIFECYCLE_SWEEP_DRY_RUN=0,DRIVE_NOTES_ENABLED=$_DRIVE_NOTES_ENABLED,SANDBOX_PARSE_URL=$_SANDBOX_LIGHT_URL,VOICE_CONTROL_CHANNEL=on,VOICE_MCP_TOOLS=on,EMAIL_CARD_ONLINE=$_EMAIL_CARD_ONLINE,PROJECT_PLAYBOOK_PILOT=$_PROJECT_PLAYBOOK_PILOT"
       - "--min-instances=0"
       - "--max-instances=1"
       - "--memory=2Gi"
@@ -145,6 +145,9 @@ steps:
   #   substitution _DRIVE_NOTES_ENABLED (default "on", the code default) from the deploy-only .env key
   #   DRIVE_NOTES_ENABLED_DEV (Makefile) sets it on the main service and the indexer, so they switch and roll back
   #   together and a switch survives the next deploy (XC-7).
+  # PROJECT_PLAYBOOK_PILOT (main service only) is the project playbook pilot switch: the substitution
+  #   _PROJECT_PLAYBOOK_PILOT (default "1", on) from the deploy-only .env key PROJECT_PLAYBOOK_PILOT_DEV (Makefile), so a
+  #   switch survives the next deploy (--set-env-vars replaces every variable).
   # DRIVE_INDEXER_URL is this service's own URL (continuations and nudge re-queues come back here, and
   #   the /worker gate pins the token audience to it). Empty on the first pass of the two-pass first
   #   deploy (Makefile, _INDEXER_URL): the service still starts and /worker answers 503.
@@ -441,6 +444,8 @@ substitutions:
   _DRIVE_NOTES_ENABLED: "on"
   # Email card online step (email index v2, slice 6): ON; the main service only. Off with EMAIL_CARD_ONLINE_DEV=0.
   _EMAIL_CARD_ONLINE: "1"
+  # Project playbook pilot (decisions/project_pm_playbook_pilot.md): ON; the main service only. Off with PROJECT_PLAYBOOK_PILOT_DEV=0.
+  _PROJECT_PLAYBOOK_PILOT: "1"
   # Transcription (RFC §27.13): OFF unless the deploy-only .env key says otherwise, so a manual `gcloud builds submit`
   # without the Makefile deploys OFF, never an empty value. The cap's empty default means the $20 monthly maximum.
   _DRIVE_TRANSCRIBE_ENABLED: "off"

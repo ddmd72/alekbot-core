@@ -39,8 +39,9 @@ the first turn after a fold. One text that covers every moment is either long an
    loop: each turn takes what the owner brought as far as it can go now; what stays open is the bot's to carry, and a
    reminder is the tool that brings it back on its date.
 6. **A global knob.** `PROJECT_PLAYBOOK_PILOT` is read once in composition. On, every project channel of the service
-   runs under the pilot; there is no per-project switch. It is set as a live Cloud Run env override, not in `.env` or the
-   cloudbuild substitutions, so a normal deploy neither sets nor clears it.
+   runs under the pilot; there is no per-project switch. Every deploy sets it on the main service from the
+   `_PROJECT_PLAYBOOK_PILOT` substitution (default on; deploy-only key `PROJECT_PLAYBOOK_PILOT_DEV=0` turns it off), because
+   the main step's `--set-env-vars` replaces every variable and a hand-set override would be lost at the next deploy.
 7. **Prompt documents ship by token upload.** The six prompt documents of the pilot (the standing rules, the selector's
    protocol, output format and blueprint, and the two profiles) go through `firestore_utils/snapshot_upload.py`, not by
    deploy (`CLAUDE.md` § Traps, two delivery paths).
