@@ -726,7 +726,11 @@ prints counts only. S5 adds the expiry invariants; other entities join with thei
     The ledger line is `defect:D3`; the converter's audio branch is tested with an injected fake (`test_file_conversion_service_audio.py`);
   - P9-D4: `AgentWorkerHandler.task_queue` is annotated `TaskDispatchService` (`agent_worker_handler.py:65`) and gets the raw queue
     (`application_graph.py`); harmless, move as is;
-  - P9-D7: a duplicate `/health` rule, the Cabinet's shadows `main()`'s (harmless; pinned in the `url_map`).
+  - P9-D7: a duplicate `/health` rule, the Cabinet's shadows `main()`'s (harmless; pinned in the `url_map`);
+  - P9-D11: the project playbook pilot's per-user selector (`PlaybookSelectorAgent`, built by `user_playbook_pilot` in
+    `playbook_pilot_setup.py`) is never given `bind_runtime`, so its model calls write no `prompt_content` row. Its usage is
+    still billed, through Smart's open ledger. Seen once the pilot switch joined the deploy's `--set-env-vars` and the sealed
+    graph built the pilot; the ledger lines are `defect:D11`.
 - **Defects settled by the owner:** P9-D9, Telegram has no channel binding: Slack-only by design (ruling 2026-10-23; the ledger line is `by-design`).
 - **Observability residual of P9-D8:** `llm_fallback` log lines carry no agent type, and `prompt_content` and Logfire record the primary provider
   and request for a call that a fallback served. Billing is right (the model that ran is priced).
