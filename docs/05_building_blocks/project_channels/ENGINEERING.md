@@ -932,7 +932,8 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
     ranking modules. A run of any other origin has no start piece (an outside worker's result is ranked when its file is
     read). Each piece is ranked by its own call, in parallel, with the run's other pieces as context
     (`alongside`); the chains are merged, one per contour x moment with the best score, and one cutoff keeps a chain when
-    P(applicable) + P(directly applicable) is at least 0.5, three chains at most, best first (`chain_selection.py`).
+    P(applicable) + P(directly applicable) is at least 0.5, best first, and the kept chains touch five DISTINCT moment files at
+    most (`chain_selection.py`, `Cutoff.max_moments`; a moment on several contours is one file and all its chains are kept).
     The candidates of a piece are cut by the project's contour and the piece's input (`src/domain/moment_cut.py`).
   - **A tool result inside the run** (`PlaybookPilot.result_guidance`, the delegation engine's hook). A result with new
     text is a decision input when its intent's `result_nature` maps to an input (`ResultNature` in
@@ -944,7 +945,20 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
     declare its nature.
   The kept chains' moments ride the turn note as chain lines (`trace.note_block`) and are placed as in the selector mode;
   the workspace serves only the project's slice of the tree for that turn (`served_playbook`, `WorkspaceCall.playbook_tree`).
-  The ranking engine reads a ROLE text per input shape (`src/domain/chain_ranking_texts.py::role_text`). Moment files are
+  The ranking engine reads a ROLE text per input shape (`src/domain/chain_ranking_texts.py::role_text`).
+  **PROJECT STATE.** The request carries a PROJECT STATE section (`project_state`): each contour's `state.md` as of the
+  last fold, with the fold's date when stored; the state is never cut, and generation 0 (no fold yet) has no section.
+  The state and its date come from storage fresh in `begin` (`PlaybookTrace.state_text`, `folded_on`, `kept_lead`),
+  never from the cached project block. The date is the new stored session field `folded_at`, written by the fold's cut
+  (`PendingFold.stored_at`; absent on a session from before it, then the header says `as of the last fold`). ROLE names
+  the section only when it is there and says the conversation after the fold is newer; a generation that opens with the
+  turns the fold kept (`kept_lead`) gets another sentence, since its history starts before the fold's state.
+  **The picks header.** `RANKED_PICKS_HEADER` (`moment_pointer.py`) stands once above the ranked pointer lines, after
+  the fixed event pointers (which no model picked), only when a chain was kept: the ranking model may miss, so the
+  leading model uses only entries whose When line fits the turn. **The pointer line** depends on the mode:
+  `POINTER_LINE` in ranked mode ("apply the instructions where their When line fits"), `SELECTOR_POINTER_LINE` when the
+  knob is off (the old tree has no When line; unchanged text). The delegate tool's `guidance` sentence says the entries
+  "bear on reading this result". Moment files are
   unchanged: a non-owner input finds no moments until the content pass, so it makes no call (one log line); the fixed
   pointer for a specialist's answer stays. The after-fold marker is read from storage, so it survives a restart.
   **The contour** is the project: named by its title (the slug when it has none), of its type, and carrying
@@ -958,7 +972,7 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   item, 12 s deadline. It reads the same rendered input plus an answer instruction (`ranking_texts.answer_instruction`);
   `point_judgement` (`src/domain/ranking_points.py`) turns each number into a grade distribution. It serves GRADE_EACH
   tables only. Its scale differs from the primary's, so its answer is judged on its own cutoff (`_FALLBACK_CUTOFF` /
-  `_FALLBACK_IN_RUN_CUTOFF` in `playbook_pilot_setup.py`: point >= 2.0, at most 3), not the primary's. Any other error
+  `_FALLBACK_IN_RUN_CUTOFF` in `playbook_pilot_setup.py`: point >= 2.0, five distinct moment files at most), not the primary's. Any other error
   propagates; every fallback failure is `RankingUnavailable`. Both engines failing places nothing: the cause names both
   (`primary: ...; fallback: ...`), it is recorded as the trace failure `ranking` and the turn runs on. The `[ChainRanking]`
   result log line ends `engine=primary|fallback`. Without an Anthropic key the setup logs one warning at start and runs

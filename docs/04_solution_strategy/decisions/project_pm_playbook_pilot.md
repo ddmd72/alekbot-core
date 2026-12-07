@@ -55,16 +55,26 @@ the first turn after a fold. One text that covers every moment is either long an
    the run already carries, so producers know nothing of ranking, and each piece is ranked by its own call with the run's
    other pieces as context; inside the run every tool result with new text that is a decision input (what a specialist
    declares its result to be, or a workspace file) is ranked too and its chains reach the model through the result. A
-   cutoff keeps the applicable chains (at most three). The engine grades from the new text, the project's title and
+   cutoff keeps the applicable chains, capped at five distinct moment files (a moment on several contours is one file; all
+   its chains stay). The engine grades from the new text, the project's title and
    purpose and the recent turns, and its price is input tokens only, so a run's cost is the size of its inputs. Any
    failure of the primary engine falls to a second one (below); only when both fail is nothing placed and the run goes on.
    **The fallback engine** is `LlmRanker` in `services/`, on `LLMPort` over the container's one Claude adapter at the ECO
    tier (Haiku, thinking low, strict JSON schema, one number per chain, a deadline of 12 s). It lives in services, not as
    an adapter: an adapter would duplicate the Claude adapter's capability gates, and adapters may not import each other.
    Haiku over GPT Luna: the strict schema is enforced on the Claude path (the OpenAI adapter sends a schema non-strict).
-   Its numbers are judged on their own cutoff (point 2.0 or more, at most three), since a different engine scores on a
+   Its numbers are judged on their own cutoff (point 2.0 or more, the same cap), since a different engine scores on a
    different scale. It serves only tables graded item by item. Off, the selector and the old tree run unchanged; each valid ranking call
    is recorded in `prompt_content`, the data to calibrate the cutoff. Engineering map: `ENGINEERING.md` § 13, ranked mode.
+
+9. **Selection after blind tests (owner).** (a) The cap counts distinct moment files, five, not chains: a moment that
+   applies to two parts of the project is one file to read, so it must not use up two places. (b) The ranker's request
+   carries the project's state as of the last fold, with the fold's date, and its role says the conversation after the fold
+   is newer: without the state it judged the new text blind to what the project already holds. Generation 0 has none. (c) A
+   header above ranked picks tells the leading model that the picks come from a model that does not see all it sees and
+   may miss, so it uses only entries whose When line fits; fixed event pointers get no header. (d) The ranked pointer line
+   says to apply an entry where its When line fits; the selector mode keeps its old line. (e) A specialist result's
+   guidance says the entries bear on reading the result, not that they all apply.
 
 ## Alternatives rejected
 
