@@ -105,8 +105,9 @@ registry baseline, the pending fold, the request frame and the generation's pref
 `CHUNK_BYTES` and chunked under a per-content version past it, and refused past `MAX_CUT_BYTES` (one commit's room)
 with `ProjectContentTooLarge` before anything is written. A closed project keeps its record with `archived`
 (`ProjectArchive`: the outcome and when; § 9); nothing of it is deleted. What the project cost is one more document
-under the record, `usage/summary` (§ 11), and what other places handed to the project waits in the record's
-`project_inbox` subcollection (§ 12).
+under the record, `usage/summary` (§ 11), what other places handed to the project waits in the record's
+`project_inbox` subcollection (§ 12), and what the bot asked and waits on is the record's `project_awaiting_answers`
+subcollection (§ 14).
 
 **Workspace files** (the versioned workspace bucket, `src/services/workspace_service.py`): `projects/<slug>/state.md`,
 `log.md`, `rules.md` (the owner's, never created by code), the registries and notes the type and modules declare, and
@@ -1007,6 +1008,46 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   (`[PlaybookSelector] prompt build failed`) and the turn runs on.
 - **Model-facing text** writes the owner without gendered pronouns (a writing convention, not checked by code).
 
+### 14. The awaiting-answers list (`awaiting_answers`)
+
+The bot's short-term memory (RAM) of what it started and waits on; never a project record (HDD: `state.md`, `log.md`,
+the registries). Owner, 2026-12-07: the asker writes the entry, because only the asker knows why it asked. Decision and alternatives:
+`decisions/awaiting_answers_list.md`.
+
+- **Record.** In a project run Smart declares the tool `awaiting_answers` (one tool list per generation, so on every run of
+  the project, whoever starts it). One call adds one entry: `asked` (`owner` | `async-call`), `question`, `why`, optional
+  `check_on` (a later day). The tool only adds. The project is the turn's, never an argument. `ProjectAwaitingAnswersService.record`
+  checks the draft (`draft_from_args`: `question`/`why` one line of at most 200 characters, `check_on` as `YYYY-MM-DD` after
+  today in the owner's zone), stores it and, with a `check_on`, creates a project reminder at 09:00 owner-local whose text
+  names the entry id; the entry keeps the note id (`reminder_note_id`). A reminder that cannot be set leaves the entry and
+  tells the model so in the result line (`Tool note:`). Result lines are `Tool error:` / `Tool note:`, never the system's voice.
+- **Visibility.** Every Smart project run gets the turn-local part "What you asked and are waiting on" (even with nothing
+  open), after the turn note and the inbox part, before the running jobs, ahead of the placed playbook cards. It is never
+  stored, so it never reaches a fold's history. The sentence "record first" is in it only when the tool is declared in the
+  run (a generation whose stored prefix predates the tool has none until its next fold: the part is re-rendered without it
+  once the prefix is known). A failed read renders a distinct text that says the list could not be read and does not
+  invite recording again. The standing rules carry the why (`PROTOCOL_PROJECT_STANDING_RULES`, key `awaiting_answers`).
+- **Sweep.** The bot never closes an entry. The fold is shown the open entries (block `awaiting_answers`, in the untrusted
+  wrapper, absent when none) and may return `awaiting_answers_outcomes`, a list of `{id, outcome: answered | not-needed, note?}`
+  (optional like `thread`; the token ships after the code). The merge ignores it and nothing is copied into `state.md`, the
+  log or the registries. `ProjectFoldTask` stores the ids it showed in the pending fold (`awaiting_answers_shown`);
+  after the files landed and before the cut `_settle_asks` hands the verdicts that name a shown id to `settle` (ids not
+  shown are dropped and logged; a close fold also closes every entry left open as `not-needed`). `settle` closes each entry
+  and deletes its reminder; it is idempotent, so a re-applied stored fold is a no-op. The list is not a project record: a
+  read that fails at the fold is a WARNING and the fold runs without the block; a `settle` that raises is a WARNING and never
+  holds the cut back (the next fold sees the entry still open and sweeps it).
+- **Storage.** One document per entry, `projects/{user_id}:{slug}/project_awaiting_answers/{A<n>}` (`AskEntry`: `entry_id`,
+  `number`, `asked`, `question`, `why`, `since`, `check_on`, `reminder_note_id`, `state` open / closed, `created_at`,
+  `outcome`, `note`, `closed_at`, `closed_by_fold`). Ids `A1`… from a counter document in `project_awaiting_answers_meta/ids`
+  (never reused). Caps: 20 open entries per project (a 21st is refused with a reason), 200 characters per text. The
+  record and the project record are never touched together, so a record never contends with turn appends. No TTL, no
+  `purge_after`, no composite index (one equality on `state`). Closed entries stay.
+- **Export.** `projects/awaiting_answers.jsonl` in the owner's data export: every entry of each project, open and closed;
+  a failed read raises, like every read of the export.
+- **Tokens (upload after deploy, not by deploy).** `PROTOCOL_PROJECT_STANDING_RULES` (key `awaiting_answers`) and
+  `OUTPUT_FORMAT_PROJECT_FOLD` (the `given` and `answer_shape` texts and the key `awaiting_answers_outcomes`). Until the fold
+  token is uploaded the fold simply returns no outcomes; the code reads the key as optional.
+
 ## Invariants and traps
 
 - **One prefix per generation, whatever runs the request** (RFC §5.3,
@@ -1118,5 +1159,8 @@ levers.
 - `src/services/project_command_service.py::ProjectCommandService` — `$project`.
 - `src/infrastructure/playbook_pilot.py::PlaybookPilot` and `src/composition/playbook_pilot_setup.py` — the playbook pilot.
 - `src/services/chain_ranking_service.py::ChainRankingService` and `src/domain/run_start_pieces.py` — the ranked mode's run-start and in-run ranking.
+- `src/domain/project_awaiting_answers.py`, `src/services/project_awaiting_answers_service.py`,
+  `src/adapters/firestore_project_awaiting_answers.py` and `src/infrastructure/project_awaiting_answers_tools.py` — the
+  awaiting-answers list.
 - `src/domain/project_spend.py` and `src/agents/base_agent.py::BaseAgent._flush_billing` — what a project costs.
 - `src/domain/project_composition.py::compose_template` — types and modules into a template.

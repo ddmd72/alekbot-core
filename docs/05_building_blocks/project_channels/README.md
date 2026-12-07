@@ -161,6 +161,23 @@ they add nothing to what the fold has to condense and earlier guidance does not 
 up again gets its note again. The pilot is a switch for the whole service, not for one project, and it is off until the
 owner turns it on.
 
+## What the assistant keeps in mind between turns
+
+Between two turns the assistant remembers nothing of its own: each run starts from the conversation and the project's
+files. So when it asks you something and waits for the answer, or starts a piece of work whose result comes back later
+(a helper's task, a long research), it writes a short note to itself: who has to answer, what it asked and what it meant
+to do with the answer. A note may carry a check day, and the assistant is then reminded on that day. Every run of the
+project shows the assistant its open notes, so a question does not get lost in a long conversation or after a fold has
+condensed it, and the assistant remembers why it asked.
+
+The notes are working memory, not the project's record. Plan steps, what people promised to deliver, deadlines and your
+decisions are written to the project's files by the fold, from what the conversation says plainly; none of that goes into
+the notes, and nothing from the notes is copied into the files. The assistant never crosses a note off itself. After a
+session the fold reads the open notes against the conversation and marks each one answered, or no longer needed; code
+then closes it and cancels its reminder. Until then a note can show something you have already answered, so the assistant
+reads the conversation before it asks again. A project holds at most twenty open notes. Closed notes stay stored and
+come with the export of your data.
+
 ## Types and modules
 
 What a project needs from its files follows from the shape of the work, not from its subject, so a project is created
@@ -291,4 +308,6 @@ Such messages are kept only while the project's owner is active and allowed in.
 - Decisions: `docs/04_solution_strategy/decisions/project_provenance_key_per_generation.md`,
   `prompt_cache_lifetime_class.md`, `project_fold_data_safety.md`, `project_owner_only_files.md`,
   `project_binding_safety.md`, `project_owner_texts_by_draft.md`.
+- The awaiting-answers list: `src/domain/project_awaiting_answers.py`, `src/services/project_awaiting_answers_service.py`,
+  `docs/04_solution_strategy/decisions/awaiting_answers_list.md`.
 - The owner's texts: `src/services/project_text_service.py`, `src/infrastructure/project_text_tools.py`.

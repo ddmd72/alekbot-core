@@ -249,7 +249,8 @@ either history key is set.
    prepended to the owner's text in project mode: it is the first part after the owner's own words, and it, the turn
    note, a run's TurnEvent part, `email_for_triage` (a static block on an ordinary turn), the project inbox's items
    (the handler held them for this owner turn, `PROJECT_INBOX_KEY`; at most `SHOW_MAX`,
-   keyed `INBOX_HEADER`, the sender's text in the untrusted wrapper; project channels ENGINEERING § 12), the
+   keyed `INBOX_HEADER`, the sender's text in the untrusted wrapper; project channels ENGINEERING § 12), the project's
+   awaiting-answers part (every project run, after the inbox part; project channels ENGINEERING § 14), the
    running-jobs note and the tool-result-choice note are marked `turn_local`; a note the delegation engine joins to a
    user message that holds a turn-local part (the chat-since note, the wrap-up note: `_append_user_note`) is marked
    too, and on an ordinary turn nothing is. The own words are the bytes the
