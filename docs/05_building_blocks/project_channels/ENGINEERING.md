@@ -109,6 +109,17 @@ under the record, `usage/summary` (§ 11), what other places handed to the proje
 `project_inbox` subcollection (§ 12), and what the bot asked and waits on is the record's `project_awaiting_answers`
 subcollection (§ 14).
 
+**The mode** (`Project.modes`, `src/domain/project_mode.py`; decision `decisions/project_mode_history.md`). Every goal
+or area project has a mode (`goal-dispatcher`, `goal-engineer`, `goal-shaping`, `goal-mapping`, `area-standard`,
+`area-topic`: the values of `MODES` in `moment_vocabulary.py`, each starting with its type's name). The record keeps the
+**history**, oldest first, append-only: a `ProjectModeEntry` is `mode`, `since`, `generation` (the session generation
+when it took effect) and `proposal` (the code of the saved draft, None for the owner's own command); the current mode is
+the last entry (`Project.mode`). Nothing is rewritten or removed (`ProjectStorePort.append_mode` appends in one
+transaction and answers `ModeChange`: set, no project, archived, changed meanwhile, wrong type). The model validator
+refuses an entry whose mode belongs to another type and generations that decrease. `[]` is a record made before modes:
+it shows "none yet" and its mode is set by the owner. `ProjectSessionState.modes_logged` counts the entries a fold has
+written a `[mode]` line for; `PendingFold.modes_through` is `len(modes)` as the fold read it.
+
 **Workspace files** (the versioned workspace bucket, `src/services/workspace_service.py`): `projects/<slug>/state.md`,
 `log.md`, `rules.md` (the owner's, never created by code), the registries and notes the type and modules declare, and
 a project's binary files under `projects/<slug>/files/` (binary only, copy-only, opened by `workspace:projects/<slug>/files/<name>`;
@@ -337,6 +348,13 @@ anything landed, the baseline at the cut): `decisions/project_fold_data_safety.m
   none leaves the quote check out and a pointer's quote is taken as given. A
   decision line written before the fields (one value: the decision alone) stays valid, is never reported unreadable,
   and an update must give it all three fields. No live data is migrated.
+- *The mode line.* Code writes it, never the model: for each history entry from `session.modes_logged` up to
+  `PendingFold.modes_through` the fold adds one `[mode]` log line (`mode_line`: the mode, the one before it, and
+  whether the owner's press or command confirmed it; never the proposal's code). `modes_through` is `len(project.modes)`
+  read once with the record and stored on the pending fold, so a re-apply builds the same lines, and the cut sets
+  `modes_logged` to it (`SessionCut.modes_logged`); an entry appended while the fold's call runs is the next fold's. A
+  mode set at creation is logged the same way (it has no press frame). A pending fold stored before the field
+  (`modes_through` None) writes no `[mode]` line.
 - *The notes hub.* In a template with a notes folder, every item of a section with a `note` field links a note that
   exists or is appended to now (`TOPIC_NOTE_MISSING`, named by the hub's first field: Goal `subject`, Area `topic`).
 - *Dated batches.* `FoldApplication.appends` leads each note's batch with `### <fold date> (fold)` (`NOTE_BATCH_STAMP`),
@@ -404,6 +422,19 @@ Grammar: `src/domain/project_command.py`. Flows: `ProjectCommandService` (the ha
   next fold re-creates missing sections).
 - **OFF**: request the unbind fold, then `unbind_if`; never refused, no channel checks. When `unbind_if` loses (the
   binding changed meanwhile) and the record still names this channel, the record's channel is cleared.
+- **Mode at creation.** A type with modes is never created without one (`mode_problem`, the one rule the command, the
+  proposal and the set-mode change share; nothing is written before it passes). In the command the type word may be a
+  mode value: `split_type_word` turns `$project garden-shed goal-shaping` into type `goal` and mode `goal-shaping`, so the
+  parser is unchanged; a bare `goal` is answered with the list of its modes (`PROJECT_MODE_REQUIRED`). The first history
+  entry is written with the record (generation 0).
+- **MODE** (`$project mode <value>`, in the bound project's channel): the typed command is the owner's confirmation. The
+  value must be a mode of the project's type (`PROJECT_MODE_REFUSED` names why), not the one in force
+  (`PROJECT_MODE_UNCHANGED`); a closed project is refused. `append_mode(expected_current=...)` appends an entry with the
+  record's current generation and no proposal; a change that landed meanwhile is refused. No generation starts. Then a
+  `mode` draft event is queued (`mode_command_event`), a system turn that tells the model the new mode as the rest of the
+  stretch's mode in force (`_mode_note`), because the cached project block still shows the mode of the generation's start.
+  `mode` is reserved, so no project is named `mode`. **STATUS** shows the mode (`PROJECT_STATUS_MODE`, or
+  `PROJECT_STATUS_NO_MODE` with the type's modes for an unmigrated record).
 - **LIST**: only in the owner's primary chat (it names every project and its channel; the closed ones after the
   others, `PROJECT_LIST_ARCHIVED`, with the outcome and the day). **STATUS**: the bound project (with its spend line,
   § 11, and, when items wait in its inbox, `PROJECT_INBOX_WAITING`, § 12). BIND of a closed
@@ -600,6 +631,15 @@ primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself 
   exact count or list from the live file; the `manage_project` description says so), `propose_new_project` in `UNBOUND` and `PRIMARY`, `propose_bind` in `UNBOUND`, and in `PROJECT` the changes of
   that project: `propose_module_attach`, `propose_module_detach`, `propose_model`, `propose_unbind`; `propose_close` in
   `PROJECT` and, naming the project, in `PRIMARY` (§ 9).
+- **Modes in proposals.** `propose_new_project` requires `mode` (an enum of the built types' modes) and `mode_reason`; the
+  catalogue gives the tests that choose one (`_MODE_TESTS`: a goal whose result cannot yet be stated as something to
+  check starts in `goal-shaping`, or `goal-mapping` when the way is unknown too; an area is `area-standard` when a
+  standard is kept, else `area-topic`). `propose_mode` (`PROJECT` place only; owner's turn only: the tool is declared
+  everywhere and refused at execution like the other owner-only tools) stores a `mode` draft (`ModePayload`: the mode,
+  `previous` as read, the channel) after `mode_problem` and a check that the mode differs; the press appends the entry
+  (`proposal` = the draft's code), changes no file and starts no generation. "Never a dispatcher or engineer before the
+  result can be checked" is text (catalogue, tool descriptions, skill, moments), not a code guard
+  (`decisions/project_mode_history.md`).
 - **A proposal is a draft** of kind `create` (`NewProjectPayload`: type, modules, Brief, execution, the place's channel
   or none, the reasons, the cost class and ratio) or `bind` (`BindPayload`), stored through the one draft store and
   delivered as `PROJECT_DRAFT_DELIVERY` with a button labelled by kind ("Create project here", "Create without a
@@ -911,6 +951,12 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   `PLACED_ENTRIES_HEADER` and rendered through the workspace `view` of the entry's path (`render_placed_entries`); an
   entry is placed once within a run, and a recurring moment is placed again in the next run. The turn-local anchor names each entry ("read and additionally apply the instructions from <tag>"),
   says it is a hint and not an algorithm, and carries a close-the-loop line. (4) `commit` on success or `end` on any other outcome hands the turn's `PlaybookTrace` to the trace sink.
+- **The mode on the contour.** `begin` takes the project's current mode (`Project.mode`, read each run) and
+  `PlaybookTrace.mode` puts it on the ranker's `Contour`, so the moments written for the mode (`_for_<mode>`) reach the run
+  and a change takes effect on the next run, mid-generation. A mode-having project with no mode (unmigrated) is logged
+  once (`no mode project=...`) and only moments open to every mode of its type reach it. The cached project block shows
+  the mode as of the generation's start (`project_prompt`); a change in between is carried by the draft event's note and
+  the fold's `[mode]` line.
 - **Code events** (`EVENT_POINTERS`, `src/domain/playbook.py`): an outside worker's result (the run `notify` starts,
   `WORKER_RESULT_RUN_ORIGIN`), a delegated specialist's result (`result_guidance`: the tool result carries a `guidance`
   field naming entries, and a body not yet placed in this run rides a note appended to the user message that carries the batch's tool
@@ -1119,6 +1165,10 @@ the registries). Owner, 2026-12-07: the asker writes the entry, because only the
 - **A catalogue kind's prefix is resolved at every composition**, never stored on the record (`_prefix`: the given
   `prefix`, else the pack's fixed one, else the kind's first two letters). Removing a kind from a pack's `catalogues`
   would renumber the ids of every project that has it: move it to `retired_catalogues` instead.
+- **The mode history is append-only and a mode change is not a generation.** Nothing overwrites or removes an entry
+  (`append_mode` only adds; the generation field records when, it does not move the session); reopening is for a type
+  change only. Creation of a goal or an area without a mode is refused in one place (`mode_problem`). The `[mode]` log
+  line is code's (`modes_logged` / `modes_through`), and carries no draft code, since the owner may be quoted the line.
 - **A closed project takes only its closing fold's output** (`save_pending_fold` checks `archived` against
   `PendingFold.closing` inside its transaction): `archive_project` and a fold's store are serialised on the record.
 - **A detached module's sections are dropped by heading** (`dropped_headings`): a heading the type's own template also

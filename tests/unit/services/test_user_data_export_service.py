@@ -233,6 +233,35 @@ async def test_the_projects_area_holds_the_records_without_the_provenance_key_an
     assert (counts["projects/projects.jsonl"], counts["projects/turns.jsonl"]) == (1, 2)
 
 
+async def test_the_projects_area_holds_a_projects_mode_history_in_its_record(world):
+    from datetime import datetime, timezone
+
+    from src.adapters.firestore_project_store import FirestoreProjectStore
+    from src.domain.project import ProjectExecutionSetting
+    from src.domain.project_mode import ProjectModeEntry
+    from src.domain.user import PerformanceTier
+    from src.services.project_session_service import ProjectSessionService
+    from tests.support.firestore_eval import EvalDb
+
+    store = FirestoreProjectStore(EvalDb(), "eval_projects")
+    sessions = ProjectSessionService(store, draw_key=lambda: "amber-falcon-river")
+    since = datetime(2026, 12, 7, 9, 0, tzinfo=timezone.utc)
+    await sessions.create_project(ALEX, "garden-shed", "goal",
+                                  ProjectExecutionSetting(provider="claude", tier=PerformanceTier.BALANCED),
+                                  modes=[ProjectModeEntry(mode="goal-shaping", since=since, generation=0)])
+    service = world.build(projects=store)
+
+    files = {}
+    async for chunk in service.export(ALEX, ALEX_ACC):
+        files.setdefault(chunk.name, bytearray()).extend(chunk.data)
+    files = {name: bytes(data) for name, data in files.items()}
+
+    [project] = world.records(files, "projects/projects.jsonl")
+    assert [(m["mode"], m["generation"], m["proposal"]) for m in project["data"]["modes"]] == [
+        ("goal-shaping", 0, None)]
+    assert project["data"]["session"]["modes_logged"] == 0
+
+
 async def test_the_projects_area_holds_each_projects_waiting_inbox_items_only(world):
     # PROJECT_INBOX_RFC S1: the open items are the owner's data; a taken one lives in the turn that showed it.
     from src.adapters.firestore_project_inbox import FirestoreProjectInbox

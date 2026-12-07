@@ -717,6 +717,10 @@ words). Optional in the parser because the token ships after the code. Map: `ENG
   `:`; a bare item adds a value to the current key; `prefix` is upper-cased). `add`, `list`, `off`, `save`, `brief`,
   `rules` and `model` are reserved and never name a project; `brief`, `rules` and `model` answer "not available yet";
   `$project save <code>` is the owner's save of a draft (§11).
+- *Modes (2026-12-07, `decisions/project_mode_history.md`).* A goal or an area is created with a mode, as a mode word in
+  the type position: `$project <slug> goal-shaping`, the parser unchanged (a mode value carries its type). `$project mode
+  <value>` sets the mode of the bound project (the typed command is the owner's confirmation); `mode` joins the
+  reserved words. The history is append-only on the record (`Project.modes`); a change starts no generation.
 - *Placement:* parsing is pure domain, the flows are `ProjectCommandService` (`src/services/`), the handler only
   dispatches and renders (it gets the service through `CommandServices.project_commands`, no new constructor argument).
 - *Not built:* `$project model` (Smart reads the record's setting on every turn and nothing applies a pending one at
