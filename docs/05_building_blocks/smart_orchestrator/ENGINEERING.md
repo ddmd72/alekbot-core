@@ -292,7 +292,7 @@ composition, off by default). Smart then holds a `PlaybookPilot` and a project t
 - Placement: each chosen or event-pointed entry's text is placed as a keyed turn-local part after the turn note and
   event header (with `PLACED_ENTRIES_HEADER`), once per run and never stored; the delegation engine's `result_guidance` hook adds a `guidance` field to a delegated
   specialist's result and returns the notes of bodies not yet placed in the run; the engine appends them as text parts to the user message that carries the batch's tool results (`_append_user_note`), so they ride this run only. Ranked, the same hook also ranks a tool
-  result that is a decision input; the engine runs the hooks of one batch concurrently and under the turn clock (past
+  result that is a decision input, and points the cards it picks (When line and path) without placing them; the engine runs the hooks of one batch concurrently and under the turn clock (past
   only the hooks still running are cut and their results go back unguided; a hook that finished keeps its guidance).
 - The turn note carries the pointers (the anchor, turn-local, never stored); the workspace tool is declared with the
   read-only `playbook/` root. A success calls `pilot.commit`, any other end `pilot.end`.

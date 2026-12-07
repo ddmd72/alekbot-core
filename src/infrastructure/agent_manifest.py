@@ -759,7 +759,9 @@ EXTERNAL_TASKS = AgentDescriptor(
     eager=False,
     internal=True,
     capabilities={Intent.WORK_WITH_EXTERNAL_TASKS: ExecutionMode.SYNC},
-    result_nature={Intent.WORK_WITH_EXTERNAL_TASKS: ResultNature.FINDINGS},
+    # The queue's own writes and acknowledgements (a task created, cancelled, listed) are no decision input of the
+    # playbook ranking (owner, 2026-12-07); a worker's result reaches a later run as its own input (its inbox file read).
+    result_nature={Intent.WORK_WITH_EXTERNAL_TASKS: ResultNature.ACTION_DONE},
     allowed_intents=frozenset(),   # local tools only
     description="The owner's external task queue: hands work to registered workers, reads, lists and cancels tasks",
     capability_descriptions={
