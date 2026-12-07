@@ -48,7 +48,7 @@ def test_a_reminder_run_recovers_the_note_from_the_alert_the_reminder_task_build
                      instruction="Check whether the felt arrived and the roof is fixed.", created_at=NOW, due=NOW)
     message = f"[System: {build_reminder_alert(note)}{REMINDER_FRAMING_SUFFIX}]"
     [piece] = run_start_pieces({}, message, "background:execute_reminder", False)
-    assert piece.shape is InputShape.CHECKPOINT and piece.value is None
+    assert piece.shape is InputShape.CHECKPOINT and piece.value == "checkpoint-due"
     assert note.text in piece.text.splitlines()[0]
     assert note.instruction in piece.text
 
@@ -117,3 +117,11 @@ def test_a_draft_event_run_reads_press_or_command_and_done_or_refused_from_the_l
     context = {TURN_EVENT_KEY: TurnEvent(header="h", lines=tuple(event.changes)).to_context()}
     [piece] = run_start_pieces(context, event.frame(), DRAFT_ORIGIN, False)
     assert piece.shape is shape
+
+
+def test_a_reminder_run_piece_carries_the_checkpoint_due_value():
+    note = AgentNote(note_id="n2", user_id="u1", text="Shed roof before the rain",
+                     instruction="Check whether the felt arrived.", created_at=NOW, due=NOW)
+    message = f"[System: {build_reminder_alert(note)}{REMINDER_FRAMING_SUFFIX}]"
+    [piece] = run_start_pieces({}, message, "background:execute_reminder", False)
+    assert piece.value == "checkpoint-due"
