@@ -6,7 +6,7 @@ read tools return; and the board of open projects Smart reads in the owner's mai
 Public interface:
     GET_PROJECT_TOOL, LIST_PROJECTS_TOOL, PROPOSE_NEW_PROJECT_TOOL, PROPOSE_BIND_TOOL, PROPOSE_MODULE_ATTACH_TOOL,
     PROPOSE_MODULE_DETACH_TOOL, PROPOSE_MODEL_TOOL, PROPOSE_UNBIND_TOOL, PROPOSE_CLOSE_TOOL, PROPOSE_RENAME_TOOL,
-    SEND_TO_PROJECT_INBOX_TOOL, WITHDRAW_INBOX_ITEM_TOOL
+    PROPOSE_MODE_TOOL, SEND_TO_PROJECT_INBOX_TOOL, WITHDRAW_INBOX_ITEM_TOOL
     ANSWER_UNAVAILABLE_TURN, ANSWER_UNAVAILABLE_PLACE, ANSWER_UNAVAILABLE_SYSTEM, ANSWER_EMPTY, ANSWER_CUT,
     ANSWER_CUT_BEFORE_ANY_TOOL, ANSWER_RESULTS_HEAD, ANSWER_NOTE_HEAD, ERROR_FAILED
     render_place(place, proposals) -> str            the state block's line on where the turn is
@@ -56,6 +56,7 @@ PROPOSE_MODEL_TOOL = "propose_model"
 PROPOSE_UNBIND_TOOL = "propose_unbind"
 PROPOSE_CLOSE_TOOL = "propose_close"
 PROPOSE_RENAME_TOOL = "propose_rename"
+PROPOSE_MODE_TOOL = "propose_mode"
 SEND_TO_PROJECT_INBOX_TOOL = "send_to_project_inbox"     # PROJECT_INBOX_RFC §4.4
 WITHDRAW_INBOX_ITEM_TOOL = "withdraw_inbox_item"
 
@@ -166,7 +167,8 @@ def render_project(project: Project, *, state_sections: Sequence[Tuple[str, str]
     live state file as it stands now."""
     modules = ", ".join(render_module(m) for m in project.modules) or "none"
     lines = [
-        f"Project {model_name(project)}{_closed(project)}: type {project.template}; modules: {modules}; model: "
+        f"Project {model_name(project)}{_closed(project)}: type {project.template}; mode: "
+        f"{project.mode or 'none yet - propose one'}; modules: {modules}; model: "
         f"{render_model(project.execution)}"
         f" ({model_cost}); channel: {_channel(project, show_channel, here)}; folds so far: "
         f"{project.session.generation}; a fold is being written now: "
@@ -174,6 +176,10 @@ def render_project(project: Project, *, state_sections: Sequence[Tuple[str, str]
         f"{_session_turns(project)}.",
         f"Description: {render_description(project)}.",
     ]
+    if project.modes:
+        lines.append("Mode history: " + "; ".join(
+            f"{e.mode} since {e.since.date().isoformat()} ({'proposal ' + e.proposal if e.proposal else 'command'})"
+            for e in project.modes))
     if spend:
         lines.append(spend)
     if files:

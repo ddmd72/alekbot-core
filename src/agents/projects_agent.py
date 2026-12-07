@@ -47,6 +47,7 @@ from ..domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentResponse
 from ..domain.external_task_entry import TaskEntry, task_entry
 from ..domain.llm import PROMPT_CACHE_BOUNDARY, LLMRequest, LLMResponse, Message, MessagePart, ToolCall
 from ..domain.project_draft_receipt import PROJECT_DRAFT_DELIVERY
+from ..domain.project_mode import modes_of
 from ..domain.project_inbox_sending import (
     QUOTED_OWNER_WORDS_FIELD,
     InboxSender,
@@ -72,6 +73,7 @@ from ..domain.project_management_texts import (
     PROPOSE_MODULE_ATTACH_TOOL,
     PROPOSE_MODULE_DETACH_TOOL,
     PROPOSE_NEW_PROJECT_TOOL,
+    PROPOSE_MODE_TOOL,
     PROPOSE_RENAME_TOOL,
     PROPOSE_UNBIND_TOOL,
     SEND_TO_PROJECT_INBOX_TOOL,
@@ -100,6 +102,7 @@ from ..infrastructure.project_management_tools import (
     make_propose_module_attach_handler,
     make_propose_module_detach_handler,
     make_propose_new_project_handler,
+    make_propose_mode_handler,
     make_propose_rename_handler,
     make_propose_unbind_handler,
 )
@@ -267,7 +270,8 @@ class ProjectsAgent(BaseAgent):
         record: Record = []
         providers = service.smart_providers()
         tools = declarations(place.kind, sorted(t.value for t in service.packages.types),
-                             sorted(service.packages.modules), providers, THINKING_EFFORTS, proposals=proposals)
+                             sorted(service.packages.modules), providers, THINKING_EFFORTS, proposals=proposals,
+                             modes=[m for t in sorted(x.value for x in service.packages.types) for m in modes_of(t)])
         sending = _sending(message, place, user_id)
         if sending is None:
             tools = [tool for tool in tools if tool["name"] not in _INBOX_TOOLS]
@@ -328,7 +332,8 @@ class ProjectsAgent(BaseAgent):
                 brief=args["brief"], provider=args["provider"], tier=args["tier"],
                 thinking_effort=args.get("thinking_effort"), type_reason=args["type_reason"],
                 modules_reason=args["modules_reason"], model_reason=args["model_reason"],
-                title=args.get("title"), aliases=args.get("aliases") or (), description=args.get("description"))
+                title=args.get("title"), aliases=args.get("aliases") or (), description=args.get("description"),
+                mode=args["mode"], mode_reason=args["mode_reason"])
 
         async def propose_bind(slug: str, reason: str) -> Any:
             return await service.propose_bind(user_id, place, slug=slug, reason=reason)
@@ -356,6 +361,9 @@ class ProjectsAgent(BaseAgent):
             return await service.propose_rename(user_id, place, title=args["title"], aliases=args.get("aliases"),
                                                 reason=args["reason"], slug=args.get("project"),
                                                 description=args.get("description"))
+
+        async def mode(args: Mapping[str, Any]) -> Any:
+            return await service.propose_mode(user_id, place, mode=args["mode"], reason=args["reason"])
 
         async def read_one(slug: Optional[str]) -> str:
             return await service.project_view(user_id, place, slug)
@@ -387,6 +395,7 @@ class ProjectsAgent(BaseAgent):
             PROPOSE_UNBIND_TOOL: make_propose_unbind_handler(unbind),
             PROPOSE_CLOSE_TOOL: make_propose_close_handler(close),
             PROPOSE_RENAME_TOOL: make_propose_rename_handler(rename),
+            PROPOSE_MODE_TOOL: make_propose_mode_handler(mode),
         }
 
     async def _run(self, engine_run: Any, deadline: float, user_id: str) -> Tuple[Optional[DelegationResult], bool]:

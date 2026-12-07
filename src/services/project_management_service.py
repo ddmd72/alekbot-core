@@ -58,7 +58,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping,
 
 from ..domain.billing import output_price
 from ..domain.exceptions import InboxSendRefused, ProjectDraftRefused, ProjectDraftRejected
-from ..domain.project import AttachedModule, NamesChange, Project, ProjectExecutionSetting
+from ..domain.project import AttachedModule, ModeChange, NamesChange, Project, ProjectExecutionSetting
 from ..domain.project_catalogue import render_catalogue, section_text
 from ..domain.project_command import ModuleArg, ProjectApplied, ProjectReply, module_params
 from ..domain.project_composition import NEXT_STEP_HEADING, PASSPORT_HEADING
@@ -98,6 +98,7 @@ from ..domain.project_management_texts import (
     render_project_names,
     render_project_spend,
 )
+from ..domain.project_mode import ProjectModeEntry, mode_problem
 from ..domain.project_names import (
     ProjectMatch,
     aliases_problem,
@@ -115,6 +116,7 @@ from ..domain.project_proposal import (
     SMART_PROVIDERS_FROM,
     ArchivePayload,
     BindPayload,
+    ModePayload,
     ModelPayload,
     ModulePayload,
     NewProject,
@@ -337,18 +339,22 @@ class ProjectManagementService:
                                   thinking_effort: Optional[str], type_reason: str, modules_reason: str,
                                   model_reason: str, title: Optional[str] = None,
                                   aliases: Sequence[str] = (),
-                                  description: Optional[str] = None) -> Tuple[ProjectDraftStored, str]:
+                                  description: Optional[str] = None, mode: Optional[str] = None,
+                                  mode_reason: Optional[str] = None) -> Tuple[ProjectDraftStored, str]:
         """Check and store a new project's proposal (module docstring): the stored draft and the type's Brief
         heading. `title` and `aliases` are what the owner will call it (`domain.project_names`: well formed, and no
         name of another of his projects, closed ones included); `description` the sentence on what it is about (well
         formed, stored stripped). The tool requires both a title and a description; the service does not, since
-        `$project` creates a project with neither. `ProjectDraftRejected` with the one-line reason otherwise."""
+        `$project` creates a project with neither. `mode` is the mode the project starts in, required for a type with
+        modes (`mode_reason` says why it fits). `ProjectDraftRejected` with the one-line reason otherwise."""
         if place.kind is ProjectPlaceKind.PROJECT:
             raise ProjectDraftRejected("this channel already holds a project; a new project starts in a new channel "
                                        "or in the owner's main chat")
         reasons = {"type_reason": type_reason, "modules_reason": modules_reason, "model_reason": model_reason}
-        problem = (new_project_problem(slug, brief, reasons) or self._names_problem(title, aliases)
-                   or self._description_problem(description))
+        if mode is not None:
+            reasons["mode_reason"] = mode_reason or ""
+        problem = (mode_problem(project_type, mode) or new_project_problem(slug, brief, reasons)
+                   or self._names_problem(title, aliases) or self._description_problem(description))
         if problem is not None:
             raise ProjectDraftRejected(problem)
         description = clean_description(description) if description is not None else None
@@ -378,9 +384,11 @@ class ProjectManagementService:
             project_type=project_type, modules=attached, brief=brief, execution=setting, channel=channel,
             origin=place.origin, type_reason=type_reason, modules_reason=modules_reason, model_reason=model_reason,
             cost_class=row.cost_class.value if row is not None and row.cost_class is not None else None,
-            ratio=row.ratio if row is not None else None, title=title, aliases=list(aliases), description=description)
+            ratio=row.ratio if row is not None else None, title=title, aliases=list(aliases), description=description,
+            mode=mode, mode_reason=mode_reason if mode is not None else None)
         essentials = {"slug": slug, "type": project_type, "modules": [m.model_dump() for m in attached],
                       "brief": brief, "execution": setting.model_dump(mode="json"), "channel": channel is not None,
+                      "mode": mode,
                       **({"title": title, "aliases": list(aliases)} if title is not None or aliases else {}),
                       **({"description": description} if description is not None else {})}
         draft = ProjectDraft(user_id=user_id, slug=slug, kind=ProjectDraftKind.CREATE, origin=DraftOrigin.MODEL,
@@ -550,6 +558,22 @@ class ProjectManagementService:
         return await self._store_change(project, ProjectDraftKind.RENAME, reason, payload, place,
                                         {"slug": project.slug, "title": title, "aliases": wanted,
                                          **({"description": described} if described is not None else {})})
+
+    async def propose_mode(self, user_id: str, place: ProjectPlace, *, mode: str, reason: str) -> ProjectDraftStored:
+        """Check and store the proposal to run the project of this channel in `mode` (module docstring). Only in the
+        project's own channel; a mode change touches no file, so a running fold does not block it. `mode` must be a
+        mode of the project's type and not the one it already runs in; `ProjectDraftRejected` with the one-line
+        reason otherwise."""
+        project = await self._here(user_id, place, reason, check_fold=False)
+        problem = mode_problem(project.template, mode)
+        if problem is not None:
+            raise ProjectDraftRejected(problem)
+        if mode == project.mode:
+            raise ProjectDraftRejected(f"the project already runs in mode {mode}; nothing to change")
+        await self._check(user_id, {"reason": reason}, ProjectDraftRejected)
+        payload = ModePayload(mode=mode, previous=project.mode, channel_id=place.channel_id, origin=place.origin)
+        return await self._store_change(project, ProjectDraftKind.MODE, reason, payload, place,
+                                        {"slug": project.slug, "mode": mode})
 
     async def _named(self, user_id: str, place: ProjectPlace, words: Optional[str], reason: str,
                      verb: str) -> Project:
@@ -732,12 +756,14 @@ class ProjectManagementService:
         command's reply when done, `ProjectDraftRefused` otherwise. Backend errors propagate."""
         payload = draft.payload
         if not isinstance(payload, (NewProjectPayload, BindPayload, ModulePayload, ModelPayload, UnbindPayload,
-                                    ArchivePayload, RenamePayload)):
+                                    ArchivePayload, RenamePayload, ModePayload)):
             raise ProjectDraftRefused(SaveRefusal.UNAVAILABLE, draft)
         if await self._drafts.current_proposal(draft.user_id, payload.origin) != code:
             raise ProjectDraftRefused(SaveRefusal.STALE, draft)
         if isinstance(payload, RenamePayload):
             return await self._rename(draft, payload)
+        if isinstance(payload, ModePayload):
+            return await self._set_mode(draft, payload, code)
         if isinstance(payload, (ModulePayload, ModelPayload, UnbindPayload, ArchivePayload)):
             return await self._apply_change(draft, payload, option)
         if isinstance(payload, BindPayload):
@@ -748,7 +774,10 @@ class ProjectManagementService:
             return self._done(applied, draft)
         reasons = {"type_reason": payload.type_reason, "modules_reason": payload.modules_reason,
                    "model_reason": payload.model_reason}
-        problem = (new_project_problem(draft.slug, payload.brief, reasons)
+        if payload.mode is not None:
+            reasons["mode_reason"] = payload.mode_reason or ""
+        problem = (mode_problem(payload.project_type, payload.mode)   # a draft stored before modes has none
+                   or new_project_problem(draft.slug, payload.brief, reasons)
                    or execution_problem(payload.execution, self.smart_providers())
                    or self._names_problem(payload.title, payload.aliases)
                    or self._description_problem(payload.description)
@@ -761,7 +790,7 @@ class ProjectManagementService:
                           None, draft)
         new = NewProject(project_type=payload.project_type, modules=tuple(payload.modules), brief=payload.brief,
                          execution=payload.execution, title=payload.title, aliases=tuple(payload.aliases),
-                         description=payload.description)
+                         description=payload.description, mode=payload.mode, proposal=code)
         if payload.channel is None:
             return self._done(await self._commands.create_unbound(draft.user_id, draft.slug, new), draft)
         ch = payload.channel
@@ -810,6 +839,37 @@ class ProjectManagementService:
         if payload.description is not None and payload.description != payload.previous_description:
             reply = reply.then(UIMessage.PROJECT_DESCRIPTION_LINE, description=payload.description)
         return reply
+
+    async def _set_mode(self, draft: ProjectDraft, payload: ModePayload, code: str) -> ProjectReply:
+        """The save of a mode proposal: the pair is checked again (shape, the security check), then the entry is
+        appended over the mode the proposal read (`ProjectStorePort.append_mode`); no generation, file or version
+        starts. The entry's generation is the record's current one, read just before the append."""
+        user_id, slug = draft.user_id, draft.slug
+        project = await self._store.get_project(user_id, slug)
+        if project is None:
+            raise ProjectDraftRefused(SaveRefusal.STALE, draft,
+                                      ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NO_PROJECT, slug=slug))
+        problem = mode_problem(project.template, payload.mode)
+        if problem is not None:
+            raise ProjectDraftRefused(SaveRefusal.STALE, draft,
+                                      ProjectReply.of(UIMessage.PROJECT_PROPOSAL_CHANGED, reason=problem))
+        await self._check(user_id, {"reason": draft.reason}, None, draft)
+        entry = ProjectModeEntry(mode=payload.mode, since=datetime.now(timezone.utc),
+                                 generation=project.session.generation, proposal=code)
+        outcome = await self._store.append_mode(user_id, slug, entry, expected_current=payload.previous)
+        refusals = {
+            ModeChange.NO_PROJECT: ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NO_PROJECT, slug=slug),
+            ModeChange.ARCHIVED: ProjectReply.of(UIMessage.PROJECT_PROPOSAL_CHANGED,
+                                                 reason="the project was closed, and a closed project keeps its mode"),
+            ModeChange.CHANGED: ProjectReply.of(UIMessage.PROJECT_PROPOSAL_CHANGED,
+                                                reason="the project's mode changed since the proposal"),
+            ModeChange.WRONG_TYPE: ProjectReply.of(UIMessage.PROJECT_PROPOSAL_CHANGED,
+                                                   reason=f"{payload.mode} is not a mode of this project's type"),
+        }
+        if outcome in refusals:
+            raise ProjectDraftRefused(SaveRefusal.STALE, draft, refusals[outcome])
+        logger.info("[ProjectManage] project %s of %s mode %s", slug, user_id[:8], payload.mode)
+        return ProjectReply.of(UIMessage.PROJECT_MODE_SET, slug=slug, mode=payload.mode)
 
     async def _apply_change(self, draft: ProjectDraft, payload: Any, option: Optional[str]) -> ProjectReply:
         user_id, slug = draft.user_id, draft.slug

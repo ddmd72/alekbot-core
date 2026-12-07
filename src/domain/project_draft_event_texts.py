@@ -23,6 +23,7 @@ _WHAT: Dict[ProjectDraftKind, str] = {
     ProjectDraftKind.BRIEF: "the new text of the project's owner-only section you drafted",
     ProjectDraftKind.RULES: "the rules text you drafted",
     ProjectDraftKind.RENAME: "the new title and aliases of the project you proposed",
+    ProjectDraftKind.MODE: "the change of the project's mode you proposed",
 }
 
 _HEAD = (

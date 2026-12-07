@@ -42,6 +42,7 @@ from .project_owner_text import OwnerTextPayload
 from .project_proposal import (
     ArchivePayload,
     BindPayload,
+    ModePayload,
     ModelPayload,
     ModulePayload,
     NewProjectPayload,
@@ -54,7 +55,7 @@ class ProjectDraftKind(str, Enum):
     """What a draft changes. `brief` and `rules` replace one of the owner's texts (the values equal
     `OwnerTextTarget`'s); `create` makes a new project, `bind` binds a channel to an existing one; `attach` and `detach`
     add or remove a module; `model` switches the project's model; `unbind` makes its channel an ordinary chat again;
-    `archive` closes the project; `rename` sets its title and aliases."""
+    `archive` closes the project; `rename` sets its title and aliases; `mode` appends a mode to the project's mode history."""
     BRIEF = "brief"
     RULES = "rules"
     CREATE = "create"
@@ -65,6 +66,7 @@ class ProjectDraftKind(str, Enum):
     UNBIND = "unbind"
     ARCHIVE = "archive"
     RENAME = "rename"
+    MODE = "mode"
 
 
 class DraftOrigin(str, Enum):
@@ -93,13 +95,14 @@ class SaveOutcome(str, Enum):
 
 
 Payload = Union[OwnerTextPayload, NewProjectPayload, BindPayload, ModulePayload, ModelPayload, UnbindPayload,
-                ArchivePayload, RenamePayload]
+                ArchivePayload, RenamePayload, ModePayload]
 _PAYLOADS: Dict[ProjectDraftKind, Type[BaseModel]] = {
     ProjectDraftKind.BRIEF: OwnerTextPayload, ProjectDraftKind.RULES: OwnerTextPayload,
     ProjectDraftKind.CREATE: NewProjectPayload, ProjectDraftKind.BIND: BindPayload,
     ProjectDraftKind.ATTACH: ModulePayload, ProjectDraftKind.DETACH: ModulePayload,
     ProjectDraftKind.MODEL: ModelPayload, ProjectDraftKind.UNBIND: UnbindPayload,
     ProjectDraftKind.ARCHIVE: ArchivePayload, ProjectDraftKind.RENAME: RenamePayload,
+    ProjectDraftKind.MODE: ModePayload,
 }
 
 FRESH_START: Final[str] = "fresh"
