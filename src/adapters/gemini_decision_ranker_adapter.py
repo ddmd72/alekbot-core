@@ -4,7 +4,8 @@ The engine reads one shared input (`domain/ranking_texts.render_ranking_input`) 
 item: the table's judgement of the item, graded on the table's grades. The API answers with a distribution over the
 grade levels, which is exactly a `Judgement`. Only `GRADE_EACH` tables are asked of this engine; any other decision
 kind is refused before the network (`RankingUnavailable`), as is a request over the API's limits. Every failure of the
-call becomes `RankingUnavailable` (the service falls back to the other engine); there is no retry here.
+call becomes `RankingUnavailable` (the pilot then places nothing); there is no retry here, the SDK's own
+retries included.
 
 Per call: the input tokens go to the ledger in scope, one `prompt_content` row records the exact wire input and the
 answers (the calibration data), and one `llm.call` span carries the timing. None of them can fail the call. The input

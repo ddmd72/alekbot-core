@@ -358,11 +358,11 @@ async def test_the_context_carries_the_records_title_and_description_and_a_chang
     first = await world.service.load("u1", SLUG)          # the rebuilt branch
     assert (first.title, first.description) == ("Garden shed", "A dry garden shed, standing and locking by June.")
     await world.store.set_names("u1", SLUG, "Garden shed", [], expected_title="Garden shed", expected_aliases=[],
-                                description="A dry garden shed, locking by July.",
+                                description="A dry garden shed.",
                                 expected_description="A dry garden shed, standing and locking by June.")
     second = await world.service.load("u1", SLUG)          # the cached-block branch, same generation
     assert second.block is first.block and second.stamp == first.stamp
-    assert second.description == "A dry garden shed, locking by July."
+    assert second.description == "A dry garden shed."
 
 
 async def test_a_project_without_names_has_none(world):
