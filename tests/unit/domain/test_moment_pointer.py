@@ -77,7 +77,7 @@ def test_chain_pointers_with_fixed_files_only_and_with_both_put_the_fixed_first_
 
 def test_the_ranked_picks_header_text():
     assert RANKED_PICKS_HEADER == (
-        "A separate ranking model picked the playbook entries pointed to here: it reads the new input against every "
+        "A separate ranking model picked the playbook entries pointed to below: it reads the new input against every "
         "moment of every part of the project and passes the few most likely to matter, but it does not see all you see "
         "and some picks are near misses. Each entry opens with a When line naming the situation it was written for. "
         "Before using an entry, hold its When line against this turn — the new input, the conversation and the "
