@@ -154,3 +154,40 @@ def test_a_contour_without_modes_is_allowed_by_any_and_not_and_refused_by_only(s
     from src.domain.moment_vocabulary import ContourType
     restriction = parse_moment_name(f"m{suffix}.md").mode
     assert mode_allows(restriction, Contour(("p1",), ContourType(type_value))) is allowed
+
+
+@_pytest.mark.parametrize("suffix, value, none_allowed, value_allowed", [
+    ("", "web-search", True, True),
+    ("_by_web-search", "web-search", False, True),
+    ("_by_web-search", "file-read", False, False),
+    ("_not-by_web-search", "web-search", True, False),
+    ("_not-by_web-search", "file-read", True, True),
+])
+def test_input_allows_table(suffix, value, none_allowed, value_allowed):
+    from src.domain.moment_cut import input_allows
+    from src.domain.moment_name import parse_moment_name
+    restriction = parse_moment_name(f"m{suffix}.md").input
+    assert input_allows(restriction, None) is none_allowed
+    assert input_allows(restriction, value) is value_allowed
+
+
+def test_cut_for_an_input_without_a_value_keeps_only_moments_not_restricted_to_a_list():
+    playbook = _playbook("a-moment_by_owner-message.md", "b-moment_not-by_web-search.md", "c-moment.md")
+    assert [c.moment.tag for c in cut(playbook, "moments", (SHED,), None)] == ["b-moment_not-by_web-search", "c-moment"]
+
+
+def test_cut_for_an_input_without_a_value_finds_nothing_in_the_shipped_tree():
+    """Pins that today's content (every moment `_by_owner-message`) gives a non-owner input no chain. It goes red, on
+    purpose, the day the content pass adds a moment that admits one: then update it."""
+    from src.adapters.filesystem_moment_playbook_loader import MOMENT_PLAYBOOK_PACKAGE_ROOT, load_moment_files
+    files, _ = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
+    assert cut(load_moment_playbook(files), "moments", CONTOURS, None) == ()
+
+
+def test_chain_phrase_with_equals_chain_phrase_for_the_vocabulary_phrase():
+    from src.domain.moment_cut import chain_item_with, chain_phrase_with
+    from src.domain.moment_vocabulary import INPUTS
+    chain = cut(_playbook("step-reported.md"), "moments", (SHED,), "web-search")[0]
+    assert chain_phrase_with(chain, INPUTS["web-search"].phrase) == chain_phrase(chain, "web-search")
+    assert chain_item_with(chain, "reminder fallen due").name.split(" · ")[1] == "reminder fallen due"
+    assert chain_item_with(chain, INPUTS["web-search"].phrase) == chain_item(chain, "web-search")

@@ -201,6 +201,16 @@ class TestInstallRanked:
             {"path": "playbook/events/after-fold.md"})
         assert "The first turn after a fold" in result.text
 
+    def test_the_ranked_pilot_carries_both_rankers_and_the_registrys_result_natures(self, monkeypatch):
+        from src.domain.result_nature import ResultNature
+        monkeypatch.setenv(KNOB, "1")
+        monkeypatch.setenv(RANKING_KNOB, "1")
+        pilot = install_playbook_pilot(self._container(), STUB, gemini_api_key="test-key").pilot
+        assert pilot._ranker.__name__ == "rank_run_start" and pilot._result_ranker.__name__ == "rank_in_run"
+        assert pilot._result_natures["search_web"] is ResultNature.WEB_CONTENT
+        copy = pilot.with_selector(None)
+        assert copy._result_ranker == pilot._result_ranker and copy._result_natures == pilot._result_natures
+
     def test_a_ranked_pilot_builds_no_selector_for_a_user(self, monkeypatch):
         monkeypatch.setenv(KNOB, "1")
         monkeypatch.setenv(RANKING_KNOB, "1")
@@ -230,3 +240,112 @@ class TestInstallRanked:
         monkeypatch.delenv(RANKING_KNOB, raising=False)
         bundle = install_playbook_pilot(self._container(), STUB, gemini_api_key="test-key")
         assert not bundle.pilot.ranked and bundle.playbook.get("playbook/goal/stub-goal.md") is not None
+
+
+# -- the generation reader (the after-fold mark from storage) -----------------------------------------------------------
+
+def _stored_turn(seq: int, kind, text: str = "", answer: str = ""):
+    from datetime import datetime, timezone
+    from src.domain.project import ProjectTurn
+    return ProjectTurn(seq=seq, kind=kind, text=text, answer=answer, created_at=datetime(2026, 12, 5, tzinfo=timezone.utc),
+                       started_at=datetime(2026, 12, 5, tzinfo=timezone.utc) if kind.value == "owner" else None,
+                       author_user_id="u2" if kind.value == "member" else None,
+                       author_display_name="Member" if kind.value == "member" else None)
+
+
+class _FakeSessions:
+    """`load_session` over one stored session: the generation, `active_from_seq` and the turns."""
+
+    def __init__(self, generation: int, active_from_seq: int, turns, kept_seqs=()):
+        state = SimpleNamespace(generation=generation, active_from_seq=active_from_seq, kept_seqs=list(kept_seqs))
+        self.session = SimpleNamespace(project=SimpleNamespace(session=state), turns=list(turns))
+
+    async def load_session(self, user_id, slug):
+        return self.session if slug == "garden-shed" else None
+
+
+class TestGenerationReader:
+    OWNER_WORDS = "The roofing felt is ordered, 10 m²."
+
+    @staticmethod
+    def _read(sessions):
+        from src.composition.playbook_pilot_setup import project_generation_reader
+        return project_generation_reader(sessions)("u1", "garden-shed")
+
+    @staticmethod
+    def _kinds():
+        from src.domain.project import TurnKind
+        return TurnKind
+
+    async def test_generation_zero_is_not_after_a_fold(self):
+        K = self._kinds()
+        got = await self._read(_FakeSessions(0, 1, []))
+        assert got.after_fold is False and got.turns == ()
+        assert (await self._read(_FakeSessions(0, 1, [_stored_turn(1, K.OWNER, self.OWNER_WORDS, "Noted.")]))).after_fold is False
+
+    async def test_a_generation_holding_only_kept_turns_is_after_a_fold(self):
+        K = self._kinds()
+        kept = _stored_turn(2, K.OWNER, self.OWNER_WORDS, "Noted.")
+        got = await self._read(_FakeSessions(2, 5, [kept], kept_seqs=[2]))
+        assert got.after_fold is True
+
+    async def test_a_member_turn_does_not_end_it(self):
+        K = self._kinds()
+        turns = [_stored_turn(2, K.OWNER, "kept", "kept answer"), _stored_turn(5, K.MEMBER, "member words")]
+        assert (await self._read(_FakeSessions(2, 5, turns, kept_seqs=[2]))).after_fold is True
+
+    @pytest.mark.parametrize("kind_name", ["OWNER", "BACKGROUND"])
+    async def test_an_owner_or_background_turn_of_its_own_ends_it(self, kind_name):
+        K = self._kinds()
+        turns = [_stored_turn(2, K.OWNER, "kept", "kept answer"), _stored_turn(5, getattr(K, kind_name), "x", "y")]
+        assert (await self._read(_FakeSessions(2, 5, turns, kept_seqs=[2]))).after_fold is False
+
+    async def test_the_turns_are_mapped_as_the_history_reader_maps_them(self):
+        from src.composition.playbook_pilot_setup import project_history_reader
+        from src.domain.playbook import PlaybookHistoryTurn
+        K = self._kinds()
+        sessions = _FakeSessions(2, 5, [_stored_turn(2, K.OWNER, self.OWNER_WORDS, "Noted."),
+                                        _stored_turn(5, K.MEMBER, "member words"),
+                                        _stored_turn(6, K.BACKGROUND, "reminder", "The felt is due.")], kept_seqs=[2])
+        got = await self._read(sessions)
+        assert got.turns == (PlaybookHistoryTurn(self.OWNER_WORDS, "Noted."), PlaybookHistoryTurn("", "The felt is due."))
+        assert list(got.turns) == await project_history_reader(sessions)("u1", "garden-shed")
+
+    async def test_a_missing_project_is_none(self):
+        from src.composition.playbook_pilot_setup import project_generation_reader
+        assert await project_generation_reader(_FakeSessions(0, 1, []))("u1", "missing") is None
+
+    async def test_a_real_store_after_a_cut_reads_after_fold_until_an_owner_turn_is_stored(self):
+        from datetime import datetime, timezone
+        from src.domain.project import PendingFold, SessionCut
+        store, sessions = await TestHistoryReader._world()
+        await TestHistoryReader._owner(sessions, 1, "old words", "old answer")
+        await TestHistoryReader._owner(sessions, 2, "kept words", "kept answer")
+        next_seq = (await sessions.load_session("u1", "demo-project")).project.session.next_seq
+        await store.save_pending_fold("u1", "demo-project", PendingFold(
+            fold_id="f1", generation=0, active_from_seq=next_seq, kept_seqs=[2], output={},
+            stored_at=datetime(2026, 11, 2, tzinfo=timezone.utc)))
+        assert await store.commit_cut("u1", "demo-project", SessionCut(
+            fold_id="f1", expected_generation=0, active_from_seq=next_seq, kept_seqs=[2]))
+        from src.composition.playbook_pilot_setup import project_generation_reader
+        read = project_generation_reader(sessions)
+        assert (await read("u1", "demo-project")).after_fold is True
+        await TestHistoryReader._owner(sessions, 3, "new words", "new answer")
+        assert (await read("u1", "demo-project")).after_fold is False
+
+
+class TestGenerationReaderWiring:
+    @staticmethod
+    def _container():
+        return SimpleNamespace(workspace_service=WorkspaceService(InMemoryWorkspaceStore()), playbook_pilot=None,
+                               prompt_content_store=None)
+
+    async def test_the_ranked_pilot_gets_the_reader_and_the_selector_pilot_does_not(self, monkeypatch):
+        monkeypatch.setenv(KNOB, "1")
+        sessions = _FakeSessions(2, 5, [])
+        monkeypatch.setenv(RANKING_KNOB, "1")
+        ranked = install_playbook_pilot(self._container(), STUB, sessions, gemini_api_key="test-key")
+        assert ranked.pilot._generation_reader is not None
+        monkeypatch.delenv(RANKING_KNOB, raising=False)
+        selector = install_playbook_pilot(self._container(), STUB, sessions, gemini_api_key="test-key")
+        assert selector.pilot._generation_reader is None

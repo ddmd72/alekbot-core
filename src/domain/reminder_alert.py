@@ -3,6 +3,8 @@
 Read by the `execute_reminder` worker task (`services/execute_reminder_task.py`).
 """
 
+from typing import Final, Optional
+
 from .agent_note import AgentNote
 
 
@@ -64,3 +66,43 @@ def build_reminder_alert(note: AgentNote) -> str:
         f"active reminders (manage_self_reminders), user tasks (manage_user_tasks), "
         f"web (search_web), email archive (search_emails)."
     )
+
+
+# The reminder turn's framing, in place of `notify()`'s default (which says only "inform the user" and so leaves no way to
+# stay quiet). It first says what the reply is (a chat message), why silence can be right (a reminder may be conditional,
+# and the instruction is the only place that says so) and how a silent end looks to the system (an empty `full_response`
+# with no widget, table or file: `is_empty_turn`), then the rules. It names no language: the reply language is set by the
+# user's profile, not here.
+REMINDER_FRAMING_SUFFIX: Final[str] = (
+    " What you write in reply to this message is delivered to the user as a chat message. The reminder's instruction "
+    "(with the workspace file it points to) may make that message conditional. The user set the condition so they hear "
+    "from you only when it is met: a message saying it is not met is the very message they chose not to receive. So "
+    "when the condition is not met and nothing else from this turn needs the user now, end the turn with an empty "
+    "reply: an empty full_response, no widget, table or file, and no text outside the reply, because any text you "
+    "write is sent. Nothing then reaches the user, and that is the correct outcome, not a failure. In every other "
+    "case, tell the user, in your usual manner of communication."
+)
+
+_ALERT_OPEN: Final[str] = '[SELF-REMINDER] "'
+_NAME_END: Final[str] = '"\nnote_id: '
+_INSTRUCTION_END: Final[str] = "\n\n---\nYou have full context on why you set this"
+
+
+def reminder_alert_parts(alert_text: str) -> Optional[tuple[str, str]]:
+    """The inverse of `build_reminder_alert`: the note's text and its instruction, without the alert's own lines and
+    without the framing suffix the reminder task appends to the alert. None when the text is not such an alert.
+    The ranking reads a fired reminder as a piece of new text: the name and the instruction are what the reminder
+    says; the schedule, the ids and the boilerplate are not."""
+    text = alert_text.strip()
+    if text.endswith(REMINDER_FRAMING_SUFFIX.strip()):
+        text = text[: -len(REMINDER_FRAMING_SUFFIX.strip())].rstrip()
+    if not text.startswith(_ALERT_OPEN):
+        return None
+    name_end = text.find(_NAME_END)
+    if name_end < 0:
+        return None
+    start = text.find("\n\n", name_end)
+    end = text.rfind(_INSTRUCTION_END)
+    if start < 0 or end < start + 2:
+        return None
+    return text[len(_ALERT_OPEN):name_end], text[start + 2:end]

@@ -915,18 +915,38 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   field naming entries, and an unplaced body is placed right after that tool turn; code writes the field, never the
   data), and the first run of a higher generation than the process last saw (the first turn after a fold). They are never
   chosen from the owner's words and ride the TurnEvent header.
-- **Ranked mode (`PROJECT_PLAYBOOK_RANKING`, under the pilot; off by default).** Off, everything above is unchanged: the
+- **Ranked mode (`PROJECT_PLAYBOOK_RANKING`, under the pilot; on by default in the deploy).** Off, everything above is unchanged: the
   selector and the `src/skills/playbook/` tree. On, `install_playbook_pilot` serves the moment tree
   `src/skills/playbook_moments/` instead (a missing Gemini key fails startup, never a silent fall back to the selector;
   no selector agent is built). The tree: `moments/` entries are ranked, `events/` entries are placed by code on the same
   events as above; a file is named `<moment>_by_<input>_for_<mode>.md` and its first line is `When:`; `index.md` is
   generated (`src/domain/moment_index.py`), the loader is `src/adapters/filesystem_moment_playbook_loader.py`.
-  At the start of an owner turn `PlaybookPilot._rank` cuts the candidate chains by the project's contour
-  (`src/domain/moment_cut.py`), `ChainRankingService.rank_turn_start` judges them all in ONE `RankerPort.rank` call
-  (`GeminiDecisionRankerAdapter`, Decisions API, model `gemini-decision-1`), and the cutoff keeps a chain when
-  P(applicable) + P(directly applicable) is at least 0.5, three chains at most, best first. The kept chains' moments ride the
-  turn note as chain lines (`trace.note_block`) and are placed as in the selector mode; the workspace serves only the
-  project's slice of the tree for that turn (`served_playbook`, `WorkspaceCall.playbook_tree`).
+  **The rule: the ranker runs only where the bot decides.** A run that only performs or relays (a mechanical run, an
+  action's acknowledgement) never calls it. Two places decide, and both rank by the same service
+  (`ChainRankingService`, `GeminiDecisionRankerAdapter`, Decisions API, model `gemini-decision-1`):
+  - **The run start** (`PlaybookPilot.rank_run_start`, among Smart's pre-turn reads). The run's new pieces are DERIVED on
+    the ranking's side from what the run already carries (`src/domain/run_start_pieces.py`, pure): the owner's text and
+    the inbox items the turn takes, a project reminder's alert (a checkpoint), a draft press or a `$project` command
+    (done or refused), the daily email review's batch into a workroom (`run_inputs.py` holds the piece builders). The
+    producers (reminder, draft, email review) know nothing of ranking, and a guard test forbids a service importing the
+    ranking modules. A run of any other origin has no start piece (an outside worker's result is ranked when its file is
+    read). Each piece is ranked by its own call, in parallel, with the run's other pieces as context
+    (`alongside`); the chains are merged, one per contour x moment with the best score, and one cutoff keeps a chain when
+    P(applicable) + P(directly applicable) is at least 0.5, three chains at most, best first (`chain_selection.py`).
+    The candidates of a piece are cut by the project's contour and the piece's input (`src/domain/moment_cut.py`).
+  - **A tool result inside the run** (`PlaybookPilot.result_guidance`, the delegation engine's hook). A result with new
+    text is a decision input when its intent's `result_nature` maps to an input (`ResultNature` in
+    `src/domain/result_nature.py`, declared per intent on `AgentDescriptor` in `agent_manifest.py`, mapped to the
+    ranking's input words only in `src/domain/ranking_result_inputs.py`: web content, file content and findings are
+    inputs, an action done is not) or when it is a workspace file view (`src/infrastructure/playbook_tool_inputs.py`).
+    The new chains ride the result's `guidance` field. The hooks of one tool batch run concurrently and under the turn
+    clock (past it the results go back unguided); a chain is pointed once per run. A test fails an intent that does not
+    declare its nature.
+  The kept chains' moments ride the turn note as chain lines (`trace.note_block`) and are placed as in the selector mode;
+  the workspace serves only the project's slice of the tree for that turn (`served_playbook`, `WorkspaceCall.playbook_tree`).
+  The ranking engine reads a ROLE text per input shape (`src/domain/chain_ranking_texts.py::role_text`). Moment files are
+  unchanged: a non-owner input finds no moments until the content pass, so it makes no call (one log line); the fixed
+  pointer for a specialist's answer stays. The after-fold marker is read from storage, so it survives a restart.
   **The contour** is the project: named by its title (the slug when it has none), of its type, and carrying
   `Project.description` as its purpose (read fresh on each load, `ProjectPromptContext.title/description`); a project
   without a description is ranked on its type alone (logged once). The `work` and `case` types are contour types without
@@ -940,7 +960,7 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
 - **Never stored.** The anchor and the `guidance` field live only in the turn that carries
   them. Stored tool activity keeps only its `Tool call:` / `Tool result:` lines (`project_tool_activity.py`).
 - **State** is in process memory under one `asyncio.Lock`, shared by every per-user copy: the ledger of placed
-  (path, hash) pairs per user, project and generation, the last generation seen, and the bot's last reply per project
+  (path, hash) pairs per user, project and generation (the generation's placement record: still process memory, a known limit), the last generation seen, and the bot's last reply per project
   (the selector's second input, kept on success). A fold starts a new generation with an empty ledger.
 - **Prompt cache.** Placements sit at the tail of the turn and the anchor is turn-local, so the cached prefix of earlier
   turns is untouched. As before the pilot, the next turn re-writes the previous turn's tool activity, because the stored
@@ -1048,7 +1068,7 @@ levers.
   `_PROJECT_PLAYBOOK_PILOT` (default `1`; deploy-only key `PROJECT_PLAYBOOK_PILOT_DEV`); a change needs a new revision.
 - `PROJECT_PLAYBOOK_RANKING`: read once when the graph is built (`project_flags.playbook_ranking_enabled`, same setup
   module); off unless `1`/`true`/`yes`/`on`; only meaningful with the pilot on; needs the Gemini key (§ 13, ranked mode).
-  Deployed from `_PROJECT_PLAYBOOK_RANKING` (default `0`; deploy-only key `PROJECT_PLAYBOOK_RANKING_DEV`); a change needs a
+  Deployed from `_PROJECT_PLAYBOOK_RANKING` (default `1`; deploy-only key `PROJECT_PLAYBOOK_RANKING_DEV`, `0` rolls back to the selector); a change needs a
   new revision.
 - The cache lifetime class `long` of a project execution is not a knob (`decisions/prompt_cache_lifetime_class.md`).
 
@@ -1063,6 +1083,6 @@ levers.
   keep-alive.
 - `src/services/project_command_service.py::ProjectCommandService` — `$project`.
 - `src/infrastructure/playbook_pilot.py::PlaybookPilot` and `src/composition/playbook_pilot_setup.py` — the playbook pilot.
-- `src/services/chain_ranking_service.py::ChainRankingService` — the ranked mode's turn-start ranking.
+- `src/services/chain_ranking_service.py::ChainRankingService` and `src/domain/run_start_pieces.py` — the ranked mode's run-start and in-run ranking.
 - `src/domain/project_spend.py` and `src/agents/base_agent.py::BaseAgent._flush_billing` — what a project costs.
 - `src/domain/project_composition.py::compose_template` — types and modules into a template.

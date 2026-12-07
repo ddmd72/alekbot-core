@@ -790,9 +790,24 @@ class DelegationEngine:
                 )
             follow_up: List[Message] = []
             if result_guidance is not None:
+                # One hook per result, all at once, results in call order: three specialist results of one batch
+                # would otherwise rank one after the other before the next model call. This gather is over hooks,
+                # not tool calls, so `_gathered_failure` does not apply; a hook's exception propagates.
+                hooks = asyncio.gather(*(result_guidance(tc, tr)
+                                         for tc, tr in zip(response.tool_calls, tool_results)))
+                if clock is None:
+                    hooked = await hooks
+                else:
+                    # The ranking inside the hooks runs under the turn's clock like the tools do: past it the
+                    # results go back unguided.
+                    try:
+                        hooked = await asyncio.wait_for(hooks, timeout=clock.call_timeout())
+                    except asyncio.TimeoutError:
+                        logger.warning("⏳ [DelegationEngine] Turn %s — result guidance cut at the turn budget; "
+                                       "results go back unguided", turn + 1)
+                        hooked = [(None, []) for _ in tool_results]
                 guided = []
-                for tc, tr in zip(response.tool_calls, tool_results):
-                    guidance, extra = await result_guidance(tc, tr)
+                for tr, (guidance, extra) in zip(tool_results, hooked):
                     guided.append(replace(tr, guidance=guidance) if guidance else tr)
                     follow_up.extend(extra)
                 tool_results = guided

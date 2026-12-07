@@ -70,6 +70,7 @@ src.adapters.gcs_file_storage_adapter.GcsFileStorageAdapter 1  # by-design singl
 src.adapters.gcs_media_adapter.GcsMediaAdapter 2  # by-design graph media_storage (file_delivery_setup.py:31, also the Slack RichContentService's storage_port, notification_setup.py:65) and the container's (service_container.py:437), stateless clients on one bucket
 src.adapters.gcs_workspace_adapter.GcsWorkspaceAdapter 1  # by-design single instance
 src.adapters.gemini_adapter.GeminiAdapter 1  # by-design single instance
+src.adapters.gemini_decision_ranker_adapter.GeminiDecisionRankerAdapter 1  # by-design the one chain-ranking model client, built once by install_playbook_pilot in ranked mode (PROJECT_PLAYBOOK_RANKING, deploy default 1) and held by the one ChainRankingService (playbook_pilot_setup.py, application_graph.py calls install_playbook_pilot once)
 src.adapters.gemini_embedding_adapter.GeminiEmbeddingAdapter 1  # by-design single instance
 src.adapters.gmail_provider_adapter.GmailProviderAdapter 1  # by-design single instance
 src.adapters.google.google_oauth_provider.GoogleOAuthProvider 1  # by-design the Google realm's one OAuth edge, held by the ConnectorRegistry (oauth_connect_setup.py build_oauth_edges, MULTI_DRIVE_RFC 5.1)
@@ -146,6 +147,7 @@ src.services.billing_daily_summary_task.BillingDailySummaryTask 1  # by-design t
 src.services.biographical_context_service.BiographicalContextService 1  # by-design single instance
 src.services.cabinet_fact_service.CabinetFactService 1  # by-design single instance, the Cabinet's fact writes over the one fact repository (facts S4 T2c, memory_setup.py)
 src.services.call_text_file_service.CallTextFileService 1  # by-design single instance
+src.services.chain_ranking_service.ChainRankingService 1  # by-design the one chain ranking of the pilot's runs, built once by install_playbook_pilot in ranked mode (PROJECT_PLAYBOOK_RANKING, deploy default 1); the ranked PlaybookPilot holds its rank_run_start and rank_in_run, and each user's Smart shares that pilot (playbook_pilot_setup.py install_playbook_pilot, user_playbook_pilot)
 src.services.channel_binding_service.ChannelBindingService 1  # by-design single instance
 src.services.channel_link_service.ChannelLinkService 1  # by-design the one check a Cabinet channel link needs, over the device session store and FactsPinService (identity_setup.py, CABINET_DEVICE_SESSIONS_RFC 7.3)
 src.services.channel_session_handoff.ChannelSessionHandoff 1  # by-design the one hand-off of a bound channel's session over the container's session store and the overflow route, built by build_project_commands and held by the one $project service (PROJECT_CHANNELS_RFC 5.6)

@@ -4,7 +4,7 @@ from src.domain.moment_cut import Contour, cut
 from src.domain.moment_playbook import load_moment_playbook
 from src.domain.moment_pointer import render_moment_pointers
 from src.domain.moment_vocabulary import ContourType
-from src.domain.playbook import POINTER_LINE, POINTER_NOTE, POINTER_PUSH
+from src.domain.playbook import POINTER_LINE, POINTER_NOTE, POINTER_PUSH, PlaybookFile
 
 HOUSEHOLD = Contour(path=("Household",), type=ContourType.AREA, mode="area-standard")
 SHED = Contour(path=("Household", "Garden shed"), type=ContourType.GOAL, mode="goal-dispatcher")
@@ -44,3 +44,36 @@ def test_the_same_moment_on_two_contours_gives_two_pointers():
 
 def test_no_chain_gives_no_text():
     assert render_moment_pointers((), "web-search") == ""
+
+
+_ITEM_LINE = _anchor("item-entered", "playbook/moments/item-entered.md")
+_FIXED = PlaybookFile("playbook/events/worker-result.md", "Read the result.", "ab" * 32)
+
+
+def test_chain_pointers_read_each_chain_on_its_own_kind():
+    from src.domain.moment_pointer import render_chain_pointers
+    chains = cut(PLAYBOOK, "moments", (HOUSEHOLD, SHED), "owner-message")
+    item_chains = [c for c in chains if c.moment.tag == "item-entered"]
+    assert render_chain_pointers(item_chains, ["reminder fallen due", "emails brought for review"]) == "\n".join([
+        f"`Household` (area, standard) · reminder fallen due · item entered — {_ITEM_LINE}",
+        f"`Household → Garden shed` (goal, dispatcher) · emails brought for review · item entered — {_ITEM_LINE}",
+        POINTER_NOTE, POINTER_PUSH,
+    ])
+
+
+def test_chain_pointers_with_fixed_files_only_and_with_both_put_the_fixed_first_and_the_note_once():
+    from src.domain.moment_pointer import render_chain_pointers
+    fixed_line = POINTER_LINE.format(tag=_FIXED.tag, path=_FIXED.path)
+    assert render_chain_pointers((), (), [_FIXED]) == "\n".join([fixed_line, POINTER_NOTE, POINTER_PUSH])
+    chains = cut(PLAYBOOK, "moments", (HOUSEHOLD,), "owner-message")[:1]
+    both = render_chain_pointers(chains, ["owner message"], [_FIXED]).split("\n")
+    assert both[0] == fixed_line and both.count(POINTER_NOTE) == 1 and both.count(POINTER_PUSH) == 1
+    assert both[1].startswith("`Household` (area, standard) · owner message · ")
+    assert render_chain_pointers((), (), ()) == ""
+
+
+def test_chain_pointers_refuse_kinds_that_do_not_match_the_chains():
+    import pytest
+    from src.domain.moment_pointer import render_chain_pointers
+    with pytest.raises(ValueError):
+        render_chain_pointers(cut(PLAYBOOK, "moments", (HOUSEHOLD,), "owner-message"), [])

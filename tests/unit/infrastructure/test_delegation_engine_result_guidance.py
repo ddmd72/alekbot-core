@@ -81,3 +81,53 @@ async def test_without_a_hook_nothing_is_added(turn_key):
     seen = await _run([_calls("felt"), LLMResponse(text="done")], turn_key=turn_key)
     [response] = _responses(seen[1])
     assert set(response) == {"result"} and _after_tool_turn(seen[1]) == []
+
+
+async def test_the_hooks_of_one_batch_run_concurrently_and_the_results_stay_in_call_order():
+    import asyncio
+
+    first_in, second_in = asyncio.Event(), asyncio.Event()
+
+    async def hook(tool_call, tool_result):
+        query = tool_call.args["query"]
+        mine, other = (first_in, second_in) if query == "a" else (second_in, first_in)
+        mine.set()
+        await asyncio.wait_for(other.wait(), timeout=2)   # the handshake completes only when both run at once
+        return f"G-{query}", []
+
+    seen = await _run([_calls("a", "b"), LLMResponse(text="done")], result_guidance=hook)
+    a, b = _responses(seen[1])
+    assert (a["guidance"], b["guidance"]) == ("G-a", "G-b")
+
+
+async def test_a_hook_slower_than_the_turn_clock_returns_the_results_unguided(caplog, monkeypatch):
+    import asyncio
+    import logging
+
+    from src.domain.turn_clock import CURRENT_TURN_CLOCK, TurnClock
+
+    async def slow_hook(tool_call, tool_result):
+        await asyncio.sleep(5)
+        return "never", []
+
+    clock = TurnClock.start(budget_s=100, wrap_up_reserve_s=0)
+    monkeypatch.setattr(TurnClock, "call_timeout", lambda self, now=None: 0.05)
+    token = CURRENT_TURN_CLOCK.set(clock)
+    seen = []
+    queue = [_calls("a"), LLMResponse(text="done")]
+
+    async def call_llm(req, turn):
+        seen.append(req.model_copy(deep=True))
+        return queue.pop(0)
+
+    request = LLMRequest(model_name="m", messages=[Message(role="user", parts=[MessagePart(text="hi")])])
+    try:
+        with caplog.at_level(logging.WARNING):
+            await DelegationEngine(_Coordinator()).execute(
+                call_llm=call_llm, base_request=request, context={}, max_turns=5,
+                terminal_tool="deliver_response", result_guidance=slow_hook, use_turn_clock=True)
+    finally:
+        CURRENT_TURN_CLOCK.reset(token)
+    [response] = _responses(seen[1])
+    assert "guidance" not in response and "result of a" in response["result"]
+    assert len([r for r in caplog.records if "result guidance cut" in r.getMessage()]) == 1

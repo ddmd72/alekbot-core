@@ -41,6 +41,10 @@ then append it to `agent_manifest.py::ALL_DESCRIPTORS`. Mirror `COMPUTE` for a p
   tables (Steps 3 and 5). `agent_id` is a separate string with an invariant: see "Id invariant" in Step 5.
 - `capability_descriptions` is what the orchestrator LLM reads to choose the intent: say when to call it and what it
   cannot do.
+- `result_nature` declares, per intent, what the result IS (`src/domain/result_nature.py::ResultNature`: web content, file
+  content, findings, action done). Declare it for every intent: the keys must be exactly the keys of `capabilities`, and a
+  test fails a new intent without it. The playbook's ranking maps the nature to its inputs
+  (`src/domain/ranking_result_inputs.py`); the agent never names a ranking input.
 - `internal=True` hides the intents from every caller whose `allowed_intents` is `None`; a caller that names them in an
   explicit allowlist still sees them (`decisions/allowlist_names_internal_intent.md`). Set it by accident and the agent is never called.
 - `eager=False`: the descriptor is registered at startup, so the intents are in the tool lists at once, but the agent

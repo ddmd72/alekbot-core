@@ -4,6 +4,7 @@ keyed turn note, the pointed entries are placed as a synthetic workspace `view` 
 and a failed turn leaves no ledger entry. Real Smart, real pilot, real workspace service serving the stub tree, the
 real project world of the prefix tests; only the model, the selector and the delegated specialist are scripted. Text
 constants are referred to by name; the stub tree's entries are the harness's, not the shipped texts."""
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, List
 
@@ -385,7 +386,8 @@ class TestRankedTurn:
         await world.owner_turn(OWN[0])
         (call,) = world.ranker.calls
         assert call["contours"] == [_SHED] and call["purposes"] == {("Garden shed",): SHED_PURPOSE}
-        assert call["owner_message"] == OWN[0] and call["account_id"] == ACCOUNT
+        assert "owner_message" not in call and list(call["pieces"]) == [owner_text_input(OWN[0])]
+        assert call["account_id"] == ACCOUNT
         assert (world.traces[0].title, world.traces[0].description) == ("Garden shed", SHED_PURPOSE)
 
     async def test_the_workspace_refuses_a_moment_outside_the_projects_slice(self):
@@ -398,3 +400,126 @@ class TestRankedTurn:
         assert refused.failed
         served = await workspace.run(call, "view", {"path": SHED_CHAINS[0].moment.path})
         assert not served.failed
+
+
+# -- the ranking of the run's start pieces and of tool results (chain ranking S3) --------------------------------------
+
+from src.domain.billing import current_ledger  # noqa: E402
+from src.domain.moment_pointer import render_chain_pointers  # noqa: E402
+from src.domain.project_inbox import (  # noqa: E402
+    InboxAddressee, InboxItem, InboxSource, InboxSourceKind, InboxWhose, items_to_context,
+)
+from src.domain.run_inputs import InputShape, owner_text_input  # noqa: E402
+from src.infrastructure.agent_manifest import ALL_DESCRIPTORS  # noqa: E402
+from src.infrastructure.playbook_tool_inputs import result_natures_by_intent  # noqa: E402
+
+
+class _SpyRanker(_Ranker):
+    """A ranker that records whether the execution's billing ledger was open at the call."""
+    def __init__(self, chains) -> None:
+        super().__init__(chains)
+        self.ledger_open: List[bool] = []
+
+    async def __call__(self, **kwargs: Any) -> ChainSelection:
+        self.ledger_open.append(current_ledger() is not None)
+        return await super().__call__(**kwargs)
+
+
+class _ThroughProcess:
+    """A world whose runs enter Smart through `process`, as the coordinator does: it opens the execution's billing scope."""
+    async def route_message(self, message, process=None):
+        llm = ScriptedLLM(self.scripts.pop(0) if self.scripts else [DELIVER])
+        response = await (process or self.process).smart(llm).process(message)
+        assert response.status == AgentStatus.SUCCESS and llm.pending() == 0 and llm.unanswered == 0
+        self.llms.append(llm)
+        self.requests.append(llm.requests[0])
+        self.responses.append(response)
+        return response
+
+
+class _ScopedWorld(_ThroughProcess, _RankedWorld):
+    pass
+
+
+class _RankedResultWorld(_ThroughProcess, _RankedWorld):
+    def __init__(self, ranker: _Ranker, result_ranker: _Ranker) -> None:
+        super().__init__(ranker)
+        self.result_ranker = result_ranker
+        self.pilot = PlaybookPilot(MOMENT_TREE, ranker=ranker, result_ranker=result_ranker,
+                                   result_natures=result_natures_by_intent(ALL_DESCRIPTORS),
+                                   trace_sink=self.traces.append,
+                                   slicer=functools.partial(moment_tree, _FILES, _UPDATED),
+                                   event_pointers=MOMENT_EVENT_POINTERS)
+        self.process = _RankedProcess(self, self.pilot)
+
+
+class TestRankedRunStart:
+    async def test_a_reminders_run_ranks_its_checkpoint_inside_the_billing_scope(self):
+        ranker = _SpyRanker([])
+        world = await _ScopedWorld(ranker).create()
+        await world.run("project_reminder")
+        (call,) = ranker.calls
+        assert [p.shape for p in call["pieces"]] == [InputShape.CHECKPOINT]
+        assert ranker.ledger_open == [True]
+
+    async def test_an_owner_turn_with_a_held_owner_words_item_ranks_two_pieces(self):
+        ranker = _SpyRanker([])
+        world = await _ScopedWorld(ranker).create()
+        item = InboxItem(item_id="i1", user_id=USER, account_id=ACCOUNT, addressee=InboxAddressee(ref=SLUG),
+                         source=InboxSource(kind=InboxSourceKind.MAIN_CHAT, turn_id="t1"),
+                         whose=InboxWhose.OWNER_WORDS, quoted_owner_words="The shed stands by June.",
+                         text="Alex said the shed stands by June.",
+                         created_at=datetime(2026, 12, 1, tzinfo=timezone.utc))
+        message = smart_message(
+            OWN[0], user_id=USER, account_id=ACCOUNT, session_id=CHANNEL, origin_platform="slack",
+            origin_channel_id=ROOM, metadata={"channel_type": "channel"}, project_inbox=items_to_context([item]),
+            **{HISTORY_SESSION_ID_KEY: project_session_id(USER, SLUG), HISTORY_WINDOW_KEY: HISTORY_WINDOW_FULL,
+               PROJECT_EXECUTION_KEY: world.setting.model_dump(mode="json"), TURN_ID_CONTEXT_KEY: f"{ROOM}:1"})
+        await world.route_message(message)
+        (call,) = ranker.calls
+        assert [p.shape for p in call["pieces"]] == [InputShape.OWNER_TEXT, InputShape.RELAYED_WORDS]
+        assert call["pieces"][0].text == OWN[0] and ranker.ledger_open == [True]
+
+    async def test_a_ranked_delegate_result_reaches_the_tool_turn_and_its_body_the_request(self):
+        result = _SpyRanker(SHED_CHAINS[:1])
+        world = await _RankedResultWorld(_Ranker([]), result).create()
+        world.scripts.append([tools(("delegate_to_specialist", {"intent": "search_web", "query": "felt price"})),
+                              DELIVER])
+        await world.owner_turn(OWN[2])
+        second = world.llms[0].requests[1]
+        [response] = [p.tool_response["response"] for m in second.messages for p in m.parts
+                      if p.tool_response and p.tool_response["name"] == "delegate_to_specialist"]
+        chain = SHED_CHAINS[0]
+        assert render_chain_pointers([chain], [ChainSelection().kind_of(0)]) in response["guidance"]
+        assert chain.moment.path in _viewed(second)
+        assert result.ledger_open == [True] and result.calls[0]["piece"].value == "web-search"
+
+
+# -- the run's live message text -------------------------------------------------------------------------------------
+
+from src.domain.llm import MessagePart  # noqa: E402
+
+
+def _message_with(parts, text=""):
+    message = smart_message(text, user_id=USER, account_id=ACCOUNT, session_id=CHANNEL)
+    message.context["current_message_parts"] = parts
+    return message
+
+
+class TestLiveMessageText:
+    def test_the_payload_text_wins(self):
+        message = _message_with([MessagePart(text="[System: a reminder]")], text="The felt is ordered.")
+        assert SmartResponseAgent._live_message_text(message, "The felt is ordered.") == "The felt is ordered."
+
+    def test_a_blank_payload_gives_the_last_part_that_has_text(self):
+        parts = [MessagePart(text="first words"), MessagePart(text="[System: shed roof due]"),
+                 MessagePart(text="  "), MessagePart(file_data={"uri": "drive:x:1", "mime_type": "image/png"}),
+                 {"text": 7}]
+        assert SmartResponseAgent._live_message_text(_message_with(parts), " ") == "[System: shed roof due]"
+
+    def test_a_dict_part_is_read_like_a_message_part(self):
+        assert SmartResponseAgent._live_message_text(_message_with([{"text": "from a dict"}]), "") == "from a dict"
+
+    @pytest.mark.parametrize("parts", [[], [MessagePart(text=" ")], [MessagePart(file_data={"uri": "u"})]])
+    def test_no_part_with_text_gives_an_empty_string(self, parts):
+        assert SmartResponseAgent._live_message_text(_message_with(parts), "") == ""

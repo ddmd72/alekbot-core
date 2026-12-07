@@ -18,7 +18,7 @@ Public interface:
     RankingItem(key, name, fits_when)
     RankingTable(key, judgement, decision, grades, items)    .outcome_count
     ContextSection(title, text), ConversationTurn(user, reply), RankingInput(kind, text)
-    RankingRequest(context, history, open_turn, input, tables)
+    RankingRequest(context, history, open_turn, input, tables, alongside=())
     Judgement(probabilities)                          .expected, .at_least(outcome)
     RankingResult(judgements)                         RankingResult.of(judgements)
     check_result(request, result)                     raises RankingUnavailable
@@ -113,12 +113,14 @@ class RankingRequest:
     """One ranking: the context sections, the finished turns oldest first (the last reply is the last bot reply), the
     user's words of the turn being answered when `input` arrived inside it (`open_turn`; "" at turn start, where `input`
     is those words, and on a turn no user message started), the input, and the tables (non-empty, keys unique), which
-    share one reading of the input."""
+    share one reading of the input. `alongside`: the other new inputs that arrived with this one in the same run; read
+    as context, never judged."""
     context: tuple[ContextSection, ...]
     history: tuple[ConversationTurn, ...]
     open_turn: str
     input: RankingInput
     tables: tuple[RankingTable, ...]
+    alongside: tuple[RankingInput, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.tables:

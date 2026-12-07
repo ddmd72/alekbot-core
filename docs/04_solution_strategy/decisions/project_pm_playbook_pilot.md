@@ -47,13 +47,18 @@ the first turn after a fold. One text that covers every moment is either long an
    protocol, output format and blueprint, and the two profiles) go through `firestore_utils/snapshot_upload.py`, not by
    deploy (`CLAUDE.md` § Traps, two delivery paths).
 
-8. **A ranked mode behind its own knob.** `PROJECT_PLAYBOOK_RANKING` (off by default, under the pilot) replaces the
-   selector call with a ranking of the candidate chains of a moment tree, cut by the project's type: one call to a ranking
-   engine judges every candidate and a cutoff keeps the applicable ones (at most three). The engine grades each chain
-   from the owner's message, the project's title and purpose and the recent turns, and its price is input tokens only, so
-   a turn's cost is the size of its input. Any failure places nothing and the turn runs on. Off, the selector and the
-   old tree run unchanged; each valid ranking call is recorded in `prompt_content`, the data to calibrate the cutoff.
-   Engineering map: `ENGINEERING.md` § 13, ranked mode.
+8. **A ranked mode behind its own knob.** `PROJECT_PLAYBOOK_RANKING` (unset means off, under the pilot; the deploy sets it
+   on, `0` rolls back to the selector) replaces the selector call with a ranking of the candidate chains of a moment tree,
+   cut by the project's type. One rule decides where it runs: **only where the bot decides**; a mechanical run never
+   calls it. At the start of every deciding run (the owner's turn with the inbox items it takes, a project reminder, a
+   draft press or `$project` command, the daily email review into a workroom) the run's new pieces are derived from what
+   the run already carries, so producers know nothing of ranking, and each piece is ranked by its own call with the run's
+   other pieces as context; inside the run every tool result with new text that is a decision input (what a specialist
+   declares its result to be, or a workspace file) is ranked too and its chains reach the model through the result. A
+   cutoff keeps the applicable chains (at most three). The engine grades from the new text, the project's title and
+   purpose and the recent turns, and its price is input tokens only, so a run's cost is the size of its inputs. Any
+   failure places nothing and the run goes on. Off, the selector and the old tree run unchanged; each valid ranking call
+   is recorded in `prompt_content`, the data to calibrate the cutoff. Engineering map: `ENGINEERING.md` § 13, ranked mode.
 
 ## Alternatives rejected
 

@@ -5,6 +5,7 @@ engine's input carries by interpolating the constants of `ranking_texts.py`, so 
 grades and the judgement line are the refined criteria the probe settled on.
 
 Public interface:
+    role_text(shape, open_turn=, alongside=) -> str
     ROLE_TITLE, ROLE_TEXT, PROJECT_TREE_TITLE, MOMENTS_JUDGEMENT, MOMENT_GRADES
     project_tree(contours, purposes) -> str
 """
@@ -13,21 +14,143 @@ from __future__ import annotations
 from typing import Mapping, Sequence
 
 from .moment_cut import Contour
-from .ranking_texts import HISTORY_HEADING, INPUT_HEADING, ITEMS_HEADING, LAST_REPLY_HEADING
+from .ranking_texts import (
+    ALONGSIDE_HEADING, HISTORY_HEADING, INPUT_HEADING, ITEMS_HEADING, LAST_REPLY_HEADING, OPEN_TURN_HEADING,
+)
+from .run_inputs import InputShape
 
 ROLE_TITLE = "ROLE"
 PROJECT_TREE_TITLE = "PROJECT TREE"
 
-ROLE_TEXT = (
+_CHAINS_EXPLAINED = (
     "You rank chains for another model that leads the owner's project. A chain is written "
     "`` `<target scope>` (<type>) · <input> · <playbook entry> ``: a part of the project (its name in backticks, as in "
     "`PROJECT TREE`), what brought the new text, and a "
-    f"playbook entry that guides one kind of moment; `{ITEMS_HEADING}` lists each chain with when its entry applies. "
+    f"playbook entry that guides one kind of moment; `{ITEMS_HEADING}` lists each chain with when its entry applies."
+)
+
+_OWNER_JUDGED = (
     f"Read `{INPUT_HEADING}` in the context of `{HISTORY_HEADING}`, `{LAST_REPLY_HEADING}`, and "
     f"`{PROJECT_TREE_TITLE}`, and judge each chain strictly by what the input does on that specific target scope at "
     f"this turn. Casual chat, thanks, or a direct answer to `{LAST_REPLY_HEADING}` that changes neither planned work "
     "nor tracked state calls for no chain."
 )
+
+ROLE_TEXT = f"{_CHAINS_EXPLAINED} {_OWNER_JUDGED}"
+
+_CLOSING = (
+    f"Read it in the context of `{HISTORY_HEADING}`, `{LAST_REPLY_HEADING}` and `{PROJECT_TREE_TITLE}`."
+)
+
+_OPEN = f"`{OPEN_TURN_HEADING}`"
+_ALONG = f"`{ALONGSIDE_HEADING}`"
+
+
+def role_text(shape: InputShape, *, open_turn: bool, alongside: bool) -> str:
+    """The ROLE text for an input of `shape`: what a chain is, then how this shape of input is read. `open_turn`:
+    the request carries the owner's message of the turn; `alongside`: it carries other new inputs of the run. A
+    paragraph names a heading only when the request has that section."""
+    if shape is InputShape.OWNER_TEXT:
+        if not alongside:
+            return ROLE_TEXT
+        return (
+            f"{ROLE_TEXT} {_ALONG} holds what other places handed to the project, shown to the leading model beside "
+            "this message; each of those is rated in a call of its own, so here it is only context for what the "
+            "message refers to."
+        )
+    return f"{_CHAINS_EXPLAINED} {_paragraph(shape, open_turn, alongside)} {_CLOSING}"
+
+
+def _paragraph(shape: InputShape, open_turn: bool, alongside: bool) -> str:
+    if shape is InputShape.RELAYED_WORDS:
+        own_turn = f" when the run opened: {_OPEN} is his message here, rated in a call of its own" if open_turn else ""
+        others = f"; {_ALONG} is rated in calls of its own" if alongside else ""
+        return (
+            f"`{INPUT_HEADING}` holds the owner's own words, said earlier in another place (its kind names where) and "
+            "relayed to this project; code checked that he said them. Read them as his message to this project: what "
+            "they report, decide or ask is his, as if said here. Judge each chain strictly by what these words do on "
+            f"that specific target scope{own_turn}{others}. Words that only repeat what `{HISTORY_HEADING}` already "
+            "settled call for no chain."
+        )
+    if shape is InputShape.SENDER_NOTE:
+        return (
+            f"`{INPUT_HEADING}` is a note another place handed to this project (its kind names where): the sender's "
+            "own account or proposal, not the owner's words; the leading model puts it to the owner before acting on "
+            "it. Judge each chain strictly by what the note would do on that specific target scope if the owner took "
+            f"it up{_rated_elsewhere(open_turn, alongside)}. A note that touches no target scope calls for no chain."
+        )
+    if shape is InputShape.CHECKPOINT:
+        return (
+            f"`{INPUT_HEADING}` is a reminder the leading model set for itself earlier, "
+            "now fallen due: its name, then the instruction it left for this moment. It brings no new fact about the "
+            "work; what it can call for is the check it was set for: whether what was due by now on a target scope "
+            "happened, slipped, or needs the owner. Judge each chain strictly by that check on that specific target "
+            f"scope{_rated_elsewhere(open_turn, alongside)}; a reminder about something outside the project calls "
+            "for no chain."
+        )
+    if shape in _DRAFT_SHAPES:
+        return _draft_paragraph(shape, _rated_elsewhere(open_turn, alongside))
+    if shape is InputShape.EMAIL_BATCH:
+        return (
+            f"`{INPUT_HEADING}` is the owner's email of the last day, brought into this project for review: outside "
+            "text no one has judged yet, most of which will not concern the project. Judge each chain strictly by "
+            "what a message in the batch does on that specific target scope: a fact, change, decision or question "
+            f"for it{_rated_elsewhere(open_turn, alongside)}. Mail that touches no target scope calls for no chain."
+        )
+    answering = f", while answering {_OPEN}" if open_turn else ""
+    if alongside:
+        besides = (f"; {_ALONG} is what started the run besides that message" if open_turn
+                   else f"; {_ALONG} is what started the run")
+    else:
+        besides = ""
+    return (
+        f"`{INPUT_HEADING}` arrived inside the run: the result of a step the leading model took, its kind naming the "
+        f"step (a file it read, a web search, a specialist's answer, an outside worker's result){answering}{besides}. "
+        "Chains already placed in this run are not listed. Judge each chain strictly by what the result brings to "
+        "that specific target scope beyond what the step was taken to find: a fact, change, decision or question no "
+        "one asked for."
+    )
+
+
+_DRAFT_SHAPES = (
+    InputShape.DRAFT_PRESS, InputShape.DRAFT_PRESS_REFUSED, InputShape.DRAFT_COMMAND, InputShape.DRAFT_COMMAND_REFUSED,
+)
+
+
+def _rated_elsewhere(open_turn: bool, alongside: bool) -> str:
+    """The clause saying which other sections of the request are rated in calls of their own."""
+    if open_turn and alongside:
+        return f"; {_OPEN} and {_ALONG} are rated in calls of their own"
+    if open_turn:
+        return f"; {_OPEN} is rated in a call of its own"
+    if alongside:
+        return f"; {_ALONG} is rated in calls of its own"
+    return ""
+
+
+def _draft_paragraph(shape: InputShape, rated: str) -> str:
+    command = shape in (InputShape.DRAFT_COMMAND, InputShape.DRAFT_COMMAND_REFUSED)
+    refused = shape in (InputShape.DRAFT_PRESS_REFUSED, InputShape.DRAFT_COMMAND_REFUSED)
+    act = "a `$project` command he typed" if command else "pressing a button on a proposal the leading model put to him"
+    word = "command" if command else "press"
+    if refused:
+        return (
+            f"`{INPUT_HEADING}` is code's account of a decision the owner just made by {act}: "
+            f"{'which command' if command else 'which proposal'}, what he chose, why the save was refused, and the "
+            f"reply he was shown. The {word} is his word, as binding as a message, but the save was refused and "
+            "nothing changed. Judge each chain strictly by what the refusal leaves open on that specific target "
+            f"scope: something he still wants that the leading model must plan or track{rated}. A refusal that "
+            "leaves nothing open calls for no chain."
+        )
+    return (
+        f"`{INPUT_HEADING}` is code's account of a decision the owner just made by {act}: "
+        f"{'which command' if command else 'which proposal'}, what he chose, the change it saved, and the reply he "
+        f"was shown. The {word} is his word, as binding as a message. Code has already written the change it saved: "
+        "judge each chain strictly by what the decision leaves for the leading model to plan or track on that "
+        f"specific target scope beyond that change{rated}. A {word} that leaves nothing to plan or track beyond the "
+        "saved change calls for no chain."
+    )
+
 
 MOMENTS_JUDGEMENT = f"Rate how strongly `{INPUT_HEADING}` calls for chain"
 

@@ -114,11 +114,11 @@ _EMAIL_CARD_ONLINE = $(or $(EMAIL_CARD_ONLINE_DEV),1)
 # (on). A deploy-only key, never the local PROJECT_PLAYBOOK_PILOT (CLAUDE.md, "Deploy-substitution trap").
 _PROJECT_PLAYBOOK_PILOT = $(or $(PROJECT_PLAYBOOK_PILOT_DEV),1)
 
-# The pilot's chain ranking (PROJECT_PLAYBOOK_RANKING): under the pilot, the owner's turn is ranked by the chain ranking
-# service instead of the selector. PROJECT_PLAYBOOK_RANKING_DEV=1 in .env turns it on across deploys (the main step's
-# --set-env-vars replaces every variable). Default 0 (off). A deploy-only key, never the local PROJECT_PLAYBOOK_RANKING
+# The pilot's chain ranking (PROJECT_PLAYBOOK_RANKING): under the pilot, a run is ranked by the chain ranking
+# service instead of the selector. PROJECT_PLAYBOOK_RANKING_DEV=0 in .env turns it off across deploys (the main step's
+# --set-env-vars replaces every variable). Default 1 (on). A deploy-only key, never the local PROJECT_PLAYBOOK_RANKING
 # (CLAUDE.md, "Deploy-substitution trap").
-_PROJECT_PLAYBOOK_RANKING = $(or $(PROJECT_PLAYBOOK_RANKING_DEV),0)
+_PROJECT_PLAYBOOK_RANKING = $(or $(PROJECT_PLAYBOOK_RANKING_DEV),1)
 
 # Transcription of audio and video (USER_DRIVE_INDEXING_RFC §27.13). DRIVE_TRANSCRIBE_ENABLED_DEV is REQUIRED in .env and must be exactly on or off
 # (`make deploy` refuses otherwise, T-R34); the switch is on only for `on`; DRIVE_TRANSCRIBE_USD_CAP_DEV (a number, empty = the $20 monthly maximum) can only LOWER the cap. Both ride as

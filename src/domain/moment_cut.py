@@ -18,9 +18,10 @@ Public interface:
     Contour(path, type, mode=None)                     refuses a mode not of its type
     Chain(contour, moment, key)
     mode_allows(restriction, contour) -> bool          the one mode-matching rule
+    input_allows(restriction, input_value) -> bool     the one input-matching rule (None: no vocabulary word)
     cut(playbook, table, contours, input_value) -> tuple[Chain, ...]
-    chain_phrase(chain, input_value) -> str
-    chain_item(chain, input_value) -> RankingItem
+    chain_phrase(chain, input_value) -> str            chain_phrase_with(chain, input_kind) gives the input part as text
+    chain_item(chain, input_value) -> RankingItem      chain_item_with(chain, input_kind) likewise
 """
 from __future__ import annotations
 
@@ -63,18 +64,29 @@ class Chain:
     key: str
 
 
-def cut(playbook: MomentPlaybook, table: str, contours: Sequence[Contour], input_value: str) -> tuple[Chain, ...]:
-    """Every contour x moment of `table` whose input restriction allows `input_value` and whose mode restriction
-    allows the contour's mode, in contour order, then moment path order."""
-    if input_value not in INPUTS:
+def cut(playbook: MomentPlaybook, table: str, contours: Sequence[Contour],
+        input_value: Optional[str]) -> tuple[Chain, ...]:
+    """Every contour x moment of `table` whose input restriction allows `input_value` (None: an input the
+    vocabulary has no word for, see `input_allows`) and whose mode restriction allows the contour's mode, in contour
+    order, then moment path order."""
+    if input_value is not None and input_value not in INPUTS:
         raise ValueError(f"{input_value!r} is not an input")
     moments = playbook.tables[table]
     return tuple(
         Chain(contour=contour, moment=moment, key=f"c{index}:{moment.tag}")
         for index, contour in enumerate(contours)
         for moment in moments
-        if moment.name.input.allows(input_value) and mode_allows(moment.name.mode, contour)
+        if input_allows(moment.name.input, input_value) and mode_allows(moment.name.mode, contour)
     )
+
+
+def input_allows(restriction: Restriction, input_value: Optional[str]) -> bool:
+    """True when a moment's input restriction allows the input. A value: the restriction allows it. None (an input the
+    vocabulary has no word for): an `only` list never names it, so it refuses; a `not` list never excludes it, so it
+    allows; the same reasoning as `mode_allows` for a type without modes."""
+    if input_value is None:
+        return restriction.kind is not RestrictionKind.ONLY
+    return restriction.allows(input_value)
 
 
 def mode_allows(restriction: Restriction, contour: Contour) -> bool:
@@ -96,14 +108,24 @@ def mode_allows(restriction: Restriction, contour: Contour) -> bool:
 
 
 def chain_phrase(chain: Chain, input_value: str) -> str:
+    """The chain as one line, the input part being the vocabulary phrase of `input_value`."""
+    return chain_phrase_with(chain, INPUTS[input_value].phrase)
+
+
+def chain_phrase_with(chain: Chain, input_kind: str) -> str:
     """The chain as one line (`` `Household → Garden shed` (goal, dispatcher) · web search result · step reported ``): the path is
     backticked, as in the ranker's PROJECT TREE, since a title may hold quotes or ` · ` but never a backtick."""
     contour = chain.contour
     kind = contour.type.value if contour.mode is None else f"{contour.type.value}, {MODES[contour.mode].word}"
     where = f"`{_PATH_JOIN.join(contour.path)}` ({kind})"
-    return _PART_JOIN.join((where, INPUTS[input_value].phrase, chain.moment.name.moment.replace("-", " ")))
+    return _PART_JOIN.join((where, input_kind, chain.moment.name.moment.replace("-", " ")))
 
 
 def chain_item(chain: Chain, input_value: str) -> RankingItem:
     """The chain as a ranking item: its key, its phrase, and the moment's `When:` line."""
-    return RankingItem(key=chain.key, name=chain_phrase(chain, input_value), fits_when=chain.moment.when)
+    return chain_item_with(chain, INPUTS[input_value].phrase)
+
+
+def chain_item_with(chain: Chain, input_kind: str) -> RankingItem:
+    """As `chain_item`, the input part given as text."""
+    return RankingItem(key=chain.key, name=chain_phrase_with(chain, input_kind), fits_when=chain.moment.when)
