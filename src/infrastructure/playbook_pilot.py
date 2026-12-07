@@ -295,7 +295,7 @@ class PlaybookPilot:
             placement = await self.place(handler, paths, trace)
         if ranked:
             text = render_chain_pointers([c for c, _ in ranked], [k for _, k in ranked], self._files(fixed),
-                                         part_names=self._part_names(trace))
+                                         part_names=self._part_names(trace), cards=self._card_form(trace))
         else:
             text = render_pointer_block(self._files(fixed), self._pointer_line)
         return text, [placement.text] if placement.text else []
@@ -331,7 +331,7 @@ class PlaybookPilot:
         trace.pointed_chains.update(chain_identity(c) for c, _ in kept)
         self._record_parts(trace, [c for c, _ in kept])
         trace.note_block = render_chain_pointers([c for c, _ in kept], [k for _, k in kept],
-                                                 part_names=self._part_names(trace))
+                                                 part_names=self._part_names(trace), cards=self._card_form(trace))
         return list(trace.note_pointers)
 
     async def commit(self, trace: PlaybookTrace, reply_text: str) -> None:
@@ -404,11 +404,18 @@ class PlaybookPilot:
                 parts.append(chain.contour.path)
                 parts.sort(key=lambda p: order.get(p, len(order)))
 
+    @staticmethod
+    def _card_form(trace: PlaybookTrace) -> bool:
+        """Whether the run is in the card form: some card it ranked so far was ranked for a subproject. From then on
+        every batch of the run, pointers and placed texts, is rendered in that form, a card for the parent alone
+        included, so the model never reads one run in two forms."""
+        return bool(trace.subprojects) and any(len(p) > 1 for parts in trace.card_parts.values() for p in parts)
+
     def _headings(self, trace: PlaybookTrace, paths: Sequence[str]) -> Optional[List[Optional[str]]]:
         """The names each placed text is headed by, from the parts its card was ranked for; None (today's text) unless
-        some card of this placement was ranked for a subproject."""
+        the run is in the card form (`_card_form`)."""
         names = self._part_names(trace)
-        if names is None or not any(len(p) > 1 for path in paths for p in trace.card_parts.get(path, ())):
+        if names is None or not self._card_form(trace):
             return None
         return [names_phrase([names[p] for p in trace.card_parts[path] if p in names]) if path in trace.card_parts
                 else None for path in paths]

@@ -82,17 +82,18 @@ def _card_lines(chains: Sequence[Chain], kinds: Sequence[str], part_names: Mappi
 
 
 def render_chain_pointers(chains: Sequence[Chain], kinds: Sequence[str], fixed: Sequence[PlaybookFile] = (), *,
-                          part_names: Optional[Mapping[Tuple[str, ...], str]] = None) -> str:
+                          part_names: Optional[Mapping[Tuple[str, ...], str]] = None, cards: bool = False) -> str:
     """The pointer block: the fixed event entries, then a line per chain read on its own kind (`kinds` parallel to
     `chains`), then the note and the push once. The ranked-picks header stands once above the chain lines, after the
     fixed ones, and only when there is a chain.
 
     The card form: with `part_names` (contour path -> `part_name`, parent first, then the record's order) and at least
-    one chain on a subproject contour (a path of two parts), one line per card instead (`_card_lines`), the header
-    followed by `RANKED_PICKS_FOR_EACH`. Otherwise the text above, byte for byte."""
+    one chain on a subproject contour (a path of two parts), or `cards` (the run already showed a card in that form, so
+    every later batch keeps it), one line per card instead (`_card_lines`), the header followed by
+    `RANKED_PICKS_FOR_EACH`. Otherwise the text above, byte for byte."""
     if len(kinds) != len(chains):
         raise ValueError("one input kind per chain")
-    if part_names and any(len(c.contour.path) > 1 for c in chains):
+    if part_names and chains and (cards or any(len(c.contour.path) > 1 for c in chains)):
         card_lines = _card_lines(chains, kinds, part_names)
         return "\n".join([*render_pointer_lines(fixed), f"{RANKED_PICKS_HEADER} {RANKED_PICKS_FOR_EACH}", *card_lines,
                           POINTER_NOTE, POINTER_PUSH])

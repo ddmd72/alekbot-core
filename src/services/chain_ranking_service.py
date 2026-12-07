@@ -27,7 +27,7 @@ from ..domain.chain_ranking_texts import (
     project_tree, role_text,
 )
 from ..domain.chain_selection import (
-    ChainSelection, Cutoff, RankedChain, cap_moments, chain_identity, merge_ranked,
+    ChainSelection, Cutoff, RankedChain, chain_identity, merge_ranked,
 )
 from ..domain.exceptions import RankingUnavailable
 from ..domain.moment_cut import Contour, chain_item_with, cut
@@ -72,7 +72,8 @@ class ChainRankingService:
         states: Optional[Mapping[tuple[str, ...], ContourState]] = None, kept_lead: bool = False,
     ) -> ChainSelection:
         """Rank each start piece whose cut is not empty, all calls at once, and merge the chains (one per contour
-        and moment, the best score, one cap). The owner's text, when present, is the open turn of every other piece
+        and moment, the best score, one cap by moment files over all pieces: every passing chain of an admitted file
+        stays, whichever piece it came from). The owner's text, when present, is the open turn of every other piece
         and is not among their alongside inputs. A failed call leaves the chains of the others and sets
         `unavailable`; any other error propagates."""
         owner = next((p for p in pieces if p.shape is InputShape.OWNER_TEXT), None)
@@ -119,7 +120,8 @@ class ChainRankingService:
         exclude: AbstractSet[tuple[tuple[str, ...], str]], engines: Sequence[_Engine],
         states: Mapping[tuple[str, ...], ContourState], kept_lead: bool,
     ) -> tuple[list[RankedChain], Optional[str], bool]:
-        """(kept chains, the failure cause or None, whether a rank call was made)."""
+        """(every chain that passed the cutoff, best first and not yet capped; the failure cause or None; whether a
+        rank call was made)."""
         label = f"{piece.shape.value}:{piece.value or '-'}"
         chains = [c for c in cut(self._playbook, _TABLE, contours, piece.value) if chain_identity(c) not in exclude]
         if not chains:
@@ -178,9 +180,9 @@ class ChainRankingService:
             if judged[chain.key].at_least(cutoff.outcome) >= cutoff.min_mass
         ]
         kept.sort(key=lambda pair: -pair[1])
-        capped = cap_moments([RankedChain(chain, expected, piece.kind) for chain, expected in kept],
-                             cutoff.max_moments)
-        chosen = [(r.chain, r.expected) for r in capped]
+        # No cap here: the caller merges the pieces and caps by moment files once (`merge_ranked`), so a chain of a
+        # file another piece admits is never lost to this piece's own cap.
+        chosen = kept
         top = ", ".join(
             f"{chain.moment.tag}:{expected:.2f}/{judged[chain.key].at_least(cutoff.outcome):.2f}"
             for chain, expected in chosen
