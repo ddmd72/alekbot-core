@@ -89,7 +89,9 @@ WORKSPACE_PLAYBOOK_SENTENCE = (
 # The text that carries placed entries in a run's request: what it is and what it is not.
 PLACED_ENTRIES_HEADER = (
     "The text of playbook entries named above, each inside its named tag. Code placed it for this run only: it is "
-    "not kept in the conversation, and an entry named again in a later run is placed again there."
+    "not kept in the conversation, and an entry named again in a later run is placed again there. Entries placed "
+    "during this run stay in front of you until the run ends, in the order they arrived; the next run starts without "
+    "them."
 )
 # The delegate declaration's sentence on the guidance field (tool_sentences.md (b)).
 GUIDANCE_FIELD_SENTENCE = (

@@ -622,6 +622,28 @@ class TestPlacedBodiesRideTheRunOnly:
         assert len([r for r in caplog.records if "pilot bodies not attached" in r.getMessage()]) == 1
         assert "<delegated-result>" in second.messages[-1].parts[-1].text   # the in-run placement still happens
 
+    async def test_every_card_of_a_run_stays_in_the_later_requests_in_order_of_arrival(self):
+        class _Sequence(_Ranker):
+            """The result ranker answers one new chain per result: the first, then the second."""
+            async def __call__(self, **kwargs: Any) -> ChainSelection:
+                self.calls.append(kwargs)
+                return ChainSelection(chains=(SHED_CHAINS[len(self.calls) - 1],))
+
+        start = _Ranker(SHED_CHAINS[2:3])
+        world = await _RankedResultWorld(start, _Sequence([])).create()
+        world.scripts.append([tools(("delegate_to_specialist", {"intent": "search_web", "query": "felt price"})),
+                              tools(("delegate_to_specialist", {"intent": "search_web", "query": "felt delivery"})),
+                              DELIVER])
+        await world.owner_turn(OWN[2])
+        third = world.llms[0].requests[2]
+        parts = [p for m in third.messages for p in m.parts if p.text and PLACED_ENTRIES_HEADER in p.text]
+        assert len(parts) == 3                                   # run-start body, note 1, note 2: each once
+        assert parts[0].turn_local and not parts[1].turn_local and not parts[2].turn_local
+        assert all(p.text.count(PLACED_ENTRIES_HEADER) == 1 for p in parts)
+        order = [third.messages.index(next(m for m in third.messages if part in m.parts)) for part in parts]
+        assert order == sorted(order) and len(set(order)) == 3
+        assert parts[0].text != parts[1].text != parts[2].text and parts[0].text != parts[2].text
+
     async def test_the_bots_own_view_of_an_entry_stays_in_the_stored_activity(self):
         world = await _world(entries=())
         world.scripts.append([tools(("workspace", {"command": "view", "path": GOAL})), DELIVER])
