@@ -56,7 +56,8 @@ TABLE_LINES: Mapping[str, str] = MappingProxyType({
         "apply; each entry's name says which input and which kind of project it is for."),
     "events": (
         "entries code places when an event starts the run or reaches the turn (an outside worker's result delivered, "
-        "a specialist's answer read inside the turn, the first run after a fold); they are never ranked."),
+        "a specialist's answer read inside the turn, the first run after a fold, a new project's first turn, the "
+        "owner's return after a long gap, many outside items at once); they are never ranked."),
 })
 _FOLDER_LINE = "more entries of this table"
 _ANY_MODE = "for a project of any type"
@@ -65,6 +66,9 @@ MOMENT_EVENT_POINTERS: Mapping[PlaybookEvent, tuple[str, ...]] = MappingProxyTyp
     PlaybookEvent.WORKER_RESULT: (PLAYBOOK_ROOT + "events/worker-result.md",),
     PlaybookEvent.DELEGATED_RESULT: (PLAYBOOK_ROOT + "events/specialist-answer.md",),
     PlaybookEvent.FOLD: (PLAYBOOK_ROOT + "events/after-fold.md",),
+    PlaybookEvent.PROJECT_OPENED: (PLAYBOOK_ROOT + "events/project-opened.md",),
+    PlaybookEvent.OWNER_RETURNS: (PLAYBOOK_ROOT + "events/owner-returns.md",),
+    PlaybookEvent.MANY_ITEMS: (PLAYBOOK_ROOT + "events/many-items.md",),
 })
 
 

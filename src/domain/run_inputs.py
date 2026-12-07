@@ -17,6 +17,7 @@ Public interface:
     owner_text_input, relayed_input, sender_note_input, checkpoint_input, draft_press_input, email_batch_input,
     tool_result_input
     run_start_inputs(owner_text=, owner_turn=, context=) -> tuple[RunInput, ...]
+    outside_item_count(owner_turn=, context=) -> int    the outside items the run takes in (the many-items event)
 """
 from __future__ import annotations
 
@@ -144,3 +145,12 @@ def run_start_inputs(*, owner_text: str, owner_turn: bool, context: Mapping[str,
     if isinstance(emails, list) and emails:
         pieces.append(email_batch_input(emails))
     return tuple(pieces)
+
+
+def outside_item_count(*, owner_turn: bool, context: Mapping[str, Any]) -> int:
+    """How many separate items from outside the conversation the run takes in at its start, by the cut
+    `run_start_inputs` applies: on the owner's turn the inbox items the turn shows (at most `SHOW_MAX`), plus each email
+    of the `email_for_triage` batch. The owner's own message and tool results are no outside items."""
+    shown = len(items_from_context(context)[:SHOW_MAX]) if owner_turn else 0
+    emails = context.get(EMAIL_FOR_TRIAGE_KEY)
+    return shown + (len(emails) if isinstance(emails, list) else 0)

@@ -92,7 +92,10 @@ def project_generation_reader(sessions: Any) -> GenerationReader:
     lose it: the generation is above 0 and holds no stored owner or background turn of its own (a turn from
     `active_from_seq` on; the kept turns of earlier generations sit below it, and a member turn is no Smart run).
     None when the project is gone. The state is the snapshot of a generation above 0 only (generation 0's is the
-    `$project` skeleton, no fold's); `kept_lead`: kept turns of earlier generations open the history."""
+    `$project` skeleton, no fold's); `kept_lead`: kept turns of earlier generations open the history.
+    `owner_turn_stored`: the generation holds a stored owner turn; `last_owner_turn_at`: the record's start mark of the
+    latest-started stored owner turn, which only an owner turn's append moves and no cut resets (the events of
+    `run_events`)."""
     async def read(user_id: str, slug: str) -> Optional[PlaybookGeneration]:
         session = await sessions.load_session(user_id, slug)
         if session is None:
@@ -105,7 +108,9 @@ def project_generation_reader(sessions: Any) -> GenerationReader:
                                   state_text=session.state_snapshot if state.generation > 0 else "",
                                   folded_at=state.folded_at,
                                   kept_lead=any(t.seq < state.active_from_seq and t.kind in (
-                                      TurnKind.OWNER, TurnKind.BACKGROUND) for t in session.turns))
+                                      TurnKind.OWNER, TurnKind.BACKGROUND) for t in session.turns),
+                                  owner_turn_stored=any(t.kind is TurnKind.OWNER for t in session.turns),
+                                  last_owner_turn_at=state.last_finished_owner_turn_started_at)
     return read
 
 
