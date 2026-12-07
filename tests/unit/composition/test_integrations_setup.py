@@ -144,3 +144,12 @@ def test_the_to_do_setup_needs_the_to_do_client_and_the_task_queue(calls):
 def test_the_bundle_is_frozen(calls):
     with pytest.raises(dataclasses.FrozenInstanceError):
         _build(_container()).connect = None  # type: ignore[misc]
+
+
+def test_the_deletion_window_service_reads_gmail_credentials_by_the_mail_connectors_kind(calls):
+    container = _container()
+
+    purge_windows = _build(container).purge_windows
+
+    # without the connector the window service treats every window as having no Gmail grant to honour
+    assert purge_windows._mail_kind == container.connectors.get(GMAIL).kind != ""
