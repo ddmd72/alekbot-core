@@ -464,6 +464,8 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.PROJECT_SUBPROJECT_RENAMED.value: 'El subproyecto {subproject} del proyecto {project} se llama ahora «{title}»; los otros nombres a los que responde: {aliases}.',
     UIMessage.PROJECT_STATUS_SUBPROJECTS.value: 'Subproyectos abiertos:\n{parts}',
     UIMessage.PROJECT_SUBPROJECT_LINE.value: '{id} · {title} — {kind} — {purpose}',
+    UIMessage.PROJECT_SUBPROJECT_BRIEF_AT_FOLD.value: '   Abierto desde el último resumen: el archivo de {id} se escribe en el próximo resumen del proyecto, con su Brief: {brief}',
+    UIMessage.PROJECT_SUBPROJECT_MOVE_AT_FOLD.value: '   {line} (ahora en: {source}) — se mueve en el próximo resumen',
     UIMessage.PROJECT_SUBPROJECTS_NONE.value: 'El proyecto {project} no tiene subproyectos.',
     UIMessage.PROJECT_SUBPROJECTS_OPEN.value: 'Subproyectos abiertos del proyecto {project}:\n{parts}',
     UIMessage.PROJECT_SUBPROJECTS_NO_OPEN.value: 'El proyecto {project} no tiene subproyectos abiertos.',

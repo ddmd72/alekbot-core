@@ -89,7 +89,7 @@ from ..domain.project_command import (
     module_params,
 )
 from ..domain.project_composition import ModuleSpec
-from ..domain.subproject import subproject_state_path
+from ..domain.subproject import queued_for, subproject_state_path
 from ..domain.project_files import (
     ATTACH_ORIGIN,
     CLOSE_ORIGIN,
@@ -1003,6 +1003,19 @@ class ProjectCommandService:
         return ProjectReply.of(UIMessage.PROJECT_SUBPROJECT_LINE, id=child.id, title=child.title, kind=kind,
                                purpose=child.description)
 
+    @staticmethod
+    def _queued_lines(project: Project, child: Subproject) -> ProjectReply:
+        """What of an open part waits for the next fold (the press writes the record, the fold the files): the Brief
+        of a part opened since the last fold, and the items to move into it, each marked as moving then."""
+        opened, moves_in = queued_for(project.structure, project.session.structure_logged, child.id)
+        lines = ProjectReply(())
+        if opened is not None:
+            lines = lines.then(UIMessage.PROJECT_SUBPROJECT_BRIEF_AT_FOLD, id=child.id, brief=opened.brief or "-")
+        for event in moves_in:
+            lines = lines.then(UIMessage.PROJECT_SUBPROJECT_MOVE_AT_FOLD, line=event.value or event.item or "",
+                               source=event.source or UIMessage.PROJECT_STRUCTURE_THE_PROJECT)
+        return lines
+
     @classmethod
     def _open_subprojects(cls, project: Project) -> ProjectReply:
         """The status's tree: one line per open subproject (id, title, type and mode, purpose); closed ones never; no
@@ -1033,7 +1046,7 @@ class ProjectCommandService:
             return ProjectReply.of(UIMessage.PROJECT_SUBPROJECTS_NONE, project=shown)
         opened = ProjectReply(())
         for child in project.open_subprojects:
-            opened = opened + self._open_line(child)
+            opened = opened + self._open_line(child) + self._queued_lines(project, child)
         reply = (ProjectReply.of(UIMessage.PROJECT_SUBPROJECTS_OPEN, project=shown, parts=opened)
                  if project.open_subprojects else ProjectReply.of(UIMessage.PROJECT_SUBPROJECTS_NO_OPEN, project=shown))
         closed = ProjectReply(())

@@ -312,3 +312,46 @@ async def test_the_replies_of_the_parts_render_in_every_language(family, lang):
     assert "S2 · Kitchen garden" in (await run(family, "project")).render(text)
     assert "S1" in (await run(family, "project mode s1 goal-engineer")).render(text)
     assert "`$project subprojects`" in strings[M.PROJECT_USAGE.value].format(types="t", modules="m")
+
+
+# ------------------------------------------------------------------- what waits for the next fold (the press records)
+# The owner's press writes the record only; the next fold writes a new part's file and moves the items. Until then
+# the views show the part from its OPENED event and each item to move into it as moving at the next fold.
+
+async def _folded(oak: Oak) -> None:
+    """As the fold leaves it: the part's file written and every structure event past the watermark."""
+    record = await oak.record()
+    oak.world.ws.seed(U, subproject_state_path(SLUG, "S1"),
+                      "## Brief\nPurpose: a dry shed.\n\n## Next step\nOrder the felt.\n")
+    docs = oak.world.db.collection("eval_projects").docs
+    docs[record.record_id]["session"] = {**docs[record.record_id]["session"], "structure_logged": len(record.structure)}
+
+
+async def test_a_part_opened_since_the_last_fold_is_read_from_its_opening_until_the_fold_writes_its_file(oak):
+    await oak.press(await oak.propose(moves=[{"item": "T3", "to": "new"}]))
+    view = await oak.world.service.project_view(U, PLACE, None, subproject="S1")
+    assert "Purpose: A dry garden shed, felt 10 m2." in view and "type goal; mode: goal-dispatcher" in view
+    assert (f"S1 was opened since the last fold, so its state file {subproject_state_path(SLUG, 'S1')} is not written "
+            "yet") in view
+    assert f"Brief (as it was opened):\n{SHED['brief']}" in view
+    assert "- T3 · garden shed · topics/garden-shed.md (now in the project) — moves at the next fold" in view
+    assert "state file as it stands now" not in view
+    await _folded(oak)
+    after = await oak.world.service.project_view(U, PLACE, None, subproject="S1")
+    assert "Next step (S1's state file as it stands now, as of the last fold):\nOrder the felt." in after
+    assert "was opened since the last fold" not in after and "moves at the next fold" not in after
+
+
+async def test_subprojects_shows_the_brief_and_the_items_that_wait_for_the_next_fold(oak):
+    from src.locales import en
+    await oak.press(await oak.propose(moves=[{"item": "T3", "to": "new"}]))
+    reply = await run(oak, "project subprojects")
+    [(_, opened)] = reply.lines
+    assert [m for m, _ in opened["parts"].lines] == [M.PROJECT_SUBPROJECT_LINE, M.PROJECT_SUBPROJECT_BRIEF_AT_FOLD,
+                                                    M.PROJECT_SUBPROJECT_MOVE_AT_FOLD]
+    text = reply.render(lambda m, f: en.UI_STRINGS[m.value].format(**f))
+    assert f"S1's file is written at the project's next fold, with its Brief: {SHED['brief']}" in text
+    assert "T3 · garden shed · topics/garden-shed.md (now in the project) — moves at the next fold" in text
+    await _folded(oak)
+    [(_, opened)] = (await run(oak, "project subprojects")).lines
+    assert [m for m, _ in opened["parts"].lines] == [M.PROJECT_SUBPROJECT_LINE]

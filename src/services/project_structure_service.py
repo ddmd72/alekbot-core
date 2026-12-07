@@ -345,7 +345,7 @@ class ProjectStructureService:
                                              template=spec.template, replaces=spec.replaces, brief=spec.brief))
             for move in payload.moves:
                 events.append(StructureEvent(kind=StructureEventKind.MOVED, subproject=move.target, at=now,
-                                             proposal=code, item=move.item, source=move.source))
+                                             proposal=code, item=move.item, source=move.source, value=move.line))
             closes = {c.id: SubprojectClose(outcome=c.outcome, summary=c.summary, closed_at=now,
                                             generation=generation, proposal=code) for c in payload.closes}
             events.extend(StructureEvent(kind=StructureEventKind.CLOSED, subproject=c.id, at=now, proposal=code,

@@ -27,6 +27,7 @@ Public interface:
     StructureChange, StructureOutcome             one structure write of the store and what it came to
     subproject_state_path(slug, sid) -> str
     next_subproject_id(children) -> str
+    queued_for(structure, logged, sid) -> (OPENED event?, MOVED events)   what waits for the next fold
     children_problem(children) -> str?            the refusal of a children list, or None
 """
 from __future__ import annotations
@@ -192,9 +193,10 @@ class StructureEvent(BaseModel):
     press confirmed it (None: the owner's own command). By kind: `value` is the mode (OPENED), the new mode (MODE), the
     outcome (CLOSED) or the new title (RENAMED); `previous` the mode before (MODE) or the old title (RENAMED); OPENED
     also carries the child's `title`, its type (`template`), the closed child it `replaces` and the `brief` it opened
-    with (the fold starts the child's state file from it); for MOVED, `item` the id of the item that moves and `source`
-    the contour it leaves (`""` the parent, or a child id). A MOVED event records only what the owner confirmed: the
-    fold moves the item, and decides there the id it takes (`subproject_moves.apply_structure`)."""
+    with (the fold starts the child's state file from it); for MOVED, `item` the id of the item that moves, `source`
+    the contour it leaves (`""` the parent, or a child id) and `value` its line as the proposal read it (shown in the
+    views until the fold moves it; the fold takes the line from the file). A MOVED event records only what the owner
+    confirmed: the fold moves the item, and decides there the id it takes (`subproject_moves.apply_structure`)."""
     model_config = ConfigDict(extra="forbid", frozen=True)
     kind: StructureEventKind
     subproject: str
@@ -287,6 +289,17 @@ def _number(sid: str) -> int:
 def next_subproject_id(children: Sequence[Subproject]) -> str:
     """The id a new child takes: one past the highest ever on the record (closed children count), never reused."""
     return f"S{max((_number(c.id) for c in children), default=0) + 1}"
+
+
+def queued_for(structure: Sequence[StructureEvent], logged: int,
+               sid: str) -> Tuple[Optional[StructureEvent], Tuple[StructureEvent, ...]]:
+    """What of child `sid` waits for the next fold: the structure events past the fold's watermark (`logged`, the
+    session's `structure_logged`) are on the record but in no file yet. The child's OPENED event among them (None: a
+    fold has written its file), and the MOVED events of the items to move into it, in order."""
+    waiting = structure[logged:]
+    opened = next((e for e in waiting if e.kind is StructureEventKind.OPENED and e.subproject == sid), None)
+    moves = tuple(e for e in waiting if e.kind is StructureEventKind.MOVED and e.subproject == sid)
+    return opened, moves
 
 
 def children_problem(children: Sequence[Subproject]) -> Optional[str]:

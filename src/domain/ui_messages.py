@@ -406,6 +406,8 @@ class UIMessage(Enum):
     PROJECT_SUBPROJECT_RENAMED = "project_subproject_renamed"
     PROJECT_STATUS_SUBPROJECTS = "project_status_subprojects"
     PROJECT_SUBPROJECT_LINE = "project_subproject_line"
+    PROJECT_SUBPROJECT_BRIEF_AT_FOLD = "project_subproject_brief_at_fold"
+    PROJECT_SUBPROJECT_MOVE_AT_FOLD = "project_subproject_move_at_fold"
     PROJECT_SUBPROJECTS_NONE = "project_subprojects_none"
     PROJECT_SUBPROJECTS_OPEN = "project_subprojects_open"
     PROJECT_SUBPROJECTS_NO_OPEN = "project_subprojects_no_open"

@@ -37,7 +37,7 @@ from .project_files import project_folder
 from .project_mode import modes_of
 from .project_names import model_name
 from .project_spend import ProjectSpend, ProjectSpendKind, format_usd
-from .subproject import Subproject
+from .subproject import StructureEvent, Subproject
 from .project_proposal import (
     ArchivePayload,
     BindPayload,
@@ -226,10 +226,16 @@ def render_subprojects_index(project: Project) -> str:
 
 
 def render_subproject(project: Project, child: Subproject, state_sections: Sequence[Tuple[str, str]],
-                      path: str) -> str:
+                      path: str, *, opened: Optional[StructureEvent] = None,
+                      moves_in: Sequence[StructureEvent] = ()) -> str:
     """One subproject as the specialist reads it: its record line (id, names, type, mode, purpose, when it opened),
     its mode history, then for an open part its live state file's sections as the project's own are headed, or for a
-    closed part its outcome, close date and the three parts of its summary, and where its last state is."""
+    closed part its outcome, close date and the three parts of its summary, and where its last state is.
+
+    The owner's press writes the record only and the next fold writes the files (`subproject_moves`), so a part opened
+    since the last fold has no file yet: with its OPENED event (`opened`) the view says so and shows the Brief it
+    opened with instead of sections. Each item a press sends into the part (`moves_in`, MOVED events no fold applied
+    yet) is listed as moving at the next fold: until then it stays where it is, under its id."""
     names = child.title + (f"; also called {', '.join(child.aliases)}" if child.aliases else "")
     lines = [f"Subproject {child.id} of project {model_name(project)}: {names}; type {child.template}"
              f"{'; mode: ' + child.mode if child.mode else ''}; opened {child.created_at.date().isoformat()}"
@@ -245,9 +251,20 @@ def render_subproject(project: Project, child: Subproject, state_sections: Seque
         lines.append(f"Closed on {closed.closed_at.date().isoformat()} as {closed.outcome}. Done: {closed.summary.done} "
                      f"Came of it: {closed.summary.result} Ended: {closed.summary.ending} Its last state is in "
                      f"{path}.")
-    for heading, body in state_sections:
-        lines.append(f"{heading} ({child.id}'s state file as it stands now, as of the last fold):\n"
-                     f"{body if body else '-'}")
+    if opened is not None and child.closed is None:
+        lines.append(f"{child.id} was opened since the last fold, so its state file {path} is not written yet: the "
+                     "project's next fold writes it, from the Brief below and the items moved into it, and fills its "
+                     "other sections. Until then this is the part as it was opened.")
+        lines.append(f"Brief (as it was opened):\n{opened.brief or '-'}")
+    else:
+        for heading, body in state_sections:
+            lines.append(f"{heading} ({child.id}'s state file as it stands now, as of the last fold):\n"
+                         f"{body if body else '-'}")
+    if moves_in and child.closed is None:
+        lines.append(f"Items to move into {child.id}, each of which moves at the next fold: until then it stays where "
+                     "it is, under its id; an item of another kind of section takes a new id there.")
+        lines.extend(f"- {event.value or event.item} (now in {event.source or 'the project'}) — moves at the next "
+                     "fold" for event in moves_in)
     return "\n".join(lines)
 
 

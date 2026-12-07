@@ -492,6 +492,8 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.PROJECT_SUBPROJECT_RENAMED.value: 'Підпроєкт {subproject} проєкту {project} тепер називається «{title}»; інші імена, на які він відгукується: {aliases}.',
     UIMessage.PROJECT_STATUS_SUBPROJECTS.value: 'Відкриті підпроєкти:\n{parts}',
     UIMessage.PROJECT_SUBPROJECT_LINE.value: '{id} · {title} — {kind} — {purpose}',
+    UIMessage.PROJECT_SUBPROJECT_BRIEF_AT_FOLD.value: '   Відкрито після останнього підсумку: файл {id} буде записано під час наступного підсумку проєкту, з його Brief: {brief}',
+    UIMessage.PROJECT_SUBPROJECT_MOVE_AT_FOLD.value: '   {line} (зараз у: {source}) — переїде під час наступного підсумку',
     UIMessage.PROJECT_SUBPROJECTS_NONE.value: 'У проєкті {project} немає підпроєктів.',
     UIMessage.PROJECT_SUBPROJECTS_OPEN.value: 'Відкриті підпроєкти проєкту {project}:\n{parts}',
     UIMessage.PROJECT_SUBPROJECTS_NO_OPEN.value: 'У проєкті {project} немає відкритих підпроєктів.',

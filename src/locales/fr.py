@@ -464,6 +464,8 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
     UIMessage.PROJECT_SUBPROJECT_RENAMED.value: "Le sous-projet {subproject} du projet {project} s'appelle désormais « {title} » ; les autres noms auxquels il répond : {aliases}.",
     UIMessage.PROJECT_STATUS_SUBPROJECTS.value: 'Sous-projets ouverts :\n{parts}',
     UIMessage.PROJECT_SUBPROJECT_LINE.value: '{id} · {title} — {kind} — {purpose}',
+    UIMessage.PROJECT_SUBPROJECT_BRIEF_AT_FOLD.value: '   Ouvert depuis la dernière synthèse : le fichier de {id} est écrit à la prochaine synthèse du projet, avec son Brief : {brief}',
+    UIMessage.PROJECT_SUBPROJECT_MOVE_AT_FOLD.value: '   {line} (actuellement dans : {source}) — change de place à la prochaine synthèse',
     UIMessage.PROJECT_SUBPROJECTS_NONE.value: "Le projet {project} n'a aucun sous-projet.",
     UIMessage.PROJECT_SUBPROJECTS_OPEN.value: 'Sous-projets ouverts du projet {project} :\n{parts}',
     UIMessage.PROJECT_SUBPROJECTS_NO_OPEN.value: "Le projet {project} n'a aucun sous-projet ouvert.",
