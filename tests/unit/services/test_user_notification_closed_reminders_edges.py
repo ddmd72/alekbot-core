@@ -7,6 +7,7 @@ from typing import Any, List, Optional
 
 from src.adapters.file_localization_adapter import FileLocalizationAdapter
 from src.domain.notification import NotificationChannel
+from src.domain.messaging import session_id_for
 from src.domain.project_close_reminders import CloseReminder
 from src.services.localization_service import LocalizationService
 from src.services.user_notification_service import (UserNotificationService, post_project_draft_to,
@@ -204,3 +205,20 @@ async def test_a_receipt_button_in_a_thread_is_posted_as_a_reply_there():
     await post_task_receipt_to(channel, data, strings, buttons, thread_id="1729760000.000100")
     assert buttons.calls == [("reply", "C0SHED", "1729760000.000100")]
     assert [p[0] for p in channel.posts] == ["file", "literal"]       # the button replaced the plain command
+
+
+async def test_the_reminders_pair_is_stored_for_its_owner_in_the_primary_session():
+    class OwnerStore(Store):
+        async def append_messages_batch(self, session_id, messages, owner_id=None, *, raise_on_error=False) -> None:
+            self.appended.append((session_id, owner_id, raise_on_error))
+
+    store = OwnerStore()
+    assert await service(channel=Channel(), store=store).post_closed_project_reminders(USER, SLUG, ONE) is True
+    assert store.appended == [(session_id_for(USER, PRIMARY.channel_id), USER, True)]
+
+
+async def test_a_pair_that_cannot_be_stored_is_logged_as_an_error(caplog):
+    caplog.set_level("ERROR")
+    assert await service(channel=Channel(), store=Store(broken=True)).post_closed_project_reminders(
+        USER, SLUG, ONE) is True
+    assert any("not stored" in r.getMessage() for r in caplog.records)
