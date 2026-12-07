@@ -1084,7 +1084,8 @@ class _Applier:
         cut = SessionCut(fold_id=self.pending.fold_id, expected_generation=self.pending.generation,
                          active_from_seq=self.pending.active_from_seq, kept_seqs=list(self.pending.kept_seqs),
                          state_snapshot=state[0] if state is not None else "",
-                         registry_baseline=await self._baseline_texts(), thread=self._thread())
+                         registry_baseline=await self._baseline_texts(), thread=self._thread(),
+                         folded_at=self.pending.stored_at)
         try:
             committed = await self.t._store.commit_cut(self.user_id, self.ctx.slug, cut)
         except ProjectContentTooLarge:

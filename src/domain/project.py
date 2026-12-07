@@ -123,6 +123,9 @@ class ProjectSessionState(BaseModel):
     # that started this generation (every cut writes it, "" when the fold wrote none), rendered as the first message
     # of this generation's history (`generation_history`, `project_thread_note`). No turn: no seq, no owner mark.
     thread: str = ""
+    # When the fold that started this generation was stored (its cut writes it): the date of the generation's state
+    # snapshot as the last fold left it. None: generation 0 (the starting skeleton) or a record from before the field.
+    folded_at: Optional[datetime] = None
 
     def current_seqs(self) -> List[int]:
         """The seqs of the current generation in order: the kept turns, then `active_from_seq` .. `next_seq - 1`."""
@@ -431,6 +434,8 @@ class SessionCut(BaseModel):
     registry_baseline: Dict[str, str] = Field(default_factory=dict)
     # The next generation's note on where the conversation stopped (`ProjectSessionState.thread`); "" for none.
     thread: str = ""
+    # When the fold's output was stored (`PendingFold.stored_at`); becomes the next generation's `folded_at`.
+    folded_at: Optional[datetime] = None
 
 
 class RequestFrame(BaseModel):

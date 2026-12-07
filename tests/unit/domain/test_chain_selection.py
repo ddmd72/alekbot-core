@@ -36,7 +36,9 @@ def test_a_tie_keeps_the_earlier_group_and_the_order_is_by_score_descending_then
     assert got.chains == (CAR_STEP, SHED_STEP, SHED_ITEM) and got.kinds == ("x", "first", "y")
 
 
-def test_the_cap_keeps_the_first_chains_and_nothing_gives_an_empty_selection():
-    got = merge_ranked([[RankedChain(SHED_STEP, 1.0, "a"), RankedChain(CAR_STEP, 2.0, "b")]], 1)
-    assert got.chains == (CAR_STEP,) and got.kinds == ("b",)
+def test_the_cap_keeps_the_first_moment_files_with_all_their_chains_and_nothing_gives_an_empty_selection():
+    # SHED_STEP and CAR_STEP are one moment file on two contours; SHED_ITEM is a second file, ranked between them.
+    got = merge_ranked([[RankedChain(SHED_STEP, 1.0, "a"), RankedChain(CAR_STEP, 2.0, "b"),
+                         RankedChain(SHED_ITEM, 1.5, "c")]], 1)
+    assert got.chains == (CAR_STEP, SHED_STEP) and got.kinds == ("b", "a")
     assert merge_ranked([], 3) == ChainSelection()

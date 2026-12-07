@@ -38,17 +38,17 @@ from ..services.project_prompt_service import SkillSource, no_template_skill
 from ..utils.logger import logger
 from .project_setup import project_skill_source
 
-# The turn-start cutoff (a chain is kept when its judgement puts at least half its mass on grade 2 and above; three
-# chains at most) and the ranker call's deadline.
-_TURN_START_CUTOFF = Cutoff(outcome=2, min_mass=0.5, max_chains=3)
+# The turn-start cutoff (a chain is kept when its judgement puts at least half its mass on grade 2 and above; the kept
+# chains touch five distinct moment files at most) and the ranker call's deadline.
+_TURN_START_CUTOFF = Cutoff(outcome=2, min_mass=0.5, max_moments=5)
 # The in-run cutoff, for a tool result's ranking (the same values as the turn start's).
-_IN_RUN_CUTOFF = Cutoff(outcome=2, min_mass=0.5, max_chains=3)
+_IN_RUN_CUTOFF = Cutoff(outcome=2, min_mass=0.5, max_moments=5)
 _RANKER_TIMEOUT_S = 10.0
 # The fallback engine scores a point per chain, not a distribution: point >= 2.0 ("an applicable secondary effect")
 # is kept, which cuts its 1.0-1.5 mid-table noise (RFC 5).
-_FALLBACK_CUTOFF = Cutoff(outcome=2, min_mass=1.0, max_chains=3)
+_FALLBACK_CUTOFF = Cutoff(outcome=2, min_mass=1.0, max_moments=5)
 # The in-run twin of the fallback cutoff (own constant: the in-run ranking may diverge).
-_FALLBACK_IN_RUN_CUTOFF = Cutoff(outcome=2, min_mass=1.0, max_chains=3)
+_FALLBACK_IN_RUN_CUTOFF = Cutoff(outcome=2, min_mass=1.0, max_moments=5)
 _FALLBACK_TIER = PerformanceTier.ECO   # Haiku 5.5 on the Claude adapter's tier table
 _FALLBACK_THINKING = "low"             # adaptive thinking at the lowest effort: the tested payload
 _FALLBACK_MAX_TOKENS = 8192            # adaptive thinking spends from it
@@ -91,7 +91,8 @@ def project_generation_reader(sessions: Any) -> GenerationReader:
     maps them) and whether this is the first run after a fold, from storage so a restart or a second instance does not
     lose it: the generation is above 0 and holds no stored owner or background turn of its own (a turn from
     `active_from_seq` on; the kept turns of earlier generations sit below it, and a member turn is no Smart run).
-    None when the project is gone."""
+    None when the project is gone. The state is the snapshot of a generation above 0 only (generation 0's is the
+    `$project` skeleton, no fold's); `kept_lead`: kept turns of earlier generations open the history."""
     async def read(user_id: str, slug: str) -> Optional[PlaybookGeneration]:
         session = await sessions.load_session(user_id, slug)
         if session is None:
@@ -100,7 +101,11 @@ def project_generation_reader(sessions: Any) -> GenerationReader:
         own = any(t.seq >= state.active_from_seq and t.kind in (TurnKind.OWNER, TurnKind.BACKGROUND)
                   for t in session.turns)
         return PlaybookGeneration(turns=tuple(_history_turns(session.turns)),
-                                  after_fold=state.generation > 0 and not own)
+                                  after_fold=state.generation > 0 and not own,
+                                  state_text=session.state_snapshot if state.generation > 0 else "",
+                                  folded_at=state.folded_at,
+                                  kept_lead=any(t.seq < state.active_from_seq and t.kind in (
+                                      TurnKind.OWNER, TurnKind.BACKGROUND) for t in session.turns))
     return read
 
 

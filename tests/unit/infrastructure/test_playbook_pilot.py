@@ -12,8 +12,8 @@ from src.adapters.filesystem_playbook_loader import load_playbook
 from src.domain.exceptions import PlaybookError
 from src.domain.llm import ToolCall
 from src.domain.playbook import (
-    POINTER_LINE, WORKER_RESULT_RUN_ORIGIN, Playbook, PlaybookEvent, PlaybookFile, PlaybookTrace, render_pointer_block,
-    render_selector_group,
+    SELECTOR_POINTER_LINE, WORKER_RESULT_RUN_ORIGIN, Playbook, PlaybookEvent, PlaybookFile, PlaybookTrace,
+    render_pointer_block, render_selector_group,
 )
 from src.domain.workspace import WorkspaceReferences
 from src.infrastructure.delegation_engine import DELEGATE_TOOL_NAME, ToolResult
@@ -210,7 +210,7 @@ class TestSelect:
         trace = await _begin(pilot)
         assert await pilot.select(trace, "x", account_id=None) == [GOAL]
         assert trace.filtered == [COMMON]
-        assert pilot.note_pointer_block(trace) == render_pointer_block([PLAYBOOK.get(GOAL)])
+        assert pilot.note_pointer_block(trace) == render_pointer_block([PLAYBOOK.get(GOAL)], SELECTOR_POINTER_LINE)
 
     def test_the_note_block_is_empty_without_pointers(self):
         trace = PlaybookTrace(at=NOW, user_id=USER, slug=SLUG, project_type="goal", generation=1, run_origin="chat",
@@ -220,8 +220,8 @@ class TestSelect:
     async def test_event_block_lists_the_event_pointers(self):
         pilot = _pilot()
         trace = await _begin(pilot, origin=WORKER_RESULT_RUN_ORIGIN, owner=False)
-        assert pilot.event_pointer_block(trace) == render_pointer_block([PLAYBOOK.get(WORKER)])
-        assert POINTER_LINE.format(tag="worker-result", path=WORKER) in pilot.event_pointer_block(trace)
+        assert pilot.event_pointer_block(trace) == render_pointer_block([PLAYBOOK.get(WORKER)], SELECTOR_POINTER_LINE)
+        assert SELECTOR_POINTER_LINE.format(tag="worker-result", path=WORKER) in pilot.event_pointer_block(trace)
 
 
 class TestPlace:
@@ -344,7 +344,7 @@ class TestResultGuidance:
         trace = await _begin(pilot)
         guidance, messages = await pilot.result_guidance(
             trace, _handler(), self._delegate(), ToolResult(name=DELEGATE_TOOL_NAME, result_str="r"))
-        assert guidance == render_pointer_block([PLAYBOOK.get(DELEGATED)])
+        assert guidance == render_pointer_block([PLAYBOOK.get(DELEGATED)], SELECTOR_POINTER_LINE)
         assert [m.role for m in messages] == ["model", "user"] and "<delegated-result>" in _view_results_of(messages)[0]
         assert trace.guidance == [("search_web", [DELEGATED])]
         assert trace.events == [PlaybookEvent.DELEGATED_RESULT.value]

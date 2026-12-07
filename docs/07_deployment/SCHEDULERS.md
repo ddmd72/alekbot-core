@@ -407,7 +407,8 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   fresh" click on a model proposal, enqueue `new` at once (and acknowledge it); `unbind` is reserved for `$project off`
   and the "Unbind" click on the projects specialist's proposal, which runs the same OFF; `close` is enqueued by the
   owner's "Close project" click (the project's last fold, the only trigger a closed project folds on: its status is
-  the close's outcome). A fold drops the `state.md`
+  the close's outcome). The fold's cut also stores the day the fold's output was stored as the session's `folded_at`
+  (the ranker's PROJECT STATE date). A fold drops the `state.md`
   sections of a module detached since the last cut (`dropped_headings`). A `new` fold settles a fresh model switch
   waiting for it (`pending_execution`): its cut applies it, `empty` applies it at once, a final `failed` or
   `stale_frame` drops it with an owner notice in the project's channel (`PROJECT_MODEL_NOT_SWITCHED`). Body `{user_id, slug, generation, trigger, seq}`;

@@ -23,10 +23,11 @@ import time
 from typing import AbstractSet, Mapping, Optional, Sequence
 
 from ..domain.chain_ranking_texts import (
-    MOMENT_GRADES, MOMENTS_JUDGEMENT, PROJECT_TREE_TITLE, ROLE_TITLE, project_tree, role_text,
+    MOMENT_GRADES, MOMENTS_JUDGEMENT, PROJECT_STATE_TITLE, PROJECT_TREE_TITLE, ROLE_TITLE, ContourState, project_state,
+    project_tree, role_text,
 )
 from ..domain.chain_selection import (
-    ChainSelection, Cutoff, RankedChain, chain_identity, merge_ranked,
+    ChainSelection, Cutoff, RankedChain, cap_moments, chain_identity, merge_ranked,
 )
 from ..domain.exceptions import RankingUnavailable
 from ..domain.moment_cut import Contour, chain_item_with, cut
@@ -68,6 +69,7 @@ class ChainRankingService:
     async def rank_run_start(
         self, *, user_id: str, account_id: str, contours: Sequence[Contour],
         purposes: Mapping[tuple[str, ...], str], history: Sequence[ConversationTurn], pieces: Sequence[RunInput],
+        states: Optional[Mapping[tuple[str, ...], ContourState]] = None, kept_lead: bool = False,
     ) -> ChainSelection:
         """Rank each start piece whose cut is not empty, all calls at once, and merge the chains (one per contour
         and moment, the best score, one cap). The owner's text, when present, is the open turn of every other piece
@@ -84,11 +86,11 @@ class ChainRankingService:
                 alongside = [p for p in others if p is not piece]
             calls.append(self._rank_piece(
                 user_id, account_id, contours, purposes, history, piece, open_turn, alongside, frozenset(),
-                self._engines(self._cutoff, self._fallback_cutoff),
+                self._engines(self._cutoff, self._fallback_cutoff), states or {}, kept_lead,
             ))
         results = await asyncio.gather(*calls)
         causes = [cause for _, cause, _ in results if cause is not None]
-        selection = merge_ranked([group for group, _, _ in results], self._cutoff.max_chains)
+        selection = merge_ranked([group for group, _, _ in results], self._cutoff.max_moments)
         logger.info(
             f"[ChainRanking] run user={user_id[:8]} pieces={len(pieces)} "
             f"calls={sum(1 for _, _, called in results if called)} kept={len(selection.chains)}"
@@ -101,19 +103,21 @@ class ChainRankingService:
         self, *, user_id: str, account_id: str, contours: Sequence[Contour],
         purposes: Mapping[tuple[str, ...], str], history: Sequence[ConversationTurn], piece: RunInput,
         open_turn: str, alongside: Sequence[RunInput], exclude: AbstractSet[tuple[tuple[str, ...], str]],
+        states: Optional[Mapping[tuple[str, ...], ContourState]] = None, kept_lead: bool = False,
     ) -> ChainSelection:
         """Rank one tool result inside a run, leaving out the chains `exclude` names (already pointed in the run)."""
         group, cause, _ = await self._rank_piece(
             user_id, account_id, contours, purposes, history, piece, open_turn, alongside, exclude,
-            self._engines(self._in_run_cutoff, self._fallback_in_run_cutoff),
+            self._engines(self._in_run_cutoff, self._fallback_in_run_cutoff), states or {}, kept_lead,
         )
-        selection = merge_ranked([group], self._in_run_cutoff.max_chains)
+        selection = merge_ranked([group], self._in_run_cutoff.max_moments)
         return ChainSelection(chains=selection.chains, kinds=selection.kinds, unavailable=cause)
 
     async def _rank_piece(
         self, user_id: str, account_id: str, contours: Sequence[Contour], purposes: Mapping[tuple[str, ...], str],
         history: Sequence[ConversationTurn], piece: RunInput, open_turn: str, alongside: Sequence[RunInput],
         exclude: AbstractSet[tuple[tuple[str, ...], str]], engines: Sequence[_Engine],
+        states: Mapping[tuple[str, ...], ContourState], kept_lead: bool,
     ) -> tuple[list[RankedChain], Optional[str], bool]:
         """(kept chains, the failure cause or None, whether a rank call was made)."""
         label = f"{piece.shape.value}:{piece.value or '-'}"
@@ -121,12 +125,17 @@ class ChainRankingService:
         if not chains:
             logger.info(f"[ChainRanking] no chains user={user_id[:8]} input={label}")
             return [], None, False
-        role = role_text(piece.shape, open_turn=bool(open_turn), alongside=bool(alongside))
+        state_text = project_state(contours, states)
+        role = role_text(piece.shape, open_turn=bool(open_turn), alongside=bool(alongside),
+                         with_state=bool(state_text), kept_lead=kept_lead)
+        context = [
+            ContextSection(ROLE_TITLE, role),
+            ContextSection(PROJECT_TREE_TITLE, project_tree(contours, purposes)),
+        ]
+        if state_text:
+            context.append(ContextSection(PROJECT_STATE_TITLE, state_text))
         request = RankingRequest(
-            context=(
-                ContextSection(ROLE_TITLE, role),
-                ContextSection(PROJECT_TREE_TITLE, project_tree(contours, purposes)),
-            ),
+            context=tuple(context),
             history=tuple(history),
             open_turn=open_turn,
             input=RankingInput(kind=piece.kind, text=piece.text),
@@ -167,14 +176,16 @@ class ChainRankingService:
             if judged[chain.key].at_least(cutoff.outcome) >= cutoff.min_mass
         ]
         kept.sort(key=lambda pair: -pair[1])
-        chosen = kept[:cutoff.max_chains]
+        capped = cap_moments([RankedChain(chain, expected, piece.kind) for chain, expected in kept],
+                             cutoff.max_moments)
+        chosen = [(r.chain, r.expected) for r in capped]
         top = ", ".join(
             f"{chain.moment.tag}:{expected:.2f}/{judged[chain.key].at_least(cutoff.outcome):.2f}"
             for chain, expected in chosen
         )
         logger.info(
             f"[ChainRanking] user={user_id[:8]} input={piece.shape.value} chains={len(chains)} kept={len(chosen)} "
-            f"top={top} ms={int((time.monotonic() - started) * 1000)} "
+            f"top={top} state_chars={len(state_text)} ms={int((time.monotonic() - started) * 1000)} "
             f"engine={engine}"
         )
         return [RankedChain(chain, expected, piece.kind) for chain, expected in chosen], None, True

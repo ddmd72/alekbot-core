@@ -15,7 +15,7 @@ from src.agents.core.smart_response_agent import SmartResponseAgent
 from src.domain.agent import AgentResponse, AgentStatus
 from src.domain.channel_binding import BINDING_KIND_PROJECT, ChannelBinding
 from src.domain.llm import USER_TURN_SYSTEM_ANCHOR
-from src.domain.playbook import GUIDANCE_FIELD_SENTENCE, POINTER_LINE, PlaybookTrace
+from src.domain.playbook import GUIDANCE_FIELD_SENTENCE, SELECTOR_POINTER_LINE, PlaybookTrace
 from src.domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, project_session_id
 from src.domain.project_turn_keys import PROJECT_EXECUTION_KEY, TOOL_ACTIVITY_METADATA_KEY
 from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
@@ -41,7 +41,8 @@ DELIVER = tools(("deliver_response", {"response": ANSWER}))
 
 
 def _line(path: str) -> str:
-    return POINTER_LINE.format(tag=PLAYBOOK.get(path).tag, path=path)
+    """The selector pilot's pointer line (every world here builds the pilot without a ranker)."""
+    return SELECTOR_POINTER_LINE.format(tag=PLAYBOOK.get(path).tag, path=path)
 
 
 class _Specialist(AgentCoordinator):

@@ -5,13 +5,17 @@ engine's input carries by interpolating the constants of `ranking_texts.py`, so 
 grades and the judgement line are the refined criteria the probe settled on.
 
 Public interface:
-    role_text(shape, open_turn=, alongside=) -> str
-    ROLE_TITLE, ROLE_TEXT, PROJECT_TREE_TITLE, MOMENTS_JUDGEMENT, MOMENT_GRADES
+    role_text(shape, open_turn=, alongside=, with_state=False) -> str
+    ROLE_TITLE, ROLE_TEXT, PROJECT_TREE_TITLE, PROJECT_STATE_TITLE, MOMENTS_JUDGEMENT, MOMENT_GRADES
+    ContourState(text, folded_on)
     project_tree(contours, purposes) -> str
+    project_state(contours, states) -> str          the PROJECT STATE section text; "" when no contour has a state
 """
 from __future__ import annotations
 
-from typing import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date
+from typing import Mapping, Optional, Sequence
 
 from .moment_cut import Contour
 from .ranking_texts import (
@@ -21,6 +25,7 @@ from .run_inputs import InputShape
 
 ROLE_TITLE = "ROLE"
 PROJECT_TREE_TITLE = "PROJECT TREE"
+PROJECT_STATE_TITLE = "PROJECT STATE"
 
 _CHAINS_EXPLAINED = (
     "You rank chains for another model that leads the owner's project. A chain is written "
@@ -29,36 +34,71 @@ _CHAINS_EXPLAINED = (
     f"playbook entry that guides one kind of moment; `{ITEMS_HEADING}` lists each chain with when its entry applies."
 )
 
-_OWNER_JUDGED = (
-    f"Read `{INPUT_HEADING}` in the context of `{HISTORY_HEADING}`, `{LAST_REPLY_HEADING}`, and "
-    f"`{PROJECT_TREE_TITLE}`, and judge each chain strictly by what the input does on that specific target scope at "
-    f"this turn. Casual chat, thanks, or a direct answer to `{LAST_REPLY_HEADING}` that changes neither planned work "
-    "nor tracked state calls for no chain."
-)
+def _context_of(with_state: bool, joiner: str) -> str:
+    """The sections the input is read in the context of; PROJECT STATE only when the request carries it."""
+    sections = [f"`{HISTORY_HEADING}`", f"`{LAST_REPLY_HEADING}`", f"`{PROJECT_TREE_TITLE}`"]
+    if with_state:
+        sections.append(f"`{PROJECT_STATE_TITLE}`")
+    return ", ".join(sections[:-1]) + f"{joiner}{sections[-1]}"
+
+
+def _owner_judged(with_state: bool) -> str:
+    return (
+        f"Read `{INPUT_HEADING}` in the context of {_context_of(with_state, ', and ')}, and judge each chain strictly "
+        f"by what the input does on that specific target scope at this turn. Casual chat, thanks, or a direct answer "
+        f"to `{LAST_REPLY_HEADING}` that changes neither planned work nor tracked state calls for no chain."
+    )
+
+
+_OWNER_JUDGED = _owner_judged(False)
 
 ROLE_TEXT = f"{_CHAINS_EXPLAINED} {_OWNER_JUDGED}"
 
-_CLOSING = (
-    f"Read it in the context of `{HISTORY_HEADING}`, `{LAST_REPLY_HEADING}` and `{PROJECT_TREE_TITLE}`."
+# Said in ROLE only when the request carries the PROJECT STATE section: the state is as old as the last fold, the
+# conversation history runs on from there. One text per value of `kept_lead`: a generation that opens with turns the
+# fold kept (read by it) starts its history before the fold's state, not after.
+_STATE_SENTENCE = (
+    f" `{PROJECT_STATE_TITLE}` holds each part's state as of the last fold; `{HISTORY_HEADING}` carries what came after "
+    "it, so where they differ the conversation is newer."
 )
+_STATE_SENTENCE_KEPT = (
+    f" `{PROJECT_STATE_TITLE}` holds each part's state as of the last fold; `{HISTORY_HEADING}` opens with the last "
+    "turns that fold read, then carries what came after it, so where they differ the conversation is newer."
+)
+
+def _closing(with_state: bool) -> str:
+    return f"Read it in the context of {_context_of(with_state, ' and ')}."
+
+
+_CLOSING = _closing(False)
 
 _OPEN = f"`{OPEN_TURN_HEADING}`"
 _ALONG = f"`{ALONGSIDE_HEADING}`"
 
 
-def role_text(shape: InputShape, *, open_turn: bool, alongside: bool) -> str:
+def role_text(shape: InputShape, *, open_turn: bool, alongside: bool, with_state: bool = False,
+              kept_lead: bool = False) -> str:
     """The ROLE text for an input of `shape`: what a chain is, then how this shape of input is read. `open_turn`:
-    the request carries the owner's message of the turn; `alongside`: it carries other new inputs of the run. A
-    paragraph names a heading only when the request has that section."""
+    the request carries the owner's message of the turn; `alongside`: it carries other new inputs of the run;
+    `with_state`: it carries the PROJECT STATE section, which the text then names and explains (`kept_lead`: the
+    history opens with turns the fold kept). A paragraph names a heading only when the request has that section."""
+    text = _shape_text(shape, open_turn=open_turn, alongside=alongside, with_state=with_state)
+    if not with_state:
+        return text
+    return text + (_STATE_SENTENCE_KEPT if kept_lead else _STATE_SENTENCE)
+
+
+def _shape_text(shape: InputShape, *, open_turn: bool, alongside: bool, with_state: bool) -> str:
     if shape is InputShape.OWNER_TEXT:
+        owner_text = f"{_CHAINS_EXPLAINED} {_owner_judged(with_state)}"
         if not alongside:
-            return ROLE_TEXT
+            return owner_text
         return (
-            f"{ROLE_TEXT} {_ALONG} holds what other places handed to the project, shown to the leading model beside "
+            f"{owner_text} {_ALONG} holds what other places handed to the project, shown to the leading model beside "
             "this message; each of those is rated in a call of its own, so here it is only context for what the "
             "message refers to."
         )
-    return f"{_CHAINS_EXPLAINED} {_paragraph(shape, open_turn, alongside)} {_CLOSING}"
+    return f"{_CHAINS_EXPLAINED} {_paragraph(shape, open_turn, alongside)} {_closing(with_state)}"
 
 
 def _paragraph(shape: InputShape, open_turn: bool, alongside: bool) -> str:
@@ -177,3 +217,24 @@ def project_tree(contours: Sequence[Contour], purposes: Mapping[tuple[str, ...],
             line += f" — {purpose}"
         lines.append(line)
     return "\n".join(lines)
+
+
+@dataclass(frozen=True)
+class ContourState:
+    """One contour's `state.md` as the fold last wrote it, and the day of that fold (None: the project has not folded since the day was stored)."""
+    text: str
+    folded_on: Optional[date] = None
+
+
+def project_state(contours: Sequence[Contour], states: Mapping[tuple[str, ...], ContourState]) -> str:
+    """The PROJECT STATE text: per contour that has a non-blank state a block `State of `<path>` as of the last fold
+    (<day>):` and the state text, blocks separated by a blank line, the path written as in `project_tree`. The state
+    is never cut; without a fold day the header says `as of the last fold:`. "" when no contour has one."""
+    blocks = []
+    for contour in contours:
+        state = states.get(contour.path)
+        if state is not None and state.text.strip():
+            when = f" ({state.folded_on.isoformat()})" if state.folded_on is not None else ""
+            blocks.append(f"State of `{_PATH_JOIN.join(contour.path)}` as of the last fold{when}:\n"
+                          f"{state.text.strip()}")
+    return "\n\n".join(blocks)
