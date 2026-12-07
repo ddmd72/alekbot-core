@@ -25,7 +25,7 @@ FILES = {
 }
 OWNER = owner_text_input("The roofing felt is ordered, 10 m².")
 HIGH = Judgement((0.0, 0.0, 0.0, 1.0))
-STATE_TEXT = "## Plan\n- Roofing felt ordered, 10 m².\n- Door frame next."
+STATE_TEXT = "## Plan\n- Roofing felt ordered, 10 m².\n- Door to hang next."
 STATES = {SHED.path: ContourState(STATE_TEXT, date(2026, 12, 3))}
 STATE_SENTENCE = (" `PROJECT STATE` holds each part's state as of the last fold; `CONVERSATION HISTORY` carries what "
                   "came after it, so where they differ the conversation is newer.")
@@ -66,11 +66,11 @@ async def test_without_a_state_there_is_no_section_and_no_role_sentence():
 
 
 def test_blocks_of_two_contours_are_separated_by_a_blank_line():
-    both = {SHED.path: ContourState(STATE_TEXT, date(2026, 12, 3)), CAR.path: ContourState("Winter tyres on.\n",
+    both = {SHED.path: ContourState(STATE_TEXT, date(2026, 12, 3)), CAR.path: ContourState("Insurance renews 2027-04-01.\n",
                                                                                            date(2026, 12, 3))}
     assert project_state((SHED, CAR), both) == (
         f"State of `Garden shed` as of the last fold (2026-12-03):\n{STATE_TEXT}\n\n"
-        "State of `Car` as of the last fold (2026-12-03):\nWinter tyres on.")
+        "State of `Car` as of the last fold (2026-12-03):\nInsurance renews 2027-04-01.")
 
 
 async def test_the_in_run_request_carries_the_state_too():

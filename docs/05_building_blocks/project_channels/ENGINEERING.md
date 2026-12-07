@@ -956,7 +956,7 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   **The picks header.** `RANKED_PICKS_HEADER` (`moment_pointer.py`) stands once above the ranked pointer lines, after
   the fixed event pointers (which no model picked), only when a chain was kept: the ranking model may miss, so the
   leading model uses only entries whose When line fits the turn. **The pointer line** depends on the mode:
-  `POINTER_LINE` in ranked mode ("apply the instructions where their When line fits"), `SELECTOR_POINTER_LINE` when the
+  `POINTER_LINE` in ranked mode (it says to apply the instructions "where their When line fits this situation"), `SELECTOR_POINTER_LINE` when the
   knob is off (the old tree has no When line; unchanged text). The delegate tool's `guidance` sentence says the entries
   "bear on reading this result". Moment files are
   unchanged: a non-owner input finds no moments until the content pass, so it makes no call (one log line); the fixed

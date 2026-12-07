@@ -16,8 +16,8 @@ from src.services.project_session_service import ProjectSessionService
 from tests.support.firestore_eval import EvalDb
 from tests.unit.infrastructure.test_playbook_pilot import MOMENT_TREE, NOW, SHED, _FILES, _UPDATED
 
-STATE_V1 = "## Plan\n- Roofing felt ordered, 10 m².\n- Door frame next."
-STATE_V2 = "## Plan\n- Roofing felt delivered.\n- Door frame ordered."
+STATE_V1 = "## Plan\n- Roofing felt ordered, 10 m².\n- Door to hang next."
+STATE_V2 = "## Plan\n- Roofing felt delivered.\n- Door hung."
 FOLD_AT = datetime(2026, 12, 3, 22, 30, tzinfo=timezone.utc)
 
 
