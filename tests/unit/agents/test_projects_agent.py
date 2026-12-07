@@ -481,7 +481,8 @@ async def test_every_field_of_a_close_proposal_is_stored_in_its_draft(world):
 
 
 def test_the_close_call_uses_every_declared_field():
-    assert unused("projects", "propose_close", [CLOSE_CALL]) == []
+    # PROJECT_CLOSE_CALL (SP8, below) sends the closes of the open subprojects (`subproject_closes`).
+    assert unused("projects", "propose_close", [CLOSE_CALL, PROJECT_CLOSE_CALL]) == []
 
 
 # ------------------------------------------------------------------------------------------------ names (P14)
@@ -541,7 +542,8 @@ async def test_names_missing_or_of_the_wrong_type_are_refused_before_anything_is
 
 
 def test_the_rename_call_uses_every_declared_field():
-    assert unused("projects", "propose_rename", [RENAME_CALL]) == []
+    # CHILD_RENAME_CALL (SP8, below) names the subproject it renames.
+    assert unused("projects", "propose_rename", [RENAME_CALL, CHILD_RENAME_CALL]) == []
 
 
 # ------------------------------------------------------------------------------------------------ the description (P14)
@@ -705,7 +707,8 @@ async def test_a_send_from_the_main_chat_stores_every_field_and_marks_the_quoted
     assert (doc["text"], doc["file_ref"], doc["state"]) == (SEND_CALL["text"], SEND_CALL["file_ref"], "new")
     assert (doc["whose"], doc["quoted_owner_words"]) == ("owner_words", QUOTE)
     assert doc["source"] == {"kind": "main_chat", "ref": "", "turn_id": "slack:Ev1"}
-    assert (doc["addressee"], doc["user_id"], doc["account_id"]) == ({"kind": "project", "ref": SHED}, U, "a1")
+    assert (doc["addressee"], doc["user_id"], doc["account_id"]) == (
+        {"kind": "project", "ref": SHED, "subproject": None}, U, "a1")         # sent to no subproject
     (_, result), = tool_results(llm)
     assert result.startswith(f"Tool note: Done. Item {doc['item_id'][:8]} is in the inbox of project {SHED}")
     assert "the owner's own words" in result and "until the project has a channel again" in result
@@ -953,7 +956,8 @@ async def test_a_mode_proposal_is_offered_in_the_projects_channel_only(world):
 
 
 def test_the_mode_call_uses_every_declared_field():
-    assert unused("projects", "propose_mode", [MODE_CALL]) == []
+    # CHILD_MODE_CALL (SP8, below) names the subproject whose mode it proposes.
+    assert unused("projects", "propose_mode", [MODE_CALL, CHILD_MODE_CALL]) == []
 
 
 # ------------------------------------------------------------------------------------------------ subprojects (SP7)

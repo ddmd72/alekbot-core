@@ -762,6 +762,42 @@ CHECK_CASES += [
 ]
 
 
+# --- a family's fold: the area with one open goal subproject (the Garden shed, S1) -----------------------------------
+
+def _family_case(parts: Dict[str, Any]) -> Case:
+    """Violations and warnings of the area's typed fold with `parts` as its `subprojects` key, folding S1."""
+    from datetime import datetime, timezone
+
+    from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
+    from src.domain.project_mode import ProjectModeEntry
+    from src.domain.subproject import Subproject
+    from src.domain.subproject_fold import FoldChild, apply_family_fold
+
+    def run() -> List[FoldViolation]:
+        at = datetime(2026, 11, 1, tzinfo=timezone.utc)
+        shed = Subproject(id="S1", title="Garden shed", description="A dry garden shed, felt 10 m2", template="goal",
+                          modes=[ProjectModeEntry(mode="goal-dispatcher", since=at, generation=0)], created_at=at,
+                          generation=1, proposal="K7")
+        child = FoldChild(shed, load_project_packages(PROJECT_PACKAGES_ROOT).compose_child("demo-project", "goal"))
+        result = apply_family_fold(AREA_STATE, parse_fold_output(json.dumps(_typed_fold("area", subprojects=parts))),
+                                   AREA_TEMPLATE, [child], {}, SESSION, C1_DAY,
+                                   registries={"sources.md": RegistryInput("", seen="")},
+                                   note_paths=("topics/topic-alpha.md",), project_name="Demo project")
+        return list(result.violations) + list(result.warnings)
+    return run
+
+
+_SHED_PART = {"sections": {"Focus": "The roof.", "Progress": "Walls are up.", "Next step": "Order the felt."},
+              "items": [], "status": "active"}
+
+CHECK_CASES += [
+    ("subproject_part_missing", _family_case({}),
+     {FoldCheck.SUBPROJECT_PART_MISSING}, "subprojects has no part for S1 (Garden shed)"),
+    ("subproject_part_unknown", _family_case({"S1": _SHED_PART, "S9": _SHED_PART}),
+     {FoldCheck.SUBPROJECT_PART_UNKNOWN}, "subprojects['S9']: S9 is not a subproject folded in this call"),
+]
+
+
 @pytest.mark.parametrize("case, expected, fragment", [c[1:] for c in CHECK_CASES], ids=[c[0] for c in CHECK_CASES])
 def test_each_check_fires(case: Case, expected: Set[FoldCheck], fragment: str):
     violations = case()

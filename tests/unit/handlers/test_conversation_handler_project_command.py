@@ -118,10 +118,12 @@ def test_the_usage_names_every_typed_command_including_the_save_of_a_draft(lang)
     from src.domain.project_draft_receipt import SAVE_COMMAND
     lines = _text(lang, M.PROJECT_USAGE, types="`goal`", modules="`learning`").split("\n")
     commands = [line.split("`")[1] for line in lines if line.startswith("- `")]
-    # The mode word stands in the type position at creation, and `$project mode MODE` sets the mode in force (RFC D19).
-    assert commands == ["$project NAME MODE [MODULE ...]", "$project NAME", "$project mode MODE", "$project add MODULE",
+    # The mode word stands in the type position at creation, and `$project mode MODE` sets the mode in force (RFC D19);
+    # `$project mode S1 MODE` sets a subproject's, and `$project subprojects` lists every subproject, closed ones too.
+    assert commands == ["$project NAME MODE [MODULE ...]", "$project NAME", "$project mode MODE",
+                        "$project mode S1 MODE", "$project subprojects", "$project add MODULE",
                         "$project", "$project off", f"{SAVE_COMMAND} CODE"]
-    assert len(lines) == 9                     # the heading, the seven commands, the line on changes asked in words
+    assert len(lines) == 11                    # the heading, the nine commands, the line on changes asked in words
 
 
 async def test_a_raising_service_answers_failed():
@@ -225,6 +227,45 @@ FIELDS = {
     "MODE_UNCHANGED": {"project": "`garden-plan`", "mode": "goal-engineer"},
     "STATUS_MODE": {"mode": "goal-engineer"},
     "STATUS_NO_MODE": {"modes": "`goal-dispatcher`, `goal-mapping`"},
+    # A change of subprojects (draft kinds `subproject`, `restructure`, `close_subproject`): the notice's header and
+    # footer, its lines per child opened, closed, item moved and item that stays, and the save's answer with the tree.
+    "STRUCTURE_DRAFT": {"project": "Home at 12 Oak Street (`oak-street`)", "reason": "the shed is a goal of its own",
+                        "button": "Open subproject"},
+    "STRUCTURE_OPEN_LINE": {"id": "S1", "title": "Garden shed", "kind": "goal, goal-dispatcher",
+                            "reason": " — the shed is clear and so is the way to it"},
+    "STRUCTURE_PURPOSE_LINE": {"purpose": "A dry garden shed, felt 10 m2"},
+    "STRUCTURE_BRIEF_LINE": {"brief": "Purpose: a dry shed. Done when: the roof is on."},
+    "STRUCTURE_CLOSE_LINE": {"id": "S1", "outcome": "reached", "done": "The roof is on.", "result": "A dry shed.",
+                             "ending": "Finished before the frost."},
+    "STRUCTURE_MOVE_LINE": {"line": "T3 · Shed roof · topics/shed-roof.md", "target": "S1"},
+    "STRUCTURE_STAY_LINE": {"line": "RC1", "reason": "recurring checks have no place in a goal"},
+    "STRUCTURE_SAVED": {"project": "Home at 12 Oak Street (`oak-street`)",
+                        "tree": "S1 · Garden shed — goal, goal-dispatcher"},
+    # A subproject's own changes and listings: `$project mode S1 MODE`, `$project subprojects`, the status's tree, and
+    # the drafts of a part's mode and names with the save's answers.
+    "SUBPROJECT_MODE_SET": {"subproject": "S1", "project": "Home at 12 Oak Street (`oak-street`)",
+                            "mode": "goal-engineer"},
+    "SUBPROJECT_MODE_UNCHANGED": {"subproject": "S1", "project": "Home at 12 Oak Street (`oak-street`)",
+                                  "mode": "goal-engineer"},
+    "SUBPROJECT_UNKNOWN": {"subproject": "S4", "project": "Home at 12 Oak Street (`oak-street`)"},
+    "SUBPROJECT_RENAMED": {"subproject": "S1", "project": "Home at 12 Oak Street (`oak-street`)",
+                           "title": "Tool shed", "aliases": "shed"},
+    "STATUS_SUBPROJECTS": {"parts": "S1 · Garden shed — goal, goal-dispatcher — A dry garden shed, felt 10 m2"},
+    "SUBPROJECT_LINE": {"id": "S1", "title": "Garden shed", "kind": "goal, goal-dispatcher",
+                        "purpose": "A dry garden shed, felt 10 m2"},
+    "SUBPROJECTS_NONE": {"project": "Home at 12 Oak Street (`oak-street`)"},
+    "SUBPROJECTS_OPEN": {"project": "Home at 12 Oak Street (`oak-street`)",
+                         "parts": "S1 · Garden shed — goal, goal-dispatcher — A dry garden shed, felt 10 m2"},
+    "SUBPROJECTS_NO_OPEN": {"project": "Home at 12 Oak Street (`oak-street`)"},
+    "SUBPROJECTS_CLOSED": {"parts": "S3 · Rain tank — goal, goal-dispatcher — closed 2027-04-02 as `reached`"},
+    "SUBPROJECT_CLOSED_LINE": {"id": "S3", "title": "Rain tank", "kind": "goal, goal-dispatcher", "date": "2027-04-02",
+                               "outcome": "reached", "done": "The tank is set on its base.",
+                               "result": "Rain water for the beds.", "ending": "Reached when the tap was fitted."},
+    "SUBPROJECT_MODE_DRAFT": {"subproject": "S1", "project": "Home at 12 Oak Street (`oak-street`)",
+                              "mode": "goal-engineer", "current": "goal-dispatcher",
+                              "reason": "the way to the roof is not known any more"},
+    "SUBPROJECT_RENAME_DRAFT": {"subproject": "S1", "project": "Home at 12 Oak Street (`oak-street`)",
+                                "title": "Tool shed", "aliases": "shed", "reason": "you call it the tool shed now"},
 }
 NEW_KEYS = [m for m in UIMessage if m.name.startswith("PROJECT_") and not m.name.startswith("PROJECT_FOLD_")
             and m is not M.PROJECT_CHANNEL_BINDING_LOCKED]
@@ -295,6 +336,25 @@ PROJECT_MODE_KEY_NAMES = {
     "PROJECT_MODE_BUTTON", "PROJECT_MODE_SET", "PROJECT_MODE_REFUSED", "PROJECT_MODE_UNCHANGED",
     "PROJECT_STATUS_MODE", "PROJECT_STATUS_NO_MODE",
 }
+# A change of subprojects (draft kinds `subproject`, `restructure`, `close_subproject`): the notice's header, its line
+# per child opened (with its purpose and Brief), closed, item moved and item that stays, the name of the project as a
+# move's target, the save's answer with the tree after it (or none open), and the three buttons.
+PROJECT_STRUCTURE_KEY_NAMES = {
+    "PROJECT_STRUCTURE_DRAFT", "PROJECT_STRUCTURE_OPEN_LINE", "PROJECT_STRUCTURE_PURPOSE_LINE",
+    "PROJECT_STRUCTURE_BRIEF_LINE", "PROJECT_STRUCTURE_CLOSE_LINE", "PROJECT_STRUCTURE_MOVE_LINE",
+    "PROJECT_STRUCTURE_STAY_LINE", "PROJECT_STRUCTURE_THE_PROJECT", "PROJECT_STRUCTURE_SAVED",
+    "PROJECT_STRUCTURE_TREE_EMPTY", "PROJECT_SUBPROJECT_BUTTON", "PROJECT_RESTRUCTURE_BUTTON",
+    "PROJECT_CLOSE_SUBPROJECT_BUTTON",
+}
+# A subproject's own changes and listings: `$project mode S1 MODE` (set, unchanged, no such open part), the rename's
+# answer, the status's tree and its line, `$project subprojects` (none, open, none open, closed and the closed line), and
+# the drafts of a part's mode and names.
+PROJECT_SUBPROJECT_KEY_NAMES = {
+    "PROJECT_SUBPROJECT_MODE_SET", "PROJECT_SUBPROJECT_MODE_UNCHANGED", "PROJECT_SUBPROJECT_UNKNOWN",
+    "PROJECT_SUBPROJECT_RENAMED", "PROJECT_STATUS_SUBPROJECTS", "PROJECT_SUBPROJECT_LINE", "PROJECT_SUBPROJECTS_NONE",
+    "PROJECT_SUBPROJECTS_OPEN", "PROJECT_SUBPROJECTS_NO_OPEN", "PROJECT_SUBPROJECTS_CLOSED",
+    "PROJECT_SUBPROJECT_CLOSED_LINE", "PROJECT_SUBPROJECT_MODE_DRAFT", "PROJECT_SUBPROJECT_RENAME_DRAFT",
+}
 
 
 def test_the_new_keys_are_the_documented_ones():
@@ -310,8 +370,9 @@ def test_the_new_keys_are_the_documented_ones():
     # 129 = those 128 plus the status's inbox line (PROJECT_INBOX_RFC A1), pinned by name; 128 = those 129 less
     # PROJECT_TEXT_SAVED_NEXT_FOLD (a Brief save no longer touches the generation's snapshot, so no save waits for a
     # fold: decisions/project_prefix_frozen_per_generation.md, owner rule 2026-12-04); 138 = those 128 plus the 10 keys
-    # of a project's mode (RFC D19), pinned by name.
-    assert len(NEW_KEYS) == 138
+    # of a project's mode (RFC D19), pinned by name; 164 = those 138 plus the 13 keys of a change of subprojects and the
+    # 13 of a subproject's own changes and listings, each pinned by name.
+    assert len(NEW_KEYS) == 164
     assert "PROJECT_NOT_AVAILABLE_YET" not in UIMessage.__members__
     assert "PROJECT_TEXT_SAVED_NEXT_FOLD" not in UIMessage.__members__
     new_names = {m.name for m in NEW_KEYS}
@@ -323,6 +384,8 @@ def test_the_new_keys_are_the_documented_ones():
     assert len(PROJECT_SPEND_KEY_NAMES) == 2 and PROJECT_SPEND_KEY_NAMES <= new_names
     assert len(PROJECT_INBOX_KEY_NAMES) == 1 and PROJECT_INBOX_KEY_NAMES <= new_names
     assert len(PROJECT_MODE_KEY_NAMES) == 10 and PROJECT_MODE_KEY_NAMES <= new_names
+    assert len(PROJECT_STRUCTURE_KEY_NAMES) == 13 and PROJECT_STRUCTURE_KEY_NAMES <= new_names
+    assert len(PROJECT_SUBPROJECT_KEY_NAMES) == 13 and PROJECT_SUBPROJECT_KEY_NAMES <= new_names
     assert not PROJECT_CHANGE_KEY_NAMES & PROJECT_PROPOSAL_KEY_NAMES
     assert not PROJECT_CLOSE_KEY_NAMES & (PROJECT_PROPOSAL_KEY_NAMES | PROJECT_CHANGE_KEY_NAMES)
     assert not PROJECT_NAME_KEY_NAMES & (PROJECT_PROPOSAL_KEY_NAMES | PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES)
@@ -335,9 +398,13 @@ def test_the_new_keys_are_the_documented_ones():
     assert not PROJECT_MODE_KEY_NAMES & (PROJECT_PROPOSAL_KEY_NAMES | PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES
                                          | PROJECT_NAME_KEY_NAMES | PROJECT_HELP_KEY_NAMES | PROJECT_SPEND_KEY_NAMES
                                          | PROJECT_INBOX_KEY_NAMES)
+    earlier = (PROJECT_PROPOSAL_KEY_NAMES | PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES | PROJECT_NAME_KEY_NAMES
+               | PROJECT_HELP_KEY_NAMES | PROJECT_SPEND_KEY_NAMES | PROJECT_INBOX_KEY_NAMES | PROJECT_MODE_KEY_NAMES)
+    assert not PROJECT_STRUCTURE_KEY_NAMES & earlier
+    assert not PROJECT_SUBPROJECT_KEY_NAMES & (earlier | PROJECT_STRUCTURE_KEY_NAMES)
     assert len(new_names - PROJECT_PROPOSAL_KEY_NAMES - PROJECT_CHANGE_KEY_NAMES - PROJECT_CLOSE_KEY_NAMES
                - PROJECT_NAME_KEY_NAMES - PROJECT_HELP_KEY_NAMES - PROJECT_SPEND_KEY_NAMES - PROJECT_INBOX_KEY_NAMES
-               - PROJECT_MODE_KEY_NAMES) == 61
+               - PROJECT_MODE_KEY_NAMES - PROJECT_STRUCTURE_KEY_NAMES - PROJECT_SUBPROJECT_KEY_NAMES) == 61
     # The 48th: the notice of an owner turn whose project record could not be read (no model runs). Each locale has its
     # own text, read from the locale module itself so a fallback to English cannot stand in for a missing one.
     from src.locales import en, es, fr, uk

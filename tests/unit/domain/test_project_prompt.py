@@ -250,7 +250,8 @@ def test_open_children_are_listed_one_line_each_in_id_order_with_the_comment():
         "        S1 · Garden shed · goal, dispatcher · A dry garden shed: felt on, door hung",
         "        S2 · Kitchen garden · goal, shaping · Choose the layout of the kitchen garden"]
     comments = [c for c in _comment(block) if c.startswith("    // subprojects:")]
-    assert len(comments) == 1 and "projects/oak-street/subprojects/<id>.md" in comments[0]
+    # The header names the first open child's real file (lower-case: the workspace takes lower-case paths only).
+    assert len(comments) == 1 and "(projects/oak-street/subprojects/s1.md for S1)" in comments[0]
     assert block.index("    state_snapshot:") < block.index("    subprojects: '''") < block.index("    recent_log:")
     assert "Closed subprojects" not in block
 

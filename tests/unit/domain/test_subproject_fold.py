@@ -222,10 +222,10 @@ def test_the_closed_list_renders_each_closed_child_in_id_order_and_nothing_for_n
     assert text == (
         "## S1 · Garden shed · goal, goal-dispatcher · closed 2027-04-02 as dropped\n"
         "Done: Walls up with Robin, felt laid\nCame of it: The shed is dry and locks\n"
-        "Ended: Reached when the lock was fitted\nFinal state: projects/oak-street/subprojects/S1.md\n\n"
+        "Ended: Reached when the lock was fitted\nFinal state: projects/oak-street/subprojects/s1.md\n\n"
         "## S3 · Rain tank · goal, goal-dispatcher · closed 2027-04-02 as reached\n"
         "Done: Walls up with Robin, felt laid\nCame of it: The shed is dry and locks\n"
-        "Ended: Reached when the lock was fitted\nFinal state: projects/oak-street/subprojects/S3.md\n")
+        "Ended: Reached when the lock was fitted\nFinal state: projects/oak-street/subprojects/s3.md\n")
 
 
 def test_the_closed_list_file_is_under_the_subprojects_folder():

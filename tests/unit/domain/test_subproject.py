@@ -157,7 +157,8 @@ def test_a_record_holding_a_longer_or_broken_purpose_is_refused():
 
 
 def test_the_state_path():
-    assert subproject_state_path("oak-street", "S2") == "projects/oak-street/subprojects/S2.md"
+    # The file is named by the lower-case id: the workspace takes lower-case paths only.
+    assert subproject_state_path("oak-street", "S2") == "projects/oak-street/subprojects/s2.md"
 
 
 def _event(kind: StructureEventKind, subproject: str = "S1", proposal="K7", **over) -> StructureEvent:
