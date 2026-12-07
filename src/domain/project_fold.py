@@ -312,7 +312,7 @@ def parse_fold_output(raw: str) -> FoldOutput:
 
 def parse_awaiting_answers_outcomes(raw: Any) -> Tuple[AskVerdict, ...]:
     """The fold's `awaiting_answers_outcomes`: a list of `{id, outcome, note?}` (`id` is `A<digits>`, `outcome` one of
-    `AskOutcome`, `note` one line within `TEXT_MAX_CHARS`). A repeated id keeps the first. Optional on purpose: the token
+    `AskOutcome`, `note` one line, cut to `TEXT_MAX_CHARS`). A repeated id keeps the first. Optional on purpose: the token
     that asks for it ships after the code. A bad shape, an unknown outcome or a bad id is a ValueError."""
     where = "fold output: awaiting_answers_outcomes"
     if not isinstance(raw, list):
@@ -335,7 +335,7 @@ def parse_awaiting_answers_outcomes(raw: Any) -> Tuple[AskVerdict, ...]:
                 raise ValueError(f"{where}: note must be text")
             note = " ".join(item["note"].split()) or None
             if note is not None and len(note) > TEXT_MAX_CHARS:
-                raise ValueError(f"{where}: note is over {TEXT_MAX_CHARS} characters")
+                note = note[:TEXT_MAX_CHARS].rstrip()   # a long note is cut, never a failed fold (the domain logs nothing)
         verdicts.setdefault(ident, AskVerdict(entry_id=ident, outcome=outcome, note=note))
     return tuple(verdicts.values())
 

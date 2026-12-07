@@ -50,8 +50,10 @@ class FakeProjectAwaitingAnswers(ProjectAwaitingAnswersPort):
     async def close(self, user_id: str, slug: str, verdict: AskVerdict, fold_id: str,
                     now: datetime) -> Optional[AskEntry]:
         entry = self._of(user_id, slug).get(verdict.entry_id)
-        if entry is None or entry.state is not AskState.OPEN:
+        if entry is None:
             return None
+        if entry.state is not AskState.OPEN:
+            return entry if entry.closed_by_fold == fold_id else None
         closed = entry.model_copy(update={"state": AskState.CLOSED, "outcome": verdict.outcome, "note": verdict.note,
                                           "closed_at": now, "closed_by_fold": fold_id})
         self._of(user_id, slug)[verdict.entry_id] = closed

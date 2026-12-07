@@ -1417,16 +1417,22 @@ async def test_the_fold_settles_once_after_log_md_landed_and_before_the_cut(kit_
     assert (await world.project()).session.generation == 1
 
 
-async def test_a_failing_settle_asks_for_a_redelivery_that_settles_again_with_the_same_arguments(kit_db):
+async def test_a_failing_settle_never_holds_the_cut_back(kit_db):
+    """The list is not a project record: a settle error is a WARNING, the fold lands and cuts, and the entries stay
+    open for the next fold."""
     world, asks = await _ask_world(kit_db)
     asks.fail_settle = 1
     world.answers = [_fold(awaiting_answers_outcomes=ASK_OUTCOMES)]
-    assert await world.deliver() == ({"status": "retry"}, 503)
-    assert (await world.project()).session.generation == 0 and world.archive_paths() == []
-    assert await world.deliver("new") == ({"status": "folded"}, 200)
-    assert len(world.calls) == 1                                # no second model call
-    assert len(asks.settled) == 1 and len(asks.seen_at_settle) == 2
-    assert asks.settled[0]["fold_id"] == world.fold_versions(STATE)[0].fire
+    assert await world.deliver() == ({"status": "folded"}, 200)
+    assert (await world.project()).session.generation == 1 and len(world.calls) == 1
+    assert asks.settled == [] and len(asks.seen_at_settle) == 1
+
+
+async def test_outcomes_naming_an_entry_the_fold_was_not_shown_are_dropped(kit_db):
+    world, asks = await _ask_world(kit_db)
+    invented = [*ASK_OUTCOMES, {"id": "A9", "outcome": "answered"}]
+    world.answers = [_fold(awaiting_answers_outcomes=invented)]
+    assert await world.deliver() == ({"status": "folded"}, 200)
     assert [v.entry_id for v in asks.settled[0]["verdicts"]] == ["A1", "A2"]
 
 

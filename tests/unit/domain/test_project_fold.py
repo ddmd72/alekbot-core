@@ -1714,11 +1714,17 @@ def test_a_repeated_awaiting_answers_id_keeps_the_first():
     [{"id": "A1", "outcome": "answered", "extra": 1}], [{"id": "A1", "outcome": "done"}],
     [{"id": "W1", "outcome": "answered"}], [{"id": "A", "outcome": "answered"}], [{"id": "A1x", "outcome": "answered"}],
     [{"id": "A١", "outcome": "answered"}], [{"id": 1, "outcome": "answered"}],
-    [{"id": "A1", "outcome": "answered", "note": 3}], [{"id": "A1", "outcome": "answered", "note": "x" * 201}],
+    [{"id": "A1", "outcome": "answered", "note": 3}],
 ])
 def test_a_bad_awaiting_answers_outcomes_shape_fails_the_parse(raw):
     with pytest.raises(ValueError, match="awaiting_answers_outcomes"):
         parse_fold_output(json.dumps(_fold(awaiting_answers_outcomes=raw)))
+
+
+def test_a_note_over_the_limit_is_cut_not_refused():
+    raw = [{"id": "A1", "outcome": "answered", "note": "x" * 250}]
+    (verdict,) = parse_fold_output(json.dumps(_fold(awaiting_answers_outcomes=raw))).awaiting_answers_outcomes
+    assert verdict.note == "x" * 200
 
 
 def test_the_awaiting_answers_outcomes_never_enter_the_files():

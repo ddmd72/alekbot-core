@@ -6,7 +6,7 @@ the number the next entry gets), kept apart so the entry queries never see it. T
 here, so these writes never contend with turn appends.
 
 The names are distinctive on purpose: a TTL policy is set on a collection-group name and covers every collection of that
-name (`src/adapters/CLAUDE.md`, the `draft_files` trap). There is no TTL and no `purge_after`: the log is small and the
+name (`src/adapters/CLAUDE.md`, the `draft_files` trap). There is no TTL and no `purge_after`: the list is small and the
 export reads it whole.
 
 Dates are stored as ISO strings and instants as timestamps. Queries are single-field equalities on `state` inside one
@@ -128,7 +128,7 @@ class FirestoreProjectAwaitingAnswers(ProjectAwaitingAnswersPort):
                 return None
             entry = _entry(snap.to_dict())
             if entry.state is not AskState.OPEN:
-                return None
+                return entry if entry.closed_by_fold == fold_id else None   # this fold's own close, re-applied
             closed = entry.model_copy(update={"state": AskState.CLOSED, "outcome": verdict.outcome,
                                               "note": verdict.note, "closed_at": now, "closed_by_fold": fold_id})
             transaction.set(ref, _doc(closed))

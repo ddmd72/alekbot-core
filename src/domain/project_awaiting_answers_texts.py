@@ -12,7 +12,7 @@ from .project_awaiting_answers import AskEntry
 AWAITING_ANSWERS_TOOL: Final[str] = "awaiting_answers"
 
 AWAITING_ANSWERS_DESCRIPTION: Final[str] = (
-    "This is your short-term memory between turns of what you asked and are waiting on: a question you put to the "
+    "This is your short-term memory, kept between turns, of what you asked and are waiting on: a question you put to the "
     "owner, or an async call or worker task whose result comes back later. Each entry holds whom you asked and what "
     "you will do with the answer, so a later turn knows why it is waiting. Everything the project itself tracks "
     "(steps of the plan, what people have promised to deliver, the project's deadlines, the decisions the owner has "
@@ -62,25 +62,35 @@ RECORD_FIRST_SENTENCE: Final[str] = (
     "after this turn, record it with awaiting_answers together with what you will do with the answer."
 )
 
-AWAITING_ANSWERS_EXPLAINED: Final[str] = (
+_EXPLAINED_HEAD: Final[str] = (
     "The list below holds the questions you put to the owner in this channel, and the calls and worker tasks you "
-    "started whose results come back in a later run. Each is listed as you recorded it with awaiting_answers: whom you asked, "
+    "started whose results come back in a later run. Each is listed as {how}: whom you asked, "
     "what you asked, and what you meant to do with the answer.\n\n"
+)
+_EXPLAINED_BODY: Final[str] = (
     "This is your own short-term memory between runs, kept so that you know why you are waiting. It is not the "
     "project's record: what the project tracks (its plan, what people have promised to deliver, the project's deadlines, "
     "the decisions the owner has taken) is in its files, which the fold writes from what the conversation says plainly, so saying it once in "
     "your reply is how it gets there; an entry here is swept and never reaches them.\n\n"
-    "An entry leaves this list only when the project's fold sweeps the log. The fold runs when the conversation "
+    "An entry leaves this list only when the project's fold sweeps it. The fold runs when the conversation "
     "pauses long enough for the project's cache to lapse, usually within a few hours. So an entry may already be "
     "answered in the conversation since it was recorded. Before you treat an entry as still open, or chase it, look "
     "at the conversation from its day on. When the answer is there, that entry needs nothing more from you; it stays "
     "listed until the fold sweeps it. Nobody removes an entry by a call, you included.\n\n"
     "When you tell the owner about one of these things, name it by what it is, never by its id."
 )
+AWAITING_ANSWERS_EXPLAINED: Final[str] = _EXPLAINED_HEAD.format(how="you recorded it with awaiting_answers") + _EXPLAINED_BODY
+_EXPLAINED_NO_TOOL: Final[str] = _EXPLAINED_HEAD.format(how="it was recorded") + _EXPLAINED_BODY
+
+AWAITING_ANSWERS_UNREADABLE: Final[str] = (
+    "The list could not be read in this run, so it may hold entries that are not shown here; what you asked earlier "
+    "is still in the conversation."
+)
 
 # Reasons the service passes to `refused` (besides those of `draft_from_args`) and to `check_not_set`.
-REASON_LOG_FULL: Final[str] = "the log already holds 20 open entries; the fold sweeps it when the conversation pauses"
-REASON_NOT_WRITTEN: Final[str] = "the log could not be written; try once more"
+REASON_LOG_FULL: Final[str] = (
+    "the awaiting-answers list already holds 20 open entries; the fold sweeps it when the conversation pauses")
+REASON_NOT_WRITTEN: Final[str] = "the awaiting-answers list could not be written; try once more"
 CHECK_REASON_NOTE_LIMIT: Final[str] = "the owner's reminders are at their limit"
 CHECK_REASON_NOTE_STORE: Final[str] = "the reminder store failed"
 
@@ -88,11 +98,16 @@ _REMINDER_PREFIX: Final[str] = "Check whether an answer came:"
 _REMINDER_MAX_WORDS: Final[int] = 25     # MAX_WORDS_PER_NOTE of firestore_agent_note_adapter.py
 
 
-def awaiting_answers_part_text(has_entries: bool) -> str:
-    """The keyed text of the turn-local part; the entry lines follow it, outside the key."""
+def awaiting_answers_part_text(has_entries: bool, *, can_record: bool = True, readable: bool = True) -> str:
+    """The keyed text of the turn-local part; the entry lines follow it, outside the key. `can_record`: the tool is
+    declared in this run (a generation whose stored prefix predates it has none, so the instruction to record is left
+    out). `readable` False: the read failed; the part says so and does not invite recording again."""
+    if not readable:
+        return f"{AWAITING_ANSWERS_TITLE}: {AWAITING_ANSWERS_UNREADABLE}"
+    record = f"\n{RECORD_FIRST_SENTENCE}" if can_record else ""
     if not has_entries:
-        return f"{AWAITING_ANSWERS_TITLE}: {AWAITING_ANSWERS_NONE_OPEN}\n{RECORD_FIRST_SENTENCE}"
-    return f"{AWAITING_ANSWERS_TITLE}\n{RECORD_FIRST_SENTENCE}\n{AWAITING_ANSWERS_EXPLAINED}"
+        return f"{AWAITING_ANSWERS_TITLE}: {AWAITING_ANSWERS_NONE_OPEN}{record}"
+    return f"{AWAITING_ANSWERS_TITLE}{record}\n{AWAITING_ANSWERS_EXPLAINED if can_record else _EXPLAINED_NO_TOOL}"
 
 
 def reminder_text(entry: AskEntry) -> str:
@@ -114,10 +129,10 @@ def reminder_instruction(entry: AskEntry) -> str:
     )
 
 
-def recorded_result(entry: AskEntry) -> str:
+def recorded_result(entry: AskEntry, check_set: bool = True) -> str:
     text = (f"Tool note: recorded as {entry.entry_id} in your awaiting-answers list. Later runs in this project list it until the "
             "fold sees it answered or no longer needed.")
-    if entry.check_on:
+    if entry.check_on and check_set:
         text += f" A check is set for the morning of {entry.check_on.isoformat()}."
     return text
 

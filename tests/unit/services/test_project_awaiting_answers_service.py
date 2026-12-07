@@ -129,8 +129,34 @@ async def test_settle_closes_two_entries_deletes_their_notes_and_a_repeat_change
     closed = await svc.settle(USER, SLUG, verdicts, fold_id="f1", close_rest=False)
     assert [e.entry_id for e in closed] == ["A1", "A2"] and len(notes.deleted) == 2 and notes.created == {}
     assert await svc.list_open(USER, SLUG) == []
-    assert await svc.settle(USER, SLUG, verdicts, fold_id="f1", close_rest=False) == []
+    assert await svc.settle(USER, SLUG, verdicts, fold_id="f2", close_rest=False) == []   # another fold: nothing
     assert len(notes.deleted) == 2
+
+
+async def test_a_partial_settle_re_applied_by_the_same_fold_deletes_the_reminder_it_missed(world):
+    store, notes, svc = world
+    await _two_with_checks(svc)
+    real_close = store.close
+
+    async def close_or_raise(user_id, slug, verdict, fold_id, now):
+        if verdict.entry_id == "A2":
+            raise RuntimeError("down")
+        return await real_close(user_id, slug, verdict, fold_id, now)
+    store.close = close_or_raise  # type: ignore[method-assign]
+    verdicts = [AskVerdict("A1", AskOutcome.ANSWERED), AskVerdict("A2", AskOutcome.ANSWERED)]
+    with pytest.raises(RuntimeError):
+        await svc.settle(USER, SLUG, verdicts, fold_id="f1", close_rest=False)
+    assert notes.deleted == []                                  # A1 closed, its reminder not yet deleted
+    store.close = real_close  # type: ignore[method-assign]
+    closed = await svc.settle(USER, SLUG, verdicts, fold_id="f1", close_rest=False)
+    assert [e.entry_id for e in closed] == ["A1", "A2"] and len(notes.deleted) == 2 and notes.created == {}
+
+
+async def test_the_receipt_drops_the_check_is_set_sentence_when_the_reminder_failed(world):
+    store, notes, svc = world
+    notes.create_error = ValueError("30 active notes")
+    line = await svc.record(USER, SLUG, {**ASK, "check_on": "2026-12-10"}, ZONE)
+    assert "A check is set" not in line and "could not be set" in line
 
 
 async def test_settle_skips_an_unknown_id(world):

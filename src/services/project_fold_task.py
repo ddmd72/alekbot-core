@@ -74,10 +74,10 @@ between fails the re-apply's base check like any other changed input.
 
 The awaiting-answers list. With the awaiting-answers list service set, `_fold` reads the open entries once after the session and gives them to the
 fold as the `awaiting_answers` block; a read that raises is logged as a WARNING and folds with no block and no sweep, since the
-log is not a project record and a fold never fails over it. The fold's `awaiting_answers_outcomes` live in its stored output.
+list is not a project record and a fold never fails over it. The fold's `awaiting_answers_outcomes` live in its stored output.
 After `log.md` landed and before the cut, the applier hands them to `settle` (a close fold also closes every entry left
 open); `settle` is idempotent, so a re-applied stored fold settles again as a no-op. A `settle` that raises is a retry
-(503): the next delivery re-applies from the stored output. Nothing of the log is written into the project's files.
+(503): the next delivery re-applies from the stored output. Nothing of the list is written into the project's files.
 
 One `[ProjectFold]` line per delivery (ids and counts, never file text).
 """
@@ -451,7 +451,8 @@ class ProjectFoldTask:
             fold_id=uuid.uuid4().hex, generation=state.generation, active_from_seq=max(seqs) + 1,
             kept_seqs=sorted(set(result.fold.keep)), output=result.output, stored_at=now,
             run_inputs=dict(live.generations), note_paths=list(fold_ctx.note_paths),
-            log_lines=list(application.log_lines), closing=closing is not None)
+            log_lines=list(application.log_lines), closing=closing is not None,
+            awaiting_answers_shown=[e.entry_id for e in ask_entries])
         try:
             stored = await self._store.save_pending_fold(run.user_id, run.slug, pending)
         except (ValueError, ProjectContentTooLarge) as e:
@@ -801,17 +802,26 @@ class _Applier:
         return FOLDED
 
     async def _settle_asks(self) -> None:
-        """The awaiting-answers list's sweep, once the files landed and before the cut: the fold's outcomes, and on a close fold every
-        entry left open. Idempotent in the service, so a re-apply is harmless; a raise asks for another delivery."""
-        t, fold = self.t, self.fold
-        if t._awaiting_answers is None or not (fold.awaiting_answers_outcomes or self.pending.closing):
+        """The awaiting-answers list's sweep, once the files landed and before the cut: the fold's outcomes (only those
+        naming an entry the fold was shown) and, on a close fold, every entry left open. Best effort: the list is not a
+        project record, so a settle that raises is a WARNING and never holds the cut back; the next fold sees the
+        entries still open and sweeps them."""
+        t, fold, pending = self.t, self.fold, self.pending
+        if t._awaiting_answers is None:
+            return
+        shown = set(pending.awaiting_answers_shown)
+        verdicts = [v for v in fold.awaiting_answers_outcomes if v.entry_id in shown]
+        if len(verdicts) != len(fold.awaiting_answers_outcomes):
+            logger.info("[ProjectFold] %s: %d awaiting-answers outcome(s) named an entry the fold was not shown; dropped",
+                        self.project.slug, len(fold.awaiting_answers_outcomes) - len(verdicts))
+        if not (verdicts or pending.closing):
             return
         try:
-            await t._awaiting_answers.settle(self.user_id, self.project.slug, fold.awaiting_answers_outcomes,
-                                    fold_id=self.pending.fold_id, close_rest=self.pending.closing)
+            await t._awaiting_answers.settle(self.user_id, self.project.slug, verdicts,
+                                             fold_id=pending.fold_id, close_rest=pending.closing)
         except Exception as e:
-            logger.error("[ProjectFold] %s: awaiting-answers list not settled: %s: %s", self.project.slug, type(e).__name__, e)
-            raise _Answer(RETRY, 503)
+            logger.warning("[ProjectFold] %s: awaiting-answers list not settled; the next fold sweeps it: %s: %s",
+                           self.project.slug, type(e).__name__, e)
 
     async def _prepare(self) -> None:
         t, pending = self.t, self.pending

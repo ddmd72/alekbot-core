@@ -1,6 +1,6 @@
 """The project's awaiting-answers list, as the run sees it: the `awaiting_answers` tool records an entry (and, with a check day, sets a project
 reminder naming it), the fold's step settles entries by content. Smart is the only writer; the bot never closes an
-entry. The log is the bot's short-term memory of what it started and waits on, never a project record.
+entry. The list is the bot's short-term memory of what it started and waits on, never a project record.
 
 Public interface:
     ProjectAwaitingAnswersService.record(user_id, slug, args, zone) -> str      # the tool result line
@@ -62,11 +62,10 @@ class ProjectAwaitingAnswersService:
             return refused(REASON_NOT_WRITTEN)
         if entry is None:
             return refused(REASON_LOG_FULL)
-        result = recorded_result(entry)
-        if entry.check_on is not None:
-            reason = await self._set_check(user_id, slug, entry, zone)
-            if reason:
-                result += check_not_set(entry.check_on, reason)
+        reason = await self._set_check(user_id, slug, entry, zone) if entry.check_on is not None else None
+        result = recorded_result(entry, check_set=reason is None)
+        if entry.check_on is not None and reason:
+            result += check_not_set(entry.check_on, reason)
         logger.info("[ProjectAwaitingAnswers] %s:%s recorded %s asked=%s check=%s", user_id[:8], slug, entry.entry_id,
                     entry.asked.value, entry.check_on.isoformat() if entry.check_on else "-")
         return result

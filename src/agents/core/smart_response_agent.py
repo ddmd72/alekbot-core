@@ -885,10 +885,21 @@ class SmartResponseAgent(BaseAgent):
             # The awaiting-answers list's part, on every project run, even with nothing open: the title, the record-first sentence and
             # the open entries. Turn-local, never stored; it sits after the turn note and the inbox, before the running
             # jobs, and the placed playbook cards (their own turn-local part, added last) follow all of them.
+            # A failed read (None) says so and does not invite recording again. The instruction to record is kept only
+            # when the tool is declared in this run: a generation whose stored prefix predates the tool has none until
+            # its next fold, so the part is rendered with the instruction here and re-rendered below once the prefix is
+            # known (`render_asks`).
+            asks_slot: Optional[Tuple[int, int]] = None
+
+            def render_asks(can_record: bool) -> str:
+                return keyed_header(
+                    awaiting_answers_part_text(bool(asks_open), can_record=can_record, readable=asks_open is not None),
+                    [f"- {entry_line(e)}" for e in (asks_open or [])], turn_key)
+
             if (project is not None and self._project_awaiting_answers is not None and clean_history
                     and clean_history[-1].role == "user"):
-                end_last_user_message(keyed_header(
-                    awaiting_answers_part_text(bool(asks_open)), [f"- {entry_line(e)}" for e in asks_open], turn_key))
+                end_last_user_message(render_asks(True))
+                asks_slot = (len(clean_history) - 1, len(clean_history[-1].parts) - 1)
 
             running = await self._load_running_jobs(prompt_user_id, message)
             if running:
@@ -926,6 +937,13 @@ class SmartResponseAgent(BaseAgent):
                                                            degraded=bool(failed_reads))
                 system_prompt, tools, response_schema = prefix.system_prompt, prefix.tool_list(), prefix.schema()
                 local_tools = self._prefix_local_tools(tools, local_tools, skills, clean_history)
+
+            if asks_slot is not None and AWAITING_ANSWERS_TOOL not in {t.get("name") for t in tools}:
+                message_at, part_at = asks_slot
+                holder = clean_history[message_at]
+                parts = list(holder.parts)
+                parts[part_at] = parts[part_at].model_copy(update={"text": render_asks(False)})
+                clean_history[message_at] = holder.model_copy(update={"parts": parts})
 
             pilot_hooks: Dict[str, Any] = {}
             if pilot is not None and pilot_trace is not None and project is not None:
@@ -1273,16 +1291,16 @@ class SmartResponseAgent(BaseAgent):
         view."""
         return cls._PROJECT_RESPONSE_SCHEMA if project_full else cls._RESPONSE_SCHEMA
 
-    async def _open_asks(self, user_id: Optional[str], project: Any) -> List[AskEntry]:
-        """The project's open awaiting-answers entries; none without a project or the service; a failed read is an empty list."""
+    async def _open_asks(self, user_id: Optional[str], project: Any) -> Optional[List[AskEntry]]:
+        """The project's open awaiting-answers entries; [] without a project or the service; None when the read fails."""
         if project is None or self._project_awaiting_answers is None or not user_id:
             return []
         try:
             return await self._project_awaiting_answers.list_open(user_id, project.slug)
         except Exception as e:
-            logger.warning("[SmartResponseAgent] awaiting-answers list unreadable; part rendered empty: %s: %s",
+            logger.warning("[SmartResponseAgent] awaiting-answers list unreadable; part says so: %s: %s",
                            type(e).__name__, e)
-            return []
+            return None
 
     async def _load_running_jobs(self, user_id: Optional[str], message: AgentMessage) -> list:
         """The user's other long turns still running. A registry failure means none."""

@@ -61,3 +61,15 @@ def test_the_log_has_no_outside_party():
 
 def test_the_refusal_prefix():
     assert t.refused("x") == "Tool error: nothing was recorded: x"
+
+
+def test_the_part_variants_keep_the_instruction_only_where_the_tool_is_declared_and_the_read_worked():
+    from src.domain.project_awaiting_answers_texts import (
+        AWAITING_ANSWERS_UNREADABLE, RECORD_FIRST_SENTENCE, awaiting_answers_part_text,
+    )
+    assert RECORD_FIRST_SENTENCE in awaiting_answers_part_text(True) and RECORD_FIRST_SENTENCE in awaiting_answers_part_text(False)
+    without = awaiting_answers_part_text(True, can_record=False)
+    assert RECORD_FIRST_SENTENCE not in without and "recorded it with awaiting_answers" not in without
+    assert RECORD_FIRST_SENTENCE not in awaiting_answers_part_text(False, can_record=False)
+    unreadable = awaiting_answers_part_text(False, readable=False)
+    assert AWAITING_ANSWERS_UNREADABLE in unreadable and RECORD_FIRST_SENTENCE not in unreadable

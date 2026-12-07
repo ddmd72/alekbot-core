@@ -30,4 +30,4 @@ class ProjectAwaitingAnswersPort(ABC):
     async def close(self, user_id: str, slug: str, verdict: AskVerdict, fold_id: str,
                     now: datetime) -> Optional[AskEntry]:
         """In one transaction: the entry, while open, becomes closed with the verdict's outcome and note and is
-        returned. None when it is not there or is already closed (a re-applied fold closes nothing twice)."""
+        returned. None when it is not there or was closed by another fold. An entry this same fold (`fold_id`) already closed is returned as it stands, so a re-applied fold can finish what a partial apply left (deleting the check reminder)."""

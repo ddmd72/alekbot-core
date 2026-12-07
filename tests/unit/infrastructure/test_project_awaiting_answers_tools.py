@@ -27,4 +27,4 @@ async def test_an_exception_gives_the_pinned_error_line():
         raise RuntimeError("down")
     result = await make_awaiting_answers_handler(boom)(ToolCall(name="awaiting_answers", args={}))
     assert result.failed is True
-    assert result.result_str == "Tool error: nothing was recorded: the log could not be written; try once more"
+    assert result.result_str == "Tool error: nothing was recorded: the awaiting-answers list could not be written; try once more"

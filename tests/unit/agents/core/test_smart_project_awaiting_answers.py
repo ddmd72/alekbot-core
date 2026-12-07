@@ -11,12 +11,14 @@ from src.domain.agent import AgentStatus
 from src.domain.long_turn import LongTurnRecord
 from src.domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, project_session_id
 from src.domain.project_awaiting_answers_texts import (
-    AWAITING_ANSWERS_EXPLAINED, AWAITING_ANSWERS_NONE_OPEN, AWAITING_ANSWERS_TITLE, RECORD_FIRST_SENTENCE,
+    AWAITING_ANSWERS_EXPLAINED, AWAITING_ANSWERS_NONE_OPEN, AWAITING_ANSWERS_TITLE, AWAITING_ANSWERS_UNREADABLE,
+    RECORD_FIRST_SENTENCE,
 )
 from src.domain.project_inbox import PROJECT_INBOX_KEY, items_to_context
 from src.domain.system_fingerprint import wrap_system
 from src.domain.turn_clock import RUNNING_JOBS_HEADER
 from src.services.project_awaiting_answers_service import ProjectAwaitingAnswersService
+from src.services.project_prompt_service import ProjectPromptService
 from tests.support.fake_project_awaiting_answers import FakeProjectAwaitingAnswers
 from tests.support.project_inbox_items import inbox_item
 from tests.support.scripted_llm import ScriptedLLM, tool_results, tools
@@ -132,11 +134,51 @@ async def test_a_main_chat_turn_declares_no_awaiting_answers_and_no_part(world):
     assert not any(AWAITING_ANSWERS_TITLE in t for m in request.messages for t in _texts(m))
 
 
-async def test_a_failing_read_renders_the_empty_part_and_the_turn_runs(world):
+async def test_a_failing_read_says_the_list_could_not_be_read_and_does_not_invite_recording(world):
     svc = await _service(1)
     svc.list_open = AsyncMock(side_effect=RuntimeError("down"))  # type: ignore[method-assign]
     request, _ = await _turn(world, svc)
-    assert _part(request) == wrap_system(f"{AWAITING_ANSWERS_TITLE}: {AWAITING_ANSWERS_NONE_OPEN}\n{RECORD_FIRST_SENTENCE}", KEY)
+    assert _part(request) == wrap_system(f"{AWAITING_ANSWERS_TITLE}: {AWAITING_ANSWERS_UNREADABLE}", KEY)
+    assert RECORD_FIRST_SENTENCE not in _part(request) and AWAITING_ANSWERS_NONE_OPEN not in _part(request)
+
+
+async def _turn_on_a_prefix_without_the_tool(world, svc):
+    """A generation whose stored prefix predates the tool: its first request (no service) stored the prefix, and the
+    next one (an account read failed, so the stored prefix of the same base key is sent) keeps it."""
+    from src.services.project_prefix_service import ProjectPrefixService
+
+    class _Degraded(ProjectPrefixService):
+        async def prefix_for(self, user_id, slug, candidate, *, degraded=False):
+            return await super().prefix_for(user_id, slug, candidate, degraded=True)
+
+    world.prompts = ProjectPromptService(world.store, world.workspace, nonce_key=b"k" * 32,
+                                         prefixes=ProjectPrefixService(world.store))
+    old, _ = await _turn(world, None)
+    assert "awaiting_answers" not in [t["name"] for t in old.tools]
+    world.prompts = ProjectPromptService(world.store, world.workspace, nonce_key=b"k" * 32,
+                                         prefixes=_Degraded(world.store))
+    return await _turn(world, svc)
+
+
+async def test_a_prefix_without_the_tool_renders_the_list_without_the_instruction_to_record(world):
+    request, _ = await _turn_on_a_prefix_without_the_tool(world, await _service(2))
+    text = _part(request)
+    assert "awaiting_answers" not in [t["name"] for t in request.tools]
+    assert RECORD_FIRST_SENTENCE not in text and "recorded it with awaiting_answers" not in text
+    assert "- A1 · asked owner" in text and "- A2 · asked async-call" in text
+
+
+async def test_a_prefix_without_the_tool_and_an_empty_list_shows_only_title_and_none_open(world):
+    request, _ = await _turn_on_a_prefix_without_the_tool(world, await _service(0))
+    assert _part(request) == wrap_system(f"{AWAITING_ANSWERS_TITLE}: {AWAITING_ANSWERS_NONE_OPEN}", KEY)
+
+
+async def test_a_prefix_with_the_tool_keeps_the_instruction(world):
+    from src.services.project_prefix_service import ProjectPrefixService
+    world.prompts = ProjectPromptService(world.store, world.workspace, nonce_key=b"k" * 32,
+                                         prefixes=ProjectPrefixService(world.store))
+    request, _ = await _turn(world, await _service(0))
+    assert "awaiting_answers" in [t["name"] for t in request.tools] and RECORD_FIRST_SENTENCE in _part(request)
 
 
 async def test_a_record_call_reaches_the_store_with_the_owners_zone_and_day(world):

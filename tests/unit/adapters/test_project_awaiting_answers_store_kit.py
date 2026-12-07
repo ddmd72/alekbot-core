@@ -85,6 +85,13 @@ async def test_close_is_idempotent_and_a_missing_entry_closes_nothing(kit):
     assert await kit.log.close("u1", SLUG, AskVerdict("A9", AskOutcome.ANSWERED), "fold-1", T0) is None
 
 
+async def test_the_same_fold_closing_again_gets_its_own_close_back_and_changes_nothing(kit):
+    await kit.record(1)
+    first = await kit.log.close("u1", SLUG, AskVerdict("A1", AskOutcome.ANSWERED), "fold-1", T0)
+    again = await kit.log.close("u1", SLUG, AskVerdict("A1", AskOutcome.NOT_NEEDED), "fold-1", T0)
+    assert again == first and kit.docs()["A1"]["outcome"] == "answered"
+
+
 async def test_set_reminder_on_an_open_entry_only(kit):
     await kit.record(2)
     assert await kit.log.set_reminder("u1", SLUG, "A1", "note-1") is True
