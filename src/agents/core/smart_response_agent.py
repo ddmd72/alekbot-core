@@ -907,10 +907,16 @@ class SmartResponseAgent(BaseAgent):
                 # The pilot's pointed bodies ride this run as its last turn-local part, never stored (the stored tool
                 # activity below holds only real tool calls); a recurring moment is placed again in its run.
                 workspace_handler = (local_tools or {}).get(WORKSPACE_TOOL)
-                placement = await pilot.place(
-                    workspace_handler, [*pilot_trace.note_pointers, *pilot_trace.event_pointers], pilot_trace)
-                if placement.text and clean_history and clean_history[-1].role == "user":
-                    end_last_user_message(wrap_system(placement.text, turn_key))
+                pointed = [*pilot_trace.note_pointers, *pilot_trace.event_pointers]
+                if clean_history and clean_history[-1].role == "user":
+                    placement = await pilot.place(workspace_handler, pointed, pilot_trace)
+                    if placement.text:
+                        end_last_user_message(wrap_system(placement.text, turn_key))
+                elif pointed:
+                    # Like every other turn-local part, the body needs the user's message last. Nothing is placed (and
+                    # so nothing recorded as placed), so a later in-run placement of the same entry is not suppressed.
+                    logger.warning("[SmartResponseAgent] pilot bodies not attached: the history does not end with a "
+                                   "user message project=%s pointed=%d", project.slug, len(pointed))
                 trace, guided = pilot_trace, pilot
 
                 async def result_guidance(tc: Any, tr: Any) -> Any:

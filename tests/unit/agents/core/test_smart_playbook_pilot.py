@@ -603,6 +603,25 @@ class TestPlacedBodiesRideTheRunOnly:
         activity = world.responses[0].metadata[TOOL_ACTIVITY_METADATA_KEY]
         assert "felt price" in activity and "<delegated-result>" not in activity
 
+    async def test_a_history_not_ending_with_a_user_message_places_nothing_and_suppresses_no_later_placement(
+            self, monkeypatch, caplog):
+        original = SmartResponseAgent._sanitize_tool_history
+
+        def ending_with_model(self, history):
+            from src.domain.llm import Message, MessagePart
+            return [*original(self, history), Message(role="model", parts=[MessagePart(text="earlier")])]
+
+        monkeypatch.setattr(SmartResponseAgent, "_sanitize_tool_history", ending_with_model)
+        world = await _world()
+        world.scripts.append([tools(("delegate_to_specialist", {"intent": "search_web", "query": "felt price"})),
+                              DELIVER])
+        with caplog.at_level("WARNING"):
+            await world.owner_turn(OWN[2])
+        first, second = world.llms[0].requests[0], world.llms[0].requests[1]
+        assert _placed_parts(first) == [] and world.traces[0].placed == [DELEGATED]
+        assert len([r for r in caplog.records if "pilot bodies not attached" in r.getMessage()]) == 1
+        assert "<delegated-result>" in second.messages[-1].parts[-1].text   # the in-run placement still happens
+
     async def test_the_bots_own_view_of_an_entry_stays_in_the_stored_activity(self):
         world = await _world(entries=())
         world.scripts.append([tools(("workspace", {"command": "view", "path": GOAL})), DELIVER])
