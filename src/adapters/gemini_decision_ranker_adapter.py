@@ -12,7 +12,7 @@ answers (the calibration data), and one `llm.call` span carries the timing. None
 text itself is never logged.
 
 Public interface:
-    GeminiDecisionRankerAdapter(api_key, *, prompt_content_store=None, timeout_s=3.0, client=None)
+    GeminiDecisionRankerAdapter(api_key, *, prompt_content_store=None, timeout_s=10.0, client=None)
         .rank(user_id, account_id, request) -> RankingResult
 """
 from __future__ import annotations
@@ -75,7 +75,7 @@ _NO_LEDGER_WARNING = _NoUsageLog()
 class GeminiDecisionRankerAdapter(RankerPort):
 
     def __init__(self, api_key: str, *, prompt_content_store: Optional[PromptContentStore] = None,
-                 timeout_s: float = 3.0, client: Any = None) -> None:
+                 timeout_s: float = 10.0, client: Any = None) -> None:
         """`client` is for tests only: a stand-in for the `genai.Client` the key would build."""
         if client is None:
             if not api_key:

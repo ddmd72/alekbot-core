@@ -931,7 +931,7 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   `Project.description` as its purpose (read fresh on each load, `ProjectPromptContext.title/description`); a project
   without a description is ranked on its type alone (logged once). The `work` and `case` types are contour types without
   modes.
-  **Failure** places nothing: the call has a 3 s timeout, no retry (SDK retries off), and any error or an unavailable
+  **Failure** places nothing: the call has a 10 s timeout, no retry (SDK retries off), and any error or an unavailable
   engine is recorded as the trace failure `ranking` and the turn runs on. **Cost:** the call's input tokens go to the
   turn's ledger (input only, output is free) and one `prompt_content` row is written per valid call (calibration data);
   the model is not "the model that ran the turn" (`EMBEDDING_MODELS`).
