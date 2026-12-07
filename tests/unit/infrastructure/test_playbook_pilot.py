@@ -1112,3 +1112,108 @@ class TestModeInForce:
         assert lines == [f"[PlaybookPilot] no mode project={SLUG}: an unmigrated record; only moments open to every "
                          "goal mode reach it"]
         assert ranker.calls[0]["contours"] == [SHED]
+
+
+# -- lean cards (owner, 2026-12-07): run-start picks are placed, in-run picks are pointed, each with its relevance -------
+
+from src.domain.moment_pointer import (  # noqa: E402
+    IN_RUN_PICKS_HEADER, IN_RUN_POINTED_SENTENCE, RANKED_PICKS_HEADER, relevance_labels,
+)
+from src.domain.playbook import POINTER_LINE  # noqa: E402
+from src.infrastructure.agent_manifest import ALL_DESCRIPTORS, Intent  # noqa: E402
+from src.infrastructure.playbook_tool_inputs import result_natures_by_intent  # noqa: E402
+
+_REAL_NATURES = result_natures_by_intent(ALL_DESCRIPTORS)
+
+
+def _anchor_of(chain) -> str:
+    return POINTER_LINE.format(tag=chain.moment.tag, path=chain.moment.path)
+
+
+class TestLeanCards:
+    async def test_run_start_places_every_pick_and_labels_it_with_its_relevance(self):
+        ranker = Ranker(ChainSelection(chains=tuple(_chains()[:3])))
+        pilot = _result_pilot(ranker)
+        trace = await _begin_ranked(pilot)
+        await pilot.select(trace, OWNER_MESSAGE, account_id="a")
+        chains = list(ranker.answer.chains)
+        lines = trace.note_block.split("\n")
+        assert lines[0] == RANKED_PICKS_HEADER
+        for index, chain in enumerate(chains):
+            assert lines[1 + index].endswith(f" · relevance: {index + 1} of 3 — {_anchor_of(chain)}")
+        placement = await pilot.place(_handler(MOMENT_TREE), trace.note_pointers, trace)
+        assert placement.text == render_placed_entries(await _views([c.moment.path for c in chains], MOMENT_TREE))
+
+    async def test_an_in_run_pick_rides_the_field_as_its_when_line_and_path_and_its_text_is_not_placed(self):
+        result = Ranker()
+        pilot = _result_pilot(result=result)
+        trace = await _begin_ranked(pilot)
+        guidance, notes = await pilot.result_guidance(trace, _handler(MOMENT_TREE), _delegate_call(),
+                                                      _delegate_result())
+        chains = list(result.answer.chains)
+        assert len({c.moment.path for c in chains}) == 2
+        for chain, label in zip(chains, relevance_labels(chains)):
+            assert f" · {label} — When: {chain.moment.when} — {chain.moment.path}" in guidance
+            assert f"<{chain.moment.tag}>" not in guidance
+        assert IN_RUN_PICKS_HEADER in guidance and IN_RUN_POINTED_SENTENCE in guidance
+        assert RANKED_PICKS_HEADER not in guidance
+        assert notes == [render_placed_entries(await _views([_SPECIALIST], MOMENT_TREE))]   # the event's body only
+        assert trace.placed == [_SPECIALIST] and trace.already_placed == []
+        assert trace.guidance == [("drive", [_SPECIALIST, *(c.moment.path for c in chains)])]
+
+    async def test_an_in_run_pick_whose_text_the_run_placed_keeps_the_anchor_and_is_not_placed_again(self):
+        chain = _chains()[0]
+        pilot = _result_pilot(result=Ranker(ChainSelection(chains=(chain,))), event_pointers={})
+        handler = _handler(MOMENT_TREE)
+        trace = await _begin_ranked(pilot)
+        await pilot.place(handler, [chain.moment.path], trace)          # placed earlier in the run
+        guidance, notes = await pilot.result_guidance(trace, handler, _delegate_call(), _delegate_result())
+        assert notes == []
+        assert guidance.split("\n")[:2] == [
+            IN_RUN_PICKS_HEADER, f"`Garden shed` (goal) · owner message · "
+            f"{chain.moment.name.moment.replace('-', ' ')} · relevance: 1 of 1 — {_anchor_of(chain)}"]
+        assert IN_RUN_POINTED_SENTENCE not in guidance and "When: " not in guidance
+        assert trace.placed == [chain.moment.path] and trace.already_placed == [chain.moment.path]
+
+    async def test_each_in_run_call_numbers_its_own_cards(self):
+        chains = _chains()[:3]
+        answers = iter([ChainSelection(chains=tuple(chains[:2])), ChainSelection(chains=(chains[2],))])
+
+        async def ranker(**_: Any) -> ChainSelection:
+            return next(answers)
+        pilot = _result_pilot(result=ranker)
+        trace = await _begin_ranked(pilot)
+        handler = _handler(MOMENT_TREE)
+        first, _ = await pilot.result_guidance(trace, handler, _delegate_call(), _delegate_result("one"))
+        second, _ = await pilot.result_guidance(trace, handler, _delegate_call(), _delegate_result("two"))
+        assert f"relevance: 1 of 2 — When: {chains[0].moment.when}" in first
+        assert f"relevance: 2 of 2 — When: {chains[1].moment.when}" in first
+        assert f"relevance: 1 of 1 — When: {chains[2].moment.when}" in second
+        assert trace.placed == [_SPECIALIST]
+
+
+class TestTheTaskQueueIsNotRanked:
+    """The queue's own writes and acknowledgements are no decision input; a worker's result still is, in its own run."""
+
+    async def test_a_task_queue_result_makes_no_ranking_call(self):
+        ranker = Ranker()
+        pilot = _ranked(Ranker(ChainSelection()), result_ranker=ranker, result_natures=_REAL_NATURES)
+        trace = await _begin_ranked(pilot)
+        guidance, _ = await pilot.result_guidance(
+            trace, _handler(MOMENT_TREE), _delegate_call(Intent.WORK_WITH_EXTERNAL_TASKS),
+            _delegate_result("Task t-1 (roofing felt prices) waits for the owner's confirmation."))
+        assert ranker.calls == [] and trace.inputs_ranked == []
+        assert guidance == render_pointer_block([pilot.playbook.get(_SPECIALIST)])   # the event entry, no ranked line
+
+    async def test_a_workers_result_still_ranks_in_the_run_it_starts(self):
+        ranker = Ranker()
+        pilot = _ranked(Ranker(ChainSelection()), result_ranker=ranker, result_natures=_REAL_NATURES)
+        trace = await _begin_ranked(pilot, owner=False, origin=WORKER_RESULT_RUN_ORIGIN)
+        assert trace.event_pointers == [WORKER_EVENT]
+        await pilot.rank_run_start(trace, "[System: the felt prices task is done]", {}, account_id="a")
+        call = ToolCall(name="workspace", args={"command": "view", "path": "scratch/inbox/felt-prices.md"})
+        guidance, _ = await pilot.result_guidance(trace, _handler(MOMENT_TREE), call,
+                                                  ToolResult(name="workspace", result_str="Roofing felt: 4 offers."))
+        (seen,) = ranker.calls
+        assert seen["piece"].value == "worker-result" and seen["piece"].text == "Roofing felt: 4 offers."
+        assert guidance and IN_RUN_PICKS_HEADER in guidance and trace.inputs_ranked == ["tool_result:worker-result"]

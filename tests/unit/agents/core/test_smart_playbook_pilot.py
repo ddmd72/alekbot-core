@@ -546,6 +546,22 @@ class TestRankedRunStart:
         assert not note.turn_local and _viewed(second) == []
         assert result.ledger_open == [True] and result.calls[0]["piece"].value == "web-search"
 
+    async def test_an_in_run_pick_reaches_the_tool_turn_as_a_pointer_and_only_the_event_body_is_placed(self):
+        chain = SHED_CHAINS[0]
+        world = await _RankedResultWorld(_Ranker([]), _SpyRanker([chain])).create()
+        world.scripts.append([tools(("delegate_to_specialist", {"intent": "search_web", "query": "felt price"})),
+                              DELIVER])
+        await world.owner_turn(OWN[2])
+        second = world.llms[0].requests[1]
+        [response] = [p.tool_response["response"] for m in second.messages for p in m.parts
+                      if p.tool_response and p.tool_response["name"] == "delegate_to_specialist"]
+        assert (f" · relevance: 1 of 1 — When: {chain.moment.when} — {chain.moment.path}"
+                in response["guidance"])
+        note = second.messages[-1].parts[-1]                         # the fixed event's body alone
+        assert note.text == wrap_system(await _bodies(list(MOMENT_EVENT_POINTERS[PlaybookEvent.DELEGATED_RESULT]),
+                                                      MOMENT_TREE), _run_key(world.llms[0].requests[0]))
+        assert f"<{chain.moment.tag}>" not in "".join(p.text or "" for m in second.messages for p in m.parts)
+
 
 
 def _placed_parts(request) -> List[Any]:
