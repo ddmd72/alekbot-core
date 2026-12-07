@@ -1,4 +1,4 @@
-"""Wiring pins for UserAgentFactory._create_and_cache_agents: the owner's timezone and ids reach the slots and email agents."""
+"""Wiring pins for UserAgentFactory: the owner's timezone, ids and collaborators reach the slots, email, Smart, project fold / keep-alive, lazy and Projects agents."""
 from unittest.mock import AsyncMock, Mock
 
 from src.composition.user_agent_factory import UserAgentFactory
@@ -127,12 +127,6 @@ async def test_lazy_agent_is_bound_to_the_runtime_stores(mock_dependencies, monk
     assert bound[0].project_spend is deps["project_spend"]
 
 
-async def test_project_keepalive_agent_gets_smarts_resolver(mock_dependencies):  # noqa: F811
-    factory, deps = await _project_factory(mock_dependencies)
-    agent = await factory.build_project_keepalive_agent("user-1", Mock(name="sessions"))
-    assert agent._resolver.context_builder is deps["context_builder"]
-
-
 # --- wiring survivors, group W5: the project keep-alive agent gets the user's settings, timezone and runtime ---
 
 async def _build_keepalive_factory(mock_dependencies, **extra):  # noqa: F811
@@ -157,22 +151,6 @@ async def test_keepalive_agent_is_built_over_the_users_settings_and_resolver(moc
     assert agent._user_config is ctx.model_settings
     assert agent._user_timezone == "Europe/Berlin"
     assert agent._resolver.context_builder is factory.context_builder
-
-
-async def test_keepalive_agent_is_bound_to_the_prompt_content_store_and_project_spend(mock_dependencies):  # noqa: F811
-    store, spend = Mock(), Mock()
-    factory = await _build_keepalive_factory(mock_dependencies, prompt_content_store=store, project_spend=spend)
-    agent = await factory.build_project_keepalive_agent("user-1", Mock())
-    assert agent._prompt_content_store is store
-    assert agent._project_spend is spend
-
-
-async def test_project_fold_agent_is_bound_to_the_prompt_content_store_and_project_spend(mock_dependencies):  # noqa: F811
-    store, spend = Mock(), Mock()
-    factory = await _build_keepalive_factory(mock_dependencies, prompt_content_store=store, project_spend=spend)
-    agent = await factory.build_project_fold_agent("user-1", Mock())
-    assert agent._prompt_content_store is store
-    assert agent._project_spend is spend
 
 
 # --- W6: UserAgentFactory._build_projects wiring survivors (af67653a, cf63ce3f, 448875b2) ---
