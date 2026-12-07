@@ -4,8 +4,10 @@ U4, U8). Smart holds one only when the pilot is on (`PROJECT_PLAYBOOK_PILOT`, co
 A turn under the pilot:
 1. `begin` records the run and the code events it sees (U8): a worker's result (the run `notify` starts for a final
    external task, `WORKER_RESULT_RUN_ORIGIN`) and the first run after a fold (with a generation reader: read from the stored
-   session; else a higher generation than this process last saw for the project). Each event points to its entries (`EVENT_POINTERS`); they ride the TurnEvent header (Smart's
-   `_with_turn_event`).
+   session; else a higher generation than this process last saw for the project); with the stored session also a new
+   project's first owner run and the owner's return after `OWNER_RETURN_GAP_DAYS`, and a run that takes in
+   `MANY_ITEMS_MIN` outside items (`run_events.events_for_run` decides from the facts `begin` gathers). Each event
+   points to its entries (`EVENT_POINTERS`); they ride the TurnEvent header (Smart's `_with_turn_event`).
 2. `select` (the owner's turn only) runs ONE selector call over the groups, `common/` and the project's type folder,
    on the owner's message, the bot's last reply and the generation's earlier turns (`history_reader`); the chosen entries ride the keyed turn note.
 3. `place` renders each pointed entry the run has not placed yet, through the same handler a model's `view` reaches,
@@ -23,8 +25,9 @@ placed, and the trace lists it.
 from __future__ import annotations
 
 import asyncio
+import os
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from ..domain.chain_ranking_texts import ContourState
@@ -32,7 +35,7 @@ from ..domain.chain_selection import ChainSelection, chain_identity
 from ..domain.exceptions import PlaybookError
 from ..domain.llm import ToolCall
 from ..domain.playbook import (
-    EVENT_POINTERS, PLAYBOOK_ROOT, WORKER_RESULT_RUN_ORIGIN, Playbook, PlaybookEvent, PlaybookFile, PlaybookGeneration, PlaybookHistoryTurn, PlaybookPlacement,
+    EVENT_POINTERS, PLAYBOOK_ROOT, Playbook, PlaybookEvent, PlaybookFile, PlaybookGeneration, PlaybookHistoryTurn, PlaybookPlacement,
     POINTER_LINE, SELECTOR_POINTER_LINE, PlaybookTrace, relative_path, render_placed_entries, render_pointer_block, render_selector_group, selector_choices,
 )
 from ..domain.moment_cut import Contour
@@ -41,7 +44,10 @@ from ..domain.moment_pointer import render_chain_pointers
 from ..domain.moment_vocabulary import MODE_DIMENSION, ContourType
 from ..domain.ranking import ConversationTurn
 from ..domain.result_nature import ResultNature
-from ..domain.run_inputs import InputShape, RunInput
+from ..domain.run_events import (
+    DEFAULT_MANY_ITEMS_MIN, DEFAULT_OWNER_RETURN_GAP_DAYS, RunEventFacts, events_for_run,
+)
+from ..domain.run_inputs import InputShape, RunInput, outside_item_count
 from ..domain.run_start_pieces import run_start_pieces
 from ..domain.workspace import WORKSPACE_TOOL
 from ..utils.logger import logger
@@ -67,10 +73,29 @@ PlaybookRanker = Callable[..., Awaitable[ChainSelection]]
 ResultRanker = Callable[..., Awaitable[ChainSelection]]
 PlaybookSlicer = Callable[[Sequence[Contour]], Playbook]
 _COMMON_GROUP = PLAYBOOK_ROOT + "common/"
+# The event thresholds: optional knobs, read on each run (`_knob`); unset or not a positive integer: the default.
+OWNER_RETURN_GAP_DAYS_ENV = "OWNER_RETURN_GAP_DAYS"
+MANY_ITEMS_MIN_ENV = "MANY_ITEMS_MIN"
 
 
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _knob(name: str, default: int) -> int:
+    """A positive integer knob read at its call site; unset, blank or invalid gives `default` (an invalid value is
+    logged)."""
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        value = 0
+    if value < 1:
+        logger.warning("[PlaybookPilot] %s=%r is not a positive integer; using %d", name, raw, default)
+        return default
+    return value
 
 
 @dataclass
@@ -145,20 +170,28 @@ class PlaybookPilot:
 
     async def begin(self, *, user_id: str, slug: str, project_type: str, generation: int, run_origin: str,
                     owner_turn: bool, title: Optional[str] = None,
-                    description: Optional[str] = None, mode: Optional[str] = None) -> PlaybookTrace:
+                    description: Optional[str] = None, mode: Optional[str] = None,
+                    context: Optional[Mapping[str, Any]] = None) -> PlaybookTrace:
         """The turn's trace, with the code events it sees and their pointers (U8); `title` and `description` are the
         project's owner-saved names, which name and describe its contour to the ranker; `mode` is the mode in force now
-        (the record's current one), which the contour carries so `_for_<mode>` moments reach the run."""
+        (the record's current one), which the contour carries so `_for_<mode>` moments reach the run; `context` is the
+        run's context, whose outside items the many-items event counts. The events are decided by
+        `run_events.events_for_run` from the facts gathered here."""
         trace = PlaybookTrace(at=self._clock(), user_id=user_id, slug=slug, project_type=project_type,
                               generation=generation, run_origin=run_origin, owner_turn=owner_turn,
                               title=title, description=description, mode=mode)
         async with self._shared.lock:
             seen = self._shared.seen_generation.get((user_id, slug))
-        events: List[PlaybookEvent] = []
-        if run_origin == WORKER_RESULT_RUN_ORIGIN:
-            events.append(PlaybookEvent.WORKER_RESULT)
-        if await self._after_fold(trace, seen):
-            events.append(PlaybookEvent.FOLD)
+        read = await self._read_generation(trace)
+        facts = RunEventFacts(
+            run_origin=run_origin, owner_turn=owner_turn, generation=generation, now=trace.at,
+            after_fold=read.after_fold if read is not None else (seen is not None and generation > seen),
+            owner_turn_stored=read.owner_turn_stored if read is not None else None,
+            last_owner_turn_at=read.last_owner_turn_at if read is not None else None,
+            outside_items=outside_item_count(owner_turn=owner_turn, context=context or {}))
+        events = events_for_run(facts, owner_return_gap=timedelta(days=_knob(OWNER_RETURN_GAP_DAYS_ENV,
+                                                                             DEFAULT_OWNER_RETURN_GAP_DAYS)),
+                                many_items_min=_knob(MANY_ITEMS_MIN_ENV, DEFAULT_MANY_ITEMS_MIN))
         trace.events.extend(event.value for event in events)
         pointed = [p for event in events for p in self._event_pointers.get(event, ())]
         trace.event_pointers.extend(self._kept(trace, list(dict.fromkeys(pointed))))
@@ -424,30 +457,30 @@ class PlaybookPilot:
                 trace.selected[group] = [p for p in paths if relative_path(p) in group_choices]
         return paths
 
-    async def _after_fold(self, trace: PlaybookTrace, seen: Optional[int]) -> bool:
-        """Whether this is the first run after a fold. With a generation reader: from storage (one read, whose turns
-        `_history` reuses); a failed read falls back to the process-memory rule, which is also the rule without a
-        reader (a generation above the last this process saw)."""
-        if self._generation_reader is not None:
-            try:
-                read = await self._generation_reader(trace.user_id, trace.slug)
-            except Exception as e:
-                read = None
-                logger.warning("[PlaybookPilot] generation read failed; fold from process memory: %s: %s",
-                               type(e).__name__, e)
-            else:
-                if read is None:
-                    logger.warning("[PlaybookPilot] generation read failed; fold from process memory: project gone")
-            if read is not None:
-                trace.history_turns = list(read.turns)
-                trace.kept_lead = read.kept_lead
-                if read.state_text.strip():
-                    at = read.folded_at
-                    trace.state_text = read.state_text
-                    if at is not None:
-                        trace.folded_on = (at.astimezone(timezone.utc) if at.tzinfo is not None else at).date()
-                return read.after_fold
-        return seen is not None and trace.generation > seen
+    async def _read_generation(self, trace: PlaybookTrace) -> Optional[PlaybookGeneration]:
+        """The run's one read of the stored generation (its turns `_history` reuses, the state the ranker reads, the
+        facts the events read); None without a generation reader or when the read fails. Without it the fold is
+        decided by the process-memory rule (a generation above the last this process saw), and the events that need
+        storage (project opened, owner returns) do not fire."""
+        if self._generation_reader is None:
+            return None
+        try:
+            read = await self._generation_reader(trace.user_id, trace.slug)
+        except Exception as e:
+            logger.warning("[PlaybookPilot] generation read failed; fold from process memory: %s: %s",
+                           type(e).__name__, e)
+            return None
+        if read is None:
+            logger.warning("[PlaybookPilot] generation read failed; fold from process memory: project gone")
+            return None
+        trace.history_turns = list(read.turns)
+        trace.kept_lead = read.kept_lead
+        if read.state_text.strip():
+            at = read.folded_at
+            trace.state_text = read.state_text
+            if at is not None:
+                trace.folded_on = (at.astimezone(timezone.utc) if at.tzinfo is not None else at).date()
+        return read
 
     async def _history(self, trace: PlaybookTrace) -> List[PlaybookHistoryTurn]:
         """The current generation's earlier turns for the selector; empty without a reader or when the read fails.

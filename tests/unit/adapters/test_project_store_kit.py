@@ -303,6 +303,25 @@ async def test_each_cut_writes_the_next_generations_thread_and_a_cut_without_one
     assert (await kit.store.load_session("u1", "demo-project")).project.session.thread == ""
 
 
+async def test_the_finished_owner_mark_outlives_a_cut_and_only_an_owner_turn_moves_it(kit):
+    """The start mark of the latest stored owner turn is the project's, not the generation's: the playbook pilot reads
+    it as the owner's last message across generations (the owner-returns event). A cut keeps it, and after the cut
+    a member or background append leaves it while the next owner turn moves it."""
+    await _three_turns(kit)
+    require(await kit.store.save_pending_fold("u1", "demo-project", _fold("u1:demo-project:0", [], 4)) is not None,
+            "the fold is stored")
+    require(await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id="u1:demo-project:0", expected_generation=0, active_from_seq=4)) is True, "the cut committed")
+    assert kit.records[REC]["session"]["last_finished_owner_turn_started_at"] == T0
+    await kit.store.append_turn("u1", "demo-project", _member(), "turn-4")
+    await kit.store.append_turn("u1", "demo-project", _background(), "turn-5")
+    assert (await kit.store.get_project("u1", "demo-project")).session.last_finished_owner_turn_started_at == T0
+    later = T0 + timedelta(days=20)
+    await kit.store.append_turn("u1", "demo-project", _owner("back again", started_at=later), "turn-6")
+    session = kit.records[REC]["session"]
+    assert (session["last_finished_owner_turn_started_at"], session["last_owner_seq"]) == (later, 6)
+
+
 async def test_an_append_racing_a_cut_lands_in_the_new_generation(kit):
     """A turn appended while the fold commits its cut: both read the record before either commits; the turn keeps its
     own seq, after the folded range, so it is in the new generation and in no fold."""

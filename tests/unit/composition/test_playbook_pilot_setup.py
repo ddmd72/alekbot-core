@@ -274,9 +274,11 @@ class _FakeSessions:
     """`load_session` over one stored session: the generation, `active_from_seq`, the turns, the state snapshot and
     the fold date."""
 
-    def __init__(self, generation: int, active_from_seq: int, turns, kept_seqs=(), state_snapshot="", folded_at=None):
+    def __init__(self, generation: int, active_from_seq: int, turns, kept_seqs=(), state_snapshot="", folded_at=None,
+                 last_finished_owner_turn_started_at=None):
         state = SimpleNamespace(generation=generation, active_from_seq=active_from_seq, kept_seqs=list(kept_seqs),
-                                folded_at=folded_at)
+                                folded_at=folded_at,
+                                last_finished_owner_turn_started_at=last_finished_owner_turn_started_at)
         self.session = SimpleNamespace(project=SimpleNamespace(session=state), turns=list(turns),
                                        state_snapshot=state_snapshot)
 
@@ -352,6 +354,39 @@ class TestGenerationReader:
         assert (await read("u1", "demo-project")).after_fold is True
         await TestHistoryReader._owner(sessions, 3, "new words", "new answer")
         assert (await read("u1", "demo-project")).after_fold is False
+
+    @pytest.mark.parametrize("kind_name, stored", [("OWNER", True), ("MEMBER", False), ("BACKGROUND", False)])
+    async def test_owner_turn_stored_counts_owner_turns_only(self, kind_name, stored):
+        K = self._kinds()
+        got = await self._read(_FakeSessions(0, 1, [_stored_turn(1, getattr(K, kind_name), "x", "y")]))
+        assert got.owner_turn_stored is stored
+
+    async def test_a_real_store_reads_the_last_owner_turn_mark_across_a_cut_and_only_owner_turns_move_it(self):
+        from datetime import datetime, timezone
+        from src.composition.playbook_pilot_setup import project_generation_reader
+        from src.domain.project import PendingFold, SessionCut
+        store, sessions = await TestHistoryReader._world()
+        read = project_generation_reader(sessions)
+        fresh = await read("u1", "demo-project")
+        assert (fresh.owner_turn_stored, fresh.last_owner_turn_at) == (False, None)
+        await sessions.append_member_turn("u1", "demo-project", turn_id="C0:m", author_user_id="u2",
+                                          author_display_name="Member", text="member words", prompt_text="[Member] x")
+        await sessions.append_background_turn("u1", "demo-project", turn_id="reminder:1", text="reminder",
+                                              tool_activity="", answer="Topic beta starts now", prompt_tokens=None)
+        others = await read("u1", "demo-project")
+        assert (others.owner_turn_stored, others.last_owner_turn_at) == (False, None)
+        await TestHistoryReader._owner(sessions, 1, "The roofing felt is ordered, 10 m².", "Noted.")
+        mark = (await sessions.load_session("u1", "demo-project")).project.session.last_finished_owner_turn_started_at
+        owned = await read("u1", "demo-project")
+        assert mark is not None and (owned.owner_turn_stored, owned.last_owner_turn_at) == (True, mark)
+        next_seq = (await sessions.load_session("u1", "demo-project")).project.session.next_seq
+        await store.save_pending_fold("u1", "demo-project", PendingFold(
+            fold_id="f1", generation=0, active_from_seq=next_seq, kept_seqs=[], output={},
+            stored_at=datetime(2026, 11, 2, tzinfo=timezone.utc)))
+        assert await store.commit_cut("u1", "demo-project", SessionCut(
+            fold_id="f1", expected_generation=0, active_from_seq=next_seq, kept_seqs=[]))
+        folded = await read("u1", "demo-project")
+        assert (folded.owner_turn_stored, folded.last_owner_turn_at) == (False, mark)   # no cut resets the mark
 
 
 class TestGenerationReaderWiring:

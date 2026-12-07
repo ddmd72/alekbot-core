@@ -151,10 +151,16 @@ class Playbook:
 
 
 class PlaybookEvent(str, Enum):
-    """The code events of the pilot (owner: a worker's result, a delegated agent's result, the first run after a fold)."""
+    """The code events of the pilot (owner: a worker's result, a delegated agent's result, the first run after a fold;
+    owner 2026-12-07: a new project's first owner run, the owner's return after a long gap, many outside items at once).
+    The run-start events are decided by `run_events.events_for_run`; the old tree's `EVENT_POINTERS` points only the
+    first three."""
     WORKER_RESULT = "worker_result"
     DELEGATED_RESULT = "delegated_result"
     FOLD = "fold"
+    PROJECT_OPENED = "project_opened"
+    OWNER_RETURNS = "owner_returns"
+    MANY_ITEMS = "many_items"
 
 
 # The event -> pointer table. The paths are the entries the texts lane wrote under `common/events/` (code-placed only,
@@ -266,6 +272,12 @@ class PlaybookGeneration:
     folded_at: Optional[datetime] = None
     # Whether turns the fold kept (from before it) open the history, ahead of the generation's own turns.
     kept_lead: bool = False
+    # Whether the generation holds a stored owner turn (kept ones included); None: not read. With generation 0 it says
+    # whether the owner ever wrote in the project (`run_events`, the project-opened event).
+    owner_turn_stored: Optional[bool] = None
+    # The start mark of the latest-started owner turn the project ever stored, across generations (the record's
+    # `session.last_finished_owner_turn_started_at`); None: no owner turn stored, or not read (the owner-returns event).
+    last_owner_turn_at: Optional[datetime] = None
 
 
 @dataclass
