@@ -59,3 +59,9 @@ def test_contour_types_are_the_project_types():
 def test_only_types_with_modes_have_a_group_and_none_is_empty():
     assert set(MODE_DIMENSION.groups) == {m.type.value for m in MODES.values()} == {"goal", "area"}
     assert all(MODE_DIMENSION.groups.values())
+
+
+def test_checkpoint_due_is_an_input_with_its_phrases():
+    from src.domain.moment_index import INDEX_INPUT_PHRASES
+    assert "checkpoint-due" in INPUTS and INPUTS["checkpoint-due"].phrase
+    assert INDEX_INPUT_PHRASES["checkpoint-due"]

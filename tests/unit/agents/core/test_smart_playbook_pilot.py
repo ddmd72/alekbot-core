@@ -361,7 +361,7 @@ MOMENT_TREE = moment_tree(_FILES, _UPDATED)
 _SHED = Contour(("Garden shed",), ContourType.GOAL)
 SHED_CHAINS = cut(load_moment_playbook(_FILES), "moments", [_SHED], TURN_START_INPUT)
 SHED_PURPOSE = "A dry garden shed, standing and locking by June."
-AREA_ONLY = "playbook/moments/check-reported_by_owner-message_for_area.md"
+AREA_ONLY = "playbook/moments/check-reported_by_owner-message_for_area-standard.md"
 
 
 class _Ranker:

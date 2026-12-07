@@ -46,7 +46,7 @@ class TestConstructors:
 
     def test_checkpoint(self):
         got = checkpoint_input("Shed roof before the rain", "Check whether the felt arrived and the roof is fixed.")
-        assert (got.shape, got.value, got.kind) == (InputShape.CHECKPOINT, None, "reminder fallen due")
+        assert (got.shape, got.value, got.kind) == (InputShape.CHECKPOINT, "checkpoint-due", "reminder fallen due")
         assert got.text == "Shed roof before the rain\n\nCheck whether the felt arrived and the roof is fixed."
 
     def test_draft_press(self):
@@ -158,3 +158,11 @@ class TestOutsideItemCount:
     def test_a_malformed_batch_and_an_empty_context_are_no_items(self):
         assert outside_item_count(owner_turn=True, context={"email_for_triage": "not a list"}) == 0
         assert outside_item_count(owner_turn=True, context={}) == 0
+
+
+def test_a_checkpoint_carries_the_checkpoint_due_input_value():
+    from src.domain.moment_vocabulary import INPUTS
+    from src.domain.run_inputs import SHAPE_VALUES
+    got = checkpoint_input("Shed roof before the rain", "Check whether the felt arrived.")
+    assert got.value == "checkpoint-due" and got.value in INPUTS
+    assert SHAPE_VALUES[InputShape.CHECKPOINT] == frozenset({"checkpoint-due"})

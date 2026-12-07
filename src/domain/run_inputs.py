@@ -57,7 +57,7 @@ SHAPE_VALUES: Mapping[InputShape, frozenset[Optional[str]]] = {
     InputShape.DRAFT_COMMAND: frozenset({"owner-message"}),
     InputShape.DRAFT_COMMAND_REFUSED: frozenset({"owner-message"}),
     InputShape.SENDER_NOTE: frozenset({None}),
-    InputShape.CHECKPOINT: frozenset({None}),
+    InputShape.CHECKPOINT: frozenset({"checkpoint-due"}),
     InputShape.EMAIL_BATCH: frozenset({None}),
     InputShape.TOOL_RESULT: frozenset({"file-read", "worker-result", "web-search", "specialist-answer"}),
 }
@@ -101,7 +101,7 @@ def sender_note_input(item: InboxItem) -> RunInput:
 
 def checkpoint_input(name: str, instruction: str) -> RunInput:
     """A reminder that fell due: its name, a blank line, its instruction."""
-    return RunInput(InputShape.CHECKPOINT, None, "reminder fallen due", f"{name}\n\n{instruction}")
+    return RunInput(InputShape.CHECKPOINT, "checkpoint-due", "reminder fallen due", f"{name}\n\n{instruction}")
 
 
 def draft_press_input(label: str, lines: Sequence[str], *, command: bool = False, refused: bool = False) -> RunInput:

@@ -37,6 +37,7 @@ INDEX_INPUT_PHRASES: Mapping[str, str] = MappingProxyType({
     "worker-result": "when an outside worker's finished or failed task brought it",
     "web-search": "when a web search result brought it",
     "specialist-answer": "when the answer of one of your own specialists inside this turn brought it",
+    "checkpoint-due": "when a reminder you set for yourself fell due and started the run",
 })
 INDEX_MODE_PHRASES: Mapping[str, str] = MappingProxyType({
     "goal": "for a goal: work toward one result that ends the work",

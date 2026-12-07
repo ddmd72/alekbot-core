@@ -8,10 +8,13 @@ from src.domain.exceptions import PlaybookError
 from src.domain.moment_name import (
     MomentName, Restriction, RestrictionKind, parse_moment_name, render_moment_name,
 )
+from src.domain.moment_vocabulary import INPUTS
 
 ANY = Restriction()
 GOAL_MODES = frozenset({"goal-dispatcher", "goal-engineer", "goal-shaping", "goal-mapping"})
 AREA_MODES = frozenset({"area-standard", "area-topic"})
+# Every input value in vocabulary order, read from the vocabulary so a new value keeps the "every value" names whole.
+EVERY_INPUT = "-or-".join(INPUTS)
 
 
 def only(*values: str) -> Restriction:
@@ -78,10 +81,10 @@ class TestParse:
          "every goal mode is listed: write 'goal'"),
         ("step-reported_for_goal-or-goal-shaping.md", "a goal mode is listed beside 'goal'"),
         ("step-reported_not-for_goal-or-area.md", "the not list excludes every mode value: the moment never applies"),
-        ("step-reported_not-by_owner-message-or-file-read-or-worker-result-or-web-search-or-specialist-answer.md",
+        (f"step-reported_not-by_{EVERY_INPUT}.md",
          "the not list excludes every input value"),
         ("step-reported_for_goal-or-area.md", "the only list names every mode value: leave the mode out"),
-        ("step-reported_by_owner-message-or-file-read-or-worker-result-or-web-search-or-specialist-answer.md",
+        (f"step-reported_by_{EVERY_INPUT}.md",
          "the only list names every input value"),
         ("step-reported_by_.md", "'by': the value list is empty"),
         ("step-reported_by.md", "'by': the value list is empty"),

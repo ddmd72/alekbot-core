@@ -76,6 +76,8 @@ INPUTS: Mapping[str, InputValue] = MappingProxyType({v.value: v for v in (
     InputValue("specialist-answer", "specialist's answer",
                "the answer of one of the bot's own specialists (drive, mail, notes, calendar, reminders), distinct "
                "from an outside worker"),
+    InputValue("checkpoint-due", "reminder fallen due",
+               "a reminder the leading model set for itself, now fallen due"),
 )})
 
 MODES: Mapping[str, ModeValue] = MappingProxyType({v.value: v for v in (
