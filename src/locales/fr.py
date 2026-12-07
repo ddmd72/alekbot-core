@@ -480,6 +480,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
     UIMessage.PROJECT_STRUCTURE_STAY_LINE.value: '{line} reste : {reason}',
     UIMessage.PROJECT_STRUCTURE_THE_PROJECT.value: 'le projet',
     UIMessage.PROJECT_STRUCTURE_SAVED.value: 'Les parties du projet {project} sont modifiées. Ouvertes maintenant :\n{tree}',
+    UIMessage.PROJECT_STRUCTURE_MOVES_AT_FOLD.value: "Les éléments rejoignent leur nouvelle place à la prochaine synthèse de la session du projet dans ses fichiers ; d'ici là, ils restent où ils sont.",
     UIMessage.PROJECT_STRUCTURE_TREE_EMPTY.value: 'aucun sous-projet ouvert',
     UIMessage.PROJECT_SUBPROJECT_BUTTON.value: 'Ouvrir le sous-projet',
     UIMessage.PROJECT_RESTRUCTURE_BUTTON.value: 'Restructurer',

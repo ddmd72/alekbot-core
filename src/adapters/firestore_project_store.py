@@ -468,8 +468,6 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                 child = project.subproject(sid)
                 if child is None or child.mode != expected:
                     return StructureOutcome.CHANGED
-            if change.moves and data.get("pending_fold_id") is not None:
-                return StructureOutcome.FOLD_PENDING
             try:
                 children = [child.model_dump() for child in project.subprojects]
                 by_id = {child["id"]: child for child in children}

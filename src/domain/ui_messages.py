@@ -392,6 +392,7 @@ class UIMessage(Enum):
     PROJECT_STRUCTURE_STAY_LINE = "project_structure_stay_line"
     PROJECT_STRUCTURE_THE_PROJECT = "project_structure_the_project"
     PROJECT_STRUCTURE_SAVED = "project_structure_saved"
+    PROJECT_STRUCTURE_MOVES_AT_FOLD = "project_structure_moves_at_fold"
     PROJECT_STRUCTURE_TREE_EMPTY = "project_structure_tree_empty"
     PROJECT_SUBPROJECT_BUTTON = "project_subproject_button"
     PROJECT_RESTRUCTURE_BUTTON = "project_restructure_button"

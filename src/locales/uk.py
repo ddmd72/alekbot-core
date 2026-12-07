@@ -508,6 +508,7 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.PROJECT_STRUCTURE_STAY_LINE.value: '{line} лишається: {reason}',
     UIMessage.PROJECT_STRUCTURE_THE_PROJECT.value: 'проєкт',
     UIMessage.PROJECT_STRUCTURE_SAVED.value: 'Частини проєкту {project} змінено. Тепер відкриті:\n{tree}',
+    UIMessage.PROJECT_STRUCTURE_MOVES_AT_FOLD.value: 'Пункти переїдуть на нові місця, коли сесію проєкту наступного разу буде підсумовано в його файли; доти вони лишаються там, де є.',
     UIMessage.PROJECT_STRUCTURE_TREE_EMPTY.value: 'відкритих підпроєктів немає',
     UIMessage.PROJECT_SUBPROJECT_BUTTON.value: 'Відкрити підпроєкт',
     UIMessage.PROJECT_RESTRUCTURE_BUTTON.value: 'Перебудувати',

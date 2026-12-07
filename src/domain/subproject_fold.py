@@ -5,8 +5,11 @@ The family is the project and its open subprojects. The fold's output carries th
 log, keep, off_topic, status, ...) and, under `subprojects`, one part per child it folds (`ChildFold`: sections, items,
 status). `apply_family_fold` applies the project's part to its `state.md` and each child's part to the child's state
 file, each by `apply_fold` and its own template, then checks what only the family can see: a part for every child the
-caller folds and for no other, and no item id leading lines in two contours (one id space per family: an item that
-moves between contours is retired in one and added in the other, which keeps its id when the prefix is the same).
+caller folds and for no other, and no item id leading lines in two contours (one id space per family). The fold never
+moves an item between contours: moves are made by code at the fold, from the moves the owner confirmed by his press,
+before the model's inputs are built (`subproject_moves.apply_structure`, keeping an item's id when the target prefix is
+the same and otherwise giving it the next free id of the family there), so the texts this function receives already
+show them, and so does every file the model read.
 The project's own part is the only one with a log: the family's log lines are the project's, and a line a child's part
 caused (a `[retired]` line) is written to the same log with the child's id after its first word (`MS2 (S1) ...`), so
 the id stays the line's first word, which the retired-id reading relies on.
@@ -15,8 +18,9 @@ A closing child (`FoldChild.closing`: the outcome it closes with) is folded as c
 whatever the model proposed; `REPLACED_OUTCOME` closes the file with the type's last close status (a goal `dropped`, an
 area `closed`).
 
-The structure lines (`[subproject]` lines of `Project.structure` entries no earlier fold logged) are the caller's
-input and come out as the project's own code-written lines, after its `[mode]` lines.
+The structure lines (`[subproject]` lines of `Project.structure` entries no earlier fold logged, each saying what the
+fold made of its event: a move done under which id, or why the item stayed) are the caller's input and come out as the
+project's own code-written lines, after its `[mode]` lines.
 
 `render_closed_subprojects` is the rendering of the closed children of a record, the file `subprojects/closed.md`: the
 bot reads it to learn closed parts exist and what became of them; the record stays the source.

@@ -23,7 +23,7 @@ Public interface:
     SubprojectClose                               a child's close: outcome, summary, when, by which proposal
     Subproject                                    one child entry on the parent's record
     StructureEventKind, StructureEvent            one confirmed change of the family's structure
-    structure_line(event, children) -> str        the text of its `[subproject]` log line
+    structure_line(event, *, new_item, stayed) -> str   the text of its `[subproject]` log line
     StructureChange, StructureOutcome             one structure write of the store and what it came to
     subproject_state_path(slug, sid) -> str
     next_subproject_id(children) -> str
@@ -185,12 +185,16 @@ class StructureEventKind(str, Enum):
 
 
 class StructureEvent(BaseModel):
-    """One entry of `Project.structure`, append-only: one per confirmed change.
+    """One entry of `Project.structure`, append-only: one per confirmed change. An event holds what it records as it
+    was at the change, so its log line is rendered from the event alone (a later rename changes no earlier line).
 
     `subproject` is the child it is about (for `MOVED` the target contour, `""` the parent); `proposal` the draft whose
-    press confirmed it (None: the owner's own command). By kind: `value` is the mode (OPENED), the new mode (MODE) or
-    the outcome (CLOSED); `previous` the mode before (MODE) or the old title (RENAMED); for MOVED, `item` the id as it
-    left, `new_item` the id it took and `source` the contour it left (`""` the parent, or a child id)."""
+    press confirmed it (None: the owner's own command). By kind: `value` is the mode (OPENED), the new mode (MODE), the
+    outcome (CLOSED) or the new title (RENAMED); `previous` the mode before (MODE) or the old title (RENAMED); OPENED
+    also carries the child's `title`, its type (`template`), the closed child it `replaces` and the `brief` it opened
+    with (the fold starts the child's state file from it); for MOVED, `item` the id of the item that moves and `source`
+    the contour it leaves (`""` the parent, or a child id). A MOVED event records only what the owner confirmed: the
+    fold moves the item, and decides there the id it takes (`subproject_moves.apply_structure`)."""
     model_config = ConfigDict(extra="forbid", frozen=True)
     kind: StructureEventKind
     subproject: str
@@ -198,8 +202,11 @@ class StructureEvent(BaseModel):
     proposal: Optional[str]
     value: Optional[str] = None
     previous: Optional[str] = None
+    title: Optional[str] = None
+    template: Optional[str] = None
+    replaces: Optional[str] = None
+    brief: Optional[str] = None
     item: Optional[str] = None
-    new_item: Optional[str] = None
     source: Optional[str] = None
 
 
@@ -207,17 +214,11 @@ def _contour(ref: Optional[str]) -> str:
     return "the project" if not ref else ref
 
 
-def _child(children: Mapping[str, Subproject], sid: str) -> Subproject:
-    child = children.get(sid)
-    if child is None:
-        raise ValueError(f"no subproject {sid!r} for its structure line")
-    return child
-
-
-def structure_line(event: StructureEvent, children: Mapping[str, Subproject]) -> str:
-    """The text of the fold's `[subproject]` log line for one structure event, English and code-written; `children`
-    maps a child id to its entry. A MOVED line's first word is the id that left (the fold's retired-id reading relies
-    on it); a MODE line is the child's id and the `[mode]` line's text."""
+def structure_line(event: StructureEvent, *, new_item: Optional[str] = None, stayed: Optional[str] = None) -> str:
+    """The text of the fold's `[subproject]` log line for one structure event, English and code-written, rendered from
+    the event alone. A MOVED line's first word is the id of the item (the fold's retired-id reading relies on it), and
+    its end is what the fold made of the move: `new_item` the id the item took there (none or the same: it kept its
+    id), or `stayed` why it did not move; a MODE line is the child's id and the `[mode]` line's text."""
     sid = event.subproject
     # No draft code, as in the `[mode]` line: the owner may be quoted the line.
     confirmed = ("confirmed by the owner's press of a proposal" if event.proposal
@@ -226,15 +227,17 @@ def structure_line(event: StructureEvent, children: Mapping[str, Subproject]) ->
         entry = ProjectModeEntry(mode=event.value or "", since=event.at, generation=0, proposal=event.proposal)
         return f"{sid} {mode_line(entry, event.previous)}"
     if event.kind is StructureEventKind.OPENED:
-        child = _child(children, sid)
-        kind = f"{child.template}, {event.value}" if event.value else child.template
-        replacing = f", replacing {child.replaces}" if child.replaces else ""
-        return f"{sid} opened: {child.title} ({kind}){replacing}, {confirmed}"
+        kind = f"{event.template}, {event.value}" if event.value else (event.template or "")
+        replacing = f", replacing {event.replaces}" if event.replaces else ""
+        return f"{sid} opened: {event.title or sid} ({kind}){replacing}, {confirmed}"
     if event.kind is StructureEventKind.CLOSED:
         return f"{sid} closed as {event.value}, {confirmed}"
     if event.kind is StructureEventKind.RENAMED:
-        return f"{sid} renamed {_child(children, sid).title} (was {event.previous}), {confirmed}"
-    took = f" as {event.new_item}" if event.new_item and event.new_item != event.item else ""
+        return f"{sid} renamed {event.value} (was {event.previous}), {confirmed}"
+    if stayed is not None:
+        return (f"{event.item} stayed in {_contour(event.source)}, not moved to {_contour(sid)}: {stayed}; the move "
+                f"was {confirmed}")
+    took = f" as {new_item}" if new_item and new_item != event.item else ""
     return f"{event.item} moved from {_contour(event.source)} to {_contour(sid)}{took}, {confirmed}"
 
 
@@ -243,8 +246,8 @@ class StructureChange:
     """One structure write of the store (`ProjectStorePort.change_structure`), applied in one transaction: the children
     it opens, the closes, the modes appended and the names set (title, aliases, description) by child id, the events it
     appends, the proposal whose press it is (None: the owner's command), the digest of the children list the proposal
-    read (`children_digest`; None: not checked), the current mode each mode change read, and whether the change also
-    edits files (`moves`: refused while a fold is pending)."""
+    read (`children_digest`; None: not checked) and the current mode each mode change read. It writes the record only:
+    the files of a change (a new child's state file, the items moved) are written by the next fold."""
     opens: Tuple[Subproject, ...] = ()
     closes: Mapping[str, SubprojectClose]
     modes: Mapping[str, ProjectModeEntry]
@@ -253,18 +256,16 @@ class StructureChange:
     proposal: Optional[str]
     expected_digest: Optional[str]
     expected_modes: Mapping[str, Optional[str]] = field(default_factory=dict)
-    moves: bool = False
 
 
 class StructureOutcome(str, Enum):
     """What a structure write came to: applied; already applied (an event of this proposal is stored: a repeated
-    press, nothing written); no such project; the project is closed; refused while a fold's output is stored; the
-    children list or a mode is not the one the caller read; or refused by the record's rules."""
+    press, nothing written); no such project; the project is closed; the children list or a mode is not the one the
+    caller read; or refused by the record's rules."""
     APPLIED = "applied"
     ALREADY = "already"
     NO_PROJECT = "no_project"
     ARCHIVED = "archived"
-    FOLD_PENDING = "fold_pending"
     CHANGED = "changed"
     REFUSED = "refused"
 

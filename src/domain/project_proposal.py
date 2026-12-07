@@ -239,16 +239,15 @@ class CloseSpec(BaseModel):
 
 class MoveSpec(BaseModel):
     """One item a proposal moves between contours (`""` the parent, or a child id; the target may be an `OpenSpec.id`):
-    the item's id, where it leaves and lands, the section heading it lands under, the id it takes there, and the item
-    line as read at the proposal with its digest (the move is refused when the line changed)."""
+    the item's id, where it leaves and lands, the section heading it lands under, and the item line as read at the
+    proposal (shown to the owner). The press records the move; the next fold moves the item and decides there the id
+    it takes (`subproject_moves.apply_structure`)."""
     model_config = ConfigDict(extra="forbid")
     item: str
     source: str
     target: str
     target_heading: str
-    new_item: str
     line: str
-    line_digest: str
 
 
 class StaySpec(BaseModel):

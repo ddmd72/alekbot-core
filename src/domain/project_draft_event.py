@@ -291,8 +291,8 @@ def change_lines(draft: ProjectDraft, result: DraftEventResult, outcome: str) ->
                 f"{aliases}; its purpose: {payload.description}. Its id and its state file are unchanged."]
     if isinstance(payload, StructurePayload):
         return [f"The structure of project {slug} changed: {len(payload.opens)} subproject(s) opened, "
-                f"{len(payload.closes)} closed, {len(payload.moves)} item(s) moved, {len(payload.stays)} left in "
-                f"place."]
+                f"{len(payload.closes)} closed, {len(payload.moves)} item(s) to move at the project's next fold, "
+                f"{len(payload.stays)} left in place."]
     if isinstance(payload, OwnerTextPayload):
         part = "rules" if draft.kind is ProjectDraftKind.RULES else payload.heading
         return [f"Project {slug}: the drafted {part} text is saved, in force from now on."]
@@ -392,25 +392,32 @@ def _saved_text_note(kind: ProjectDraftKind, heading: str, text: str) -> str:
 def structure_note(slug: str, payload: StructurePayload) -> str:
     """The note of a done structure change (model-facing): why the tree is stated here and which tree binds the rest of
     this stretch of the conversation, then each child opened (id, title, type, mode, purpose, file), each closed
-    (outcome and summary as saved), each item moved (where from, where to, under which id) and each that stayed with
-    code's reason."""
+    (outcome and summary as saved), each item that moves at the next fold (where from, where to; the id it takes there
+    is the fold's) and each that stayed with code's reason."""
     lines = [
         "The owner's press changed this project's subprojects, the parts it holds besides its own work. What changed "
         "is listed below as saved. It is stated here because the project block in your instructions shows the "
         "subprojects index as this stretch of the conversation began and shows the new one only once this stretch is "
         "folded into the project's files. So for the rest of this stretch this note is the tree in force, until a "
         "later note like this one changes it."]
+    if payload.moves:
+        lines.append(
+            "The subprojects opened and closed below are on the project's record from the press. The items listed to "
+            "move are not moved yet: code moves them when this stretch is folded into the project's files, and only "
+            "then are they in their new places, an item whose section prefix differs taking a new id there. Until "
+            "then each stays in the file that holds it now, under its id, and is read there.")
     for spec in payload.opens:
         kind = f"{spec.template}, {spec.mode}" if spec.mode else spec.template
         replacing = f", replacing {spec.replaces}" if spec.replaces else ""
-        lines.append(f"Opened {spec.id} · {spec.title} ({kind}{replacing}): {spec.description} Its state file is "
-                     f"{subproject_state_path(slug, spec.id)}.")
+        lines.append(f"Opened {spec.id} · {spec.title} ({kind}{replacing}): {spec.description} Its state file, "
+                     f"{subproject_state_path(slug, spec.id)}, is written at the project's next fold from its Brief "
+                     f"and the items moved into it; until then it does not exist yet.")
     for close in payload.closes:
         lines.append(f"Closed {close.id} as {close.outcome}. Done: {close.summary.done} Came of it: "
                      f"{close.summary.result} Ended: {close.summary.ending}")
     for move in payload.moves:
-        took = f" as {move.new_item}" if move.new_item != move.item else ""
-        lines.append(f"Moved {move.item} from {move.source or 'the project'} to {move.target or 'the project'}{took}.")
+        lines.append(f"To move at the next fold: {move.item} from {move.source or 'the project'} to "
+                     f"{move.target or 'the project'}.")
     for stay in payload.stays:
         lines.append(f"{stay.item} stays in {stay.source or 'the project'}: {stay.reason}.")
     return "\n".join(lines)

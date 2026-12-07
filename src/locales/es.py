@@ -480,6 +480,7 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.PROJECT_STRUCTURE_STAY_LINE.value: '{line} se queda: {reason}',
     UIMessage.PROJECT_STRUCTURE_THE_PROJECT.value: 'el proyecto',
     UIMessage.PROJECT_STRUCTURE_SAVED.value: 'Las partes del proyecto {project} han cambiado. Abiertas ahora:\n{tree}',
+    UIMessage.PROJECT_STRUCTURE_MOVES_AT_FOLD.value: 'Los elementos pasan a su nuevo lugar cuando la sesión del proyecto se resuma la próxima vez en sus archivos; hasta entonces se quedan donde están.',
     UIMessage.PROJECT_STRUCTURE_TREE_EMPTY.value: 'ningún subproyecto abierto',
     UIMessage.PROJECT_SUBPROJECT_BUTTON.value: 'Abrir subproyecto',
     UIMessage.PROJECT_RESTRUCTURE_BUTTON.value: 'Reestructurar',

@@ -96,6 +96,14 @@ whole from the record. The structure lines (`[subproject]`, one per `Project.str
 a snapshot of every child still open, marks the closing ones folded and moves the structure watermark. A project
 without children folds exactly as before.
 
+The fold applies the structure. The owner's press of a structure proposal writes the record only; the fold applies the
+events past the watermark, in code, before it builds the model's inputs (`subproject_moves.apply_structure`): a folded
+child whose file holds nothing yet starts from its skeleton with the Brief of its OPENED event, and each MOVED item's
+line is put into its target and taken out of its source, in memory, its id kept for the same prefix and otherwise the
+next free id of the family at this fold. The model reads the files as they are after the moves; the application starts
+from them too, so the moves reach storage through the fold's own writes, and a re-apply from the stored inputs makes the
+same moves. A press after the inputs were read is past `structure_through` and is applied by the next fold.
+
 One `[ProjectFold]` line per delivery (ids and counts, never file text).
 """
 from __future__ import annotations
@@ -188,7 +196,15 @@ from ..domain.project_registry import RegistryInput, check_registry, read_regist
 from ..domain.project_mode import mode_line
 from ..domain.project_template import LOG_FILE, STATE_FILE, ProjectTemplate, RegistryRole, SectionClass, TemplateError
 from ..domain.ui_messages import UIMessage
-from ..domain.subproject import SUBPROJECTS_FOLDER, Subproject, structure_line, subproject_file_name, subproject_state_path
+from ..domain.subproject import (
+    SUBPROJECTS_FOLDER,
+    StructureEvent,
+    StructureEventKind,
+    Subproject,
+    subproject_file_name,
+    subproject_state_path,
+)
+from ..domain.subproject_moves import FamilyStructure, apply_structure, child_skeleton
 from ..domain.subproject_fold import CLOSED_SUBPROJECTS_FILE, FoldChild, apply_family_fold, render_closed_subprojects
 from ..domain.workspace import BackgroundWrite
 from ..ports.project_store_port import ProjectStorePort
@@ -277,6 +293,7 @@ class _Fold:
     modes_through: Optional[int] = None     # `len(project.modes)` this fold logs up to (None: no `[mode]` line)
     children: Tuple[FoldChild, ...] = ()    # the subprojects this fold folds (module docstring, "The family")
     structure_through: Optional[int] = None  # `len(project.structure)` this fold logs up to (None: no structure line)
+    child_starts: Mapping[str, str] = field(default_factory=dict)   # the text a child with no file starts from
 
     @property
     def mode_lines(self) -> Tuple[Tuple[date, str], ...]:
@@ -291,14 +308,35 @@ class _Fold:
                      for i, entry in enumerate(modes[:self.modes_through]) if i >= start)
 
     @property
-    def structure_lines(self) -> Tuple[Tuple[date, str], ...]:
-        """The `[subproject]` lines: the structure events from the record's watermark up to `structure_through`, each
-        dated by its instant. The same for a re-apply, as `structure_through` is the stored one."""
+    def structure_events(self) -> List[StructureEvent]:
+        """The structure events this fold applies and logs: from the record's watermark up to `structure_through`. The
+        same for a re-apply, as `structure_through` is the stored one."""
         if self.structure_through is None:
-            return ()
-        by_id = {child.id: child for child in self.project.subprojects}
-        events = self.project.structure[self.project.session.structure_logged:self.structure_through]
-        return tuple((_utc_day(event.at), structure_line(event, by_id)) for event in events)
+            return []
+        return list(self.project.structure[self.project.session.structure_logged:self.structure_through])
+
+    def structured(self, texts: Mapping[str, str]) -> Tuple[Dict[str, str], FamilyStructure]:
+        """The input texts by workspace path after this fold's structure events (module docstring, "The fold applies
+        the structure"), and what the events came to. Without children and events, the texts as given."""
+        events = self.structure_events
+        if not self.children and not events:
+            return dict(texts), FamilyStructure(texts={})
+        contours = {"": texts.get(self.path(STATE_FILE), "")}
+        templates = {"": self.template}
+        for child in self.children:
+            contours[child.subproject.id] = texts.get(self.child_path(child.subproject.id), "")
+            templates[child.subproject.id] = child.template
+        applied = apply_structure(contours, templates, events, log_text=texts.get(self.path(LOG_FILE), ""),
+                                  starts=self.child_starts, closing={c.id for c in self.closing_children()})
+        result = dict(texts)
+        result[self.path(STATE_FILE)] = applied.texts[""]
+        for child in self.children:
+            result[self.child_path(child.subproject.id)] = applied.texts[child.subproject.id]
+        return result, applied
+
+    def structure_lines(self, applied: FamilyStructure) -> Tuple[Tuple[date, str], ...]:
+        """The `[subproject]` lines of the applied events, each dated by its event's instant."""
+        return tuple((_utc_day(event.at), line) for event, line in zip(self.structure_events, applied.lines))
 
     @property
     def slug(self) -> str:
@@ -318,23 +356,25 @@ class _Fold:
         return path[len(project_file_path(self.slug, "")):]
 
     def compute(self, fold: FoldOutput, texts: Mapping[str, str]) -> FoldApplication:
-        """`apply_fold` over input texts by workspace path (absent: empty)."""
+        """`apply_fold` over input texts by workspace path (absent: empty), after the structure events (`structured`)."""
+        texts, applied = self.structured(texts)
         log = texts.get(self.path(LOG_FILE), "")
         registries = {ledger.path: RegistryInput(texts.get(self.path(ledger.path), ""),
                                                  self.baseline.texts.get(ledger.path))
                       for ledger in self.template.registries()}
         state = texts.get(self.path(STATE_FILE), "")
         common: Dict[str, Any] = dict(
-            session_start=self.session_start, retired_ids=retired_ids_from_log(log, self.template),
+            session_start=self.session_start,
+            retired_ids=[*retired_ids_from_log(log, self.template), *applied.left],
             registries=registries, note_paths=self.note_paths, project_name=self.slug,
             dropped_headings=self.dropped, owner_turns=list(self.owner_turns.values()),
             owner_turns_by_seq=self.owner_turns, project_paths=self.project_paths, closing=self.closing,
             mode_lines=self.mode_lines)
-        if not self.children and not self.structure_lines:
+        if not self.children and not applied.lines:
             return apply_fold(state, fold, self.template, self.seqs, self.fold_date, **common)
         child_texts = {c.subproject.id: texts.get(self.child_path(c.subproject.id), "") for c in self.children}
         return apply_family_fold(state, fold, self.template, self.children, child_texts, self.seqs, self.fold_date,
-                                 structure_lines=self.structure_lines, **common)
+                                 structure_lines=self.structure_lines(applied), **common)
 
 
 def _owner_turns_by_seq(turns: Sequence[ProjectTurn], seqs: Sequence[int]) -> Dict[int, str]:
@@ -492,11 +532,16 @@ class ProjectFoldTask:
                          session_start=_utc_day(session.turns[0].created_at), note_paths=[],
                          dropped=self._packages.module_headings(), owner_turns=_owner_turns_by_seq(session.turns, seqs),
                          closing=project.archived is not None, modes_through=len(project.modes),
-                         children=children, structure_through=len(project.structure))
+                         children=children, structure_through=len(project.structure),
+                         child_starts=self._child_starts(project, children))
         live = await self._read_inputs(run, fold_ctx)
         rules = await self._files.live(run.user_id, project_rules_path(run.slug))   # read only: the fold never writes it
-        blocks = self._blocks(fold_ctx, live.texts, session.turns, rules[0] if rules is not None else "", ask_entries)
-        live_state = live.texts[fold_ctx.path(STATE_FILE)]
+        shown, _ = fold_ctx.structured(live.texts)       # the model reads the files after the structure events
+        before = [live.texts.get(fold_ctx.path(STATE_FILE), "")] + [
+            live.texts.get(fold_ctx.child_path(c.subproject.id), "") for c in children]
+        blocks = self._blocks(fold_ctx, shown, session.turns, rules[0] if rules is not None else "", ask_entries,
+                              before=before)
+        live_state = shown[fold_ctx.path(STATE_FILE)]
         closing = project.archived.outcome if project.archived is not None else None
         result = self._closing(run, await self._call(run, seqs, blocks, live_state), closing)
         application = fold_ctx.compute(result.fold, live.texts)
@@ -562,6 +607,22 @@ class ProjectFoldTask:
             children.append(FoldChild(subproject=child, template=template, closing=closing))
         return tuple(children)
 
+    def _child_starts(self, project: Project, children: Sequence[FoldChild]) -> Dict[str, str]:
+        """The text each folded child starts from when its file holds nothing yet: its type's skeleton cut to the child
+        template, with the Brief its OPENED event carries (the press writes no file; this fold writes the first)."""
+        briefs = {event.subproject: event.brief for event in project.structure
+                  if event.kind is StructureEventKind.OPENED}
+        starts: Dict[str, str] = {}
+        for child in children:
+            sid = child.subproject.id
+            try:
+                skeleton = self._packages.type_package(child.subproject.template).skeleton.get(STATE_FILE, "")
+                starts[sid] = child_skeleton(skeleton, child.template, briefs.get(sid))
+            except TemplateError as e:
+                logger.error("[ProjectFold] %s: the skeleton of %s does not compose: %s", project.slug, sid, e)
+                raise _Answer(FAILED)
+        return starts
+
     def _template(self, project: Project, folded: Mapping[str, bool] = {}) -> ProjectTemplate:
         """The project's template; with a family, its log accepts the tags of the folded children's types."""
         try:
@@ -620,8 +681,10 @@ class ProjectFoldTask:
             return []
 
     def _blocks(self, fold: _Fold, texts: Mapping[str, str], turns: Sequence[ProjectTurn],
-                rules_text: str, ask_entries: Sequence[AskEntry] = ()) -> Dict[str, str]:
-        """The blocks the task renders (`project_fold_inputs`); `rules_text` is the live `rules.md` ("" when absent)."""
+                rules_text: str, ask_entries: Sequence[AskEntry] = (), *, before: Sequence[str] = ()) -> Dict[str, str]:
+        """The blocks the task renders (`project_fold_inputs`) from `texts`, the inputs after the structure events;
+        `rules_text` is the live `rules.md` ("" when absent); `before` the state texts as read, before the moves, whose
+        ids count for the free ids too (an id a moved item left is never handed out again)."""
         template, nonce = fold.template, self._nonce()
         state_text, log_text = texts[fold.path(STATE_FILE)], texts[fold.path(LOG_FILE)]
         registry_texts = {r.path: texts[fold.path(r.path)] for r in template.registries()}
@@ -640,7 +703,8 @@ class ProjectFoldTask:
         module_texts = [(m.name, self._packages.module_package(m.name).fold_text) for m in fold.project.modules]
         child_type_texts = [(c.subproject.template, self._packages.type_package(c.subproject.template).fold_text)
                             for c in fold.children if c.subproject.template != fold.project.template]
-        free_ids = self._family_free_ids(fold, state_text, log_text, registry_texts, child_texts)
+        others = [*child_texts.values(), *before]
+        free_ids = self._family_free_ids(fold, state_text, log_text, registry_texts, others)
         subprojects = render_subprojects_block(
             fold.children, child_texts, free_ids, fold.slug, nonce, self._child_views(fold, child_texts)
         ) if fold.children else ""
@@ -650,8 +714,7 @@ class ProjectFoldTask:
         return {
             "fold_rules": render_fold_rules(type_package.fold_text, module_texts, child_type_texts),
             "template": render_template_block(
-                template, next_free_ids(template, state_text, log_text, registry_texts,
-                                        other_states=list(child_texts.values()))),
+                template, next_free_ids(template, state_text, log_text, registry_texts, other_states=others)),
             "session": render_session_block(fold.slug, fold.project.template, fold.project.session.generation,
                                             fold.fold_date, fold.session_start, fold.seqs,
                                             closing=(fold.project.archived.outcome
@@ -667,9 +730,9 @@ class ProjectFoldTask:
 
     @staticmethod
     def _family_free_ids(fold: _Fold, state_text: str, log_text: str, registry_texts: Mapping[str, str],
-                         child_texts: Mapping[str, str]) -> Dict[str, str]:
-        """The next free id of every prefix of the family's templates: one id space, so every contour's lines count."""
-        others = list(child_texts.values())
+                         others: Sequence[str]) -> Dict[str, str]:
+        """The next free id of every prefix of the family's templates: one id space, so every contour's lines count
+        (`others`: the children's texts and the texts before the moves)."""
         free: Dict[str, str] = {}
         for template in (fold.template, *(c.template for c in fold.children)):
             for prefix, next_id in next_free_ids(template, state_text, log_text, registry_texts,
@@ -988,7 +1051,8 @@ class _Applier:
                          note_paths=list(pending.note_paths), dropped=t._packages.module_headings(),
                          owner_turns=_owner_turns_by_seq(turns, seqs), closing=pending.closing,
                          modes_through=pending.modes_through, children=children,
-                         structure_through=pending.structure_through)
+                         structure_through=pending.structure_through,
+                         child_starts=t._child_starts(self.project, children))
         self.ctx.project_paths = await t._project_paths(self.run_, self.ctx)
         for path, generation in pending.run_inputs.items():
             text = await t._files.read_at(self.user_id, path, generation)

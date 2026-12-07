@@ -949,8 +949,7 @@ class ProjectManagementService:
             return
         reason = {StructureOutcome.ARCHIVED: "the project was closed, and a closed project keeps its parts",
                   StructureOutcome.CHANGED: "the project's subprojects or a mode changed since the proposal",
-                  StructureOutcome.REFUSED: "the record's rules refuse the change as proposed",
-                  StructureOutcome.FOLD_PENDING: "the project's session is being folded right now"}
+                  StructureOutcome.REFUSED: "the record's rules refuse the change as proposed"}
         if outcome is StructureOutcome.NO_PROJECT:
             raise ProjectDraftRefused(SaveRefusal.STALE, draft,
                                       ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NO_PROJECT, slug=draft.slug))

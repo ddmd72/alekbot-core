@@ -94,7 +94,7 @@ def build_project_drafts(db_client: Any, env_config: EnvironmentConfig, projects
                      ProjectDraftKind.MODE):
             appliers[kind] = manager
         structure = ProjectStructureService(store=projects.store, packages=projects.packages, drafts=drafts,
-                                            workspace=workspace, workspace_store=workspace_store, manager=manager)
+                                            workspace_store=workspace_store, manager=manager)
         for kind in (ProjectDraftKind.SUBPROJECT, ProjectDraftKind.RESTRUCTURE, ProjectDraftKind.CLOSE_SUBPROJECT):
             appliers[kind] = structure
     return ProjectDrafts(texts=texts, service=ProjectDraftService(drafts, appliers=appliers, events=events),

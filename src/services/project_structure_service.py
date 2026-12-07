@@ -16,16 +16,14 @@ every text passes the security check as UNTRUSTED. The requested moves are decid
 files: a refused move (an unknown id, a family section, a full target section) refuses the proposal, listing each; an
 item whose section has no home in the target's type is shown to the owner as staying and the proposal goes on.
 
-The save (`apply`) runs four steps, each idempotent by the draft's code, so a repeated press finishes what a crash left
-(the draft stays until the applier returns):
- 1. read the record and every file a move touches; a moved item's line that is not the one the proposal read refuses the
-    save (`PROJECT_PROPOSAL_CHANGED`), unless an event of this proposal is stored already (step 3 was done);
- 2. write each new child's file (skeleton, Brief, the items moved into it) stamped `structure:<code>`, created only;
- 3. one transaction on the record (`ProjectStorePort.change_structure`): the children opened and closed and the events;
- 4. remove the moved items from the files they left and insert those moved into existing children (stamped likewise).
-The record comes before the source edits, so a crash between 3 and 4 leaves an item in two contours, which the next fold
-refuses loudly (`ITEM_ID_DUPLICATE`) until the re-press finishes step 4; the reverse order could lose an item from every
-contour the family reads.
+The save (`apply`) writes the record only: one transaction (`ProjectStorePort.change_structure`) opens and closes the
+children and appends one event per change — an OPENED event with the child's title, type, mode and Brief, a MOVED event
+per item with its source and its target, a CLOSED event with the outcome — checked against the digest of the children
+list the proposal read. It writes no workspace file. The next fold applies the events (`subproject_moves.apply_structure`):
+it starts each new child's state file from its skeleton and the Brief of its OPENED event, and moves each item, deciding
+there the id it takes, with its own crash-safe writes. So the subproject exists, and shows in the index, from the press;
+its items move at the next fold. A repeated press finds the events of this proposal stored (`ALREADY`) and answers as
+saved; a refused press leaves nothing behind.
 
 Public interface:
     ProjectStructureService
@@ -33,12 +31,11 @@ Public interface:
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from ..domain.exceptions import ProjectDraftRefused, ProjectDraftRejected, WorkspaceConflict, WorkspaceRefused
-from ..domain.project import Project, children_digest, text_digest
+from ..domain.exceptions import ProjectDraftRefused, ProjectDraftRejected
+from ..domain.project import Project, children_digest
 from ..domain.project_draft import ProjectDraft, ProjectDraftKind, ProjectDraftStored, SaveRefusal
 from ..domain.project_files import project_folder
 from ..domain.subproject import subproject_state_path
-from ..domain.project_fold import item_lines
 from ..domain.project_mode import ProjectModeEntry, mode_problem
 from ..domain.project_names import (
     aliases_problem,
@@ -50,7 +47,7 @@ from ..domain.project_names import (
 )
 from ..domain.project_owner_text import BRIEF_MAX_CHARS, REASON_MAX_CHARS
 from ..domain.project_packages import ProjectPackages
-from ..domain.project_proposal import CloseSpec, MoveSpec, OpenSpec, ProjectPlace, StructurePayload
+from ..domain.project_proposal import CloseSpec, OpenSpec, ProjectPlace, StructurePayload
 from ..domain.project_template import STATE_FILE, ProjectTemplate, TemplateError
 from ..domain.project_command import ProjectReply
 from ..domain.subproject import (
@@ -65,7 +62,7 @@ from ..domain.subproject import (
     purpose_problem,
 )
 from ..domain.subproject_closes import close_specs
-from ..domain.subproject_moves import MovePlan, child_skeleton, edit_contour, family_free_ids, plan_moves
+from ..domain.subproject_moves import MovePlan, child_skeleton, plan_moves
 from ..domain.ui_messages import UIMessage
 from ..ports.project_draft_repository import ProjectDraftRepository
 from ..ports.project_store_port import ProjectStorePort
@@ -74,9 +71,7 @@ from ..utils.logger import logger
 
 if TYPE_CHECKING:
     from .project_management_service import ProjectManagementService
-    from .workspace_service import WorkspaceService
 
-STRUCTURE_ORIGIN = "structure"
 _NEW = "new"
 _PROJECT = "project"
 _HEADING_LINE = "## "
@@ -84,10 +79,6 @@ _HEADING_LINE = "## "
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def _stamp(code: str) -> str:
-    return f"structure:{code}"
 
 
 def _brief_problem(brief: str) -> Optional[str]:
@@ -113,12 +104,11 @@ class ProjectStructureService:
     helpers every proposal uses (it is built first and passed in)."""
 
     def __init__(self, *, store: ProjectStorePort, packages: ProjectPackages, drafts: ProjectDraftRepository,
-                 workspace: "WorkspaceService", workspace_store: WorkspaceStorePort,
-                 manager: "ProjectManagementService", clock: Callable[[], datetime] = _now) -> None:
+                 workspace_store: WorkspaceStorePort, manager: "ProjectManagementService",
+                 clock: Callable[[], datetime] = _now) -> None:
         self._store = store
         self._packages = packages
         self._drafts = drafts
-        self._workspace = workspace
         self._workspace_store = workspace_store
         self._manager = manager
         self._clock = clock
@@ -172,7 +162,7 @@ class ProjectStructureService:
             channel_id=place.channel_id, origin=place.origin)
         essentials = {"opens": [o.model_dump(mode="json") for o in opens],
                       "closes": [c.model_dump(mode="json") for c in closing],
-                      "moves": [[m.item, m.target, m.new_item] for m in plan.moves],
+                      "moves": [[m.item, m.source, m.target] for m in plan.moves],
                       "stays": [s.item for s in plan.stays], "digest": payload.children_digest}
         return await self._manager.store_change(project, kind, reason, payload, place, essentials)
 
@@ -273,8 +263,7 @@ class ProjectStructureService:
                     f"moves[{i}]: to {to!r} names no place an item can move to; use {_PROJECT!r}, the id of an open "
                     "subproject that stays open, or the key of a subproject opened in this proposal")
             requested.append((item, target))
-        free = family_free_ids(templates, texts, await self._log_text(user_id, project.slug))
-        plan = plan_moves(texts, templates, requested, free)
+        plan = plan_moves(texts, templates, requested)
         if plan.problems:
             raise ProjectDraftRejected("the moves are refused, nothing was stored:\n" + "\n".join(
                 f"- {p}" for p in plan.problems))
@@ -308,9 +297,6 @@ class ProjectStructureService:
             texts[child.id] = (await self._read(user_id, subproject_state_path(project.slug, child.id)))[0]
         return texts
 
-    async def _log_text(self, user_id: str, slug: str) -> str:
-        return (await self._read(user_id, project_folder(slug) + "log.md"))[0]
-
     async def _read(self, user_id: str, path: str) -> Tuple[str, int]:
         """The live text and generation of a workspace file; ("", 0) when it is absent."""
         try:
@@ -322,8 +308,8 @@ class ProjectStructureService:
     # ------------------------------------------------------------------------------------------------ the save
 
     async def apply(self, draft: ProjectDraft, code: str) -> ProjectReply:
-        """Save the structure proposal `draft` (module docstring); `ProjectDraftRefused` otherwise. Backend errors
-        propagate."""
+        """Save the structure proposal `draft` (module docstring): the record only; `ProjectDraftRefused` otherwise.
+        Backend errors propagate."""
         payload = draft.payload
         if not isinstance(payload, StructurePayload):
             raise ProjectDraftRefused(SaveRefusal.UNAVAILABLE, draft)
@@ -337,83 +323,10 @@ class ProjectStructureService:
             raise self._stale(draft, UIMessage.PROJECT_PROPOSAL_CHANGED,
                               reason="the project was closed, and a closed project keeps its parts")
         await self._manager.check(user_id, self._texts(payload.opens, payload.closes, draft.reason), None, draft)
-        done = any(event.proposal == code for event in project.structure)
-        if payload.moves and project.pending_fold_id is not None and not done:
-            raise ProjectDraftRefused(SaveRefusal.UNAVAILABLE, draft,
-                                      ProjectReply.of(UIMessage.PROJECT_CHANGE_FOLD_PENDING, slug=slug))
-        templates = self._payload_templates(draft, project, payload)
-        contours = {m.source for m in payload.moves} | {m.target for m in payload.moves}
-        new = {o.id for o in payload.opens}
-        current: Dict[str, Tuple[str, int]] = {}
-        for contour in contours - new:
-            path = project_folder(slug) + STATE_FILE if not contour else subproject_state_path(slug, contour)
-            current[contour] = await self._read(user_id, path)
-        if not done:
-            self._check_lines(draft, payload, templates, current)
-        # Step 2: each new child's file, created only.
-        skeletons = {o.id: self._skeleton(o, templates[o.id]) for o in payload.opens}
-        for spec in payload.opens:
-            text = edit_contour(spec.id, skeletons[spec.id], templates[spec.id], payload.moves)
-            if not done:
-                await self._write(draft, subproject_state_path(slug, spec.id), text, code, 0)
-        # Step 3: the record.
         await self._record(draft, project, payload, code)
-        # Step 4: the files the moved items left, and the existing children they entered.
-        for contour in sorted(contours - new):
-            text, generation = current[contour]
-            edited = edit_contour(contour, text, templates[contour], payload.moves)
-            if edited != text:
-                await self._edit(draft, contour, templates[contour], payload.moves, edited, code, generation)
-        logger.info("[ProjectStructure] %s of %s saved for %s", draft.kind.value, slug, user_id[:8])
-        return await self._reply(user_id, slug)
-
-    def _payload_templates(self, draft: ProjectDraft, project: Project,
-                           payload: StructurePayload) -> Dict[str, ProjectTemplate]:
-        """The templates of every contour the saved proposal can touch; ProjectDraftRejected cannot happen for a
-        proposal already checked, so a template that no longer composes is a stale proposal."""
-        try:
-            return self._templates(project, payload.opens)
-        except ProjectDraftRejected as e:
-            raise self._stale(draft, UIMessage.PROJECT_PROPOSAL_CHANGED, reason=str(e)) from None
-
-    def _check_lines(self, draft: ProjectDraft, payload: StructurePayload, templates: Mapping[str, ProjectTemplate],
-                     current: Mapping[str, Tuple[str, int]]) -> None:
-        """A moved item's line must still be the one the proposal read, in the file it was read from."""
-        for move in payload.moves:
-            text, _ = current[move.source]
-            lines = {item: line for item, line in self._item_lines(text, templates[move.source])}
-            if text_digest(lines.get(move.item, "")) != move.line_digest:
-                raise self._stale(draft, UIMessage.PROJECT_PROPOSAL_CHANGED,
-                                  reason=f"item {move.item} changed or left since the proposal")
-
-    @staticmethod
-    def _item_lines(text: str, template: ProjectTemplate) -> List[Tuple[str, str]]:
-        return [pair for section in template.itemised_sections()
-                for pair in item_lines(text, template, section.heading)]
-
-    async def _write(self, draft: ProjectDraft, path: str, text: str, code: str, generation: int) -> None:
-        try:
-            await self._workspace.replace_background(draft.user_id, path, text, origin=STRUCTURE_ORIGIN,
-                                                     fold_id=_stamp(code), expected_generation=generation)
-        except WorkspaceConflict:
-            raise self._stale(draft, UIMessage.PROJECT_PROPOSAL_CHANGED,
-                              reason=f"{path} was written by something else meanwhile") from None
-        except WorkspaceRefused as e:
-            raise self._stale(draft, UIMessage.PROJECT_PROPOSAL_CHANGED, reason=str(e)) from None
-
-    async def _edit(self, draft: ProjectDraft, contour: str, template: ProjectTemplate, moves: Sequence[MoveSpec],
-                    edited: str, code: str, generation: int) -> None:
-        """Write one contour's edited text; a conflict re-reads the file once and edits the new text (the edit is
-        idempotent), as the Brief's save does."""
-        slug = draft.slug
-        path = project_folder(slug) + STATE_FILE if not contour else subproject_state_path(slug, contour)
-        try:
-            await self._write(draft, path, edited, code, generation)
-        except ProjectDraftRefused:
-            text, generation = await self._read(draft.user_id, path)
-            again = edit_contour(contour, text, template, moves)
-            if again != text:
-                await self._write(draft, path, again, code, generation)
+        logger.info("[ProjectStructure] %s of %s saved for %s: %d opened, %d closed, %d moves for the next fold",
+                    draft.kind.value, slug, user_id[:8], len(payload.opens), len(payload.closes), len(payload.moves))
+        return await self._reply(user_id, slug, moves=bool(payload.moves))
 
     async def _record(self, draft: ProjectDraft, project: Project, payload: StructurePayload, code: str) -> None:
         now = self._clock()
@@ -428,11 +341,11 @@ class ProjectStructureService:
                                         description=spec.description, template=spec.template, modes=modes,
                                         created_at=now, generation=generation, proposal=code, replaces=spec.replaces))
                 events.append(StructureEvent(kind=StructureEventKind.OPENED, subproject=spec.id, at=now,
-                                             proposal=code, value=spec.mode))
+                                             proposal=code, value=spec.mode, title=spec.title,
+                                             template=spec.template, replaces=spec.replaces, brief=spec.brief))
             for move in payload.moves:
                 events.append(StructureEvent(kind=StructureEventKind.MOVED, subproject=move.target, at=now,
-                                             proposal=code, item=move.item, new_item=move.new_item,
-                                             source=move.source))
+                                             proposal=code, item=move.item, source=move.source))
             closes = {c.id: SubprojectClose(outcome=c.outcome, summary=c.summary, closed_at=now,
                                             generation=generation, proposal=code) for c in payload.closes}
             events.extend(StructureEvent(kind=StructureEventKind.CLOSED, subproject=c.id, at=now, proposal=code,
@@ -441,10 +354,7 @@ class ProjectStructureService:
             raise self._stale(draft, UIMessage.PROJECT_PROPOSAL_CHANGED, reason=str(e)) from None
         outcome = await self._store.change_structure(draft.user_id, draft.slug, StructureChange(
             opens=tuple(opens), closes=closes, modes={}, names={}, events=tuple(events), proposal=code,
-            expected_digest=payload.children_digest, moves=bool(payload.moves)))
-        if outcome is StructureOutcome.FOLD_PENDING:
-            raise ProjectDraftRefused(SaveRefusal.UNAVAILABLE, draft,
-                                      ProjectReply.of(UIMessage.PROJECT_CHANGE_FOLD_PENDING, slug=draft.slug))
+            expected_digest=payload.children_digest))
         refusals = {
             StructureOutcome.NO_PROJECT: (UIMessage.PROJECT_PROPOSAL_NO_PROJECT, {"slug": draft.slug}),
             StructureOutcome.ARCHIVED: (UIMessage.PROJECT_PROPOSAL_CHANGED,
@@ -458,13 +368,15 @@ class ProjectStructureService:
             message, fields = refusals[outcome]
             raise self._stale(draft, message, **fields)
 
-    async def _reply(self, user_id: str, slug: str) -> ProjectReply:
+    async def _reply(self, user_id: str, slug: str, *, moves: bool) -> ProjectReply:
+        """The tree after the change; with moves, the line that they are made at the project's next fold."""
         project = await self._store.get_project(user_id, slug)
         shown = display_name(slug, project.title if project is not None else None)
         open_children = project.open_subprojects if project is not None else []
         tree: Any = ("\n".join(f"{c.id} · {c.title} — {c.template}" + (f", {c.mode}" if c.mode else "")
                                for c in open_children) if open_children else UIMessage.PROJECT_STRUCTURE_TREE_EMPTY)
-        return ProjectReply.of(UIMessage.PROJECT_STRUCTURE_SAVED, project=shown, tree=tree)
+        reply = ProjectReply.of(UIMessage.PROJECT_STRUCTURE_SAVED, project=shown, tree=tree)
+        return reply.then(UIMessage.PROJECT_STRUCTURE_MOVES_AT_FOLD) if moves else reply
 
     @staticmethod
     def _stale(draft: ProjectDraft, message: UIMessage, **fields: str) -> ProjectDraftRefused:
