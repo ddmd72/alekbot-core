@@ -257,7 +257,7 @@ def change_lines(draft: ProjectDraft, result: DraftEventResult, outcome: str) ->
                 f"files and its sections leave the state at the next fold."]
     if isinstance(payload, ModelPayload):
         return [f"Project {slug} runs on {render_model(payload.execution)} instead of "
-                f"{render_model(payload.previous)}, from this turn on."]
+                f"{render_model(payload.previous)}, from now on."]
     if isinstance(payload, RenamePayload):
         aliases = ", ".join(payload.aliases) or "none"
         return [f"Project {slug} is now called {payload.title}; its other names: {aliases}. Its id, files and channel "
@@ -266,14 +266,14 @@ def change_lines(draft: ProjectDraft, result: DraftEventResult, outcome: str) ->
         return _mode_lines(slug, payload.mode, payload.previous)
     if isinstance(payload, OwnerTextPayload):
         part = "rules" if draft.kind is ProjectDraftKind.RULES else payload.heading
-        return [f"Project {slug}: the drafted {part} text is saved, in force from this turn on."]
+        return [f"Project {slug}: the drafted {part} text is saved, in force from now on."]
     return [f"The {draft.kind.value} proposal of project {slug} was saved."]
 
 
 def _mode_lines(slug: str, mode: str, previous: Optional[str]) -> List[str]:
     """The change line of a done mode change; one text per value of `previous` (None: the project had no mode)."""
     was = f"instead of {previous}" if previous else "where it had no mode before"
-    return [f"Project {slug} now runs in mode {mode} ({MODES[mode].meaning}) {was}, from this turn on. Its files, its "
+    return [f"Project {slug} now runs in mode {mode} ({MODES[mode].meaning}) {was}, from now on. Its files, its "
             f"conversation and its other settings are unchanged."]
 
 
