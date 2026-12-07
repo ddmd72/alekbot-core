@@ -1413,3 +1413,27 @@ async def test_a_failed_inbox_clear_is_logged_and_the_close_stands(world, monkey
     applied = await world.service.close_project("u1", SLUG, "reached", channel_id=P2)
     assert applied.done and (await world.store.get_project("u1", SLUG)).archived is not None
     assert any(r.levelname == "ERROR" and "not cleared" in r.getMessage() for r in caplog.records)
+
+
+# ------------------------------------------------------------------------------------------------ project mode
+
+
+async def test_a_goal_or_an_area_is_never_created_without_its_mode_and_nothing_is_written(world):
+    reply = await world.run(f"project {SLUG} goal")
+    assert reply.messages() == (M.PROJECT_MODE_REQUIRED,)
+    assert fields(reply, M.PROJECT_MODE_REQUIRED)["modes"] == "`goal-dispatcher`, `goal-engineer`, `goal-shaping`, `goal-mapping`"
+    assert (await world.run("project the-skoda area")).messages() == (M.PROJECT_MODE_REQUIRED,)
+    assert world.files() == {} and await world.store.get_project("u1", SLUG) is None
+
+
+async def test_a_mode_word_in_the_type_position_creates_the_project_with_that_first_entry(world):
+    assert (await world.run(f"project {SLUG} goal-shaping")).messages()[0] is M.PROJECT_CREATED
+    project = await world.store.get_project("u1", SLUG)
+    assert (project.template, [(e.mode, e.generation, e.proposal) for e in project.modes]) == (
+        "goal", [("goal-shaping", 0, None)])
+    assert (await world.run("project the-skoda area-standard", channel=P2)).messages()[0] is M.PROJECT_CREATED
+    assert (await world.store.get_project("u1", "the-skoda")).mode == "area-standard"
+
+
+async def test_the_usage_lists_each_types_mode_words(world):
+    assert "`goal` (`goal-dispatcher | goal-engineer | goal-shaping | goal-mapping`)" in world.service.usage_fields()["types"]

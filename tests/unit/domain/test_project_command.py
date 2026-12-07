@@ -135,3 +135,17 @@ def test_save_takes_exactly_one_code(command, expected):
 def test_help_parses_as_the_help_subcommand_whatever_follows(command):
     assert parse_project_command(command) == ProjectCommand(K.HELP)
     assert "help" in RESERVED_WORDS
+
+
+# ------------------------------------------------------------------------------------------------ project mode
+
+def test_project_mode_takes_exactly_one_word():
+    assert parse_project_command("project mode goal-shaping") == ProjectCommand(K.MODE, mode="goal-shaping")
+    for command in ("project mode", "project mode goal-shaping goal-engineer"):
+        with pytest.raises(ProjectCommandError):
+            parse_project_command(command)
+
+
+def test_the_type_position_carries_a_mode_word_untouched_by_the_parser():
+    assert parse_project_command("project garden-shed goal-shaping") == ProjectCommand(
+        K.BIND, slug="garden-shed", project_type="goal-shaping")

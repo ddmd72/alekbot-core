@@ -53,3 +53,21 @@ def test_the_header_of_a_commands_turn_names_the_command_and_no_proposal():
     assert "proposal n1" not in header and "pressed Save" not in header
     pressed = render_event_header(ProjectDraftKind.ATTACH, SLUG, "n1", DraftEventResult.DONE)
     assert "pressed Save on proposal n1" in pressed
+
+
+# ------------------------------------------------------------------------------------------------ `$project mode`
+
+from src.domain.project_draft_event import mode_command_event  # noqa: E402
+
+
+def test_a_mode_command_event_names_the_command_and_both_modes_in_its_lines_and_frame():
+    event = mode_command_event(USER, "n1", SLUG, HERE, "goal-dispatcher", "goal-shaping",
+                               "`$project mode goal-dispatcher`", "Project now runs in mode.")
+    assert (event.kind, event.result, event.outcome, event.channel) == (
+        ProjectDraftKind.MODE, DraftEventResult.DONE, COMMAND_OUTCOME, HERE)
+    assert (event.mode, event.previous_mode) == ("goal-dispatcher", "goal-shaping")
+    assert "now runs in mode goal-dispatcher" in event.changes[0] and "instead of goal-shaping" in event.changes[0]
+    frame = event.frame()
+    assert frame.startswith(f"[System: project {SLUG} — the owner ran the command `$project mode goal-dispatcher`: done")
+    assert "mode is now goal-dispatcher" in frame and "before it was goal-shaping" in frame
+    assert "before it was none" in mode_command_event(USER, "n2", SLUG, HERE, "goal-shaping", None, "c", "r").frame()
