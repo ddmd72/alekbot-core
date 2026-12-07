@@ -3,7 +3,14 @@ from datetime import datetime, timezone
 import pytest
 from pydantic import ValidationError
 
-from src.domain.project_mode import ProjectModeEntry, mode_line, mode_problem, modes_of, split_type_word
+from src.domain.project_mode import (
+    ProjectModeEntry,
+    mode_line,
+    mode_problem,
+    modes_of,
+    modes_problem,
+    split_type_word,
+)
 
 T0 = datetime(2026, 12, 7, 9, 0, tzinfo=timezone.utc)
 GOAL_MODES = ("goal-dispatcher", "goal-engineer", "goal-shaping", "goal-mapping")
@@ -76,3 +83,18 @@ def test_the_mode_line_names_no_draft_code_and_no_mode_none(proposal, previous, 
     """The owner may be quoted a log line: it carries no draft code, and a first mode is said as such."""
     entry = ProjectModeEntry(mode="goal-engineer", since=T0, generation=1, proposal=proposal)
     assert mode_line(entry, previous) == line
+
+
+@pytest.mark.parametrize("project_type, history, problem", [
+    ("goal", [], None),
+    ("case", [], None),
+    ("goal", [("goal-shaping", 0), ("goal-dispatcher", 2), ("goal-engineer", 2)], None),
+    ("goal", [("area-topic", 0)], "mode area-topic is not a mode of a goal"),
+    ("goal", [("goal-shaping", 0), ("area-topic", 1)], "mode area-topic is not a mode of a goal"),
+    ("case", [("goal-shaping", 0)], "mode goal-shaping is not a mode of a case"),
+    ("goal", [("goal-shaping", 3), ("goal-dispatcher", 2)], "the generations of the mode history never decrease"),
+])
+def test_modes_problem(project_type, history, problem):
+    """The mode-history rule a project's record and a subproject's entry share."""
+    entries = [ProjectModeEntry(mode=mode, since=T0, generation=generation) for mode, generation in history]
+    assert modes_problem(project_type, entries) == problem
