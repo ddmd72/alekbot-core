@@ -72,7 +72,8 @@ class ProjectAwaitingAnswersService:
 
     async def _set_check(self, user_id: str, slug: str, entry: AskEntry, zone: str) -> Optional[str]:
         """Creates the entry's check reminder and links it; the reason it could not be set, else None."""
-        assert entry.check_on is not None
+        if entry.check_on is None:
+            raise ValueError("an entry without a check date has no check to set")
         try:
             note = await self._notes.create_note(NoteCreate(
                 user_id=user_id, text=reminder_text(entry), instruction=reminder_instruction(entry),
