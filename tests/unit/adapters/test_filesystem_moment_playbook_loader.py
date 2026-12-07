@@ -70,12 +70,25 @@ def test_a_broken_tree_fails_the_load(tmp_path, files):
         load_moment_files(_tree(tmp_path, files))
 
 
+# The one body edited on review (status-asked: wording that holds for every project type): old text -> new text.
+REVIEW_EDITS = {
+    "moments/status-asked_by_owner-message.md": (
+        ("whole project against its goal is", "whole project against what it is for is"),
+        ("against the goal and its dates, or against the standard,", "against what the project is for and its dates,"),
+    ),
+}
+
+
 def test_the_shipped_tree_holds_the_eight_files_with_their_old_bodies():
     files, _ = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
     assert set(files) == set(SHIPPED)
     for new, old in SHIPPED.items():
         assert files[new].startswith("When: ")
-        assert files[new].split("\n\n", 1)[1] == (OLD / old).read_text(encoding="utf-8"), new
+        expected = (OLD / old).read_text(encoding="utf-8")
+        for before, after in REVIEW_EDITS.get(new, ()):
+            assert expected.count(before) == 1
+            expected = expected.replace(before, after)
+        assert files[new].split("\n\n", 1)[1] == expected, new
 
 
 def test_every_event_pointer_is_in_the_shipped_tree():

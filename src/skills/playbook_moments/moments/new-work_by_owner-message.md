@@ -1,4 +1,4 @@
-When: how to turn the owner's new intent into planned work; it applies when the owner's message adds to what the project is to deliver or changes it: a new task or goal, or a scope that grows, shrinks or turns, for the project or a part of it. A report on work already planned, or a question about how to do it, is a different moment.
+When: how to turn the owner's new intent into planned work; it applies when the owner's message adds to what the project is to deliver or changes it: a new task or goal, or a scope that grows, shrinks or turns, for the project or a part of it. A report on work already planned, or a question about how to do it, is not this moment.
 
 # The owner brings new work or changes the scope
 
