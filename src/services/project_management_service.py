@@ -72,8 +72,8 @@ from ..domain.project_draft import (
     SaveRefusal,
 )
 from ..domain.project_draft_receipt import render_module
+from ..domain.subproject import subproject_state_path
 from ..domain.project_files import (
-    child_state_path,
     creation_files,
     module_skeleton_files,
     project_folder,
@@ -313,7 +313,7 @@ class ProjectManagementService:
                 logger.warning("[ProjectManage] state of %s/%s not read by section: %s", project.slug, child.id, e)
             else:
                 sections = [(h, section_text(state, h) or "") for h in template.headings()]
-        return render_subproject(project, child, sections, child_state_path(project.slug, child.id))
+        return render_subproject(project, child, sections, subproject_state_path(project.slug, child.id))
 
     async def _live_state(self, user_id: str, slug: str) -> str:
         """The live `state.md` (the owner's saved Brief is there at once; the generation's snapshot takes it only at the

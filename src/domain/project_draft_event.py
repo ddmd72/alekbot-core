@@ -83,7 +83,7 @@ from .project_proposal import (
     RenamePayload,
     StructurePayload,
 )
-from .project_files import child_state_path
+from .subproject import subproject_state_path
 
 # The `notify` origin of the event's turn: its context carries run_origin "background:project_draft_event".
 DRAFT_EVENT_ORIGIN: Final[str] = "project_draft_event"
@@ -404,7 +404,7 @@ def structure_note(slug: str, payload: StructurePayload) -> str:
         kind = f"{spec.template}, {spec.mode}" if spec.mode else spec.template
         replacing = f", replacing {spec.replaces}" if spec.replaces else ""
         lines.append(f"Opened {spec.id} · {spec.title} ({kind}{replacing}): {spec.description} Its state file is "
-                     f"{child_state_path(slug, spec.id)}.")
+                     f"{subproject_state_path(slug, spec.id)}.")
     for close in payload.closes:
         lines.append(f"Closed {close.id} as {close.outcome}. Done: {close.summary.done} Came of it: "
                      f"{close.summary.result} Ended: {close.summary.ending}")

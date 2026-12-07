@@ -4,7 +4,7 @@
 from datetime import datetime, timezone
 
 from src.domain.project_draft import ProjectDraftKind
-from src.domain.project_files import child_state_path
+from src.domain.subproject import subproject_state_path
 from src.domain.project_fold import insert_items, item_lines
 from src.domain.project_proposal import NewProject
 from src.services.project_draft_service import ProjectDraftService
@@ -13,7 +13,7 @@ from tests.support.project_management_world import BRIEF, MAIN, P1, PACKAGES, U,
 
 SLUG = "oak-street"
 STATE = f"projects/{SLUG}/state.md"
-S1_FILE = child_state_path(SLUG, "S1")
+S1_FILE = subproject_state_path(SLUG, "S1")
 PLACE = in_project(SLUG, P1)
 AREA = PACKAGES.compose(SLUG, "area")
 SHED = dict(title="Garden shed", aliases=["shed"], description="A dry garden shed, felt 10 m2",

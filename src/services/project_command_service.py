@@ -89,11 +89,11 @@ from ..domain.project_command import (
     module_params,
 )
 from ..domain.project_composition import ModuleSpec
+from ..domain.subproject import subproject_state_path
 from ..domain.project_files import (
     ATTACH_ORIGIN,
     CLOSE_ORIGIN,
     CREATE_ORIGIN,
-    child_state_path,
     creation_files,
     creation_modules,
     insert_module_sections,
@@ -212,7 +212,7 @@ class ProjectCommandService:
     async def live_state(self, user_id: str, slug: str, subproject: Optional[str] = None) -> str:
         """The project's live `state.md` as it stands now, or a subproject's state file (`subproject`: its id); "" when
         the file is absent (the projects specialist's project view reads it)."""
-        path = child_state_path(slug, subproject) if subproject else project_folder(slug) + STATE_FILE
+        path = subproject_state_path(slug, subproject) if subproject else project_folder(slug) + STATE_FILE
         try:
             blob = await self._workspace_store.read(user_id, path)
         except FileNotFoundError:
