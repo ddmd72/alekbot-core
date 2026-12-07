@@ -182,6 +182,9 @@ class ProjectCommandQueues:
     events: Optional[ProjectCommandEvents] = None
 
 
+_LISTING_INDENT = "\n   "          # a continuation line under a part of `$project subprojects`
+
+
 class ProjectCommandService:
     """See the module docstring."""
 
@@ -1011,7 +1014,9 @@ class ProjectCommandService:
         opened, moves_in = queued_for(project.structure, project.session.structure_logged, child.id, state)
         lines = ProjectReply(())
         if opened is not None:
-            lines = lines.then(UIMessage.PROJECT_SUBPROJECT_BRIEF_AT_FOLD, id=child.id, brief=opened.brief or "-")
+            # A Brief of several lines keeps the listing's indent on each of them.
+            brief = _LISTING_INDENT.join((opened.brief or "-").strip("\n").split("\n"))
+            lines = lines.then(UIMessage.PROJECT_SUBPROJECT_BRIEF_AT_FOLD, id=child.id, brief=brief)
         for event in moves_in:
             lines = lines.then(UIMessage.PROJECT_SUBPROJECT_MOVE_AT_FOLD, line=event.value or event.item or "",
                                source=event.source or UIMessage.PROJECT_STRUCTURE_THE_PROJECT)

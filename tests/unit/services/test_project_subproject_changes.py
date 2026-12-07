@@ -382,3 +382,10 @@ async def test_a_part_whose_file_a_fold_wrote_before_its_cut_is_read_from_the_fi
     assert "was opened since the last fold" not in view
     [(_, opened)] = (await run(oak, "project subprojects")).lines
     assert [m for m, _ in opened["parts"].lines] == [M.PROJECT_SUBPROJECT_LINE]
+
+
+async def test_a_brief_of_several_lines_keeps_the_listings_indent_on_each_line(oak):
+    from src.locales import en
+    await oak.press(await oak.propose())          # the Brief: "Purpose: a dry shed.\nDone when: the roof is on."
+    text = (await run(oak, "project subprojects")).render(lambda m, f: en.UI_STRINGS[m.value].format(**f))
+    assert "with its Brief: Purpose: a dry shed.\n   Done when: the roof is on." in text
