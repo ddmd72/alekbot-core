@@ -467,7 +467,6 @@ from src.domain.chain_selection import TURN_START_INPUT, ChainSelection  # noqa:
 from src.domain.moment_cut import Contour, cut  # noqa: E402
 from src.domain.moment_index import MOMENT_EVENT_POINTERS, moment_tree  # noqa: E402
 from src.domain.moment_playbook import load_moment_playbook  # noqa: E402
-from src.domain.moment_pointer import render_moment_pointers  # noqa: E402
 from src.domain.moment_vocabulary import ContourType  # noqa: E402
 from src.domain.ranking import ConversationTurn  # noqa: E402
 from src.domain.playbook import PlaybookHistoryTurn  # noqa: E402
@@ -515,6 +514,7 @@ async def _begin_ranked(pilot, *, title="Garden shed", description=PURPOSE, proj
 
 class TestRankedSelect:
     async def test_the_chosen_chains_ride_the_note_as_chain_lines(self):
+        from src.domain.moment_pointer import render_moment_pointers
         ranker = Ranker()
         pilot = _ranked(ranker)
         trace = await _begin_ranked(pilot)
@@ -565,6 +565,7 @@ class TestRankedSelect:
                                        "playbook/moments/harm-now.md"]
 
     async def test_the_pointer_filter_drops_a_chains_line_and_path(self):
+        from src.domain.moment_pointer import render_moment_pointers
         ranker = Ranker()
         dropped = ranker.answer.paths[0]
         pilot = _ranked(ranker, pointer_filter=lambda trace, path: path != dropped)
@@ -786,7 +787,6 @@ import asyncio  # noqa: E402
 
 from src.domain.chain_selection import chain_identity  # noqa: E402
 from src.domain.external_task_entry import REMINDER_RUN_ORIGIN  # noqa: E402
-from src.domain.moment_pointer import render_chain_pointers  # noqa: E402
 from src.domain.playbook import POINTER_NOTE  # noqa: E402
 from src.domain.project_inbox import (  # noqa: E402
     InboxAddressee, InboxItem, InboxSource, InboxSourceKind, InboxWhose, items_to_context,
@@ -851,6 +851,7 @@ class TestRankRunStart:
         assert ranker.calls == [] and trace.run_pieces == [] and trace.note_block == ""
 
     async def test_chains_of_several_kinds_ride_the_note_with_their_kinds(self):
+        from src.domain.moment_pointer import render_chain_pointers
         chains = _chains()[:2]
         ranker = Ranker(ChainSelection(chains=tuple(chains), kinds=("kind one", "kind two")))
         pilot = _ranked(ranker)
@@ -878,6 +879,7 @@ class TestRankRunStart:
 
 class TestRankedResultGuidance:
     async def test_a_ranked_delegate_result_gets_the_fixed_line_and_the_new_chain_lines(self):
+        from src.domain.moment_pointer import render_chain_pointers
         result = Ranker()
         pilot = _result_pilot(result=result)
         trace = await _begin_ranked(pilot)

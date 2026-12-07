@@ -353,7 +353,6 @@ from src.domain.chain_selection import TURN_START_INPUT, ChainSelection  # noqa:
 from src.domain.moment_cut import Contour, cut  # noqa: E402
 from src.domain.moment_index import MOMENT_EVENT_POINTERS, moment_tree  # noqa: E402
 from src.domain.moment_playbook import load_moment_playbook  # noqa: E402
-from src.domain.moment_pointer import render_moment_pointers  # noqa: E402
 from src.domain.moment_vocabulary import ContourType  # noqa: E402
 
 _FILES, _UPDATED = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
@@ -420,6 +419,7 @@ class _RankedWorld(_PilotWorld):
 
 class TestRankedTurn:
     async def test_the_note_carries_the_chain_lines_naming_the_project_by_its_title(self):
+        from src.domain.moment_pointer import render_moment_pointers
         ranker = _Ranker(SHED_CHAINS[:2])
         world = await _RankedWorld(ranker).create()
         request = await world.owner_turn(OWN[0])
@@ -454,7 +454,6 @@ class TestRankedTurn:
 # -- the ranking of the run's start pieces and of tool results (chain ranking S3) --------------------------------------
 
 from src.domain.billing import current_ledger  # noqa: E402
-from src.domain.moment_pointer import render_chain_pointers  # noqa: E402
 from src.domain.project_inbox import (  # noqa: E402
     InboxAddressee, InboxItem, InboxSource, InboxSourceKind, InboxWhose, items_to_context,
 )
@@ -530,6 +529,7 @@ class TestRankedRunStart:
         assert call["pieces"][0].text == OWN[0] and ranker.ledger_open == [True]
 
     async def test_a_ranked_delegate_result_reaches_the_tool_turn_and_its_body_the_request(self):
+        from src.domain.moment_pointer import render_chain_pointers
         result = _SpyRanker(SHED_CHAINS[:1])
         world = await _RankedResultWorld(_Ranker([]), result).create()
         world.scripts.append([tools(("delegate_to_specialist", {"intent": "search_web", "query": "felt price"})),
