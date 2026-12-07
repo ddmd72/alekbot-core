@@ -1117,16 +1117,17 @@ class TestModeInForce:
 
 
 
-# -- the behaviour hints block (owner, 2026-12-07): run start and in run ------------------------------------------------
+# -- the behaviour hints block (owner, 2026-12-07, Markdown): run start and in run --------------------------------------
 
 from src.domain.moment_pointer import (  # noqa: E402
-    IN_RUN_EVENTS_NOTE, IN_RUN_NOTE, card_when, full_hint, hints_block, short_hint,
+    IN_RUN_ORDER, RUN_START_ORDER, card_when, full_card, hints_block, short_card,
 )
 from src.infrastructure.agent_manifest import ALL_DESCRIPTORS, Intent  # noqa: E402
 from src.infrastructure.playbook_tool_inputs import result_natures_by_intent  # noqa: E402
 
 _REAL_NATURES = result_natures_by_intent(ALL_DESCRIPTORS)
-_MESSAGE_NOTE = "Picked for the message above, sorted by relevance. Weigh the top ones first."
+_MESSAGE = "the owner's message that opened this turn"
+_DRIVE = 'the drive result'          # `_delegate_call()` carries the intent and no query
 
 
 def _text(pilot, path) -> str:
@@ -1142,14 +1143,15 @@ class TestHintsAtRunStart:
         paths = [c.moment.path for c in ranker.answer.chains]
         assert pilot.note_pointer_block(trace) == "" and pilot.event_pointer_block(trace) == ""
         placement = await pilot.place(_handler(MOMENT_TREE), trace.note_pointers, trace)
-        assert placement.text == hints_block(_MESSAGE_NOTE, [
-            full_hint(p, _text(pilot, p), f"{i + 1} of 3") for i, p in enumerate(paths)])
+        assert placement.text == hints_block(_MESSAGE, [
+            full_card(p, _text(pilot, p), f"{i + 1} of 3") for i, p in enumerate(paths)], (), RUN_START_ORDER)
         lines = placement.text.split("\n")
-        assert lines[0] == f'<behaviour_hints note="{_MESSAGE_NOTE}">' and lines[-1] == "</behaviour_hints>"
-        assert lines[1] == f'<hint file="{paths[0]}" relevance="1 of 3">' and lines[2].startswith("When: ")
+        assert lines[:3] == ["---", f"## Behaviour hints for {_MESSAGE}", RUN_START_ORDER]
+        assert lines[4] == f"### 1 of 3 · {paths[0]}" and lines[5].startswith("When: ")
         assert PLACED_ENTRIES_HEADER not in placement.text and trace.placed == paths
         assert all(_text(pilot, p).split("\n\n")[1].startswith("# ") for p in paths)        # the shipped cards' titles
         assert not any(line.startswith("# ") for line in lines)                             # are never shown
+        assert "<" not in placement.text.split("\n")[0] + placement.text.split("\n")[1]      # no XML frame
 
     async def test_event_cards_come_first_in_the_block_without_relevance(self):
         ranker = Ranker(ChainSelection(chains=tuple(_chains()[:1])))
@@ -1158,18 +1160,20 @@ class TestHintsAtRunStart:
         await pilot.select(trace, OWNER_MESSAGE, account_id="a")
         card = _chains()[0].moment.path
         placement = await pilot.place(_handler(MOMENT_TREE), [card, WORKER_EVENT], trace)   # an event's card too
-        assert placement.text == hints_block(_MESSAGE_NOTE, [
-            full_hint(WORKER_EVENT, _text(pilot, WORKER_EVENT)), full_hint(card, _text(pilot, card), "1 of 1")])
-        assert f'<hint file="{WORKER_EVENT}">' in placement.text.split("\n")
+        assert placement.text == hints_block(_MESSAGE, [
+            full_card(WORKER_EVENT, _text(pilot, WORKER_EVENT)), full_card(card, _text(pilot, card), "1 of 1")],
+            (), RUN_START_ORDER)
+        assert f"### {WORKER_EVENT}" in placement.text.split("\n")
 
-    async def test_a_run_with_event_cards_only_names_its_input_and_says_no_order(self):
+    async def test_a_run_with_event_cards_only_names_its_input_and_has_no_order_line(self):
         pilot = _result_pilot(Ranker(ChainSelection()))
         trace = await _begin_ranked(pilot, owner=False, origin=WORKER_RESULT_RUN_ORIGIN)
         await pilot.rank_run_start(trace, "[System: the felt prices task is done]", {}, account_id="a")
         assert pilot.event_pointer_block(trace) == ""
         placement = await pilot.place(_handler(MOMENT_TREE), trace.event_pointers, trace)
-        assert placement.text == hints_block("Picked for the worker's result above.",
-                                             [full_hint(WORKER_EVENT, _text(pilot, WORKER_EVENT))])
+        assert placement.text == hints_block("the worker's result that started this run",
+                                             [full_card(WORKER_EVENT, _text(pilot, WORKER_EVENT))], (), None)
+        assert RUN_START_ORDER not in placement.text
 
     async def test_a_reminders_run_names_the_reminder(self):
         ranker = Ranker(ChainSelection(chains=tuple(_chains()[:1])))
@@ -1177,8 +1181,7 @@ class TestHintsAtRunStart:
         trace = await _begin_ranked(pilot, owner=False, origin=REMINDER_RUN_ORIGIN)
         await pilot.rank_run_start(trace, "[System: Shed roof\nCheck the felt.]", {}, account_id="a")
         placement = await pilot.place(_handler(MOMENT_TREE), trace.note_pointers, trace)
-        assert placement.text.split("\n")[0] == (
-            '<behaviour_hints note="Picked for the reminder above, sorted by relevance. Weigh the top ones first.">')
+        assert placement.text.split("\n")[1] == "## Behaviour hints for the reminder that started this run"
 
     async def test_no_card_adds_nothing(self):
         pilot = _result_pilot(Ranker(ChainSelection()))
@@ -1188,20 +1191,22 @@ class TestHintsAtRunStart:
 
 
 class TestHintsInRun:
-    async def test_the_field_is_one_block_the_event_card_with_its_text_then_the_ranked_ones_short(self):
+    async def test_the_field_is_one_block_the_event_card_with_its_text_then_one_line_per_ranked_card(self):
         result = Ranker()
         pilot = _result_pilot(result=result)
         trace = await _begin_ranked(pilot)
-        guidance, notes = await pilot.result_guidance(trace, _handler(MOMENT_TREE), _delegate_call(),
-                                                      _delegate_result())
+        call = ToolCall(name=DELEGATE_TOOL_NAME, args={"intent": "search_web", "query": "roofing felt price"})
+        guidance, notes = await pilot.result_guidance(trace, _handler(MOMENT_TREE), call, _delegate_result())
         chains = list(result.answer.chains)
-        assert guidance == hints_block(IN_RUN_NOTE, [
-            full_hint(_SPECIALIST, _text(pilot, _SPECIALIST)),
-            *(short_hint(c.moment.path, c.moment.when, f"{i + 1} of 2") for i, c in enumerate(chains))])
+        assert guidance == hints_block('the search_web result "roofing felt price"', [
+            full_card(_SPECIALIST, _text(pilot, _SPECIALIST))],
+            [short_card(c.moment.path, c.moment.when, f"{i + 1} of 2") for i, c in enumerate(chains)], IN_RUN_ORDER)
+        assert guidance.split("\n")[-2:] == [f"- {i + 1} of 2 · When: {c.moment.when} · {c.moment.path}"
+                                             for i, c in enumerate(chains)]
         assert notes == [] and trace.placed == [_SPECIALIST]
-        assert trace.guidance == [("drive", [_SPECIALIST, *(c.moment.path for c in chains)])]
+        assert trace.guidance == [("search_web", [_SPECIALIST, *(c.moment.path for c in chains)])]
 
-    async def test_a_card_placed_earlier_gets_the_short_hint_and_is_not_placed_again(self):
+    async def test_a_card_placed_earlier_gets_one_line_and_is_not_placed_again(self):
         chain = _chains()[0]
         pilot = _result_pilot(result=Ranker(ChainSelection(chains=(chain,))))
         handler = _handler(MOMENT_TREE)
@@ -1209,9 +1214,9 @@ class TestHintsInRun:
         await pilot.place(handler, [chain.moment.path, _SPECIALIST], trace)          # both placed earlier in the run
         guidance, notes = await pilot.result_guidance(trace, handler, _delegate_call(), _delegate_result())
         assert notes == [] and trace.placed == [chain.moment.path, _SPECIALIST]
-        assert guidance == hints_block(IN_RUN_NOTE, [
-            short_hint(_SPECIALIST, card_when(_text(pilot, _SPECIALIST))),
-            short_hint(chain.moment.path, chain.moment.when, "1 of 1")])
+        assert guidance == hints_block(_DRIVE, [], [
+            short_card(_SPECIALIST, card_when(_text(pilot, _SPECIALIST))),
+            short_card(chain.moment.path, chain.moment.when, "1 of 1")], IN_RUN_ORDER)
 
     async def test_each_in_run_call_numbers_its_own_cards(self):
         chains = _chains()[:3]
@@ -1224,15 +1229,27 @@ class TestHintsInRun:
         handler = _handler(MOMENT_TREE)
         first, _ = await pilot.result_guidance(trace, handler, _delegate_call(), _delegate_result("one"))
         second, _ = await pilot.result_guidance(trace, handler, _delegate_call(), _delegate_result("two"))
-        assert short_hint(chains[0].moment.path, chains[0].moment.when, "1 of 2") in first.split("\n")
-        assert short_hint(chains[1].moment.path, chains[1].moment.when, "2 of 2") in first.split("\n")
-        assert short_hint(chains[2].moment.path, chains[2].moment.when, "1 of 1") in second.split("\n")
+        assert short_card(chains[0].moment.path, chains[0].moment.when, "1 of 2") in first.split("\n")
+        assert short_card(chains[1].moment.path, chains[1].moment.when, "2 of 2") in first.split("\n")
+        assert short_card(chains[2].moment.path, chains[2].moment.when, "1 of 1") in second.split("\n")
 
-    async def test_the_event_card_alone_says_no_order(self):
+    async def test_the_event_card_alone_has_no_order_line(self):
         pilot = _result_pilot(result=Ranker(ChainSelection()))
         trace = await _begin_ranked(pilot)
         guidance, _ = await pilot.result_guidance(trace, _handler(MOMENT_TREE), _delegate_call(), _delegate_result())
-        assert guidance == hints_block(IN_RUN_EVENTS_NOTE, [full_hint(_SPECIALIST, _text(pilot, _SPECIALIST))])
+        assert guidance == hints_block(_DRIVE, [full_card(_SPECIALIST, _text(pilot, _SPECIALIST))], (), None)
+
+    async def test_a_workspace_view_is_named_by_its_path_on_one_line_cut_to_sixty_characters(self):
+        pilot = _result_pilot(result=Ranker())
+        trace = await _begin_ranked(pilot)
+        path = "scratch/inbox/" + "garden-shed-roofing-felt-offers-" * 3 + ".md"
+        call = ToolCall(name="workspace", args={"command": "view", "path": path})
+        guidance, _ = await pilot.result_guidance(trace, _handler(MOMENT_TREE), call,
+                                                  ToolResult(name="workspace", result_str="Felt: 4 offers."))
+        heading = guidance.split("\n")[1]
+        argument = heading.split('"')[1]
+        assert heading.startswith('## Behaviour hints for the workspace result "scratch/inbox/garden-shed')
+        assert len(argument) == 60 and argument.endswith("…")
 
 
 class TestTheTaskQueueIsNotRanked:
@@ -1246,7 +1263,8 @@ class TestTheTaskQueueIsNotRanked:
             trace, _handler(MOMENT_TREE), _delegate_call(Intent.WORK_WITH_EXTERNAL_TASKS),
             _delegate_result("Task t-1 (roofing felt prices) waits for the owner's confirmation."))
         assert ranker.calls == [] and trace.inputs_ranked == []
-        assert guidance == hints_block(IN_RUN_EVENTS_NOTE, [full_hint(_SPECIALIST, _text(pilot, _SPECIALIST))])
+        assert guidance == hints_block(f"the {Intent.WORK_WITH_EXTERNAL_TASKS} result",
+                                       [full_card(_SPECIALIST, _text(pilot, _SPECIALIST))], (), None)
 
     async def test_a_workers_result_still_ranks_in_the_run_it_starts(self):
         ranker = Ranker()
@@ -1259,5 +1277,6 @@ class TestTheTaskQueueIsNotRanked:
                                                   ToolResult(name="workspace", result_str="Roofing felt: 4 offers."))
         (seen,) = ranker.calls
         assert seen["piece"].value == "worker-result" and seen["piece"].text == "Roofing felt: 4 offers."
-        assert guidance.startswith(f'<behaviour_hints note="{IN_RUN_NOTE}">')
+        assert guidance.split("\n")[:3] == [
+            "---", '## Behaviour hints for the workspace result "scratch/inbox/felt-prices.md"', IN_RUN_ORDER]
         assert trace.inputs_ranked == ["tool_result:worker-result"]
