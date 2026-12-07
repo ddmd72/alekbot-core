@@ -4,7 +4,7 @@ class: protocols
 metadata:
   description: 'Smart in a project channel (playbook pilot profile): the every-turn
     discipline of the one who leads the project, the precedence of the project''s own
-    instructions, and how to read behaviour hints (the playbook's entries): placed hints,
+    instructions, and how to read behaviour hints (the playbook''s entries): placed hints,
     pointers and the guidance field of a tool result. Replaces PROTOCOL_PROJECT_LEAD whole (project_pm_concept.md,
     section Pilot).'
   override_by:
