@@ -860,8 +860,9 @@ _SUBPROJECT_WHAT = (
     "A subproject is a part of this project that needs the project's resources (its channel, its rules, its "
     "materials, this conversation) but is led another way: it has its own type, mode, Brief and state file, and lives "
     "in this channel. It is never a project of its own and has no parts of its own. The owner's press of the "
-    "proposal is what makes the change: code opens the part, writes its state file and moves the items, and writes the "
-    "closing summary of a part it closes; nothing is moved or written by you. A project holds at most "
+    "proposal is what makes the change: code opens a part at once, so it is in the project's list of parts from then "
+    "on, and closes a part with its summary; the items move, and a new part's state file is written, when the "
+    "project's session is next folded into its files. Nothing is moved or written by you. A project holds at most "
     f"{MAX_OPEN_SUBPROJECTS} open subprojects, and a part is closed for good only with the summary below. ")
 _SUBPROJECT_MOVES = (
     "An item moves by its id: the ids of the project's own items are in the project's state the orchestrator's "
@@ -932,7 +933,8 @@ def build_propose_subproject_declaration(types: Sequence[str], modes: Sequence[s
             "Proposes opening one subproject of this channel's project, with the items it takes over. "
             + _SUBPROJECT_WHAT
             + "Propose one when the owner asks for a part, or when a piece of the work needs another type or mode than "
-            "the project runs in and he agrees it should be a part. Read the project with get_project first: its "
+            "the project runs in. Propose it then without asking him first: the proposal posted with its button is how "
+            "he is asked, and his press is his agreement. Read the project with get_project first: its "
             "state, its items and the parts it already has. It changes nothing by itself: code checks the proposal "
             "(the type is built and the mode is its own, the purpose is one short line, the names are free, the "
             "project has room for another open part, the moves are possible) and either refuses it with the reason, "
@@ -973,8 +975,9 @@ def build_propose_restructure_declaration(types: Sequence[str], modes: Sequence[
             "to open, parts to close with their summaries, and items to move between the project and its parts. "
             + _SUBPROJECT_WHAT
             + "Propose it when the owner asks to split the work into parts, to regroup it, or to retire parts, or when "
-            "the work shows its parts need regrouping and he agrees. Read the project and each part you touch with "
-            "get_project first: the items you move are named by their ids there. It changes nothing by itself: code "
+            "the work shows its parts need regrouping. Propose it then without asking him first: the proposal posted "
+            "with its button is how he is asked, and his press is his agreement. Read the project and each part you "
+            "touch with get_project first: the items you move are named by their ids there. It changes nothing by itself: code "
             "checks every part of the proposal as it does for a single open or close, and either refuses it with "
             "the reasons, which you fix and propose again, or stores it and posts it to the owner after your answer, "
             "with each part opened, each part closed with its summary, each move, each item that stays with the "
@@ -1061,8 +1064,9 @@ def make_structure_handler(propose: ProposeChange) -> LocalToolHandler:
             result_str=(
                 f"Tool note: Done. The proposal for project {stored.draft.slug} to {_STRUCTURE_DONE[tool_call.name]} "
                 "is stored and is posted to the owner right after the answer, with each part, each move, each item "
-                "that stays and why, and a button. Nothing has changed yet: the owner's press makes the change, and "
-                "code writes the files and moves the items. The orchestrator tells the owner in one or two sentences "
+                "that stays and why, and a button. Nothing has changed yet: the owner's press opens and closes the "
+                "parts, and the items move, and a new part's state file is written, when the project's session is next "
+                "folded into its files. The orchestrator tells the owner in one or two sentences "
                 "what is proposed and why; a correction from the owner goes back to the projects specialist, whose "
                 "new proposal replaces this one."),
             delivery_items=[DeliveryItem(type=PROJECT_DRAFT_DELIVERY, data=draft_data(stored.draft, stored.code))],

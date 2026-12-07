@@ -52,7 +52,7 @@ from .project_archive import AUTHOR_ASSISTANT, AUTHOR_MEMBER, AUTHOR_OWNER, Arch
 from .project_awaiting_answers import AskEntry, entry_line
 from .project_checks import FoldViolation
 from .project_fold import ACCEPTED_PROPOSAL, BASIS_FIELD, DECISION_PREFIX, HUB_NOTE_FIELD, NOTE_BATCH_STAMP
-from .subproject import SUBPROJECT_ID, subproject_state_path
+from .subproject import SUBPROJECT_ID, subproject_file_name, subproject_state_path
 from .subproject_fold import FoldChild
 from .project_template import (
     EMPTY_FIELD,
@@ -214,10 +214,12 @@ def _notes_noun(template: ProjectTemplate) -> str:
     return hub.fields[0].name if hub is not None else "topic"
 
 
-def render_template_block(template: ProjectTemplate, next_ids: Mapping[str, str], *, part: bool = False) -> str:
+def render_template_block(template: ProjectTemplate, next_ids: Mapping[str, str], *, part: bool = False,
+                          file_name: str = STATE_FILE) -> str:
     """The `template` body: the composed template as labelled data, each field with its written form. `part` is the
     template of a subproject's state file: it has no log of its own (the project's part holds the family's log lines),
-    so the log lines are left out."""
+    so the log lines are left out. `file_name` is the name of the state file the template describes (a subproject's
+    own, `s1.md`)."""
     lines: List[str] = []
     if template.project_type is not None:
         lines.append(f"type: {template.project_type.value}")
@@ -225,7 +227,7 @@ def render_template_block(template: ProjectTemplate, next_ids: Mapping[str, str]
         lines.append(f"status values: {', '.join(template.status_values)}")
     lines.append(f"fields of an item or record line follow its id, each led by '{FIELD_SEPARATOR}' (a space, a middle "
                  "dot, a space)")
-    lines.append(f"state.md: at most {template.state_max_chars} characters; its sections, in this order:")
+    lines.append(f"{file_name}: at most {template.state_max_chars} characters; its sections, in this order:")
     for section in template.sections:
         lines += _section_lines(section)
     tags = [t for t in template.log_tags if t != RETIRED_TAG]
@@ -292,7 +294,8 @@ def render_subprojects_block(children: Sequence[FoldChild], texts: Mapping[str, 
         prefixes = {s.id_prefix for s in child.template.itemised_sections()}
         own_free = {prefix: text for prefix, text in free_ids.items() if prefix in prefixes}
         path = subproject_state_path(slug, sid)
-        parts = [_child_header(child), render_template_block(child.template, own_free, part=True)]
+        parts = [_child_header(child), render_template_block(child.template, own_free, part=True,
+                                                             file_name=subproject_file_name(sid))]
         live = texts.get(sid, "")
         parts.append(wrap_untrusted(live.strip() if live.strip() else "(no text yet)", nonce=nonce, store="workspace",
                                     ref=f"workspace:{path}", label=f"{sid}.md"))
