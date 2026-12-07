@@ -39,6 +39,7 @@ from .project_template import (
     TemplateError,
     parse_field_spec,
 )
+from .subproject import subproject_state_path
 from .workspace import is_owner_only_path
 
 CREATE_ORIGIN = "background:project_create"
@@ -56,6 +57,12 @@ _LEFTOVER = re.compile(r"\{[a-z_]+\}")
 def project_folder(slug: str) -> str:
     """The project's folder in the workspace."""
     return f"projects/{slug}/"
+
+
+def child_state_path(slug: str, sid: str) -> str:
+    """The workspace path a child's state file is read and written at: `subproject_state_path`, in lower case, since
+    a workspace path takes lower case only (`parse_workspace_path`); a no-op when that function already lowers it."""
+    return subproject_state_path(slug, sid).lower()
 
 
 def module_skeleton_files(package: ModulePackage, params: Mapping[str, Union[str, List[str]]],

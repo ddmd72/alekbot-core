@@ -176,7 +176,7 @@ async def test_the_event_of_a_done_save_carries_the_tree_note(oak):
     event = draft_event(saved.draft, stored.code, DraftEventResult.DONE, saved.outcome.value, "", PACKAGES)
     note = event.structure_note
     assert "Opened S1 · Garden shed (goal, goal-dispatcher): A dry garden shed, felt 10 m2" in note
-    assert "projects/oak-street/subprojects/s1.md" in note
+    assert f"Its state file is {S1_FILE}." in note
     assert "Moved T3 from the project to S1 as N1." in note
     assert "RC1 stays in the project: a goal has no place for recurring checks" in note
     assert "the tree in force" in event.frame()

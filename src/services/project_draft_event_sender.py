@@ -87,7 +87,7 @@ class ProjectDraftEventSender:
              "changes": list(event.changes), "reply": event.reply, "model": event.model,
              "saved_text": event.saved_text, "heading": event.heading, "module": event.module,
              "module_text": event.module_text, "command": event.command, "mode": event.mode,
-             "previous_mode": event.previous_mode},
+             "previous_mode": event.previous_mode, "structure_note": event.structure_note},
             deadline_seconds=self._deadline_s, dedup_key=event.key)
         logger.info("[ProjectDraft] turn after the save queued: %s of %s for %s (%s)", event.kind.value, event.slug,
                     event.user_id[:8], event.result.value)

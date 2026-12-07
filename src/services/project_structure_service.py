@@ -38,7 +38,7 @@ from pydantic import ValidationError
 from ..domain.exceptions import ProjectDraftRefused, ProjectDraftRejected, WorkspaceConflict, WorkspaceRefused
 from ..domain.project import Project, children_digest, text_digest
 from ..domain.project_draft import ProjectDraft, ProjectDraftKind, ProjectDraftStored, SaveRefusal
-from ..domain.project_files import project_folder
+from ..domain.project_files import child_state_path, project_folder
 from ..domain.project_fold import item_lines
 from ..domain.project_mode import ProjectModeEntry, mode_problem
 from ..domain.project_names import aliases_problem, display_name, title_problem
@@ -59,7 +59,6 @@ from ..domain.subproject import (
     SubprojectSummary,
     next_subproject_id,
     purpose_problem,
-    subproject_state_path,
 )
 from ..domain.subproject_moves import MovePlan, child_skeleton, edit_contour, family_free_ids, plan_moves
 from ..domain.ui_messages import UIMessage
@@ -76,12 +75,6 @@ STRUCTURE_ORIGIN = "structure"
 _NEW = "new"
 _PROJECT = "project"
 _HEADING_LINE = "## "
-
-
-def child_path(slug: str, sid: str) -> str:
-    """The workspace path of a child's state file: `subproject_state_path` with the id in lower case, since a workspace
-    path takes lower case only (`parse_workspace_path`)."""
-    return subproject_state_path(slug, sid.lower())
 
 
 def _now() -> datetime:
@@ -317,7 +310,7 @@ class ProjectStructureService:
     async def _live_texts(self, user_id: str, project: Project) -> Dict[str, str]:
         texts = {"": (await self._read(user_id, project_folder(project.slug) + STATE_FILE))[0]}
         for child in project.open_subprojects:
-            texts[child.id] = (await self._read(user_id, child_path(project.slug, child.id)))[0]
+            texts[child.id] = (await self._read(user_id, child_state_path(project.slug, child.id)))[0]
         return texts
 
     async def _log_text(self, user_id: str, slug: str) -> str:
@@ -358,7 +351,7 @@ class ProjectStructureService:
         new = {o.id for o in payload.opens}
         current: Dict[str, Tuple[str, int]] = {}
         for contour in contours - new:
-            path = project_folder(slug) + STATE_FILE if not contour else child_path(slug, contour)
+            path = project_folder(slug) + STATE_FILE if not contour else child_state_path(slug, contour)
             current[contour] = await self._read(user_id, path)
         if not done:
             self._check_lines(draft, payload, templates, current)
@@ -367,7 +360,7 @@ class ProjectStructureService:
         for spec in payload.opens:
             text = edit_contour(spec.id, skeletons[spec.id], templates[spec.id], payload.moves)
             if not done:
-                await self._write(draft, child_path(slug, spec.id), text, code, 0)
+                await self._write(draft, child_state_path(slug, spec.id), text, code, 0)
         # Step 3: the record.
         await self._record(draft, project, payload, code)
         # Step 4: the files the moved items left, and the existing children they entered.
@@ -418,7 +411,7 @@ class ProjectStructureService:
         """Write one contour's edited text; a conflict re-reads the file once and edits the new text (the edit is
         idempotent), as the Brief's save does."""
         slug = draft.slug
-        path = project_folder(slug) + STATE_FILE if not contour else child_path(slug, contour)
+        path = project_folder(slug) + STATE_FILE if not contour else child_state_path(slug, contour)
         try:
             await self._write(draft, path, edited, code, generation)
         except ProjectDraftRefused:
