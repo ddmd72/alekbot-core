@@ -2,7 +2,7 @@
 with a model. The owner's anchor, note and push are referred to by name (`domain/playbook.py` pins their wording)."""
 from src.domain.moment_cut import Contour, cut
 from src.domain.moment_playbook import load_moment_playbook
-from src.domain.moment_pointer import render_moment_pointers
+from src.domain.moment_pointer import RANKED_PICKS_HEADER, render_moment_pointers
 from src.domain.moment_vocabulary import ContourType
 from src.domain.playbook import POINTER_LINE, POINTER_NOTE, POINTER_PUSH, PlaybookFile
 
@@ -21,6 +21,7 @@ def _anchor(tag: str, path: str) -> str:
 def test_one_pointer_per_chain_then_the_note_and_the_push_once():
     chains = cut(PLAYBOOK, "moments", (HOUSEHOLD, SHED), "web-search")
     assert render_moment_pointers(chains, "web-search") == "\n".join([
+        RANKED_PICKS_HEADER,
         "`Household` (area, standard) · web search result · item entered — "
         + _anchor("item-entered", "playbook/moments/item-entered.md"),
         "`Household → Garden shed` (goal, dispatcher) · web search result · step reported — "
@@ -55,6 +56,7 @@ def test_chain_pointers_read_each_chain_on_its_own_kind():
     chains = cut(PLAYBOOK, "moments", (HOUSEHOLD, SHED), "owner-message")
     item_chains = [c for c in chains if c.moment.tag == "item-entered"]
     assert render_chain_pointers(item_chains, ["reminder fallen due", "emails brought for review"]) == "\n".join([
+        RANKED_PICKS_HEADER,
         f"`Household` (area, standard) · reminder fallen due · item entered — {_ITEM_LINE}",
         f"`Household → Garden shed` (goal, dispatcher) · emails brought for review · item entered — {_ITEM_LINE}",
         POINTER_NOTE, POINTER_PUSH,
@@ -66,10 +68,21 @@ def test_chain_pointers_with_fixed_files_only_and_with_both_put_the_fixed_first_
     fixed_line = POINTER_LINE.format(tag=_FIXED.tag, path=_FIXED.path)
     assert render_chain_pointers((), (), [_FIXED]) == "\n".join([fixed_line, POINTER_NOTE, POINTER_PUSH])
     chains = cut(PLAYBOOK, "moments", (HOUSEHOLD,), "owner-message")[:1]
-    both = render_chain_pointers(chains, ["owner message"], [_FIXED]).split("\n")
-    assert both[0] == fixed_line and both.count(POINTER_NOTE) == 1 and both.count(POINTER_PUSH) == 1
-    assert both[1].startswith("`Household` (area, standard) · owner message · ")
+    assert render_chain_pointers(chains, ["owner message"], [_FIXED]) == "\n".join([
+        fixed_line, RANKED_PICKS_HEADER, f"`Household` (area, standard) · owner message · item entered — {_ITEM_LINE}",
+        POINTER_NOTE, POINTER_PUSH,
+    ])
     assert render_chain_pointers((), (), ()) == ""
+
+
+def test_the_ranked_picks_header_text():
+    assert RANKED_PICKS_HEADER == (
+        "A separate ranking model picked the playbook entries pointed to here: it reads the new input against every "
+        "moment of every part of the project and passes the few most likely to matter, but it does not see all you see "
+        "and some picks are near misses. Each entry opens with a When line naming the situation it was written for. "
+        "Before using an entry, hold its When line against this turn — the new input, the conversation and the "
+        "project's state — and use only the entries whose When line fits, for each part of the project its pointer "
+        "names; an entry that does not fit is left aside without mention in your reply.")
 
 
 def test_chain_pointers_refuse_kinds_that_do_not_match_the_chains():

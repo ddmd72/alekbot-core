@@ -271,11 +271,14 @@ def _stored_turn(seq: int, kind, text: str = "", answer: str = ""):
 
 
 class _FakeSessions:
-    """`load_session` over one stored session: the generation, `active_from_seq` and the turns."""
+    """`load_session` over one stored session: the generation, `active_from_seq`, the turns, the state snapshot and
+    the fold date."""
 
-    def __init__(self, generation: int, active_from_seq: int, turns, kept_seqs=()):
-        state = SimpleNamespace(generation=generation, active_from_seq=active_from_seq, kept_seqs=list(kept_seqs))
-        self.session = SimpleNamespace(project=SimpleNamespace(session=state), turns=list(turns))
+    def __init__(self, generation: int, active_from_seq: int, turns, kept_seqs=(), state_snapshot="", folded_at=None):
+        state = SimpleNamespace(generation=generation, active_from_seq=active_from_seq, kept_seqs=list(kept_seqs),
+                                folded_at=folded_at)
+        self.session = SimpleNamespace(project=SimpleNamespace(session=state), turns=list(turns),
+                                       state_snapshot=state_snapshot)
 
     async def load_session(self, user_id, slug):
         return self.session if slug == "garden-shed" else None
