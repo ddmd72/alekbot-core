@@ -26,9 +26,9 @@ def _ws(args, text="Felt: 10 m²."):
 
 
 @pytest.mark.parametrize("intent,value", [
-    (Intent.SEARCH_WEB, "web-search"), (Intent.FETCH_URL, "web-search"), (Intent.MAPS_QUERY, "web-search"),
+    (Intent.SEARCH_WEB, "web-search"), (Intent.FETCH_URL, "web-search"),
     (Intent.OPEN_FILE, "file-read"), (Intent.OPEN_EMAIL_ATTACHMENT, "file-read"),
-    (Intent.SEARCH_MEMORY, "specialist-answer"), (Intent.WORK_WITH_DRIVE_FILES, "specialist-answer"),
+    (Intent.WORK_WITH_DRIVE_FILES, "specialist-answer"),
 ])
 def test_declared_nature_gives_its_value(intent, value):
     piece = _delegate(intent)
@@ -60,11 +60,11 @@ def test_undeclared_intent_is_none_and_one_error(caplog):
 
 @pytest.mark.parametrize("path,value", [
     ("scratch/inbox/shed-felt-report.md", "worker-result"),
-    (NOTES, "file-read"),
+    (NOTES, None),
 ])
 def test_workspace_view_of_a_file(path, value):
     piece = _ws({"command": "view", "path": path})
-    assert piece is not None and piece.value == value
+    assert (piece.value if piece is not None else None) == value
 
 
 @pytest.mark.parametrize("args", [

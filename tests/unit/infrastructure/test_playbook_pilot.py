@@ -513,16 +513,15 @@ async def _begin_ranked(pilot, *, title="Garden shed", description=PURPOSE, proj
 
 
 class TestRankedSelect:
-    async def test_the_chosen_chains_ride_the_note_as_chain_lines(self):
-        from src.domain.moment_pointer import render_moment_pointers
+    async def test_the_chosen_cards_are_the_runs_to_place_with_their_relevance_and_the_note_points_nothing(self):
         ranker = Ranker()
         pilot = _ranked(ranker)
         trace = await _begin_ranked(pilot)
         chosen = await pilot.select(trace, OWNER_MESSAGE, account_id="acc-1")
         assert chosen == list(ranker.answer.paths) == trace.note_pointers
         assert trace.selected == {"playbook/moments/": chosen}
-        assert trace.note_block == render_moment_pointers(ranker.answer.chains, TURN_START_INPUT)
-        assert pilot.note_pointer_block(trace) == trace.note_block and "Garden shed" in trace.note_block
+        assert trace.relevance == {p: f"{i + 1} of {len(chosen)}" for i, p in enumerate(chosen)}
+        assert pilot.note_pointer_block(trace) == ""
         assert pilot.ranked and trace.selector_failures == []
 
     async def test_the_ranker_is_called_with_the_titled_contour_its_purpose_and_the_message(self):
@@ -564,23 +563,26 @@ class TestRankedSelect:
         assert trace.note_pointers == ["playbook/moments/asked-to-choose_by_owner-message.md",
                                        "playbook/moments/harm-now.md"]
 
-    async def test_the_pointer_filter_drops_a_chains_line_and_path(self):
-        from src.domain.moment_pointer import render_moment_pointers
+    async def test_the_pointer_filter_drops_a_chains_card_and_its_relevance(self):
         ranker = Ranker()
         dropped = ranker.answer.paths[0]
         pilot = _ranked(ranker, pointer_filter=lambda trace, path: path != dropped)
         trace = await _begin_ranked(pilot)
         chosen = await pilot.select(trace, OWNER_MESSAGE, account_id="a")
         assert dropped not in chosen and trace.filtered == [dropped]
-        assert trace.note_block == render_moment_pointers(
-            [c for c in ranker.answer.chains if c.moment.path != dropped], TURN_START_INPUT)
+        kept = [c.moment.path for c in ranker.answer.chains if c.moment.path != dropped]
+        assert chosen == kept and trace.relevance == {p: f"{i + 1} of {len(kept)}" for i, p in enumerate(kept)}
+        placement = await pilot.place(_handler(MOMENT_TREE), chosen, trace)
+        assert f"### 1 of {len(kept)} · {kept[0]}" in placement.text.split("\n") and dropped not in placement.text
 
     @pytest.mark.parametrize("answer", [RuntimeError("down"), ChainSelection(unavailable="timeout")])
     async def test_a_failed_ranking_chooses_nothing(self, answer):
         pilot = _ranked(Ranker(answer))
         trace = await _begin_ranked(pilot)
         assert await pilot.select(trace, OWNER_MESSAGE, account_id="a") == []
-        assert (trace.selector_failures, trace.note_pointers, trace.note_block) == (["ranking"], [], "")
+        assert (trace.selector_failures, trace.note_pointers, trace.relevance) == (["ranking"], [], {})
+        assert pilot.note_pointer_block(trace) == ""
+        assert (await pilot.place(_handler(MOMENT_TREE), trace.note_pointers, trace)).text == ""
 
     async def test_a_background_run_ranks_nothing(self):
         ranker = Ranker()
@@ -848,16 +850,22 @@ class TestRankRunStart:
         pilot = _ranked(ranker)
         trace = await _begin_ranked(pilot, owner=False, origin="background:notice")
         assert await pilot.rank_run_start(trace, "[System: a notice]", {}, account_id="a") == []
-        assert ranker.calls == [] and trace.run_pieces == [] and trace.note_block == ""
+        assert ranker.calls == [] and trace.run_pieces == [] and trace.relevance == {}
+        assert trace.note_pointers == [] and pilot.note_pointer_block(trace) == ""
 
-    async def test_chains_of_several_kinds_ride_the_note_with_their_kinds(self):
-        from src.domain.moment_pointer import render_chain_pointers
+    async def test_chains_of_several_kinds_are_placed_by_relevance_and_no_kind_is_shown(self):
+        from src.domain.moment_pointer import RUN_START_ORDER, full_card, hints_block
         chains = _chains()[:2]
         ranker = Ranker(ChainSelection(chains=tuple(chains), kinds=("kind one", "kind two")))
         pilot = _ranked(ranker)
         trace = await _begin_ranked(pilot)
         await pilot.rank_run_start(trace, OWNER_MESSAGE, {}, account_id="a")
-        assert trace.note_block == render_chain_pointers(chains, ["kind one", "kind two"])
+        paths = [c.moment.path for c in chains]
+        assert trace.relevance == {paths[0]: "1 of 2", paths[1]: "2 of 2"}
+        placement = await pilot.place(_handler(MOMENT_TREE), trace.note_pointers, trace)
+        assert placement.text == hints_block("the owner's message that opened this turn", [
+            full_card(p, pilot.playbook.get(p).text, f"{i + 1} of 2") for i, p in enumerate(paths)], (), RUN_START_ORDER)
+        assert "kind one" not in placement.text and "kind two" not in placement.text
 
     async def test_a_partial_failure_keeps_the_returned_chains_and_records_ranking(self):
         chains = tuple(_chains()[:1])
@@ -878,23 +886,24 @@ class TestRankRunStart:
 
 
 class TestRankedResultGuidance:
-    async def test_a_ranked_delegate_result_gets_the_fixed_line_and_the_new_chain_lines(self):
-        from src.domain.moment_pointer import render_chain_pointers
+    async def test_a_ranked_delegate_result_gets_the_event_card_and_one_line_per_new_chain_card(self):
+        from src.domain.moment_pointer import IN_RUN_ORDER, full_card, hints_block, short_card
         result = Ranker()
         pilot = _result_pilot(result=result)
         trace = await _begin_ranked(pilot)
         guidance, notes = await pilot.result_guidance(
             trace, _handler(MOMENT_TREE), _delegate_call(), _delegate_result(), account_id="acc-1")
         chains = list(result.answer.chains)
-        kinds = [result.answer.kind_of(i) for i in range(len(chains))]
-        assert guidance == render_chain_pointers(chains, kinds, [pilot.playbook.get(_SPECIALIST)])
-        assert guidance.count(POINTER_NOTE) == 1
+        assert guidance == hints_block("the drive result", [
+            full_card(_SPECIALIST, pilot.playbook.get(_SPECIALIST).text)],
+            [short_card(c.moment.path, c.moment.when, f"{i + 1} of {len(chains)}") for i, c in enumerate(chains)],
+            IN_RUN_ORDER)
+        assert POINTER_NOTE not in guidance and PLACED_ENTRIES_HEADER not in guidance
         (call,) = result.calls
         assert call["piece"].value == "specialist-answer" and call["piece"].text == _ANSWER
         assert call["account_id"] == "acc-1" and call["exclude"] == frozenset()
         paths = [_SPECIALIST, *dict.fromkeys(c.moment.path for c in chains)]
-        assert notes == ["\n\n".join([PLACED_ENTRIES_HEADER, *await _views(paths, MOMENT_TREE)])]   # every body, in order
-        assert trace.guidance == [("drive", paths)] and trace.placed == paths
+        assert notes == [] and trace.guidance == [("drive", paths)] and trace.placed == [_SPECIALIST]
         assert trace.inputs_ranked == ["tool_result:specialist-answer"]
 
     async def test_a_chain_pointed_at_run_start_is_excluded_and_the_owner_text_is_the_open_turn(self):
@@ -916,12 +925,14 @@ class TestRankedResultGuidance:
         (_delegate_call(), _delegate_result("x", failed=True), True),
     ])
     async def test_a_mechanical_result_makes_no_ranker_call(self, call, result, fixed):
+        from src.domain.moment_pointer import full_card, hints_block
         ranker = Ranker()
         pilot = _result_pilot(result=ranker)
         trace = await _begin_ranked(pilot)
         guidance, _ = await pilot.result_guidance(trace, _handler(MOMENT_TREE), call, result)
         assert ranker.calls == []
-        assert guidance == (render_pointer_block([pilot.playbook.get(_SPECIALIST)]) if fixed else None)
+        assert guidance == (hints_block(f"the {call.args['intent']} result", [
+            full_card(_SPECIALIST, pilot.playbook.get(_SPECIALIST).text)], (), None) if fixed else None)
 
     async def test_without_the_event_and_with_an_empty_cut_nothing_is_added(self):
         events = {k: v for k, v in MOMENT_EVENT_POINTERS.items() if k is not PlaybookEvent.DELEGATED_RESULT}
@@ -931,11 +942,15 @@ class TestRankedResultGuidance:
         assert out == (None, []) and trace.guidance == []
 
     @pytest.mark.parametrize("answer", [RuntimeError("down"), ChainSelection(unavailable="timeout")])
-    async def test_a_failing_result_ranker_keeps_the_fixed_pointer_and_records_it(self, answer):
+    async def test_a_failing_result_ranker_keeps_the_event_card_and_records_it(self, answer):
+        from src.domain.moment_pointer import full_card, hints_block
         pilot = _result_pilot(result=Ranker(answer))
         trace = await _begin_ranked(pilot)
-        guidance, _ = await pilot.result_guidance(trace, _handler(MOMENT_TREE), _delegate_call(), _delegate_result())
-        assert guidance == render_pointer_block([pilot.playbook.get(_SPECIALIST)])
+        guidance, notes = await pilot.result_guidance(trace, _handler(MOMENT_TREE), _delegate_call(),
+                                                      _delegate_result())
+        assert guidance == hints_block("the drive result", [
+            full_card(_SPECIALIST, pilot.playbook.get(_SPECIALIST).text)], (), None)
+        assert notes == [] and trace.placed == [_SPECIALIST]
         assert trace.selector_failures == ["ranking:result"]
 
     async def test_a_viewed_inbox_file_is_a_worker_result_piece_with_the_owner_text_as_open_turn(self):
@@ -952,24 +967,31 @@ class TestRankedResultGuidance:
         assert trace.inputs_ranked[-1] == "tool_result:worker-result"
 
     async def test_a_workspace_result_that_ranks_chains_is_labelled_with_its_path(self):
-        pilot = _result_pilot(result=Ranker())
+        ranker = Ranker()
+        pilot = _result_pilot(result=ranker)
         trace = await _begin_ranked(pilot)
-        call = ToolCall(name="workspace", args={"command": "view", "path": "projects/garden-shed/files/notes.md"})
+        own = ToolCall(name="workspace", args={"command": "view", "path": "projects/garden-shed/files/notes.md"})
+        out = await pilot.result_guidance(trace, _handler(MOMENT_TREE), own,
+                                          ToolResult(name="workspace", result_str="Felt, 10 m²."))
+        assert out == (None, []) and ranker.calls == [] and trace.guidance == []   # the project's own file: no input
+        call = ToolCall(name="workspace", args={"command": "view", "path": "scratch/inbox/shed-felt-report.md"})
         guidance, _ = await pilot.result_guidance(trace, _handler(MOMENT_TREE), call,
                                                   ToolResult(name="workspace", result_str="Felt, 10 m²."))
-        assert guidance and trace.guidance[0][0] == "workspace:projects/garden-shed/files/notes.md"
+        assert guidance and trace.guidance[0][0] == "workspace:scratch/inbox/shed-felt-report.md"
 
     async def test_two_results_of_one_batch_place_a_shared_body_once(self):
+        from src.domain.moment_pointer import card_when, short_card
         pilot = _result_pilot()
         trace = await _begin_ranked(pilot)
         handler = _handler(MOMENT_TREE)
         results = await asyncio.gather(*(
             pilot.result_guidance(trace, handler, _delegate_call(), _delegate_result()) for _ in range(2)))
-        notes = [n for _, batch_notes in results for n in batch_notes]
-        assert len(notes) == 1 and notes[0].count(PLACED_ENTRIES_HEADER) == 1   # the second hook finds all placed
-        assert trace.placed and len(trace.placed) == len(set(trace.placed))
-        for path in trace.placed:                                               # each body exactly once
-            assert notes[0].count(f"<{pilot.playbook.get(path).tag}>") == 1
+        assert [n for _, batch_notes in results for n in batch_notes] == []      # no note follows a tool turn
+        assert trace.placed == [_SPECIALIST]
+        heads = [g.split("\n").count(f"### {_SPECIALIST}") for g, _ in results]
+        assert sorted(heads) == [0, 1]                                          # the body in one field only
+        line = short_card(_SPECIALIST, card_when(pilot.playbook.get(_SPECIALIST).text))
+        assert [line in g.split("\n") for g, _ in results] == [h == 0 for h in heads]   # the other names it
 
     async def test_with_selector_carries_the_result_ranker_and_natures(self):
         result = Ranker(ChainSelection())
@@ -1018,14 +1040,22 @@ class TestPlacementRidesTheRun:
 
     @pytest.mark.parametrize("make", [_pilot, _result_pilot])
     async def test_place_returns_the_header_once_and_the_views_in_pointer_order(self, make):
+        from src.domain.moment_pointer import full_card, hints_block
         pilot, handler = make(), _handler(MOMENT_TREE if make is _result_pilot else PLAYBOOK)
         paths = [_SPECIALIST, _chains()[0].moment.path] if make is _result_pilot else [COMMON, GOAL]
         trace = await _begin_ranked(pilot) if make is _result_pilot else await _begin(pilot)
+        if make is _result_pilot:
+            await pilot.select(trace, OWNER_MESSAGE, account_id="a")     # the owner's message; its ranker picks none
         placement = await pilot.place(handler, paths, trace)
         views = [(await handler(ToolCall(name="workspace", args={"command": "view", "path": p}))).result_str
                  for p in paths]
-        assert placement.text == render_placed_entries(views)
-        assert placement.text.count(PLACED_ENTRIES_HEADER) == 1 and placement.text.startswith(PLACED_ENTRIES_HEADER)
+        if make is _result_pilot:      # ranked: one behaviour hints block, the cards in pointer order, no rank given
+            assert placement.text == hints_block("the owner's message that opened this turn", [
+                full_card(p, pilot.playbook.get(p).text) for p in paths], (), None)
+            assert placement.text.count("## Behaviour hints for") == 1 and PLACED_ENTRIES_HEADER not in placement.text
+        else:
+            assert placement.text == render_placed_entries(views)
+            assert placement.text.count(PLACED_ENTRIES_HEADER) == 1 and placement.text.startswith(PLACED_ENTRIES_HEADER)
         assert trace.placed == paths and [p for p, _ in placement.placed] == paths
 
     @pytest.mark.parametrize("make", [_pilot, _result_pilot])
@@ -1067,14 +1097,17 @@ class TestPlacementRidesTheRun:
         assert guidance == render_pointer_block([PLAYBOOK.get(DELEGATED)], SELECTOR_POINTER_LINE)
         assert notes == [render_placed_entries([view])]
 
-    async def test_a_ranked_delegate_result_gets_one_note_with_the_fixed_body_and_the_chain_bodies(self):
+    async def test_a_ranked_delegate_result_places_the_fixed_body_in_its_field_and_no_chain_body(self):
+        from src.domain.moment_pointer import card_text
         result = Ranker()
         pilot, handler = _result_pilot(result=result), _handler(MOMENT_TREE)
         trace = await _begin_ranked(pilot)
-        _, notes = await pilot.result_guidance(trace, handler, _delegate_call(), _delegate_result())
-        (note,) = notes
-        assert note.startswith(PLACED_ENTRIES_HEADER) and note.count(PLACED_ENTRIES_HEADER) == 1
-        assert note.count("</") >= 1 + len(result.answer.chains)
+        guidance, notes = await pilot.result_guidance(trace, handler, _delegate_call(), _delegate_result())
+        assert notes == [] and trace.placed == [_SPECIALIST]
+        assert guidance.count(card_text(pilot.playbook.get(_SPECIALIST).text)) == 1
+        for chain in result.answer.chains:                       # a chain card is named by one line, never placed
+            body = card_text(pilot.playbook.get(chain.moment.path).text).partition("\n\n")[2]
+            assert body and body not in guidance and guidance.count(chain.moment.path) == 1
 
     def test_the_shared_state_holds_no_placement_record(self):
         assert not hasattr(_pilot()._shared, "placed")
