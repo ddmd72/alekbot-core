@@ -27,38 +27,37 @@ _WHAT: Dict[ProjectDraftKind, str] = {
 }
 
 _HEAD = (
-    "This note is about project {slug}. The owner has just pressed Save on proposal {code}, {what}, and code has "
-    "already carried out his choice; the lines below say what came of it and quote the reply he was shown beside the "
-    "button. You receive this note because his press used to reach you only when he wrote again, so a step you had "
-    "agreed with him waited for nothing. This turn exists so that you answer it once, now. ")
+    "This note is about project {slug}. The owner has just saved proposal {code}, {what}, by its button or by "
+    "`$project save`, and code has already carried out his choice; the lines below say what came of it and quote the "
+    "reply he was shown. You receive this note because his save used to reach you only when he wrote again, so a step "
+    "you had agreed with him waited for nothing. This turn exists so that you answer it once, now. ")
 _HEAD_COMMAND = (
     "This note is about project {slug}. The owner has just run the command {command} in this channel, and code has "
     "already carried it out; the lines below say what came of it and quote the reply he was shown. You receive this "
     "note because a command and its reply never enter this conversation, so without it you would not know the "
     "project changed. This turn exists so that you answer it once, now. ")
 _FOLLOW_UP = (
-    "He has already seen code's receipt of this, the reply quoted below, within moments of the press, so your answer "
+    "He has already seen code's receipt of this, the reply quoted below, within moments of {act}, so your answer "
     "arrives later as a follow-up to it, and it has to read as one: open with a short follow-up marker in the language "
     "of this conversation (the equivalent of \"Update:\"), do not repeat what the receipt said, and say only what the "
-    "change means for the project's work, what to do next and what it affects. ")
+    "change means for the project's work and what it affects. ")
 _DONE = (
-    "His choice is in force. " + _FOLLOW_UP + "Then take the next step the two of you agreed before the press, if "
-    "there was one, or say what comes next and stop. ")
-_DONE_COMMAND = (
-    "His command is in force. " + _FOLLOW_UP.replace("the press", "the command") + "Then take the next step the two "
-    "of you agreed before it, if there was one, or say what comes next and stop. ")
+    "{his} is in force. " + _FOLLOW_UP + "Then take the next step the two of you agreed before {act}, if there "
+    "was one, or say what comes next and stop. ")
 _REFUSED = (
     "The save was refused and nothing changed. He has already seen code's refusal, the reply quoted below, within "
-    "moments of the press, so your answer arrives later as a follow-up to it, and it has to read as one: open with a "
-    "short follow-up marker in the language of this conversation (the equivalent of \"Update:\"), do not repeat the "
-    "reason the reply gives, and say only what he can do about it for the project's work; never present the change as "
-    "made. ")
+    "moments of {act}, so your answer arrives later as a follow-up to it, and it has to read as one: open with a short "
+    "follow-up marker in the language of this conversation (the equivalent of \"Update:\"), do not repeat the reply; "
+    "say only what the refusal means for the project's work and for the step the two of you had agreed; never "
+    "present the change as made. ")
+_SAVE_ACT = "his save"
+_COMMAND_ACT = "the command"
 _LIMIT_COMMAND = (
     "His command made this one change and nothing more. Any further change to the project's setup or to its owner "
     "texts goes to him as a new proposal on his own next message, the only turn where proposals can be made; do not "
     "describe such a change as made or agreed.")
 _LIMIT = (
-    "His press approved this one proposal and nothing more. Any further change to the project's setup or to its owner "
+    "His save approved this one proposal and nothing more. Any further change to the project's setup or to its owner "
     "texts goes to him as a new proposal on his own next message, the only turn where proposals can be made; do not "
     "describe such a change as made or agreed.")
 
@@ -69,6 +68,6 @@ def render_event_header(kind: ProjectDraftKind, slug: str, code: str, result: Dr
     with `command` the event of the owner's `$project` command (always done), which no proposal of the model's
     preceded."""
     if command:
-        return _HEAD_COMMAND.format(slug=slug, command=command) + _DONE_COMMAND + _LIMIT_COMMAND
+        return (_HEAD_COMMAND.format(slug=slug, command=command) + _DONE.format(his="His command", act=_COMMAND_ACT) + _LIMIT_COMMAND)
     head = _HEAD.format(slug=slug, code=code, what=_WHAT.get(kind, "your proposal"))
-    return head + (_DONE if result is DraftEventResult.DONE else _REFUSED) + _LIMIT
+    return head + (_DONE if result is DraftEventResult.DONE else _REFUSED).format(his="His choice", act=_SAVE_ACT) + _LIMIT
