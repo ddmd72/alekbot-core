@@ -24,7 +24,7 @@ from .playbook import POINTER_LINE, POINTER_NOTE, POINTER_PUSH, PlaybookFile, re
 
 # Said once above the ranked picks (owner, 2026-12-07); never above fixed event pointers, which no model picked.
 RANKED_PICKS_HEADER = (
-    "A separate ranking model picked the playbook entries pointed to here: it reads the new input against every "
+    "A separate ranking model picked the playbook entries pointed to below: it reads the new input against every "
     "moment of every part of the project and passes the few most likely to matter, but it does not see all you see "
     "and some picks are near misses. Each entry opens with a When line naming the situation it was written for. "
     "Before using an entry, hold its When line against this turn — the new input, the conversation and the project's "

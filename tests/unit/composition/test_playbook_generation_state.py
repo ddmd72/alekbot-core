@@ -43,7 +43,7 @@ async def test_a_new_project_has_no_fold_date_and_a_folded_one_has_state_and_dat
     store, sessions = await _world()
     read = project_generation_reader(sessions)
     first = await read("u1", "demo-project")
-    assert first.folded_at is None
+    assert first.folded_at is None and first.state_text == "" and first.kept_lead is False   # generation 0: no fold
     await _fold(store, sessions, "f1", 0, STATE_V1, FOLD_AT)
     second = await read("u1", "demo-project")
     assert (second.state_text, second.folded_at) == (STATE_V1, FOLD_AT)
@@ -102,3 +102,19 @@ async def test_a_state_without_a_fold_date_is_passed_dateless_and_no_snapshot_pa
             assert states == {}
         else:
             assert (states[SHED.path].text, states[SHED.path].folded_on) == expected
+
+
+async def test_kept_turns_leading_the_generation_are_flagged():
+    store, sessions = await _world()
+    for n in (1, 2):
+        started = await sessions.mark_owner_turn_start("u1", "demo-project")
+        await sessions.append_owner_turn("u1", "demo-project", turn_id=f"C0:{n}", started_at=started, text=f"t{n}",
+                                         tool_activity="", answer=f"a{n}", prompt_tokens=10)
+    next_seq = (await sessions.load_session("u1", "demo-project")).project.session.next_seq
+    await store.save_pending_fold("u1", "demo-project", PendingFold(
+        fold_id="f1", generation=0, active_from_seq=next_seq, kept_seqs=[2], output={}, stored_at=FOLD_AT))
+    assert await store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id="f1", expected_generation=0, active_from_seq=next_seq, kept_seqs=[2], state_snapshot=STATE_V1,
+        folded_at=FOLD_AT))
+    got = await project_generation_reader(sessions)("u1", "demo-project")
+    assert got.kept_lead is True and got.state_text == STATE_V1

@@ -35,7 +35,7 @@ from ..domain.exceptions import PlaybookError
 from ..domain.llm import LLMResponse, Message, ToolCall, build_tool_turn
 from ..domain.playbook import (
     EVENT_POINTERS, PLAYBOOK_ROOT, WORKER_RESULT_RUN_ORIGIN, Playbook, PlaybookEvent, PlaybookFile, PlaybookGeneration, PlaybookHistoryTurn, PlaybookPlacement,
-    PlaybookTrace, relative_path, render_pointer_block, render_selector_group, selector_choices,
+    POINTER_LINE, SELECTOR_POINTER_LINE, PlaybookTrace, relative_path, render_pointer_block, render_selector_group, selector_choices,
 )
 from ..domain.moment_cut import Contour
 from ..domain.moment_cut import Chain
@@ -129,6 +129,12 @@ class PlaybookPilot:
         return self._playbook
 
     @property
+    def _pointer_line(self) -> str:
+        """The pointer line for how this pilot renders: the moment tree's entries open with a When line, the selector's
+        (old tree) do not."""
+        return POINTER_LINE if self.ranked else SELECTOR_POINTER_LINE
+
+    @property
     def ranked(self) -> bool:
         """Whether the owner's turn is ranked by the chain ranking service (no selector is then needed)."""
         return self._ranker is not None
@@ -188,11 +194,11 @@ class PlaybookPilot:
         when none."""
         if trace.note_block:
             return trace.note_block
-        return render_pointer_block(self._files(trace.note_pointers))
+        return render_pointer_block(self._files(trace.note_pointers), self._pointer_line)
 
     def event_pointer_block(self, trace: PlaybookTrace) -> str:
         """The TurnEvent header's pointers; empty when none."""
-        return render_pointer_block(self._files(trace.event_pointers))
+        return render_pointer_block(self._files(trace.event_pointers), self._pointer_line)
 
     def served_playbook(self, trace: PlaybookTrace) -> Optional[Playbook]:
         """The project's slice of the moment tree for the workspace this turn (its type's moments); None without a
@@ -264,7 +270,7 @@ class PlaybookPilot:
         if ranked:
             text = render_chain_pointers([c for c, _ in ranked], [k for _, k in ranked], self._files(fixed))
         else:
-            text = render_pointer_block(self._files(fixed))
+            text = render_pointer_block(self._files(fixed), self._pointer_line)
         return text, list(placement.messages)
 
     async def rank_run_start(self, trace: PlaybookTrace, message_text: str, context: Mapping[str, Any], *,
@@ -283,7 +289,7 @@ class PlaybookPilot:
         try:
             selection = await ranker(user_id=trace.user_id, account_id=account_id or "", contours=[contour],
                                      purposes=purposes, history=history, pieces=pieces,
-                                     states=self._states(trace, contour))
+                                     states=self._states(trace, contour), kept_lead=trace.kept_lead)
         except Exception as e:
             logger.warning("[PlaybookPilot] ranking failed; nothing chosen: %s: %s", type(e).__name__, e)
             trace.selector_failures.append("ranking")
@@ -393,7 +399,7 @@ class PlaybookPilot:
                                      purposes=purposes, history=history, piece=piece,
                                      open_turn=owner.text if owner else "", alongside=alongside,
                                      exclude=frozenset(trace.pointed_chains),
-                                     states=self._states(trace, contour))
+                                     states=self._states(trace, contour), kept_lead=trace.kept_lead)
         except Exception as e:
             logger.warning("[PlaybookPilot] result ranking failed: %s: %s", type(e).__name__, e)
             trace.selector_failures.append("ranking:result")
@@ -446,6 +452,7 @@ class PlaybookPilot:
                     logger.warning("[PlaybookPilot] generation read failed; fold from process memory: project gone")
             if read is not None:
                 trace.history_turns = list(read.turns)
+                trace.kept_lead = read.kept_lead
                 if read.state_text.strip():
                     at = read.folded_at
                     trace.state_text = read.state_text

@@ -69,7 +69,7 @@ class ChainRankingService:
     async def rank_run_start(
         self, *, user_id: str, account_id: str, contours: Sequence[Contour],
         purposes: Mapping[tuple[str, ...], str], history: Sequence[ConversationTurn], pieces: Sequence[RunInput],
-        states: Optional[Mapping[tuple[str, ...], ContourState]] = None,
+        states: Optional[Mapping[tuple[str, ...], ContourState]] = None, kept_lead: bool = False,
     ) -> ChainSelection:
         """Rank each start piece whose cut is not empty, all calls at once, and merge the chains (one per contour
         and moment, the best score, one cap). The owner's text, when present, is the open turn of every other piece
@@ -86,7 +86,7 @@ class ChainRankingService:
                 alongside = [p for p in others if p is not piece]
             calls.append(self._rank_piece(
                 user_id, account_id, contours, purposes, history, piece, open_turn, alongside, frozenset(),
-                self._engines(self._cutoff, self._fallback_cutoff), states or {},
+                self._engines(self._cutoff, self._fallback_cutoff), states or {}, kept_lead,
             ))
         results = await asyncio.gather(*calls)
         causes = [cause for _, cause, _ in results if cause is not None]
@@ -103,12 +103,12 @@ class ChainRankingService:
         self, *, user_id: str, account_id: str, contours: Sequence[Contour],
         purposes: Mapping[tuple[str, ...], str], history: Sequence[ConversationTurn], piece: RunInput,
         open_turn: str, alongside: Sequence[RunInput], exclude: AbstractSet[tuple[tuple[str, ...], str]],
-        states: Optional[Mapping[tuple[str, ...], ContourState]] = None,
+        states: Optional[Mapping[tuple[str, ...], ContourState]] = None, kept_lead: bool = False,
     ) -> ChainSelection:
         """Rank one tool result inside a run, leaving out the chains `exclude` names (already pointed in the run)."""
         group, cause, _ = await self._rank_piece(
             user_id, account_id, contours, purposes, history, piece, open_turn, alongside, exclude,
-            self._engines(self._in_run_cutoff, self._fallback_in_run_cutoff), states or {},
+            self._engines(self._in_run_cutoff, self._fallback_in_run_cutoff), states or {}, kept_lead,
         )
         selection = merge_ranked([group], self._in_run_cutoff.max_moments)
         return ChainSelection(chains=selection.chains, kinds=selection.kinds, unavailable=cause)
@@ -117,7 +117,7 @@ class ChainRankingService:
         self, user_id: str, account_id: str, contours: Sequence[Contour], purposes: Mapping[tuple[str, ...], str],
         history: Sequence[ConversationTurn], piece: RunInput, open_turn: str, alongside: Sequence[RunInput],
         exclude: AbstractSet[tuple[tuple[str, ...], str]], engines: Sequence[_Engine],
-        states: Mapping[tuple[str, ...], ContourState],
+        states: Mapping[tuple[str, ...], ContourState], kept_lead: bool,
     ) -> tuple[list[RankedChain], Optional[str], bool]:
         """(kept chains, the failure cause or None, whether a rank call was made)."""
         label = f"{piece.shape.value}:{piece.value or '-'}"
@@ -127,7 +127,7 @@ class ChainRankingService:
             return [], None, False
         state_text = project_state(contours, states)
         role = role_text(piece.shape, open_turn=bool(open_turn), alongside=bool(alongside),
-                         with_state=bool(state_text))
+                         with_state=bool(state_text), kept_lead=kept_lead)
         context = [
             ContextSection(ROLE_TITLE, role),
             ContextSection(PROJECT_TREE_TITLE, project_tree(contours, purposes)),
