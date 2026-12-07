@@ -364,7 +364,8 @@ async def test_subprojects_shows_the_brief_and_the_items_that_wait_for_the_next_
     assert [m for m, _ in opened["parts"].lines] == [M.PROJECT_SUBPROJECT_LINE, M.PROJECT_SUBPROJECT_BRIEF_AT_FOLD,
                                                     M.PROJECT_SUBPROJECT_MOVE_AT_FOLD]
     text = reply.render(lambda m, f: en.UI_STRINGS[m.value].format(**f))
-    assert f"S1's file is written at the project's next fold, with its Brief: {SHED['brief']}" in text
+    assert ("S1's file is written at the project's next fold, with its Brief: Purpose: a dry shed.\n"
+            "   Done when: the roof is on.") in text
     assert "T3 · garden shed · topics/garden-shed.md (now in the project) — moves at the next fold" in text
     await _folded(oak)
     [(_, opened)] = (await run(oak, "project subprojects")).lines
