@@ -70,6 +70,7 @@ from .project_proposal import (
     ModulePayload,
     NewProjectPayload,
     RenamePayload,
+    StructurePayload,
     UnbindPayload,
 )
 from .project_names import display_name
@@ -125,6 +126,11 @@ def draft_data(draft: ProjectDraft, code: str, heading: str = "") -> Dict[str, A
                     fresh=payload.fresh_offered)
     elif isinstance(payload, ModePayload):
         data.update(text="", channel=True, mode=payload.mode, current=payload.previous or "")
+    elif isinstance(payload, StructurePayload):
+        data.update(text="", channel=True, opens=[o.model_dump(mode="json") for o in payload.opens],
+                    closes=[c.model_dump(mode="json") for c in payload.closes],
+                    moves=[m.model_dump(mode="json") for m in payload.moves],
+                    stays=[st.model_dump(mode="json") for st in payload.stays])
     elif isinstance(payload, BindPayload):
         data.update(text="", channel=True, reopens=payload.reopens)
     elif isinstance(payload, UnbindPayload):
@@ -218,6 +224,8 @@ def _listed(items: Any, strings: Strings) -> str:
 
 def _render_change(data: Mapping[str, Any], strings: Strings) -> LiteralNotice:
     kind = data.get("kind")
+    if kind in _STRUCTURE_KINDS:
+        return _render_structure(data, strings)
     fields = {"slug": str(data.get("slug") or ""), "project": _project(data), "reason": str(data.get("reason") or ""),
               "module": str(data.get("module") or ""), "outcome": str(data.get("outcome") or "")}
     if kind == ProjectDraftKind.ATTACH.value:
@@ -252,10 +260,44 @@ def _render_change(data: Mapping[str, Any], strings: Strings) -> LiteralNotice:
     return _no_file(strings(UIMessage.PROJECT_UNBIND_DRAFT), **fields)
 
 
+def _render_structure(data: Mapping[str, Any], strings: Strings) -> LiteralNotice:
+    """The notice of a change of subprojects: per child opened its id, title, type, mode and why, its purpose under a
+    label that says it is the one short line the bot sees for the part, then its Brief; per close the outcome and the
+    three summary lines; per move the item line and where it goes; per item that stays why. The header and the footer
+    are one message of two lines."""
+    kind = str(data.get("kind") or "")
+    header, *footer = [line.format(project=_project(data), reason=str(data.get("reason") or ""),
+                                   button=strings(_LABELS[kind]))
+                       for line in strings(UIMessage.PROJECT_STRUCTURE_DRAFT).split("\n")]
+    lines: List[str] = []
+    for spec in data.get("opens") or []:
+        what = f"{spec['template']}, {spec['mode']}" if spec.get("mode") else str(spec["template"])
+        why = f" — {spec['mode_reason']}" if spec.get("mode_reason") else ""
+        lines.append(strings(UIMessage.PROJECT_STRUCTURE_OPEN_LINE).format(
+            id=spec["id"], title=spec["title"], kind=what, reason=why))
+        lines.append(strings(UIMessage.PROJECT_STRUCTURE_PURPOSE_LINE).format(purpose=spec["description"]))
+        lines.append(strings(UIMessage.PROJECT_STRUCTURE_BRIEF_LINE).format(brief=spec["brief"]))
+    for close in data.get("closes") or []:
+        summary = close["summary"]
+        lines.extend(line.format(id=close["id"], outcome=close["outcome"], done=summary["done"],
+                                 result=summary["result"], ending=summary["ending"])
+                     for line in strings(UIMessage.PROJECT_STRUCTURE_CLOSE_LINE).split("\n"))
+    whole = strings(UIMessage.PROJECT_STRUCTURE_THE_PROJECT)
+    for move in data.get("moves") or []:
+        lines.append(strings(UIMessage.PROJECT_STRUCTURE_MOVE_LINE).format(line=move["line"],
+                                                                           target=move["target"] or whole))
+    for stay in data.get("stays") or []:
+        lines.append(strings(UIMessage.PROJECT_STRUCTURE_STAY_LINE).format(line=stay["item"], reason=stay["reason"]))
+    return render_literal_notice(header, "", filename="", title="", lines=[*lines, *footer])
+
+
+_STRUCTURE_KINDS: FrozenSet[str] = frozenset(k.value for k in (ProjectDraftKind.SUBPROJECT,
+                                                                ProjectDraftKind.RESTRUCTURE,
+                                                                ProjectDraftKind.CLOSE_SUBPROJECT))
 _CHANGES: FrozenSet[str] = frozenset(k.value for k in (ProjectDraftKind.ATTACH, ProjectDraftKind.DETACH,
                                                         ProjectDraftKind.MODEL, ProjectDraftKind.UNBIND,
                                                         ProjectDraftKind.ARCHIVE, ProjectDraftKind.RENAME,
-                                                        ProjectDraftKind.MODE))
+                                                        ProjectDraftKind.MODE)) | _STRUCTURE_KINDS
 
 
 def render(data: Mapping[str, Any], strings: Strings) -> Tuple[LiteralNotice, str]:
@@ -290,6 +332,9 @@ _LABELS: Mapping[str, UIMessage] = {
     ProjectDraftKind.ARCHIVE.value: UIMessage.PROJECT_CLOSE_BUTTON,
     ProjectDraftKind.RENAME.value: UIMessage.PROJECT_RENAME_BUTTON,
     ProjectDraftKind.MODE.value: UIMessage.PROJECT_MODE_BUTTON,
+    ProjectDraftKind.SUBPROJECT.value: UIMessage.PROJECT_SUBPROJECT_BUTTON,
+    ProjectDraftKind.RESTRUCTURE.value: UIMessage.PROJECT_RESTRUCTURE_BUTTON,
+    ProjectDraftKind.CLOSE_SUBPROJECT.value: UIMessage.PROJECT_CLOSE_SUBPROJECT_BUTTON,
 }
 
 

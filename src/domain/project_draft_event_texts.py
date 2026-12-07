@@ -24,6 +24,9 @@ _WHAT: Dict[ProjectDraftKind, str] = {
     ProjectDraftKind.RULES: "the rules text you drafted",
     ProjectDraftKind.RENAME: "the new title and aliases of the project you proposed",
     ProjectDraftKind.MODE: "the mode change you proposed",
+    ProjectDraftKind.SUBPROJECT: "the subproject you proposed to open",
+    ProjectDraftKind.RESTRUCTURE: "the restructuring of the project's subprojects you proposed",
+    ProjectDraftKind.CLOSE_SUBPROJECT: "the closing of a subproject you proposed",
 }
 
 _HEAD = (

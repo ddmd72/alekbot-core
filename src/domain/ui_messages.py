@@ -380,6 +380,22 @@ class UIMessage(Enum):
     PROJECT_STATUS_NO_MODE = "project_status_no_mode"
     PROJECT_STATUS_MODE = "project_status_mode"
     PROJECT_MODE_DRAFT_FIRST = "project_mode_draft_first"
+    # A change of a project's subprojects (draft kinds `subproject`, `restructure`, `close_subproject`): the notice's
+    # header and footer, one line per child opened (with its purpose and Brief), closed (with its summary), item moved
+    # and item that stays, the buttons, and the answer of the save with the tree after it.
+    PROJECT_STRUCTURE_DRAFT = "project_structure_draft"
+    PROJECT_STRUCTURE_OPEN_LINE = "project_structure_open_line"
+    PROJECT_STRUCTURE_PURPOSE_LINE = "project_structure_purpose_line"
+    PROJECT_STRUCTURE_BRIEF_LINE = "project_structure_brief_line"
+    PROJECT_STRUCTURE_CLOSE_LINE = "project_structure_close_line"
+    PROJECT_STRUCTURE_MOVE_LINE = "project_structure_move_line"
+    PROJECT_STRUCTURE_STAY_LINE = "project_structure_stay_line"
+    PROJECT_STRUCTURE_THE_PROJECT = "project_structure_the_project"
+    PROJECT_STRUCTURE_SAVED = "project_structure_saved"
+    PROJECT_STRUCTURE_TREE_EMPTY = "project_structure_tree_empty"
+    PROJECT_SUBPROJECT_BUTTON = "project_subproject_button"
+    PROJECT_RESTRUCTURE_BUTTON = "project_restructure_button"
+    PROJECT_CLOSE_SUBPROJECT_BUTTON = "project_close_subproject_button"
     PROJECT_NEW_ALIASES_LINE = "project_new_aliases_line"
     # The project's one-sentence description ({description} is model text the owner saves, sent literally): a line of
     # the new-project and rename notices, and of the rename's answer when the save changed it.

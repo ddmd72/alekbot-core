@@ -286,8 +286,8 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                              notes=container.notes_adapter, users=identity.user_repo,
                                              recurrence=container.recurrence_adapter,
                                              notifier=notifications.service)))
-    container.project_texts = drafts.texts
-    container.project_management = drafts.management
+    container.project_texts, container.project_management, container.project_structure = (
+        drafts.texts, drafts.management, drafts.structure)
     device_auth = build_device_auth(db_client, env_config, session_service=identity.session_service,
                                     notification_service=notifications.service,
                                     oauth_redirect_uri=boot.auth_config.oauth_redirect_uri, cipher=boot.cipher,
