@@ -4,11 +4,14 @@ import logging
 import pytest
 
 from src.domain.chain_ranking_texts import MOMENT_GRADES, MOMENTS_JUDGEMENT, ROLE_TEXT, project_tree
-from src.domain.chain_selection import Cutoff
-from src.domain.moment_cut import Contour
-from src.domain.moment_playbook import load_moment_playbook
+from src.domain.chain_selection import TURN_START_INPUT, ChainSelection, Cutoff
+from src.domain.moment_cut import Contour, chain_item, cut
+from src.domain.moment_playbook import MOMENT_TABLES, load_moment_playbook
 from src.domain.moment_vocabulary import ContourType
-from src.domain.ranking import ConversationTurn, Judgement, RankingResult
+from src.domain.ranking import (
+    ContextSection, ConversationTurn, Judgement, RankingInput, RankingRequest, RankingResult, RankingTable,
+)
+from src.domain.ranking_texts import render_ranking_input
 from src.domain.run_inputs import InputShape, RunInput, checkpoint_input, owner_text_input, tool_result_input
 from src.services.chain_ranking_service import ChainRankingService
 from tests.support.fake_ranker import FakeRanker
@@ -173,13 +176,14 @@ async def test_the_owner_text_request_the_engine_reads():
     user_id, account_id, request = ranker.calls[0]
     assert (user_id, account_id) == ("user-12345678", "acc")
     (table,) = request.tables
-    assert table.grades == MOMENT_GRADES and table.judgement == MOMENTS_JUDGEMENT
+    assert table.key == "moments" and table.grades == MOMENT_GRADES and table.judgement == MOMENTS_JUDGEMENT
     assert [item.name for item in table.items] == [
         "`Garden shed` (goal) · owner message · new work",
         "`Garden shed` (goal) · owner message · step reported",
         "`Car` (area) · owner message · check reported",
         "`Car` (area) · owner message · new work",
     ]
+    assert [item.fits_when for item in table.items][:2] == ["new work comes up", "a step of the goal is reported"]
     assert request.input.kind == "owner message" and request.input.text == OWNER.text
     assert request.open_turn == "" and request.history == HISTORY and request.alongside == ()
     assert [s.title for s in request.context] == ["ROLE", "PROJECT TREE"]
@@ -187,10 +191,29 @@ async def test_the_owner_text_request_the_engine_reads():
     assert request.context[1].text == project_tree((SHED, CAR), {SHED.path: PURPOSE})
 
 
+async def test_the_owner_text_request_is_the_s1_request_byte_for_byte():
+    """The calibration rows of S1 stay comparable: an owner turn's one piece asks the engine exactly what S1's
+    `rank_turn_start` asked, built here the way S1 built it (one moments table on the owner-message cut, the
+    vocabulary's chain items, ROLE_TEXT, no other input)."""
+    ranker = FakeRanker()
+    await _owner_only(_service(ranker, FILES, Cutoff(2, 0.5, 2)), contours=(SHED, CAR))
+    request = ranker.calls[0][2]
+    chains = cut(load_moment_playbook(FILES), "moments", (SHED, CAR), TURN_START_INPUT)
+    s1 = RankingRequest(
+        context=(ContextSection("ROLE", ROLE_TEXT),
+                 ContextSection("PROJECT TREE", project_tree((SHED, CAR), {SHED.path: PURPOSE}))),
+        history=HISTORY, open_turn="", input=RankingInput(kind="owner message", text=OWNER.text),
+        tables=(RankingTable(key="moments", judgement=MOMENTS_JUDGEMENT, decision=MOMENT_TABLES["moments"],
+                             grades=MOMENT_GRADES, items=tuple(chain_item(c, TURN_START_INPUT) for c in chains)),),
+    )
+    assert request == s1
+    assert render_ranking_input(request) == render_ranking_input(s1)
+
+
 async def test_no_chain_after_the_cut_makes_no_rank_call():
     ranker = FakeRanker()
     selection = await _owner_only(_service(ranker, {"moments/check-reported_for_area.md": "When: x\n\nT."}))
-    assert selection.chains == () and selection.unavailable is None and ranker.calls == []
+    assert selection == ChainSelection() and ranker.calls == []
 
 
 @pytest.mark.parametrize("presets, cutoff, expected", [

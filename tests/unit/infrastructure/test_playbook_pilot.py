@@ -519,6 +519,7 @@ from src.domain.moment_pointer import render_moment_pointers  # noqa: E402
 from src.domain.moment_vocabulary import ContourType  # noqa: E402
 from src.domain.ranking import ConversationTurn  # noqa: E402
 from src.domain.playbook import PlaybookHistoryTurn  # noqa: E402
+from src.domain.run_inputs import owner_text_input  # noqa: E402
 
 _FILES, _UPDATED = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
 MOMENT_TREE = moment_tree(_FILES, _UPDATED)
@@ -579,7 +580,8 @@ class TestRankedSelect:
         await pilot.select(trace, OWNER_MESSAGE, account_id="acc-1")
         (call,) = ranker.calls
         assert call["contours"] == [SHED] and call["purposes"] == {("Garden shed",): PURPOSE}
-        assert (call["owner_message"], call["user_id"], call["account_id"]) == (OWNER_MESSAGE, USER, "acc-1")
+        assert "owner_message" not in call and list(call["pieces"]) == [owner_text_input(OWNER_MESSAGE)]
+        assert (call["user_id"], call["account_id"]) == (USER, "acc-1")
 
     async def test_without_a_title_the_slug_names_the_contour_and_without_a_description_the_type_alone_ranks(self, caplog):
         ranker = Ranker(ChainSelection())

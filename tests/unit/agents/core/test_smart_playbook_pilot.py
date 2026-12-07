@@ -386,7 +386,8 @@ class TestRankedTurn:
         await world.owner_turn(OWN[0])
         (call,) = world.ranker.calls
         assert call["contours"] == [_SHED] and call["purposes"] == {("Garden shed",): SHED_PURPOSE}
-        assert call["owner_message"] == OWN[0] and call["account_id"] == ACCOUNT
+        assert "owner_message" not in call and list(call["pieces"]) == [owner_text_input(OWN[0])]
+        assert call["account_id"] == ACCOUNT
         assert (world.traces[0].title, world.traces[0].description) == ("Garden shed", SHED_PURPOSE)
 
     async def test_the_workspace_refuses_a_moment_outside_the_projects_slice(self):
@@ -408,7 +409,7 @@ from src.domain.moment_pointer import render_chain_pointers  # noqa: E402
 from src.domain.project_inbox import (  # noqa: E402
     InboxAddressee, InboxItem, InboxSource, InboxSourceKind, InboxWhose, items_to_context,
 )
-from src.domain.run_inputs import InputShape  # noqa: E402
+from src.domain.run_inputs import InputShape, owner_text_input  # noqa: E402
 from src.infrastructure.agent_manifest import ALL_DESCRIPTORS  # noqa: E402
 from src.infrastructure.playbook_tool_inputs import result_natures_by_intent  # noqa: E402
 
