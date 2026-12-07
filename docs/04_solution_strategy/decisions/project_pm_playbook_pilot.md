@@ -6,7 +6,8 @@ Human docs: docs/05_building_blocks/project_channels/README.md
 **Status:** Live as a pilot behind `PROJECT_PLAYBOOK_PILOT` (off unless `1`/`true`/`yes`/`on`)
 **Scope:** `src/skills/playbook/`, `src/domain/playbook.py`, `src/infrastructure/playbook_pilot.py`,
 `src/agents/playbook_selector_agent.py`, `src/composition/playbook_pilot_setup.py`,
-`src/infrastructure/project_flags.py`, the `smart_project_pilot` profile of `SmartResponseAgent`.
+`src/infrastructure/project_flags.py`, the `smart_project_pilot` profile of `SmartResponseAgent`; the ranked mode:
+`src/skills/playbook_moments/`, `src/services/chain_ranking_service.py`, `src/adapters/gemini_decision_ranker_adapter.py`.
 
 ## Problem
 
@@ -45,6 +46,14 @@ the first turn after a fold. One text that covers every moment is either long an
 7. **Prompt documents ship by token upload.** The six prompt documents of the pilot (the standing rules, the selector's
    protocol, output format and blueprint, and the two profiles) go through `firestore_utils/snapshot_upload.py`, not by
    deploy (`CLAUDE.md` § Traps, two delivery paths).
+
+8. **A ranked mode behind its own knob.** `PROJECT_PLAYBOOK_RANKING` (off by default, under the pilot) replaces the
+   selector call with a ranking of the candidate chains of a moment tree, cut by the project's type: one call to a ranking
+   engine judges every candidate and a cutoff keeps the applicable ones (at most three). The engine grades each chain
+   from the owner's message, the project's title and purpose and the recent turns, and its price is input tokens only, so
+   a turn's cost is the size of its input. Any failure places nothing and the turn runs on. Off, the selector and the
+   old tree run unchanged; each valid ranking call is recorded in `prompt_content`, the data to calibrate the cutoff.
+   Engineering map: `ENGINEERING.md` § 13, ranked mode.
 
 ## Alternatives rejected
 

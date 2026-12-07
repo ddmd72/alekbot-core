@@ -7,6 +7,8 @@
 
 # ---- off in production
 app.agent_factory.project_management._commands._channel_info  # off-in-prod PROJECT_CHANNEL_VISIBILITY_CHECK is unset: the $project channel-visibility check is built but off (project_setup.py build_project_commands); the walk now reaches the one ProjectCommandService first through the projects specialist's service, the same object both chat handlers hold (test_application_graph_chat_bundle.py)
+PlaybookPilot._ranker  # off-in-prod PROJECT_PLAYBOOK_RANKING is "0" in the deploy (cloudbuild-dev.yaml _PROJECT_PLAYBOOK_RANKING, Makefile default off): install_playbook_pilot builds the selector-mode pilot without a ranker (playbook_pilot_setup.py), so select() runs the selector path; ranking mode sets it (test_playbook_pilot_setup.py)
+PlaybookPilot._slicer  # off-in-prod PROJECT_PLAYBOOK_RANKING is "0" in the deploy (cloudbuild-dev.yaml _PROJECT_PLAYBOOK_RANKING, Makefile default off): the selector-mode pilot has no moment-tree slicer, so served_playbook returns None and the workspace serves the shared tree (playbook_pilot.py served_playbook); ranking mode sets it to functools.partial(moment_tree, files, updated) (playbook_pilot_setup.py install_playbook_pilot)
 
 # ---- optional settings production leaves unset
 AuthConfig.firebase_service_account  # optional-knob GOOGLE_APPLICATION_CREDENTIALS is not in the deploy (config/auth.py:62, Cloud Run uses ADC)

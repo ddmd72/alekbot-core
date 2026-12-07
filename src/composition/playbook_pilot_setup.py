@@ -7,24 +7,36 @@ service serving the read-only `playbook/` root, the container hands the shared `
 the project block carries no template skill (`no_template_skill`: the playbook replaces it), and each user's Smart gets
 the pilot with that user's selector (`user_playbook_pilot`). The selector reads the generation's earlier turns through `project_history_reader`.
 """
+import functools
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, List, Optional
 
+from ..adapters.filesystem_moment_playbook_loader import MOMENT_PLAYBOOK_PACKAGE_ROOT, load_moment_files
+from ..adapters.gemini_decision_ranker_adapter import GeminiDecisionRankerAdapter
 from ..adapters.filesystem_playbook_loader import PLAYBOOK_PACKAGE_ROOT, load_playbook
 from ..agents.agent_runtime import AgentRuntime
 from ..agents.playbook_selector_agent import AGENT_TYPE as SELECTOR_AGENT_TYPE, PlaybookSelectorAgent
 from ..domain.agent import AgentConfig
+from ..domain.chain_selection import Cutoff
+from ..domain.moment_index import MOMENT_EVENT_POINTERS, moment_tree
+from ..domain.moment_playbook import load_moment_playbook
 from ..domain.playbook import Playbook, PlaybookHistoryTurn
 from ..domain.project import TurnKind, history_order
 from ..domain.project_packages import ProjectPackages
 from ..infrastructure.agent_config import PLAYBOOK_SELECTOR
 from ..infrastructure.playbook_pilot import HistoryReader, PlaybookPilot
-from ..infrastructure.project_flags import playbook_pilot_enabled
+from ..infrastructure.project_flags import playbook_pilot_enabled, playbook_ranking_enabled
 from ..ports.prompt_builder_port import PromptBuilderPort
+from ..services.chain_ranking_service import ChainRankingService
 from ..services.project_prompt_service import SkillSource, no_template_skill
 from ..utils.logger import logger
 from .project_setup import project_skill_source
+
+# The turn-start cutoff (a chain is kept when its judgement puts at least half its mass on grade 2 and above; three
+# chains at most) and the ranker call's deadline.
+_TURN_START_CUTOFF = Cutoff(outcome=2, min_mass=0.5, max_chains=3)
+_RANKER_TIMEOUT_S = 3.0
 
 
 @dataclass(frozen=True)
@@ -52,18 +64,40 @@ def project_history_reader(sessions: Any) -> HistoryReader:
     return read
 
 
-def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT,
-                           sessions: Any = None) -> Optional[PlaybookPilotBundle]:
+def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT, sessions: Any = None, *,
+                           moment_root: Path = MOMENT_PLAYBOOK_PACKAGE_ROOT,
+                           gemini_api_key: str = "") -> Optional[PlaybookPilotBundle]:
     """The pilot when `PROJECT_PLAYBOOK_PILOT` is on, installed on the container (its `workspace_service` and
-    `playbook_pilot`, both read by everything built after it); None, and nothing touched, when it is off."""
+    `playbook_pilot`, both read by everything built after it); None, and nothing touched, when it is off. With
+    `PROJECT_PLAYBOOK_RANKING` also on, the pilot serves the moment tree and ranks the owner's turn through
+    `ChainRankingService` (a missing Gemini key fails startup: never a silent selector); the workspace then serves the
+    full moment tree, and each turn the project's slice of it."""
     if not playbook_pilot_enabled():
         return None
+    history_reader = project_history_reader(sessions) if sessions is not None else None
+    if playbook_ranking_enabled():
+        if not gemini_api_key:
+            raise ValueError("PROJECT_PLAYBOOK_RANKING is on but GEMINI_API_KEY is empty")
+        files, updated = load_moment_files(moment_root)
+        tree = moment_tree(files, updated)
+        service = ChainRankingService(
+            GeminiDecisionRankerAdapter(gemini_api_key, prompt_content_store=container.prompt_content_store,
+                                        timeout_s=_RANKER_TIMEOUT_S),
+            load_moment_playbook(files), _TURN_START_CUTOFF)
+        ranked = PlaybookPilot(tree, ranker=service.rank_turn_start, slicer=functools.partial(moment_tree, files, updated),
+                               event_pointers=MOMENT_EVENT_POINTERS, history_reader=history_reader)
+        if container.workspace_service is not None:
+            container.workspace_service = container.workspace_service.with_playbook(tree)
+        container.playbook_pilot = ranked
+        logger.warning("[PlaybookPilot] PROJECT_PLAYBOOK_PILOT is on, mode ranking: %d playbook files from %s",
+                       len(tree.files), moment_root)
+        return PlaybookPilotBundle(playbook=tree, pilot=ranked)
     playbook = load_playbook(root)
-    pilot = PlaybookPilot(playbook, history_reader=project_history_reader(sessions) if sessions is not None else None)
+    pilot = PlaybookPilot(playbook, history_reader=history_reader)
     if container.workspace_service is not None:
         container.workspace_service = container.workspace_service.with_playbook(playbook)
     container.playbook_pilot = pilot
-    logger.warning("[PlaybookPilot] PROJECT_PLAYBOOK_PILOT is on: %d playbook files from %s",
+    logger.warning("[PlaybookPilot] PROJECT_PLAYBOOK_PILOT is on, mode selector: %d playbook files from %s",
                    len(playbook.files), root)
     return PlaybookPilotBundle(playbook=playbook, pilot=pilot)
 
@@ -82,6 +116,8 @@ def user_playbook_pilot(pilot: Optional[PlaybookPilot], context_builder: Any, ef
     their prompt-content rows; it bills nothing itself (`select()` runs inside Smart's ledger, without `process()`)."""
     if pilot is None:
         return None
+    if pilot.ranked:   # the ranking service replaces the selector: no selector agent is built
+        return pilot
     selector = PlaybookSelectorAgent(
         AgentConfig(agent_id=f"playbook_selector_{user_id}", agent_type=SELECTOR_AGENT_TYPE,
                     timeout_ms=PLAYBOOK_SELECTOR.timeout_ms),

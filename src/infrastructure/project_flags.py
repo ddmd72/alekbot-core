@@ -15,3 +15,10 @@ def playbook_pilot_enabled() -> bool:
     design `project_pm_concept.md`, "Pilot"). Read once, by composition (`playbook_pilot_setup.install_playbook_pilot`);
     off, every pilot object is None and every path runs as without the pilot."""
     return os.getenv("PROJECT_PLAYBOOK_PILOT", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def playbook_ranking_enabled() -> bool:
+    """`PROJECT_PLAYBOOK_RANKING` (off unless set to 1/true/yes/on): under the playbook pilot, the owner's turn is ranked
+    by the chain ranking service (one decisions-API call over the cut chains) instead of the selector. Read once, by
+    composition (`playbook_pilot_setup.install_playbook_pilot`); off, the selector path runs unchanged."""
+    return os.getenv("PROJECT_PLAYBOOK_RANKING", "").strip().lower() in ("1", "true", "yes", "on")

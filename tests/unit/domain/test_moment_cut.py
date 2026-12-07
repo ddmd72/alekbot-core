@@ -115,12 +115,12 @@ class TestContour:
 
 class TestChainPhrase:
     @pytest.mark.parametrize("contour, input_value, phrase", [
-        (SHED, "web-search", "Household → Garden shed (goal, dispatcher) · web search result · step reported"),
-        (HOUSEHOLD, "owner-message", "Household (area, standard) · owner message · step reported"),
-        (PLAN, "file-read", "Garden plan 2026/27 (goal, shaping) · file read in the turn · step reported"),
+        (SHED, "web-search", "`Household → Garden shed` (goal, dispatcher) · web search result · step reported"),
+        (HOUSEHOLD, "owner-message", "`Household` (area, standard) · owner message · step reported"),
+        (PLAN, "file-read", "`Garden plan 2026/27` (goal, shaping) · file read in the turn · step reported"),
         (Contour(("Household", "Garden shed"), ContourType.GOAL), "web-search",
-         "Household → Garden shed (goal) · web search result · step reported"),
-        (Contour(("Household",), ContourType.AREA), "owner-message", "Household (area) · owner message · step reported"),
+         "`Household → Garden shed` (goal) · web search result · step reported"),
+        (Contour(("Household",), ContourType.AREA), "owner-message", "`Household` (area) · owner message · step reported"),
     ])
     def test_the_phrase_names_the_contour_the_input_and_the_moment(self, contour, input_value, phrase):
         moment = _playbook("step-reported.md").tables["moments"][0]
@@ -129,12 +129,28 @@ class TestChainPhrase:
     def test_a_moment_part_with_or_reads_as_words(self):
         moment = _playbook("spawn-or-absorb-goal_for_goal.md").tables["moments"][0]
         assert chain_phrase(Chain(SHED, moment, "k"), "worker-result") == (
-            "Household → Garden shed (goal, dispatcher) · outside worker's result · spawn or absorb goal")
+            "`Household → Garden shed` (goal, dispatcher) · outside worker's result · spawn or absorb goal")
 
     def test_chain_item_carries_the_key_the_phrase_and_the_when_line(self):
         [chain] = cut(_playbook("step-reported_for_goal-dispatcher.md"), "moments", CONTOURS, "specialist-answer")
         assert chain_item(chain, "specialist-answer") == RankingItem(
             key="c1:step-reported_for_goal-dispatcher",
-            name="Household → Garden shed (goal, dispatcher) · specialist's answer · step reported",
+            name="`Household → Garden shed` (goal, dispatcher) · specialist's answer · step reported",
             fits_when="step-reported_for_goal-dispatcher.md applies",
         )
+
+
+import pytest as _pytest  # noqa: E402
+
+
+@_pytest.mark.parametrize("suffix, allowed", [
+    ("", True), ("_for_goal", False), ("_not-for_area", True), ("_for_area", False),
+    ("_not-for_goal-shaping", True), ("_for_goal-shaping-or-area-topic", False),
+])
+@_pytest.mark.parametrize("type_value", ["work", "case"])
+def test_a_contour_without_modes_is_allowed_by_any_and_not_and_refused_by_only(suffix, allowed, type_value):
+    from src.domain.moment_cut import Contour, mode_allows
+    from src.domain.moment_name import parse_moment_name
+    from src.domain.moment_vocabulary import ContourType
+    restriction = parse_moment_name(f"m{suffix}.md").mode
+    assert mode_allows(restriction, Contour(("p1",), ContourType(type_value))) is allowed

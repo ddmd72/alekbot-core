@@ -87,6 +87,10 @@ class ProjectPromptContext:
     # The generation's one prefix (`ProjectPrefixService`): Smart sends its system prompt, tools and schema on every
     # run of the project. None (a prompt service built without it): Smart sends what it assembled.
     prefixes: Optional["ProjectPrefixService"] = field(default=None, repr=False, compare=False)
+    # The owner-saved title and one-line purpose, read from the record on every load (not part of the cached block nor
+    # its stamp): a renamed or re-described project shows at the next turn without a new generation.
+    title: Optional[str] = None
+    description: Optional[str] = None
 
 
 class ProjectPromptService:
@@ -125,7 +129,7 @@ class ProjectPromptService:
             if held is not None and held[0] == stamp:
                 return ProjectPromptContext(slug, project.current_key, project.execution, held[1], held[2],
                                             project.session.generation, project.template, _stamp_text(stamp),
-                                            self._prefixes)
+                                            self._prefixes, title=project.title, description=project.description)
             rules_path = project_rules_path(slug)
             entries = await self._workspace.list(user_id, rules_path)
             rules_generation = max((e.generation for e in entries if e.live), default=0)
@@ -142,7 +146,8 @@ class ProjectPromptService:
             logger.info("[ProjectPrompt] block rebuilt project=%s generation=%s rules_generation=%s",
                         project.record_id, stamp[0], rules_generation)
         return ProjectPromptContext(slug, project.current_key, project.execution, block, has_skill,
-                                    project.session.generation, project.template, _stamp_text(stamp), self._prefixes)
+                                    project.session.generation, project.template, _stamp_text(stamp), self._prefixes,
+                                    title=project.title, description=project.description)
 
     async def _read_rules(self, user_id: str, path: str) -> str:
         return await self._read_text(user_id, path)

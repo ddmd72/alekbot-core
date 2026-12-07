@@ -625,7 +625,7 @@ class SmartResponseAgent(BaseAgent):
                 # The project pilot's turn: its code events and their pointers (U8); the owner's turn also selects.
                 pilot_trace = await pilot.begin(
                     user_id=prompt_user_id or "", slug=project.slug, project_type=project.project_type,
-                    generation=project.generation,
+                    generation=project.generation, title=project.title, description=project.description,
                     run_origin=str(message.context.get("run_origin")
                                    or ("chat" if message.context.get("interactive_delivery") else "")),
                     owner_turn=bool(message.context.get("interactive_delivery")))
@@ -836,6 +836,8 @@ class SmartResponseAgent(BaseAgent):
                         notes=tuple(n for n in agent_notes if isinstance(n, dict)),
                     ),
                     playbook=pilot_trace is not None,
+                    playbook_tree=(pilot.served_playbook(pilot_trace)
+                                   if pilot is not None and pilot_trace is not None else None),
                 )
 
             note_pointers = pilot.note_pointer_block(pilot_trace) if pilot and pilot_trace is not None else ""

@@ -284,6 +284,8 @@ composition, off by default). Smart then holds a `PlaybookPilot` and a project t
   the project block carries no template skill (the playbook replaces it).
 - On an owner turn the selector call (`pilot.select`, one call over the `common/` and project-type groups) runs among the
   pre-turn work, before the delegation loop starts; the pilot's `begin` has already recorded the run's code events.
+  With `PROJECT_PLAYBOOK_RANKING` on, the same step is the chain ranking instead (`PlaybookPilot._rank`, one
+  decisions-API call, no selector agent; `project_channels/ENGINEERING.md` § 13, ranked mode); a failure places nothing.
 - Placement: each chosen or event-pointed entry's text is placed as a synthetic workspace `view` after every turn-local
   part, once per generation; the delegation engine's `result_guidance` hook adds a `guidance` field to a delegated
   specialist's result and places an unplaced body right after that tool turn.

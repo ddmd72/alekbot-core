@@ -60,6 +60,11 @@ total cost, with each model's part at its own rate, and the total tokens. The wr
 background, because the host throttles work after a response is sent, and it swallows its own errors: a failed write loses
 that call's usage rather than breaking the answer.
 
+**Models that embed or rank.** The embedding model and the Decisions API ranking model are priced on input tokens only (no
+output, no cache legs) and booked on the same ledger as the LLMs. They are not "the model that ran the turn": the labels
+built from a ledger's legs (a turn's model name in logs and alerts) leave them out, so a turn that only ranked and
+embedded names no model.
+
 **Work outside an agent.** A scope opens a ledger around a natural unit such as an indexing tick, an email page or a web
 request. It books usage per model when the block ends, even on error. If no scope is open, embedding usage goes to a
 visible process tally of unbilled tokens, so the gap is seen and not lost.

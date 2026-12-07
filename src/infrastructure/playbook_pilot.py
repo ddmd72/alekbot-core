@@ -29,12 +29,17 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
+from ..domain.chain_selection import TURN_START_INPUT, ChainSelection
 from ..domain.exceptions import PlaybookError
 from ..domain.llm import LLMResponse, Message, ToolCall, build_tool_turn
 from ..domain.playbook import (
     EVENT_POINTERS, PLAYBOOK_ROOT, WORKER_RESULT_RUN_ORIGIN, Playbook, PlaybookEvent, PlaybookFile, PlaybookHistoryTurn, PlaybookPlacement,
     PlaybookTrace, relative_path, render_pointer_block, render_selector_group, selector_choices,
 )
+from ..domain.moment_cut import Contour
+from ..domain.moment_pointer import render_moment_pointers
+from ..domain.moment_vocabulary import ContourType
+from ..domain.ranking import ConversationTurn
 from ..domain.workspace import WORKSPACE_TOOL
 from ..utils.logger import logger
 from .delegation_engine import DELEGATE_TOOL_NAME, LocalToolHandler, ToolResult
@@ -47,6 +52,10 @@ HistoryReader = Callable[[str, str], Awaitable[Sequence[PlaybookHistoryTurn]]]
 TraceSink = Callable[[PlaybookTrace], None]
 # (the turn's trace, a pointed path) -> keep it; False switches the pointer off for this turn.
 PointerFilter = Callable[[PlaybookTrace, str], bool]
+# The chain ranking (`ChainRankingService.rank_turn_start`, called by keyword: user_id, account_id, contours, purposes,
+# history, owner_message) and the slice of the moment tree for a project's contours (`moment_index.moment_tree`).
+PlaybookRanker = Callable[..., Awaitable[ChainSelection]]
+PlaybookSlicer = Callable[[Sequence[Contour]], Playbook]
 _COMMON_GROUP = PLAYBOOK_ROOT + "common/"
 
 
@@ -66,6 +75,7 @@ class _Shared:
     placed: Dict[Tuple[str, str, int], Set[Tuple[str, str]]] = field(default_factory=dict)
     seen_generation: Dict[Tuple[str, str], int] = field(default_factory=dict)
     last_reply: Dict[Tuple[str, str], str] = field(default_factory=dict)
+    no_description: Set[Tuple[str, str]] = field(default_factory=set)   # projects already logged as undescribed
 
 
 class PlaybookPilot:
@@ -76,7 +86,8 @@ class PlaybookPilot:
                  event_pointers: Mapping[PlaybookEvent, Sequence[str]] = EVENT_POINTERS,
                  trace_sink: Optional[TraceSink] = None, pointer_filter: Optional[PointerFilter] = None,
                  clock: Callable[[], datetime] = _utc_now, call_id: Callable[[], str] = _call_id,
-                 history_reader: Optional[HistoryReader] = None, _shared: Optional[_Shared] = None) -> None:
+                 history_reader: Optional[HistoryReader] = None, ranker: Optional[PlaybookRanker] = None,
+                 slicer: Optional[PlaybookSlicer] = None, _shared: Optional[_Shared] = None) -> None:
         missing = sorted(p for paths in event_pointers.values() for p in paths if playbook.get(p) is None)
         if missing:
             raise PlaybookError(f"the event pointers name entries the playbook does not hold: {', '.join(missing)}")
@@ -88,11 +99,18 @@ class PlaybookPilot:
         self._clock = clock
         self._call_id = call_id
         self._history_reader = history_reader
+        self._ranker = ranker
+        self._slicer = slicer
         self._shared = _shared if _shared is not None else _Shared()
 
     @property
     def playbook(self) -> Playbook:
         return self._playbook
+
+    @property
+    def ranked(self) -> bool:
+        """Whether the owner's turn is ranked by the chain ranking service (no selector is then needed)."""
+        return self._ranker is not None
 
     def with_selector(self, selector: Optional[PlaybookSelector]) -> "PlaybookPilot":
         """A copy for one user's agents: that user's selector, and everything else (the tree, the ledger, the lock, the
@@ -100,15 +118,18 @@ class PlaybookPilot:
         return PlaybookPilot(self._playbook, selector=selector, event_pointers=self._event_pointers,
                              trace_sink=self._trace_sink, pointer_filter=self._pointer_filter, clock=self._clock,
                              call_id=self._call_id, history_reader=self._history_reader,
-                             _shared=self._shared)
+                             ranker=self._ranker, slicer=self._slicer, _shared=self._shared)
 
     # -- the turn ------------------------------------------------------------------------------------------------
 
     async def begin(self, *, user_id: str, slug: str, project_type: str, generation: int, run_origin: str,
-                    owner_turn: bool) -> PlaybookTrace:
-        """The turn's trace, with the code events it sees and their pointers (U8)."""
+                    owner_turn: bool, title: Optional[str] = None,
+                    description: Optional[str] = None) -> PlaybookTrace:
+        """The turn's trace, with the code events it sees and their pointers (U8); `title` and `description` are the
+        project's owner-saved names, which name and describe its contour to the ranker."""
         trace = PlaybookTrace(at=self._clock(), user_id=user_id, slug=slug, project_type=project_type,
-                              generation=generation, run_origin=run_origin, owner_turn=owner_turn)
+                              generation=generation, run_origin=run_origin, owner_turn=owner_turn,
+                              title=title, description=description)
         async with self._shared.lock:
             seen = self._shared.seen_generation.get((user_id, slug))
         events: List[PlaybookEvent] = []
@@ -124,6 +145,8 @@ class PlaybookPilot:
     async def select(self, trace: PlaybookTrace, owner_message: str, *, account_id: Optional[str]) -> List[str]:
         """The owner's turn: one selector call over all groups; the chosen paths ride the turn note. Nothing is
         chosen without a selector, on another run, or when the selector call failed."""
+        if self._ranker is not None:
+            return await self._rank(trace, owner_message, account_id=account_id) if trace.owner_turn else []
         if self._selector is None or not trace.owner_turn:
             return []
         async with self._shared.lock:
@@ -136,12 +159,23 @@ class PlaybookPilot:
         return list(trace.note_pointers)
 
     def note_pointer_block(self, trace: PlaybookTrace) -> str:
-        """The turn note's pointers (the heading and a line per entry); empty when none."""
+        """The turn note's pointers (the heading and a line per entry; the ranker's chain lines when it chose); empty
+        when none."""
+        if trace.note_block:
+            return trace.note_block
         return render_pointer_block(self._files(trace.note_pointers))
 
     def event_pointer_block(self, trace: PlaybookTrace) -> str:
         """The TurnEvent header's pointers; empty when none."""
         return render_pointer_block(self._files(trace.event_pointers))
+
+    def served_playbook(self, trace: PlaybookTrace) -> Optional[Playbook]:
+        """The project's slice of the moment tree for the workspace this turn (its type's moments); None without a
+        slicer, or for a type no contour has."""
+        contour = self._contour(trace)
+        if self._slicer is None or contour is None:
+            return None
+        return self._slicer((contour,))
 
     async def place(self, handler: Optional[LocalToolHandler], user_id: str, slug: str, generation: int,
                     paths: Sequence[str], trace: Optional[PlaybookTrace] = None) -> PlaybookPlacement:
@@ -225,6 +259,56 @@ class PlaybookPilot:
             logger.error("[PlaybookPilot] trace sink failed: %s: %s", type(e).__name__, e)
 
     # -- helpers -------------------------------------------------------------------------------------------------
+
+    def _contour(self, trace: PlaybookTrace) -> Optional[Contour]:
+        """The project's contour: named by its title (the slug when it has none), of its type; None for a type outside
+        `ContourType`, which no project can hold."""
+        try:
+            kind = ContourType(trace.project_type)
+        except ValueError:
+            logger.warning("[PlaybookPilot] project type %r is no contour type; nothing ranked project=%s",
+                           trace.project_type, trace.slug)
+            return None
+        return Contour(path=(trace.title or trace.slug,), type=kind)
+
+    async def _rank(self, trace: PlaybookTrace, owner_message: str, *, account_id: Optional[str]) -> List[str]:
+        """ONE ranking call for the project's contour: the chosen chains' moments ride the turn note as chain lines.
+        A failure (an exception or an unavailable engine) chooses nothing, recorded under "ranking"."""
+        ranker = self._ranker
+        contour = self._contour(trace)
+        if ranker is None or contour is None:
+            return []
+        purposes: Dict[Tuple[str, ...], str] = {}
+        if trace.description:
+            purposes[contour.path] = trace.description
+        else:
+            async with self._shared.lock:
+                first = (trace.user_id, trace.slug) not in self._shared.no_description
+                self._shared.no_description.add((trace.user_id, trace.slug))
+            if first:
+                logger.info("[PlaybookPilot] no description project=%s: ranking on its type alone", trace.slug)
+        async with self._shared.lock:
+            last_reply = self._shared.last_reply.get((trace.user_id, trace.slug), "")
+        history = [ConversationTurn(user=t.owner_text, reply=t.answer) for t in await self._history(trace)]
+        if not history and last_reply:
+            history = [ConversationTurn("", last_reply)]
+        try:
+            selection = await ranker(user_id=trace.user_id, account_id=account_id or "", contours=[contour],
+                                           purposes=purposes, history=history, owner_message=owner_message)
+        except Exception as e:
+            logger.warning("[PlaybookPilot] ranking failed; nothing chosen: %s: %s", type(e).__name__, e)
+            trace.selector_failures.append("ranking")
+            return []
+        if selection.unavailable is not None:
+            logger.warning("[PlaybookPilot] ranking unavailable; nothing chosen: %s", selection.unavailable)
+            trace.selector_failures.append("ranking")
+            return []
+        paths = self._kept(trace, list(selection.paths))
+        kept_chains = [c for c in selection.chains if c.moment.path in paths]
+        trace.note_pointers.extend(paths)
+        trace.selected[PLAYBOOK_ROOT + "moments/"] = list(paths)
+        trace.note_block = render_moment_pointers(kept_chains, TURN_START_INPUT)
+        return list(trace.note_pointers)
 
     async def _select_groups(self, trace: PlaybookTrace, groups: Sequence[str], owner_message: str, last_reply: str,
                              account_id: Optional[str], history: Sequence[PlaybookHistoryTurn] = ()) -> List[str]:

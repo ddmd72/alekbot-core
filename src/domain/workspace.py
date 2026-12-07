@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from pydantic import BaseModel
 
@@ -19,6 +19,9 @@ from .drive_ref import REF_PREFIX as DRIVE_REF_PREFIX
 from .exceptions import WorkspaceFileTooLarge, WorkspaceRefused
 from .project_template import LOG_FILE as PROJECT_LOG_FILE
 from .skill import SKILL_FILE_EXTENSIONS
+
+if TYPE_CHECKING:
+    from .playbook import Playbook
 
 # The projects folder's name, as `project_fold_inputs.PROJECTS_FOLDER` spells it (not imported: that module pulls in
 # the fold's whole vocabulary).
@@ -1075,6 +1078,8 @@ class WorkspaceCall:
     # The run may read the read-only `playbook/` root (the project pilot's project turns, `domain/playbook.py`); False:
     # a `playbook/` path is refused by the path rule as before.
     playbook: bool = False
+    # The call's own playbook tree (the project's slice, `domain/moment_index.py`); None: the service's tree.
+    playbook_tree: Optional["Playbook"] = None
 
 
 @dataclass(frozen=True)

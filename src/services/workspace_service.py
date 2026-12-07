@@ -199,8 +199,9 @@ class WorkspaceService:
     async def _dispatch(
         self, call: WorkspaceCall, command: str, args: Mapping[str, Any], log: _LogFields,
     ) -> WorkspaceResult:
-        if call.playbook and self._playbook is not None:
-            served = self._playbook_command(self._playbook, command, args, log)
+        tree = call.playbook_tree or self._playbook
+        if call.playbook and tree is not None:
+            served = self._playbook_command(tree, command, args, log)
             if served is not None:
                 return served
         if command == "view":
