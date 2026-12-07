@@ -493,3 +493,33 @@ class TestRankedRunStart:
         assert render_chain_pointers([chain], [ChainSelection().kind_of(0)]) in response["guidance"]
         assert chain.moment.path in _viewed(second)
         assert result.ledger_open == [True] and result.calls[0]["piece"].value == "web-search"
+
+
+# -- the run's live message text -------------------------------------------------------------------------------------
+
+from src.domain.llm import MessagePart  # noqa: E402
+
+
+def _message_with(parts, text=""):
+    message = smart_message(text, user_id=USER, account_id=ACCOUNT, session_id=CHANNEL)
+    message.context["current_message_parts"] = parts
+    return message
+
+
+class TestLiveMessageText:
+    def test_the_payload_text_wins(self):
+        message = _message_with([MessagePart(text="[System: a reminder]")], text="The felt is ordered.")
+        assert SmartResponseAgent._live_message_text(message, "The felt is ordered.") == "The felt is ordered."
+
+    def test_a_blank_payload_gives_the_last_part_that_has_text(self):
+        parts = [MessagePart(text="first words"), MessagePart(text="[System: shed roof due]"),
+                 MessagePart(text="  "), MessagePart(file_data={"uri": "drive:x:1", "mime_type": "image/png"}),
+                 {"text": 7}]
+        assert SmartResponseAgent._live_message_text(_message_with(parts), " ") == "[System: shed roof due]"
+
+    def test_a_dict_part_is_read_like_a_message_part(self):
+        assert SmartResponseAgent._live_message_text(_message_with([{"text": "from a dict"}]), "") == "from a dict"
+
+    @pytest.mark.parametrize("parts", [[], [MessagePart(text=" ")], [MessagePart(file_data={"uri": "u"})]])
+    def test_no_part_with_text_gives_an_empty_string(self, parts):
+        assert SmartResponseAgent._live_message_text(_message_with(parts), "") == ""
