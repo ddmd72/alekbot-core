@@ -969,6 +969,10 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   no selector agent is built). The tree: `moments/` entries are ranked, `events/` entries are placed by code on the same
   events as above; a file is named `<moment>_by_<input>_for_<mode>.md` and its first line is `When:`; `index.md` is
   generated (`src/domain/moment_index.py`), the loader is `src/adapters/filesystem_moment_playbook_loader.py`.
+  Content: 63 moments for goal and area projects (the owner's research-backed set, 2026-12-07); a `When:` line is the
+  condition alone. Inputs: `owner-message`, `file-read`, `web-search`, `specialist-answer`, `worker-result` and
+  `checkpoint-due` (a reminder the leading model set fell due — a reminder run's piece carries it, so the moments that
+  fire on nothing arriving, overdue steps and checks, are ranked on it).
   **The rule: the ranker runs only where the bot decides.** A run that only performs or relays (a mechanical run, an
   action's acknowledgement) never calls it. Two places decide, and both rank by the same service
   (`ChainRankingService`, `GeminiDecisionRankerAdapter`, Decisions API, model `gemini-decision-1`):
