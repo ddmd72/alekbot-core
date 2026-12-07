@@ -6,7 +6,7 @@ import pytest
 
 from src.domain.llm import LLMResponse, ToolCall, build_tool_turn
 from src.domain.playbook import (
-    GUIDANCE_FIELD_SENTENCE, POINTER_LINE, POINTER_NOTE, POINTER_PUSH, Playbook, PlaybookFile, PlaybookTrace,
+    GUIDANCE_FIELD_SENTENCE, POINTER_NOTE, POINTER_PUSH, Playbook, PlaybookFile, PlaybookTrace,
     index_children, is_playbook_path, playbook_path, relative_path, render_pointer_block, render_pointer_lines,
     render_selector_group, selector_choices, with_guidance_sentence,
 )
@@ -114,10 +114,12 @@ class TestIndexChildren:
 
 class TestPointers:
     def test_lines_use_the_tag_and_the_path(self):
+        from src.domain.playbook import POINTER_LINE
         f = _file("playbook/goal/step.md")
         assert render_pointer_lines([f]) == [POINTER_LINE.format(tag="step", path="playbook/goal/step.md")]
 
     def test_block_is_lines_then_note_then_push(self):
+        from src.domain.playbook import POINTER_LINE
         a, b = _file("playbook/goal/a.md"), _file("playbook/goal/b.md")
         assert render_pointer_block([a, b]).split("\n") == [
             POINTER_LINE.format(tag="a", path=a.path), POINTER_LINE.format(tag="b", path=b.path),
