@@ -12,6 +12,8 @@ The input is the command as the chat dispatcher passes it: lower-cased, without 
     project save <code>                         -> SAVE (the owner's save of a project draft)
     project add <module-spec>                   -> ADD (exactly one module)
     project mode <value>                        -> MODE (exactly one word: a mode of the project's type)
+    project mode <Sn> <value>                   -> MODE of a subproject (`Sn` its id as `$project` shows it, any case)
+    project subprojects                         -> SUBPROJECTS (every subproject of the channel's project, closed too)
     project <slug> [<type> [<module-spec> ...]] -> BIND (modules only after a type)
 
 A module spec is `name` or `name:item,item,...`, split at the first `:` only (a field spec may carry its own `:date`).
@@ -29,10 +31,11 @@ from typing import Callable, Dict, List, Mapping, Optional, Tuple, Union
 from .project import is_valid_slug
 from .project_composition import ModuleSpec
 from .project_template import TemplateError
+from .subproject import SUBPROJECT_ID
 from .ui_messages import UIMessage
 
 COMMAND_WORD = "project"
-RESERVED_WORDS = frozenset({"add", "brief", "help", "list", "mode", "model", "off", "rules", "save"})
+RESERVED_WORDS = frozenset({"add", "brief", "help", "list", "mode", "model", "off", "rules", "save", "subprojects"})
 NOT_YET_WORDS = frozenset({"brief", "model", "rules"})
 PREFIX_PARAM = "prefix"
 
@@ -49,6 +52,7 @@ class ProjectCommandKind(str, Enum):
     SAVE = "save"
     MODE = "mode"
     HELP = "help"
+    SUBPROJECTS = "subprojects"
 
 
 @dataclass(frozen=True)
@@ -73,6 +77,7 @@ class ProjectCommand:
     word: Optional[str] = None      # the reserved word of NOT_YET
     code: Optional[str] = None      # the draft code of SAVE
     mode: Optional[str] = None      # the mode word of MODE
+    subproject: Optional[str] = None    # the subproject id of MODE, upper case (None: the project's own)
 
 
 class ProjectCommandError(ValueError):
@@ -152,9 +157,15 @@ def parse_project_command(command: str) -> ProjectCommand:
             raise ProjectCommandError("usage")
         return ProjectCommand(ProjectCommandKind.SAVE, code=rest[0])
     if head == "mode":
+        if len(rest) == 2 and SUBPROJECT_ID.fullmatch(rest[0].upper()) is not None:
+            return ProjectCommand(ProjectCommandKind.MODE, mode=rest[1], subproject=rest[0].upper())
         if len(rest) != 1:
             raise ProjectCommandError("usage")
         return ProjectCommand(ProjectCommandKind.MODE, mode=rest[0])
+    if head == "subprojects":
+        if rest:
+            raise ProjectCommandError("usage")
+        return ProjectCommand(ProjectCommandKind.SUBPROJECTS)
     if head == "add":
         if len(rest) != 1:
             raise ProjectCommandError("usage")

@@ -78,6 +78,7 @@ class AgentServices:
     project_texts: Optional[Any] = None   # Smart's `propose_project_text` (decision project_owner_texts_by_draft.md)
     project_awaiting_answers: Optional[Any] = None   # Smart's `awaiting_answers` tool and the run's awaiting-answers part (the awaiting-answers list slice)
     project_management: Optional[Any] = None   # Smart's `manage_project` offer and the projects specialist (design S1)
+    project_structure: Optional[Any] = None   # the projects specialist's structure tools (subprojects: `ProjectStructureService`)
     playbook_pilot: Optional[Any] = None   # the project pilot's engine (playbook_pilot_setup); None: the pilot is off
     history_reader: Optional[Any] = None   # where the chat agents read history (PROJECT_CHANNELS_RFC §5.2); None: the session store
     project_spend: Optional[ProjectSpendRecorder] = None   # every agent's per-project spend record (the project store); set by the graph

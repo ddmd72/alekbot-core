@@ -78,7 +78,8 @@ class ProjectDraftEventTask:
                 "saved_text": payload.get("saved_text"), "heading": payload.get("heading") or "",
                 "module": payload.get("module") or "", "module_text": payload.get("module_text"),
                 "command": payload.get("command") or "", "mode": payload.get("mode") or "",
-                "previous_mode": payload.get("previous_mode") or ""})
+                "previous_mode": payload.get("previous_mode") or "",
+                "structure_note": payload.get("structure_note") or ""})
         except ValidationError as exc:
             logger.warning("[ProjectDraft] event payload refused: %d problems", exc.error_count())
             return {"error": "not a project draft event"}, 400

@@ -136,6 +136,9 @@ class ServiceContainer:
     # The projects specialist's service (alek-ops design project_conversational_management.md): Smart's offer of
     # `manage_project` and the specialist; the application graph sets it, None elsewhere.
     project_management: Any = None
+    # The applier and proposals of a project's subprojects (`ProjectStructureService`): the projects specialist's
+    # structure tools; the application graph sets it, None elsewhere.
+    project_structure: Any = None
     # The project pilot's shared playbook engine (`playbook_pilot_setup.install_playbook_pilot`); None: the pilot is off.
     playbook_pilot: Any = None
 
@@ -569,7 +572,7 @@ class ServiceContainer:
             drive_notes_enabled=self.drive_notes_enabled,
             history_reader=self.history_reader,
             project_prompts=self.project_prompts, project_texts=self.project_texts,
-            project_management=self.project_management,
+            project_management=self.project_management, project_structure=self.project_structure,
             playbook_pilot=self.playbook_pilot,
             project_awaiting_answers=self.project_awaiting_answers,
         )

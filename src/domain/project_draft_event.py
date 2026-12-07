@@ -74,7 +74,16 @@ from .project_owner_text import OwnerTextPayload
 from .project_packages import ProjectPackages
 from .project_prompt import own_text
 from .project_template import TemplateError
-from .project_proposal import BindPayload, ModePayload, ModelPayload, ModulePayload, NewProjectPayload, RenamePayload
+from .project_proposal import (
+    BindPayload,
+    ModePayload,
+    ModelPayload,
+    ModulePayload,
+    NewProjectPayload,
+    RenamePayload,
+    StructurePayload,
+)
+from .project_files import child_state_path
 
 # The `notify` origin of the event's turn: its context carries run_origin "background:project_draft_event".
 DRAFT_EVENT_ORIGIN: Final[str] = "project_draft_event"
@@ -140,6 +149,7 @@ class ProjectDraftEvent(BaseModel):
     command: str = ""
     mode: str = ""
     previous_mode: str = ""
+    structure_note: str = ""
 
     @property
     def key(self) -> str:
@@ -157,7 +167,7 @@ class ProjectDraftEvent(BaseModel):
         """`draft_event_label` of this event."""
         return draft_event_label(self.slug, self.code, self.kind, self.result, self.saved_text, self.heading,
                                  module=self.module, module_text=self.module_text, command=self.command,
-                                 mode=self.mode, previous_mode=self.previous_mode)
+                                 mode=self.mode, previous_mode=self.previous_mode, structure_note=self.structure_note)
 
     def frame(self) -> str:
         """`draft_event_frame` of this event."""
@@ -181,8 +191,10 @@ def draft_event(draft: ProjectDraft, code: str, result: DraftEventResult, outcom
         heading=saved.heading if saved is not None and draft.kind is ProjectDraftKind.BRIEF else "",
         module=render_module(payload.module) if module_text is not None and isinstance(payload, ModulePayload) else "",
         module_text=module_text,
-        mode=payload.mode if isinstance(payload, ModePayload) and done else "",
-        previous_mode=(payload.previous or "") if isinstance(payload, ModePayload) and done else "")
+        mode=payload.mode if isinstance(payload, ModePayload) and done and not payload.subproject else "",
+        previous_mode=((payload.previous or "") if isinstance(payload, ModePayload) and done
+                       and not payload.subproject else ""),
+        structure_note=_note_of(draft, done))
 
 
 def command_event(user_id: str, code: str, slug: str, channel: str, module: AttachedModule,
@@ -200,9 +212,16 @@ def command_event(user_id: str, code: str, slug: str, channel: str, module: Atta
 
 
 def mode_command_event(user_id: str, code: str, slug: str, channel: str, mode: str, previous: Optional[str],
-                       command: str, reply: str) -> ProjectDraftEvent:
+                       command: str, reply: str, subproject: str = "") -> ProjectDraftEvent:
     """The event of a done `$project mode` (`command`) that set `slug` in `channel` (`platform:channel_id`) to `mode`
-    from `previous` (None: none yet): the same turn as a saved mode proposal, under a fresh `code`."""
+    from `previous` (None: none yet): the same turn as a saved mode proposal, under a fresh `code`. With `subproject`
+    (an id) the part's mode was set: the change line and the note name the part, and the project's own mode is not
+    restated."""
+    if subproject:
+        return ProjectDraftEvent(
+            user_id=user_id, code=code, kind=ProjectDraftKind.MODE, slug=slug, result=DraftEventResult.DONE,
+            outcome=COMMAND_OUTCOME, channel=channel, changes=_child_mode_lines(slug, subproject, mode, previous),
+            reply=reply, command=command, structure_note=_child_mode_note(subproject, mode, previous))
     return ProjectDraftEvent(
         user_id=user_id, code=code, kind=ProjectDraftKind.MODE, slug=slug, result=DraftEventResult.DONE,
         outcome=COMMAND_OUTCOME, channel=channel, changes=_mode_lines(slug, mode, previous), reply=reply,
@@ -262,12 +281,56 @@ def change_lines(draft: ProjectDraft, result: DraftEventResult, outcome: str) ->
         aliases = ", ".join(payload.aliases) or "none"
         return [f"Project {slug} is now called {payload.title}; its other names: {aliases}. Its id, files and channel "
                 f"are unchanged."]
+    if isinstance(payload, ModePayload) and payload.subproject:
+        return _child_mode_lines(slug, payload.subproject, payload.mode, payload.previous)
     if isinstance(payload, ModePayload):
         return _mode_lines(slug, payload.mode, payload.previous)
+    if isinstance(payload, RenamePayload) and payload.subproject:
+        aliases = ", ".join(payload.aliases) or "none"
+        return [f"Subproject {payload.subproject} of project {slug} is now called {payload.title}; its other names: "
+                f"{aliases}; its purpose: {payload.description}. Its id and its state file are unchanged."]
+    if isinstance(payload, StructurePayload):
+        return [f"The structure of project {slug} changed: {len(payload.opens)} subproject(s) opened, "
+                f"{len(payload.closes)} closed, {len(payload.moves)} item(s) moved, {len(payload.stays)} left in "
+                f"place."]
     if isinstance(payload, OwnerTextPayload):
         part = "rules" if draft.kind is ProjectDraftKind.RULES else payload.heading
         return [f"Project {slug}: the drafted {part} text is saved, in force from now on."]
     return [f"The {draft.kind.value} proposal of project {slug} was saved."]
+
+
+def _note_of(draft: ProjectDraft, done: bool) -> str:
+    """The structure note of a done save that changed a subproject: a structure change, a part's mode or its names."""
+    payload = draft.payload
+    if not done:
+        return ""
+    if isinstance(payload, StructurePayload):
+        return structure_note(draft.slug, payload)
+    if isinstance(payload, ModePayload) and payload.subproject:
+        return _child_mode_note(payload.subproject, payload.mode, payload.previous)
+    if isinstance(payload, RenamePayload) and payload.subproject:
+        return (f"The owner's press renamed subproject {payload.subproject} to {payload.title} (it was "
+                f"{payload.previous_title}); its purpose is now: {payload.description}. It is stated here because the "
+                f"project block in your instructions shows the subprojects index as this stretch of the conversation "
+                f"began, and shows the new names only once this stretch is folded into the project's files. So for the "
+                f"rest of this stretch these are the part's names in force.")
+    return ""
+
+
+def _child_mode_lines(slug: str, sid: str, mode: str, previous: Optional[str]) -> List[str]:
+    was = f"instead of {previous}" if previous else "where it had no mode before"
+    return [f"Subproject {sid} of project {slug} now runs in mode {mode} ({MODES[mode].meaning}) {was}, from now on. "
+            f"The project's own mode, the files and the conversation are unchanged."]
+
+
+def _child_mode_note(sid: str, mode: str, previous: Optional[str]) -> str:
+    """Why a part's new mode is stated here and which mode binds the rest of this stretch (model-facing)."""
+    before = f"; before it was {previous}" if previous else "; it had no mode before"
+    return (f"The mode of subproject {sid} is now {mode} ({MODES[mode].meaning}){before}. It is stated here because "
+            f"the project block in your instructions shows the subprojects index as this stretch of the conversation "
+            f"began and shows the new mode only once this stretch is folded into the project's files. So for the rest "
+            f"of this stretch {mode} is the mode of {sid} in force, until a later note like this one names another, "
+            f"and the playbook entries you are pointed to for {sid} are written for it.")
 
 
 def _mode_lines(slug: str, mode: str, previous: Optional[str]) -> List[str]:
@@ -280,7 +343,7 @@ def _mode_lines(slug: str, mode: str, previous: Optional[str]) -> List[str]:
 def draft_event_label(slug: str, code: str, kind: ProjectDraftKind, result: DraftEventResult,
                       saved_text: Optional[str] = None, heading: str = "", *, module: str = "",
                       module_text: Optional[str] = None, command: str = "", mode: str = "",
-                      previous_mode: str = "") -> str:
+                      previous_mode: str = "", structure_note: str = "") -> str:
     """What the frame says: which press, on which proposal of which project, and whether it was done; with
     `saved_text` (a done `rules` or `brief` save; `heading` names the Brief's section) the text saved follows, and with
     `module_text` (a done `attach` or `detach` of `module`) the module's procedure, each quoted with why it is here and
@@ -291,6 +354,8 @@ def draft_event_label(slug: str, code: str, kind: ProjectDraftKind, result: Draf
              else f"project {slug} — the owner pressed Save on proposal {code} ({kind.value}){RESULT_SEP}{result.value}")
     if kind is ProjectDraftKind.MODE and result is DraftEventResult.DONE and mode:
         return label + _mode_note(mode, previous_mode)
+    if structure_note and result is DraftEventResult.DONE:
+        return label + "\n" + structure_note
     if saved_text is not None:
         return label + _saved_text_note(kind, heading, saved_text)
     if module_text is not None:
@@ -301,11 +366,12 @@ def draft_event_label(slug: str, code: str, kind: ProjectDraftKind, result: Draf
 def draft_event_frame(slug: str, code: str, kind: ProjectDraftKind, result: DraftEventResult,
                       saved_text: Optional[str] = None, heading: str = "", *, module: str = "",
                       module_text: Optional[str] = None, command: str = "", mode: str = "",
-                      previous_mode: str = "") -> str:
+                      previous_mode: str = "", structure_note: str = "") -> str:
     """The user part history keeps: the system wrote it, the owner never typed it; it says what his press was, and
     quotes the owner text it saved or the module procedure it added or removed."""
     label = draft_event_label(slug, code, kind, result, saved_text, heading, module=module, module_text=module_text,
-                              command=command, mode=mode, previous_mode=previous_mode)
+                              command=command, mode=mode, previous_mode=previous_mode,
+                              structure_note=structure_note)
     return f"[System: {label}]"
 
 
@@ -321,6 +387,33 @@ def _saved_text_note(kind: ProjectDraftKind, heading: str, text: str) -> str:
             f"is {what} in force, until a later note like this one quotes a newer text of it; where it differs from "
             f"the block, follow it."
             f"\n'''\n{own_text(text)}\n'''")
+
+
+def structure_note(slug: str, payload: StructurePayload) -> str:
+    """The note of a done structure change (model-facing): why the tree is stated here and which tree binds the rest of
+    this stretch of the conversation, then each child opened (id, title, type, mode, purpose, file), each closed
+    (outcome and summary as saved), each item moved (where from, where to, under which id) and each that stayed with
+    code's reason."""
+    lines = [
+        "The owner's press changed this project's subprojects, the parts it holds besides its own work. What changed "
+        "is listed below as saved. It is stated here because the project block in your instructions shows the "
+        "subprojects index as this stretch of the conversation began and shows the new one only once this stretch is "
+        "folded into the project's files. So for the rest of this stretch this note is the tree in force, until a "
+        "later note like this one changes it."]
+    for spec in payload.opens:
+        kind = f"{spec.template}, {spec.mode}" if spec.mode else spec.template
+        replacing = f", replacing {spec.replaces}" if spec.replaces else ""
+        lines.append(f"Opened {spec.id} · {spec.title} ({kind}{replacing}): {spec.description} Its state file is "
+                     f"{child_state_path(slug, spec.id)}.")
+    for close in payload.closes:
+        lines.append(f"Closed {close.id} as {close.outcome}. Done: {close.summary.done} Came of it: "
+                     f"{close.summary.result} Ended: {close.summary.ending}")
+    for move in payload.moves:
+        took = f" as {move.new_item}" if move.new_item != move.item else ""
+        lines.append(f"Moved {move.item} from {move.source or 'the project'} to {move.target or 'the project'}{took}.")
+    for stay in payload.stays:
+        lines.append(f"{stay.item} stays in {stay.source or 'the project'}: {stay.reason}.")
+    return "\n".join(lines)
 
 
 def _mode_note(mode: str, previous: str) -> str:

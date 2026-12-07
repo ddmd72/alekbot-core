@@ -47,3 +47,18 @@ async def test_a_final_refusal_queues_a_refused_event_and_one_with_no_draft_queu
     event = ProjectDraftEvent.model_validate(call["payload"])
     assert (event.result.value, event.outcome, event.code) == ("refused", "stale", "ab12")
     assert event.reply.startswith("Not done: this proposal is out of date")
+
+
+async def test_the_structure_note_of_a_done_structure_save_travels_with_the_queued_event():
+    from src.domain.project_proposal import MoveSpec, StructurePayload
+    sender, queue = _sender()
+    structure = draft(ProjectDraftKind.RESTRUCTURE)
+    structure = structure.model_copy(update={"payload": StructurePayload(
+        moves=[MoveSpec(item="T3", source="", target="S1", target_heading="Notes", new_item="N1", line="T3 · a · -",
+                        line_digest="d")], children_digest="0", channel_id="C0SHED1", origin=HERE)})
+    await sender.saved("ab12", ProjectDraftSaved(outcome=SaveOutcome.APPLIED, draft=structure,
+                                                 reply=ProjectReply.of(UIMessage.PROJECT_STRUCTURE_SAVED,
+                                                                       project="x", tree="y")))
+    event = ProjectDraftEvent.model_validate(queue.created[0]["payload"])
+    assert "Moved T3 from the project to S1 as N1." in event.structure_note
+    assert event.structure_note in event.label()

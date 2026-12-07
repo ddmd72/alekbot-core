@@ -1,7 +1,7 @@
 """Project drafts (decision project_owner_texts_by_draft.md; alek-ops design project_conversational_management.md): the one
 draft store, the drafter and applier of the owner texts (`ProjectTextService`, the `brief` and `rules` kinds), the
 projects specialist's service, which reads projects and drafts and applies new projects, bindings and the changes of a
-project (`ProjectManagementService`, the `create`, `bind`, `attach`, `detach`, `model` and `unbind` kinds), and the one save (`ProjectDraftService`), which dispatches a
+project (`ProjectManagementService`, the `create`, `bind`, `attach`, `detach`, `model` and `unbind` kinds; `ProjectStructureService`, the `subproject`, `restructure` and `close_subproject` kinds), and the one save (`ProjectDraftService`), which dispatches a
 draft to the applier of its kind. Built after the `$project` service (the management service writes through it) and
 the container (the workspace and its store, the shared security port). Without working files (a project's files live
 there) none is built; without the `$project` service the management service is not built and its kinds have no
@@ -27,6 +27,7 @@ from ..services.project_draft_event_sender import ProjectDraftEventSender
 from ..services.project_draft_event_task import DRAFT_EVENT_KIND
 from ..services.project_draft_service import ProjectDraftApplier, ProjectDraftEvents, ProjectDraftService
 from ..services.project_management_service import ProjectManagementService
+from ..services.project_structure_service import ProjectStructureService
 from ..services.project_text_service import ProjectTextService
 from ..services.workspace_service import WorkspaceService
 from .project_setup import Projects
@@ -49,6 +50,7 @@ class ProjectDrafts:
     texts: Optional[ProjectTextService] = None
     service: Optional[ProjectDraftService] = None
     management: Optional[ProjectManagementService] = None
+    structure: Optional[ProjectStructureService] = None
 
 
 @dataclass(frozen=True)
@@ -80,6 +82,7 @@ def build_project_drafts(db_client: Any, env_config: EnvironmentConfig, projects
     appliers: Dict[ProjectDraftKind, ProjectDraftApplier] = {ProjectDraftKind.BRIEF: texts,
                                                              ProjectDraftKind.RULES: texts}
     manager: Optional[ProjectManagementService] = None
+    structure: Optional[ProjectStructureService] = None
     if management is not None and management.commands is not None:
         manager = ProjectManagementService(
             store=projects.store, packages=projects.packages, drafts=drafts, commands=management.commands,
@@ -90,5 +93,9 @@ def build_project_drafts(db_client: Any, env_config: EnvironmentConfig, projects
                      ProjectDraftKind.MODEL, ProjectDraftKind.UNBIND, ProjectDraftKind.ARCHIVE, ProjectDraftKind.RENAME,
                      ProjectDraftKind.MODE):
             appliers[kind] = manager
+        structure = ProjectStructureService(store=projects.store, packages=projects.packages, drafts=drafts,
+                                            workspace=workspace, workspace_store=workspace_store, manager=manager)
+        for kind in (ProjectDraftKind.SUBPROJECT, ProjectDraftKind.RESTRUCTURE, ProjectDraftKind.CLOSE_SUBPROJECT):
+            appliers[kind] = structure
     return ProjectDrafts(texts=texts, service=ProjectDraftService(drafts, appliers=appliers, events=events),
-                         management=manager)
+                         management=manager, structure=structure)

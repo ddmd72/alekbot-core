@@ -954,3 +954,172 @@ async def test_a_mode_proposal_is_offered_in_the_projects_channel_only(world):
 
 def test_the_mode_call_uses_every_declared_field():
     assert unused("projects", "propose_mode", [MODE_CALL]) == []
+
+
+# ------------------------------------------------------------------------------------------------ subprojects (SP7)
+# The Area "Home at 12 Oak Street" in its own channel: the structure tools are served with the structure service.
+
+SUBPROJECT_CALL: Dict[str, Any] = {
+    "title": "Garden shed", "aliases": ["shed"], "description": "A dry garden shed, felt 10 m2", "type": "goal",
+    "mode": "goal-dispatcher", "mode_reason": "The shed is clear and so is the way to it.",
+    "brief": "Purpose: a dry shed.\nDone when: the roof is on.",
+    "moves": [{"item": "T3", "to": "new"}], "reason": "The shed is a goal of its own.",
+}
+RESTRUCTURE_CALL: Dict[str, Any] = {
+    "opens": [{"key": "kit", "title": "Shed kit", "aliases": ["kit"], "description": "A bought shed kit",
+               "type": "goal", "mode": "goal-engineer", "mode_reason": "The way is not known.",
+               "brief": "Purpose: a kit shed.", "replaces": "S1"}],
+    "closes": [{"subproject": "S1", "outcome": "dropped", "done": "The frame stands.",
+                "result": "A shed with a roof.", "ending": "Given up for a cheaper kit."}],
+    "moves": [{"item": "T4", "to": "kit"}], "reason": "A kit is cheaper.",
+}
+CLOSE_SUBPROJECT_CALL: Dict[str, Any] = {
+    "subproject": "S1", "outcome": "reached", "done": "The roof is on.", "result": "A dry shed.",
+    "ending": "Finished before the frost.", "reason": "The shed stands.",
+}
+
+
+def structure_rig(llm, oak) -> ProjectsAgent:
+    agent = ProjectsAgent(
+        config=AgentConfig(agent_id=f"{PROJECTS.agent_id}_{U}", agent_type=PROJECTS.agent_type, timeout_ms=120_000),
+        execution_context=execution_context(llm, PROJECTS.agent_type), service=oak.world.service,
+        prompt_builder=StubPromptBuilder(PROMPT), structure=oak.service)
+    agent.coordinator = AgentCoordinator()
+    return agent
+
+
+@pytest.fixture
+async def oak(kit_db):
+    from tests.support.project_structure_world import Oak
+    return await Oak(await ManagementWorld(kit_db).start()).start()
+
+
+async def test_every_field_of_a_subproject_proposal_is_stored_in_its_draft(oak):
+    llm = ScriptedLLM([tools(("propose_subproject", SUBPROJECT_CALL)), text("Proposed.")])
+    response = await structure_rig(llm, oak).execute(message())
+    [draft] = oak.world.stored_drafts().values()
+    assert (draft["kind"], draft["reason"]) == ("subproject", SUBPROJECT_CALL["reason"])
+    [opened] = draft["payload"]["opens"]
+    assert (opened["id"], opened["title"], opened["aliases"], opened["description"], opened["template"],
+            opened["mode"], opened["mode_reason"], opened["brief"]) == (
+        "S1", "Garden shed", ["shed"], SUBPROJECT_CALL["description"], "goal", "goal-dispatcher",
+        SUBPROJECT_CALL["mode_reason"], SUBPROJECT_CALL["brief"])
+    assert [(m["item"], m["target"], m["new_item"]) for m in draft["payload"]["moves"]] == [("T3", "S1", "N1")]
+    assert [item.type for item in response.delivery_items] == [PROJECT_DRAFT_DELIVERY]
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+async def test_every_field_of_a_restructure_proposal_is_stored_in_its_draft(oak):
+    await oak.press(await oak.propose())
+    llm = ScriptedLLM([tools(("propose_restructure", RESTRUCTURE_CALL)), text("Proposed.")])
+    await structure_rig(llm, oak).execute(message())
+    [draft] = [d for d in oak.world.stored_drafts().values() if d["kind"] == "restructure"]
+    [opened] = draft["payload"]["opens"]
+    assert (opened["id"], opened["title"], opened["aliases"], opened["description"], opened["template"], opened["mode"],
+            opened["mode_reason"], opened["brief"], opened["replaces"]) == (
+        "S2", "Shed kit", ["kit"], "A bought shed kit", "goal", "goal-engineer", "The way is not known.",
+        "Purpose: a kit shed.", "S1")
+    [closed] = draft["payload"]["closes"]
+    assert (closed["id"], closed["outcome"], closed["summary"]) == (
+        "S1", "replaced", {"done": "The frame stands.", "result": "A shed with a roof.",
+                           "ending": "Given up for a cheaper kit."})
+    assert [(m["item"], m["target"]) for m in draft["payload"]["moves"]] == [("T4", "S2")]
+    assert draft["reason"] == "A kit is cheaper."
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+async def test_every_field_of_a_close_subproject_proposal_is_stored_in_its_draft(oak):
+    await oak.press(await oak.propose())
+    llm = ScriptedLLM([tools(("propose_close_subproject", CLOSE_SUBPROJECT_CALL)), text("Proposed.")])
+    await structure_rig(llm, oak).execute(message())
+    [draft] = [d for d in oak.world.stored_drafts().values() if d["kind"] == "close_subproject"]
+    [closed] = draft["payload"]["closes"]
+    assert (closed["id"], closed["outcome"], closed["summary"]["done"], closed["summary"]["result"],
+            closed["summary"]["ending"], draft["reason"]) == (
+        "S1", "reached", "The roof is on.", "A dry shed.", "Finished before the frost.", "The shed stands.")
+
+
+async def test_a_refused_structure_proposal_says_why_and_stores_nothing(oak):
+    call = {**SUBPROJECT_CALL, "description": "x" * 151}
+    llm = ScriptedLLM([tools(("propose_subproject", call)), text("Refused.")])
+    response = await structure_rig(llm, oak).execute(message())
+    assert "purpose is 151 characters, over the cap of 150" in response.result
+    assert oak.world.stored_drafts() == {} and response.delivery_items == []
+
+
+async def test_the_structure_tools_are_offered_in_the_projects_channel_only_and_only_with_the_service(oak):
+    names = ("propose_subproject", "propose_restructure", "propose_close_subproject")
+    offered = {}
+    for channel, channel_type in ((P1, "channel"), (DM, "im")):
+        llm = ScriptedLLM([text("ok")])
+        await structure_rig(llm, oak).execute(message(channel=channel, channel_type=channel_type))
+        offered[channel] = [name in _tool_names(llm) for name in names]
+    assert offered == {P1: [True] * 3, DM: [False] * 3}
+    llm = ScriptedLLM([text("ok")])
+    await rig(llm, oak.world).execute(message())
+    assert [name in _tool_names(llm) for name in names] == [False] * 3
+
+
+def test_the_structure_calls_use_every_declared_field():
+    assert unused("projects", "propose_subproject", [SUBPROJECT_CALL]) == []
+    assert unused("projects", "propose_restructure", [RESTRUCTURE_CALL]) == []
+    assert unused("projects", "propose_close_subproject", [CLOSE_SUBPROJECT_CALL]) == []
+
+
+# ------------------------------------------------------------------------------------------------ child changes (SP8)
+
+CHILD_MODE_CALL: Dict[str, Any] = {"mode": "goal-engineer", "subproject": "S1",
+                                   "reason": "The way to the roof is not known any more."}
+CHILD_RENAME_CALL: Dict[str, Any] = {"title": "Tool shed", "aliases": ["shed"], "subproject": "S1",
+                                     "description": "A dry tool shed by the south fence",
+                                     "reason": "He calls it the tool shed now."}
+PROJECT_CLOSE_CALL: Dict[str, Any] = {
+    "outcome": "closed", "reason": "He stops keeping the house for good.",
+    "subproject_closes": [{"subproject": "S1", "outcome": "reached", "done": "The roof is on.",
+                           "result": "A dry shed.", "ending": "Finished before the frost."}],
+}
+GET_PART_CALL: Dict[str, Any] = {"project": "oak-street", "subproject": "S1", "closed_subprojects": True}
+
+
+async def test_a_subprojects_mode_and_names_are_stored_in_their_drafts(oak):
+    await oak.press(await oak.propose())
+    llm = ScriptedLLM([tools(("propose_mode", CHILD_MODE_CALL), ("propose_rename", CHILD_RENAME_CALL)),
+                       text("Proposed.")])
+    await structure_rig(llm, oak).execute(message())
+    drafts = {d["kind"]: d for d in oak.world.stored_drafts().values() if d["kind"] in ("mode", "rename")}
+    assert (drafts["mode"]["payload"]["mode"], drafts["mode"]["payload"]["subproject"],
+            drafts["mode"]["payload"]["previous"]) == ("goal-engineer", "S1", "goal-dispatcher")
+    rename = drafts["rename"]["payload"]
+    assert (rename["title"], rename["aliases"], rename["subproject"], rename["description"],
+            rename["previous_title"]) == ("Tool shed", ["shed"], "S1", "A dry tool shed by the south fence",
+                                          "Garden shed")
+    assert drafts["mode"]["reason"] == CHILD_MODE_CALL["reason"] and drafts["rename"]["reason"] == CHILD_RENAME_CALL["reason"]
+
+
+async def test_the_close_of_a_project_with_open_subprojects_carries_their_summaries_and_is_refused_without(oak):
+    await oak.press(await oak.propose())
+    llm = ScriptedLLM([tools(("propose_close", {k: v for k, v in PROJECT_CLOSE_CALL.items()
+                                                if k != "subproject_closes"})), text("Refused.")])
+    refused = await structure_rig(llm, oak).execute(message())
+    assert "subproject_closes lacks S1" in refused.result and oak.world.stored_drafts() == {}
+    llm = ScriptedLLM([tools(("propose_close", PROJECT_CLOSE_CALL)), text("Proposed.")])
+    await structure_rig(llm, oak).execute(message())
+    [draft] = [d for d in oak.world.stored_drafts().values() if d["kind"] == "archive"]
+    [close] = draft["payload"]["subproject_closes"]
+    assert (draft["payload"]["outcome"], close["id"], close["outcome"], close["summary"]) == (
+        "closed", "S1", "reached", {"done": "The roof is on.", "result": "A dry shed.",
+                                    "ending": "Finished before the frost."})
+    assert draft["payload"]["children_digest"]
+
+
+async def test_get_project_reads_a_part_and_lists_the_closed_ones(oak):
+    await oak.press(await oak.propose())
+    llm = ScriptedLLM([tools(("get_project", GET_PART_CALL)), text("Read.")])
+    response = await structure_rig(llm, oak).execute(message())
+    assert "Subproject S1 of project" in response.result and "Closed subprojects: none" not in response.result
+
+
+def test_the_child_change_calls_use_every_declared_field():
+    assert [f for f in unused("projects", "propose_mode", [MODE_CALL, CHILD_MODE_CALL])] == []
+    assert [f for f in unused("projects", "propose_rename", [RENAME_CALL, CHILD_RENAME_CALL])] == []
+    assert [f for f in unused("projects", "propose_close", [CLOSE_CALL, PROJECT_CLOSE_CALL])] == []
