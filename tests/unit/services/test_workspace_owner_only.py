@@ -251,3 +251,12 @@ def test_only_the_project_text_service_calls_the_owner_write():
                     by_owner.add(path.relative_to(root).as_posix())
     assert callers == {"services/project_text_service.py"}
     assert by_owner == {"services/workspace_service.py"}
+
+
+def test_a_subprojects_state_file_and_the_closed_list_are_fold_owned_and_nothing_near_them():
+    assert all(is_fold_owned_path(p) for p in ("projects/oak-street/subprojects/S1.md",
+                                               "projects/oak-street/subprojects/closed.md"))
+    assert not any(is_fold_owned_path(p) for p in (
+        "projects/oak-street/subprojects", "projects/oak-street/subprojects/S1.txt",
+        "projects/oak-street/subprojects/deep/S1.md", "projects/oak-street/subprojects.md",
+        "projects/oak-street/notes/S1.md", "subprojects/S1.md"))
