@@ -72,6 +72,13 @@ a catalogue record is checked against the live files of the project's folder, li
 catalogue with a `ref` field (the materials catalogue) - at the call and again at a re-apply, so a file removed in
 between fails the re-apply's base check like any other changed input.
 
+The ask log. With the ask log service set, `_fold` reads the open entries once after the session and gives them to the
+fold as the `ask_log` block; a read that raises is logged as a WARNING and folds with no block and no sweep, since the
+log is not a project record and a fold never fails over it. The fold's `ask_log_outcomes` live in its stored output.
+After `log.md` landed and before the cut, the applier hands them to `settle` (a close fold also closes every entry left
+open); `settle` is idempotent, so a re-applied stored fold settles again as a no-op. A `settle` that raises is a retry
+(503): the next delivery re-applies from the stored output. Nothing of the log is written into the project's files.
+
 One `[ProjectFold]` line per delivery (ids and counts, never file text).
 """
 from __future__ import annotations
@@ -105,6 +112,7 @@ from ..domain.project import (
     TurnKind,
 )
 from ..domain.project_archive import archive_base, render_archive
+from ..domain.project_ask_log import AskEntry
 from ..domain.project_checks import FoldViolation
 from ..domain.project_draft import DraftOrigin
 from ..domain.project_draft_receipt import draft_data, render_model
@@ -129,6 +137,7 @@ from ..domain.project_fold_inputs import (
     render_fold_rules,
     render_log_append,
     render_pre_fold_views,
+    render_ask_log_block,
     render_registry_lines,
     render_rules_block,
     render_session_block,
@@ -167,6 +176,7 @@ from ..utils.logger import logger
 from ..utils.telemetry import mark_span_error, start_span
 
 if TYPE_CHECKING:
+    from .project_ask_log_service import ProjectAskLogService
     from .project_fold_files import LiveFiles, ProjectFoldFiles
     from .project_text_service import ProjectTextService
     from .user_notification_service import UserNotificationService
@@ -322,6 +332,7 @@ class ProjectFoldTask:
     def __init__(self, *, store: ProjectStorePort, files: "ProjectFoldFiles", packages: ProjectPackages,
                  run_fold: RunFold, user_repo: UserRepository, notifications: "UserNotificationService",
                  agent_budget_s: float, texts: Optional["ProjectTextService"] = None,
+                 ask_log: Optional["ProjectAskLogService"] = None,
                  clock: Callable[[], datetime] = _utcnow,
                  monotonic: Callable[[], float] = time.monotonic, nonce: Callable[[], str] = _nonce) -> None:
         self._store = store
@@ -331,6 +342,7 @@ class ProjectFoldTask:
         self._users = user_repo
         self._notifications = notifications
         self._texts = texts
+        self._ask_log = ask_log
         self._agent_budget_s = agent_budget_s
         self._clock = clock
         self._monotonic = monotonic
@@ -412,6 +424,7 @@ class ProjectFoldTask:
         if not any(seq >= state.active_from_seq for seq in seqs):
             return EMPTY
         baseline = await self._baseline(run)
+        ask_entries = await self._open_asks(run)
         now = self._clock()
         fold_ctx = _Fold(project=project, template=template, baseline=baseline, seqs=seqs, fold_date=_utc_day(now),
                          session_start=_utc_day(session.turns[0].created_at), note_paths=[],
@@ -419,7 +432,7 @@ class ProjectFoldTask:
                          closing=project.archived is not None)
         live = await self._read_inputs(run, fold_ctx)
         rules = await self._files.live(run.user_id, project_rules_path(run.slug))   # read only: the fold never writes it
-        blocks = self._blocks(fold_ctx, live.texts, session.turns, rules[0] if rules is not None else "")
+        blocks = self._blocks(fold_ctx, live.texts, session.turns, rules[0] if rules is not None else "", ask_entries)
         live_state = live.texts[fold_ctx.path(STATE_FILE)]
         closing = project.archived.outcome if project.archived is not None else None
         result = self._closing(run, await self._call(run, seqs, blocks, live_state), closing)
@@ -492,8 +505,20 @@ class ProjectFoldTask:
             return None
         return await self._files.live_paths(run.user_id, fold.path(""))
 
+    async def _open_asks(self, run: _Run) -> List[AskEntry]:
+        """The open entries of the ask log, [] without the service or when the read fails (WARNING: a fold never fails
+        over the log)."""
+        if self._ask_log is None:
+            return []
+        try:
+            return list(await self._ask_log.list_open(run.user_id, run.slug))
+        except Exception as e:
+            logger.warning("[ProjectFold] %s: ask log not read, folding without it: %s: %s", run.slug,
+                           type(e).__name__, e)
+            return []
+
     def _blocks(self, fold: _Fold, texts: Mapping[str, str], turns: Sequence[ProjectTurn],
-                rules_text: str) -> Dict[str, str]:
+                rules_text: str, ask_entries: Sequence[AskEntry] = ()) -> Dict[str, str]:
         """The blocks the task renders (`project_fold_inputs`); `rules_text` is the live `rules.md` ("" when absent)."""
         template, nonce = fold.template, self._nonce()
         state_text, log_text = texts[fold.path(STATE_FILE)], texts[fold.path(LOG_FILE)]
@@ -512,6 +537,7 @@ class ProjectFoldTask:
         module_texts = [(m.name, self._packages.module_package(m.name).fold_text) for m in fold.project.modules]
         session_text = "\n".join(f"{t.text}\n{t.tool_activity}\n{t.answer}" for t in turns)
         rules = render_rules_block(rules_text, fold.slug, nonce)
+        ask_log = render_ask_log_block(ask_entries, fold.slug, nonce)
         return {
             "fold_rules": render_fold_rules(type_package.fold_text, module_texts),
             "template": render_template_block(template, next_free_ids(template, state_text, log_text, registry_texts)),
@@ -524,6 +550,7 @@ class ProjectFoldTask:
             "views": render_pre_fold_views(views, defects + registry_defects, fold.slug, nonce,
                                            passport=passport_heading(template)),
             **({"rules": rules} if rules else {}),     # left out with no rules.md
+            **({"ask_log": ask_log} if ask_log else {}),   # left out when no entry is open
         }
 
     async def _call(self, run: _Run, seqs: Sequence[int], blocks: Mapping[str, str],
@@ -763,6 +790,7 @@ class _Applier:
         for path in order:
             await self._path(path)
         await self._log(order)
+        await self._settle_asks()
         archived = await self._archive()
         await self._cut()
         try:
@@ -771,6 +799,19 @@ class _Applier:
             logger.error("[ProjectFold] %s: folded turns not deleted: %s: %s", ctx.slug, type(e).__name__, e)
         await self._warn(await self._send_drafts())
         return FOLDED
+
+    async def _settle_asks(self) -> None:
+        """The ask log's sweep, once the files landed and before the cut: the fold's outcomes, and on a close fold every
+        entry left open. Idempotent in the service, so a re-apply is harmless; a raise asks for another delivery."""
+        t, fold = self.t, self.fold
+        if t._ask_log is None or not (fold.ask_log_outcomes or self.pending.closing):
+            return
+        try:
+            await t._ask_log.settle(self.user_id, self.project.slug, fold.ask_log_outcomes,
+                                    fold_id=self.pending.fold_id, close_rest=self.pending.closing)
+        except Exception as e:
+            logger.error("[ProjectFold] %s: ask log not settled: %s: %s", self.project.slug, type(e).__name__, e)
+            raise _Answer(RETRY, 503)
 
     async def _prepare(self) -> None:
         t, pending = self.t, self.pending

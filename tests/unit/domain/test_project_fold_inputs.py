@@ -227,3 +227,19 @@ def test_the_session_block_names_the_closes_outcome_only_on_a_closed_projects_la
     assert "closing" not in block
     assert render_session_block("demo-project", "goal", 3, date(2026, 11, 20), date(2026, 11, 19), [4, 5],
                                 closing="reached") == block + "\nclosing: reached"
+
+
+def test_the_ask_log_block_is_one_wrapped_line_per_entry_and_empty_without_entries():
+    from src.domain.project_ask_log import AskEntry, Asked, entry_id
+    from src.domain.project_fold_inputs import render_ask_log_block
+
+    entries = [AskEntry(user_id="u1", slug="garden-shed", entry_id=entry_id(n), number=n, asked=asked, question=q,
+                        why="the order waits on it", since=date(2026, 12, 1), created_at=datetime(2026, 12, 1, tzinfo=timezone.utc))
+               for n, asked, q in [(1, Asked.OWNER, "Which roofing felt to order: bitumen or rubber"),
+                                   (2, Asked.ASYNC_CALL, "the shop-price lookup for 10 m² of roofing felt")]]
+    body = render_ask_log_block(entries, "garden-shed", NONCE)
+    assert body.startswith("<") and f'nonce="{NONCE}"' in body
+    assert 'ref="workspace:projects/garden-shed/ask-log"' in body and 'name="ask log"' in body
+    assert "A1 · asked owner · since 2026-12-01 — Which roofing felt to order: bitumen or rubber" in body
+    assert body.count(" · asked ") == 2
+    assert render_ask_log_block([], "garden-shed", NONCE) == ""
