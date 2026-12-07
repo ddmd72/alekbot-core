@@ -13,7 +13,7 @@ import asyncio
 from typing import TYPE_CHECKING, Any, Dict, Mapping, Optional, Set
 
 from ..domain.llm import ToolCall
-from ..domain.playbook import WORKSPACE_PLAYBOOK_SENTENCE
+from ..domain.playbook import WORKSPACE_PLAYBOOK_SENTENCE, Playbook
 from ..domain.workspace import (
     COMMANDS,
     MAX_PATH_CHARS,
@@ -222,9 +222,10 @@ def make_workspace_handler(
     references: WorkspaceReferences,
     session: Optional[WorkspaceSession] = None,
     playbook: bool = False,
+    playbook_tree: Optional[Playbook] = None,
 ) -> LocalToolHandler:
     """Build per execution attempt; `session` is injectable for tests only. `playbook`: the run may read the read-only
-    `playbook/` root (the project pilot's project turns, `WorkspaceCall.playbook`)."""
+    `playbook/` root (the project pilot's project turns, `WorkspaceCall.playbook`); `playbook_tree` is the project's slice, served instead of the service's tree."""
     state = session if session is not None else WorkspaceSession()
 
     async def mutate(call: WorkspaceCall, command: str, args: Mapping[str, Any]) -> WorkspaceResult:
@@ -255,7 +256,7 @@ def make_workspace_handler(
             call = WorkspaceCall(
                 user_id=user_id, origin=origin, fire_key=fire_key, known=dict(state.generations),
                 line_known=dict(state.line_generations),
-                references=references, playbook=playbook,
+                references=references, playbook=playbook, playbook_tree=playbook_tree,
             )
             if command in MUTATING_COMMANDS:
                 task = asyncio.ensure_future(mutate(call, command, args))

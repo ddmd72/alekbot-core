@@ -4,7 +4,7 @@ their values. Pure data: stdlib only.
 A moment's file name restricts it in the **input** dimension (what brought the new text: role words `_by_` /
 `_not-by_`) and the **mode** dimension (the contour's mode: role words `_for_` / `_not-for_`). Values are hyphenated
 words named by meaning, never numbers, and none contains `or` as a hyphen-separated part, so a list joined by `-or-`
-splits one way only. A mode belongs to one contour type (`goal`, `area`); in a mode list the type's name stands for every
+splits one way only. A mode belongs to one contour type (`goal`, `area`; `work` and `case` have no modes); in a mode list the type's name stands for every
 mode of that type. The order of the values here is the vocabulary order a list in a name follows.
 
 Each input carries the short phrase a pointer prints and its meaning (for the readable index); each mode its type, the
@@ -14,7 +14,7 @@ This module holds several small public classes on purpose (one vocabulary: the c
 dimension), waiving the one-public-class rule: they are read together and change together.
 
 Public interface:
-    ContourType                                       GOAL / AREA
+    ContourType                                       GOAL / AREA / WORK / CASE
     InputValue(value, phrase, meaning), INPUTS        value -> InputValue, vocabulary order
     ModeValue(value, type, word, meaning), MODES      value -> ModeValue, vocabulary order
     Dimension(name, only_word, not_word, values, groups)
@@ -29,9 +29,13 @@ from typing import Mapping
 
 
 class ContourType(str, Enum):
-    """The type assigned to a contour (a project or subproject); a mode belongs to exactly one type."""
+    """The type assigned to a contour (a project or subproject); a mode belongs to exactly one type. `goal` and `area`
+    have modes; `work` and `case` have none yet (the values of `ProjectType`, which this stdlib-only module does not
+    import: a test ties the two value sets)."""
     GOAL = "goal"
     AREA = "area"
+    WORK = "work"
+    CASE = "case"
 
 
 @dataclass(frozen=True)
@@ -88,7 +92,11 @@ INPUT_DIMENSION = Dimension(
 )
 MODE_DIMENSION = Dimension(
     name="mode", only_word="for", not_word="not-for", values=tuple(MODES),
-    groups=MappingProxyType({t.value: tuple(m.value for m in MODES.values() if m.type is t) for t in ContourType}),
+    # A group only for a type that has modes: an empty group would read as "every mode of the type is listed" in any list.
+    groups=MappingProxyType({
+        t.value: tuple(m.value for m in MODES.values() if m.type is t)
+        for t in ContourType if any(m.type is t for m in MODES.values())
+    }),
 )
 # The dimensions in the fixed role order of a name: `_by_` before `_for_`.
 DIMENSIONS: tuple[Dimension, ...] = (INPUT_DIMENSION, MODE_DIMENSION)

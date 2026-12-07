@@ -37,7 +37,7 @@ from .ranking import Decision
 
 # The tables (top folders) of the playbook and each table's decision kind; None is kept for a table code places by
 # itself and never ranks. A new table is registered here.
-MOMENT_TABLES: Mapping[str, Optional[Decision]] = MappingProxyType({"moments": Decision.GRADE_EACH})
+MOMENT_TABLES: Mapping[str, Optional[Decision]] = MappingProxyType({"moments": Decision.GRADE_EACH, "events": None})
 _WHEN = re.compile(r"When: (\S.*)")
 
 

@@ -128,3 +128,44 @@ class TestNotOptedIn:
         service, store = _service()
         store.seed(USER, "projects/a.md", "mine")
         assert (await service.run(_call(), "view", {"path": "projects/"})).text.count("a.md") >= 1
+
+
+class TestCallTree:
+    """A call's own `playbook_tree` (a project's slice) is served instead of the service's tree."""
+
+    FILE = "playbook/moments/step-reported.md"
+
+    @staticmethod
+    def _slice():
+        text = "When: when a step is reported.\n\nRead the report against the plan.\n"
+        index = "- `step-reported.md` — when a step is reported.\n"
+        files = {
+            TestCallTree.FILE: PlaybookFile(TestCallTree.FILE, text, sha256_text(text)),
+            "playbook/moments/index.md": PlaybookFile("playbook/moments/index.md", index, sha256_text(index)),
+        }
+        return Playbook(files=files, updated=datetime(2026, 12, 1, tzinfo=timezone.utc))
+
+    async def _go(self, command, playbook=True, **args):
+        call = WorkspaceCall(user_id=USER, origin="chat", playbook=playbook, playbook_tree=self._slice())
+        return await _service()[0].run(call, command, args)
+
+    async def test_a_slice_file_is_viewed(self):
+        result = await self._go("view", path=self.FILE)
+        assert result.text.startswith("<step-reported>") and not result.failed
+
+    async def test_a_path_outside_the_slice_is_not_in_the_playbook(self):
+        result = await self._go("view", path=GOAL)
+        assert result.failed and "not" in result.text and "playbook" in result.text
+
+    async def test_grep_searches_only_the_slice(self):
+        assert "step-reported.md" in (await self._go("grep", path="playbook/", pattern="Read the report")).text
+        other = await self._go("grep", path="playbook/", pattern="stub entry for playbook/goal")
+        assert "stub-goal.md" not in other.text
+
+    async def test_the_folder_view_lists_the_generated_index(self):
+        result = await self._go("view", path="playbook/moments/")
+        assert "index.md" in result.text and "- `step-reported.md` — when a step is reported." in result.text
+
+    async def test_without_the_flag_the_path_rule_applies_as_before(self):
+        result = await self._go("view", playbook=False, path=self.FILE)
+        assert result.failed and "<step-reported>" not in result.text
