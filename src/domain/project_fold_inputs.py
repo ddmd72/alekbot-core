@@ -12,6 +12,8 @@ six of them from the project's files and template:
 - `registry_lines`: per registry, the record lines whose id the folded turns name, plus the lines a pre-fold check
   names (data the owner and the agent wrote: in the untrusted wrapper);
 - `views`: the code views as they stand before the fold (all but the Passport) and the defects found now (wrapped);
+- `ask_log`: the open entries of the agent's ask log, one line each, in the untrusted wrapper (the agent's own working
+  notes); absent when none is open. The fold answers with `ask_log_outcomes`;
 - `rules`: the project's current `rules.md`, the owner's own text, which the fold may only propose a replacement for
   (`owner_drafts`, decision `project_owner_texts_by_draft.md`); wrapped, and empty when there is none.
 
@@ -28,6 +30,7 @@ Public interface:
     render_session_block(slug, type_name, generation, fold_date, session_start, seqs) -> str
     render_registry_lines(template, slug, registry_texts, session_text, flagged, nonce) -> str
     render_pre_fold_views(views, defects, slug, nonce) -> str
+    render_ask_log_block(entries, slug, nonce) -> str
     render_rules_block(rules_text, slug, nonce) -> str
     session_heading(session_start, fold_date, seqs) -> str
     render_log_append(heading, lines) -> str
@@ -45,6 +48,7 @@ from typing import Collection, Dict, List, Mapping, Optional, Sequence, Set, Tup
 
 from .project import ProjectSessionState, ProjectTurn, TurnKind, history_order
 from .project_archive import AUTHOR_ASSISTANT, AUTHOR_MEMBER, AUTHOR_OWNER, ArchiveTurn
+from .project_ask_log import AskEntry, entry_line
 from .project_checks import FoldViolation
 from .project_fold import ACCEPTED_PROPOSAL, BASIS_FIELD, DECISION_PREFIX, HUB_NOTE_FIELD, NOTE_BATCH_STAMP
 from .project_template import (
@@ -312,6 +316,15 @@ def render_rules_block(rules_text: str, slug: str, nonce: str) -> str:
         return ""
     return wrap_untrusted(rules_text, nonce=nonce, store="workspace",
                           ref=f"workspace:{project_file_path(slug, 'rules.md')}", label="rules.md")
+
+
+def render_ask_log_block(entries: Sequence[AskEntry], slug: str, nonce: str) -> str:
+    """The `ask_log` body: one `entry_line` per open entry, in the untrusted wrapper (the agent wrote them: data). Empty
+    when there is no entry."""
+    if not entries:
+        return ""
+    return wrap_untrusted("\n".join(entry_line(e) for e in entries), nonce=nonce, store="workspace",
+                          ref=f"workspace:projects/{slug}/ask-log", label="ask log")
 
 
 def passport_heading(template: ProjectTemplate) -> str:

@@ -1687,3 +1687,44 @@ def test_the_closing_fold_still_sets_the_outcome(kind: str, final: str):
     result = apply_fold(state, closed, template, SESSION, C1_DAY, registries=registries,
                         note_paths=("topics/topic-alpha.md",), project_name="Demo project", closing=True)
     assert result.violations == () and result.status == final
+
+
+# --- the ask log's outcomes: optional, parsed, never part of the files -----------------------------------------------
+
+ASK_OUTCOMES = [{"id": "A1", "outcome": "answered"},
+                {"id": "A2", "outcome": "not-needed", "note": " the felt was bought\nin town instead "}]
+
+
+def test_ask_log_outcomes_are_optional_and_parse_into_verdicts():
+    assert parse_fold_output(json.dumps(_fold())).ask_log_outcomes == ()
+    assert parse_fold_output(json.dumps(_fold(ask_log_outcomes=[]))).ask_log_outcomes == ()
+    verdicts = parse_fold_output(json.dumps(_fold(ask_log_outcomes=ASK_OUTCOMES))).ask_log_outcomes
+    assert [(v.entry_id, v.outcome.value, v.note) for v in verdicts] == [
+        ("A1", "answered", None), ("A2", "not-needed", "the felt was bought in town instead")]
+
+
+def test_a_repeated_ask_log_id_keeps_the_first():
+    raw = [{"id": "A1", "outcome": "answered"}, {"id": "A1", "outcome": "not-needed"}, {"id": "A3", "outcome": "answered", "note": None}]
+    verdicts = parse_fold_output(json.dumps(_fold(ask_log_outcomes=raw))).ask_log_outcomes
+    assert [(v.entry_id, v.outcome.value) for v in verdicts] == [("A1", "answered"), ("A3", "answered")]
+
+
+@pytest.mark.parametrize("raw", [
+    "A1", {"id": "A1", "outcome": "answered"}, ["A1"], [{"id": "A1"}], [{"outcome": "answered"}],
+    [{"id": "A1", "outcome": "answered", "extra": 1}], [{"id": "A1", "outcome": "done"}],
+    [{"id": "W1", "outcome": "answered"}], [{"id": "A", "outcome": "answered"}], [{"id": "A1x", "outcome": "answered"}],
+    [{"id": "A١", "outcome": "answered"}], [{"id": 1, "outcome": "answered"}],
+    [{"id": "A1", "outcome": "answered", "note": 3}], [{"id": "A1", "outcome": "answered", "note": "x" * 201}],
+])
+def test_a_bad_ask_log_outcomes_shape_fails_the_parse(raw):
+    with pytest.raises(ValueError, match="ask_log_outcomes"):
+        parse_fold_output(json.dumps(_fold(ask_log_outcomes=raw)))
+
+
+def test_the_ask_log_outcomes_never_enter_the_files():
+    plain = _apply(_fold())
+    swept = _apply(_fold(ask_log_outcomes=ASK_OUTCOMES))
+    assert swept.ok and plain.ok
+    assert (swept.state_text, swept.log_lines, swept.registry_texts, swept.appends, swept.status) == (
+        plain.state_text, plain.log_lines, plain.registry_texts, plain.appends, plain.status)
+    assert "felt" not in swept.state_text and not any("felt" in line for line in swept.log_lines)
