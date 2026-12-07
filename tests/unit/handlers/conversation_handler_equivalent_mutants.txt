@@ -16,3 +16,10 @@ df73ee36  # CancelledError handler is the last statement of stop_status_updates,
 6e784676  # _origin_link except (L1365, ordinal 29): the handler logs then returns None; return None is the same value, only the log differs
 d4f569fd  # _deliver_external_task_receipt (L489, ordinal 12): the try/except around post_task_receipt_to is the last statement of a -> None function ("a failed post never fails the turn"); return None skips only the log line
 670a40a8  # _handle_skill_save (L2322, ordinal 44): the history-append try/except is the last statement of a -> None function, after SKILL_SAVED was sent; return None skips only the log line
+8c051e77  # _store_member_turn (L1360): try/except ends a -> None function; only the log differs
+d843bf05  # _take_inbox (L1436): try/except ends a -> None function; only the log differs
+295f14f1  # _finish_long_turn failure-line except (L1773): outer except returns next; as 207b9433
+59092ef5  # _user_timezone (L1817): sole caller _local_hhmm reads '' as UTC, same HH:MM; log only
+d879b4a8  # _handle_skill_save (L2886): history-append try/except ends a -> None function; as 670a40a8
+d306d37c  # update_status_animation (L864): break ends the while body, nothing follows; as 0406c56a
+f0a87e19  # handle_message error-reply except (L1253): ends the outer except, finally runs; as 6988cb2e

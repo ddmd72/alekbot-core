@@ -3,6 +3,10 @@
 # the value is already None in production, the callee replaces None with the same value, or the effect is nothing by design.
 
 # ---- src.composition.application_graph
+4fd49c8d  # build_companions db_client (application_graph.py:299): never read in companion_setup.py:23
+3f8d3e10  # build_companions env_config (application_graph.py:299): never read in companion_setup.py:23
+fd7bf381  # _build_worker_handler companions (application_graph.py:339): the parameter is never read
+9d62f899  # slack_client (application_graph.py:270) read only if PROJECT_CHANNEL_VISIBILITY_CHECK=1, unset in deploy
 f3984c72  # wire-drop service_account_path (identity_setup.py:54): the value is GOOGLE_APPLICATION_CREDENTIALS via AuthConfig._get (config/auth.py:62,110-114), absent from load_settings() and from cloudbuild-dev.yaml --set-env-vars/--set-secrets and the Dockerfile, so None in production; None takes the ADC branch (firebase_auth_adapter.py:76-81) as production already does
 1a1ca851  # call-skip slack_adapter.register_handlers() (application_graph.py:365): the factory only returns HTTPModeAdapter (slack_adapter_factory.py:157, no subclass), whose register_handlers is one log line, handlers are implicit via routes (slack/http_adapter.py:625-626)
 

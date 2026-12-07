@@ -88,9 +88,10 @@ async def test_an_unparsable_document_does_not_drop_the_rest_of_the_batch(repo):
 async def test_open_purge_window_reads_inside_the_transaction_and_keeps_a_window_opened_meanwhile(repo):
     await repo.indexing_state_col.document("user-1_gmail").set({"user_id": "user-1", "provider": "gmail"})
     opened_elsewhere = D0.replace(day=6)
-    # another transaction opens a window at the moment ours reads: only a transactional read sees (and conflicts with) it
+    # another transaction opens a window after ours has read: our commit aborts, the body re-runs and sees it
     repo.db.interfere_on_txn_read(STATE, "user-1_gmail", {"deletion_after": opened_elsewhere,
-                                                          "deletion_cause": PurgeCause.DISCONNECTED.value})
+                                                          "deletion_cause": PurgeCause.DISCONNECTED.value},
+                                    after_read=True)
     window = await repo.open_purge_window("user-1", "gmail", PurgeCause.ACCESS_LOST, D0, mailbox="m", account="a")
     assert window.cause is PurgeCause.DISCONNECTED
     assert window.deletes_at == opened_elsewhere
@@ -109,6 +110,6 @@ async def test_open_purge_window_resets_the_marks_of_a_stale_document(repo):
 async def test_purge_marks_update_reads_inside_the_transaction_and_skips_a_window_closed_meanwhile(repo):
     await repo.open_purge_window("user-1", "gmail", PurgeCause.ACCESS_LOST, D0, mailbox="m", account="a")
     # another transaction closes the window at the moment ours reads: only a transactional read sees it
-    repo.db.interfere_on_txn_read(STATE, "user-1_gmail", {"deletion_after": None})
+    repo.db.interfere_on_txn_read(STATE, "user-1_gmail", {"deletion_after": None}, after_read=True)
     await repo.set_purge_marks("user-1", "gmail", notified=True)
     assert repo.db.collection(STATE).docs["user-1_gmail"]["deletion_notified"] is False

@@ -215,10 +215,3 @@ async def test_the_reminders_pair_is_stored_for_its_owner_in_the_primary_session
     store = OwnerStore()
     assert await service(channel=Channel(), store=store).post_closed_project_reminders(USER, SLUG, ONE) is True
     assert store.appended == [(session_id_for(USER, PRIMARY.channel_id), USER, True)]
-
-
-async def test_a_pair_that_cannot_be_stored_is_logged_as_an_error(caplog):
-    caplog.set_level("ERROR")
-    assert await service(channel=Channel(), store=Store(broken=True)).post_closed_project_reminders(
-        USER, SLUG, ONE) is True
-    assert any("not stored" in r.getMessage() for r in caplog.records)

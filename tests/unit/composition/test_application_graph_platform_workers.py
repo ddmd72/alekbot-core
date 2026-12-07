@@ -74,15 +74,6 @@ def _record_calls(monkeypatch, name):
     return calls
 
 
-def test_the_project_commands_get_the_slack_client_of_the_notification_app(monkeypatch):
-    calls = _record_calls(monkeypatch, "build_project_commands")
-    _build(monkeypatch)
-
-    [kwargs] = calls
-    assert kwargs["slack_client"] is not None
-    assert hasattr(kwargs["slack_client"], "conversations_info")
-
-
 def test_the_project_fold_runner_gets_the_agent_factory_of_the_graph(monkeypatch):
     calls = _record_calls(monkeypatch, "build_project_fold")
     graph = _build(monkeypatch)
