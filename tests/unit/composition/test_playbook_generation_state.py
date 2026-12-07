@@ -92,9 +92,13 @@ async def test_the_pilot_passes_the_state_and_reads_it_fresh_each_run():
     assert states[1][SHED.path].text == STATE_V2 and reader.calls == 2
 
 
-async def test_no_state_yet_passes_no_states():
-    reader = _Reader(PlaybookGeneration(turns=(), after_fold=False, state_text="skeleton", folded_at=None))
-    ranker = _Ranker()
-    pilot = _pilot(reader, ranker)
-    await _run(pilot, ranker)
-    assert ranker.calls[0]["states"] == {}
+async def test_a_state_without_a_fold_date_is_passed_dateless_and_no_snapshot_passes_nothing():
+    for text, expected in (("skeleton", ("skeleton", None)), ("", None)):
+        reader = _Reader(PlaybookGeneration(turns=(), after_fold=False, state_text=text, folded_at=None))
+        ranker = _Ranker()
+        await _run(_pilot(reader, ranker), ranker)
+        states = ranker.calls[0]["states"]
+        if expected is None:
+            assert states == {}
+        else:
+            assert (states[SHED.path].text, states[SHED.path].folded_on) == expected

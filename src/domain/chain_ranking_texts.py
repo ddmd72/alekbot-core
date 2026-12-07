@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Mapping, Sequence
+from typing import Mapping, Optional, Sequence
 
 from .moment_cut import Contour
 from .ranking_texts import (
@@ -199,19 +199,20 @@ def project_tree(contours: Sequence[Contour], purposes: Mapping[tuple[str, ...],
 
 @dataclass(frozen=True)
 class ContourState:
-    """One contour's `state.md` as the fold last wrote it, and the day of that fold."""
+    """One contour's `state.md` as the fold last wrote it, and the day of that fold (None: the project has not folded since the day was stored)."""
     text: str
-    folded_on: date
+    folded_on: Optional[date] = None
 
 
 def project_state(contours: Sequence[Contour], states: Mapping[tuple[str, ...], ContourState]) -> str:
     """The PROJECT STATE text: per contour that has a non-blank state a block `State of `<path>` as of the last fold
     (<day>):` and the state text, blocks separated by a blank line, the path written as in `project_tree`. The state
-    is never cut. "" when no contour has one."""
+    is never cut; without a fold day the header says `as of the last fold:`. "" when no contour has one."""
     blocks = []
     for contour in contours:
         state = states.get(contour.path)
         if state is not None and state.text.strip():
-            blocks.append(f"State of `{_PATH_JOIN.join(contour.path)}` as of the last fold "
-                          f"({state.folded_on.isoformat()}):\n{state.text.strip()}")
+            when = f" ({state.folded_on.isoformat()})" if state.folded_on is not None else ""
+            blocks.append(f"State of `{_PATH_JOIN.join(contour.path)}` as of the last fold{when}:\n"
+                          f"{state.text.strip()}")
     return "\n\n".join(blocks)

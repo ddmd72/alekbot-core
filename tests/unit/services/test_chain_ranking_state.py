@@ -87,3 +87,8 @@ async def test_the_per_piece_cap_counts_moment_files_not_chains():
                          for tag in ("new-work", "step-reported_for_goal")})
     selection = await _start(_service(ranker, Cutoff(2, 0.5, 1)), contours=(SHED, Contour(("Garage",), ContourType.GOAL)))
     assert len({c.moment.path for c in selection.chains}) == 1 and len(selection.chains) == 2
+
+
+def test_a_state_without_a_fold_day_has_a_dateless_header():
+    assert project_state((SHED,), {SHED.path: ContourState(STATE_TEXT)}) == (
+        f"State of `Garden shed` as of the last fold:\n{STATE_TEXT}")

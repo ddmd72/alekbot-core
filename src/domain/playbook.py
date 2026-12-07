@@ -60,7 +60,7 @@ _INDEX_LINE = re.compile(r"^- `([^`]+)` — (\S.*)$")
 # standing rules (PROTOCOL_PROJECT_STANDING_RULES) explain what a pointer is.
 # The owner's anchor form (2026-12-05), word for word: one line per entry, then the note once.
 POINTER_LINE = (
-    "Before answering, read and additionally apply the instructions from <{tag}>. "
+    "Before answering, read the instructions from <{tag}> and apply them where their When line fits this situation. "
     "If the instructions are not yet in the context, read them from {path}."
 )
 POINTER_NOTE = (

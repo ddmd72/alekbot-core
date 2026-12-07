@@ -344,7 +344,7 @@ class PlaybookPilot:
     @staticmethod
     def _states(trace: PlaybookTrace, contour: Contour) -> Dict[Tuple[str, ...], ContourState]:
         """The project's state as the last fold wrote it, keyed by its contour path; empty when it has none."""
-        if trace.state_text.strip() and trace.folded_on is not None:
+        if trace.state_text.strip():
             return {contour.path: ContourState(trace.state_text, trace.folded_on)}
         return {}
 
@@ -446,10 +446,11 @@ class PlaybookPilot:
                     logger.warning("[PlaybookPilot] generation read failed; fold from process memory: project gone")
             if read is not None:
                 trace.history_turns = list(read.turns)
-                if read.state_text.strip() and read.folded_at is not None:
+                if read.state_text.strip():
                     at = read.folded_at
                     trace.state_text = read.state_text
-                    trace.folded_on = (at.astimezone(timezone.utc) if at.tzinfo is not None else at).date()
+                    if at is not None:
+                        trace.folded_on = (at.astimezone(timezone.utc) if at.tzinfo is not None else at).date()
                 return read.after_fold
         return seen is not None and trace.generation > seen
 
