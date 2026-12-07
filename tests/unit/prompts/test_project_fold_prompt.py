@@ -80,3 +80,8 @@ def test_an_inbox_note_reads_as_material_handed_to_the_agent_and_needs_a_later_o
     assert "which were handed to the agent in that turn" in static
     assert "stands only where a later owner turn, after the agent put it to him, agreed to it" in static
     assert "· handed to the agent in this turn\n" in inbox_note([inbox_item("Felt is ordered")], lambda: "ab" * 8)
+
+
+def test_the_token_names_the_mode_line_as_codes():
+    text = pv.token_path(TOKEN_ID).read_text(encoding="utf-8")
+    assert "code writes one [mode] line for each mode change the owner confirmed" in text

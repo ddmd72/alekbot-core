@@ -132,6 +132,8 @@ from .project_quote_span import closest_span, quoted
 from .project_template import (
     EMPTY_FIELD,
     FIELD_SEPARATOR,
+    CODE_ONLY_TAGS,
+    MODE_TAG,
     QUARANTINED_TAG,
     RETIRED_TAG,
     SECTION_HEADING_PREFIX,
@@ -455,7 +457,8 @@ def apply_fold(previous_state: str, fold: FoldOutput, template: ProjectTemplate,
                project_name: Optional[str] = None, dropped_headings: Collection[str] = (),
                owner_turns: Optional[Sequence[str]] = None,
                project_paths: Optional[Collection[str]] = None, closing: bool = False,
-               owner_turns_by_seq: Optional[Mapping[int, str]] = None) -> FoldApplication:
+               owner_turns_by_seq: Optional[Mapping[int, str]] = None,
+               mode_lines: Sequence[Tuple[date, str]] = ()) -> FoldApplication:
     """Merge the fold into `previous_state` and run every check (merge violations first, then the post-fold checks).
     A model log line must be dated from `session_start` (default: `fold_date`) to `fold_date`; `retired_ids` are the
     ids retired by earlier folds, which an `add` may not reuse. `registries` holds every registry of the template by
@@ -467,7 +470,8 @@ def apply_fold(previous_state: str, fold: FoldOutput, template: ProjectTemplate,
     leaves the check that reads it out (a caller with no session or no listing). `closing` marks the fold that follows
     the owner's close: any other fold may not propose a status of the template's `close_statuses`.
     `owner_turns_by_seq` (the same turns by their number) lets a decision's basis point at its turn (`render_items`);
-    when given and `owner_turns` is not, the owner turns are its texts."""
+    when given and `owner_turns` is not, the owner turns are its texts. `mode_lines` are the `[mode]` lines code
+    writes (day, text), one per confirmed mode change no earlier fold logged; the caller computes them."""
     if owner_turns is None and owner_turns_by_seq is not None:
         owner_turns = list(owner_turns_by_seq.values())
     fold, render_violations = render_items(fold, template, fold_date, session_start or fold_date, owner_turns_by_seq)
@@ -481,7 +485,8 @@ def apply_fold(previous_state: str, fold: FoldOutput, template: ProjectTemplate,
     state_text, retired_lines, merge_violations, warnings = _merge(
         previous_state, fold, template, fold_date, session_turns=len(session_seqs), views=views, dropped=dropped)
     model_log = _check_model_log(fold, template, session_start or fold_date, fold_date)
-    log_lines = render_log(fold.log, template) + tuple(retired_lines) + registry.log_lines
+    mode_rendered = tuple(template.log_line_format.render(day, MODE_TAG, text) for day, text in mode_lines)
+    log_lines = render_log(fold.log, template) + tuple(retired_lines) + registry.log_lines + mode_rendered
     checks = check_fold(previous_state, state_text, log_lines, fold, template, session_seqs, retired_ids=retired_ids,
                         note_paths=note_paths, dropped=dropped, owner_turns=owner_turns, closing=closing)
     contradictions, flagged = _check_contradictions(fold, template, registries or {}, registry.records)
@@ -584,7 +589,7 @@ def check_fold(previous_state: str, new_state: str, log_lines: Sequence[str], fo
                 FoldCheck.LOG_LINE_FORMAT, f"log line {line!r} is not in the format {log_format.template!r}"))
             continue
         day, tag, text = parsed
-        if tag not in template.log_tags and tag != QUARANTINED_TAG:
+        if tag not in template.log_tags and tag not in CODE_ONLY_TAGS:
             violations.append(FoldViolation(
                 FoldCheck.LOG_TAG_UNKNOWN, f"log line {line!r}: tag {tag!r} is not one of {list(template.log_tags)}"))
         if _date(day) is None:
@@ -1143,6 +1148,10 @@ def _check_model_log(fold: FoldOutput, template: ProjectTemplate, earliest: date
             violations.append(FoldViolation(
                 FoldCheck.LOG_RETIRED_BY_MODEL,
                 f"log line {line!r}: [{QUARANTINED_TAG}] lines are written by code, for registry lines it moved out"))
+        elif tag == MODE_TAG:
+            violations.append(FoldViolation(
+                FoldCheck.LOG_RETIRED_BY_MODEL,
+                f"log line {line!r}: [{MODE_TAG}] lines are written by code, from the owner's confirmed mode changes"))
         when = _date(day)
         if when is not None and not earliest <= when <= latest:
             violations.append(FoldViolation(
