@@ -12,9 +12,8 @@ This module holds an enum and the input it shapes (waiving the one-public-class 
 shape and the collector of a run's start pieces.
 
 Public interface:
-    RUN_INPUTS_KEY                       the run context's key; written only by the producers' notify
     InputShape, SHAPE_VALUES
-    RunInput(shape, value, kind, text)   .to_context(), RunInput.list_from_context(context)
+    RunInput(shape, value, kind, text)
     owner_text_input, relayed_input, sender_note_input, checkpoint_input, draft_press_input, email_batch_input,
     tool_result_input
     run_start_inputs(owner_text=, owner_turn=, context=) -> tuple[RunInput, ...]
@@ -30,7 +29,6 @@ from .moment_vocabulary import INPUTS
 from .project_inbox import SHOW_MAX, InboxItem, InboxWhose, items_from_context
 from .project_inbox_texts import inbox_source_phrase
 
-RUN_INPUTS_KEY: Final[str] = "run_inputs"
 EMAIL_FOR_TRIAGE_KEY: Final[str] = "email_for_triage"
 
 _PART_JOIN = " · "
@@ -77,31 +75,6 @@ class RunInput:
         if not self.text.strip():
             raise ValueError("an input carries text")
 
-    def to_context(self) -> dict[str, str | None]:
-        """The input as a run context carries it: plain JSON."""
-        return {"shape": self.shape.value, "value": self.value, "kind": self.kind, "text": self.text}
-
-    @classmethod
-    def list_from_context(cls, context: Mapping[str, Any]) -> tuple["RunInput", ...]:
-        """The inputs a run's context carries under `RUN_INPUTS_KEY`; a value that is not the shape `to_context`
-        writes, or that `__post_init__` refuses, is left out (only the producers' notify writes the key)."""
-        raw = context.get(RUN_INPUTS_KEY)
-        if not isinstance(raw, list):
-            return ()
-        found: list[RunInput] = []
-        for entry in raw:
-            if not isinstance(entry, dict):
-                continue
-            shape, value, kind, text = (entry.get(k) for k in ("shape", "value", "kind", "text"))
-            if not (isinstance(shape, str) and isinstance(kind, str) and isinstance(text, str)
-                    and (value is None or isinstance(value, str))):
-                continue
-            try:
-                found.append(cls(shape=InputShape(shape), value=value, kind=kind, text=text))
-            except ValueError:
-                continue
-        return tuple(found)
-
 
 def owner_text_input(text: str) -> RunInput:
     """The owner's message opening his turn."""
@@ -146,8 +119,7 @@ def tool_result_input(value: str, text: str) -> RunInput:
 def run_start_inputs(*, owner_text: str, owner_turn: bool, context: Mapping[str, Any]) -> tuple[RunInput, ...]:
     """The pieces a run begins with, in this order: on the owner's turn his text (when not blank), then each inbox
     item the turn shows (`items_from_context(context)[:SHOW_MAX]`, the cut Smart applies) as relayed words or a
-    sender's note by `item.whose`; then every piece a producer declared under RUN_INPUTS_KEY (a reminder, a draft
-    press); then the email batch when the context carries `email_for_triage` (the key Smart reads). The batch is
+    sender's note by `item.whose`; then the email batch when the context carries `email_for_triage` (the key Smart reads). The batch is
     derived from that key, not declared again, because it already rides the run context to every specialist."""
     pieces: list[RunInput] = []
     if owner_turn:
@@ -155,7 +127,6 @@ def run_start_inputs(*, owner_text: str, owner_turn: bool, context: Mapping[str,
             pieces.append(owner_text_input(owner_text))
         for item in items_from_context(context)[:SHOW_MAX]:
             pieces.append(relayed_input(item) if item.whose is InboxWhose.OWNER_WORDS else sender_note_input(item))
-    pieces.extend(RunInput.list_from_context(context))
     emails = context.get(EMAIL_FOR_TRIAGE_KEY)
     if isinstance(emails, list) and emails:
         pieces.append(email_batch_input(emails))

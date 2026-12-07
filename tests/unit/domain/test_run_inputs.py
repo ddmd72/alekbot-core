@@ -7,7 +7,7 @@ import pytest
 from src.domain.project_inbox import InboxAddressee, InboxItem, InboxSource, InboxSourceKind, InboxWhose, items_to_context
 from src.domain.project_inbox_texts import inbox_source_phrase
 from src.domain.run_inputs import (
-    RUN_INPUTS_KEY, InputShape, RunInput, checkpoint_input, draft_press_input, email_batch_input, owner_text_input,
+    InputShape, RunInput, checkpoint_input, draft_press_input, email_batch_input, owner_text_input,
     relayed_input, run_start_inputs, sender_note_input, tool_result_input,
 )
 
@@ -101,31 +101,13 @@ class TestPostInit:
             RunInput(**kwargs)
 
 
-class TestContext:
-    def test_round_trip_and_malformed_entries_left_out(self):
-        good = [checkpoint_input("Shed roof", "Check the felt."), draft_press_input("Saved.", ["a"])]
-        context = {RUN_INPUTS_KEY: [i.to_context() for i in good] + [
-            "junk", {"shape": "nope", "value": None, "kind": "k", "text": "t"},
-            {"shape": "checkpoint", "value": "owner-message", "kind": "k", "text": "t"},
-            {"shape": "checkpoint", "value": None, "kind": 3, "text": "t"},
-            {"shape": "checkpoint", "value": 5, "kind": "k", "text": "t"},
-        ]}
-        assert RunInput.list_from_context(context) == tuple(good)
-
-    @pytest.mark.parametrize("context", [{}, {RUN_INPUTS_KEY: "x"}])
-    def test_absent_or_not_a_list(self, context):
-        assert RunInput.list_from_context(context) == ()
-
-
 class TestRunStartInputs:
     def test_order_on_an_owner_turn(self):
-        checkpoint = checkpoint_input("Shed roof before the rain", "Check the felt.")
         emails = [{"from": "supplier@example.com", "subject": "Roofing felt shipped"}]
-        context = {"project_inbox": items_to_context([RELAYED, NOTE]), RUN_INPUTS_KEY: [checkpoint.to_context()],
-                   "email_for_triage": emails}
+        context = {"project_inbox": items_to_context([RELAYED, NOTE]), "email_for_triage": emails}
         got = run_start_inputs(owner_text="The roofing felt is ordered, 10 m².", owner_turn=True, context=context)
         assert [i.shape for i in got] == [InputShape.OWNER_TEXT, InputShape.RELAYED_WORDS, InputShape.SENDER_NOTE,
-                                          InputShape.CHECKPOINT, InputShape.EMAIL_BATCH]
+                                          InputShape.EMAIL_BATCH]
 
     def test_blank_owner_text_gives_no_owner_piece(self):
         assert run_start_inputs(owner_text=" \n", owner_turn=True, context={}) == ()
