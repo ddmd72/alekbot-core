@@ -1,5 +1,5 @@
 <!-- living-doc
-audited: 2026-11-23
+audited: 2026-12-07
 covers:
   src/domain/fact_*.py
   src/domain/consolidation*.py
@@ -442,9 +442,11 @@ same sessions and count toward the window.
 ### Step 2 — the sliding window overflows
 
 When the session holds more than `threshold` messages after an append, the oldest `batch_size` form a batch, repeatedly
-until the rest is back under the threshold. The values are `src/domain/settings.py::ConsolidationSettings` (threshold and batch size),
-lowered by `load_settings` only for the `is_production` environment, which is not the live one; they are global:
-`consolidation_batch_size` of the user only sizes the `$consolidate` cut (§5.4). The append is stored whole; a batch leaves the session
+until the rest is back under the threshold. The values are the SYSTEM-only settings `consolidation_threshold` and `consolidation_batch_size`
+(`src/domain/setting_registry.py`), editable in the administration area; their built-in is
+`src/domain/settings.py::ConsolidationSettings`, lowered by `consolidation_settings` (`src/config/settings.py`) only for
+the `is_production` environment, which is not the live one. Every session and `$consolidate` read the same SYSTEM level
+(`src/services/consolidation_window_resolver.py::ConsolidationWindowResolver`). The append is stored whole; a batch leaves the session
 only after it was queued (step 3). The values are read at every append, but a batch keeps the boundaries it was formed
 with (step 3), so a changed threshold or batch size applies to the messages after the batches already formed.
 The threshold also bounds what the chat sees: with the SYSTEM setting `chat_history_window` unset (its built-in),
@@ -462,8 +464,8 @@ to `OverflowRoutingService.route_overflow` and then cuts it with `FirestoreSessi
 removes exactly those messages if they still start the history). If the hand-off raises, that batch and the later ones stay
 in the session and the next append over the window hands them off again. The batch id is `handoff_key` of the messages
 (`src/domain/consolidation.py::handoff_key`) and the queue stores a batch only if its id is absent, so a repeat finds the
-first record and leaves it as it is. **A repeat is the same batch even when the window changed in between** (new
-`ConsolidationSettings` on a deploy): the append's transaction
+first record and leaves it as it is. **A repeat is the same batch even when the window changed in between** (a SYSTEM
+edit of the setting, or a new built-in on a deploy): the append's transaction
 also stores `handoff_plan` on the session, the size and `handoff_key` of each batch it formed, and the next append forms
 those batches first, as recorded, before it applies the current values to the rest
 (`src/domain/consolidation_window.py::overflow_window`). `remove_head` drops the cut batches from the plan in its own
@@ -644,7 +646,7 @@ card is settled (`src/domain/email_memory_candidate.py::SETTLED_FOR_MEMORY`), pl
 `MEMORY_CARD_WAIT` whatever its card (no online retry of `pending` exists, so strict waiting would starve those mails),
 oldest `indexed_at` first. The pass actor is `email`, whose row (`src/domain/pass_actor.py`) never sets a directive: a fact
 it creates or merges is written with `directive=false` whatever the model sent (the conversation and inbox passes keep
-the flag as sent). The message is one code header line (`EMAIL_CANDIDATES_HEADER`), then one numbered JSON object
+the flag as sent); a merge with a standing directive among its sources is refused there (`src/adapters/fact_management_adapter.py`). The message is one code header line (`EMAIL_CANDIDATES_HEADER`), then one numbered JSON object
 per mail:
 - a carded mail whose card reads back is sent as its code-filtered card (`card_candidate`: sender, subject, the sent
   moment in the owner's zone as `date`, the card's type, life areas, title, summary, verified time points, the names and
@@ -700,6 +702,9 @@ step that raises is logged and changes nothing of the run's result.
   (`src/domain/profile_reply_words.py`), and words code cannot read go to the review model (§5.6, "Profile questions in
   the review"). The store's list reads return lifecycle questions unless a reader names `scope="profile"`, `"all"` or
   `"review"`.
+- **Off the event loop:** the whole-account CPU work (classifying every fact, re-deriving stored answers, collecting open
+  points, building people cards) runs in a worker thread (`asyncio.to_thread` in `src/services/fact_profile_service.py`),
+  so the domain functions it calls must stay pure and touch no shared mutable state without a lock.
 - **Failures:** an `invalid` or `refused` reply writes only a failure count; the third failure on one fingerprint abandons
   the fact until its content changes. An `unavailable` reply is an outage: no failure is written, the rest waits.
 - **After any written profile** the step refreshes the baseline once.
@@ -964,7 +969,7 @@ re-embed), actor `backstop`, trail reason `directive cap`. A refused or failed u
 ### 5.4 `$consolidate`
 
 `ConversationHandler.handle_command` (command `consolidate`) takes the oldest `batch_size` messages of the current session
-(the user's `consolidation_batch_size`, else the global one), posts a "started" note, enqueues them (id
+(the SYSTEM `consolidation_batch_size`, as the sliding window; `ConversationHandler._get_consolidation_config`), posts a "started" note, enqueues them (id
 `batch_<handoff_key>`, as the overflow does), cuts exactly those messages with `remove_head`, then calls
 `ConsolidationService.consolidate_now` (handed over by the adapter factories as the overflow callback). It processes **at
 most one batch** inside the request, because the chat request is a Cloud Task with an 1800 s deadline and two batches at
