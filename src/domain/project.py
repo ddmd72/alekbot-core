@@ -8,7 +8,7 @@ session, `ProjectSession` a project with the turns of its current generation and
 a fold commits (with `FoldBaseline`, the registry texts a cut left), `AttachedModule` a module attached to the project
 (`ModuleAttach` what the store's attach came to, `ModuleDetach` what its detach came to), `ProjectArchive` the owner's
 close of the project (`ProjectArchiving` what the store's close came to), `NamesChange` what setting its title and
-aliases came to, and `RequestFrame` the request of the last owner turn the fold resends. The large texts (the state
+aliases came to, `ModeChange` what appending a mode came to, `modes` the append-only mode history (`ProjectModeEntry`, in `project_mode.py`; never rewritten), and `RequestFrame` the request of the last owner turn the fold resends. The large texts (the state
 snapshot, a pending fold's output, the frame) are stored apart from the record, so the record stays small.
 
 The project history has its own id, `project:{user_id}:{slug}` (`project_session_id`), carried in the turn context
@@ -24,6 +24,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .llm import Message, MessagePart
+from .moment_vocabulary import MODES
+from .project_mode import ProjectModeEntry
 from .project_thread_note import thread_note_message
 from .user import PerformanceTier
 
@@ -126,6 +128,8 @@ class ProjectSessionState(BaseModel):
     # When the fold that started this generation was stored (its cut writes it): the date of the generation's state
     # snapshot as the last fold left it. None: generation 0 (the starting skeleton) or a record from before the field.
     folded_at: Optional[datetime] = None
+    # How many entries of `Project.modes` the folds have written a `[mode]` line for (set only by a cut).
+    modes_logged: int = 0
 
     def current_seqs(self) -> List[int]:
         """The seqs of the current generation in order: the kept turns, then `active_from_seq` .. `next_seq - 1`."""
@@ -180,6 +184,8 @@ class PendingFold(BaseModel):
     closing: bool = False
     # The ids of the awaiting-answers entries the fold was shown: its outcomes naming any other id are dropped.
     awaiting_answers_shown: List[str] = Field(default_factory=list)
+    # `len(Project.modes)` when the fold computed its lines (None: stored before modes; a re-apply writes no `[mode]` line).
+    modes_through: Optional[int] = None
 
     def applied(self, path: str) -> bool:
         """True when the path's write landed or was skipped: a re-apply leaves it alone."""
@@ -282,6 +288,17 @@ class NamesChange(str, Enum):
     CHANGED = "changed"
 
 
+class ModeChange(str, Enum):
+    """What appending a mode entry to a stored project's history came to (`ProjectStorePort.append_mode`): set; no
+    such project; the project is closed (its history is frozen with it); the current mode is not the one the caller
+    read (another change landed since); or the mode is not one of the project's type."""
+    SET = "set"
+    NO_PROJECT = "no_project"
+    ARCHIVED = "archived"
+    CHANGED = "changed"
+    WRONG_TYPE = "wrong_type"
+
+
 PendingFold.model_rebuild()   # `paths` names FoldPathRecord, defined after it
 
 
@@ -313,6 +330,24 @@ class Project(BaseModel):
     # One sentence in the owner's language on what the project is about (`domain.project_names`), shown on each line of
     # the projects specialist's list. Written only by the owner's save of a proposal; a project made before it has None.
     description: Optional[str] = None
+    # The mode history, oldest first, append-only: a change appends (`ProjectStorePort.append_mode`), nothing is ever
+    # rewritten, and a mode change starts no generation. `[]`: a record made before modes (unmigrated).
+    modes: List[ProjectModeEntry] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _modes_fit_the_type(self) -> "Project":
+        for entry in self.modes:
+            if MODES[entry.mode].type.value != self.template:
+                raise ValueError(f"mode {entry.mode} is not a mode of a {self.template}")
+        generations = [entry.generation for entry in self.modes]
+        if generations != sorted(generations):
+            raise ValueError("the generations of the mode history never decrease")
+        return self
+
+    @property
+    def mode(self) -> Optional[str]:
+        """The current mode: the last entry of the history, None for a record without one."""
+        return self.modes[-1].mode if self.modes else None
 
     @field_validator("slug")
     @classmethod
@@ -438,6 +473,8 @@ class SessionCut(BaseModel):
     thread: str = ""
     # When the fold's output was stored (`PendingFold.stored_at`); becomes the next generation's `folded_at`.
     folded_at: Optional[datetime] = None
+    # The watermark `ProjectSessionState.modes_logged` becomes (None: unchanged).
+    modes_logged: Optional[int] = None
 
 
 class RequestFrame(BaseModel):

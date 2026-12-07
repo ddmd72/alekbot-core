@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Mapping, Optional, Sequence
 
-from .moment_cut import Contour
+from .moment_cut import Contour, contour_kind
 from .ranking_texts import (
     ALONGSIDE_HEADING, HISTORY_HEADING, INPUT_HEADING, ITEMS_HEADING, LAST_REPLY_HEADING, OPEN_TURN_HEADING,
 )
@@ -207,11 +207,11 @@ _PATH_JOIN = " → "
 
 
 def project_tree(contours: Sequence[Contour], purposes: Mapping[tuple[str, ...], str]) -> str:
-    """One line per contour: `- `<path>` (<type>)`, followed by ` — <purpose>` when `purposes` holds its path. The
+    """One line per contour: `- `<path>` (<type>[, <mode word>])`, followed by ` — <purpose>` when `purposes` holds its path. The
     purpose is written as the owner saved it."""
     lines = []
     for contour in contours:
-        line = f"- `{_PATH_JOIN.join(contour.path)}` ({contour.type.value})"
+        line = f"- `{_PATH_JOIN.join(contour.path)}` ({contour_kind(contour)})"
         purpose = purposes.get(contour.path)
         if purpose:
             line += f" — {purpose}"
