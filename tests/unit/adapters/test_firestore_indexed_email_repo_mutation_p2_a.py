@@ -9,6 +9,7 @@ import pytest
 
 from src.adapters import firestore_indexed_email_repo as module
 from src.adapters.firestore_indexed_email_repo import FirestoreIndexedEmailRepository
+from src.domain.data_purge_window import PurgeCause
 from src.domain.email import IndexedEmail, IndexingState
 from tests.support.firestore_eval import EvalDb
 
@@ -80,3 +81,34 @@ async def test_an_unparsable_document_does_not_drop_the_rest_of_the_batch(repo):
         {"user_id": "user-1", "consolidated_at": None, "indexed_at": D0.replace(hour=11)})
     got = await repo.get_unconsolidated_batch("user-1")
     assert [e.email_id for e in got] == ["good-1", "good-2"]
+
+
+# ---- purge window: transactional reads and the document an opening writes ----
+
+async def test_open_purge_window_reads_inside_the_transaction_and_keeps_a_window_opened_meanwhile(repo):
+    await repo.indexing_state_col.document("user-1_gmail").set({"user_id": "user-1", "provider": "gmail"})
+    opened_elsewhere = D0.replace(day=6)
+    # another transaction opens a window at the moment ours reads: only a transactional read sees (and conflicts with) it
+    repo.db.interfere_on_txn_read(STATE, "user-1_gmail", {"deletion_after": opened_elsewhere,
+                                                          "deletion_cause": PurgeCause.DISCONNECTED.value})
+    window = await repo.open_purge_window("user-1", "gmail", PurgeCause.ACCESS_LOST, D0, mailbox="m", account="a")
+    assert window.cause is PurgeCause.DISCONNECTED
+    assert window.deletes_at == opened_elsewhere
+    assert repo.db.collection(STATE).docs["user-1_gmail"]["deletion_cause"] == PurgeCause.DISCONNECTED.value
+
+
+async def test_open_purge_window_resets_the_marks_of_a_stale_document(repo):
+    await repo.indexing_state_col.document("user-1_gmail").set(
+        {"user_id": "user-1", "provider": "gmail", "deletion_alerted_at": D0, "deletion_notified": True})
+    await repo.open_purge_window("user-1", "gmail", PurgeCause.ACCESS_LOST, D0, mailbox="m", account="a")
+    stored = repo.db.collection(STATE).docs["user-1_gmail"]
+    assert stored["deletion_alerted_at"] is None
+    assert stored["deletion_notified"] is False
+
+
+async def test_purge_marks_update_reads_inside_the_transaction_and_skips_a_window_closed_meanwhile(repo):
+    await repo.open_purge_window("user-1", "gmail", PurgeCause.ACCESS_LOST, D0, mailbox="m", account="a")
+    # another transaction closes the window at the moment ours reads: only a transactional read sees it
+    repo.db.interfere_on_txn_read(STATE, "user-1_gmail", {"deletion_after": None})
+    await repo.set_purge_marks("user-1", "gmail", notified=True)
+    assert repo.db.collection(STATE).docs["user-1_gmail"]["deletion_notified"] is False
