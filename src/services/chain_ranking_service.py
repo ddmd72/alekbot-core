@@ -159,7 +159,8 @@ class ChainRankingService:
                     f"input={piece.shape.value}: {cause}"
                 )
                 return [], cause, True
-        assert result is not None
+        if result is None:
+            raise RuntimeError("no ranking engine configured")
         judged = result.judgements[_TABLE]
         kept = [
             (chain, judged[chain.key].expected) for chain in chains

@@ -793,19 +793,29 @@ class DelegationEngine:
                 # One hook per result, all at once, results in call order: three specialist results of one batch
                 # would otherwise rank one after the other before the next model call. This gather is over hooks,
                 # not tool calls, so `_gathered_failure` does not apply; a hook's exception propagates.
-                hooks = asyncio.gather(*(result_guidance(tc, tr)
-                                         for tc, tr in zip(response.tool_calls, tool_results)))
+                pairs = list(zip(response.tool_calls, tool_results))
                 if clock is None:
-                    hooked = await hooks
+                    hooked = await asyncio.gather(*(result_guidance(tc, tr) for tc, tr in pairs))
                 else:
-                    # The ranking inside the hooks runs under the turn's clock like the tools do: past it the
-                    # results go back unguided.
+                    # The ranking inside the hooks runs under the turn's clock like the tools do. Past it, only the
+                    # hooks still running are cancelled: a finished hook has already pointed its chains and placed
+                    # its bodies, so its guidance is kept; the cut ones' results go back unguided.
+                    hook_tasks = [asyncio.ensure_future(result_guidance(tc, tr)) for tc, tr in pairs]
                     try:
-                        hooked = await asyncio.wait_for(hooks, timeout=clock.call_timeout())
-                    except asyncio.TimeoutError:
+                        await asyncio.wait(hook_tasks, timeout=clock.call_timeout())
+                    except asyncio.CancelledError:
+                        for t in hook_tasks:
+                            t.cancel()
+                        raise
+                    pending = [t for t in hook_tasks if not t.done()]
+                    for t in pending:
+                        t.cancel()
+                    if pending:
+                        await asyncio.gather(*pending, return_exceptions=True)
                         logger.warning("⏳ [DelegationEngine] Turn %s — result guidance cut at the turn budget; "
-                                       "results go back unguided", turn + 1)
-                        hooked = [(None, []) for _ in tool_results]
+                                       "%s of %s results go back unguided", turn + 1, len(pending), len(hook_tasks))
+                    # A finished hook's exception propagates, as under gather.
+                    hooked = [(None, []) if t in pending else t.result() for t in hook_tasks]
                 guided = []
                 for tr, (guidance, extra) in zip(tool_results, hooked):
                     guided.append(replace(tr, guidance=guidance) if guidance else tr)
