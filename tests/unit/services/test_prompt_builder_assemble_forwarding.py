@@ -42,3 +42,23 @@ async def test_kb_preamble_is_forwarded():
     """5419249e: kb_preamble reaches the assembly service."""
     assert (await _assemble_kwargs(kb_preamble=True))["kb_preamble"] is True
     assert (await _assemble_kwargs())["kb_preamble"] is False
+
+
+async def test_out_parameters_are_filled_by_the_assembler():
+    """d83bc381, 07f41c1b: a project request's empty lists reach the assembler, which fills them (the outcome)."""
+    builder, assembly = _builder()
+
+    async def _filling_assemble(**kwargs):
+        if kwargs.get("turn_parts_out") is not None:
+            kwargs["turn_parts_out"].append("marker-turn-part")
+        if kwargs.get("template_out") is not None:
+            kwargs["template_out"].append("marker-template")
+        return "PROMPT"
+
+    assembly.assemble = AsyncMock(side_effect=_filling_assemble)
+    turn_parts: list = []
+    template: list = []
+    await builder.build_for_agent(agent_type="smart", user_id="u1", account_id="a1",
+                                  turn_parts_out=turn_parts, template_out=template)
+    assert turn_parts == ["marker-turn-part"]
+    assert template == ["marker-template"]
