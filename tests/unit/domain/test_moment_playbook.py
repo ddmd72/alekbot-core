@@ -14,8 +14,8 @@ def _text(when: str = "a step of the goal was reported", body: str = "Mark the s
     return f"When: {when}\n\n{body}"
 
 
-def test_moments_is_the_one_registered_table_and_grades_each():
-    assert dict(MOMENT_TABLES) == {"moments": Decision.GRADE_EACH}
+def test_moments_grades_each_and_events_is_registered_and_never_ranked():
+    assert dict(MOMENT_TABLES) == {"moments": Decision.GRADE_EACH, "events": None}
 
 
 def test_a_playbook_loads_by_table_in_path_order_through_subfolders():
@@ -42,7 +42,7 @@ def test_a_playbook_loads_by_table_in_path_order_through_subfolders():
 
 
 def test_an_empty_playbook_has_every_registered_table_empty():
-    assert dict(load_moment_playbook({}).tables) == {"moments": ()}
+    assert dict(load_moment_playbook({}).tables) == {"moments": (), "events": ()}
 
 
 def test_overlapping_moments_are_allowed():
@@ -55,7 +55,7 @@ def test_overlapping_moments_are_allowed():
 
 @pytest.mark.parametrize("files, path, reason", [
     ({"step-reported.md": _text()}, "step-reported.md", "never at the root"),
-    ({"tone/step-reported.md": _text()}, "tone/step-reported.md", "'tone' is not a registered table (moments)"),
+    ({"tone/step-reported.md": _text()}, "tone/step-reported.md", "'tone' is not a registered table (moments, events)"),
     ({"moments/index.md": _text()}, "moments/index.md", "an index.md is generated"),
     ({"moments/goal/index.md": _text()}, "moments/goal/index.md", "an index.md is generated"),
     ({"index.md": _text()}, "index.md", "an index.md is generated"),
