@@ -103,6 +103,17 @@ def test_reference_lookups_and_the_bots_own_lists_are_no_input(intent, nature):
     assert _delegate(intent, "Roofing felt: the shed roof needs 10 m², ordered on Monday.") is None
 
 
+@pytest.mark.parametrize("path", [NOTES, "projects/garden-shed/state.md", "scratch/felt-notes.md", "scratch/inbox/"])
+def test_a_view_of_the_projects_own_files_is_no_input(path):
+    assert _ws({"command": "view", "path": path}) is None
+
+
+@pytest.mark.parametrize("path", ["scratch/inbox/shed-felt-report.md", "scratch/inbox/garden-shed/offer.md"])
+def test_a_view_of_an_outside_written_file_is_a_worker_result(path):
+    piece = _ws({"command": "view", "path": path}, text="Roofing felt: 4 offers.")
+    assert piece is not None and (piece.value, piece.text) == ("worker-result", "Roofing felt: 4 offers.")
+
+
 def test_file_content_is_still_an_input_of_the_file_openers():
     assert {i for i, n in DECLARED.items() if n is ResultNature.FILE_CONTENT} == {
         Intent.OPEN_FILE, Intent.OPEN_EMAIL_ATTACHMENT}

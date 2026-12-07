@@ -1012,8 +1012,9 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
     text is a decision input when its intent's `result_nature` maps to an input (`ResultNature` in
     `src/domain/result_nature.py`, declared per intent on `AgentDescriptor` in `agent_manifest.py`, mapped to the
     ranking's input words only in `src/domain/ranking_result_inputs.py`: web content, file content and findings are
-    inputs, an action done and a reference lookup are not) or when it is a workspace file view
-    (`src/infrastructure/playbook_tool_inputs.py`). Owner, 2026-12-07: memory search and maps are a reference lookup;
+    inputs, an action done and a reference lookup are not) or when it is a workspace view of a file an outside job wrote
+    (the inbox, `is_outside_written`: a `worker-result`; `src/infrastructure/playbook_tool_inputs.py`). A view of the
+    project's own files is no input: it is the bot's own record. Owner, 2026-12-07: memory search and maps are a reference lookup;
     the to-do list and the task queue are an action done (creating, cancelling or listing a held task is the bot's own
     write or acknowledgement); a worker's result is ranked in the run its delivery starts, when its inbox file is read (a
     `get` of the task through the specialist is not ranked).
