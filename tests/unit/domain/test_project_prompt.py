@@ -258,8 +258,9 @@ def test_open_children_are_listed_one_line_each_in_id_order_with_the_comment():
 
 def test_a_folded_close_is_one_count_line_and_no_title_or_summary_of_it():
     block = _block([SHED, KITCHEN, OLD])
-    assert _index(block)[-1] == ("        Closed subprojects: 1 — listed with their summaries by workspace view "
-                                 "projects/oak-street/subprojects/closed.md")
+    assert _index(block)[-1] == ("        Closed subprojects: 1. Their work is no longer in the project's state or "
+                                 "this index; a question about earlier work or how a part ended is answered from "
+                                 "projects/oak-street/subprojects/closed.md, read with workspace view.")
     assert "Roof leak over Ana's room" not in block and "Ridge tiles repaired" not in block and "S3" not in block
 
 
@@ -271,8 +272,9 @@ def test_a_close_no_fold_has_written_yet_adds_no_line_and_no_title():
 
 def test_only_closed_children_leave_the_count_line_alone():
     block = _block([OLD])
-    assert _index(block) == ["        Closed subprojects: 1 — listed with their summaries by workspace view "
-                             "projects/oak-street/subprojects/closed.md"]
+    assert _index(block) == ["        Closed subprojects: 1. Their work is no longer in the project's state or this "
+                             "index; a question about earlier work or how a part ended is answered from "
+                             "projects/oak-street/subprojects/closed.md, read with workspace view."]
     assert _block([OLD_UNFOLDED]) == PRE_SUBPROJECTS_BLOCK
 
 

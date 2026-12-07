@@ -128,7 +128,8 @@ async def test_the_event_of_a_done_save_carries_the_tree_note(oak):
             "taking a new id there. Until then each stays in the file that holds it now, under its id") in note
     assert "To move at the next fold: T3 from the project to S1." in note
     assert "RC1 stays in the project: a goal has no place for recurring checks" in note
-    assert "the tree in force" in event.frame()
+    assert ("So for the rest of this stretch the parts in force are that index with the changes below applied, "
+            "until a later note like this one changes them.") in event.frame()
 
 
 # ------------------------------------------------------------------------------- the press only records
