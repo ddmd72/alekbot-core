@@ -1437,3 +1437,8 @@ async def test_a_mode_word_in_the_type_position_creates_the_project_with_that_fi
 
 async def test_the_usage_lists_each_types_mode_words(world):
     assert "`goal` (`goal-dispatcher | goal-engineer | goal-shaping | goal-mapping`)" in world.service.usage_fields()["types"]
+
+
+async def test_status_of_a_project_made_before_modes_says_how_to_set_one(world):
+    await world.existing(bound_channel=P1)
+    assert fields(await world.run("project"), M.PROJECT_STATUS)["mode"] is M.PROJECT_STATUS_NO_MODE

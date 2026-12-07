@@ -32,6 +32,7 @@ from .project_cost_table import render_ratio
 from .project_draft import ProjectDraft, ProjectDraftKind
 from .project_draft_receipt import render_model, render_module
 from .project_files import project_folder
+from .project_mode import modes_of
 from .project_names import model_name
 from .project_spend import ProjectSpend, ProjectSpendKind, format_usd
 from .project_proposal import (
@@ -158,6 +159,16 @@ def render_project_files(project: Project, own: Sequence[str], per_module: Seque
             f"is now: open it by that path; when it cannot be read, say so instead of giving a precise figure.")
 
 
+def _mode(project: Project) -> str:
+    """The mode part of the project line, one text per case: the mode in force; none yet for a type that has modes (a
+    record made before modes: the token says what to do about it); nothing for a type without modes."""
+    if project.mode:
+        return f"; mode: {project.mode}"
+    if modes_of(project.template):
+        return "; mode: none yet (made before projects had modes)"
+    return ""
+
+
 def render_project(project: Project, *, state_sections: Sequence[Tuple[str, str]], model_cost: str, show_channel: bool,
                    here: Optional[str] = None, files: str = "", spend: str = "") -> str:
     """One project: its names (`model_name`), type, modules, model with its cost, channel (named only where
@@ -167,8 +178,8 @@ def render_project(project: Project, *, state_sections: Sequence[Tuple[str, str]
     live state file as it stands now."""
     modules = ", ".join(render_module(m) for m in project.modules) or "none"
     lines = [
-        f"Project {model_name(project)}{_closed(project)}: type {project.template}; mode: "
-        f"{project.mode or 'none yet - propose one'}; modules: {modules}; model: "
+        f"Project {model_name(project)}{_closed(project)}: type {project.template}{_mode(project)}; modules: "
+        f"{modules}; model: "
         f"{render_model(project.execution)}"
         f" ({model_cost}); channel: {_channel(project, show_channel, here)}; folds so far: "
         f"{project.session.generation}; a fold is being written now: "
@@ -179,7 +190,8 @@ def render_project(project: Project, *, state_sections: Sequence[Tuple[str, str]
     if project.modes:
         lines.append("Mode history: " + "; ".join(
             f"{e.mode} since {e.since.date().isoformat()} ({'proposal ' + e.proposal if e.proposal else 'command'})"
-            for e in project.modes))
+            for e in project.modes) + " (oldest first; the last is in force; a proposal's code names the owner's press "
+                                      "that confirmed it, command his own `$project` command).")
     if spend:
         lines.append(spend)
     if files:

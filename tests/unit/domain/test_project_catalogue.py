@@ -64,3 +64,14 @@ def test_a_type_with_modes_lists_each_of_them_with_its_meaning():
     text = render_catalogue(packages)
     for value in ("goal-dispatcher", "goal-engineer", "goal-shaping", "goal-mapping", "area-standard", "area-topic"):
         assert f"  mode {value}: {MODES[value].meaning}" in text
+
+
+def test_every_type_with_modes_gives_its_tests_for_choosing_one():
+    """A mode-having type with no tests text would fail at render: the catalogue explains why a mode matters and how
+    to choose it for each type before listing the modes."""
+    from src.domain.moment_vocabulary import MODE_DIMENSION
+    from src.domain.project_catalogue import _MODE_TESTS
+    assert set(_MODE_TESTS) == set(MODE_DIMENSION.groups)
+    text = render_catalogue(PACKAGES)
+    for tests in _MODE_TESTS.values():
+        assert f"{tests} Its modes:" in text

@@ -5,7 +5,7 @@ engine's input carries by interpolating the constants of `ranking_texts.py`, so 
 grades and the judgement line are the refined criteria the probe settled on.
 
 Public interface:
-    role_text(shape, open_turn=, alongside=, with_state=False) -> str
+    role_text(shape, open_turn=, alongside=, with_state=False, kept_lead=False, with_mode=False) -> str
     ROLE_TITLE, ROLE_TEXT, PROJECT_TREE_TITLE, PROJECT_STATE_TITLE, MOMENTS_JUDGEMENT, MOMENT_GRADES
     ContourState(text, folded_on)
     project_tree(contours, purposes) -> str
@@ -29,12 +29,22 @@ PROJECT_STATE_TITLE = "PROJECT STATE"
 
 _CHAINS_EXPLAINED = (
     "You rank chains for another model that leads the owner's project. A chain is written "
+    "`` `<target scope>` (<type>) · <input> · <playbook entry> ``: a part of the project (its name in backticks, as in "
+    "`PROJECT TREE`), what brought the new text, and a "
+    f"playbook entry that guides one kind of moment; `{ITEMS_HEADING}` lists each chain with when its entry applies."
+)
+# The text when some part of the request has a mode (`with_mode`); without one, ROLE stays byte for byte the S1 text,
+# so the calibration rows of requests with no mode stay comparable.
+_CHAINS_EXPLAINED_MODED = (
+    "You rank chains for another model that leads the owner's project. A chain is written "
     "`` `<target scope>` (<type>[, <mode>]) · <input> · <playbook entry> ``: a part of the project (its name in "
     "backticks, as in `PROJECT TREE`), what brought the new text, and a "
     f"playbook entry that guides one kind of moment; `{ITEMS_HEADING}` lists each chain with when its entry applies. "
-    "When a part has a mode, the word after its type says how the work on that part is run now, and the playbook "
-    "entries listed for it were already chosen to fit that mode."
+    "The word after a part's type, where there is one, is its mode: how the work on that part is run now. The playbook "
+    "entries listed for a part with a mode were already chosen to fit that mode, so judge each chain by what the input "
+    "does, as for any other part."
 )
+
 
 def _context_of(with_state: bool, joiner: str) -> str:
     """The sections the input is read in the context of; PROJECT STATE only when the request carries it."""
@@ -79,20 +89,23 @@ _ALONG = f"`{ALONGSIDE_HEADING}`"
 
 
 def role_text(shape: InputShape, *, open_turn: bool, alongside: bool, with_state: bool = False,
-              kept_lead: bool = False) -> str:
+              kept_lead: bool = False, with_mode: bool = False) -> str:
     """The ROLE text for an input of `shape`: what a chain is, then how this shape of input is read. `open_turn`:
     the request carries the owner's message of the turn; `alongside`: it carries other new inputs of the run;
     `with_state`: it carries the PROJECT STATE section, which the text then names and explains (`kept_lead`: the
-    history opens with turns the fold kept). A paragraph names a heading only when the request has that section."""
-    text = _shape_text(shape, open_turn=open_turn, alongside=alongside, with_state=with_state)
+    history opens with turns the fold kept); `with_mode`: some part of the request has a mode, which the text then
+    explains (without one the text is the S1 text, byte for byte). A paragraph names a heading only when the request
+    has that section."""
+    chains = _CHAINS_EXPLAINED_MODED if with_mode else _CHAINS_EXPLAINED
+    text = _shape_text(shape, open_turn=open_turn, alongside=alongside, with_state=with_state, chains=chains)
     if not with_state:
         return text
     return text + (_STATE_SENTENCE_KEPT if kept_lead else _STATE_SENTENCE)
 
 
-def _shape_text(shape: InputShape, *, open_turn: bool, alongside: bool, with_state: bool) -> str:
+def _shape_text(shape: InputShape, *, open_turn: bool, alongside: bool, with_state: bool, chains: str) -> str:
     if shape is InputShape.OWNER_TEXT:
-        owner_text = f"{_CHAINS_EXPLAINED} {_owner_judged(with_state)}"
+        owner_text = f"{chains} {_owner_judged(with_state)}"
         if not alongside:
             return owner_text
         return (
@@ -100,7 +113,7 @@ def _shape_text(shape: InputShape, *, open_turn: bool, alongside: bool, with_sta
             "this message; each of those is rated in a call of its own, so here it is only context for what the "
             "message refers to."
         )
-    return f"{_CHAINS_EXPLAINED} {_paragraph(shape, open_turn, alongside)} {_closing(with_state)}"
+    return f"{chains} {_paragraph(shape, open_turn, alongside)} {_closing(with_state)}"
 
 
 def _paragraph(shape: InputShape, open_turn: bool, alongside: bool) -> str:

@@ -56,6 +56,7 @@ from .project_template import (
     FIELD_SEPARATOR,
     MERGED_MARK,
     MERGED_STATUS,
+    MODE_TAG,
     QUARANTINED_TAG,
     RETIRED_TAG,
     STATUS_FIELD,
@@ -214,7 +215,8 @@ def render_template_block(template: ProjectTemplate, next_ids: Mapping[str, str]
         lines += _section_lines(section)
     tags = [t for t in template.log_tags if t != RETIRED_TAG]
     lines.append(f"log.md line format: {template.log_line_format.template}")
-    lines.append(f"log tags: {', '.join(tags)} ({RETIRED_TAG} and {QUARANTINED_TAG} lines are written by code)")
+    lines.append(f"log tags: {', '.join(tags)} ({RETIRED_TAG} and {QUARANTINED_TAG} lines are written by code, and so "
+                 f"are {MODE_TAG} lines, one for each mode change the owner confirmed)")
     if template.registries():
         lines.append("registries:")
         for ledger in template.registries():

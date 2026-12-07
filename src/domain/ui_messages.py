@@ -377,6 +377,8 @@ class UIMessage(Enum):
     PROJECT_MODE_SET = "project_mode_set"
     PROJECT_MODE_REFUSED = "project_mode_refused"
     PROJECT_MODE_UNCHANGED = "project_mode_unchanged"
+    PROJECT_STATUS_NO_MODE = "project_status_no_mode"
+    PROJECT_MODE_DRAFT_FIRST = "project_mode_draft_first"
     PROJECT_NEW_ALIASES_LINE = "project_new_aliases_line"
     # The project's one-sentence description ({description} is model text the owner saves, sent literally): a line of
     # the new-project and rename notices, and of the rename's answer when the save changed it.

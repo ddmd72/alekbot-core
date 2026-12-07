@@ -54,3 +54,12 @@ def test_entry_refuses_an_unknown_mode_and_a_negative_generation():
         ProjectModeEntry(mode="tinkering", since=T0, generation=0)
     with pytest.raises(ValidationError):
         ProjectModeEntry(mode="goal-shaping", since=T0, generation=-1)
+
+
+@pytest.mark.parametrize("project_type, mode, problem", [
+    ("area", None, "an area needs its mode: one of area-standard, area-topic"),
+    ("goal", "area-topic", "area-topic is a mode of an area, not of a goal"),
+    ("area", "goal-shaping", "goal-shaping is a mode of a goal, not of an area"),
+])
+def test_the_refusal_takes_the_article_of_each_type(project_type, mode, problem):
+    assert mode_problem(project_type, mode) == problem

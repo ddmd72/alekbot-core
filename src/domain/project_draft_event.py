@@ -271,8 +271,10 @@ def change_lines(draft: ProjectDraft, result: DraftEventResult, outcome: str) ->
 
 
 def _mode_lines(slug: str, mode: str, previous: Optional[str]) -> List[str]:
-    return [f"Project {slug} now runs in mode {mode} ({MODES[mode].meaning}) instead of {previous or 'none'}, from "
-            f"this turn on. Its generation, files and history are unchanged."]
+    """The change line of a done mode change; one text per value of `previous` (None: the project had no mode)."""
+    was = f"instead of {previous}" if previous else "where it had no mode before"
+    return [f"Project {slug} now runs in mode {mode} ({MODES[mode].meaning}) {was}, from this turn on. Its files, its "
+            f"conversation and its other settings are unchanged."]
 
 
 def draft_event_label(slug: str, code: str, kind: ProjectDraftKind, result: DraftEventResult,
@@ -322,13 +324,19 @@ def _saved_text_note(kind: ProjectDraftKind, heading: str, text: str) -> str:
 
 
 def _mode_note(mode: str, previous: str) -> str:
-    """Why the new mode is stated here and which one binds the rest of this stretch of the conversation (model-facing;
-    a placeholder of the card's minimal text, M7 rewrites it)."""
-    before = previous or "none"
-    return (f"\nThe project's mode is now {mode} ({MODES[mode].meaning}); before it was {before}. It is here in the "
-            f"conversation because your instructions show the mode the project had when this stretch of the "
-            f"conversation began and take the new one only at the next fold. So for the rest of this stretch {mode} is "
-            f"the mode in force, and the playbook entries you are pointed to already follow it.")
+    """Why the new mode is stated here and which mode binds the rest of this stretch of the conversation
+    (model-facing); one text per value of `previous` ("": the project had no mode, so the block shows none)."""
+    if previous:
+        head = (f"\nThe project's mode is now {mode} ({MODES[mode].meaning}); before it was {previous}. It is stated "
+                f"here because the project block in your instructions shows the mode as this stretch of the "
+                f"conversation began and shows the new one only once this stretch is folded into the project's files.")
+    else:
+        head = (f"\nThe project's mode is now {mode} ({MODES[mode].meaning}); it had no mode before. It is stated here "
+                f"because the project block in your instructions shows no mode, as the project had none when this "
+                f"stretch of the conversation began, and shows the new one only once this stretch is folded into the "
+                f"project's files.")
+    return (head + f" So for the rest of this stretch {mode} is the mode in force, until a later note like this one "
+                   f"names another, and the playbook entries you are pointed to from this turn on are written for it.")
 
 
 def _module_note(kind: ProjectDraftKind, module: str, text: str) -> str:

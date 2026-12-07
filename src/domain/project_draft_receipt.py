@@ -237,8 +237,11 @@ def _render_change(data: Mapping[str, Any], strings: Strings) -> LiteralNotice:
     if kind == ProjectDraftKind.ARCHIVE.value:
         return _no_file(strings(UIMessage.PROJECT_CLOSE_DRAFT), **fields)
     if kind == ProjectDraftKind.MODE.value:
-        return _no_file(strings(UIMessage.PROJECT_MODE_DRAFT), mode=str(data.get("mode") or ""),
-                        current=str(data.get("current") or "") or strings(UIMessage.PROJECT_NEW_MODULES_NONE),
+        # One text per case: a change from the mode in force, or the first mode of a project made before modes.
+        current = str(data.get("current") or "")
+        if not current:
+            return _no_file(strings(UIMessage.PROJECT_MODE_DRAFT_FIRST), mode=str(data.get("mode") or ""), **fields)
+        return _no_file(strings(UIMessage.PROJECT_MODE_DRAFT), mode=str(data.get("mode") or ""), current=current,
                         **fields)
     if kind == ProjectDraftKind.RENAME.value:
         aliases = ", ".join(str(a) for a in data.get("aliases") or []) or strings(UIMessage.PROJECT_NEW_MODULES_NONE)

@@ -127,7 +127,8 @@ class ChainRankingService:
             return [], None, False
         state_text = project_state(contours, states)
         role = role_text(piece.shape, open_turn=bool(open_turn), alongside=bool(alongside),
-                         with_state=bool(state_text), kept_lead=kept_lead)
+                         with_state=bool(state_text), kept_lead=kept_lead,
+                         with_mode=any(c.mode is not None for c in contours))
         context = [
             ContextSection(ROLE_TITLE, role),
             ContextSection(PROJECT_TREE_TITLE, project_tree(contours, purposes)),

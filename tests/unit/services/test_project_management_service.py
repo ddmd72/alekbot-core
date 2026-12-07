@@ -1387,3 +1387,15 @@ async def test_the_event_of_a_saved_mode_carries_both_modes_in_its_lines_and_its
 async def test_the_view_names_the_mode_and_its_history(moded):
     view = await moded.service.project_view(U, in_project(channel=P2), None)
     assert "mode: goal-shaping;" in view and "Mode history: goal-shaping since 2026-12-01 (command)" in view
+
+
+
+async def test_the_view_of_a_project_made_before_modes_says_it_has_none_yet(world):
+    await world.existing(bound_channel=P2)
+    view = await world.service.project_view(U, in_project(channel=P2), None)
+    assert "; mode: none yet (made before projects had modes);" in view and "Mode history" not in view
+
+
+async def test_the_view_reads_the_mode_history_oldest_first_with_the_last_in_force(moded):
+    view = await moded.service.project_view(U, in_project(channel=P2), None)
+    assert "Mode history: goal-shaping since 2026-12-01 (command) (oldest first; the last is in force;" in view

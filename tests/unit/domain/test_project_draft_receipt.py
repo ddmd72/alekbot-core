@@ -435,3 +435,18 @@ def test_a_new_project_shows_its_mode_line_and_a_mode_change_its_button():
     assert notice.message.split("\n")[0] == ("Proposal: project `herb-bed` runs in mode `goal-dispatcher` instead of "
                                               "`goal-shaping`. Why: The result is now checkable.")
     assert draft_button_label(change) is UIMessage.PROJECT_MODE_BUTTON is button_label("mode")
+
+
+
+@pytest.mark.parametrize("previous, message", [
+    ("goal-shaping", UIMessage.PROJECT_MODE_DRAFT), (None, UIMessage.PROJECT_MODE_DRAFT_FIRST)])
+def test_a_mode_proposal_has_one_text_per_previous_mode(previous, message):
+    from src.domain.project_proposal import ModePayload
+    change = ProjectDraft(user_id="u1", slug="herb-bed", kind=ProjectDraftKind.MODE, origin=DraftOrigin.MODEL,
+                          reason="The result is now checkable.", generation=1,
+                          payload=ModePayload(mode="goal-dispatcher", previous=previous, channel_id="C0PROJ2",
+                                              origin="slack:C0PROJ2"))
+    notice, _ = render(draft_data(change, "cd34"), strings)
+    fields = {"project": "`herb-bed`", "mode": "goal-dispatcher", "current": previous or "",
+              "reason": "The result is now checkable."}
+    assert notice.message.split("\n")[0] == strings(message).split("\n")[0].format(**fields)

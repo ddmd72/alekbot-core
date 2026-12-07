@@ -71,3 +71,18 @@ def test_a_mode_command_event_names_the_command_and_both_modes_in_its_lines_and_
     assert frame.startswith(f"[System: project {SLUG} — the owner ran the command `$project mode goal-dispatcher`: done")
     assert "mode is now goal-dispatcher" in frame and "before it was goal-shaping" in frame
     assert "before it was none" in mode_command_event(USER, "n2", SLUG, HERE, "goal-shaping", None, "c", "r").frame()
+
+
+
+# ------------------------------------------------------------------------------------------------ mode texts per value
+
+def test_a_mode_set_on_a_project_without_one_says_so_and_never_names_a_mode_none():
+    first = mode_command_event(USER, "n3", SLUG, HERE, "goal-shaping", None, "`$project mode goal-shaping`", "r")
+    changed = mode_command_event(USER, "n4", SLUG, HERE, "goal-engineer", "goal-shaping",
+                                 "`$project mode goal-engineer`", "r")
+    assert "it had no mode before" in first.frame() and "shows no mode" in first.frame()
+    assert "where it had no mode before" in first.changes[0]
+    assert "had no mode" not in changed.frame() and "had no mode" not in changed.changes[0]
+    for event in (first, changed):
+        assert "was none" not in event.frame() and "instead of none" not in event.changes[0]
+        assert "until a later note like this one names another" in event.frame()

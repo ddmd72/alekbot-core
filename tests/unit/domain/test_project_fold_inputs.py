@@ -243,3 +243,9 @@ def test_the_awaiting_answers_block_is_one_wrapped_line_per_entry_and_empty_with
     assert "A1 · asked owner · since 2026-12-01 — Which roofing felt to order: bitumen or rubber" in body
     assert body.count(" · asked ") == 2
     assert render_awaiting_answers_block([], "garden-shed", NONCE) == ""
+
+
+
+def test_template_block_names_the_mode_lines_as_written_by_code():
+    """The fold model is told the [mode] tag is code's, beside retired and quarantined, so it never writes one."""
+    assert "are mode lines, one for each mode change the owner confirmed" in render_template_block(GOAL, {})

@@ -80,12 +80,14 @@ Withdraw = Callable[[str, str], Awaitable[str]]                   # (project, it
 
 _REASON = (f"At most {REASON_MAX_CHARS} characters, in the owner's response language (the output-language rule of your "
            "instructions), whatever language the instruction came in: he reads it next to the proposal.")
-# [review: model text] placeholders of M3/M4; M7 rewrites them.
-_MODE = ("How the work on the project is run now, and which playbook moments the leading model gets for it. A mode "
-         "belongs to a type (each value starts with its type's name) and is chosen from what the owner said, by the "
-         "tests the catalogue lists per mode. It can change later by a proposal of its own, so a mode that fits today is "
-         "right even if the work will move on. A goal whose result cannot yet be checked starts in shaping (or mapping "
-         "when the way is unknown too), never dispatcher or engineer.")
+_MODE = ("The mode the project starts in. A mode says how the project's work is run now, and the model that leads the "
+         "project is pointed to the playbook entries written for the mode in force, so it shapes the work from the "
+         "first session on. Each mode belongs to one type (its value starts with the type's name): choose it together "
+         "with the type, by the tests the catalogue gives for that type's modes, read against the owner's words. A goal "
+         "whose result he cannot yet state as something he could check without you starts in goal-shaping, or in "
+         "goal-mapping when the way to the result is unknown too, because dispatcher and engineer plan toward a result "
+         "that can be checked. Choose what fits the work as it stands now: when the work moves on, the mode is changed "
+         "by a proposal of its own.")
 _NAMED = ("The project's name exactly as the owner said it, in his words and his script: its title, one of its "
           "aliases, or its id. Do not translate or transliterate it into an id: code compares his words with every "
           "name of every project of his, and only an exact name finds one. When none matches, the result says so and, "
@@ -222,7 +224,9 @@ def build_propose_new_project_declaration(place_kind: ProjectPlaceKind, types: S
                     "default applies.")},
                 "mode": {"type": "string", "enum": list(modes), "description": _MODE},
                 "mode_reason": {"type": "string", "description": (
-                    "Why this mode fits the work now, read from the owner's words. " + _REASON)},
+                    "Why this mode fits the work as the owner describes it now: for a goal, how clear its result and "
+                    "the way to it are in his words; for an area, whether he keeps a standard or follows a topic. "
+                    + _REASON)},
                 "type_reason": {"type": "string", "description": "Why this type fits the work. " + _REASON},
                 "modules_reason": {"type": "string", "description": (
                     "Why these modules, or why none is needed yet. " + _REASON)},
@@ -447,19 +451,28 @@ def build_propose_mode_declaration(modes: Sequence[str]) -> Dict[str, Any]:
     return {
         "name": PROPOSE_MODE_TOOL,
         "description": (
-            "Proposes to run this channel's project in another mode. A mode says how the work is run now and which "
-            "playbook moments the leading model gets for it. The proposal is your judgement put to the owner, usually "
-            "when the orchestrator's instruction says the work no longer fits the mode in force: a goal whose result is "
-            "now stated with how it will be judged, a method that has proven out, an area that gained or lost a "
-            "standard. The owner's press appends the change to the project's mode history and starts nothing new: no "
-            "new session, no new files. The mode must be one of this project's type (get_project names the type and "
-            "the mode in force); a goal goes to dispatcher or engineer only when its result can be checked as written "
-            "in the Brief; a proposal passed over is his answer."),
+            "Proposes running this channel's project in another mode from now on. A mode says how the project's work "
+            "is run, and the model that leads the project is pointed to the playbook entries written for the mode in "
+            "force, so a mode the work has outgrown keeps leading it the wrong way. Propose a change when the owner asks "
+            "for one, or when the work's signs show the mode in force no longer fits: a goal whose result is now stated "
+            "with how it will be judged, a way to it that has proven out or failed, an area that took up or dropped a "
+            "standard. That second kind of change comes from the leading model's reading, passed on in the "
+            "orchestrator's instruction, not from the owner's words, so the reason states it as that reading, for him "
+            "to judge at the press. Read the project "
+            "with get_project first: its type, the mode in force and its mode history. The mode is one of that type's "
+            "modes, and a goal moves to dispatcher or engineer only once its result is written as something the owner "
+            "could check without you. It changes nothing by itself: code checks the mode against the project's type "
+            "and stores the proposal, posted to the owner after your answer with a button. His press appends the mode "
+            "to the project's mode history and changes nothing else: its files, its conversation and its other "
+            "settings stay. A proposal he passed over is his answer, and the same one made again here before the "
+            "project's next fold is refused."),
         "parameters": {"type": "object", "properties": {
-            "mode": {"type": "string", "enum": list(modes), "description": "The mode the project should run in."},
+            "mode": {"type": "string", "enum": list(modes), "description": (
+                "The mode the project runs in from the owner's press on: one of its type's modes, not the one in "
+                "force.")},
             "reason": {"type": "string", "description": (
-                "Why the work now fits this mode better than the current one, in one or two sentences the owner reads "
-                "next to the button. " + _REASON)},
+                "What in the work shows that this mode now fits better than the one in force, in one or two sentences "
+                "the owner reads next to the button. " + _REASON)},
         }, "required": ["mode", "reason"]},
     }
 

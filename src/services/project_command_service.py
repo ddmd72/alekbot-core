@@ -935,7 +935,8 @@ class ProjectCommandService:
         status = ProjectReply.of(UIMessage.PROJECT_STATUS, slug=project.slug,
                                  project=display_name(project.slug, project.title),
                                  template=render_template(project.template, project.modules),
-                                 model=render_model(project.execution), mode=project.mode or "none yet")
+                                 model=render_model(project.execution),
+                                 mode=project.mode or UIMessage.PROJECT_STATUS_NO_MODE)
         return status + await self._spend(user_id, project.slug) + await self._inbox_waiting(user_id, project.slug)
 
     async def _inbox_waiting(self, user_id: str, slug: str) -> ProjectReply:

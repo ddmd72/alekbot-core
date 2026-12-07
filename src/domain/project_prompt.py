@@ -134,9 +134,10 @@ def render_project_block(slug: str, skill_text: str, rules_text: str, state_snap
                      + (" and also_called are" if aliases else " is")
                      + " what the owner calls it, so his words may name it either way.")
     if mode:
-        lines.append("    // mode: how the work on this project is run now; the playbook entries you are pointed to "
-                     "follow it. It changes only by the owner's press or command; a change made during this stretch of "
-                     "the conversation is quoted in it, and that quote wins over this key until the next fold.")
+        lines.append("    // mode: how the work on this project is run now; the playbook entries you are pointed to are "
+                     "written for it. Only the owner changes it, by a press or a command. This key shows the mode as "
+                     "this stretch of the conversation began: a change he made since is stated in the conversation, "
+                     "and that statement is the mode in force until the next fold.")
     if generation == 0:
         lines.append(_first_session_line(has_skill))
     if has_skill:

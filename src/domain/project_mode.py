@@ -47,18 +47,23 @@ def modes_of(project_type: str) -> tuple[str, ...]:
     return MODE_DIMENSION.groups.get(project_type, ())
 
 
+def _a(word: str) -> str:
+    """The word with its indefinite article: `an area`, `a goal`."""
+    return f"{'an' if word[:1] in 'aeiou' else 'a'} {word}"
+
+
 def mode_problem(project_type: str, mode: Optional[str]) -> Optional[str]:
     """The one-line refusal of a type and mode pair, or None when the pair is valid."""
     own = modes_of(project_type)
     listed = ", ".join(own or tuple(MODES))
     if mode is None:
-        return f"a {project_type} needs its mode: one of {listed}" if own else None
+        return f"{_a(project_type)} needs its mode: one of {listed}" if own else None
     if mode not in MODES:
         return f"{mode!r} is not a mode; one of {listed}"
     if not own:
-        return f"a {project_type} has no modes"
+        return f"{_a(project_type)} has no modes"
     if mode not in own:
-        return f"{mode} is a mode of a {MODES[mode].type.value}, not of a {project_type}"
+        return f"{mode} is a mode of {_a(MODES[mode].type.value)}, not of {_a(project_type)}"
     return None
 
 
