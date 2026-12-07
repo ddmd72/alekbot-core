@@ -1,9 +1,11 @@
 """Smart's project-pilot path (`agents/core/smart_response_agent.py`): the owner's turn selects, the pointers ride the
-keyed turn note, the pointed entries are placed as a synthetic workspace `view` before the model is called, code events
-(a worker's result, the first run after a fold) ride the TurnEvent header, a delegated result gets the guidance field,
-and a failed turn leaves no ledger entry. Real Smart, real pilot, real workspace service serving the stub tree, the
+keyed turn note, the pointed entries' text rides the run's request as its last keyed turn-local part (never a tool turn,
+never stored, placed again in each run that points it), code events (a worker's result, the first run after a fold) ride
+the TurnEvent header, a delegated result gets the guidance field and its body a keyed note after the tool results, and a
+failed turn ends uncommitted. Real Smart, real pilot, real workspace service serving the stub tree, the
 real project world of the prefix tests; only the model, the selector and the delegated specialist are scripted. Text
 constants are referred to by name; the stub tree's entries are the harness's, not the shipped texts."""
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, List
@@ -14,13 +16,18 @@ from src.adapters.filesystem_playbook_loader import load_playbook
 from src.agents.core.smart_response_agent import SmartResponseAgent
 from src.domain.agent import AgentResponse, AgentStatus
 from src.domain.channel_binding import BINDING_KIND_PROJECT, ChannelBinding
-from src.domain.llm import USER_TURN_SYSTEM_ANCHOR
-from src.domain.playbook import GUIDANCE_FIELD_SENTENCE, PLACED_ENTRIES_HEADER, SELECTOR_POINTER_LINE, PlaybookTrace
+from src.domain.llm import USER_TURN_SYSTEM_ANCHOR, ToolCall
+from src.domain.playbook import (
+    GUIDANCE_FIELD_SENTENCE, PLACED_ENTRIES_HEADER, SELECTOR_POINTER_LINE, PlaybookEvent, PlaybookTrace,
+)
 from src.domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, project_session_id
 from src.domain.project_turn_keys import PROJECT_EXECUTION_KEY, TOOL_ACTIVITY_METADATA_KEY
+from src.domain.system_fingerprint import wrap_system
 from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
+from src.domain.workspace import WorkspaceReferences
 from src.infrastructure.agent_coordinator import AgentCoordinator
 from src.infrastructure.playbook_pilot import PlaybookPilot
+from src.infrastructure.workspace_tools import make_workspace_handler
 from src.services.workspace_service import WorkspaceService
 from tests.support.scripted_llm import ScriptedLLM, text, tools
 from tests.support.tool_e2e import smart_message, smart_rig
@@ -31,6 +38,7 @@ from tests.unit.agents.core.project_prefix_world import (
 from tests.unit.agents.core.turn_key_world import KEY
 from tests.unit.agents.test_project_keepalive_agent import Resolver
 from tests.support.denied_profile import coordinator_denying
+from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 
 STUB = Path(__file__).resolve().parents[4] / "scripts" / "validation" / "playbook_pilot" / "stub_playbook"
 PLAYBOOK = load_playbook(STUB)
@@ -138,16 +146,39 @@ def _viewed(request) -> List[str]:
             if p.tool_call and p.tool_call.name == "workspace"]
 
 
+async def _bodies(paths, tree=PLAYBOOK) -> str:
+    """The unkeyed text a run must carry for `paths`: the header, then each entry exactly as a model's own `view` of
+    its path reads, separated by blank lines."""
+    handler = make_workspace_handler(WorkspaceService(InMemoryWorkspaceStore()).with_playbook(tree), USER, "chat", None,
+                                     WorkspaceReferences(), playbook=True)
+    views = [(await handler(ToolCall(name="workspace", args={"command": "view", "path": p}))).result_str for p in paths]
+    return "\n\n".join([PLACED_ENTRIES_HEADER, *views])
+
+
+def _run_key(request) -> str:
+    """The run's key, as the first keyed part of the turn's own user message (the turn note or the event header) has it."""
+    return re.search(r'<system_note key="([^"]+)">', _carried(request)).group(1)
+
+
+def _run_start_placement(request):
+    """The run-start placement: the one placed part of the request, the last part of its last (user) message, turn-local."""
+    last = request.messages[-1]
+    (part,) = _placed_parts(request)
+    assert last.role == "user" and part is last.parts[-1] and part.turn_local
+    return part
+
+
 class TestOwnersTurn:
-    async def test_pointers_ride_the_turn_note_and_the_entries_are_placed_before_the_model_runs(self):
+    async def test_pointers_ride_the_turn_note_and_the_entries_ride_the_last_part_before_the_model_runs(self):
         world = await _world()
         request = await world.owner_turn(OWN[0])
-        note = _carried(request)
-        assert _line(COMMON) in note and _line(GOAL) in note and "<system_note" in note   # inside the keyed note
-        assert _viewed(request) == [COMMON, GOAL]
-        results = _results(request)
-        assert results[0].startswith("<stub-common>") and results[1].startswith("<stub-goal>")
-        assert [m.role for m in request.messages[-2:]] == ["model", "user"]   # the placement comes last
+        parts = _carried_parts(request)
+        note = next(t for t in parts if _line(COMMON) in t)
+        assert _line(GOAL) in note and "<system_note" in note                      # inside the keyed note
+        assert _viewed(request) == [] and _results(request) == []                  # no synthetic view turn
+        placed = _run_start_placement(request)                                      # the placement comes last
+        assert placed.text == wrap_system(await _bodies([COMMON, GOAL]), _run_key(request))
+        assert parts.index(note) < parts.index(placed.text)                         # after the pointer lines
         assert [c["owner_message"] for c in world.selector.calls] == [OWN[0]]
 
     async def test_the_pilot_profile_is_used_and_no_anchor_is_sent(self):
@@ -164,19 +195,21 @@ class TestOwnersTurn:
         assert by_name["delegate_to_specialist"]["description"].endswith(GUIDANCE_FIELD_SENTENCE)
         assert "playbook/" in by_name["workspace"]["description"]
 
-    async def test_the_stored_tool_activity_keeps_the_placement(self):
+    async def test_the_stored_tool_activity_holds_no_placement(self):
         world = await _world()
         await world.owner_turn(OWN[0])
-        activity = world.responses[0].metadata[TOOL_ACTIVITY_METADATA_KEY]
-        assert GOAL in activity and "<stub-goal>" in activity
+        assert not world.responses[0].metadata.get(TOOL_ACTIVITY_METADATA_KEY)   # no real tool ran: nothing is stored
 
-    async def test_the_next_turn_of_the_generation_points_again_but_places_nothing(self):
+    async def test_the_next_turn_of_the_generation_points_again_and_places_again_in_its_own_part(self):
         world = await _world()
         await world.owner_turn(OWN[0])
         request = await world.owner_turn(OWN[1])
         assert _line(GOAL) in _carried(request)
-        assert _viewed(request) == []                  # no view this turn (a past turn's activity is one text)
-        assert world.traces[1].already_placed == [COMMON, GOAL] and world.traces[1].placed == []
+        history = "".join(p.text or "" for m in request.messages[:-1] for p in m.parts)
+        assert OWN[0] in history and "<stub-" not in history and _viewed(request) == []   # the past turn shows no body
+        placed = _run_start_placement(request)
+        assert placed.text == wrap_system(await _bodies([COMMON, GOAL]), _run_key(request))
+        assert world.traces[1].already_placed == [] and world.traces[1].placed == [COMMON, GOAL]
 
     async def test_the_selector_sees_the_bots_last_reply(self):
         world = await _world()
@@ -191,15 +224,18 @@ class TestOwnersTurn:
         world.selector.entries = ["goal/stub-goal.md"]
         request = await world.owner_turn(OWN[1])
         assert _line(FOLD) in _carried(request)
-        assert _viewed(request)[-2:] == [FOLD, GOAL] or set(_viewed(request)) >= {FOLD, GOAL}
-        assert world.traces[1].events == ["fold"]
+        placed = _run_start_placement(request)                       # the note's entry, then the event's
+        assert placed.text == wrap_system(await _bodies([GOAL, FOLD]), _run_key(request))
+        assert _viewed(request) == [] and world.traces[1].events == ["fold"]
 
     async def test_a_filtered_pointer_is_neither_carried_nor_placed(self):
         selector = _Selector(["common/stub-common.md", "goal/stub-goal.md"])
         world = _PilotWorld(selector, pointer_filter=lambda trace, path: path != COMMON)
         await world.create()
         request = await world.owner_turn(OWN[0])
-        assert _line(COMMON) not in _carried(request) and _viewed(request) == [GOAL]
+        assert _line(COMMON) not in _carried(request) and _viewed(request) == []
+        placed = _run_start_placement(request)
+        assert placed.text == wrap_system(await _bodies([GOAL]), _run_key(request))
         assert world.traces[0].filtered == [COMMON]
 
 
@@ -210,7 +246,11 @@ class TestCodeEvents:
         assert _line(WORKER) in _carried(request)
         assert world.selector.calls == []                                 # not the owner's turn
         assert world.traces[0].events == ["worker_result"] and world.traces[0].owner_turn is False
-        assert "<worker-result>" in "".join(_results(request))
+        parts = _carried_parts(request)
+        header = next(t for t in parts if _line(WORKER) in t)
+        placed = _run_start_placement(request)
+        assert placed.text == wrap_system(await _bodies([WORKER]), _run_key(request))
+        assert parts.index(header) < parts.index(placed.text) and _viewed(request) == []
 
     async def test_a_background_run_without_an_event_changes_nothing(self):
         world = await _world()
@@ -231,7 +271,7 @@ class TestCodeEvents:
 
 
 class TestDelegatedResult:
-    async def test_the_result_carries_the_guidance_field_and_the_body_is_placed_after_it(self):
+    async def test_the_result_carries_the_guidance_field_and_the_body_rides_a_note_after_it(self):
         world = await _world(entries=())
         world.scripts.append([tools(("delegate_to_specialist", {"intent": "search_web", "query": "felt price"})),
                               DELIVER])
@@ -241,7 +281,11 @@ class TestDelegatedResult:
                       if p.tool_response and p.tool_response["name"] == "delegate_to_specialist"]
         assert response["result"].endswith("specialist says: felt price") or "felt price" in response["result"]
         assert _line(DELEGATED) in response["guidance"]
-        assert _viewed(second)[-1] == DELEGATED and "<delegated-result>" in _results(second)[-1]
+        message = second.messages[-1]                                # the batch's results message, nothing after it
+        assert message.role == "user" and [p.tool_response is not None for p in message.parts] == [True, False]
+        note = message.parts[-1]
+        assert note.text == wrap_system(await _bodies([DELEGATED]), _run_key(world.llms[0].requests[0]))
+        assert not note.turn_local and _viewed(second) == []
         assert world.traces[0].guidance == [("search_web", [DELEGATED])]
 
     async def test_the_guidance_pointer_is_not_stored_with_the_turn(self):
@@ -260,7 +304,7 @@ class TestTraceAndLedger:
         [trace] = world.traces
         assert (trace.committed, trace.ended, trace.owner_turn, trace.slug) == (True, True, True, SLUG)
 
-    async def test_a_failed_turn_ends_uncommitted_and_leaves_no_ledger_entry(self):
+    async def test_a_failed_turn_ends_uncommitted_and_the_retry_places_the_entries_again(self):
         world = await _world()
         message = _owner_message(world, OWN[0], 1)
         llm = ScriptedLLM([RuntimeError("provider down")] * 6)
@@ -269,7 +313,9 @@ class TestTraceAndLedger:
         [trace] = world.traces
         assert (trace.committed, trace.ended) == (False, True)
         request = await world.owner_turn(OWN[1])                          # the retry places the entries again
-        assert _viewed(request) == [COMMON, GOAL]
+        placed = _run_start_placement(request)
+        assert placed.text == wrap_system(await _bodies([COMMON, GOAL]), _run_key(request))
+        assert world.traces[1].placed == [COMMON, GOAL] and world.traces[1].already_placed == []
 
     async def test_without_a_pilot_a_project_turn_is_as_before(self):
         world = await _world()
@@ -379,8 +425,10 @@ class TestRankedTurn:
         request = await world.owner_turn(OWN[0])
         block = render_moment_pointers(ranker.chains, TURN_START_INPUT)
         assert block in _carried(request) and "Garden shed" in block and "<system_note" in _carried(request)
-        assert _viewed(request) == [c.moment.path for c in ranker.chains]
-        assert all(r for r in _results(request))
+        assert _viewed(request) == []
+        placed = _run_start_placement(request)
+        assert placed.text == wrap_system(await _bodies([c.moment.path for c in ranker.chains], MOMENT_TREE),
+                                          _run_key(request))
 
     async def test_the_ranker_gets_the_titled_contour_and_the_purpose_from_the_record(self):
         world = await _RankedWorld(_Ranker([])).create()
@@ -492,7 +540,10 @@ class TestRankedRunStart:
                       if p.tool_response and p.tool_response["name"] == "delegate_to_specialist"]
         chain = SHED_CHAINS[0]
         assert render_chain_pointers([chain], [ChainSelection().kind_of(0)]) in response["guidance"]
-        assert chain.moment.path in _viewed(second)
+        note = second.messages[-1].parts[-1]                         # the fixed event's body, then the chain's
+        paths = [*MOMENT_EVENT_POINTERS[PlaybookEvent.DELEGATED_RESULT], chain.moment.path]
+        assert note.text == wrap_system(await _bodies(paths, MOMENT_TREE), _run_key(world.llms[0].requests[0]))
+        assert not note.turn_local and _viewed(second) == []
         assert result.ledger_open == [True] and result.calls[0]["piece"].value == "web-search"
 
 

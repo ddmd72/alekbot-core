@@ -2,10 +2,10 @@
 in-run, never above fixed event pointers; and a placed moment entry keeps its When line first."""
 from src.domain.chain_selection import ChainSelection
 from src.domain.moment_pointer import RANKED_PICKS_HEADER
-from src.domain.playbook import POINTER_LINE, WORKER_RESULT_RUN_ORIGIN, render_pointer_block
+from src.domain.playbook import PLACED_ENTRIES_HEADER, POINTER_LINE, WORKER_RESULT_RUN_ORIGIN, render_pointer_block
 from tests.unit.infrastructure.test_playbook_pilot import (
     MOMENT_TREE, OWNER_MESSAGE, Ranker, _begin_ranked, _chains, _delegate_call, _delegate_result, _handler,
-    _result_pilot, _view_results,
+    _result_pilot,
 )
 
 
@@ -47,10 +47,12 @@ async def test_a_placed_moment_entry_starts_with_its_when_line():
     trace = await _begin_ranked(pilot)
     path = _chains()[0].moment.path
     placement = await pilot.place(_handler(MOMENT_TREE), [path], trace)
-    (body,) = _view_results(placement)
+    header, body = placement.text.split("\n\n", 1)    # the placed note: its header, a blank line, then the entry
+    assert header == PLACED_ENTRIES_HEADER
     tag = _chains()[0].moment.tag
     first, second = body.split("\n")[:2]       # the view wraps the file in `<tag>…</tag>`; the When line opens inside it
     assert (first, second.startswith("When:")) == (f"<{tag}>", True)
+    assert body.endswith(f"</{tag}>")
 
 
 async def test_the_selector_path_keeps_the_old_pointer_line_and_the_ranked_pilot_uses_the_when_line():
