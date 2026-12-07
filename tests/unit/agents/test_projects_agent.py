@@ -354,6 +354,7 @@ async def test_a_change_the_store_cannot_keep_is_a_tool_error(world):
 
 NEW_PROJECT_CALL: Dict[str, Any] = {
     "slug": SLUG, "title": TITLE, "description": DESCRIPTION, "project_type": "goal",
+    "mode": "goal-dispatcher", "mode_reason": "The bed is done when it is planted.",
     "modules": [{"name": "catalogue", "params": [{"name": "kind", "values": ["herb"]},
                                                  {"name": "fields", "values": ["sun", "water"]}]}],
     "brief": "Purpose: a herb bed by May.\nDone when: the bed is planted.\nOut of scope: -\nConstraints: -",

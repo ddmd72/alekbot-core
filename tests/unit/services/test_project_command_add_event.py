@@ -33,7 +33,7 @@ async def world(kit_db):
         notification_state=w.state, channel_info=w.lookup, main_setting=w._setting, new_id=lambda: "n1",
         queues=ProjectCommandQueues(events=ProjectDraftEventSender(w.queue, FileLocalizationAdapter(),
                                                                    deadline_seconds=720, packages=PACKAGES)))
-    assert (await w.run(f"project {SLUG} goal")).messages()[0] is M.PROJECT_CREATED
+    assert (await w.run(f"project {SLUG} goal-dispatcher")).messages()[0] is M.PROJECT_CREATED
     return w
 
 
