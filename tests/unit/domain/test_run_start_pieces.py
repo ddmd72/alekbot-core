@@ -48,7 +48,7 @@ def test_a_reminder_run_recovers_the_note_from_the_alert_the_reminder_task_build
                      instruction="Check whether the felt arrived and the roof is fixed.", created_at=NOW, due=NOW)
     message = f"[System: {build_reminder_alert(note)}{REMINDER_FRAMING_SUFFIX}]"
     [piece] = run_start_pieces({}, message, "background:execute_reminder", False)
-    assert piece.shape is InputShape.CHECKPOINT and piece.value is None
+    assert piece.shape is InputShape.CHECKPOINT and piece.value == "checkpoint-due"
     assert note.text in piece.text.splitlines()[0]
     assert note.instruction in piece.text
 

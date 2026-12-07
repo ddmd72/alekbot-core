@@ -46,7 +46,7 @@ class TestConstructors:
 
     def test_checkpoint(self):
         got = checkpoint_input("Shed roof before the rain", "Check whether the felt arrived and the roof is fixed.")
-        assert (got.shape, got.value, got.kind) == (InputShape.CHECKPOINT, None, "reminder fallen due")
+        assert (got.shape, got.value, got.kind) == (InputShape.CHECKPOINT, "checkpoint-due", "reminder fallen due")
         assert got.text == "Shed roof before the rain\n\nCheck whether the felt arrived and the roof is fixed."
 
     def test_draft_press(self):

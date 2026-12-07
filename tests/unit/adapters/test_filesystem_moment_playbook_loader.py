@@ -12,12 +12,74 @@ from src.domain.moment_index import MOMENT_EVENT_POINTERS, moment_tree
 OLD = Path(__file__).resolve().parents[3] / "src" / "skills" / "playbook"
 ENTRY = "When: when a step is reported.\n\nRead the report against the plan.\n"
 
-SHIPPED = {
-    "moments/new-work_by_owner-message.md": "common/new-work.md",
-    "moments/asked-to-choose_by_owner-message.md": "common/asked-to-choose.md",
-    "moments/step-reported_by_owner-message_for_goal.md": "common/step-reported.md",
-    "moments/status-asked_by_owner-message.md": "common/status-asked.md",
-    "moments/check-reported_by_owner-message_for_area.md": "area/check-reported.md",
+# The shipped tree, exactly: the moments by name (their bodies are the owner-approved cards, pinned nowhere else), and
+# the three event files with the bodies they were migrated with from the old playbook (new path -> old path).
+SHIPPED_MOMENTS = (
+    "asked-to-choose_by_owner-message",
+    "bot-statement-wrong",
+    "check-due_by_checkpoint-due_for_area-standard",
+    "check-missed_by_checkpoint-due_for_area-standard",
+    "check-reported_by_owner-message_for_area-standard",
+    "closing_by_owner-message_for_area-standard",
+    "closing_by_owner-message_for_area-topic",
+    "closing_by_owner-message_for_goal",
+    "date-near_for_area-topic",
+    "date-near_for_goal",
+    "deadline-missed",
+    "decision-reopened_by_owner-message",
+    "deferral-proposed_by_owner-message_for_area-standard",
+    "errand-given_by_owner-message",
+    "failed-again_for_area-standard",
+    "failed-again_for_goal",
+    "goal-in-doubt_for_goal",
+    "harm-now",
+    "hold-review-due_by_checkpoint-due",
+    "mode-no-longer-fits_for_goal-dispatcher",
+    "mode-no-longer-fits_for_goal-engineer",
+    "mode-no-longer-fits_for_goal-mapping",
+    "mode-no-longer-fits_for_goal-shaping",
+    "notice-arrived",
+    "outside-demand",
+    "outside-overdue",
+    "owner-about-to-commit_by_owner-message",
+    "owner-already-acted",
+    "owner-decision-overdue_by_checkpoint-due",
+    "owner-disengaging_by_owner-message",
+    "owner-step-overdue_by_checkpoint-due",
+    "pausing_by_owner-message",
+    "plan-failing_for_goal",
+    "premise-changed_for_goal",
+    "proposal-accepted_by_owner-message",
+    "proposal-turned-back_by_owner-message",
+    "question-answered",
+    "quotes-to-compare",
+    "ready-to-plan_by_owner-message_for_area-standard",
+    "ready-to-plan_by_owner-message_for_area-topic",
+    "ready-to-plan_by_owner-message_for_goal-dispatcher",
+    "ready-to-plan_by_owner-message_for_goal-engineer",
+    "ready-to-plan_by_owner-message_for_goal-mapping",
+    "ready-to-plan_by_owner-message_for_goal-shaping",
+    "repair-or-replace_for_area-standard",
+    "requirements-conflict",
+    "review-due_by_checkpoint-due_for_area-standard",
+    "review-due_by_checkpoint-due_for_area-topic",
+    "review-due_by_checkpoint-due_for_goal",
+    "rule-changed_for_area-standard",
+    "scope-changed_by_owner-message_for_area-standard",
+    "scope-changed_by_owner-message_for_area-topic",
+    "scope-changed_by_owner-message_for_goal-dispatcher-or-goal-engineer",
+    "sources-disagree",
+    "spin-off-needed",
+    "standard-questioned_by_owner-message_for_area-standard",
+    "status-asked_by_owner-message",
+    "step-handed-over_by_owner-message",
+    "step-reported_by_owner-message_for_goal",
+    "step-seen-done_not-by_owner-message",
+    "topic-news_for_area-topic",
+    "unfamiliar-field",
+    "watch-missed_by_owner-message_for_area-topic",
+)
+SHIPPED_EVENTS = {
     "events/worker-result.md": "common/events/worker-result.md",
     "events/specialist-answer.md": "common/events/delegated-result.md",
     "events/after-fold.md": "common/events/after-fold.md",
@@ -70,25 +132,12 @@ def test_a_broken_tree_fails_the_load(tmp_path, files):
         load_moment_files(_tree(tmp_path, files))
 
 
-# The one body edited on review (status-asked: wording that holds for every project type): old text -> new text.
-REVIEW_EDITS = {
-    "moments/status-asked_by_owner-message.md": (
-        ("whole project against its goal is", "whole project against what it is for is"),
-        ("against the goal and its dates, or against the standard,", "against what the project is for and its dates,"),
-    ),
-}
-
-
-def test_the_shipped_tree_holds_the_eight_files_with_their_old_bodies():
+def test_the_shipped_tree_holds_exactly_its_moments_and_the_three_events_with_their_old_bodies():
     files, _ = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
-    assert set(files) == set(SHIPPED)
-    for new, old in SHIPPED.items():
-        assert files[new].startswith("When: ")
-        expected = (OLD / old).read_text(encoding="utf-8")
-        for before, after in REVIEW_EDITS.get(new, ()):
-            assert expected.count(before) == 1
-            expected = expected.replace(before, after)
-        assert files[new].split("\n\n", 1)[1] == expected, new
+    assert set(files) == {f"moments/{name}.md" for name in SHIPPED_MOMENTS} | set(SHIPPED_EVENTS)
+    assert all(text.startswith("When: ") for text in files.values())
+    for new, old in SHIPPED_EVENTS.items():
+        assert files[new].split("\n\n", 1)[1] == (OLD / old).read_text(encoding="utf-8"), new
 
 
 def test_every_event_pointer_is_in_the_shipped_tree():
