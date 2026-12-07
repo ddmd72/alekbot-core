@@ -33,7 +33,6 @@ from ..domain.llm import Message, MessagePart
 from ..domain.messaging import MEDIA_CONTENT_TYPES, RichContent, SmartResponse, session_id_for
 from ..domain.notification_kind import NotificationKind
 from ..domain.notify_result import NotifyResult
-from ..domain.run_inputs import RUN_INPUTS_KEY, RunInput
 from ..domain.turn_event import TURN_EVENT_KEY, TurnEvent
 from ..domain.project_draft_receipt import SAVE_BUTTON_PLATFORMS as PROJECT_SAVE_BUTTON_PLATFORMS
 from ..domain.project_draft_receipt import button_label as project_button_label
@@ -666,7 +665,6 @@ class UserNotificationService:
         fire_key: Optional[str] = None,
         project_slug: Optional[str] = None,
         turn_event: Optional[TurnEvent] = None,
-        run_inputs: Sequence[RunInput] = (),
     ) -> NotifyResult:
         """
         Send a background notification to the user's channel.
@@ -709,10 +707,6 @@ class UserNotificationService:
                 nothing was sent.
             turn_event: what code tells the run about the event that started it, beyond the frame
                 (`domain.turn_event`): the orchestrator adds it to this turn's request, its header keyed; never stored.
-            run_inputs: the new text this run brings, named by the producer that knows it (the reminder:
-                `checkpoint_input`; the draft press: `draft_press_input`); the context carries them under
-                `RUN_INPUTS_KEY` and the pilot ranks the playbook against them. A run whose producer passes none is
-                mechanical (a notice, a worker's result pointer) and is never ranked.
             project_slug: the run is a project's own (a project reminder, PROJECT_CHANNELS_RFC §5.8): it fires in the
                 project's bound channel on the project session with the project's setting; with no channel it goes the
                 ordinary way (primary). A failed read of the project or its binding is not delivered and the turn never
@@ -830,9 +824,6 @@ class UserNotificationService:
                 # room read it (PROJECT_INBOX_RFC §4.2).
                 **({PROJECT_RUN_SLUG_KEY: project_slug} if project_slug else {}),
                 **({TURN_EVENT_KEY: turn_event.to_context()} if turn_event is not None else {}),
-                # The new text this run brings, named by the producer that knows it (a reminder, a draft press); a run
-                # whose producer names none is mechanical and is never ranked.
-                **({RUN_INPUTS_KEY: [p.to_context() for p in run_inputs]} if run_inputs else {}),
                 # A reminder may end with no reply (its framing says so); the agent then keeps text beside an empty
                 # answer from becoming the reply and logs the empty end at INFO. No other kind may end silent.
                 **({"silence_allowed": True} if kind is NotificationKind.REMINDER else {}),

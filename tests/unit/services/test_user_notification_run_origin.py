@@ -91,13 +91,3 @@ async def test_a_projects_own_run_names_its_project_even_with_no_workroom_and_no
     assert context[PROJECT_RUN_SLUG_KEY] == "garden-shed" and HISTORY_SESSION_ID_KEY not in context
     await service.notify("u1", "a1", "alert", kind=NotificationKind.REMINDER, origin_detail="execute_reminder")
     assert PROJECT_RUN_SLUG_KEY not in _context(coordinator)
-
-
-async def test_run_inputs_land_under_their_key_as_context_dicts_and_are_absent_otherwise():
-    from src.domain.run_inputs import RUN_INPUTS_KEY, checkpoint_input
-    service, coordinator = _service()
-    piece = checkpoint_input("Shed roof before the rain", "Check whether the felt arrived and the roof is fixed.")
-    await service.notify("usr-1", "acc-1", "alert", kind=NotificationKind.REMINDER, run_inputs=(piece,))
-    assert _context(coordinator)[RUN_INPUTS_KEY] == [piece.to_context()]
-    await service.notify("usr-1", "acc-1", "alert", kind=NotificationKind.REMINDER)
-    assert RUN_INPUTS_KEY not in _context(coordinator)

@@ -204,12 +204,3 @@ async def test_a_switch_event_without_a_place_posts_no_line():
     event = _event(ProjectDraftKind.MODEL).model_copy(update={"channel": None})
     await world.run(event)
     assert world.notifications.notices == [] and world.notifications.runs[0].kwargs["project_slug"] == SLUG
-
-
-async def test_a_done_save_names_the_press_as_the_runs_draft_press_input():
-    from src.domain.run_inputs import draft_press_input
-    world = World()
-    event = _event()
-    await world.run(event)
-    [run] = world.notifications.runs
-    assert run.kwargs["run_inputs"] == (draft_press_input(event.label(), run.kwargs["turn_event"].lines),)

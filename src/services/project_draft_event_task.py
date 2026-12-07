@@ -35,7 +35,6 @@ from ..domain.project_draft_event import (
     ProjectDraftEvent,
 )
 from ..domain.project_draft_event_texts import render_event_header
-from ..domain.run_inputs import draft_press_input
 from ..domain.turn_event import TurnEvent
 from ..domain.ui_messages import UIMessage
 from ..ports.dedup_store import DedupStore
@@ -119,9 +118,7 @@ class ProjectDraftEventTask:
             kind=DRAFT_EVENT_KIND, agent_id_override=f"smart_response_agent_{event.user_id}",
             # A whole-execution retry re-runs every tool call of the turn; `_call_llm`'s per-call retry covers a blip.
             suppress_transient_retry=True, origin_detail=DRAFT_EVENT_ORIGIN,
-            fire_key=f"draft:{event.code}:{event.result.value}", **where,
-            # The press is a decision point (owner rule): this one line is its switch.
-            run_inputs=(draft_press_input(event.label(), lines),))
+            fire_key=f"draft:{event.code}:{event.result.value}", **where)
 
     async def _model_notice(self, event: ProjectDraftEvent, account_id: str) -> None:
         """A done model switch: the one-time line naming the model this turn runs on, posted where the turn runs."""
