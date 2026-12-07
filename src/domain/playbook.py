@@ -89,7 +89,7 @@ WORKSPACE_PLAYBOOK_SENTENCE = (
     "find it and view the entry to read it; nothing under playbook/ can be written, renamed or deleted."
 )
 # The text that carries placed entries in a run's request: what it is and what it is not. The selector mode only: the
-# ranked mode places every card in a `<behaviour_hints>` block (`domain/moment_pointer.py`).
+# ranked mode places every card in a Markdown behaviour hints block (`domain/moment_pointer.py`).
 PLACED_ENTRIES_HEADER = (
     "The text of playbook entries named above, each inside its named tag. Code placed it for this run only: it is "
     "not kept in the conversation, and an entry named again in a later run is placed again there. Entries placed "
