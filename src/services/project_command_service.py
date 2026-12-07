@@ -1037,9 +1037,10 @@ class ProjectCommandService:
         reply = (ProjectReply.of(UIMessage.PROJECT_SUBPROJECTS_OPEN, project=shown, parts=opened)
                  if project.open_subprojects else ProjectReply.of(UIMessage.PROJECT_SUBPROJECTS_NO_OPEN, project=shown))
         closed = ProjectReply(())
-        for child in sorted((c for c in project.subprojects if c.closed is not None), key=lambda c: int(c.id[1:])):
+        for child in sorted(project.subprojects, key=lambda c: int(c.id[1:])):
             done = child.closed
-            assert done is not None
+            if done is None:        # an open part: listed above
+                continue
             kind = f"{child.template}, {child.mode}" if child.mode else child.template
             closed = closed.then(UIMessage.PROJECT_SUBPROJECT_CLOSED_LINE, id=child.id, title=child.title, kind=kind,
                                  date=done.closed_at.date().isoformat(), outcome=done.outcome,

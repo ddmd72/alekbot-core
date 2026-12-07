@@ -380,27 +380,6 @@ class ProjectsAgent(BaseAgent):
             return await service.propose_mode(user_id, place, mode=args["mode"], reason=args["reason"],
                                               subproject=args.get("subproject"))
 
-        async def subproject(args: Mapping[str, Any]) -> Any:
-            assert structure is not None
-            return await structure.propose_subproject(
-                user_id, place, title=args["title"], aliases=args.get("aliases") or (),
-                description=args["description"], project_type=args["type"], mode=args["mode"],
-                mode_reason=args["mode_reason"], brief=args["brief"], moves=args.get("moves") or (),
-                reason=args["reason"])
-
-        async def restructure(args: Mapping[str, Any]) -> Any:
-            assert structure is not None
-            return await structure.propose_restructure(
-                user_id, place, opens=args.get("opens") or (), closes=args.get("closes") or (),
-                moves=args.get("moves") or (), reason=args["reason"])
-
-        async def close_subproject(args: Mapping[str, Any]) -> Any:
-            assert structure is not None
-            return await structure.propose_close_subproject(
-                user_id, place, subproject=args["subproject"], outcome=args["outcome"],
-                summary={"done": args["done"], "result": args["result"], "ending": args["ending"]},
-                reason=args["reason"])
-
         async def read_one(slug: Optional[str], part: Optional[str], closed: bool) -> str:
             return await service.project_view(user_id, place, slug, part, closed)
 
@@ -432,11 +411,34 @@ class ProjectsAgent(BaseAgent):
             PROPOSE_CLOSE_TOOL: make_propose_close_handler(close),
             PROPOSE_RENAME_TOOL: make_propose_rename_handler(rename),
             PROPOSE_MODE_TOOL: make_propose_mode_handler(mode),
-            **({PROPOSE_SUBPROJECT_TOOL: make_structure_handler(subproject),
+            **(ProjectsAgent._structure_handlers(structure, user_id, place) if structure is not None else {}),
+        }
+
+    @staticmethod
+    def _structure_handlers(structure: "ProjectStructureService", user_id: str,
+                            place: ProjectPlace) -> Dict[str, LocalToolHandler]:
+        """The three structure tools, offered only when the agent has the structure service."""
+        async def subproject(args: Mapping[str, Any]) -> Any:
+            return await structure.propose_subproject(
+                user_id, place, title=args["title"], aliases=args.get("aliases") or (),
+                description=args["description"], project_type=args["type"], mode=args["mode"],
+                mode_reason=args["mode_reason"], brief=args["brief"], moves=args.get("moves") or (),
+                reason=args["reason"])
+
+        async def restructure(args: Mapping[str, Any]) -> Any:
+            return await structure.propose_restructure(
+                user_id, place, opens=args.get("opens") or (), closes=args.get("closes") or (),
+                moves=args.get("moves") or (), reason=args["reason"])
+
+        async def close_subproject(args: Mapping[str, Any]) -> Any:
+            return await structure.propose_close_subproject(
+                user_id, place, subproject=args["subproject"], outcome=args["outcome"],
+                summary={"done": args["done"], "result": args["result"], "ending": args["ending"]},
+                reason=args["reason"])
+
+        return {PROPOSE_SUBPROJECT_TOOL: make_structure_handler(subproject),
                 PROPOSE_RESTRUCTURE_TOOL: make_structure_handler(restructure),
                 PROPOSE_CLOSE_SUBPROJECT_TOOL: make_structure_handler(close_subproject)}
-               if structure is not None else {}),
-        }
 
     async def _run(self, engine_run: Any, deadline: float, user_id: str) -> Tuple[Optional[DelegationResult], bool]:
         """The engine under the soft deadline. Returns its result (None when it did not finish) and whether the run was
