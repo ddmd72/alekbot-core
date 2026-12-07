@@ -6,9 +6,11 @@ import logging
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx
+import pydantic
 import pytest
 from google.genai._gaos.errors import GenAiDefaultError
 from google.genai._gaos.types.decisions import CreateDecisionResponse, NoulAnswer, ScoreAnswer
+from google.genai._gaos.utils.serializers import construct_unvalidated
 
 from src.adapters import gemini_decision_ranker_adapter as mod
 from src.adapters.gemini_decision_ranker_adapter import GeminiDecisionRankerAdapter
@@ -58,7 +60,8 @@ def _adapter(client, store=None, timeout_s=3.0):
 
 @pytest.fixture(autouse=True)
 def fresh_usage_log(monkeypatch):
-    monkeypatch.setattr(mod, "_USAGE_WARNING", mod._NoUsageLog())
+    monkeypatch.setattr(mod, "_NO_USAGE_WARNING", mod._NoUsageLog())
+    monkeypatch.setattr(mod, "_NO_LEDGER_WARNING", mod._NoUsageLog())
 
 
 @pytest.fixture
@@ -153,15 +156,40 @@ async def test_exactly_255_grades_and_1000_questions_are_asked():
     assert len(client.aio.decisions.create.call_args.kwargs["questions"]) == 1000
 
 
+def _malformed(answer, tokens=40):
+    """A 200 body the SDK parsed without validating: its fields can hold any JSON value."""
+    return construct_unvalidated({"answers": {"t0_i0": answer, "t0_i1": _score(0.6, 0.3, 0.1)},
+                                  "usage": {"total_input_tokens": tokens}}, CreateDecisionResponse)
+
+
+_GOOD = {"type": "score", "confidence": 0.7, "legend": {}, "probabilities": {"0": 0.1, "1": 0.2, "2": 0.7}, "score": 1.6}
+
+
 @pytest.mark.parametrize("response", [
-    CreateDecisionResponse(),                                                    # no answers (an input filter block)
+    _response(None),                                                             # no answers (an input filter block)
     _response({"t0_i0": _score(0.1, 0.2, 0.7)}),                                 # an answer missing
     _response({**_ANSWERS, "t0_i1": NoulAnswer(confidence=0.9, legend={}, noul=0.1)}),   # another answer type
     _response({"t0_i0": _score(0.5, 0.5, 0.5), "t0_i1": _score(0.6, 0.3, 0.1)}),         # sums to 1.5
+    construct_unvalidated({"answers": ["not", "a", "mapping"], "usage": {"total_input_tokens": 40}},
+                          CreateDecisionResponse),
+    _malformed({**_GOOD, "score": None}),
+    _malformed({**_GOOD, "probabilities": None}),
+    _malformed({k: v for k, v in _GOOD.items() if k != "probabilities"}),
+    _malformed({**_GOOD, "probabilities": {"0": "x", "1": 0.2, "2": 0.7}}),
+    _malformed({**_GOOD, "probabilities": [0.1, 0.2, 0.7]}),
+    _malformed(["a", "list"]),
 ])
-async def test_an_unusable_answer_is_unavailable(response):
-    with pytest.raises(RankingUnavailable):
-        await _adapter(_client(response)).rank("user-1", "acc-1", _request())
+async def test_an_unusable_answer_is_unavailable_billed_once_and_not_recorded(response):
+    store = AsyncMock(spec=PromptContentStore)
+    with ledger_scope("acc-1") as ledger, pytest.raises(RankingUnavailable):
+        await _adapter(_client(response), store).rank("user-1", "acc-1", _request())
+    assert ledger.by_model[_MODEL].prompt_tokens == 40
+    store.record_turn.assert_not_called()
+
+
+async def test_a_malformed_answer_names_the_question_and_the_error_class():
+    with pytest.raises(RankingUnavailable, match="question t0_i0 has a malformed answer: TypeError"):
+        await _adapter(_client(_malformed({**_GOOD, "score": None}))).rank("user-1", "acc-1", _request())
 
 
 @pytest.mark.parametrize("error, expected", [
@@ -305,3 +333,58 @@ def test_the_real_client_is_built_on_v1beta_from_the_key(monkeypatch):
 def test_an_empty_key_is_refused():
     with pytest.raises(ValueError):
         GeminiDecisionRankerAdapter("")
+
+
+def test_the_sdk_client_is_built_without_retries(monkeypatch):
+    built = {}
+    monkeypatch.setattr(mod.genai, "Client", lambda **kwargs: built.update(kwargs) or MagicMock())
+    GeminiDecisionRankerAdapter("test-key")
+    assert built["http_options"].retry_options.attempts == 1
+
+
+def test_the_real_sdk_decisions_client_gets_no_retries():
+    adapter = GeminiDecisionRankerAdapter("test-key")
+    assert adapter._client.aio.decisions.sdk_configuration.retry_config.max_retries == 0   # the SDK's default is 4
+
+
+async def test_a_defect_of_ours_inside_the_call_is_an_error_with_a_traceback(caplog):
+    class _Question(pydantic.BaseModel):
+        instructions: str
+
+    try:
+        _Question(instructions=None)  # type: ignore[arg-type]
+    except pydantic.ValidationError as e:
+        invalid = e
+    with caplog.at_level(logging.WARNING), pytest.raises(RankingUnavailable, match="ValidationError"):
+        await _adapter(_client(error=invalid)).rank("user-12345678", "acc-1", _request())
+    records = [r for r in caplog.records if "[ChainRanker]" in r.getMessage()]
+    assert len(records) == 1 and records[0].levelno == logging.ERROR and records[0].exc_info
+
+
+async def test_an_outage_is_a_warning_without_a_traceback(caplog):
+    error = GenAiDefaultError("slow down", httpx.Response(429, text="{}"))
+    with caplog.at_level(logging.WARNING), pytest.raises(RankingUnavailable):
+        await _adapter(_client(error=error)).rank("user-12345678", "acc-1", _request())
+    records = [r for r in caplog.records if "[ChainRanker]" in r.getMessage()]
+    assert len(records) == 1 and records[0].levelno == logging.WARNING and not records[0].exc_info
+
+
+async def test_a_timeout_says_the_call_may_have_been_charged_but_was_not_billed(caplog):
+    client = MagicMock()
+
+    async def hang(**kwargs):
+        await asyncio.sleep(5)
+
+    client.aio.decisions.create = hang
+    with caplog.at_level(logging.WARNING), ledger_scope("acc-1") as ledger, pytest.raises(RankingUnavailable):
+        await _adapter(client, timeout_s=0.01).rank("user-12345678", "acc-1", _request())
+    assert any("may have been charged but was not billed" in r.getMessage() for r in caplog.records)
+    assert _MODEL not in ledger.by_model
+
+
+async def test_no_usage_and_no_ledger_warnings_do_not_hide_each_other(caplog):
+    with caplog.at_level(logging.WARNING):
+        await _adapter(_client(_response(_ANSWERS, tokens=None))).rank("user-1", "acc-1", _request())   # no usage
+        await _adapter(_client(_response(_ANSWERS, tokens=40))).rank("user-1", "acc-1", _request())     # no ledger
+    messages = [r.getMessage() for r in caplog.records]
+    assert any("no usage" in m for m in messages) and any("no billing scope" in m for m in messages)
