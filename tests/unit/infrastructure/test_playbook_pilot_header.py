@@ -46,7 +46,7 @@ async def test_a_placed_moment_entry_starts_with_its_when_line():
     pilot = _result_pilot()
     trace = await _begin_ranked(pilot)
     path = _chains()[0].moment.path
-    placement = await pilot.place(_handler(MOMENT_TREE), "usr-1", "garden-shed", 1, [path], trace)
+    placement = await pilot.place(_handler(MOMENT_TREE), [path], trace)
     (body,) = _view_results(placement)
     tag = _chains()[0].moment.tag
     first, second = body.split("\n")[:2]       # the view wraps the file in `<tag>…</tag>`; the When line opens inside it
