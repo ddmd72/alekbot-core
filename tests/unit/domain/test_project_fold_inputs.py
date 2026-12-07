@@ -236,7 +236,7 @@ def test_the_ask_log_block_is_one_wrapped_line_per_entry_and_empty_without_entri
     entries = [AskEntry(user_id="u1", slug="garden-shed", entry_id=entry_id(n), number=n, asked=asked, question=q,
                         why="the order waits on it", since=date(2026, 12, 1), created_at=datetime(2026, 12, 1, tzinfo=timezone.utc))
                for n, asked, q in [(1, Asked.OWNER, "Which roofing felt to order: bitumen or rubber"),
-                                   (2, Asked.OTHER, "the hardware shop's price for 10 m² of roofing felt")]]
+                                   (2, Asked.ASYNC_CALL, "the shop-price lookup for 10 m² of roofing felt")]]
     body = render_ask_log_block(entries, "garden-shed", NONCE)
     assert body.startswith("<") and f'nonce="{NONCE}"' in body
     assert 'ref="workspace:projects/garden-shed/ask-log"' in body and 'name="ask log"' in body

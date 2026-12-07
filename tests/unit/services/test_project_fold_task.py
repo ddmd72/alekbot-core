@@ -1341,9 +1341,9 @@ def _ask_entries() -> List[Any]:
     drafts = [
         (1, AskDraft(asked=Asked.OWNER, question="Which roofing felt to order for the shed roof: bitumen or rubber",
                      why="the order waits on his pick", check_on=datetime(2026, 12, 10).date())),
-        (2, AskDraft(asked=Asked.OTHER, question="the hardware shop's price for 10 m² of roofing felt",
+        (2, AskDraft(asked=Asked.ASYNC_CALL, question="the shop-price lookup for 10 m² of roofing felt",
                      why="to compare it with the online price")),
-        (3, AskDraft(asked=Asked.WORKER, question="the research worker's comparison of roofing felt types",
+        (3, AskDraft(asked=Asked.ASYNC_CALL, question="the research worker's comparison of roofing felt types",
                      why="to back the choice")),
     ]
     return [AskEntry(user_id=U, slug=SLUG, entry_id=entry_id(n), number=n, asked=d.asked, question=d.question,
@@ -1401,7 +1401,7 @@ async def test_the_open_ask_entries_reach_the_fold_as_one_wrapped_block_between_
     block = world.calls[0]["blocks"]["ask_log"]
     assert block.startswith("<") and 'ref="workspace:projects/demo-project/ask-log"' in block
     assert block.count(" · asked ") == 3 and "A1 · asked owner · since 2026-11-02 · check on 2026-12-10" in block
-    assert "A3 · asked worker" in block
+    assert "A3 · asked async-call" in block
 
 
 async def test_the_fold_settles_once_after_log_md_landed_and_before_the_cut(kit_db):
