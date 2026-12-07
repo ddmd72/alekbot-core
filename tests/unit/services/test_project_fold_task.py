@@ -1330,3 +1330,161 @@ async def test_a_closing_fold_stores_no_thread(kit_db):
     assert await world.deliver("close") == ({"status": "folded"}, 200)
     project = await world.project()
     assert (project.session.generation, project.session.thread) == (1, "")
+
+
+# --- the awaiting-answers list: the open entries in, the fold's outcomes settled by code ---------------------------------------------
+
+
+def _ask_entries() -> List[Any]:
+    from src.domain.project_awaiting_answers import AskDraft, AskEntry, Asked, entry_id
+
+    drafts = [
+        (1, AskDraft(asked=Asked.OWNER, question="Which roofing felt to order for the shed roof: bitumen or rubber",
+                     why="the order waits on his pick", check_on=datetime(2026, 12, 10).date())),
+        (2, AskDraft(asked=Asked.ASYNC_CALL, question="the shop-price lookup for 10 m² of roofing felt",
+                     why="to compare it with the online price")),
+        (3, AskDraft(asked=Asked.ASYNC_CALL, question="the research worker's comparison of roofing felt types",
+                     why="to back the choice")),
+    ]
+    return [AskEntry(user_id=U, slug=SLUG, entry_id=entry_id(n), number=n, asked=d.asked, question=d.question,
+                     why=d.why, since=datetime(2026, 11, 2).date(), check_on=d.check_on, created_at=T0)
+            for n, d in drafts]
+
+
+class _FakeAsks:
+    """The two methods the fold task calls on the awaiting-answers list service."""
+
+    def __init__(self, entries: List[Any], probe: Optional[Callable[[], Any]] = None) -> None:
+        self.entries = entries
+        self.probe = probe
+        self.settled: List[Dict[str, Any]] = []
+        self.fail_list = False
+        self.fail_settle = 0
+        self.seen_at_settle: List[Any] = []
+
+    async def list_open(self, user_id: str, slug: str) -> List[Any]:
+        if self.fail_list:
+            raise RuntimeError("firestore unavailable")
+        return list(self.entries)
+
+    async def settle(self, user_id: str, slug: str, verdicts: Any, *, fold_id: str, close_rest: bool) -> None:
+        if self.probe is not None:
+            self.seen_at_settle.append(await self.probe())
+        if self.fail_settle:
+            self.fail_settle -= 1
+            raise RuntimeError("firestore unavailable")
+        self.settled.append({"user_id": user_id, "slug": slug, "verdicts": tuple(verdicts), "fold_id": fold_id,
+                             "close_rest": close_rest})
+
+
+ASK_OUTCOMES = [{"id": "A1", "outcome": "answered"},
+                {"id": "A2", "outcome": "not-needed", "note": "the felt was bought in town instead"}]
+
+
+async def _ask_world(kit_db, **kw: Any):
+    world = await _world(kit_db, **kw)
+
+    async def probe():
+        project = await world.project()
+        log = world.live(LOG) or ""
+        return ("D1" in log, project.session.generation)
+
+    asks = _FakeAsks(_ask_entries(), probe)
+    world.task._awaiting_answers = asks
+    return world, asks
+
+
+async def test_the_open_ask_entries_reach_the_fold_as_one_wrapped_block_between_rules_and_registry_lines(kit_db):
+    world, asks = await _ask_world(kit_db)
+    world.answers = [_fold()]
+    assert await world.deliver() == ({"status": "folded"}, 200)
+    block = world.calls[0]["blocks"]["awaiting_answers"]
+    assert block.startswith("<") and 'ref="workspace:projects/demo-project/awaiting-answers"' in block
+    assert block.count(" · asked ") == 3 and "A1 · asked owner · since 2026-11-02 · check on 2026-12-10" in block
+    assert "A3 · asked async-call" in block
+
+
+async def test_the_fold_settles_once_after_log_md_landed_and_before_the_cut(kit_db):
+    world, asks = await _ask_world(kit_db)
+    world.answers = [_fold(awaiting_answers_outcomes=ASK_OUTCOMES)]
+    assert await world.deliver() == ({"status": "folded"}, 200)
+    fold_id = world.fold_versions(STATE)[0].fire
+    assert asks.seen_at_settle == [(True, 0)]                  # the log line was there, the generation not yet cut
+    [call] = asks.settled
+    assert (call["user_id"], call["slug"], call["fold_id"], call["close_rest"]) == (U, SLUG, fold_id, False)
+    assert [(v.entry_id, v.outcome.value, v.note) for v in call["verdicts"]] == [
+        ("A1", "answered", None), ("A2", "not-needed", "the felt was bought in town instead")]
+    assert (await world.project()).session.generation == 1
+
+
+async def test_a_failing_settle_never_holds_the_cut_back(kit_db):
+    """The list is not a project record: a settle error is a WARNING, the fold lands and cuts, and the entries stay
+    open for the next fold."""
+    world, asks = await _ask_world(kit_db)
+    asks.fail_settle = 1
+    world.answers = [_fold(awaiting_answers_outcomes=ASK_OUTCOMES)]
+    assert await world.deliver() == ({"status": "folded"}, 200)
+    assert (await world.project()).session.generation == 1 and len(world.calls) == 1
+    assert asks.settled == [] and len(asks.seen_at_settle) == 1
+
+
+async def test_outcomes_naming_an_entry_the_fold_was_not_shown_are_dropped(kit_db):
+    world, asks = await _ask_world(kit_db)
+    invented = [*ASK_OUTCOMES, {"id": "A9", "outcome": "answered"}]
+    world.answers = [_fold(awaiting_answers_outcomes=invented)]
+    assert await world.deliver() == ({"status": "folded"}, 200)
+    assert [v.entry_id for v in asks.settled[0]["verdicts"]] == ["A1", "A2"]
+
+
+async def test_a_redelivery_of_a_stored_fold_settles_with_the_stored_outcomes(kit_db):
+    world, asks = await _ask_world(kit_db)
+    world.answers = [_fold(awaiting_answers_outcomes=ASK_OUTCOMES)]
+    world.before_put(STATE, _crash)
+    with pytest.raises(RuntimeError):
+        await world.deliver()
+    assert asks.settled == []
+    assert await world.deliver("new") == ({"status": "folded"}, 200)
+    assert [v.entry_id for v in asks.settled[0]["verdicts"]] == ["A1", "A2"]
+
+
+async def test_a_fold_with_no_outcomes_settles_nothing_and_a_closing_fold_closes_the_rest(kit_db):
+    world, asks = await _ask_world(kit_db)
+    world.answers = [_fold()]
+    assert await world.deliver() == ({"status": "folded"}, 200)
+    assert asks.settled == []
+    await world.turns(2)
+    await world.store.archive_project(U, SLUG, _closed("dropped"))
+    world.answers = [_quiet(status="active", awaiting_answers_outcomes=[ASK_OUTCOMES[0]])]
+    assert await world.deliver("close") == ({"status": "folded"}, 200)
+    [call] = asks.settled
+    assert call["close_rest"] is True and [v.entry_id for v in call["verdicts"]] == ["A1"]
+
+
+async def test_a_closing_fold_with_no_outcomes_still_settles_so_the_rest_is_closed(kit_db):
+    world, asks = await _ask_world(kit_db)
+    await world.store.archive_project(U, SLUG, _closed("dropped"))
+    world.answers = [_fold(status="active")]
+    assert await world.deliver("close") == ({"status": "folded"}, 200)
+    [call] = asks.settled
+    assert call["close_rest"] is True and call["verdicts"] == ()
+
+
+async def test_a_failing_list_open_folds_without_the_block_and_sweeps_nothing(kit_db, caplog):
+    world, asks = await _ask_world(kit_db)
+    asks.fail_list = True
+    world.answers = [_fold(awaiting_answers_outcomes=ASK_OUTCOMES)]
+    assert await world.deliver() == ({"status": "folded"}, 200)
+    assert "awaiting_answers" not in world.calls[0]["blocks"]
+    assert any(r.levelname == "WARNING" and "awaiting-answers list not read" in r.getMessage() for r in caplog.records)
+
+
+async def test_an_empty_log_gives_no_block_and_without_the_service_the_fold_is_as_before(kit_db):
+    world, asks = await _ask_world(kit_db)
+    asks.entries = []
+    world.answers = [_fold()]
+    assert await world.deliver() == ({"status": "folded"}, 200)
+    assert "awaiting_answers" not in world.calls[0]["blocks"]
+    plain = await _world(kit_db)
+    plain.answers = [_fold(awaiting_answers_outcomes=ASK_OUTCOMES)]
+    assert await plain.deliver() == ({"status": "folded"}, 200)
+    assert "awaiting_answers" not in plain.calls[0]["blocks"]

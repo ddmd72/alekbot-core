@@ -104,12 +104,16 @@ from ...infrastructure.project_text_tools import (
     make_propose_project_text_handler,
 )
 from ...domain.project_draft import DraftOrigin
+from ...domain.project_awaiting_answers import AskEntry, entry_line
+from ...domain.project_awaiting_answers_texts import AWAITING_ANSWERS_TOOL, awaiting_answers_part_text
+from ...infrastructure.project_awaiting_answers_tools import build_awaiting_answers_declaration, make_awaiting_answers_handler
 
 if TYPE_CHECKING:
     from ...services.history_summary_service import HistorySummaryService
     from ...services.project_prefix_service import ProjectPrefix
     from ...services.project_prompt_service import ProjectPromptService
     from ...services.project_text_service import ProjectTextService
+    from ...services.project_awaiting_answers_service import ProjectAwaitingAnswersService
     from ...services.project_management_service import ProjectManagementService
     from ...services.memory_fact_service import MemoryFactService
     from ...services.skill_service import SkillService
@@ -332,8 +336,11 @@ class SmartResponseAgent(BaseAgent):
         project_texts: Optional["ProjectTextService"] = None,
         project_management: Optional["ProjectManagementService"] = None,
         playbook_pilot: Optional["PlaybookPilot"] = None,
+        project_awaiting_answers: Optional["ProjectAwaitingAnswersService"] = None,
     ):
         super().__init__(config)
+        # The project's awaiting-answers list (the `awaiting_answers` tool and the run's "What you asked and are waiting on" part).
+        self._project_awaiting_answers = project_awaiting_answers
         self.execution_context = execution_context
         self.llm = execution_context.provider
         self._set_execution_context(execution_context)
@@ -656,6 +663,7 @@ class SmartResponseAgent(BaseAgent):
             pre_turn: List[Any] = [
                 _load_biographical(), self._load_skills(prompt_user_id, failed_out=failed_reads),
                 self._place_and_board(message, project is not None, prompt_user_id),
+                self._open_asks(prompt_user_id, project),
             ]
             if pilot is not None and pilot_trace is not None:
                 # The ranking of the run's start pieces (D18; none: no call) or, without it, the owner turn's selector,
@@ -665,7 +673,7 @@ class SmartResponseAgent(BaseAgent):
                         pilot_trace, self._live_message_text(message, text), message.context, account_id=account_id))
                 elif pilot_trace.owner_turn:
                     pre_turn.append(pilot.select(pilot_trace, text, account_id=account_id))
-            cached_biographical, skills, (chat_place, open_projects), *_ = await asyncio.gather(*pre_turn)
+            cached_biographical, skills, (chat_place, open_projects), asks_open, *_ = await asyncio.gather(*pre_turn)
 
             biographical_facts = self.prompt_builder.merge_enriched_context_with_biographical(
                 enriched_context=enriched_context,
@@ -827,6 +835,15 @@ class SmartResponseAgent(BaseAgent):
                                                             origin=DraftOrigin.MODEL),
                 ) if owner_present else owner_only_refusal(PROPOSE_PROJECT_TEXT_TOOL)
 
+            # The awaiting-answers list's record tool: declared on every run of the project (one tool list per generation, §5.3),
+            # whoever runs it; a run without the owner may record too (a reminder run that asks him something).
+            if project is not None and self._project_awaiting_answers is not None and prompt_user_id:
+                log, owner, slug = self._project_awaiting_answers, prompt_user_id, project.slug
+                tools.append(build_awaiting_answers_declaration())
+                local_tools = dict(local_tools or {})
+                local_tools[AWAITING_ANSWERS_TOOL] = make_awaiting_answers_handler(
+                    lambda args: log.record(owner, slug, args, self._user_timezone))
+
             # Every path, interactive or not (D2, D5): background writes are labelled with their origin, not
             # forbidden. Outside `if skills:` — a skills-store failure must not take the workspace away (§7.1).
             if self.workspace_service and prompt_user_id:
@@ -865,6 +882,25 @@ class SmartResponseAgent(BaseAgent):
                     end_last_user_message(keyed_header(
                         INBOX_HEADER, inbox_lines(inbox_shown, len(held_items) - len(inbox_shown), _nonce), turn_key))
 
+            # The awaiting-answers list's part, on every project run, even with nothing open: the title, the record-first sentence and
+            # the open entries. Turn-local, never stored; it sits after the turn note and the inbox, before the running
+            # jobs, and the placed playbook cards (their own turn-local part, added last) follow all of them.
+            # A failed read (None) says so and does not invite recording again. The instruction to record is kept only
+            # when the tool is declared in this run: a generation whose stored prefix predates the tool has none until
+            # its next fold, so the part is rendered with the instruction here and re-rendered below once the prefix is
+            # known (`render_asks`).
+            asks_slot: Optional[Tuple[int, int]] = None
+
+            def render_asks(can_record: bool) -> str:
+                return keyed_header(
+                    awaiting_answers_part_text(bool(asks_open), can_record=can_record, readable=asks_open is not None),
+                    [f"- {entry_line(e)}" for e in (asks_open or [])], turn_key)
+
+            if (project is not None and self._project_awaiting_answers is not None and clean_history
+                    and clean_history[-1].role == "user"):
+                end_last_user_message(render_asks(True))
+                asks_slot = (len(clean_history) - 1, len(clean_history[-1].parts) - 1)
+
             running = await self._load_running_jobs(prompt_user_id, message)
             if running:
                 end_last_user_message(keyed_header(
@@ -901,6 +937,13 @@ class SmartResponseAgent(BaseAgent):
                                                            degraded=bool(failed_reads))
                 system_prompt, tools, response_schema = prefix.system_prompt, prefix.tool_list(), prefix.schema()
                 local_tools = self._prefix_local_tools(tools, local_tools, skills, clean_history)
+
+            if asks_slot is not None and AWAITING_ANSWERS_TOOL not in {t.get("name") for t in tools}:
+                message_at, part_at = asks_slot
+                holder = clean_history[message_at]
+                parts = list(holder.parts)
+                parts[part_at] = parts[part_at].model_copy(update={"text": render_asks(False)})
+                clean_history[message_at] = holder.model_copy(update={"parts": parts})
 
             pilot_hooks: Dict[str, Any] = {}
             if pilot is not None and pilot_trace is not None and project is not None:
@@ -1248,6 +1291,17 @@ class SmartResponseAgent(BaseAgent):
         view."""
         return cls._PROJECT_RESPONSE_SCHEMA if project_full else cls._RESPONSE_SCHEMA
 
+    async def _open_asks(self, user_id: Optional[str], project: Any) -> Optional[List[AskEntry]]:
+        """The project's open awaiting-answers entries; [] without a project or the service; None when the read fails."""
+        if project is None or self._project_awaiting_answers is None or not user_id:
+            return []
+        try:
+            return await self._project_awaiting_answers.list_open(user_id, project.slug)
+        except Exception as e:
+            logger.warning("[SmartResponseAgent] awaiting-answers list unreadable; part says so: %s: %s",
+                           type(e).__name__, e)
+            return None
+
     async def _load_running_jobs(self, user_id: Optional[str], message: AgentMessage) -> list:
         """The user's other long turns still running. A registry failure means none."""
         if not self.long_turn_registry or not user_id:
@@ -1431,6 +1485,7 @@ def create_smart_response_agent(
     project_texts: Optional["ProjectTextService"] = None,
     project_management: Optional["ProjectManagementService"] = None,
     playbook_pilot: Optional["PlaybookPilot"] = None,
+    project_awaiting_answers: Optional["ProjectAwaitingAnswersService"] = None,
 ) -> SmartResponseAgent:
     """Factory function to create SmartResponseAgent."""
     agent_id = f"smart_response_agent_{user_id}" if user_id else "smart_response_agent"
@@ -1472,5 +1527,6 @@ def create_smart_response_agent(
         project_texts=project_texts,
         project_management=project_management,
         playbook_pilot=playbook_pilot,
+        project_awaiting_answers=project_awaiting_answers,
     )
 

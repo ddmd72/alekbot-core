@@ -636,7 +636,8 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
     # ------------------------------------------------------------------------------------------------ fold
 
     async def save_pending_fold(self, user_id: str, slug: str, fold: PendingFold) -> Optional[PendingFold]:
-        content = json.dumps({"output": fold.output, "log_lines": list(fold.log_lines)}, ensure_ascii=False)
+        content = json.dumps({"output": fold.output, "log_lines": list(fold.log_lines),
+                              "awaiting_answers_shown": list(fold.awaiting_answers_shown)}, ensure_ascii=False)
         _check_size("fold output", content)
         ref = self._ref(user_id, slug)
         fold_ref = self._fold_ref(ref)
@@ -695,6 +696,7 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                     paths[record["path"]] = _path_record(record)
         return PendingFold(**{k: data[k] for k in _FOLD_META if k in data}, output=body["output"],
                            log_lines=list(body.get("log_lines") or []),
+                           awaiting_answers_shown=list(body.get("awaiting_answers_shown") or []),
                            run_inputs={i["path"]: int(i["generation"]) for i in data.get("run_inputs") or []},
                            note_paths=list(data.get("note_paths") or []), paths=paths)
 

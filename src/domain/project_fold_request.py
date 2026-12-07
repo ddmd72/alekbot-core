@@ -14,6 +14,8 @@ Blocks, in this order (`FOLD_BLOCK_ORDER`); a block with no body is left out:
 - `state`: the live `state.md`, only when it differs from the snapshot the frame's system prompt carries
   (`state_block_needed`); its text is data (the fold writes it, a module attach inserts sections; a model command is
   refused), so it sits in the untrusted wrapper.
+- `awaiting_answers`: rendered by the fold task: the open entries of the agent's awaiting-answers list in the untrusted wrapper; absent when no
+  entry is open.
 - `rules`: rendered by the fold task: the project's current `rules.md`, in the untrusted wrapper; left out when there
   is none. The fold proposes the whole new `rules.md` (`owner_drafts`), so it must see the lines that stay.
 
@@ -38,7 +40,7 @@ from .project_prompt import project_state_path
 from .system_fingerprint import wrap_system
 from .untrusted_text import wrap_untrusted
 
-FOLD_BLOCK_ORDER = ("fold_rules", "template", "session", "turns", "state", "rules", "registry_lines", "views")
+FOLD_BLOCK_ORDER = ("fold_rules", "template", "session", "turns", "state", "rules", "awaiting_answers", "registry_lines", "views")
 TURN_KIND_LABELS = {TurnKind.OWNER: "owner", TurnKind.MEMBER: "member", TurnKind.BACKGROUND: "system note"}
 CODE_BLOCKS = frozenset({"turns", "state"})   # built by the fold agent itself, never given
 

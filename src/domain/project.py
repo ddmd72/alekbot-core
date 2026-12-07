@@ -178,6 +178,8 @@ class PendingFold(BaseModel):
     # project is closed, the store keeps only such a fold's output (`ProjectStorePort.save_pending_fold`), so a fold
     # whose call began before the close never takes the generation in its place.
     closing: bool = False
+    # The ids of the awaiting-answers entries the fold was shown: its outcomes naming any other id are dropped.
+    awaiting_answers_shown: List[str] = Field(default_factory=list)
 
     def applied(self, path: str) -> bool:
         """True when the path's write landed or was skipped: a re-apply leaves it alone."""

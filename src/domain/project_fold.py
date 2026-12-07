@@ -21,6 +21,11 @@ the merge leaves it alone, the cut stores it for the next generation, whose hist
 (`project_thread_note`). Over `THREAD_MAX_CHARS` it is a violation, since it is sent with every message of that
 generation.
 
+The awaiting-answers list. `awaiting_answers_outcomes` (optional, as `thread`) is the fold's verdict on the open entries of the agent's awaiting-answers list
+(`project_awaiting_answers`): `{id, outcome, note?}` by entry id. The merge and every file ignore it; `project_fold_task` applies
+it after the files landed (code closes the entries and cancels their check reminders). Nothing of the log enters
+`state.md`, `log.md` or the registries.
+
 Violations versus warnings. A violation blocks the fold: it is something the fold output did, or a structure the new
 `state.md` must not have. A defect already in the OLD `state.md` (someone edited the file) never blocks: the fold could
 not fix it and would fail forever. The merge repairs it without losing text and reports it as a warning:
@@ -106,6 +111,7 @@ from datetime import date
 from enum import Enum
 from typing import Any, Callable, Collection, Dict, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
+from .project_awaiting_answers import ASK_ID_PREFIX, TEXT_MAX_CHARS, AskOutcome, AskVerdict
 from .project_checks import FoldCheck as FoldCheck
 from .project_checks import FoldViolation as FoldViolation
 from .project_checks import warning
@@ -157,7 +163,7 @@ from .project_views import (
 
 _ITEM_ID = re.compile(r"[A-Z]{1,3}\d+")
 _FOLD_KEYS = ("sections", "items", "log", "keep", "off_topic")
-_OPTIONAL_FOLD_KEYS = ("status", "records", "appends", "owner_drafts", "thread")
+_OPTIONAL_FOLD_KEYS = ("status", "records", "appends", "owner_drafts", "thread", "awaiting_answers_outcomes")
 _HEADING_LIKE = re.compile(r"\s*#+\s*(.*?)[\s#]*")
 # Every line boundary str.splitlines knows except "\n": a model text with one would split differently in a reader.
 _OTHER_LINE_BREAKS = re.compile("[\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]")
@@ -255,6 +261,7 @@ class FoldOutput:
     appends: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
     owner_drafts: Tuple[OwnerTextProposal, ...] = ()
     thread: Optional[str] = None
+    awaiting_answers_outcomes: Tuple[AskVerdict, ...] = ()   # the sweep of the awaiting-answers list; applied by the fold task, not the merge
 
 
 @dataclass(frozen=True)
@@ -298,7 +305,39 @@ def parse_fold_output(raw: str) -> FoldOutput:
                       records=parse_record_edits(data["records"]) if "records" in data else (),
                       appends=_parse_appends(data["appends"]) if "appends" in data else {},
                       owner_drafts=parse_owner_drafts(data["owner_drafts"]) if "owner_drafts" in data else (),
-                      thread=parse_thread(data["thread"]) if "thread" in data else None)
+                      thread=parse_thread(data["thread"]) if "thread" in data else None,
+                      awaiting_answers_outcomes=(parse_awaiting_answers_outcomes(data["awaiting_answers_outcomes"])
+                                        if "awaiting_answers_outcomes" in data else ()))
+
+
+def parse_awaiting_answers_outcomes(raw: Any) -> Tuple[AskVerdict, ...]:
+    """The fold's `awaiting_answers_outcomes`: a list of `{id, outcome, note?}` (`id` is `A<digits>`, `outcome` one of
+    `AskOutcome`, `note` one line, cut to `TEXT_MAX_CHARS`). A repeated id keeps the first. Optional on purpose: the token
+    that asks for it ships after the code. A bad shape, an unknown outcome or a bad id is a ValueError."""
+    where = "fold output: awaiting_answers_outcomes"
+    if not isinstance(raw, list):
+        raise ValueError(f"{where} must be a list")
+    verdicts: Dict[str, AskVerdict] = {}
+    for item in raw:
+        if not isinstance(item, dict) or not {"id", "outcome"} <= set(item) or not set(item) <= {"id", "outcome", "note"}:
+            raise ValueError(f"{where}: each entry is an object with 'id', 'outcome' and an optional 'note'")
+        ident = item["id"]
+        if (not isinstance(ident, str) or not ident.startswith(ASK_ID_PREFIX) or not ident[1:].isascii()
+                or not ident[1:].isdigit()):
+            raise ValueError(f"{where}: id must look like {ASK_ID_PREFIX}<number>")
+        try:
+            outcome = AskOutcome(item["outcome"])
+        except ValueError:
+            raise ValueError(f"{where}: outcome must be one of {', '.join(o.value for o in AskOutcome)}") from None
+        note: Optional[str] = None
+        if item.get("note") is not None:
+            if not isinstance(item["note"], str):
+                raise ValueError(f"{where}: note must be text")
+            note = " ".join(item["note"].split()) or None
+            if note is not None and len(note) > TEXT_MAX_CHARS:
+                note = note[:TEXT_MAX_CHARS].rstrip()   # a long note is cut, never a failed fold (the domain logs nothing)
+        verdicts.setdefault(ident, AskVerdict(entry_id=ident, outcome=outcome, note=note))
+    return tuple(verdicts.values())
 
 
 def parse_thread(raw: Any) -> Optional[str]:
