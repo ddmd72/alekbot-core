@@ -48,8 +48,7 @@ def _project_context() -> dict:
 async def _turn(world, svc, *, extra=None, llm=None, message=None, **rig):
     llm = llm or ScriptedLLM([tools(("deliver_response", {"response": "Roof first."}))])
     agent = smart_rig(llm, user_id=USER, prompt_builder=ProjectPromptBuilder(PARTS[0]), session_store=world.reader,
-                      user_timezone=ZONE, **rig)
-    agent._project_prompts, agent._project_awaiting_answers = world.prompts, svc
+                      user_timezone=ZONE, project_prompts=world.prompts, project_awaiting_answers=svc, **rig)
     message = message or smart_message(OWN[0], user_id=USER, account_id=ACCOUNT, session_id=CHANNEL,
                                        **_project_context(), **(extra or {}))
     response = await agent.execute(message)
@@ -101,8 +100,8 @@ async def test_the_prefix_does_not_change_with_the_list(world):
 async def test_a_reminder_run_with_no_owner_declares_the_tool_and_shows_the_part(world):
     llm = ScriptedLLM([tools(("deliver_response", {"response": "Roof first."}))])
     agent = smart_rig(llm, user_id=USER, prompt_builder=ProjectPromptBuilder([]), session_store=world.reader,
-                      user_timezone=ZONE, project_prompts=world.prompts, turn_key_source=lambda: KEY)
-    agent._project_awaiting_answers = await _service(1)
+                      user_timezone=ZONE, project_prompts=world.prompts, turn_key_source=lambda: KEY,
+                      project_awaiting_answers=await _service(1))
     response = await agent.execute(_system_message())
     assert response.status == AgentStatus.SUCCESS
     request = llm.requests[0]
@@ -116,8 +115,8 @@ async def test_an_owner_run_and_a_background_run_declare_the_same_tool_list(worl
     async def names(message):
         llm = ScriptedLLM([tools(("deliver_response", {"response": "Roof first."}))])
         agent = smart_rig(llm, user_id=USER, prompt_builder=ProjectPromptBuilder([]), session_store=world.reader,
-                          user_timezone=ZONE, project_prompts=world.prompts, turn_key_source=lambda: KEY)
-        agent._project_awaiting_answers = svc
+                          user_timezone=ZONE, project_prompts=world.prompts, turn_key_source=lambda: KEY,
+                          project_awaiting_answers=svc)
         await agent.execute(message)
         return [t["name"] for t in llm.requests[0].tools]
     assert await names(_owner_message(OWN[1])) == await names(_system_message())
@@ -126,8 +125,7 @@ async def test_an_owner_run_and_a_background_run_declare_the_same_tool_list(worl
 async def test_a_main_chat_turn_declares_no_awaiting_answers_and_no_part(world):
     llm = ScriptedLLM([tools(("deliver_response", {"response": "Roof first."}))])
     agent = smart_rig(llm, user_id=USER, prompt_builder=ProjectPromptBuilder([]), session_store=world.reader,
-                      user_timezone=ZONE)
-    agent._project_awaiting_answers = await _service(1)
+                      user_timezone=ZONE, project_awaiting_answers=await _service(1))
     await agent.execute(_owner_message(OWN[1], project=False))
     request = llm.requests[0]
     assert "awaiting_answers" not in [t["name"] for t in request.tools]
