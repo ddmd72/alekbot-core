@@ -1,0 +1,52 @@
+"""The ask log's model texts: the properties the owner's decisions fix (no example, no HDD name, no id to the owner)."""
+from datetime import date, datetime, timezone
+
+import pytest
+
+from src.domain import project_ask_log_texts as t
+from src.domain.project_ask_log import Asked, AskEntry
+
+
+def _entry(question: str = "the hardware shop's price for 10 m² of roofing felt", **over) -> AskEntry:
+    base = dict(user_id="u1", slug="garden-shed", entry_id="A2", number=2, asked=Asked.OTHER, question=question,
+                why="order the felt this week", since=date(2026, 12, 1),
+                created_at=datetime(2026, 12, 1, 9, tzinfo=timezone.utc))
+    base.update(over)
+    return AskEntry(**base)
+
+
+def _all_texts() -> list:
+    entry = _entry(check_on=date(2026, 12, 10))
+    return [t.ASK_LOG_DESCRIPTION, *t.PARAM_DESCRIPTIONS.values(), t.ASK_LOG_TITLE, t.ASK_LOG_NONE_OPEN,
+            t.RECORD_FIRST_SENTENCE, t.ASK_LOG_EXPLAINED, t.ask_log_part_text(True), t.ask_log_part_text(False),
+            t.reminder_text(entry), t.reminder_instruction(entry), t.recorded_result(entry),
+            t.check_not_set(date(2026, 12, 10), t.CHECK_REASON_NOTE_LIMIT), t.refused(t.REASON_LOG_FULL)]
+
+
+@pytest.mark.parametrize("text", _all_texts())
+def test_no_text_has_an_example_or_the_hdd_name(text):
+    low = text.lower()
+    assert "e.g." not in low and "for example" not in low
+    assert "waiting for" not in low
+
+
+def test_the_reminder_text_stays_within_the_note_cap_and_carries_no_id():
+    long = " ".join(f"w{n}" for n in range(60))[:200]
+    text = t.reminder_text(_entry(long))
+    assert len(text.split()) <= 25 and text.startswith("Check whether an answer came: w0 w1")
+    assert "A2" not in t.reminder_text(_entry())
+
+
+def test_the_recorded_result_names_the_id_and_the_check():
+    assert "recorded as A2" in t.recorded_result(_entry())
+    assert "A check is set for the morning of 2026-12-10." in t.recorded_result(_entry(check_on=date(2026, 12, 10)))
+
+
+def test_the_header_names_the_tool_and_the_part_is_laid_out_by_whether_entries_exist():
+    assert "ask_log" in t.RECORD_FIRST_SENTENCE and t.ASK_LOG_TOOL == "ask_log"
+    assert t.ask_log_part_text(False) == f"{t.ASK_LOG_TITLE}: Nothing is open now.\n{t.RECORD_FIRST_SENTENCE}"
+    assert t.ask_log_part_text(True) == f"{t.ASK_LOG_TITLE}\n{t.RECORD_FIRST_SENTENCE}\n{t.ASK_LOG_EXPLAINED}"
+
+
+def test_the_refusal_prefix():
+    assert t.refused("x") == "Tool error: nothing was recorded: x"
