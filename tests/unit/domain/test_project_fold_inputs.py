@@ -298,7 +298,7 @@ def test_the_subprojects_block_renders_each_child_with_its_live_state_and_the_fa
     assert "S2 · Kitchen garden · goal, goal-shaping · A dry garden shed, felt 10 m2 · closing as reached" in block
     assert "next free id: MS4, AG2" in block and "D9" not in block
     assert "log.md line format" not in block and "Decisions in force" not in block
-    assert 'ref="workspace:projects/oak-street/subprojects/s1.md"' in block and "MS3 · felt" in block
+    assert 'ref="workspace:projects/oak-street/subprojects/s1.md" name="s1.md"' in block and "MS3 · felt" in block
     assert "(no text yet)" in block and "MS3 due 2026-12-20" in block
     assert render_subprojects_block([], {}, free, "oak-street", NONCE, {}) == ""
 

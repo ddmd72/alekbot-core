@@ -298,7 +298,7 @@ def render_subprojects_block(children: Sequence[FoldChild], texts: Mapping[str, 
                                                              file_name=subproject_file_name(sid))]
         live = texts.get(sid, "")
         parts.append(wrap_untrusted(live.strip() if live.strip() else "(no text yet)", nonce=nonce, store="workspace",
-                                    ref=f"workspace:{path}", label=f"{sid}.md"))
+                                    ref=f"workspace:{path}", label=subproject_file_name(sid)))
         child_views, defects = views.get(sid, ({}, ()))
         shown = render_pre_fold_views(child_views, defects, slug, nonce,
                                       passport=passport_heading(child.template), relative=path.split("/", 2)[2])
