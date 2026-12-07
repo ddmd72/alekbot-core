@@ -309,3 +309,11 @@ def test_the_fold_rules_add_each_other_child_type_once_under_a_code_heading():
                             [("goal", "Goal rules."), ("goal", "Again."), ("work", "  ")])
     assert out == "Area rules.\n\nCat rules.\n\nFor subprojects of type goal:\nGoal rules."
     assert render_fold_rules("Area rules.", []) == "Area rules."
+
+
+def test_a_parts_template_is_headed_by_its_own_file_name():
+    from src.domain.project_fold_inputs import render_subprojects_block
+    from src.domain.subproject import SUBPROJECT_STATE_MAX_CHARS
+    block = render_subprojects_block([_family_child("S1")], {}, {}, "oak-street", NONCE, {})
+    assert f"s1.md: at most {SUBPROJECT_STATE_MAX_CHARS} characters; its sections, in this order:" in block
+    assert "state.md: at most" not in block

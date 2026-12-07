@@ -117,3 +117,41 @@ async def test_the_event_of_a_done_save_carries_the_tree_note(oak):
     assert "Moved T3 from the project to S1 as N1." in note
     assert "RC1 stays in the project: a goal has no place for recurring checks" in note
     assert "the tree in force" in event.frame()
+
+
+# ------------------------------------------------------------------------------- the press only records
+# Owner decision 2026-12-07: the save writes the record; the next fold writes the files and moves the items.
+
+async def test_the_save_writes_the_record_only_and_no_file(oak):
+    stored = await oak.propose(moves=[{"item": "T3", "to": "new"}, {"item": "RC1", "to": "new"}])
+    saved = await oak.press(stored)
+    assert saved.reply.messages() == (M.PROJECT_STRUCTURE_SAVED, M.PROJECT_STRUCTURE_MOVES_AT_FOLD)
+    assert "S1 · Garden shed — goal, goal-dispatcher" in saved.reply.lines[0][1]["tree"]
+    assert oak.world.ws.live_text(U, S1_FILE) is None          # the next fold writes it
+    assert oak.topics() == ["T3", "T4"]                       # and moves T3 into it
+    record = await oak.record()
+    [child] = record.subprojects
+    assert (child.id, child.mode, child.proposal) == ("S1", "goal-dispatcher", stored.code)
+    opened, moved = record.structure
+    assert (opened.kind, opened.title, opened.template, opened.value, opened.brief) == (
+        StructureEventKind.OPENED, "Garden shed", "goal", "goal-dispatcher", SHED["brief"])
+    assert (moved.kind, moved.subproject, moved.item, moved.source) == (StructureEventKind.MOVED, "S1", "T3", "")
+
+
+async def test_a_repeated_press_adds_no_second_event(oak):
+    stored = await oak.propose(moves=[{"item": "T3", "to": "new"}])
+    first = await oak.service.apply(stored.draft, stored.code)
+    assert await oak.service.apply(stored.draft, stored.code) == first      # the store answers ALREADY
+    record = await oak.record()
+    assert len(record.structure) == 2 and len(record.subprojects) == 1
+
+
+async def test_a_refused_press_leaves_no_file_behind(oak):
+    first = await oak.propose(moves=[{"item": "T3", "to": "new"}])
+    second = await oak.propose(title="Shed", aliases=[], description="A different purpose")
+    with pytest.raises(ProjectDraftRefused):
+        await oak.press(first)
+    assert oak.world.ws.live_text(U, S1_FILE) is None and (await oak.record()).subprojects == []
+    saved = await oak.press(second)
+    assert saved.reply.messages() == (M.PROJECT_STRUCTURE_SAVED,)        # no item moves: no word of a fold
+    assert oak.world.ws.live_text(U, S1_FILE) is None

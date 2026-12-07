@@ -194,3 +194,19 @@ def test_structure_line_for_each_kind(event, outcome, line):
 def test_a_moved_line_starts_with_the_id_that_left():
     event = _event(StructureEventKind.MOVED, "S2", item="T3", source="S1")
     assert structure_line(event, new_item="N1").split()[0] == "T3"
+
+
+def test_a_rename_before_the_first_fold_logs_each_line_with_the_title_of_its_time():
+    # The record's title is "Garden shed" by now; the open was "Shed": each line says what held at its own change.
+    opened = _event(StructureEventKind.OPENED, value="goal-dispatcher", title="Shed", template="goal")
+    renamed = _event(StructureEventKind.RENAMED, value="Garden shed", previous="Shed")
+    assert [structure_line(e) for e in (opened, renamed)] == [
+        "S1 opened: Shed (goal, goal-dispatcher), confirmed by the owner's press of a proposal",
+        "S1 renamed Garden shed (was Shed), confirmed by the owner's press of a proposal"]
+
+
+def test_a_move_the_fold_could_not_make_is_logged_as_staying_with_its_reason():
+    event = _event(StructureEventKind.MOVED, item="T3", source="")
+    assert structure_line(event, stayed="it is no longer in the project") == (
+        "T3 stayed in the project, not moved to S1: it is no longer in the project; the move was confirmed by the "
+        "owner's press of a proposal")

@@ -67,3 +67,41 @@ def test_the_clause_follows_the_chains_explanation_and_changes_nothing_else(with
     with_children = role_text(InputShape.OWNER_TEXT, open_turn=False, alongside=False, with_mode=with_mode,
                               with_children=True)
     assert with_children.replace(_CHILDREN_CLAUSE, "", 1) == plain
+
+
+# -- one cap per run start, by moment files (SP6 fix) ------------------------------------------------------------------
+
+from src.domain.ranking import Judgement  # noqa: E402
+from src.domain.run_inputs import checkpoint_input  # noqa: E402
+
+_TWO = {"moments/step-reported_by_owner-message.md": "When: the owner reports a step\n\nStep text.",
+        "moments/check-in.md": "When: a check is due\n\nCheck text."}
+
+
+class _ByPiece(FakeRanker):
+    """Judges each chain by the piece it is ranked on: {input kind: {chain key: judgement}}."""
+
+    def __init__(self, by_kind):
+        super().__init__()
+        self.by_kind = by_kind
+
+    async def rank(self, user_id, account_id, request):
+        self.presets = {("moments", key): j for key, j in self.by_kind.get(request.input.kind, {}).items()}
+        return await super().rank(user_id, account_id, request)
+
+
+async def test_a_contours_chain_cut_on_one_piece_stays_when_its_file_is_admitted_through_another():
+    # One moment file at most. On the owner's message the step moment beats the check-in on the parent; on the
+    # checkpoint the check-in on the shed beats everything, so the check-in file is the one admitted: every contour
+    # it passed for stays, the parent's chain from the owner's piece included.
+    weak = Judgement((0.0, 0.4, 0.6, 0.0))                 # passes, expected 1.6
+    mid, high = Judgement((0.0, 0.0, 1.0, 0.0)), Judgement((0.0, 0.0, 0.0, 1.0))
+    checkpoint = checkpoint_input("Felt check", "See whether the roofing felt arrived.")
+    ranker = _ByPiece({"owner message": {"c0:step-reported_by_owner-message": mid, "c0:check-in": weak},
+                       checkpoint.kind: {"c1:check-in": high}})
+    service = ChainRankingService(ranker, load_moment_playbook(_TWO), Cutoff(2, 0.5, 1), None)
+    selection = await service.rank_run_start(
+        user_id="user-12345678", account_id="acc", contours=(_PARENT, _CHILD), purposes={}, history=(),
+        pieces=[owner_text_input("The felt is ordered."), checkpoint])
+    assert [(c.contour.path, c.moment.tag) for c in selection.chains] == [
+        (_CHILD.path, "check-in"), (_PARENT.path, "check-in")]

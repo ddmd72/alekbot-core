@@ -1,9 +1,13 @@
 """The moves of a restructure (`src/domain/subproject_moves.py`): the Area "Home at 12 Oak Street" and its goals, the
 Garden shed (S1) and the Kitchen garden (S2)."""
+from datetime import datetime, timezone
+
 from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
 from src.domain.project_fold import item_lines
+from src.domain.subproject import StructureEvent, StructureEventKind
 from src.domain.subproject_moves import (
     MOVE_HOMES,
+    apply_structure,
     child_skeleton,
     family_free_ids,
     moved_line,
@@ -32,6 +36,7 @@ S2_TEXT = child_skeleton(GOAL_SKELETON, GOAL2, "Purpose: beds.")
 TEXTS = {"": AREA_TEXT, "S1": S1_TEXT, "S2": S2_TEXT}
 TEMPLATES = {"": AREA, "S1": GOAL, "S2": GOAL2}
 FREE = family_free_ids(TEMPLATES, TEXTS, "")
+T1 = datetime(2026, 12, 8, 9, 0, tzinfo=timezone.utc)
 
 
 def _plan(*requested, texts=None):
@@ -89,3 +94,74 @@ def test_the_child_skeleton_has_the_brief_and_no_family_sections():
     for heading in ("Decisions in force", "Open questions", "Handoff"):
         assert f"## {heading}" not in text
     assert "## Milestones" in text and "## Next step" in text
+
+
+# ------------------------------------------------------------------------------------------------ the fold's moves
+# The press records a MOVED event (the item, its source, its target); the fold applies it (`apply_structure`).
+
+def _moved(item: str, target: str, source: str = "") -> StructureEvent:
+    return StructureEvent(kind=StructureEventKind.MOVED, subproject=target, at=T1, proposal="K7", item=item,
+                          source=source)
+
+
+def _applied(*events: StructureEvent, texts=None, log_text: str = "", **kw):
+    return apply_structure(texts or TEXTS, TEMPLATES, list(events), log_text=log_text, **kw)
+
+
+def _ids(text: str, template, heading: str):
+    return [i for i, _ in item_lines(text, template, heading)]
+
+
+def test_the_fold_keeps_the_id_of_an_item_moved_to_the_same_prefix():
+    applied = _applied(_moved("MS3", "S2", source="S1"))
+    assert _ids(applied.texts["S1"], GOAL, "Milestones") == ["MS4"]
+    assert item_lines(applied.texts["S2"], GOAL2, "Milestones") == [("MS3", "MS3 · roof on · 2026-12-20 · open")]
+    assert applied.lines == ("MS3 moved from S1 to S2, confirmed by the owner's press of a proposal",)
+    assert applied.left == ()
+
+
+def test_the_fold_gives_an_item_of_another_prefix_the_next_free_id_of_the_family():
+    # N7 was retired earlier (the log): the fold's ids go on from there, and a topic and an idea each take theirs.
+    applied = _applied(_moved("T3", "S1"), _moved("T4", "S1"), _moved("ID2", "S2"),
+                       log_text="- 2026-12-01 [retired] N7 an old note")
+    assert item_lines(applied.texts["S1"], GOAL, "Notes") == [
+        ("N8", "N8 · garden shed · topics/garden-shed.md"), ("N9", "N9 · gutters · -")]
+    assert item_lines(applied.texts["S2"], GOAL2, "Parked") == [("PK1", "PK1 · a rain barrel by the shed")]
+    assert _ids(applied.texts[""], AREA, "Topics") == [] and _ids(applied.texts[""], AREA, "Ideas") == []
+    assert applied.lines[0] == "T3 moved from the project to S1 as N8, confirmed by the owner's press of a proposal"
+    assert applied.left == ("T3", "T4", "ID2")
+
+
+def test_an_item_the_fold_does_not_find_stays_and_its_line_says_why():
+    gone = AREA_TEXT.replace("T3 · garden shed · topics/garden-shed.md\n", "")
+    applied = _applied(_moved("T3", "S1"), _moved("MS3", "S1", source="S2"), texts={**TEXTS, "": gone})
+    assert applied.texts == {**TEXTS, "": gone}
+    assert applied.lines == (
+        "T3 stayed in the project, not moved to S1: it is no longer in the project; the move was confirmed by the "
+        "owner's press of a proposal",
+        "MS3 stayed in S2, not moved to S1: it is in S1 already; the move was confirmed by the owner's press of a "
+        "proposal")
+    assert applied.left == ()
+
+
+def test_a_closing_or_full_target_and_a_section_with_no_home_keep_the_item_where_it_is():
+    full = _with(S2_TEXT, GOAL2, "Parked", "PK1 · a", "PK2 · b", "PK3 · c")
+    applied = _applied(_moved("T3", "S1"), _moved("ID2", "S2"), _moved("RC1", "S2"), texts={**TEXTS, "S2": full},
+                       closing={"S1"})
+    assert applied.texts == {**TEXTS, "S2": full}
+    assert [line.split(": ", 1)[1].split(";")[0] for line in applied.lines] == [
+        "S1 is not open at this fold", "Parked of S2 is full", "a goal has no place for recurring checks"]
+
+
+def test_a_new_child_starts_from_its_skeleton_and_takes_its_items():
+    applied = _applied(_moved("T4", "S2"), texts={**TEXTS, "S2": ""}, starts={"S2": S2_TEXT})
+    assert "## Brief\nPurpose: beds." in applied.texts["S2"]
+    assert item_lines(applied.texts["S2"], GOAL2, "Notes") == [("N1", "N1 · gutters · -")]
+    # A child whose file holds text keeps it: the start is for a file the fold writes the first time.
+    assert _applied(starts={"S1": "## Brief\nother"}).texts["S1"] == S1_TEXT
+
+
+def test_the_same_inputs_give_the_same_texts_and_lines():
+    events = (_moved("T3", "S1"), _moved("MS3", "S2", source="S1"), _moved("T9", "S1"))
+    assert _applied(*events) == _applied(*events)
+    assert _applied(*events).texts != TEXTS

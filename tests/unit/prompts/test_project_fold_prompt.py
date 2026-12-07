@@ -123,3 +123,13 @@ def test_the_owners_explicit_no_is_recorded_as_a_decision_and_a_not_now_is_not()
     assert "The owner's explicit no, said in his own words, to a proposal the agent put to him" in static
     assert "record it as a decision item with his words as its basis" in static
     assert "A «not now» is an answer about timing, not a no" in static
+
+
+def test_the_token_says_the_moves_are_made_by_code_at_the_fold_before_the_files_are_read():
+    """Owner decision (2026-12-07): the press records a move, the fold makes it in code before it builds the model's
+    inputs (`subproject_moves.apply_structure`); the files the model reads already show it, so the token says so and
+    never that the press moved anything."""
+    static = pr.render_static(AGENT_TYPE)
+    assert ("code made them at this fold, before you were given the files, so the project's state and each part's file "
+            "as given here already show every item in its new place") in static
+    assert "done by code at the owner's press of a proposal" not in static

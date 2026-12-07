@@ -1658,3 +1658,22 @@ async def test_child_snapshots_count_toward_the_commit_size(kit, monkeypatch):
         await kit.store.commit_cut("u1", "demo-project", SessionCut(
             fold_id="u1:demo-project:0", expected_generation=0, active_from_seq=1, state_snapshot="# S",
             subproject_snapshots={"S1": "x" * 200}))
+
+
+async def test_a_structure_change_is_applied_while_a_fold_is_pending(kit):
+    # The press writes the record only: the pending fold applies the events up to its stored structure_through and
+    # the next fold the rest, so neither an open with a move nor a mode change waits for it.
+    await _seed(kit)
+    await kit.store.change_structure("u1", "demo-project", _open(_child()))
+    require(await kit.store.save_pending_fold("u1", "demo-project", _fold("u1:demo-project:0", [], 1)) is not None,
+            "a fold is pending")
+    moved = StructureEvent(kind=StructureEventKind.MOVED, subproject="S2", at=T1, proposal="K9", item="T3", source="")
+    change = StructureChange(opens=(_shaping(),), closes={}, modes={}, names={}, proposal="K9", expected_digest=None,
+                             events=(_opened(_shaping(), "K9"), moved))
+    assert await kit.store.change_structure("u1", "demo-project", change) is StructureOutcome.APPLIED
+    assert await kit.store.change_structure(
+        "u1", "demo-project", _mode_change("S1", "goal-shaping", "goal-dispatcher")) is StructureOutcome.APPLIED
+    project = await kit.store.get_project("u1", "demo-project")
+    assert [e.kind for e in project.structure] == [StructureEventKind.OPENED, StructureEventKind.OPENED,
+                                                   StructureEventKind.MOVED, StructureEventKind.MODE]
+    assert [c.id for c in project.subprojects] == ["S1", "S2"] and project.pending_fold_id is not None

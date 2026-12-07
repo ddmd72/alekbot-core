@@ -1283,3 +1283,35 @@ class TestPlacedCards:
         assert f"For {S1_NAME}:\n" in placement.text and f"For {OAK_NAME}:\n" in placement.text
         (worker_view,) = await _views([WORKER_EVENT], MOMENT_TREE)
         assert f"\n\n{worker_view}\n\nFor " in placement.text            # the fixed entry first, no heading line
+
+
+class TestCardFormForTheRun:
+    async def test_once_a_run_ranked_a_card_for_a_child_a_later_parent_only_card_keeps_the_card_form(self):
+        start = Ranker(ChainSelection(chains=tuple(_choose(S1_CONTOUR))))
+        plan = _oak_chains(OAK, tags=("ready-to-plan_by_owner-message_for_area-standard",))
+        pilot = _result_pilot(start, Ranker(ChainSelection(chains=tuple(plan))))
+        trace = await _begin_oak(pilot, [S1])
+        await pilot.select(trace, OWNER_MESSAGE, account_id="a")
+        handler = _moment_handler()
+        await pilot.place(handler, trace.note_pointers, trace)
+        guidance, notes = await pilot.result_guidance(trace, handler, _delegate_call(), _delegate_result(), account_id="a")
+        # The later card was ranked for the project alone, yet the run already reads cards: it stays in that form.
+        assert guidance is not None and RANKED_PICKS_FOR_EACH in guidance and f"\nFor {OAK_NAME}: " in guidance
+        (view,) = await _views([plan[0].moment.path], MOMENT_TREE)
+        (note,) = notes            # the delegated result's fixed entry first, unheaded, then the headed card
+        assert note.startswith(f"{PLACED_ENTRIES_HEADER} {PLACED_ENTRIES_FOR_EACH}\n\n")
+        assert note.endswith(f"\n\nFor {OAK_NAME}:\n{view}")
+
+    async def test_a_run_whose_cards_are_all_on_the_parent_stays_in_todays_form_in_run_too(self):
+        start = Ranker(ChainSelection(chains=tuple(_choose(OAK))))
+        plan = _oak_chains(OAK, tags=("ready-to-plan_by_owner-message_for_area-standard",))
+        pilot = _result_pilot(start, Ranker(ChainSelection(chains=tuple(plan))))
+        trace = await _begin_oak(pilot, [S1])
+        await pilot.select(trace, OWNER_MESSAGE, account_id="a")
+        handler = _moment_handler()
+        await pilot.place(handler, trace.note_pointers, trace)
+        guidance, notes = await pilot.result_guidance(trace, handler, _delegate_call(), _delegate_result(), account_id="a")
+        assert guidance is not None and RANKED_PICKS_FOR_EACH not in guidance and "For " not in guidance
+        (view,) = await _views([plan[0].moment.path], MOMENT_TREE)
+        (note,) = notes
+        assert note.endswith(f"\n\n{view}") and PLACED_ENTRIES_FOR_EACH not in note and "\nFor " not in note
