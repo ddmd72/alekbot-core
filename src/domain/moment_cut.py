@@ -129,10 +129,11 @@ def chain_phrase_with(chain: Chain, input_kind: str) -> str:
 
 
 def chain_item(chain: Chain, input_value: str) -> RankingItem:
-    """The chain as a ranking item: its key, its phrase, and the moment's `When:` line."""
+    """The chain as a ranking item: its key, its phrase, and the moment's condition (`Rank:`, else `When:`)."""
     return chain_item_with(chain, INPUTS[input_value].phrase)
 
 
 def chain_item_with(chain: Chain, input_kind: str) -> RankingItem:
-    """As `chain_item`, the input part given as text."""
-    return RankingItem(key=chain.key, name=chain_phrase_with(chain, input_kind), fits_when=chain.moment.when)
+    """As `chain_item`, the input part given as text. The ranker reads the moment's `Rank:` line when it has one, else
+    its `When:` line (`Moment.ranked_when`)."""
+    return RankingItem(key=chain.key, name=chain_phrase_with(chain, input_kind), fits_when=chain.moment.ranked_when)

@@ -77,6 +77,14 @@ def test_an_in_run_card_on_two_contours_is_one_line_after_the_fixed_entries():
     ])
 
 
+def test_an_in_run_line_reads_the_when_line_never_the_rank_line():
+    ranked = load_moment_playbook({"moments/felt-arrived.md": "When: the felt arrived\nRank: the roofing felt for the "
+                                   "garden shed was delivered, short or damaged\n\nCheck the felt.\n"})
+    text = render_in_run_pointers(cut(ranked, "moments", (SHED,), "web-search"))
+    assert "relevance: 1 of 1 — When: the felt arrived — playbook/moments/felt-arrived.md" in text.split("\n")
+    assert "Rank" not in text and "damaged" not in text
+
+
 def test_in_run_without_a_card_is_the_fixed_block_or_nothing():
     fixed_line = POINTER_LINE.format(tag=_FIXED.tag, path=_FIXED.path)
     assert render_in_run_pointers((), [_FIXED]) == "\n".join([fixed_line, POINTER_NOTE, POINTER_PUSH])

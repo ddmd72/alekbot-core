@@ -988,7 +988,9 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   selector and the `src/skills/playbook/` tree. On, `install_playbook_pilot` serves the moment tree
   `src/skills/playbook_moments/` instead (a missing Gemini key fails startup, never a silent fall back to the selector;
   no selector agent is built). The tree: `moments/` entries are ranked, `events/` entries are placed by code on the same
-  events as above; a file is named `<moment>_by_<input>_for_<mode>.md` and its first line is `When:`; `index.md` is
+  events as above; a file is named `<moment>_by_<input>_for_<mode>.md` and its first line is `When:` (what the bot reads), optionally followed by `Rank:` (a moment card only: the longer
+  condition the ranker reads in its place, `Moment.ranked_when`; the served tree drops it, `bot_text`, so the bot never
+  sees it); `index.md` is
   generated (`src/domain/moment_index.py`), the loader is `src/adapters/filesystem_moment_playbook_loader.py`.
   Content: 63 moments for goal and area projects (the owner's research-backed set, 2026-12-07); a `When:` line is the
   condition alone. Inputs: `owner-message`, `file-read`, `web-search`, `specialist-answer`, `worker-result` and

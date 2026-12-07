@@ -167,3 +167,14 @@ def test_phrase_tables_cover_the_vocabulary():
 
 def test_event_pointers_name_paths_of_the_events_table():
     assert all(p.startswith("playbook/events/") for paths in MOMENT_EVENT_POINTERS.values() for p in paths)
+
+
+def test_the_served_tree_and_its_index_never_carry_the_rank_line():
+    files = {"moments/felt-arrived.md": "When: the felt arrived\nRank: the roofing felt for the shed was delivered\n\n"
+                                        "Check the felt.\n",
+             "events/worker-result.md": "When: a worker's result arrived\n\nRead it.\n"}
+    tree = moment_tree(files, datetime(2026, 12, 7, tzinfo=timezone.utc))
+    card = tree.get("playbook/moments/felt-arrived.md")
+    assert card.text == "When: the felt arrived\n\nCheck the felt.\n" and card.sha256 == sha256_text(card.text)
+    assert tree.get("playbook/events/worker-result.md").text == files["events/worker-result.md"]
+    assert all("Rank" not in f.text and "roofing felt" not in f.text for f in tree.files.values())
