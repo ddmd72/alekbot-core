@@ -58,15 +58,11 @@ _INDEX_LINE = re.compile(r"^- `([^`]+)` — (\S.*)$")
 
 # The line that introduces the pointers in a carrier (the turn note, the TurnEvent header, the guidance field); the
 # standing rules (PROTOCOL_PROJECT_STANDING_RULES) explain what a pointer is.
-# The owner's anchor form (2026-12-05), word for word: one line per entry, then the note once.
-# Two texts, chosen by how the pilot renders: the moment tree's entries (the ranked pilot, its fixed `events/` entries
-# too) open with a `When:` line, the old tree's entries (the LLM selector, knob off) have none.
+# The owner's anchor form (2026-12-05), word for word: one line per entry, then the note once. The selector mode only
+# (the LLM selector, knob off): the ranked pilot points nothing, its cards ride the behaviour hints block
+# (`domain/moment_pointer.py`).
 # One term for the model (owner, 2026-12-07): "behaviour hints", which the standing rules define once as the playbook's
 # entries; "instructions" is no longer said.
-POINTER_LINE = (
-    "Before answering, read the behaviour hint <{tag}> and apply it where its When line fits this situation. "
-    "If the hint is not yet in the context, read it from {path}."
-)
 SELECTOR_POINTER_LINE = (
     "Before answering, read and additionally apply the behaviour hint <{tag}>. "
     "If the hint is not yet in the context, read it from {path}."
@@ -200,13 +196,12 @@ def index_children(text: str) -> List[str]:
     return [m.group(1).strip() for m in (_INDEX_LINE.match(line.strip()) for line in text.splitlines()) if m]
 
 
-def render_pointer_lines(files: Sequence[PlaybookFile], line: str = POINTER_LINE) -> List[str]:
-    """One direct instruction per entry (owner's form, 2026-12-05): apply the entry at this path. `line` is
-    `POINTER_LINE` for entries that open with a When line (the moment tree), `SELECTOR_POINTER_LINE` for the old tree's."""
+def render_pointer_lines(files: Sequence[PlaybookFile], line: str = SELECTOR_POINTER_LINE) -> List[str]:
+    """One direct instruction per entry (owner's form, 2026-12-05): apply the entry at this path."""
     return [line.format(tag=f.tag, path=f.path) for f in files]
 
 
-def render_pointer_block(files: Sequence[PlaybookFile], line: str = POINTER_LINE) -> str:
+def render_pointer_block(files: Sequence[PlaybookFile], line: str = SELECTOR_POINTER_LINE) -> str:
     """The pointers as one carrier text: a line per entry, then the owner's note on reading them (2026-12-05); empty
     when there is none."""
     if not files:

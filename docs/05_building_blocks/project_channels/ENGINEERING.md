@@ -1056,8 +1056,8 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   (`PendingFold.stored_at`; absent on a session from before it, then the header says `as of the last fold`). ROLE names
   the section only when it is there and says the conversation after the fold is newer; a generation that opens with the
   turns the fold kept (`kept_lead`) gets another sentence, since its history starts before the fold's state.
-  **The pointer line** (selector mode, and `POINTER_LINE` where a ranked pilot still renders a pointer block: none
-  today) says "behaviour hint"; `SELECTOR_POINTER_LINE` when the knob is off. The delegate tool's `guidance` sentence says the entries
+  **The pointer line** `SELECTOR_POINTER_LINE` (the selector mode only, knob off; the ranked pilot points nothing)
+  says "behaviour hint". The delegate tool's `guidance` sentence says the entries
   "bear on reading this result". Moment files are
   unchanged: a non-owner input finds no moments until the content pass, so it makes no call (one log line); the fixed
   pointer for a specialist's answer stays. The after-fold marker is read from storage, so it survives a restart.

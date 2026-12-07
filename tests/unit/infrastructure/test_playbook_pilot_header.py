@@ -1,14 +1,7 @@
 """The pointer lines' texts (`domain/playbook.py`): the selector pilot's pointer line in the term "behaviour hint", the
 guidance field sentence. The ranked pilot points nothing: its cards ride the behaviour hints block
 (`domain/moment_pointer.py`, tested in `test_playbook_pilot.py`)."""
-from src.domain.playbook import POINTER_LINE, WORKER_RESULT_RUN_ORIGIN
-
-
-def test_the_pointer_line_text():
-    assert POINTER_LINE.format(tag="step-reported", path="playbook/moments/step-reported.md") == (
-        "Before answering, read the instructions from <step-reported> and apply them where their When line fits this "
-        "situation. If the instructions are not yet in the context, read them from "
-        "playbook/moments/step-reported.md.")
+from src.domain.playbook import WORKER_RESULT_RUN_ORIGIN
 
 
 async def test_the_selector_path_keeps_its_pointer_line_in_the_term_behaviour_hint():

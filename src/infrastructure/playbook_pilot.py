@@ -37,7 +37,7 @@ from ..domain.exceptions import PlaybookError
 from ..domain.llm import ToolCall
 from ..domain.playbook import (
     EVENT_POINTERS, PLAYBOOK_ROOT, Playbook, PlaybookEvent, PlaybookFile, PlaybookGeneration, PlaybookHistoryTurn, PlaybookPlacement,
-    POINTER_LINE, SELECTOR_POINTER_LINE, PlaybookTrace, relative_path, render_placed_entries, render_pointer_block, render_selector_group, selector_choices,
+    PlaybookTrace, relative_path, render_placed_entries, render_pointer_block, render_selector_group, selector_choices,
 )
 from ..domain.moment_cut import Contour
 from ..domain.moment_cut import Chain
@@ -150,12 +150,6 @@ class PlaybookPilot:
         return self._playbook
 
     @property
-    def _pointer_line(self) -> str:
-        """The pointer line for how this pilot renders: the moment tree's entries open with a When line, the selector's
-        (old tree) do not."""
-        return POINTER_LINE if self.ranked else SELECTOR_POINTER_LINE
-
-    @property
     def ranked(self) -> bool:
         """Whether the owner's turn is ranked by the chain ranking service (no selector is then needed)."""
         return self._ranker is not None
@@ -225,14 +219,14 @@ class PlaybookPilot:
         (owner, 2026-12-07)."""
         if self.ranked:
             return ""
-        return render_pointer_block(self._files(trace.note_pointers), self._pointer_line)
+        return render_pointer_block(self._files(trace.note_pointers))
 
     def event_pointer_block(self, trace: PlaybookTrace) -> str:
         """The TurnEvent header's pointers; empty when none, and always empty when ranked: the event cards ride the
         behaviour hints block with the ranked ones (owner, 2026-12-07)."""
         if self.ranked:
             return ""
-        return render_pointer_block(self._files(trace.event_pointers), self._pointer_line)
+        return render_pointer_block(self._files(trace.event_pointers))
 
     def served_playbook(self, trace: PlaybookTrace) -> Optional[Playbook]:
         """The project's slice of the moment tree for the workspace this turn (its type's moments); None without a
@@ -315,7 +309,7 @@ class PlaybookPilot:
         if not self.ranked:
             async with trace.place_lock:   # the hooks of one batch run at once
                 placement = await self.place(handler, fixed, trace)
-            return (render_pointer_block(self._files(fixed), self._pointer_line),
+            return (render_pointer_block(self._files(fixed)),
                     [placement.text] if placement.text else [])
         async with trace.place_lock:   # the hooks of one batch run at once
             taken = {f.path for f, _ in await self._take(handler, fixed, trace)}
