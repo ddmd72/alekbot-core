@@ -68,6 +68,7 @@ covers:
   src/skills/projects/
   src/skills/playbook/
   src/domain/playbook.py
+  src/domain/run_events.py
   src/adapters/filesystem_playbook_loader.py
   src/agents/playbook_selector_agent.py
   src/infrastructure/playbook_pilot.py
@@ -963,6 +964,22 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   results; the field keeps only pointers; code writes the field, never the
   data), and the first run of a higher generation than the process last saw (the first turn after a fold). They are never
   chosen from the owner's words and ride the TurnEvent header.
+- **Run-start events (owner, 2026-12-07).** `begin` gathers plain facts and the pure `src/domain/run_events.py::
+  events_for_run` decides; no service knows of the playbook. The facts: the run origin and `owner_turn` (Smart's
+  `interactive_delivery`), the generation, the one stored-session read (`project_generation_reader`:
+  `PlaybookGeneration.owner_turn_stored`, `last_owner_turn_at`), and the run's context (`begin(context=)`). Each event
+  fires at most once per run and points one `events/` entry (`MOMENT_EVENT_POINTERS`, ranked mode only):
+  - `project_opened` → `events/project-opened.md`: an owner run of generation 0 with no owner turn stored. A reminder or
+    a worker's result that runs first does not fire it; the first owner turn does.
+  - `owner_returns` → `events/owner-returns.md`: an owner run whose previous stored owner turn started
+    `OWNER_RETURN_GAP_DAYS` (default 14) days or more ago. The mark is the record's
+    `session.last_finished_owner_turn_started_at`: only an owner turn's append moves it and no cut resets it, so it spans
+    generations and every existing project already carries it. No mark, or no read: no event.
+  - `many_items` → `events/many-items.md`: the run takes in `MANY_ITEMS_MIN` (default 5) or more separate outside items
+    at its start (`run_inputs.outside_item_count`: on the owner's turn the inbox items the turn shows, at most
+    `SHOW_MAX` 8, plus each email of the `email_for_triage` batch; never the owner's message or a tool result).
+  Both knobs are optional `os.getenv` reads on each run (unset or not a positive integer: the default, an invalid value
+  logged). Without the stored-session read (the selector mode, or a failed read) the first two never fire.
 - **Ranked mode (`PROJECT_PLAYBOOK_RANKING`, under the pilot; on by default in the deploy).** Off, everything above is unchanged: the
   selector and the `src/skills/playbook/` tree. On, `install_playbook_pilot` serves the moment tree
   `src/skills/playbook_moments/` instead (a missing Gemini key fails startup, never a silent fall back to the selector;
@@ -1195,6 +1212,8 @@ levers.
   module); off unless `1`/`true`/`yes`/`on`; only meaningful with the pilot on; needs the Gemini key (§ 13, ranked mode).
   Deployed from `_PROJECT_PLAYBOOK_RANKING` (default `1`; deploy-only key `PROJECT_PLAYBOOK_RANKING_DEV`, `0` rolls back to the selector); a change needs a
   new revision.
+- `OWNER_RETURN_GAP_DAYS` (default 14), `MANY_ITEMS_MIN` (default 5): read on every project run
+  (`src/infrastructure/playbook_pilot.py::_knob`); not a positive integer is the default (§ 13, run-start events).
 - The cache lifetime class `long` of a project execution is not a knob (`decisions/prompt_cache_lifetime_class.md`).
 
 ## Where to start reading

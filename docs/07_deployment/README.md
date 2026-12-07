@@ -826,6 +826,12 @@ deploy key unless stated; set one by hand only for a test, a lasting value goes 
   off across deploys: the rollback to the selector). **Token upload before turning it on:** the standing rules token `PROTOCOL_PROJECT_STANDING_RULES` (its
   `playbook` paragraph was rewritten for chain lines) ships by `snapshot_upload.py`, not by deploy. Engineering map:
   `project_channels/ENGINEERING.md` § 13.
+- **Playbook event thresholds.** `OWNER_RETURN_GAP_DAYS` (default 14) and `MANY_ITEMS_MIN` (default 5) (main service;
+  read with `os.getenv` on every project run by `src/infrastructure/playbook_pilot.py::_knob`, so a change applies on the
+  next run of a new revision's environment; unset, blank or not a positive integer is the default, an invalid value with
+  one WARNING; no deploy key): the days since the owner's last stored message after which an owner run places
+  `events/owner-returns.md`, and the outside items one run takes in at which it places `events/many-items.md`. Ranked
+  mode only. Engineering map: `project_channels/ENGINEERING.md` § 13.
 - **Project channel visibility check.** `PROJECT_CHANNEL_VISIBILITY_CHECK` (main service; **off** unless exactly `1`):
   when `1`, `$project` binding reads the channel from Slack (`conversations.info`; scopes `channels:read`,
   `groups:read`, `mpim:read`, `im:read`), refuses a public, group or outside-shared channel (and a failed lookup) and
