@@ -15,17 +15,17 @@ ASK_LOG_DESCRIPTION: Final[str] = (
     "This is your short-term memory between turns of what you asked and are waiting on: a question you put to the "
     "owner, or an async call or worker task whose result comes back later. Each entry holds whom you asked and what "
     "you will do with the answer, so a later turn knows why it is waiting. Everything the project itself tracks "
-    "(steps of the plan, what others will deliver, dates, decisions) lives in the project's own records and never "
-    "here.\n\n"
-    "Every later run in this project lists the open entries under \"What you asked and are waiting on\". The "
-    "project's fold removes each entry once the conversation shows it answered or no longer needed; you never remove "
-    "one.\n\n"
+    "(steps of the plan, what others will deliver, the project's deadlines, decisions) lives in the project's own "
+    "records and never here. The fold writes those records from what the conversation says plainly, so saying it once "
+    "in your reply is how it gets there; an entry here is swept and never reaches them.\n\n"
+    "Every run in this project, this one included, lists the open entries under \"What you asked and are waiting "
+    "on\"; this tool only adds one. The project's fold removes each entry once the conversation shows it answered or "
+    "no longer needed; you never remove one.\n\n"
     "Record an entry in the same turn you ask:\n"
     "- when your reply puts a question to the owner whose answer you need to go on;\n"
     "- when you start a call whose result arrives after this turn, such as a task handed to a worker, a deep "
-    "research, a video, or any other call that answers later;\n"
-    "- when you write to someone outside the project and wait for the reply.\n\n"
-    "Record one entry per thing asked. Do not record again an entry that is already listed, even when you ask again. "
+    "research, a video, or any other call that answers later.\n\n"
+    "Record one entry per thing asked. Do not record again an entry that is already listed, even when you ask again: the listed entry already carries the why, and the fold sweeps it once. "
     "Something answered within this turn needs no entry.\n\n"
     "With a check date, code also sets a reminder in this project for that morning. It brings the project back to its "
     "workroom, so you can see whether the answer came. The entry is your own working note: when you tell the owner "
@@ -34,13 +34,13 @@ ASK_LOG_DESCRIPTION: Final[str] = (
 
 PARAM_DESCRIPTIONS: Final[Dict[str, str]] = {
     "asked": (
-        "Whom you asked. owner: a question you put to the owner in this channel. worker: a call or task you started "
-        "whose result arrives in a later run, whether a task handed to a worker or any async call. other: someone "
-        "outside the project you wrote to and await a reply from."
+        "Whom you asked. owner: a question you put to the owner in this channel. async-call: any tool or specialist you "
+        "called in async mode whose result comes back in a later run — a delegated specialist working in the "
+        "background, deep research, video, a worker task."
     ),
     "question": (
         "One line, at most 200 characters: what you asked or handed over, worded so that a later run recognises it. "
-        "For worker or other, name the call, the task or the person."
+        "For async-call, name the call or the task."
     ),
     "why": (
         "One line, at most 200 characters: what you will do with the answer when it comes, that is, the step it lets "
@@ -57,7 +57,7 @@ ASK_LOG_TITLE: Final[str] = "What you asked and are waiting on"
 ASK_LOG_NONE_OPEN: Final[str] = "Nothing is open now."
 
 RECORD_FIRST_SENTENCE: Final[str] = (
-    "A later run starts without your memory of this one and learns what it is waiting on, and why, only from this "
+    "A later run starts without your memory of this one and learns why it is waiting only from this "
     "list, so before you put a question to the owner, or start an async call or a worker task whose result comes back "
     "after this turn, record it with ask_log together with what you will do with the answer."
 )
@@ -67,13 +67,14 @@ ASK_LOG_EXPLAINED: Final[str] = (
     "started whose results come back in a later run. Each is listed as you recorded it with ask_log: whom you asked, "
     "what you asked, and what you meant to do with the answer.\n\n"
     "This is your own short-term memory between runs, kept so that you know why you are waiting. It is not the "
-    "project's record: what the project tracks (its plan, what others will deliver, dates, decisions) is in its "
-    "files.\n\n"
+    "project's record: what the project tracks (its plan, what others will deliver, the project's deadlines, "
+    "decisions) is in its files, which the fold writes from what the conversation says plainly, so saying it once in "
+    "your reply is how it gets there; an entry here is swept and never reaches them.\n\n"
     "An entry leaves this list only when the project's fold sweeps the log. The fold runs when the conversation "
     "pauses long enough for the project's cache to lapse, usually within a few hours. So an entry may already be "
     "answered in the conversation since it was recorded. Before you treat an entry as still open, or chase it, look "
-    "at the conversation after its day. When the answer is there, act on it and leave the entry as it is: nobody "
-    "removes an entry by a call, you included.\n\n"
+    "at the conversation from its day on. When the answer is there, that entry needs nothing more from you; it stays "
+    "listed until the fold sweeps it. Nobody removes an entry by a call, you included.\n\n"
     "When you tell the owner about one of these things, name it by what it is, never by its id."
 )
 
@@ -103,14 +104,13 @@ def reminder_text(entry: AskEntry) -> str:
 def reminder_instruction(entry: AskEntry) -> str:
     return (
         f"Code set this check when you recorded {entry.entry_id} in this project's ask log on "
-        f"{entry.since.isoformat()}: you asked {entry.asked.value}: {entry.question}. You meant to {entry.why}. "
+        f"{entry.since.isoformat()}: you asked {entry.asked.value}: {entry.question}. What you meant to do with it: {entry.why}. "
         "Today is the day you chose to check on it.\n\n"
         "This run's list of what you asked and are waiting on shows the entries still open. An entry leaves that list "
         "only when the project's fold sweeps it, so an entry listed there may already be answered in the "
         "conversation. Look there first. When the answer came, or the work moved on and no longer needs it, there is "
         "nothing to chase. When it is still owed and still needed, chase it now in the way that fits whom you asked: "
-        "put the question to the owner again, briefly, saying why it matters now; check the task or the call; or "
-        "remind the outside party through the means the project has."
+        "put the question to the owner again, briefly, saying why it matters now; or check the task or the call."
     )
 
 
@@ -124,8 +124,11 @@ def recorded_result(entry: AskEntry) -> str:
 
 def check_not_set(check_on: date, reason: str) -> str:
     """Appended to `recorded_result` when the check reminder could not be created."""
-    return (f" The check for {check_on.isoformat()} could not be set ({reason}), so nothing brings it back on that "
-            "day; if the day matters, set a project reminder for it.")
+    text = (f" The check for {check_on.isoformat()} could not be set ({reason}), so nothing brings it back on that "
+            "day.")
+    if reason == CHECK_REASON_NOTE_STORE:
+        text += " If the day matters, set a project reminder for it."
+    return text
 
 
 def refused(reason: str) -> str:

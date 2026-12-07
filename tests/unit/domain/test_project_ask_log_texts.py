@@ -8,7 +8,7 @@ from src.domain.project_ask_log import Asked, AskEntry
 
 
 def _entry(question: str = "the hardware shop's price for 10 m² of roofing felt", **over) -> AskEntry:
-    base = dict(user_id="u1", slug="garden-shed", entry_id="A2", number=2, asked=Asked.OTHER, question=question,
+    base = dict(user_id="u1", slug="garden-shed", entry_id="A2", number=2, asked=Asked.ASYNC_CALL, question=question,
                 why="order the felt this week", since=date(2026, 12, 1),
                 created_at=datetime(2026, 12, 1, 9, tzinfo=timezone.utc))
     base.update(over)
@@ -46,6 +46,17 @@ def test_the_header_names_the_tool_and_the_part_is_laid_out_by_whether_entries_e
     assert "ask_log" in t.RECORD_FIRST_SENTENCE and t.ASK_LOG_TOOL == "ask_log"
     assert t.ask_log_part_text(False) == f"{t.ASK_LOG_TITLE}: Nothing is open now.\n{t.RECORD_FIRST_SENTENCE}"
     assert t.ask_log_part_text(True) == f"{t.ASK_LOG_TITLE}\n{t.RECORD_FIRST_SENTENCE}\n{t.ASK_LOG_EXPLAINED}"
+
+
+def test_a_check_that_could_not_be_set_offers_a_reminder_only_when_the_store_failed():
+    day = date(2026, 12, 10)
+    assert t.check_not_set(day, t.CHECK_REASON_NOTE_LIMIT).endswith("on that day.")
+    assert "set a project reminder" in t.check_not_set(day, t.CHECK_REASON_NOTE_STORE)
+
+
+def test_the_log_has_no_outside_party():
+    assert "other" not in t.PARAM_DESCRIPTIONS["asked"].replace("another", "")
+    assert "outside" not in t.ASK_LOG_DESCRIPTION and "outside" not in t.reminder_instruction(_entry())
 
 
 def test_the_refusal_prefix():
