@@ -24,6 +24,7 @@ from ..domain.project import (
 )
 from ..domain.project_mode import ProjectModeEntry
 from ..domain.project_spend import DaySpend
+from ..domain.subproject import StructureChange, StructureOutcome
 
 
 class ProjectStorePort(ABC):
@@ -260,7 +261,9 @@ class ProjectStorePort(ABC):
         provenance key for the new generation (`ProjectSessionState.generation_key`, same transaction), the cut's
         `registry_baseline` stored as the new generation's baseline (replacing the previous one whole, same
         transaction), and the pending fold with its path records removed; `cut.modes_logged`, when not None, as
-        `session.modes_logged`; a pending execution becomes the execution and
+        `session.modes_logged`, `cut.structure_logged` as `session.structure_logged`; `cut.subproject_snapshots`, when
+        not None, written as the children's snapshots of the next generation (each under its id; a child's snapshot
+        not in it is deleted), `closed.folded` set for each id of `cut.closed_folded`; a pending execution becomes the execution and
         sets `model_notice` (a fresh model switch takes effect at the cut); a `closing` fold's cut also deletes both
         frames (the owner turn's and the prefix), which no request re-sends after the closed project's last fold;
         True. False (nothing written) on another generation, another or no pending fold, another range, or no
@@ -268,6 +271,16 @@ class ProjectStorePort(ABC):
         A cut whose start is outside `active_from_seq`..`next_seq`, or that keeps a turn outside the current generation
         or at or past its start, raises ValueError; a snapshot and baseline one commit cannot hold (`MAX_CUT_BYTES`
         together) raise `ProjectContentTooLarge` before anything is written."""
+
+    @abstractmethod
+    async def change_structure(self, user_id: str, slug: str, change: StructureChange) -> StructureOutcome:
+        """One transaction with the record read: `NO_PROJECT`; `ARCHIVED`; `ALREADY` when `change.proposal` is set and a
+        stored `structure` entry carries it (a repeated press, nothing written); `CHANGED` when `expected_digest` is
+        given and differs from the digest of the stored children, or an `expected_modes[sid]` differs from that child's
+        current mode (or the child is unknown); `FOLD_PENDING` when `change.moves` and a fold is pending. Otherwise
+        the children list is built (opens appended, closes set, modes appended to the child's history, names set),
+        the events appended, and the whole is validated by building `Project` from the result: a `ValueError` is
+        `REFUSED` (nothing written); else written, `APPLIED`. Never removes a child or an event."""
 
     @abstractmethod
     async def save_request_frame(self, user_id: str, slug: str, frame: RequestFrame) -> bool:

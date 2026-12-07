@@ -21,6 +21,7 @@ from src.domain.project import (
     FoldPathRecord,
     PendingFold,
     Project,
+    ProjectArchive,
     ProjectExecutionSetting,
     ProjectSessionState,
     ProjectTurnDraft,
@@ -28,11 +29,21 @@ from src.domain.project import (
     SessionCut,
     SnapshotReplace,
     TurnKind,
+    children_digest,
     history_order,
     prefix_key,
 )
 from src.domain.project_mode import ProjectModeEntry
 from src.domain.project_spend import DaySpend, ProjectBillingTag, ProjectSpendKind
+from src.domain.subproject import (
+    StructureChange,
+    StructureEvent,
+    StructureEventKind,
+    StructureOutcome,
+    Subproject,
+    SubprojectClose,
+    SubprojectSummary,
+)
 from src.domain.user import PerformanceTier
 from tests.support.redelivery_world import Rendezvous, require
 
@@ -1476,3 +1487,176 @@ async def test_a_cut_stores_the_modes_logged_watermark_only_when_it_carries_one(
     assert await kit.store.commit_cut("u1", "demo-project", SessionCut(
         fold_id="fold-b", expected_generation=1, active_from_seq=3, kept_seqs=[])) is True
     assert kit.records[REC]["session"]["modes_logged"] == 2
+
+
+# ------------------------------------------------------------------------------------------------ the family
+
+T1 = T0 + timedelta(days=1)
+SHED = "A dry garden shed: roofing felt on, door hung, lock fitted"
+GARDEN = "A kitchen garden: beds chosen, built and sown"
+SUMMARY = SubprojectSummary(done="Walls up with Robin", result="The shed is dry and locks", ending="Reached in February")
+
+
+def _child(sid: str = "S1", title: str = "Garden shed", purpose: str = SHED, mode: str = "goal-dispatcher") -> Subproject:
+    return Subproject(id=sid, title=title, description=purpose, template="goal", modes=[_entry(mode, since=T1)],
+                      created_at=T1, generation=0, proposal="K7")
+
+
+def _shaping() -> Subproject:
+    return _child("S2", "Kitchen garden", GARDEN, "goal-shaping")
+
+
+def _opened(child: Subproject, proposal: str | None = "K7") -> StructureEvent:
+    return StructureEvent(kind=StructureEventKind.OPENED, subproject=child.id, at=T1, proposal=proposal,
+                          value=child.mode)
+
+
+def _open(*children: Subproject, proposal: str | None = "K7", digest: str | None = None, moves: bool = False):
+    return StructureChange(opens=children, closes={}, modes={}, names={}, proposal=proposal, expected_digest=digest,
+                           events=tuple(_opened(c, proposal) for c in children), moves=moves)
+
+
+def _mode_change(sid: str, mode: str, expected: str | None) -> StructureChange:
+    event = StructureEvent(kind=StructureEventKind.MODE, subproject=sid, at=T1, proposal="K8", value=mode,
+                           previous=expected)
+    return StructureChange(closes={}, modes={sid: _entry(mode, since=T1)}, names={}, events=(event,), proposal="K8",
+                           expected_digest=None, expected_modes={sid: expected})
+
+
+def _close_change(sid: str = "S1", **over) -> StructureChange:
+    close = SubprojectClose(outcome="reached", summary=SUMMARY, closed_at=T1, generation=0, proposal="K8")
+    event = StructureEvent(kind=StructureEventKind.CLOSED, subproject=sid, at=T1, proposal="K8", value="reached")
+    fields = dict(closes={sid: close}, modes={}, names={}, events=(event,), proposal="K8", expected_digest=None)
+    fields.update(over)
+    return StructureChange(**fields)
+
+
+async def test_open_a_child_then_a_repeated_press_is_already(kit):
+    await _seed(kit)
+    assert await kit.store.change_structure("u1", "demo-project", _open(_child())) is StructureOutcome.APPLIED
+    project = await kit.store.get_project("u1", "demo-project")
+    assert [c.id for c in project.subprojects] == ["S1"] and project.subprojects[0].mode == "goal-dispatcher"
+    assert [(e.kind, e.subproject, e.proposal) for e in project.structure] == [(StructureEventKind.OPENED, "S1", "K7")]
+    assert kit.records[REC]["structure"][0]["kind"] == "opened"
+    assert await kit.store.change_structure("u1", "demo-project", _open(_child())) is StructureOutcome.ALREADY
+    assert len((await kit.store.get_project("u1", "demo-project")).structure) == 1
+
+
+async def test_a_stale_digest_changes_nothing(kit):
+    project = await _seed(kit)
+    stale = children_digest(project)
+    await kit.store.change_structure("u1", "demo-project", _open(_child()))
+    assert await kit.store.change_structure(
+        "u1", "demo-project", _open(_shaping(), proposal="K9", digest=stale)) is StructureOutcome.CHANGED
+    assert [c.id for c in (await kit.store.get_project("u1", "demo-project")).subprojects] == ["S1"]
+    fresh = children_digest(await kit.store.get_project("u1", "demo-project"))
+    assert await kit.store.change_structure(
+        "u1", "demo-project", _open(_shaping(), proposal="K9", digest=fresh)) is StructureOutcome.APPLIED
+
+
+async def test_a_sixth_open_child_is_refused_and_nothing_is_written(kit):
+    await _seed(kit)
+    five = tuple(_child(f"S{n}", f"Part {n}") for n in range(1, 6))
+    assert await kit.store.change_structure("u1", "demo-project", _open(*five)) is StructureOutcome.APPLIED
+    assert await kit.store.change_structure(
+        "u1", "demo-project", _open(_child("S6", "Part 6"), proposal="K9")) is StructureOutcome.REFUSED
+    project = await kit.store.get_project("u1", "demo-project")
+    assert len(project.subprojects) == 5 and len(project.structure) == 5
+
+
+async def test_moves_wait_for_a_pending_fold_but_a_mode_change_does_not(kit):
+    await _seed(kit)
+    await kit.store.change_structure("u1", "demo-project", _open(_child()))
+    require(await kit.store.save_pending_fold("u1", "demo-project", _fold("u1:demo-project:0", [], 1)) is not None,
+            "a fold is pending")
+    assert await kit.store.change_structure(
+        "u1", "demo-project", _open(_shaping(), proposal="K9", moves=True)) is StructureOutcome.FOLD_PENDING
+    assert await kit.store.change_structure(
+        "u1", "demo-project", _mode_change("S1", "goal-shaping", "goal-dispatcher")) is StructureOutcome.APPLIED
+    child = (await kit.store.get_project("u1", "demo-project")).subproject("S1")
+    assert [m.mode for m in child.modes] == ["goal-dispatcher", "goal-shaping"]
+
+
+async def test_a_stale_expected_mode_and_an_unknown_child_change_nothing(kit):
+    await _seed(kit)
+    await kit.store.change_structure("u1", "demo-project", _open(_child()))
+    assert await kit.store.change_structure(
+        "u1", "demo-project", _mode_change("S1", "goal-shaping", "goal-shaping")) is StructureOutcome.CHANGED
+    assert await kit.store.change_structure(
+        "u1", "demo-project", _mode_change("S3", "goal-shaping", None)) is StructureOutcome.CHANGED
+    assert len((await kit.store.get_project("u1", "demo-project")).subproject("S1").modes) == 1
+
+
+async def test_close_and_rename_a_child_and_closing_an_unknown_one_is_refused(kit):
+    await _seed(kit)
+    await kit.store.change_structure("u1", "demo-project", _open(_child()))
+    rename = StructureEvent(kind=StructureEventKind.RENAMED, subproject="S1", at=T1, proposal="K8",
+                            previous="Garden shed")
+    change = _close_change(names={"S1": ("Shed", ("hut",), SHED)}, events=(rename,))
+    assert await kit.store.change_structure("u1", "demo-project", change) is StructureOutcome.APPLIED
+    child = (await kit.store.get_project("u1", "demo-project")).subproject("S1")
+    assert (child.title, child.aliases, child.is_open, child.closed.outcome) == ("Shed", ["hut"], False, "reached")
+    assert await kit.store.change_structure(
+        "u1", "demo-project", _close_change("S4", proposal="K9")) is StructureOutcome.REFUSED
+
+
+async def test_missing_and_closed_projects(kit):
+    assert await kit.store.change_structure("u1", "missing", _open(_child())) is StructureOutcome.NO_PROJECT
+    await _seed(kit)
+    require(await kit.store.archive_project("u1", "demo-project", ProjectArchive(
+        outcome="closed", archived_at=T1)) is not None, "archived")
+    assert await kit.store.change_structure("u1", "demo-project", _open(_child())) is StructureOutcome.ARCHIVED
+
+
+async def _cut(kit: Kit, fold_id: str, generation: int, **fields) -> bool:
+    require(await kit.store.save_pending_fold("u1", "demo-project", _fold(fold_id, [], 1, generation=generation))
+            is not None, "the fold is stored")
+    return await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id=fold_id, expected_generation=generation, active_from_seq=1, state_snapshot="# State", **fields))
+
+
+async def test_a_cut_writes_child_snapshots_and_the_next_cut_drops_the_missing_one(kit):
+    await _seed(kit)
+    await kit.store.change_structure("u1", "demo-project", _open(_child(), _shaping()))
+    assert await _cut(kit, "u1:demo-project:0", 0, subproject_snapshots={"S1": "# S1 state", "S2": "# S2 state"},
+                      structure_logged=2) is True
+    session = await kit.store.load_session("u1", "demo-project")
+    assert session.subproject_snapshots == {"S1": "# S1 state", "S2": "# S2 state"}
+    assert session.project.session.structure_logged == 2
+    assert await _cut(kit, "u1:demo-project:1", 1, subproject_snapshots={"S1": "# S1 next"}) is True
+    docs = kit.db.collection(f"{PROJECTS}/{REC}/state").docs
+    assert "snapshot_S2" not in docs and docs["snapshot_S1"]["generation"] == 2
+    session = await kit.store.load_session("u1", "demo-project")
+    assert session.subproject_snapshots == {"S1": "# S1 next"}
+    assert session.project.session.structure_logged == 2
+
+
+async def test_a_cut_without_child_snapshots_leaves_them_and_a_stale_one_is_not_returned(kit):
+    await _seed(kit)
+    await kit.store.change_structure("u1", "demo-project", _open(_child()))
+    require(await _cut(kit, "u1:demo-project:0", 0, subproject_snapshots={"S1": "# S1 state"}), "first cut")
+    require(await _cut(kit, "u1:demo-project:1", 1), "second cut")
+    docs = kit.db.collection(f"{PROJECTS}/{REC}/state").docs
+    assert docs["snapshot_S1"]["generation"] == 1
+    assert (await kit.store.load_session("u1", "demo-project")).subproject_snapshots == {}
+
+
+async def test_a_cut_marks_closed_children_folded(kit):
+    await _seed(kit)
+    await kit.store.change_structure("u1", "demo-project", _open(_child()))
+    await kit.store.change_structure("u1", "demo-project", _close_change())
+    assert (await kit.store.get_project("u1", "demo-project")).subproject("S1").closed.folded is False
+    require(await _cut(kit, "u1:demo-project:0", 0, closed_folded=["S1"]), "the cut")
+    assert (await kit.store.get_project("u1", "demo-project")).subproject("S1").closed.folded is True
+
+
+async def test_child_snapshots_count_toward_the_commit_size(kit, monkeypatch):
+    await _seed(kit)
+    await kit.store.change_structure("u1", "demo-project", _open(_child()))
+    require(await kit.store.save_pending_fold("u1", "demo-project", _fold("u1:demo-project:0", [], 1)) is not None,
+            "the fold is stored")
+    monkeypatch.setattr(store_module, "MAX_CONTENT_BYTES", 100)
+    with pytest.raises(ProjectContentTooLarge):
+        await kit.store.commit_cut("u1", "demo-project", SessionCut(
+            fold_id="u1:demo-project:0", expected_generation=0, active_from_seq=1, state_snapshot="# S",
+            subproject_snapshots={"S1": "x" * 200}))
