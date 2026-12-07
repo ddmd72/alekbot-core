@@ -353,13 +353,16 @@ class ProjectManagementService:
         reasons = {"type_reason": type_reason, "modules_reason": modules_reason, "model_reason": model_reason}
         if mode is not None:
             reasons["mode_reason"] = mode_reason or ""
-        problem = (mode_problem(project_type, mode) or new_project_problem(slug, brief, reasons)
-                   or self._names_problem(title, aliases) or self._description_problem(description))
+        problem = (new_project_problem(slug, brief, reasons) or self._names_problem(title, aliases)
+                   or self._description_problem(description))
         if problem is not None:
             raise ProjectDraftRejected(problem)
         description = clean_description(description) if description is not None else None
         attached = self._modules(modules)
         self._compose(slug, project_type, attached, brief)
+        problem = mode_problem(project_type, mode)      # after the type is known built, so its refusal names the type
+        if problem is not None:
+            raise ProjectDraftRejected(problem)
         setting = self._setting(provider, tier, thinking_effort)
         existing = await self._store.get_project(user_id, slug)
         if existing is not None:
