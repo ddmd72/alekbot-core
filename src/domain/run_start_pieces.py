@@ -22,7 +22,7 @@ from __future__ import annotations
 from typing import Any, Final, Mapping
 
 from .external_task_entry import REMINDER_RUN_ORIGIN
-from .project_draft_event import DRAFT_EVENT_ORIGIN
+from .project_draft_event import DRAFT_EVENT_ORIGIN, DraftEventResult
 from .run_inputs import RunInput, checkpoint_input, draft_press_input, run_start_inputs
 from .turn_event import TurnEvent
 
@@ -30,6 +30,9 @@ DRAFT_EVENT_RUN_ORIGIN: Final[str] = f"background:{DRAFT_EVENT_ORIGIN}"
 RANK_DRAFT_PRESS: Final[bool] = True
 
 _SYSTEM_OPEN: Final[str] = "[System: "
+# what `draft_event_label` writes in its first line: a command's act, and the refused outcome at its end
+_COMMAND_MARK: Final[str] = "the owner ran the command "
+_REFUSED_END: Final[str] = f": {DraftEventResult.REFUSED.value}"
 
 
 def _unframed(text: str) -> str:
@@ -53,5 +56,9 @@ def run_start_pieces(context: Mapping[str, Any], message_text: str, run_origin: 
             pieces.append(checkpoint_input(name.strip() or body, instruction.strip()))
         elif run_origin == DRAFT_EVENT_RUN_ORIGIN and RANK_DRAFT_PRESS:
             event = TurnEvent.from_context(context)
-            pieces.append(draft_press_input(body, event.lines if event is not None else ()))
+            first_line = body.split("\n", 1)[0]
+            pieces.append(draft_press_input(
+                body, event.lines if event is not None else (),
+                command=_COMMAND_MARK in first_line, refused=first_line.endswith(_REFUSED_END),
+            ))
     return tuple(pieces)

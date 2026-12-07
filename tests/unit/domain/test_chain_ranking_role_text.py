@@ -6,8 +6,6 @@ from src.domain.chain_ranking_texts import ROLE_TEXT, _CHAINS_EXPLAINED, _OWNER_
 from src.domain.ranking_texts import ALONGSIDE_HEADING, OPEN_TURN_HEADING
 from src.domain.run_inputs import InputShape
 
-_NAMES_OPEN = (InputShape.RELAYED_WORDS, InputShape.SENDER_NOTE, InputShape.TOOL_RESULT)
-
 
 def test_role_text_is_its_two_parts():
     assert ROLE_TEXT == _CHAINS_EXPLAINED + " " + _OWNER_JUDGED
@@ -26,6 +24,44 @@ def test_headings_appear_only_when_the_request_has_the_section(shape, open_turn,
         assert (ALONGSIDE_HEADING in text) == alongside
         assert OPEN_TURN_HEADING not in text
         return
-    assert (OPEN_TURN_HEADING in text) == (open_turn and shape in _NAMES_OPEN)
-    assert (ALONGSIDE_HEADING in text) == (alongside and shape in _NAMES_OPEN)
+    assert (OPEN_TURN_HEADING in text) == open_turn
+    assert (ALONGSIDE_HEADING in text) == alongside
     assert text.startswith(_CHAINS_EXPLAINED + " ") and text.endswith("`PROJECT TREE`.")
+
+
+def _text(shape, open_turn=False, alongside=False):
+    return role_text(shape, open_turn=open_turn, alongside=alongside)
+
+
+def test_the_checkpoint_does_not_say_no_one_wrote_to_the_project():
+    text = _text(InputShape.CHECKPOINT, open_turn=True, alongside=True)
+    assert "was written by no one" in text and "No one wrote to the project" not in text
+
+
+def test_the_four_draft_texts_differ_by_act_and_outcome():
+    texts = {s: _text(s) for s in (InputShape.DRAFT_PRESS, InputShape.DRAFT_PRESS_REFUSED,
+                                   InputShape.DRAFT_COMMAND, InputShape.DRAFT_COMMAND_REFUSED)}
+    assert len(set(texts.values())) == 4
+    for shape in (InputShape.DRAFT_PRESS, InputShape.DRAFT_PRESS_REFUSED):
+        assert "pressing a button" in texts[shape] and "`$project` command" not in texts[shape]
+    for shape in (InputShape.DRAFT_COMMAND, InputShape.DRAFT_COMMAND_REFUSED):
+        assert "`$project` command he typed" in texts[shape] and "pressing a button" not in texts[shape]
+    for shape in (InputShape.DRAFT_PRESS, InputShape.DRAFT_COMMAND):
+        assert "the change it saved" in texts[shape] and "refused" not in texts[shape]
+        assert "beyond that change" in texts[shape]
+    for shape in (InputShape.DRAFT_PRESS_REFUSED, InputShape.DRAFT_COMMAND_REFUSED):
+        assert "the save was refused and nothing changed" in texts[shape]
+        assert "the change it saved" not in texts[shape]
+
+
+def test_the_tool_result_judges_what_the_step_did_not_look_for():
+    text = _text(InputShape.TOOL_RESULT)
+    assert "beyond what the step was taken to find" in text and "did not have before" not in text
+    assert "only answers what was asked" not in text
+
+
+def test_the_tool_result_names_the_other_input_by_whether_the_owner_message_is_there():
+    with_message = _text(InputShape.TOOL_RESULT, open_turn=True, alongside=True)
+    without = _text(InputShape.TOOL_RESULT, open_turn=False, alongside=True)
+    assert "is what started the run besides that message" in with_message
+    assert "is what started the run." in without and "besides" not in without

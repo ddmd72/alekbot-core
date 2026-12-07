@@ -39,7 +39,10 @@ class InputShape(str, Enum):
     RELAYED_WORDS = "relayed_words"  # an inbox item resting on the owner's words said elsewhere
     SENDER_NOTE = "sender_note"      # an inbox item resting on the sender's judgement
     CHECKPOINT = "checkpoint"        # a reminder the bot set fell due
-    DRAFT_PRESS = "draft_press"      # the owner pressed a button on a proposal
+    DRAFT_PRESS = "draft_press"      # the owner pressed a button on a proposal, the save done
+    DRAFT_PRESS_REFUSED = "draft_press_refused"      # the same, the save refused
+    DRAFT_COMMAND = "draft_command"                  # the owner's `$project` command, done
+    DRAFT_COMMAND_REFUSED = "draft_command_refused"  # the same, refused
     EMAIL_BATCH = "email_batch"      # the daily email review's batch
     TOOL_RESULT = "tool_result"      # a tool result inside the run
 
@@ -49,6 +52,9 @@ SHAPE_VALUES: Mapping[InputShape, frozenset[Optional[str]]] = {
     InputShape.OWNER_TEXT: frozenset({"owner-message"}),
     InputShape.RELAYED_WORDS: frozenset({"owner-message"}),
     InputShape.DRAFT_PRESS: frozenset({"owner-message"}),
+    InputShape.DRAFT_PRESS_REFUSED: frozenset({"owner-message"}),
+    InputShape.DRAFT_COMMAND: frozenset({"owner-message"}),
+    InputShape.DRAFT_COMMAND_REFUSED: frozenset({"owner-message"}),
     InputShape.SENDER_NOTE: frozenset({None}),
     InputShape.CHECKPOINT: frozenset({None}),
     InputShape.EMAIL_BATCH: frozenset({None}),
@@ -97,10 +103,17 @@ def checkpoint_input(name: str, instruction: str) -> RunInput:
     return RunInput(InputShape.CHECKPOINT, None, "reminder fallen due", f"{name}\n\n{instruction}")
 
 
-def draft_press_input(label: str, lines: Sequence[str]) -> RunInput:
-    """The owner's press of a button on a proposal: the label, then each change line on its own line."""
-    kind = f"{INPUTS['owner-message'].phrase}, a button pressed on a proposal"
-    return RunInput(InputShape.DRAFT_PRESS, "owner-message", kind, "\n".join([label, *lines]))
+def draft_press_input(label: str, lines: Sequence[str], *, command: bool = False, refused: bool = False) -> RunInput:
+    """The owner's act on a proposal: the label, then each change line on its own line. `command`: a `$project`
+    command, not a button press; `refused`: the save was refused, nothing changed. One shape per combination, so each
+    gets a ROLE text that holds for it."""
+    if command:
+        shape = InputShape.DRAFT_COMMAND_REFUSED if refused else InputShape.DRAFT_COMMAND
+        kind = f"{INPUTS['owner-message'].phrase}, a `$project` command"
+    else:
+        shape = InputShape.DRAFT_PRESS_REFUSED if refused else InputShape.DRAFT_PRESS
+        kind = f"{INPUTS['owner-message'].phrase}, a button pressed on a proposal"
+    return RunInput(shape, "owner-message", kind, "\n".join([label, *lines]))
 
 
 def email_batch_input(emails: Sequence[Mapping[str, Any]]) -> RunInput:

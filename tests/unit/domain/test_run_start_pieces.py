@@ -101,3 +101,17 @@ def test_no_service_imports_the_ranking_inputs():
                 if path.name not in consumers:
                     offenders.append(path.name)
     assert offenders == []
+
+
+@pytest.mark.parametrize("command, result, shape", [
+    ("", DraftEventResult.DONE, InputShape.DRAFT_PRESS),
+    ("", DraftEventResult.REFUSED, InputShape.DRAFT_PRESS_REFUSED),
+    ("$project add garden-shed module", DraftEventResult.DONE, InputShape.DRAFT_COMMAND),
+    ("$project add garden-shed module", DraftEventResult.REFUSED, InputShape.DRAFT_COMMAND_REFUSED),
+])
+def test_a_draft_event_run_reads_press_or_command_and_done_or_refused_from_the_label(command, result, shape):
+    event = draft_event(draft(ProjectDraftKind.BRIEF), "ab12", result, "applied", "Saved.")
+    event = event.model_copy(update={"command": command})
+    context = {TURN_EVENT_KEY: TurnEvent(header="h", lines=tuple(event.changes)).to_context()}
+    [piece] = run_start_pieces(context, event.frame(), DRAFT_ORIGIN, False)
+    assert piece.shape is shape

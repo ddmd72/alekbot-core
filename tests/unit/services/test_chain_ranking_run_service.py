@@ -1,6 +1,9 @@
 import asyncio
 import logging
 
+import pytest
+
+from src.domain.chain_ranking_texts import MOMENT_GRADES, MOMENTS_JUDGEMENT, ROLE_TEXT, project_tree
 from src.domain.chain_selection import Cutoff
 from src.domain.moment_cut import Contour
 from src.domain.moment_playbook import load_moment_playbook
@@ -145,3 +148,89 @@ async def test_in_run_uses_its_own_cutoff_and_reports_unavailable():
     assert selection.chains == ()
     failed = await _in_run(_service(FakeRanker(fail=True)))
     assert failed.unavailable == FAIL
+
+
+# Covers what the retired rank_turn_start tests covered, through the owner-text piece of rank_run_start.
+FILES = {
+    "moments/step-reported_for_goal.md": "When: a step of the goal is reported\n\nStep text.",
+    "moments/check-reported_for_area.md": "When: a check of the area is reported\n\nCheck text.",
+    "moments/new-work.md": "When: new work comes up\n\nNew work text.",
+}
+CAR = Contour(path=("Car",), type=ContourType.AREA)
+PURPOSE = "A dry garden shed, standing and locking by June."
+
+
+async def _owner_only(service, contours=(SHED,), purposes=None):
+    return await service.rank_run_start(
+        user_id="user-12345678", account_id="acc", contours=contours, history=HISTORY,
+        purposes={SHED.path: PURPOSE} if purposes is None else purposes, pieces=[OWNER],
+    )
+
+
+async def test_the_owner_text_request_the_engine_reads():
+    ranker = FakeRanker()
+    await _owner_only(_service(ranker, FILES, Cutoff(2, 0.5, 2)), contours=(SHED, CAR))
+    user_id, account_id, request = ranker.calls[0]
+    assert (user_id, account_id) == ("user-12345678", "acc")
+    (table,) = request.tables
+    assert table.grades == MOMENT_GRADES and table.judgement == MOMENTS_JUDGEMENT
+    assert [item.name for item in table.items] == [
+        "`Garden shed` (goal) · owner message · new work",
+        "`Garden shed` (goal) · owner message · step reported",
+        "`Car` (area) · owner message · check reported",
+        "`Car` (area) · owner message · new work",
+    ]
+    assert request.input.kind == "owner message" and request.input.text == OWNER.text
+    assert request.open_turn == "" and request.history == HISTORY and request.alongside == ()
+    assert [s.title for s in request.context] == ["ROLE", "PROJECT TREE"]
+    assert request.context[0].text == ROLE_TEXT
+    assert request.context[1].text == project_tree((SHED, CAR), {SHED.path: PURPOSE})
+
+
+async def test_no_chain_after_the_cut_makes_no_rank_call():
+    ranker = FakeRanker()
+    selection = await _owner_only(_service(ranker, {"moments/check-reported_for_area.md": "When: x\n\nT."}))
+    assert selection.chains == () and selection.unavailable is None and ranker.calls == []
+
+
+@pytest.mark.parametrize("presets, cutoff, expected", [
+    ({"step-reported_for_goal": (0.5, 0.25, 0.25, 0.0), "new-work": (0.0, 0.0, 0.5, 0.5)}, Cutoff(2, 0.5, 2),
+     ["new-work"]),
+    ({"step-reported_for_goal": (0.0, 0.0, 0.75, 0.25), "new-work": (0.0, 0.0, 0.25, 0.75)}, Cutoff(2, 0.5, 2),
+     ["new-work", "step-reported_for_goal"]),
+    ({"step-reported_for_goal": (0.0, 0.0, 0.75, 0.25), "new-work": (0.0, 0.0, 0.25, 0.75)}, Cutoff(2, 0.5, 1),
+     ["new-work"]),
+    ({"step-reported_for_goal": (0.0, 0.0, 0.5, 0.5), "new-work": (0.0, 0.0, 0.5, 0.5)}, Cutoff(2, 0.5, 2),
+     ["new-work", "step-reported_for_goal"]),
+])
+async def test_the_cutoff(presets, cutoff, expected):
+    ranker = FakeRanker({("moments", f"c0:{tag}"): Judgement(p) for tag, p in presets.items()})
+    selection = await _owner_only(_service(ranker, FILES, cutoff))
+    assert [c.moment.tag for c in selection.chains] == expected
+    assert selection.unavailable is None
+
+
+@pytest.mark.parametrize("ranker", [
+    FakeRanker(fail=True),
+    FakeRanker({("moments", "c0:new-work"): Judgement((0.5, 0.0, 0.0, 0.0))}),  # sums to 0.5: check_result refuses
+])
+async def test_an_unavailable_engine_gives_an_empty_selection(ranker):
+    selection = await _owner_only(_service(ranker, FILES))
+    assert selection.chains == () and selection.unavailable
+
+
+async def test_another_error_propagates():
+    class Boom(FakeRanker):
+        async def rank(self, user_id, account_id, request):
+            raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError):
+        await _owner_only(_service(Boom(), FILES))
+
+
+async def test_paths_list_a_moment_once_for_two_contours():
+    other = Contour(path=("Garage",), type=ContourType.GOAL)
+    ranker = FakeRanker({("moments", "c0:new-work"): HIGH, ("moments", "c1:new-work"): HIGH})
+    selection = await _owner_only(_service(ranker, FILES, Cutoff(2, 0.5, 5)), contours=(SHED, other))
+    assert len(selection.chains) == 2
+    assert selection.paths == ("playbook/moments/new-work.md",)

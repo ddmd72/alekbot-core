@@ -120,3 +120,14 @@ class TestRunStartInputs:
     def test_a_background_run_has_no_owner_text_and_no_inbox_piece(self):
         context = {"project_inbox": items_to_context([RELAYED]), "email_for_triage": "not a list"}
         assert run_start_inputs(owner_text="ignored", owner_turn=False, context=context) == ()
+
+
+@pytest.mark.parametrize("command, refused, shape, kind", [
+    (False, False, InputShape.DRAFT_PRESS, "owner message, a button pressed on a proposal"),
+    (False, True, InputShape.DRAFT_PRESS_REFUSED, "owner message, a button pressed on a proposal"),
+    (True, False, InputShape.DRAFT_COMMAND, "owner message, a `$project` command"),
+    (True, True, InputShape.DRAFT_COMMAND_REFUSED, "owner message, a `$project` command"),
+])
+def test_the_draft_input_has_a_shape_and_kind_per_act_and_outcome(command, refused, shape, kind):
+    got = draft_press_input("label", ["line"], command=command, refused=refused)
+    assert (got.shape, got.value, got.kind, got.text) == (shape, "owner-message", kind, "label\nline")
