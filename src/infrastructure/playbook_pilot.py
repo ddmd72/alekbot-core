@@ -40,7 +40,7 @@ from ..domain.playbook import (
 )
 from ..domain.moment_cut import Contour
 from ..domain.moment_cut import Chain
-from ..domain.moment_pointer import render_chain_pointers
+from ..domain.moment_pointer import names_phrase, part_name, render_chain_pointers
 from ..domain.moment_vocabulary import MODE_DIMENSION, ContourType
 from ..domain.ranking import ConversationTurn
 from ..domain.result_nature import ResultNature
@@ -49,6 +49,7 @@ from ..domain.run_events import (
 )
 from ..domain.run_inputs import InputShape, RunInput, outside_item_count
 from ..domain.run_start_pieces import run_start_pieces
+from ..domain.subproject import Subproject
 from ..domain.workspace import WORKSPACE_TOOL
 from ..utils.logger import logger
 from .delegation_engine import DELEGATE_TOOL_NAME, LocalToolHandler, ToolResult
@@ -106,6 +107,7 @@ class _Shared:
     last_reply: Dict[Tuple[str, str], str] = field(default_factory=dict)
     no_description: Set[Tuple[str, str]] = field(default_factory=set)   # projects already logged as undescribed
     no_mode: Set[Tuple[str, str]] = field(default_factory=set)   # mode-having projects already logged as unmigrated
+    bad_child_type: Set[Tuple[str, str]] = field(default_factory=set)   # (slug, child id) already logged: no contour type
 
 
 def _input_label(piece: RunInput) -> str:
@@ -171,15 +173,18 @@ class PlaybookPilot:
     async def begin(self, *, user_id: str, slug: str, project_type: str, generation: int, run_origin: str,
                     owner_turn: bool, title: Optional[str] = None,
                     description: Optional[str] = None, mode: Optional[str] = None,
-                    context: Optional[Mapping[str, Any]] = None) -> PlaybookTrace:
+                    context: Optional[Mapping[str, Any]] = None,
+                    subprojects: Sequence[Subproject] = ()) -> PlaybookTrace:
         """The turn's trace, with the code events it sees and their pointers (U8); `title` and `description` are the
         project's owner-saved names, which name and describe its contour to the ranker; `mode` is the mode in force now
         (the record's current one), which the contour carries so `_for_<mode>` moments reach the run; `context` is the
         run's context, whose outside items the many-items event counts. The events are decided by
-        `run_events.events_for_run` from the facts gathered here."""
+        `run_events.events_for_run` from the facts gathered here. `subprojects` are the project's open children, fresh from
+        the record: each is a contour of its own beside the project's."""
         trace = PlaybookTrace(at=self._clock(), user_id=user_id, slug=slug, project_type=project_type,
                               generation=generation, run_origin=run_origin, owner_turn=owner_turn,
-                              title=title, description=description, mode=mode)
+                              title=title, description=description, mode=mode,
+                              subprojects=tuple(subprojects))
         async with self._shared.lock:
             seen = self._shared.seen_generation.get((user_id, slug))
         read = await self._read_generation(trace)
@@ -229,10 +234,10 @@ class PlaybookPilot:
     def served_playbook(self, trace: PlaybookTrace) -> Optional[Playbook]:
         """The project's slice of the moment tree for the workspace this turn (its type's moments); None without a
         slicer, or for a type no contour has."""
-        contour = self._contour(trace)
-        if self._slicer is None or contour is None:
+        contours = self._contours(trace)
+        if self._slicer is None or not contours:
             return None
-        return self._slicer((contour,))
+        return self._slicer(tuple(contours))
 
     async def place(self, handler: Optional[LocalToolHandler], paths: Sequence[str],
                     trace: Optional[PlaybookTrace] = None) -> PlaybookPlacement:
@@ -259,9 +264,12 @@ class PlaybookPilot:
         if not entries:
             return PlaybookPlacement()
         placed = tuple((f.path, f.sha256) for f, _ in entries)
+        headings: Optional[List[Optional[str]]] = None
         if trace is not None:
             trace.placed.extend(path for path, _ in placed)
-        return PlaybookPlacement(text=render_placed_entries([text for _, text in entries]), placed=placed)
+            headings = self._headings(trace, [f.path for f, _ in entries])
+        return PlaybookPlacement(text=render_placed_entries([text for _, text in entries], headings=headings),
+                                 placed=placed)
 
     async def result_guidance(self, trace: PlaybookTrace, handler: Optional[LocalToolHandler], tool_call: ToolCall,
                               tool_result: ToolResult, *, account_id: Optional[str] = None
@@ -286,7 +294,8 @@ class PlaybookPilot:
         async with trace.place_lock:   # the hooks of one batch run at once
             placement = await self.place(handler, paths, trace)
         if ranked:
-            text = render_chain_pointers([c for c, _ in ranked], [k for _, k in ranked], self._files(fixed))
+            text = render_chain_pointers([c for c, _ in ranked], [k for _, k in ranked], self._files(fixed),
+                                         part_names=self._part_names(trace))
         else:
             text = render_pointer_block(self._files(fixed), self._pointer_line)
         return text, [placement.text] if placement.text else []
@@ -299,15 +308,15 @@ class PlaybookPilot:
         ranker = self._ranker
         pieces = list(run_start_pieces(context, message_text, trace.run_origin, trace.owner_turn))
         trace.run_pieces = pieces
-        contour = self._contour(trace)
-        if ranker is None or contour is None or not pieces:
+        contours = self._contours(trace)
+        if ranker is None or not contours or not pieces:
             return []
-        purposes, history = await self._ranking_context(trace, contour)
+        purposes, history = await self._ranking_context(trace, contours)
         trace.inputs_ranked.extend(_input_label(p) for p in pieces)
         try:
-            selection = await ranker(user_id=trace.user_id, account_id=account_id or "", contours=[contour],
+            selection = await ranker(user_id=trace.user_id, account_id=account_id or "", contours=contours,
                                      purposes=purposes, history=history, pieces=pieces,
-                                     states=self._states(trace, contour), kept_lead=trace.kept_lead)
+                                     states=self._states(trace), kept_lead=trace.kept_lead)
         except Exception as e:
             logger.warning("[PlaybookPilot] ranking failed; nothing chosen: %s: %s", type(e).__name__, e)
             trace.selector_failures.append("ranking")
@@ -320,7 +329,9 @@ class PlaybookPilot:
         trace.note_pointers.extend(paths)
         trace.selected[PLAYBOOK_ROOT + "moments/"] = list(paths)
         trace.pointed_chains.update(chain_identity(c) for c, _ in kept)
-        trace.note_block = render_chain_pointers([c for c, _ in kept], [k for _, k in kept])
+        self._record_parts(trace, [c for c, _ in kept])
+        trace.note_block = render_chain_pointers([c for c, _ in kept], [k for _, k in kept],
+                                                 part_names=self._part_names(trace))
         return list(trace.note_pointers)
 
     async def commit(self, trace: PlaybookTrace, reply_text: str) -> None:
@@ -350,28 +361,77 @@ class PlaybookPilot:
 
     # -- helpers -------------------------------------------------------------------------------------------------
 
-    def _contour(self, trace: PlaybookTrace) -> Optional[Contour]:
-        """The project's contour: named by its title (the slug when it has none), of its type; None for a type outside
-        `ContourType`, which no project can hold."""
+    def _contours(self, trace: PlaybookTrace) -> List[Contour]:
+        """The run's contours: the project's, named by its title (the slug when it has none), of its type, then one per
+        open child in record order, `(parent name, child title)` of the child's type and current mode. Empty for a
+        project type outside `ContourType`, which no project can hold; a child of such a type is skipped (logged once
+        per process)."""
         try:
             kind = ContourType(trace.project_type)
         except ValueError:
             logger.warning("[PlaybookPilot] project type %r is no contour type; nothing ranked project=%s",
                            trace.project_type, trace.slug)
+            return []
+        parent = trace.title or trace.slug
+        contours = [Contour(path=(parent,), type=kind, mode=trace.mode)]
+        for child in trace.subprojects:
+            try:
+                child_kind = ContourType(child.template)
+            except ValueError:
+                key = (trace.slug, child.id)
+                if key not in self._shared.bad_child_type:
+                    self._shared.bad_child_type.add(key)
+                    logger.warning("[PlaybookPilot] subproject type %r is no contour type; it is not ranked project=%s "
+                                   "subproject=%s", child.template, trace.slug, child.id)
+                continue
+            contours.append(Contour(path=(parent, child.title), type=child_kind, mode=child.mode))
+        return contours
+
+    def _part_names(self, trace: PlaybookTrace) -> Optional[Dict[Tuple[str, ...], str]]:
+        """The card names of the run's parts (parent first, then the record's order); None without a subproject."""
+        if not trace.subprojects:
             return None
-        return Contour(path=(trace.title or trace.slug,), type=kind, mode=trace.mode)
+        parent = trace.title or trace.slug
+        ids = {(parent, c.title): c.id for c in trace.subprojects}
+        return {c.path: part_name(c, ids.get(c.path)) for c in self._contours(trace)}
+
+    def _record_parts(self, trace: PlaybookTrace, chains: Sequence[Chain]) -> None:
+        """Add each chain's contour to its moment's `card_parts`, kept in name order."""
+        order = {c.path: i for i, c in enumerate(self._contours(trace))}
+        for chain in chains:
+            parts = trace.card_parts.setdefault(chain.moment.path, [])
+            if chain.contour.path not in parts:
+                parts.append(chain.contour.path)
+                parts.sort(key=lambda p: order.get(p, len(order)))
+
+    def _headings(self, trace: PlaybookTrace, paths: Sequence[str]) -> Optional[List[Optional[str]]]:
+        """The names each placed text is headed by, from the parts its card was ranked for; None (today's text) unless
+        some card of this placement was ranked for a subproject."""
+        names = self._part_names(trace)
+        if names is None or not any(len(p) > 1 for path in paths for p in trace.card_parts.get(path, ())):
+            return None
+        return [names_phrase([names[p] for p in trace.card_parts[path] if p in names]) if path in trace.card_parts
+                else None for path in paths]
 
     @staticmethod
-    def _states(trace: PlaybookTrace, contour: Contour) -> Dict[Tuple[str, ...], ContourState]:
-        """The project's state as the last fold wrote it, keyed by its contour path; empty when it has none."""
+    def _states(trace: PlaybookTrace) -> Dict[Tuple[str, ...], ContourState]:
+        """The project's state as the last fold wrote it, keyed by its contour path, and each open child's snapshot
+        under its own path; empty when there is none."""
+        states: Dict[Tuple[str, ...], ContourState] = {}
+        parent = trace.title or trace.slug
         if trace.state_text.strip():
-            return {contour.path: ContourState(trace.state_text, trace.folded_on)}
-        return {}
+            states[(parent,)] = ContourState(trace.state_text, trace.folded_on)
+        for child in trace.subprojects:
+            text = trace.child_states.get(child.id, "")
+            if text.strip():
+                states[(parent, child.title)] = ContourState(text, trace.folded_on)
+        return states
 
-    async def _ranking_context(self, trace: PlaybookTrace, contour: Contour
+    async def _ranking_context(self, trace: PlaybookTrace, contours: Sequence[Contour]
                                ) -> Tuple[Dict[Tuple[str, ...], str], List[ConversationTurn]]:
         """The purposes (the project's description, or none: logged once) and the history (the generation's turns, else
         the bot's last reply) every ranking call of the run reads."""
+        contour = contours[0]
         purposes: Dict[Tuple[str, ...], str] = {}
         if trace.description:
             purposes[contour.path] = trace.description
@@ -388,6 +448,8 @@ class PlaybookPilot:
             if first_unmoded:
                 logger.info("[PlaybookPilot] no mode project=%s: an unmigrated record; only moments open to every %s "
                             "mode reach it", trace.slug, contour.type.value)
+        by_path = {(contour.path[0], c.title): c.description for c in trace.subprojects}
+        purposes.update({c.path: by_path[c.path] for c in contours[1:] if c.path in by_path})
         async with self._shared.lock:
             last_reply = self._shared.last_reply.get((trace.user_id, trace.slug), "")
         history = [ConversationTurn(user=t.owner_text, reply=t.answer) for t in await self._history(trace)]
@@ -405,22 +467,22 @@ class PlaybookPilot:
         """The chains ranked on one tool result that is a decision input, the ones the run pointed already left out;
         empty when the result is no input, there is no result ranker, or the ranking failed (recorded)."""
         ranker = self._result_ranker
-        contour = self._contour(trace)
-        if ranker is None or contour is None:
+        contours = self._contours(trace)
+        if ranker is None or not contours:
             return []
         piece = tool_result_piece(tool_call, tool_result, self._result_natures)
         if piece is None:
             return []
         owner = next((p for p in trace.run_pieces if p.shape is InputShape.OWNER_TEXT), None)
         alongside = [p for p in trace.run_pieces if p is not owner]
-        purposes, history = await self._ranking_context(trace, contour)
+        purposes, history = await self._ranking_context(trace, contours)
         trace.inputs_ranked.append(_input_label(piece))
         try:
-            selection = await ranker(user_id=trace.user_id, account_id=account_id or "", contours=[contour],
+            selection = await ranker(user_id=trace.user_id, account_id=account_id or "", contours=contours,
                                      purposes=purposes, history=history, piece=piece,
                                      open_turn=owner.text if owner else "", alongside=alongside,
                                      exclude=frozenset(trace.pointed_chains),
-                                     states=self._states(trace, contour), kept_lead=trace.kept_lead)
+                                     states=self._states(trace), kept_lead=trace.kept_lead)
         except Exception as e:
             logger.warning("[PlaybookPilot] result ranking failed: %s: %s", type(e).__name__, e)
             trace.selector_failures.append("ranking:result")
@@ -432,6 +494,7 @@ class PlaybookPilot:
         # pointed the same chain meanwhile. No await between the filter and the update.
         kept = [(c, k) for c, k in self._kept_chains(trace, selection) if chain_identity(c) not in trace.pointed_chains]
         trace.pointed_chains.update(chain_identity(c) for c, _ in kept)
+        self._record_parts(trace, [c for c, _ in kept])
         return kept
 
     async def _select_groups(self, trace: PlaybookTrace, groups: Sequence[str], owner_message: str, last_reply: str,
@@ -475,9 +538,10 @@ class PlaybookPilot:
             return None
         trace.history_turns = list(read.turns)
         trace.kept_lead = read.kept_lead
-        if read.state_text.strip():
+        trace.child_states = dict(read.child_states)
+        if read.state_text.strip() or any(t.strip() for t in read.child_states.values()):
             at = read.folded_at
-            trace.state_text = read.state_text
+            trace.state_text = read.state_text if read.state_text.strip() else ""
             if at is not None:
                 trace.folded_on = (at.astimezone(timezone.utc) if at.tzinfo is not None else at).date()
         return read

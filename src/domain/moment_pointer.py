@@ -9,15 +9,18 @@ The anchor, the note and the push are the owner's sentences of the pilot (`domai
 one source of the owner's form.
 
 Public interface:
-    RANKED_PICKS_HEADER
-    render_chain_pointers(chains, kinds, fixed=()) -> str   empty when there is neither a chain nor a fixed file
+    RANKED_PICKS_HEADER, RANKED_PICKS_FOR_EACH
+    part_name(contour, subproject_id) -> str                the plain-title name of a part: the project or a subproject
+    names_phrase(names) -> str                              `A`, `A and B`, `A, B and C`
+    render_chain_pointers(chains, kinds, fixed=(), *, part_names=None) -> str
+                                                            empty when there is neither a chain nor a fixed file
     render_moment_pointers(chains, input_value) -> str      every chain read on one input value; empty when no chain
 """
 from __future__ import annotations
 
-from typing import Sequence
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
-from .moment_cut import Chain, chain_phrase_with
+from .moment_cut import Chain, Contour, chain_phrase_with, contour_kind
 from .moment_vocabulary import INPUTS
 from .playbook import POINTER_LINE, POINTER_NOTE, POINTER_PUSH, PlaybookFile, render_pointer_lines
 
@@ -31,14 +34,68 @@ RANKED_PICKS_HEADER = (
     "state — and use only the entries whose When line fits, for each part of the project its pointer names; an entry "
     "that does not fit is left aside without mention in your reply."
 )
+# Said right after RANKED_PICKS_HEADER in the card form: a card names the parts it was picked for, and one that names
+# several is one instruction for each (owner, 2026-12-07).
+RANKED_PICKS_FOR_EACH = (
+    "Each entry below names the project or the subprojects it was picked for; an entry that names several is one "
+    "instruction for each of them, so apply it in each named part on its own, as that part's situation calls for, and "
+    "not once for all of them together."
+)
 
 
-def render_chain_pointers(chains: Sequence[Chain], kinds: Sequence[str], fixed: Sequence[PlaybookFile] = ()) -> str:
+def part_name(contour: Contour, subproject_id: Optional[str]) -> str:
+    """The name a card gives a part, by its plain title (the contour's last path part), never by a code alone: `the
+    project Home at 12 Oak Street (area, standard)`; a subproject (`subproject_id` given) `the subproject Garden shed
+    [S1] (goal, dispatcher)`, its id following its title."""
+    title = contour.path[-1]
+    kind = contour_kind(contour)
+    if subproject_id is None:
+        return f"the project {title} ({kind})"
+    return f"the subproject {title} [{subproject_id}] ({kind})"
+
+
+def names_phrase(names: Sequence[str]) -> str:
+    """One name as is; two `A and B`; more `A, B and C`."""
+    if len(names) <= 1:
+        return "".join(names)
+    return f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def _card_lines(chains: Sequence[Chain], kinds: Sequence[str], part_names: Mapping[Tuple[str, ...], str]) -> List[str]:
+    """One line per card (one moment file), in the order of the card's first chain: `For <names>: <moment words>, on
+    <input kinds> — <pointer line>`. Names in the order of `part_names` (parent first, then the record's order), the
+    kinds each once in chain order."""
+    order = {path: i for i, path in enumerate(part_names)}
+    cards: Dict[str, List[Tuple[Chain, str]]] = {}
+    for chain, kind in zip(chains, kinds):
+        cards.setdefault(chain.moment.path, []).append((chain, kind))
+    lines = []
+    for group in cards.values():
+        paths = sorted({c.contour.path for c, _ in group}, key=lambda p: order.get(p, len(order)))
+        names = [part_names.get(p) or " → ".join(p) for p in paths]
+        kind_list = list(dict.fromkeys(k for _, k in group))
+        first = group[0][0]
+        words = first.moment.name.moment.replace("-", " ")
+        lines.append(f"For {names_phrase(names)}: {words}, on {' and '.join(kind_list)} — "
+                     f"{POINTER_LINE.format(tag=first.moment.tag, path=first.moment.path)}")
+    return lines
+
+
+def render_chain_pointers(chains: Sequence[Chain], kinds: Sequence[str], fixed: Sequence[PlaybookFile] = (), *,
+                          part_names: Optional[Mapping[Tuple[str, ...], str]] = None) -> str:
     """The pointer block: the fixed event entries, then a line per chain read on its own kind (`kinds` parallel to
     `chains`), then the note and the push once. The ranked-picks header stands once above the chain lines, after the
-    fixed ones, and only when there is a chain."""
+    fixed ones, and only when there is a chain.
+
+    The card form: with `part_names` (contour path -> `part_name`, parent first, then the record's order) and at least
+    one chain on a subproject contour (a path of two parts), one line per card instead (`_card_lines`), the header
+    followed by `RANKED_PICKS_FOR_EACH`. Otherwise the text above, byte for byte."""
     if len(kinds) != len(chains):
         raise ValueError("one input kind per chain")
+    if part_names and any(len(c.contour.path) > 1 for c in chains):
+        card_lines = _card_lines(chains, kinds, part_names)
+        return "\n".join([*render_pointer_lines(fixed), f"{RANKED_PICKS_HEADER} {RANKED_PICKS_FOR_EACH}", *card_lines,
+                          POINTER_NOTE, POINTER_PUSH])
     lines = [
         f"{chain_phrase_with(chain, kind)} — {POINTER_LINE.format(tag=chain.moment.tag, path=chain.moment.path)}"
         for chain, kind in zip(chains, kinds)
