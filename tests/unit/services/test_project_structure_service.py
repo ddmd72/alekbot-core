@@ -25,7 +25,11 @@ async def test_a_proposal_is_stored_with_its_id_its_stay_and_the_digest(oak):
     assert isinstance(payload, StructurePayload) and stored.draft.kind is ProjectDraftKind.SUBPROJECT
     assert [(o.id, o.title, o.template, o.mode) for o in payload.opens] == [("S1", "Garden shed", "goal",
                                                                              "goal-dispatcher")]
-    assert [(m.item, m.target, m.target_heading, m.new_item) for m in payload.moves] == [("T3", "S1", "Notes", "N1")]
+    # The id an item takes in its new place is the fold's (owner decision 2026-12-07): the proposal keeps the item's
+    # own id, where it leaves and lands, and its line as read now.
+    assert [m.model_dump() for m in payload.moves] == [{
+        "item": "T3", "source": "", "target": "S1", "target_heading": "Notes",
+        "line": "T3 · garden shed · topics/garden-shed.md"}]
     assert [(s.item, s.source) for s in payload.stays] == [("RC1", "")]
     assert "goal has no place for recurring checks" in payload.stays[0].reason
     assert payload.children_digest and payload.channel_id == P1
@@ -88,7 +92,11 @@ async def test_a_restructure_opens_closes_with_a_summary_and_replaces_a_part(oak
     assert s1.closed.outcome == "replaced" and s2.id == "S2" and s2.replaces == "S1" and s2.is_open
     assert [e.kind for e in record.structure[-3:]] == [StructureEventKind.OPENED, StructureEventKind.MOVED,
                                                        StructureEventKind.CLOSED]
-    assert "T4" not in oak.topics()
+    # The press records the move; the next fold makes it (owner decision 2026-12-07): T4 is still in the project.
+    moved = record.structure[-2]
+    assert (moved.subproject, moved.item, moved.source, moved.value, moved.proposal) == (
+        "S2", "T4", "", "T4 · gutters · -", stored.code)
+    assert oak.topics() == ["T3", "T4"]
 
 
 async def test_the_close_of_a_part_needs_an_outcome_of_its_type_and_a_whole_summary(oak):
@@ -113,8 +121,12 @@ async def test_the_event_of_a_done_save_carries_the_tree_note(oak):
     event = draft_event(saved.draft, stored.code, DraftEventResult.DONE, saved.outcome.value, "", PACKAGES)
     note = event.structure_note
     assert "Opened S1 · Garden shed (goal, goal-dispatcher): A dry garden shed, felt 10 m2" in note
-    assert f"Its state file is {S1_FILE}." in note
-    assert "Moved T3 from the project to S1 as N1." in note
+    assert (f"Its state file, {S1_FILE}, is written at the project's next fold from its Brief and the items moved "
+            "into it; until then it does not exist yet.") in note
+    assert ("The items listed to move are not moved yet: code moves them when this stretch is folded into the "
+            "project's files, and only then are they in their new places, an item whose section prefix differs "
+            "taking a new id there. Until then each stays in the file that holds it now, under its id") in note
+    assert "To move at the next fold: T3 from the project to S1." in note
     assert "RC1 stays in the project: a goal has no place for recurring checks" in note
     assert "the tree in force" in event.frame()
 

@@ -60,5 +60,5 @@ async def test_the_structure_note_of_a_done_structure_save_travels_with_the_queu
                                                  reply=ProjectReply.of(UIMessage.PROJECT_STRUCTURE_SAVED,
                                                                        project="x", tree="y")))
     event = ProjectDraftEvent.model_validate(queue.created[0]["payload"])
-    assert "Moved T3 from the project to S1 as N1." in event.structure_note
+    assert "To move at the next fold: T3 from the project to S1." in event.structure_note
     assert event.structure_note in event.label()

@@ -181,7 +181,17 @@ async def test_get_project_shows_the_open_parts_as_an_index_and_a_part_or_the_cl
     assert "get_project with the part's `subproject`" in view
     one = await service.project_view(U, PLACE, None, subproject="s1")
     assert one.startswith("Subproject S1 of project") and "Mode history: goal-dispatcher since" in one
+    # The press writes the record only (owner decision 2026-12-07): before a fold, S1 is read from its opening.
+    assert "S1 was opened since the last fold" in one and "Brief (as it was opened):\nPurpose: a dry shed." in one
+    # As the next fold leaves it: S1's file started from its type's skeleton and the Brief it was opened with.
+    from src.domain.subproject_moves import child_skeleton
+    from tests.support.project_management_world import PACKAGES
+    family.world.ws.seed(U, subproject_state_path(SLUG, "S1"), child_skeleton(
+        PACKAGES.type_package("goal").skeleton["state.md"], PACKAGES.compose_child(f"{SLUG}-s1", "goal"),
+        SHED["brief"]))
+    one = await service.project_view(U, PLACE, None, subproject="s1")
     assert "Milestones (S1's state file as it stands now" in one and "Purpose: a dry shed." in one
+    assert "was opened since the last fold" not in one
     by_name = await service.project_view(U, primary(), "garden shed")
     assert by_name.startswith("Subproject S1 of project")
     closed = await service.project_view(U, PLACE, None, subproject="S3")
@@ -274,7 +284,11 @@ async def test_subprojects_lists_the_open_ones_first_then_the_closed_with_their_
     reply = await run(family, "project subprojects")
     assert reply.messages() == (M.PROJECT_SUBPROJECTS_OPEN, M.PROJECT_SUBPROJECTS_CLOSED)
     opened, closed = (fields for _, fields in reply.lines)
-    assert [f["id"] for _, f in opened["parts"].lines] == ["S1", "S2"]
+    # No fold has run since the parts opened (the press writes the record only): each open line is followed by the
+    # Brief its file is written with at the next fold.
+    assert [(m, f["id"]) for m, f in opened["parts"].lines] == [
+        (M.PROJECT_SUBPROJECT_LINE, "S1"), (M.PROJECT_SUBPROJECT_BRIEF_AT_FOLD, "S1"),
+        (M.PROJECT_SUBPROJECT_LINE, "S2"), (M.PROJECT_SUBPROJECT_BRIEF_AT_FOLD, "S2")]
     [(message, line)] = closed["parts"].lines
     assert message is M.PROJECT_SUBPROJECT_CLOSED_LINE
     assert (line["id"], line["title"], line["kind"], line["date"], line["outcome"], line["done"], line["result"],

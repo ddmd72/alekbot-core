@@ -1008,7 +1008,9 @@ async def test_every_field_of_a_subproject_proposal_is_stored_in_its_draft(oak):
             opened["mode"], opened["mode_reason"], opened["brief"]) == (
         "S1", "Garden shed", ["shed"], SUBPROJECT_CALL["description"], "goal", "goal-dispatcher",
         SUBPROJECT_CALL["mode_reason"], SUBPROJECT_CALL["brief"])
-    assert [(m["item"], m["target"], m["new_item"]) for m in draft["payload"]["moves"]] == [("T3", "S1", "N1")]
+    # The id the item takes in S1 is decided at the next fold (owner decision 2026-12-07): the draft holds none.
+    assert draft["payload"]["moves"] == [{"item": "T3", "source": "", "target": "S1", "target_heading": "Notes",
+                                          "line": "T3 · garden shed · topics/garden-shed.md"}]
     assert [item.type for item in response.delivery_items] == [PROJECT_DRAFT_DELIVERY]
     assert llm.unanswered == 0 and llm.pending() == 0
 

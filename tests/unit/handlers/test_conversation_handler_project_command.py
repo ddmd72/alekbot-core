@@ -266,6 +266,10 @@ FIELDS = {
                               "reason": "the way to the roof is not known any more"},
     "SUBPROJECT_RENAME_DRAFT": {"subproject": "S1", "project": "Home at 12 Oak Street (`oak-street`)",
                                 "title": "Tool shed", "aliases": "shed", "reason": "you call it the tool shed now"},
+    # What waits for the next fold (the press writes the record, the fold the files): a part's Brief before its file is
+    # written and an item to move into it, under the part's line of `$project subprojects`.
+    "SUBPROJECT_BRIEF_AT_FOLD": {"id": "S1", "brief": "Purpose: a dry shed. Done when: the roof is on."},
+    "SUBPROJECT_MOVE_AT_FOLD": {"line": "T3 · Shed roof · topics/shed-roof.md", "source": "the project"},
 }
 NEW_KEYS = [m for m in UIMessage if m.name.startswith("PROJECT_") and not m.name.startswith("PROJECT_FOLD_")
             and m is not M.PROJECT_CHANNEL_BINDING_LOCKED]
@@ -355,6 +359,12 @@ PROJECT_SUBPROJECT_KEY_NAMES = {
     "PROJECT_SUBPROJECTS_OPEN", "PROJECT_SUBPROJECTS_NO_OPEN", "PROJECT_SUBPROJECTS_CLOSED",
     "PROJECT_SUBPROJECT_CLOSED_LINE", "PROJECT_SUBPROJECT_MODE_DRAFT", "PROJECT_SUBPROJECT_RENAME_DRAFT",
 }
+# The owner's press writes the record only and the next fold moves the items and writes a new part's file (alek-ops
+# design project_subprojects_cards.md, delta 2026-12-07): the save's line that the items move at the next fold, and
+# under a part's line of `$project subprojects` its Brief before its file is written and each item to move into it.
+PROJECT_AT_FOLD_KEY_NAMES = {
+    "PROJECT_STRUCTURE_MOVES_AT_FOLD", "PROJECT_SUBPROJECT_BRIEF_AT_FOLD", "PROJECT_SUBPROJECT_MOVE_AT_FOLD",
+}
 
 
 def test_the_new_keys_are_the_documented_ones():
@@ -371,8 +381,9 @@ def test_the_new_keys_are_the_documented_ones():
     # PROJECT_TEXT_SAVED_NEXT_FOLD (a Brief save no longer touches the generation's snapshot, so no save waits for a
     # fold: decisions/project_prefix_frozen_per_generation.md, owner rule 2026-12-04); 138 = those 128 plus the 10 keys
     # of a project's mode (RFC D19), pinned by name; 164 = those 138 plus the 13 keys of a change of subprojects and the
-    # 13 of a subproject's own changes and listings, each pinned by name.
-    assert len(NEW_KEYS) == 164
+    # 13 of a subproject's own changes and listings, each pinned by name; 167 = those 164 plus the 3 keys of what waits
+    # for the next fold (the press writes the record only, delta 2026-12-07), pinned by name.
+    assert len(NEW_KEYS) == 167
     assert "PROJECT_NOT_AVAILABLE_YET" not in UIMessage.__members__
     assert "PROJECT_TEXT_SAVED_NEXT_FOLD" not in UIMessage.__members__
     new_names = {m.name for m in NEW_KEYS}
@@ -402,9 +413,12 @@ def test_the_new_keys_are_the_documented_ones():
                | PROJECT_HELP_KEY_NAMES | PROJECT_SPEND_KEY_NAMES | PROJECT_INBOX_KEY_NAMES | PROJECT_MODE_KEY_NAMES)
     assert not PROJECT_STRUCTURE_KEY_NAMES & earlier
     assert not PROJECT_SUBPROJECT_KEY_NAMES & (earlier | PROJECT_STRUCTURE_KEY_NAMES)
+    assert len(PROJECT_AT_FOLD_KEY_NAMES) == 3 and PROJECT_AT_FOLD_KEY_NAMES <= new_names
+    assert not PROJECT_AT_FOLD_KEY_NAMES & (earlier | PROJECT_STRUCTURE_KEY_NAMES | PROJECT_SUBPROJECT_KEY_NAMES)
     assert len(new_names - PROJECT_PROPOSAL_KEY_NAMES - PROJECT_CHANGE_KEY_NAMES - PROJECT_CLOSE_KEY_NAMES
                - PROJECT_NAME_KEY_NAMES - PROJECT_HELP_KEY_NAMES - PROJECT_SPEND_KEY_NAMES - PROJECT_INBOX_KEY_NAMES
-               - PROJECT_MODE_KEY_NAMES - PROJECT_STRUCTURE_KEY_NAMES - PROJECT_SUBPROJECT_KEY_NAMES) == 61
+               - PROJECT_MODE_KEY_NAMES - PROJECT_STRUCTURE_KEY_NAMES - PROJECT_SUBPROJECT_KEY_NAMES
+               - PROJECT_AT_FOLD_KEY_NAMES) == 61
     # The 48th: the notice of an owner turn whose project record could not be read (no model runs). Each locale has its
     # own text, read from the locale module itself so a fallback to English cannot stand in for a missing one.
     from src.locales import en, es, fr, uk
@@ -421,11 +435,11 @@ def test_the_new_keys_are_the_documented_ones():
                for mod in (en, uk, fr, es))
     assert {m.name for m in PROPOSAL_KEYS} == PROJECT_PROPOSAL_KEY_NAMES
     # The 22 change keys, the 14 close keys, the 4 name keys, the 2 help keys, the 2 spend keys, the inbox key and the
-    # 10 mode keys: each present in every locale module itself, and each formats there with its documented fields
-    # (FIELDS) leaving no placeholder.
+    # 10 mode keys and the 3 keys of what waits for the next fold: each present in every locale module itself, and
+    # each formats there with its documented fields (FIELDS) leaving no placeholder.
     for name in sorted(PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES | PROJECT_NAME_KEY_NAMES
                        | PROJECT_HELP_KEY_NAMES | PROJECT_SPEND_KEY_NAMES | PROJECT_INBOX_KEY_NAMES
-                       | PROJECT_MODE_KEY_NAMES):
+                       | PROJECT_MODE_KEY_NAMES | PROJECT_AT_FOLD_KEY_NAMES):
         for mod in (en, uk, fr, es):
             raw = mod.UI_STRINGS.get(UIMessage[name].value)
             assert raw, (name, mod.__name__)

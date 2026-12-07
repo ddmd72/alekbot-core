@@ -103,7 +103,9 @@ async def test_the_project_drafts_are_one_store_one_save_and_one_drafter_over_th
     structure = app.container.project_structure
     assert structure is not None and structure._manager is manager
     assert structure._store is app.projects.store and structure._drafts is texts._drafts
-    assert structure._workspace is app.container.workspace_service
+    # The save writes the record only and the next fold writes the files (owner decision 2026-12-07): the structure
+    # service holds no workspace writer, only the store it reads the live files from when it plans the moves.
+    assert not hasattr(structure, "_workspace")
     assert structure._workspace_store is app.container.workspace_store
     assert app.coordinator.agents["projects_agent_u1"]._structure is structure
     assert drafts._appliers == {ProjectDraftKind.BRIEF: texts, ProjectDraftKind.RULES: texts,
