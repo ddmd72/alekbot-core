@@ -366,7 +366,7 @@ def test_a_family_with_two_children_and_three_events_round_trips():
               StructureEvent(kind=StructureEventKind.OPENED, subproject="S2", at=T0, proposal="K7",
                              value="goal-shaping"),
               StructureEvent(kind=StructureEventKind.MOVED, subproject="S1", at=T0, proposal="K7", item="T3",
-                             new_item="N4", source="")]
+                             source="")]
     project = _project(slug="oak-street", template="area",
                        modes=[ProjectModeEntry(mode="area-standard", since=T0, generation=0)],
                        subprojects=[shed, garden], structure=events,

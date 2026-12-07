@@ -1591,7 +1591,7 @@ def _child(sid: str, title: str, purpose: str, mode: str) -> Subproject:
 
 def _open(*children: Subproject, proposal: str = "K7") -> StructureChange:
     events = tuple(StructureEvent(kind=StructureEventKind.OPENED, subproject=c.id, at=T1, proposal=proposal,
-                                  value=c.mode) for c in children)
+                                  value=c.mode, title=c.title, template=c.template) for c in children)
     return StructureChange(opens=children, closes={}, modes={}, names={}, events=events, proposal=proposal,
                            expected_digest=None)
 

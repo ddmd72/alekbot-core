@@ -165,38 +165,32 @@ def _event(kind: StructureEventKind, subproject: str = "S1", proposal="K7", **ov
     return StructureEvent(kind=kind, subproject=subproject, at=T0, proposal=proposal, **over)
 
 
-CHILDREN = {
-    "S1": _child("S1"),
-    "S2": _child("S2", title="Kitchen garden", modes=[_mode("goal-shaping")], replaces="S1"),
-    "S3": _child("S3", title="Roof leak over Ana's room", template="case", modes=[]),
-}
-
-
-@pytest.mark.parametrize("event, line", [
-    (_event(StructureEventKind.OPENED, value="goal-dispatcher"),
+@pytest.mark.parametrize("event, outcome, line", [
+    (_event(StructureEventKind.OPENED, value="goal-dispatcher", title="Garden shed", template="goal"), {},
      "S1 opened: Garden shed (goal, goal-dispatcher), confirmed by the owner's press of a proposal"),
-    (_event(StructureEventKind.OPENED, "S2", value="goal-shaping"),
+    (_event(StructureEventKind.OPENED, "S2", value="goal-shaping", title="Kitchen garden", template="goal",
+            replaces="S1"), {},
      "S2 opened: Kitchen garden (goal, goal-shaping), replacing S1, confirmed by the owner's press of a proposal"),
-    (_event(StructureEventKind.OPENED, "S3", proposal=None),
+    (_event(StructureEventKind.OPENED, "S3", proposal=None, title="Roof leak over Ana's room", template="case"), {},
      "S3 opened: Roof leak over Ana's room (case), confirmed by the owner's command"),
-    (_event(StructureEventKind.MODE, value="goal-engineer", previous="goal-dispatcher"),
+    (_event(StructureEventKind.MODE, value="goal-engineer", previous="goal-dispatcher"), {},
      "S1 goal-engineer (was goal-dispatcher), confirmed by the owner's press of a proposal"),
-    (_event(StructureEventKind.MODE, proposal=None, value="goal-engineer", previous="goal-dispatcher"),
+    (_event(StructureEventKind.MODE, proposal=None, value="goal-engineer", previous="goal-dispatcher"), {},
      "S1 goal-engineer (was goal-dispatcher), confirmed by the owner's command"),
-    (_event(StructureEventKind.CLOSED, value="reached"),
+    (_event(StructureEventKind.CLOSED, value="reached"), {},
      "S1 closed as reached, confirmed by the owner's press of a proposal"),
-    (_event(StructureEventKind.RENAMED, proposal=None, previous="Shed"),
+    (_event(StructureEventKind.RENAMED, proposal=None, value="Garden shed", previous="Shed"), {},
      "S1 renamed Garden shed (was Shed), confirmed by the owner's command"),
-    (_event(StructureEventKind.MOVED, item="T3", new_item="N4", source=""),
+    (_event(StructureEventKind.MOVED, item="T3", source=""), {"new_item": "N4"},
      "T3 moved from the project to S1 as N4, confirmed by the owner's press of a proposal"),
-    (_event(StructureEventKind.MOVED, "", item="M2", new_item="M2", source="S2"),
+    (_event(StructureEventKind.MOVED, "", item="M2", source="S2"), {"new_item": "M2"},
      "M2 moved from S2 to the project, confirmed by the owner's press of a proposal"),
 ])
-def test_structure_line_for_each_kind(event, line):
-    assert structure_line(event, CHILDREN) == line
-    assert "K7" not in structure_line(event, CHILDREN)        # no draft code: the owner may be quoted the line
+def test_structure_line_for_each_kind(event, outcome, line):
+    assert structure_line(event, **outcome) == line
+    assert "K7" not in structure_line(event, **outcome)        # no draft code: the owner may be quoted the line
 
 
 def test_a_moved_line_starts_with_the_id_that_left():
-    event = _event(StructureEventKind.MOVED, "S2", item="T3", new_item="N1", source="S1")
-    assert structure_line(event, CHILDREN).split()[0] == "T3"
+    event = _event(StructureEventKind.MOVED, "S2", item="T3", source="S1")
+    assert structure_line(event, new_item="N1").split()[0] == "T3"

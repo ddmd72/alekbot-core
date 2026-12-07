@@ -54,8 +54,8 @@ async def test_the_structure_note_of_a_done_structure_save_travels_with_the_queu
     sender, queue = _sender()
     structure = draft(ProjectDraftKind.RESTRUCTURE)
     structure = structure.model_copy(update={"payload": StructurePayload(
-        moves=[MoveSpec(item="T3", source="", target="S1", target_heading="Notes", new_item="N1", line="T3 · a · -",
-                        line_digest="d")], children_digest="0", channel_id="C0SHED1", origin=HERE)})
+        moves=[MoveSpec(item="T3", source="", target="S1", target_heading="Notes", line="T3 · a · -")],
+        children_digest="0", channel_id="C0SHED1", origin=HERE)})
     await sender.saved("ab12", ProjectDraftSaved(outcome=SaveOutcome.APPLIED, draft=structure,
                                                  reply=ProjectReply.of(UIMessage.PROJECT_STRUCTURE_SAVED,
                                                                        project="x", tree="y")))

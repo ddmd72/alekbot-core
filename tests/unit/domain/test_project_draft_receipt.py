@@ -466,8 +466,8 @@ def _structure(kind: ProjectDraftKind = ProjectDraftKind.RESTRUCTURE) -> Project
                         brief="Purpose: a dry shed.", replaces=None)],
         closes=[CloseSpec(id="S2", outcome="dropped", summary=SubprojectSummary(
             done="Two beds dug.", result="Soil tested.", ending="The family chose another plan."))],
-        moves=[MoveSpec(item="T3", source="", target="S1", target_heading="Notes", new_item="N1",
-                        line="T3 · garden shed · topics/garden-shed.md", line_digest="d")],
+        moves=[MoveSpec(item="T3", source="", target="S1", target_heading="Notes",
+                        line="T3 · garden shed · topics/garden-shed.md")],
         stays=[StaySpec(item="RC1", source="", reason="a goal has no place for recurring checks")],
         children_digest="x", channel_id="C0PROJ1", origin="slack:C0PROJ1")
     return ProjectDraft(user_id="u1", slug="oak-street", kind=kind, origin=DraftOrigin.MODEL,

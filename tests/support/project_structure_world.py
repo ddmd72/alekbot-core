@@ -28,7 +28,7 @@ class Oak:
         self.world = world
         self.codes = [f"k7{i:02d}" for i in range(1, 30)]
         self.service = ProjectStructureService(
-            store=world.store, packages=PACKAGES, drafts=world.drafts, workspace=world.commands._workspace,
+            store=world.store, packages=PACKAGES, drafts=world.drafts,
             workspace_store=world.ws, manager=world.service,
             clock=lambda: datetime(2026, 12, 8, 9, 0, tzinfo=timezone.utc))
         kinds = (ProjectDraftKind.SUBPROJECT, ProjectDraftKind.RESTRUCTURE, ProjectDraftKind.CLOSE_SUBPROJECT)

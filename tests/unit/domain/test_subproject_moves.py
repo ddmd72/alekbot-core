@@ -4,7 +4,6 @@ from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROO
 from src.domain.project_fold import item_lines
 from src.domain.subproject_moves import (
     MOVE_HOMES,
-    apply_moves,
     child_skeleton,
     family_free_ids,
     moved_line,
@@ -36,7 +35,7 @@ FREE = family_free_ids(TEMPLATES, TEXTS, "")
 
 
 def _plan(*requested, texts=None):
-    return plan_moves(texts or TEXTS, TEMPLATES, list(requested), FREE)
+    return plan_moves(texts or TEXTS, TEMPLATES, list(requested))
 
 
 def test_the_table_pairs_topics_with_notes_ideas_with_parked_and_agenda_with_agenda():

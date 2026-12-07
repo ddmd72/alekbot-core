@@ -102,8 +102,8 @@ STRUCTURE = {
                "template": "goal", "mode": "goal-shaping", "mode_reason": "the result is not yet checkable",
                "brief": "Purpose: beds for radishes, lettuce and peas", "replaces": None}],
     "closes": [SHED_CLOSE],
-    "moves": [{"item": "T3", "source": "", "target": "S2", "target_heading": "Next step", "new_item": "N4",
-               "line": "- T3 measure the lawn", "line_digest": "d41d8cd9"}],
+    "moves": [{"item": "T3", "source": "", "target": "S2", "target_heading": "Next step",
+               "line": "- T3 measure the lawn"}],
     "stays": [{"item": "C2", "source": "", "reason": "a recurring check has no place in a goal"}],
     "children_digest": "c0ffee", "channel_id": "C0PROJ1", "origin": "slack:C0PROJ1",
 }

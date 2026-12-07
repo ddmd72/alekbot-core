@@ -1522,9 +1522,9 @@ def _opened(child: Subproject, proposal: str | None = "K7") -> StructureEvent:
                           value=child.mode)
 
 
-def _open(*children: Subproject, proposal: str | None = "K7", digest: str | None = None, moves: bool = False):
+def _open(*children: Subproject, proposal: str | None = "K7", digest: str | None = None):
     return StructureChange(opens=children, closes={}, modes={}, names={}, proposal=proposal, expected_digest=digest,
-                           events=tuple(_opened(c, proposal) for c in children), moves=moves)
+                           events=tuple(_opened(c, proposal) for c in children))
 
 
 def _mode_change(sid: str, mode: str, expected: str | None) -> StructureChange:
