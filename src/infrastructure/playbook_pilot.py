@@ -38,7 +38,7 @@ from ..domain.playbook import (
 from ..domain.moment_cut import Contour
 from ..domain.moment_cut import Chain
 from ..domain.moment_pointer import render_chain_pointers
-from ..domain.moment_vocabulary import ContourType
+from ..domain.moment_vocabulary import MODE_DIMENSION, ContourType
 from ..domain.ranking import ConversationTurn
 from ..domain.result_nature import ResultNature
 from ..domain.run_inputs import InputShape, RunInput
@@ -80,6 +80,7 @@ class _Shared:
     seen_generation: Dict[Tuple[str, str], int] = field(default_factory=dict)
     last_reply: Dict[Tuple[str, str], str] = field(default_factory=dict)
     no_description: Set[Tuple[str, str]] = field(default_factory=set)   # projects already logged as undescribed
+    no_mode: Set[Tuple[str, str]] = field(default_factory=set)   # mode-having projects already logged as unmigrated
 
 
 def _input_label(piece: RunInput) -> str:
@@ -144,12 +145,13 @@ class PlaybookPilot:
 
     async def begin(self, *, user_id: str, slug: str, project_type: str, generation: int, run_origin: str,
                     owner_turn: bool, title: Optional[str] = None,
-                    description: Optional[str] = None) -> PlaybookTrace:
+                    description: Optional[str] = None, mode: Optional[str] = None) -> PlaybookTrace:
         """The turn's trace, with the code events it sees and their pointers (U8); `title` and `description` are the
-        project's owner-saved names, which name and describe its contour to the ranker."""
+        project's owner-saved names, which name and describe its contour to the ranker; `mode` is the mode in force now
+        (the record's current one), which the contour carries so `_for_<mode>` moments reach the run."""
         trace = PlaybookTrace(at=self._clock(), user_id=user_id, slug=slug, project_type=project_type,
                               generation=generation, run_origin=run_origin, owner_turn=owner_turn,
-                              title=title, description=description)
+                              title=title, description=description, mode=mode)
         async with self._shared.lock:
             seen = self._shared.seen_generation.get((user_id, slug))
         events: List[PlaybookEvent] = []
@@ -324,7 +326,7 @@ class PlaybookPilot:
             logger.warning("[PlaybookPilot] project type %r is no contour type; nothing ranked project=%s",
                            trace.project_type, trace.slug)
             return None
-        return Contour(path=(trace.title or trace.slug,), type=kind)
+        return Contour(path=(trace.title or trace.slug,), type=kind, mode=trace.mode)
 
     @staticmethod
     def _states(trace: PlaybookTrace, contour: Contour) -> Dict[Tuple[str, ...], ContourState]:
@@ -346,6 +348,13 @@ class PlaybookPilot:
                 self._shared.no_description.add((trace.user_id, trace.slug))
             if first:
                 logger.info("[PlaybookPilot] no description project=%s: ranking on its type alone", trace.slug)
+        if trace.mode is None and contour.type.value in MODE_DIMENSION.groups:
+            async with self._shared.lock:
+                first_unmoded = (trace.user_id, trace.slug) not in self._shared.no_mode
+                self._shared.no_mode.add((trace.user_id, trace.slug))
+            if first_unmoded:
+                logger.info("[PlaybookPilot] no mode project=%s: an unmigrated record; only moments open to every %s "
+                            "mode reach it", trace.slug, contour.type.value)
         async with self._shared.lock:
             last_reply = self._shared.last_reply.get((trace.user_id, trace.slug), "")
         history = [ConversationTurn(user=t.owner_text, reply=t.answer) for t in await self._history(trace)]

@@ -215,6 +215,26 @@ rule lines for the fold and the checks the fold must pass. There are two:
 
 Types and modules are not built ahead of use; a further one is added only when a real project needs it.
 
+## Modes
+
+A goal or an area also has a mode: how the work on it is run right now. A goal is in one of four modes: shaping (its
+result cannot yet be stated as something you could check, so the work is making it clear), mapping (the result is
+clear, the way to it is not), engineer (the way is known and the work builds it) and dispatcher (the work hands out
+the pieces and tracks them). An area is in standard mode when you keep a standard there that can be checked, or in
+topic mode when you follow a subject with no standard to keep. The assistant leads the project by guidance written for
+the mode in force, so a mode the work has outgrown leads it the wrong way.
+
+A project is created with a mode: you type the mode in place of the type (the mode's name starts with the type's), or
+the assistant proposes one with the rest of the setup. When you cannot yet say what the finished result looks like, the
+goal starts in shaping. Later the assistant proposes a change when the work shows the mode no longer fits, with a
+reason and a button, and you can also type the project command with the word for the mode and the new mode in the
+project's channel. Your press or your command is the confirmation. A change keeps everything else: the files, the
+conversation and the other settings stay, and no new session generation starts. The projects before modes existed show
+"none yet" until you set one. The project's status, its view and the help page show the mode in force.
+
+Every change is kept, never overwritten: the project holds the list of modes it has been in, and the next fold writes
+one line about each change into the project's log.
+
 ## The fold
 
 The fold runs after up to about two hours of the owner's silence (just before the provider's cache of the last turn

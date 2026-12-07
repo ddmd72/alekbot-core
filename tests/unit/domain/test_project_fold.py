@@ -1734,3 +1734,23 @@ def test_the_awaiting_answers_outcomes_never_enter_the_files():
     assert (swept.state_text, swept.log_lines, swept.registry_texts, swept.appends, swept.status) == (
         plain.state_text, plain.log_lines, plain.registry_texts, plain.appends, plain.status)
     assert "felt" not in swept.state_text and not any("felt" in line for line in swept.log_lines)
+
+
+# --- the [mode] lines: code's, one per confirmed mode change ---------------------------------------------------------
+
+MODE_TEXT = "goal-dispatcher (was goal-shaping), confirmed by the owner's press of proposal K7"
+
+
+def test_a_mode_line_is_written_after_the_folds_own_lines_though_the_template_lacks_the_tag():
+    assert "mode" not in TEMPLATE.log_tags
+    result = apply_fold(STATE, parse_fold_output(json.dumps(_fold_today())), TEMPLATE, SESSION, FOLD_DAY,
+                        mode_lines=[(FOLD_DAY, MODE_TEXT)])
+    assert result.ok, result.violations
+    assert result.log_lines == (TODAY_LOG, f"- 2026-12-01 [mode] {MODE_TEXT}")
+
+
+def test_a_model_log_line_tagged_mode_is_refused():
+    fold = _fold_today(log=[TODAY_LOG, "- 2026-12-01 [mode] goal-dispatcher"])
+    result = apply_fold(STATE, parse_fold_output(json.dumps(fold)), TEMPLATE, SESSION, FOLD_DAY)
+    assert FoldCheck.LOG_RETIRED_BY_MODEL in {v.check for v in result.violations}
+    assert any("[mode] lines are written by code" in v.detail for v in result.violations)

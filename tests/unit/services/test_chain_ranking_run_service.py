@@ -358,3 +358,16 @@ async def test_a_piece_failing_only_on_the_primary_goes_to_the_fallback_and_the_
 def test_a_fallback_without_its_cutoff_is_refused():
     with pytest.raises(ValueError, match="fallback_cutoff"):
         ChainRankingService(FakeRanker(), load_moment_playbook(OWNER_ONLY), CUTOFF, fallback=FakeRanker())
+
+
+
+async def test_a_contour_with_a_mode_gets_the_role_that_explains_the_mode():
+    """Only a request where some part has a mode reads the mode sentence; the S1 test above keeps the rest."""
+    from src.domain.chain_ranking_texts import role_text
+    ranker = FakeRanker()
+    moded = Contour(path=SHED.path, type=ContourType.GOAL, mode="goal-dispatcher")
+    await _owner_only(_service(ranker, FILES, Cutoff(2, 0.5, 2)), contours=(moded, CAR))
+    request = ranker.calls[0][2]
+    assert request.context[0].text == role_text(InputShape.OWNER_TEXT, open_turn=False, alongside=False,
+                                                with_mode=True)
+    assert request.context[0].text != ROLE_TEXT

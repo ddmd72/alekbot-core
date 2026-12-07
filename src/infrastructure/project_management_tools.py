@@ -29,6 +29,7 @@ Public interface:
     make_propose_model_handler(propose) / make_propose_unbind_handler(propose)
     build_propose_close_declaration(place_kind) / make_propose_close_handler(propose)
     build_propose_rename_declaration(place_kind) / make_propose_rename_handler(propose)
+    build_propose_mode_declaration(modes) / make_propose_mode_handler(propose)
     build_send_to_project_inbox_declaration(place_kind) / make_send_to_project_inbox_handler(send)
     build_withdraw_inbox_item_declaration() / make_withdraw_inbox_item_handler(withdraw)
 
@@ -52,6 +53,7 @@ from ..domain.project_management_texts import (
     LIST_PROJECTS_TOOL,
     PROPOSE_BIND_TOOL,
     PROPOSE_CLOSE_TOOL,
+    PROPOSE_MODE_TOOL,
     PROPOSE_MODEL_TOOL,
     PROPOSE_MODULE_ATTACH_TOOL,
     PROPOSE_MODULE_DETACH_TOOL,
@@ -78,6 +80,14 @@ Withdraw = Callable[[str, str], Awaitable[str]]                   # (project, it
 
 _REASON = (f"At most {REASON_MAX_CHARS} characters, in the owner's response language (the output-language rule of your "
            "instructions), whatever language the instruction came in: he reads it next to the proposal.")
+_MODE = ("The mode the project starts in. A mode says how the project's work is run now, and the model that leads the "
+         "project is pointed to the playbook entries written for the mode in force, so it shapes the work from the "
+         "first session on. Each mode belongs to one type (its value starts with the type's name): choose it together "
+         "with the type, by the tests the catalogue gives for that type's modes, read against the owner's words. A goal "
+         "whose result he cannot yet state as something he could check without you starts in goal-shaping, or in "
+         "goal-mapping when the way to the result is unknown too, because dispatcher and engineer plan toward a result "
+         "that can be checked. Choose what fits the work as it stands now: when the work moves on, the mode is changed "
+         "by a proposal of its own.")
 _NAMED = ("The project's name exactly as the owner said it, in his words and his script: its title, one of its "
           "aliases, or its id. Do not translate or transliterate it into an id: code compares his words with every "
           "name of every project of his, and only an exact name finds one. When none matches, the result says so and, "
@@ -151,9 +161,10 @@ def build_list_projects_declaration(place_kind: Optional[ProjectPlaceKind] = Non
 
 
 def build_propose_new_project_declaration(place_kind: ProjectPlaceKind, types: Sequence[str], modules: Sequence[str],
-                                          providers: Sequence[str], efforts: Sequence[str]) -> Dict[str, Any]:
+                                          providers: Sequence[str], efforts: Sequence[str],
+                                          modes: Sequence[str] = ()) -> Dict[str, Any]:
     """`types`, `modules`, `providers` and `efforts` are the built types, the built modules, the providers Smart runs on
-    here and the thinking efforts it takes."""
+    here and the thinking efforts it takes; `modes` the modes of the built types."""
     where = ("It is proposed with this channel as the project's workroom: the owner's click creates the project and "
              "binds this channel to it." if place_kind is ProjectPlaceKind.UNBOUND else
              "It is proposed without a channel: the owner's click creates the project, and he binds it later by "
@@ -211,6 +222,11 @@ def build_propose_new_project_declaration(place_kind: ProjectPlaceKind, types: S
                     "How hard the model thinks before answering: more effort is slower and costs more output. The "
                     "main setting's effort (in the cost table) is the starting point; left out, the provider's "
                     "default applies.")},
+                "mode": {"type": "string", "enum": list(modes), "description": _MODE},
+                "mode_reason": {"type": "string", "description": (
+                    "Why this mode fits the work as the owner describes it now: for a goal, how clear its result and "
+                    "the way to it are in his words; for an area, whether he keeps a standard or follows a topic. "
+                    + _REASON)},
                 "type_reason": {"type": "string", "description": "Why this type fits the work. " + _REASON},
                 "modules_reason": {"type": "string", "description": (
                     "Why these modules, or why none is needed yet. " + _REASON)},
@@ -218,8 +234,8 @@ def build_propose_new_project_declaration(place_kind: ProjectPlaceKind, types: S
                     "Why this model for this work, against the owner's main setting: what the work needs and what "
                     "it costs. " + _REASON)},
             },
-            "required": ["slug", "title", "description", "project_type", "modules", "brief", "provider", "tier",
-                         "type_reason", "modules_reason", "model_reason"],
+            "required": ["slug", "title", "description", "project_type", "mode", "modules", "brief", "provider",
+                         "tier", "type_reason", "mode_reason", "modules_reason", "model_reason"],
         },
     }
 
@@ -430,6 +446,38 @@ def build_propose_rename_declaration(place_kind: ProjectPlaceKind) -> Dict[str, 
     }
 
 
+def build_propose_mode_declaration(modes: Sequence[str]) -> Dict[str, Any]:
+    """`modes` are the modes of the built types; the project's own type is read with get_project."""
+    return {
+        "name": PROPOSE_MODE_TOOL,
+        "description": (
+            "Proposes running this channel's project in another mode from now on. A mode says how the project's work "
+            "is run, and the model that leads the project is pointed to the playbook entries written for the mode in "
+            "force, so a mode the work has outgrown keeps leading it the wrong way. Propose a change when the owner asks "
+            "for one, or when the work's signs show the mode in force no longer fits: a goal whose result is now stated "
+            "with how it will be judged, a way to it that has proven out or failed, an area that took up or dropped a "
+            "standard. That second kind of change comes from the leading model's reading, passed on in the "
+            "orchestrator's instruction, not from the owner's words, so the reason states it as that reading, for him "
+            "to judge at the press. Read the project "
+            "with get_project first: its type, the mode in force and its mode history. The mode is one of that type's "
+            "modes, and a goal moves to dispatcher or engineer only once its result is written as something the owner "
+            "could check without you. It changes nothing by itself: code checks the mode against the project's type "
+            "and stores the proposal, posted to the owner after your answer with a button. His press appends the mode "
+            "to the project's mode history and changes nothing else: its files, its conversation and its other "
+            "settings stay. A proposal he passed over is his answer, and the same one made again here before the "
+            "project's next fold is refused."),
+        "parameters": {"type": "object", "properties": {
+            "mode": {"type": "string", "enum": list(modes), "description": (
+                "The mode the project runs in from the owner's press on: one of its type's modes, not the one in "
+                "force.")},
+            "reason": {"type": "string", "description": (
+                "What in the work shows that this mode now fits better than the one in force, in one or two sentences "
+                "the owner reads next to the button; for a project with no mode yet, why this mode fits its work. "
+                + _REASON)},
+        }, "required": ["mode", "reason"]},
+    }
+
+
 def build_propose_bind_declaration() -> Dict[str, Any]:
     return {
         "name": PROPOSE_BIND_TOOL,
@@ -592,7 +640,8 @@ async def _read(tool_call: ToolCall, read: Callable[[], Awaitable[str]]) -> Tool
 def make_propose_new_project_handler(propose: ProposeNew) -> LocalToolHandler:
     async def handle(tool_call: ToolCall) -> ToolResult:
         args = tool_call.args or {}
-        texts = ("slug", "project_type", "brief", "provider", "tier", "type_reason", "modules_reason", "model_reason")
+        texts = ("slug", "project_type", "mode", "brief", "provider", "tier", "type_reason", "mode_reason",
+                 "modules_reason", "model_reason")
         if not all(isinstance(args.get(k), str) for k in texts) or not isinstance(args.get("modules"), list):
             return _rejected(tool_call, f"{', '.join(texts)} must be text and modules a list")
         effort = args.get("thinking_effort")
@@ -680,11 +729,13 @@ _CHANGE_DONE = {
     PROPOSE_UNBIND_TOOL: "unbind this channel",
     PROPOSE_CLOSE_TOOL: "close the project",
     PROPOSE_RENAME_TOOL: "give it a new title, aliases or description",
+    PROPOSE_MODE_TOOL: "run it in another mode",
 }
 _CHANGE_TEXTS: Dict[str, Tuple[str, ...]] = {
     PROPOSE_MODULE_ATTACH_TOOL: ("reason",), PROPOSE_MODULE_DETACH_TOOL: ("module", "reason"),
     PROPOSE_MODEL_TOOL: ("provider", "tier", "reason", "trade_off"), PROPOSE_UNBIND_TOOL: ("reason",),
     PROPOSE_CLOSE_TOOL: ("outcome", "reason"), PROPOSE_RENAME_TOOL: ("title", "reason"),
+    PROPOSE_MODE_TOOL: ("mode", "reason"),
 }
 
 
@@ -754,13 +805,18 @@ def make_propose_rename_handler(propose: ProposeChange) -> LocalToolHandler:
     return _change_handler(propose)
 
 
+def make_propose_mode_handler(propose: ProposeChange) -> LocalToolHandler:
+    return _change_handler(propose)
+
+
 def _rejected(tool_call: ToolCall, line: str) -> ToolResult:
     return ToolResult(name=tool_call.name,
                       result_str=f"Tool note: proposal refused — {line}. Nothing was stored.", failed=True)
 
 
 def declarations(place_kind: ProjectPlaceKind, types: Sequence[str], modules: Sequence[str],
-                 providers: Sequence[str], efforts: Sequence[str], *, proposals: bool = True) -> List[Dict[str, Any]]:
+                 providers: Sequence[str], efforts: Sequence[str], *, proposals: bool = True,
+                 modes: Sequence[str] = ()) -> List[Dict[str, Any]]:
     """The tools of a place: both reads everywhere a chat is (on a call and in a background run the list only); a new
     project in an unbound channel and the main chat; a bind in an unbound channel only; the changes of a project in
     its own channel only; a close and a rename in a project's channel and in the main chat; then the inbox: a send
@@ -778,12 +834,13 @@ def declarations(place_kind: ProjectPlaceKind, types: Sequence[str], modules: Se
         return tools
     tools = [build_get_project_declaration(place_kind), build_list_projects_declaration()]
     if place_kind in (ProjectPlaceKind.UNBOUND, ProjectPlaceKind.PRIMARY):
-        tools.append(build_propose_new_project_declaration(place_kind, types, modules, providers, efforts))
+        tools.append(build_propose_new_project_declaration(place_kind, types, modules, providers, efforts, modes))
     if place_kind is ProjectPlaceKind.UNBOUND:
         tools.append(build_propose_bind_declaration())
     if place_kind is ProjectPlaceKind.PROJECT:
         tools.extend([build_propose_module_attach_declaration(modules), build_propose_module_detach_declaration(),
-                      build_propose_model_declaration(providers, efforts), build_propose_unbind_declaration()])
+                      build_propose_model_declaration(providers, efforts), build_propose_mode_declaration(modes),
+                      build_propose_unbind_declaration()])
     if place_kind in (ProjectPlaceKind.PROJECT, ProjectPlaceKind.PRIMARY):
         tools.extend([build_propose_close_declaration(place_kind), build_propose_rename_declaration(place_kind)])
         tools.extend([build_send_to_project_inbox_declaration(place_kind), build_withdraw_inbox_item_declaration()])

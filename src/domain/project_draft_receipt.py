@@ -3,7 +3,7 @@
 Shared by every kind: the delivery item type, the Save button (`PROJECT_DRAFT_SAVE_KIND`, one binding for every
 kind), the command and the answers of a save. Kind-specific: the notice `render` builds and the button's label
 (`button_label`): for the owner-text kinds (`brief`, `rules`) the text as the file and «Save»; for a new project
-(`create`) its Brief as the file, then its name, type, modules and model each with the reason, the model with its cost
+(`create`) its Brief as the file, then its name, type, mode, modules and model each with the reason, the model with its cost
 class and its ratio to the owner's main setting, its other names and its description, and «Create project here» or
 «Create without a channel»; for a bind (`bind`) no file, the project and the reason, and «Bind here». The changes of a
 project have no file either: a module attached (`attach`, «Add module»), a module removed with what stays and what goes
@@ -11,7 +11,7 @@ project have no file either: a module attached (`attach`, «Add module»), a mod
 «Switch», and «Switch and start fresh» when the proposal offers it: a second option on the same message, `option_id`),
 the channel unbound (`unbind`, «Unbind»), the project closed with its outcome and what stays and what changes
 (`archive`, «Close project»), its new title and aliases with what stays, and its new description when the proposal
-changes it (`rename`, «Rename»); a bind of a closed project is shown as its reopen («Reopen here»). A notice names the project as the owner knows it: its title, then its id (`display_name`). Every kind but the owner texts answers its own save (the
+changes it (`rename`, «Rename»), the mode the work runs in from now on (`mode`, «Set mode»); a bind of a closed project is shown as its reopen («Reopen here»). A notice names the project as the owner knows it: its title, then its id (`display_name`). Every kind but the owner texts answers its own save (the
 `$project` replies of what it did) and carries that answer on the save's result or on its refusal (`saved_answer`,
 `refusal_answer`).
 
@@ -65,6 +65,7 @@ from .project_owner_text import OwnerTextPayload
 from .project_proposal import (
     ArchivePayload,
     BindPayload,
+    ModePayload,
     ModelPayload,
     ModulePayload,
     NewProjectPayload,
@@ -113,6 +114,7 @@ def draft_data(draft: ProjectDraft, code: str, heading: str = "") -> Dict[str, A
                     cost_class=payload.cost_class, ratio=payload.ratio, type_reason=payload.type_reason,
                     modules_reason=payload.modules_reason, model_reason=payload.model_reason,
                     channel=payload.channel is not None, **({"aliases": list(payload.aliases)} if payload.aliases else {}),
+                    **({"mode": payload.mode, "mode_reason": payload.mode_reason or ""} if payload.mode else {}),
                     **({"description": payload.description} if payload.description else {}))
     elif isinstance(payload, ModulePayload):
         data.update(text="", module=render_module(payload.module), files=list(payload.files),
@@ -121,6 +123,8 @@ def draft_data(draft: ProjectDraft, code: str, heading: str = "") -> Dict[str, A
         data.update(text="", model=render_model(payload.execution), current=render_model(payload.previous),
                     cost_class=payload.cost_class, ratio=payload.ratio, trade_off=payload.trade_off,
                     fresh=payload.fresh_offered)
+    elif isinstance(payload, ModePayload):
+        data.update(text="", channel=True, mode=payload.mode, current=payload.previous or "")
     elif isinstance(payload, BindPayload):
         data.update(text="", channel=True, reopens=payload.reopens)
     elif isinstance(payload, UnbindPayload):
@@ -167,6 +171,9 @@ def _render_create(data: Mapping[str, Any], strings: Strings) -> LiteralNotice:
     lines: List[str] = [
         strings(UIMessage.PROJECT_NEW_TYPE_LINE).format(type=str(data.get("project_type") or ""),
                                                         reason=str(data.get("type_reason") or "")),
+        *([strings(UIMessage.PROJECT_NEW_MODE_LINE).format(mode=str(data["mode"]),
+                                                           reason=str(data.get("mode_reason") or ""))]
+          if data.get("mode") else []),
         strings(UIMessage.PROJECT_NEW_MODULES_LINE).format(modules=modules,
                                                            reason=str(data.get("modules_reason") or "")),
         strings(UIMessage.PROJECT_NEW_MODEL_LINE).format(
@@ -229,6 +236,13 @@ def _render_change(data: Mapping[str, Any], strings: Strings) -> LiteralNotice:
                         trade_off=str(data.get("trade_off") or ""), **fields)
     if kind == ProjectDraftKind.ARCHIVE.value:
         return _no_file(strings(UIMessage.PROJECT_CLOSE_DRAFT), **fields)
+    if kind == ProjectDraftKind.MODE.value:
+        # One text per case: a change from the mode in force, or the first mode of a project made before modes.
+        current = str(data.get("current") or "")
+        if not current:
+            return _no_file(strings(UIMessage.PROJECT_MODE_DRAFT_FIRST), mode=str(data.get("mode") or ""), **fields)
+        return _no_file(strings(UIMessage.PROJECT_MODE_DRAFT), mode=str(data.get("mode") or ""), current=current,
+                        **fields)
     if kind == ProjectDraftKind.RENAME.value:
         aliases = ", ".join(str(a) for a in data.get("aliases") or []) or strings(UIMessage.PROJECT_NEW_MODULES_NONE)
         # The new description, when the proposal changes it, follows the new names, before what stays.
@@ -240,7 +254,8 @@ def _render_change(data: Mapping[str, Any], strings: Strings) -> LiteralNotice:
 
 _CHANGES: FrozenSet[str] = frozenset(k.value for k in (ProjectDraftKind.ATTACH, ProjectDraftKind.DETACH,
                                                         ProjectDraftKind.MODEL, ProjectDraftKind.UNBIND,
-                                                        ProjectDraftKind.ARCHIVE, ProjectDraftKind.RENAME))
+                                                        ProjectDraftKind.ARCHIVE, ProjectDraftKind.RENAME,
+                                                        ProjectDraftKind.MODE))
 
 
 def render(data: Mapping[str, Any], strings: Strings) -> Tuple[LiteralNotice, str]:
@@ -274,13 +289,14 @@ _LABELS: Mapping[str, UIMessage] = {
     ProjectDraftKind.UNBIND.value: UIMessage.PROJECT_UNBIND_BUTTON,
     ProjectDraftKind.ARCHIVE.value: UIMessage.PROJECT_CLOSE_BUTTON,
     ProjectDraftKind.RENAME.value: UIMessage.PROJECT_RENAME_BUTTON,
+    ProjectDraftKind.MODE.value: UIMessage.PROJECT_MODE_BUTTON,
 }
 
 
 def button_label(kind: Optional[str], has_channel: bool = True, reopens: bool = False) -> UIMessage:
     """The label of a draft's button: «Create project here» / «Create without a channel» for a new project,
     «Bind here» («Reopen here» for a closed project), «Add module», «Remove module», «Switch», «Unbind»,
-    «Close project», «Rename» by kind, «Save» for an owner text (and for a draft no longer found)."""
+    «Close project», «Rename», «Set mode» by kind, «Save» for an owner text (and for a draft no longer found)."""
     if kind == ProjectDraftKind.CREATE.value:
         return UIMessage.PROJECT_CREATE_HERE_BUTTON if has_channel else UIMessage.PROJECT_CREATE_NO_CHANNEL_BUTTON
     if kind == ProjectDraftKind.BIND.value and reopens:

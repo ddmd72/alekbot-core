@@ -6,7 +6,7 @@ read tools return; and the board of open projects Smart reads in the owner's mai
 Public interface:
     GET_PROJECT_TOOL, LIST_PROJECTS_TOOL, PROPOSE_NEW_PROJECT_TOOL, PROPOSE_BIND_TOOL, PROPOSE_MODULE_ATTACH_TOOL,
     PROPOSE_MODULE_DETACH_TOOL, PROPOSE_MODEL_TOOL, PROPOSE_UNBIND_TOOL, PROPOSE_CLOSE_TOOL, PROPOSE_RENAME_TOOL,
-    SEND_TO_PROJECT_INBOX_TOOL, WITHDRAW_INBOX_ITEM_TOOL
+    PROPOSE_MODE_TOOL, SEND_TO_PROJECT_INBOX_TOOL, WITHDRAW_INBOX_ITEM_TOOL
     ANSWER_UNAVAILABLE_TURN, ANSWER_UNAVAILABLE_PLACE, ANSWER_UNAVAILABLE_SYSTEM, ANSWER_EMPTY, ANSWER_CUT,
     ANSWER_CUT_BEFORE_ANY_TOOL, ANSWER_RESULTS_HEAD, ANSWER_NOTE_HEAD, ERROR_FAILED
     render_place(place, proposals) -> str            the state block's line on where the turn is
@@ -32,6 +32,7 @@ from .project_cost_table import render_ratio
 from .project_draft import ProjectDraft, ProjectDraftKind
 from .project_draft_receipt import render_model, render_module
 from .project_files import project_folder
+from .project_mode import modes_of
 from .project_names import model_name
 from .project_spend import ProjectSpend, ProjectSpendKind, format_usd
 from .project_proposal import (
@@ -56,6 +57,7 @@ PROPOSE_MODEL_TOOL = "propose_model"
 PROPOSE_UNBIND_TOOL = "propose_unbind"
 PROPOSE_CLOSE_TOOL = "propose_close"
 PROPOSE_RENAME_TOOL = "propose_rename"
+PROPOSE_MODE_TOOL = "propose_mode"
 SEND_TO_PROJECT_INBOX_TOOL = "send_to_project_inbox"     # PROJECT_INBOX_RFC §4.4
 WITHDRAW_INBOX_ITEM_TOOL = "withdraw_inbox_item"
 
@@ -157,6 +159,16 @@ def render_project_files(project: Project, own: Sequence[str], per_module: Seque
             f"is now: open it by that path; when it cannot be read, say so instead of giving a precise figure.")
 
 
+def _mode(project: Project) -> str:
+    """The mode part of the project line, one text per case: the mode in force; none yet for a type that has modes (a
+    record made before modes: the token says what to do about it); nothing for a type without modes."""
+    if project.mode:
+        return f"; mode: {project.mode}"
+    if modes_of(project.template):
+        return "; mode: none yet (made before projects had modes)"
+    return ""
+
+
 def render_project(project: Project, *, state_sections: Sequence[Tuple[str, str]], model_cost: str, show_channel: bool,
                    here: Optional[str] = None, files: str = "", spend: str = "") -> str:
     """One project: its names (`model_name`), type, modules, model with its cost, channel (named only where
@@ -166,7 +178,8 @@ def render_project(project: Project, *, state_sections: Sequence[Tuple[str, str]
     live state file as it stands now."""
     modules = ", ".join(render_module(m) for m in project.modules) or "none"
     lines = [
-        f"Project {model_name(project)}{_closed(project)}: type {project.template}; modules: {modules}; model: "
+        f"Project {model_name(project)}{_closed(project)}: type {project.template}{_mode(project)}; modules: "
+        f"{modules}; model: "
         f"{render_model(project.execution)}"
         f" ({model_cost}); channel: {_channel(project, show_channel, here)}; folds so far: "
         f"{project.session.generation}; a fold is being written now: "
@@ -174,6 +187,11 @@ def render_project(project: Project, *, state_sections: Sequence[Tuple[str, str]
         f"{_session_turns(project)}.",
         f"Description: {render_description(project)}.",
     ]
+    if project.modes:
+        how = {True: "the owner's press of a proposal", False: "the owner's command"}    # no draft code: he may be quoted
+        lines.append("Mode history: " + "; ".join(
+            f"{e.mode} since {e.since.date().isoformat()} ({how[e.proposal is not None]})" for e in project.modes)
+            + " (oldest first; the last is in force).")
     if spend:
         lines.append(spend)
     if files:

@@ -21,6 +21,7 @@ from src.domain.project import (
     project_session_id,
     turns_to_history,
 )
+from src.domain.project_mode import ProjectModeEntry
 from src.domain.user import PerformanceTier
 
 T0 = datetime(2026, 11, 2, 9, 0, tzinfo=timezone.utc)
@@ -323,3 +324,23 @@ def test_the_prefix_key_holds_the_tokens_tools_and_schema_but_not_the_account_te
         changed = frame.model_copy(update=change)
         assert prefix_key(changed) != key and prefix_base_key(changed) == prefix_base_key(frame), change
     assert len(text_digest("SYSTEM")) == 32 and text_digest("SYSTEM") != text_digest("SYSTEM v2")
+
+
+def test_the_mode_history_round_trips_and_the_last_entry_is_the_mode():
+    first = ProjectModeEntry(mode="goal-shaping", since=T0, generation=0, proposal="K7")
+    second = ProjectModeEntry(mode="goal-engineer", since=T0 + timedelta(days=1), generation=2)
+    project = _project(template="goal", modes=[first, second])
+    assert Project(**project.model_dump()) == project
+    assert project.mode == "goal-engineer"
+    unmigrated = _project(template="goal")
+    assert unmigrated.modes == [] and unmigrated.mode is None
+
+
+def test_the_mode_history_refuses_a_mode_of_another_type_and_a_falling_generation():
+    topic = ProjectModeEntry(mode="area-topic", since=T0, generation=0)
+    with pytest.raises(ValidationError):
+        _project(template="goal", modes=[topic])
+    late = ProjectModeEntry(mode="goal-shaping", since=T0, generation=3)
+    early = ProjectModeEntry(mode="goal-engineer", since=T0, generation=2)
+    with pytest.raises(ValidationError):
+        _project(template="goal", modes=[late, early])

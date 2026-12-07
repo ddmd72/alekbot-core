@@ -46,6 +46,12 @@ Where the owner is told. Every notice of a fold (warnings, a stuck fold, a proje
 text the fold proposes (`owner_drafts`, drafted and posted after the cut with a Save button) go to the project's bound
 channel, read with the record; only a project with no channel (an unbind fold) reaches the owner's main chat.
 
+The mode lines. The mode history of the record is append-only and `session.modes_logged` counts its entries a fold
+has logged. A fold writes one `[mode]` line (code, never the model) for each entry from the watermark up to
+`len(modes)` read once with the record, stored on the pending fold as `modes_through`; a re-apply rebuilds the same
+lines from the stored value, and the cut sets the watermark to it. An entry appended while the fold's call runs lies
+beyond `modes_through` and is the next fold's. A mode set at creation has no press frame; it is logged the same way.
+
 The cut stores the registry baseline: the next fold's `seen`, never derived from version history (the bucket expires
 old versions). A written registry is stored as written; a skipped one keeps the previous baseline (the next fold then
 applies this session's changes to it once); an untouched one as read, or, its version gone, the previous baseline or
@@ -167,6 +173,7 @@ from ..domain.project_owner_text import OwnerTextProposal, OwnerTextTarget
 from ..domain.project_prompt import project_rules_path
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_registry import RegistryInput, check_registry, read_registry
+from ..domain.project_mode import mode_line
 from ..domain.project_template import LOG_FILE, STATE_FILE, ProjectTemplate, RegistryRole, SectionClass, TemplateError
 from ..domain.ui_messages import UIMessage
 from ..domain.workspace import BackgroundWrite
@@ -253,6 +260,19 @@ class _Fold:
     # decision's basis points at one; code copies its words)
     project_paths: Optional[List[str]] = None   # the live files of the project folder; None: no ref is checked
     closing: bool = False                   # the fold that follows the owner's close: its status is the outcome
+    modes_through: Optional[int] = None     # `len(project.modes)` this fold logs up to (None: no `[mode]` line)
+
+    @property
+    def mode_lines(self) -> Tuple[Tuple[date, str], ...]:
+        """The `[mode]` lines: the history entries from the record's watermark up to `modes_through`, each with the
+        mode before it. The same for a re-apply, as `modes_through` is the stored one."""
+        if self.modes_through is None:
+            return ()
+        modes = self.project.modes
+        start = self.project.session.modes_logged
+        return tuple((entry.since.astimezone(timezone.utc).date(),
+                      mode_line(entry, modes[i - 1].mode if i > 0 else None))
+                     for i, entry in enumerate(modes[:self.modes_through]) if i >= start)
 
     @property
     def slug(self) -> str:
@@ -275,7 +295,7 @@ class _Fold:
                           registries=registries, note_paths=self.note_paths, project_name=self.slug,
                           dropped_headings=self.dropped, owner_turns=list(self.owner_turns.values()),
                           owner_turns_by_seq=self.owner_turns,
-                          project_paths=self.project_paths, closing=self.closing)
+                          project_paths=self.project_paths, closing=self.closing, mode_lines=self.mode_lines)
 
 
 def _owner_turns_by_seq(turns: Sequence[ProjectTurn], seqs: Sequence[int]) -> Dict[int, str]:
@@ -429,7 +449,7 @@ class ProjectFoldTask:
         fold_ctx = _Fold(project=project, template=template, baseline=baseline, seqs=seqs, fold_date=_utc_day(now),
                          session_start=_utc_day(session.turns[0].created_at), note_paths=[],
                          dropped=self._packages.module_headings(), owner_turns=_owner_turns_by_seq(session.turns, seqs),
-                         closing=project.archived is not None)
+                         closing=project.archived is not None, modes_through=len(project.modes))
         live = await self._read_inputs(run, fold_ctx)
         rules = await self._files.live(run.user_id, project_rules_path(run.slug))   # read only: the fold never writes it
         blocks = self._blocks(fold_ctx, live.texts, session.turns, rules[0] if rules is not None else "", ask_entries)
@@ -452,7 +472,7 @@ class ProjectFoldTask:
             kept_seqs=sorted(set(result.fold.keep)), output=result.output, stored_at=now,
             run_inputs=dict(live.generations), note_paths=list(fold_ctx.note_paths),
             log_lines=list(application.log_lines), closing=closing is not None,
-            awaiting_answers_shown=[e.entry_id for e in ask_entries])
+            awaiting_answers_shown=[e.entry_id for e in ask_entries], modes_through=fold_ctx.modes_through)
         try:
             stored = await self._store.save_pending_fold(run.user_id, run.slug, pending)
         except (ValueError, ProjectContentTooLarge) as e:
@@ -844,7 +864,8 @@ class _Applier:
         self.ctx = _Fold(project=self.project, template=self.template, baseline=baseline, seqs=seqs,
                          fold_date=_utc_day(pending.stored_at), session_start=_utc_day(turns[0].created_at),
                          note_paths=list(pending.note_paths), dropped=t._packages.module_headings(),
-                         owner_turns=_owner_turns_by_seq(turns, seqs), closing=pending.closing)
+                         owner_turns=_owner_turns_by_seq(turns, seqs), closing=pending.closing,
+                         modes_through=pending.modes_through)
         self.ctx.project_paths = await t._project_paths(self.run_, self.ctx)
         for path, generation in pending.run_inputs.items():
             text = await t._files.read_at(self.user_id, path, generation)
@@ -1136,7 +1157,7 @@ class _Applier:
                          active_from_seq=self.pending.active_from_seq, kept_seqs=list(self.pending.kept_seqs),
                          state_snapshot=state[0] if state is not None else "",
                          registry_baseline=await self._baseline_texts(), thread=self._thread(),
-                         folded_at=self.pending.stored_at)
+                         folded_at=self.pending.stored_at, modes_logged=self.pending.modes_through)
         try:
             committed = await self.t._store.commit_cut(self.user_id, self.ctx.slug, cut)
         except ProjectContentTooLarge:

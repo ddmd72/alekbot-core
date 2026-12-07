@@ -79,7 +79,9 @@ async def test_without_a_primary_an_unbound_channel_is_no_place(world):
 async def test_a_project_reads_with_its_cost_and_its_state_and_names_its_channel_only_in_the_main_chat(world):
     await world.existing(bound_channel=P2)
     view = await world.service.project_view(U, primary(), SLUG)
-    assert view.startswith(f"Project {SLUG}: type goal; modules: none; model: claude · balanced · medium (cost medium, "
+    # A goal made before modes reads that it has none yet (RFC D19: the view shows the mode per value).
+    assert view.startswith(f"Project {SLUG}: type goal; mode: none yet (made before projects had modes); modules: "
+                           f"none; model: claude · balanced · medium (cost medium, "
                            f"x1 the main setting's price); channel: <#{P2}>; folds so far: 0; a fold is being written "
                            "now: no.")
     assert "Passport (state.md as it stands now: a saved Brief at once, the rest as of the last fold):\n-" in view
@@ -1281,3 +1283,133 @@ async def test_a_description_saved_over_one_that_moved_on_is_refused_and_writes_
     assert refused.value.reason is SaveRefusal.STALE
     assert dict(refused.value.reply.lines[0][1]) == {"reason": "the project's names changed since the proposal"}
     assert (await world.store.get_project(U, SHED)).description == TRIP_LINE
+
+
+
+# ------------------------------------------------------------------------------------------------ project mode
+
+from src.domain.project_mode import ProjectModeEntry  # noqa: E402
+from src.services.project_draft_service import ProjectDraftService  # noqa: E402
+
+
+async def test_a_new_goal_without_a_mode_or_with_another_types_mode_is_refused_and_stores_nothing(world):
+    with pytest.raises(ProjectDraftRejected) as missing:
+        await world.service.propose_new_project(U, unbound(), **new_args(mode=None))
+    assert "needs its mode" in str(missing.value)
+    with pytest.raises(ProjectDraftRejected) as wrong:
+        await world.service.propose_new_project(U, unbound(), **new_args(mode="area-topic"))
+    assert "not of a goal" in str(wrong.value)
+    assert world.stored_drafts() == {}
+
+
+async def test_a_new_goal_stores_its_mode_and_reason_and_a_different_mode_is_another_proposal(world):
+    stored, _ = await world.service.propose_new_project(
+        U, unbound(), **new_args(mode="goal-shaping", mode_reason="The shed is not specified yet."))
+    assert (stored.draft.payload.mode, stored.draft.payload.mode_reason) == ("goal-shaping",
+                                                                             "The shed is not specified yet.")
+    again, _ = await world.service.propose_new_project(
+        U, unbound(), **new_args(mode="goal-mapping", mode_reason="The way is unknown."))
+    assert again.code != stored.code
+
+
+async def test_the_save_of_a_new_goal_writes_its_first_mode_entry_with_the_proposal_code(world):
+    await world.service.propose_new_project(
+        U, unbound(), **new_args(mode="goal-shaping", mode_reason="The shed is not specified yet."))
+    assert (await world.saves.save(U, "ab12")).outcome is SaveOutcome.APPLIED
+    record = await world.store.get_project(U, SLUG)
+    assert [(e.mode, e.generation, e.proposal) for e in record.modes] == [("goal-shaping", 0, "ab12")]
+    assert record.mode == "goal-shaping"
+
+
+async def test_a_draft_stored_before_modes_is_refused_at_the_save(world):
+    stored, _ = await world.service.propose_new_project(U, unbound(), **new_args())
+    old = stored.draft.model_copy(update={"payload": stored.draft.payload.model_copy(update={
+        "mode": None, "mode_reason": None})})
+    with pytest.raises(ProjectDraftRefused) as refused:
+        await world.service.apply(old, stored.code)
+    assert refused.value.reason is SaveRefusal.STALE
+    assert await world.store.get_project(U, SLUG) is None
+
+
+@pytest.fixture
+async def moded(world):
+    await world.existing(bound_channel=P2)
+    await world.store.append_mode(
+        U, SLUG, ProjectModeEntry(mode="goal-shaping", since=datetime(2026, 12, 1, tzinfo=timezone.utc), generation=0),
+        expected_current=None)
+    world.saves = ProjectDraftService(world.drafts, {ProjectDraftKind.MODE: world.service})
+    return world
+
+
+async def test_a_mode_proposal_is_stored_with_the_mode_it_read_and_its_save_appends_without_a_new_generation(moded):
+    stored = await moded.service.propose_mode(U, in_project(channel=P2), mode="goal-dispatcher",
+                                              reason="The result is now stated with its test.")
+    assert (stored.draft.kind, stored.draft.payload.previous) == (ProjectDraftKind.MODE, "goal-shaping")
+    before = await moded.store.get_project(U, SLUG)
+    saved = await moded.saves.save(U, stored.code)
+    assert saved.outcome is SaveOutcome.APPLIED and saved.reply.messages() == (M.PROJECT_MODE_SET,)
+    after = await moded.store.get_project(U, SLUG)
+    assert [(e.mode, e.proposal) for e in after.modes] == [("goal-shaping", None), ("goal-dispatcher", stored.code)]
+    assert after.session.generation == before.session.generation
+
+
+@pytest.mark.parametrize("place, mode, fragment", [
+    (primary(), "goal-dispatcher", "only in that project's own channel"),
+    (unbound(), "goal-dispatcher", "only in that project's own channel"),
+    (in_project(channel=P2), "area-topic", "not of a goal"),
+    (in_project(channel=P2), "goal-shaping", "already runs in mode"),
+])
+async def test_a_mode_proposal_the_code_refuses_stores_nothing(moded, place, mode, fragment):
+    with pytest.raises(ProjectDraftRejected) as refused:
+        await moded.service.propose_mode(U, place, mode=mode, reason="The work moved on.")
+    assert fragment in str(refused.value)
+    assert moded.stored_drafts() == {}
+
+
+async def test_a_mode_save_after_another_change_landed_is_refused_and_writes_nothing(moded):
+    stored = await moded.service.propose_mode(U, in_project(channel=P2), mode="goal-dispatcher", reason="Checkable now.")
+    await moded.store.append_mode(
+        U, SLUG, ProjectModeEntry(mode="goal-mapping", since=datetime(2026, 12, 2, tzinfo=timezone.utc), generation=0),
+        expected_current="goal-shaping")
+    with pytest.raises(ProjectDraftRefused) as refused:
+        await moded.saves.save(U, stored.code)
+    assert refused.value.reason is SaveRefusal.STALE
+    assert (await moded.store.get_project(U, SLUG)).mode == "goal-mapping"
+
+
+async def test_the_event_of_a_saved_mode_carries_both_modes_in_its_lines_and_its_frame(moded):
+    from src.domain.project_draft_event import DraftEventResult, draft_event
+    stored = await moded.service.propose_mode(U, in_project(channel=P2), mode="goal-dispatcher", reason="Checkable now.")
+    event = draft_event(stored.draft, stored.code, DraftEventResult.DONE, "applied", "ok")
+    assert (event.mode, event.previous_mode) == ("goal-dispatcher", "goal-shaping")
+    assert "now runs in mode goal-dispatcher" in event.changes[0] and "instead of goal-shaping" in event.changes[0]
+    assert "mode is now goal-dispatcher" in event.frame() and "before it was goal-shaping" in event.frame()
+
+
+async def test_the_view_names_the_mode_and_its_history(moded):
+    view = await moded.service.project_view(U, in_project(channel=P2), None)
+    # The history names how each entry was confirmed in words, never by a code (owner rule: no draft codes).
+    assert "mode: goal-shaping;" in view and (
+        "Mode history: goal-shaping since 2026-12-01 (the owner's command) (oldest first; the last is in force).") in view
+
+
+
+async def test_the_view_of_a_project_made_before_modes_says_it_has_none_yet(world):
+    await world.existing(bound_channel=P2)
+    view = await world.service.project_view(U, in_project(channel=P2), None)
+    assert "; mode: none yet (made before projects had modes);" in view and "Mode history" not in view
+
+
+async def test_the_view_reads_the_mode_history_oldest_first_with_the_last_in_force(moded):
+    view = await moded.service.project_view(U, in_project(channel=P2), None)
+    assert "Mode history: goal-shaping since 2026-12-01 (the owner's command) (oldest first; the last is in force)." in view
+    assert "K7" not in view and "proposal " not in view.split("Mode history: ", 1)[1].split("\n", 1)[0]
+
+
+
+async def test_a_saved_mode_names_the_project_by_its_title_then_its_id(moded):
+    await moded.store.set_names(U, SLUG, "Herb bed", [], expected_title=None, expected_aliases=[])
+    stored = await moded.service.propose_mode(U, in_project(channel=P2), mode="goal-dispatcher",
+                                              reason="The result is now stated with its test.")
+    saved = await moded.saves.save(U, stored.code)
+    assert saved.reply.lines == ((M.PROJECT_MODE_SET, {"project": f"Herb bed (`{SLUG}`)", "mode": "goal-dispatcher"}),)

@@ -31,6 +31,7 @@ Public interface:
     ModulePayload, ModelPayload, UnbindPayload   the payloads of `attach`/`detach`, `model` and `unbind`
     ArchivePayload                        the payload of `archive` (the owner's close of a project)
     RenamePayload                         the payload of `rename` (the project's title, aliases and description)
+    ModePayload                           the payload of `mode` (a mode appended to the project's history)
     NewProject                            what the save of a `create` draft hands `$project`'s creation
     SMART_PROVIDERS_FROM                  the agent type whose allowed providers a project may run on
     new_project_problem(...) -> str?      the shape refusal of a new-project proposal, or None
@@ -114,6 +115,9 @@ class NewProjectPayload(BaseModel):
     title: Optional[str] = None            # what the owner calls it (`domain.project_names`); None: shown by its slug
     aliases: List[str] = []
     description: Optional[str] = None      # one sentence on what it is about (`domain.project_names`); None: none yet
+    # The mode the project starts in and why; Optional so a draft stored before modes still parses (its save is refused).
+    mode: Optional[str] = None
+    mode_reason: Optional[str] = None
 
 
 class BindPayload(BaseModel):
@@ -153,6 +157,16 @@ class ModelPayload(BaseModel):
     fresh_offered: bool = False
     cost_class: Optional[str] = None
     ratio: Optional[float] = None
+
+
+class ModePayload(BaseModel):
+    """What a `mode` draft writes: the mode appended to the project's history, the mode the proposal read (`previous`:
+    the save is refused when it changed meanwhile), the project's channel and the place."""
+    model_config = ConfigDict(extra="forbid")
+    mode: str
+    previous: Optional[str] = None
+    channel_id: str
+    origin: str
 
 
 class UnbindPayload(BaseModel):
@@ -200,6 +214,8 @@ class NewProject:
     title: Optional[str] = None
     aliases: Tuple[str, ...] = ()
     description: Optional[str] = None
+    mode: Optional[str] = None             # the mode the project starts in (None: a type without modes)
+    proposal: Optional[str] = None         # the draft code a save passes (None: from the `$project` command)
 
 
 def _text_problem(name: str, text: str, cap: int) -> Optional[str]:

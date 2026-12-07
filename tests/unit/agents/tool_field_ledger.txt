@@ -196,6 +196,8 @@ projects:propose_bind.project  # stored tests/unit/agents/test_projects_agent.py
 projects:propose_bind.reason  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_bind_proposal_is_stored_in_its_draft
 projects:propose_close.outcome  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_close_proposal_is_stored_in_its_draft
 projects:propose_close.reason  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_close_proposal_is_stored_in_its_draft
+projects:propose_mode.mode  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_mode_proposal_is_stored_in_its_draft
+projects:propose_mode.reason  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_mode_proposal_is_stored_in_its_draft
 projects:propose_model.offer_fresh_start  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_model_and_an_unbind_proposal_is_stored_in_its_draft
 projects:propose_model.provider  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_model_and_an_unbind_proposal_is_stored_in_its_draft
 projects:propose_model.reason  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_model_and_an_unbind_proposal_is_stored_in_its_draft
@@ -211,6 +213,8 @@ projects:propose_module_detach.reason  # stored tests/unit/agents/test_projects_
 projects:propose_new_project.aliases  # stored tests/unit/agents/test_projects_agent.py::test_the_title_and_aliases_of_a_new_project_proposal_are_stored_in_its_draft
 projects:propose_new_project.brief  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_new_project_proposal_is_stored_in_its_draft
 projects:propose_new_project.description  # stored tests/unit/agents/test_projects_agent.py::test_the_description_of_a_new_project_proposal_is_stored_in_its_draft_and_required
+projects:propose_new_project.mode  # stored tests/unit/agents/test_projects_agent.py::test_the_mode_and_its_reason_of_a_new_project_proposal_are_stored_in_its_draft
+projects:propose_new_project.mode_reason  # stored tests/unit/agents/test_projects_agent.py::test_the_mode_and_its_reason_of_a_new_project_proposal_are_stored_in_its_draft
 projects:propose_new_project.model_reason  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_new_project_proposal_is_stored_in_its_draft
 projects:propose_new_project.modules[].name  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_new_project_proposal_is_stored_in_its_draft
 projects:propose_new_project.modules[].params[].name  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_new_project_proposal_is_stored_in_its_draft

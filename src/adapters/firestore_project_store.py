@@ -38,6 +38,8 @@ from google.api_core.exceptions import NotFound
 from google.cloud.firestore import FieldFilter
 
 from ..domain.exceptions import ProjectContentTooLarge, ProjectSessionOvertaken
+from ..domain.moment_vocabulary import MODES
+from ..domain.project_mode import ProjectModeEntry
 from ..domain.project import (
     MAX_CUT_BYTES,
     AttachedModule,
@@ -45,6 +47,7 @@ from ..domain.project import (
     ModuleAttach,
     ModuleDetach,
     FoldPathRecord,
+    ModeChange,
     NamesChange,
     PendingFold,
     Project,
@@ -412,6 +415,30 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
         logger.info("[ProjectStore] %s names: %s", project_record_id(user_id, slug), outcome.value)
         return outcome
 
+    async def append_mode(self, user_id: str, slug: str, entry: ProjectModeEntry, *,
+                          expected_current: Optional[str]) -> ModeChange:
+        ref = self._ref(user_id, slug)
+
+        @firestore.async_transactional
+        async def _append(transaction: Any) -> ModeChange:
+            snap = await self._read_record(ref, transaction)
+            if not snap.exists:
+                return ModeChange.NO_PROJECT
+            data = snap.to_dict()
+            if data.get("archived"):
+                return ModeChange.ARCHIVED
+            if MODES[entry.mode].type.value != data.get("template"):
+                return ModeChange.WRONG_TYPE
+            stored = list(data.get("modes") or [])
+            if (stored[-1]["mode"] if stored else None) != expected_current:
+                return ModeChange.CHANGED
+            transaction.update(ref, {"modes": [*stored, entry.model_dump(mode="python")]})
+            return ModeChange.SET
+
+        outcome: ModeChange = await _append(self._db.transaction())
+        logger.info("[ProjectStore] %s mode %s: %s", project_record_id(user_id, slug), entry.mode, outcome.value)
+        return outcome
+
     async def set_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting, *,
                             announce: bool = False) -> bool:
         changes: Dict[str, Any] = {"execution": _execution_doc(setting), "pending_execution": None}
@@ -637,7 +664,8 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
 
     async def save_pending_fold(self, user_id: str, slug: str, fold: PendingFold) -> Optional[PendingFold]:
         content = json.dumps({"output": fold.output, "log_lines": list(fold.log_lines),
-                              "awaiting_answers_shown": list(fold.awaiting_answers_shown)}, ensure_ascii=False)
+                              "awaiting_answers_shown": list(fold.awaiting_answers_shown),
+                              "modes_through": fold.modes_through}, ensure_ascii=False)
         _check_size("fold output", content)
         ref = self._ref(user_id, slug)
         fold_ref = self._fold_ref(ref)
@@ -697,6 +725,7 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
         return PendingFold(**{k: data[k] for k in _FOLD_META if k in data}, output=body["output"],
                            log_lines=list(body.get("log_lines") or []),
                            awaiting_answers_shown=list(body.get("awaiting_answers_shown") or []),
+                           modes_through=body.get("modes_through"),
                            run_inputs={i["path"]: int(i["generation"]) for i in data.get("run_inputs") or []},
                            note_paths=list(data.get("note_paths") or []), paths=paths)
 
@@ -882,6 +911,8 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                 "session.folded_at": cut.folded_at,
                 "pending_fold_id": None,
             }
+            if cut.modes_logged is not None:
+                record["session.modes_logged"] = cut.modes_logged
             switch = snap.to_dict().get("pending_execution")
             if switch:          # a fresh model switch waited for this fold: the next generation runs on it
                 record.update({"execution": _execution_doc(ProjectExecutionSetting(**switch)),

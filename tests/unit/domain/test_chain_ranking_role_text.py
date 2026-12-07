@@ -68,3 +68,13 @@ def test_the_tool_result_names_the_other_input_by_whether_the_owner_message_is_t
     without = _text(InputShape.TOOL_RESULT, open_turn=False, alongside=True)
     assert "is what started the run besides that message" in with_message
     assert "is what started the run." in without and "besides" not in without
+
+
+@pytest.mark.parametrize("shape", list(InputShape))
+def test_the_mode_is_explained_only_when_a_part_has_one(shape):
+    """With no mode anywhere ROLE stays the S1 text byte for byte; with one, only the chains paragraph changes."""
+    without = role_text(shape, open_turn=True, alongside=True, with_state=True)
+    moded = role_text(shape, open_turn=True, alongside=True, with_state=True, with_mode=True)
+    assert "<mode>" not in without and "is its mode" not in without
+    assert "(<type>[, <mode>])" in moded and "is its mode: how the work on that part is run now" in moded
+    assert moded.endswith(without[len(_CHAINS_EXPLAINED):])

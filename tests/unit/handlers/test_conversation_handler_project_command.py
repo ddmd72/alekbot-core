@@ -118,9 +118,10 @@ def test_the_usage_names_every_typed_command_including_the_save_of_a_draft(lang)
     from src.domain.project_draft_receipt import SAVE_COMMAND
     lines = _text(lang, M.PROJECT_USAGE, types="`goal`", modules="`learning`").split("\n")
     commands = [line.split("`")[1] for line in lines if line.startswith("- `")]
-    assert commands == ["$project NAME TYPE [MODULE ...]", "$project NAME", "$project add MODULE", "$project",
-                        "$project off", f"{SAVE_COMMAND} CODE"]
-    assert len(lines) == 8                     # the heading, the six commands, the line on changes asked in words
+    # The mode word stands in the type position at creation, and `$project mode MODE` sets the mode in force (RFC D19).
+    assert commands == ["$project NAME MODE [MODULE ...]", "$project NAME", "$project mode MODE", "$project add MODULE",
+                        "$project", "$project off", f"{SAVE_COMMAND} CODE"]
+    assert len(lines) == 9                     # the heading, the seven commands, the line on changes asked in words
 
 
 async def test_a_raising_service_answers_failed():
@@ -148,7 +149,8 @@ FIELDS = {
     "MOVED": {"slug": "garden-plan", "project": "`garden-plan`", "template": "goal", "old_channel": "C0PROJ2"},
     "ALREADY_BOUND": {"slug": "garden-plan"}, "MEMBERS": {"count": "2"},
     "ARGS_IGNORED": {"slug": "garden-plan", "template": "goal"}, "HISTORY_HANDED_OFF": {"count": "4"},
-    "STATUS": {"slug": "garden-plan", "project": "`garden-plan`", "template": "goal", "model": "claude · balanced"},
+    "STATUS": {"slug": "garden-plan", "project": "`garden-plan`", "template": "goal", "model": "claude · balanced",
+               "mode": "Mode: `goal-dispatcher`."},
     "LIST": {"projects": "- `garden-plan`", "types": "`goal`", "modules": "`learning`"},
     "LIST_ITEM": {"slug": "garden-plan", "project": "`garden-plan`", "template": "goal", "channel": "<#C0PROJ1>"},
     "ADD_FOLD_PENDING": {"slug": "garden-plan"}, "ADD_REFUSED": {"reason": "prefix clash"},
@@ -210,6 +212,19 @@ FIELDS = {
               "folds": "$1.00"},
     # `$project status`: the line that new items wait in the inbox (PROJECT_INBOX_RFC A1, §4.6 "Waiting items").
     "INBOX_WAITING": {"count": "3"},
+    # A project's mode (RFC D19): the refusal of a creation without a mode, the new-project notice's mode line, the
+    # mode proposal (a change, and a first mode for a project without one), the save's answers, and the status's mode
+    # sentence (set / none yet with the type's modes).
+    "MODE_REQUIRED": {"type": "goal", "slug": "garden-plan", "modes": "`goal-dispatcher`, `goal-mapping`"},
+    "NEW_MODE_LINE": {"mode": "goal-dispatcher", "reason": "the result can be checked"},
+    "MODE_DRAFT": {"project": "`garden-plan`", "mode": "goal-engineer", "current": "goal-dispatcher",
+                   "reason": "the way to the result is not clear any more"},
+    "MODE_DRAFT_FIRST": {"project": "`garden-plan`", "mode": "goal-mapping", "reason": "neither is clear yet"},
+    "MODE_SET": {"project": "`garden-plan`", "mode": "goal-engineer"},
+    "MODE_REFUSED": {"reason": "area-topic is a mode of an area, not of a goal"},
+    "MODE_UNCHANGED": {"project": "`garden-plan`", "mode": "goal-engineer"},
+    "STATUS_MODE": {"mode": "goal-engineer"},
+    "STATUS_NO_MODE": {"modes": "`goal-dispatcher`, `goal-mapping`"},
 }
 NEW_KEYS = [m for m in UIMessage if m.name.startswith("PROJECT_") and not m.name.startswith("PROJECT_FOLD_")
             and m is not M.PROJECT_CHANNEL_BINDING_LOCKED]
@@ -273,6 +288,13 @@ PROJECT_HELP_KEY_NAMES = {"PROJECT_HELP_GUIDE", "PROJECT_HELP_GUIDE_FILE"}
 PROJECT_SPEND_KEY_NAMES = {"PROJECT_SPEND", "PROJECT_SPEND_NONE"}
 # `$project status`'s inbox line (PROJECT_INBOX_RFC A1): new items wait, with their count.
 PROJECT_INBOX_KEY_NAMES = {"PROJECT_INBOX_WAITING"}
+# A project's mode (RFC D19): the creation refusal without a mode, the new-project notice's mode line, the mode
+# proposal (a change, and a first mode), its button, the save's answers, and the status's mode sentence.
+PROJECT_MODE_KEY_NAMES = {
+    "PROJECT_MODE_REQUIRED", "PROJECT_NEW_MODE_LINE", "PROJECT_MODE_DRAFT", "PROJECT_MODE_DRAFT_FIRST",
+    "PROJECT_MODE_BUTTON", "PROJECT_MODE_SET", "PROJECT_MODE_REFUSED", "PROJECT_MODE_UNCHANGED",
+    "PROJECT_STATUS_MODE", "PROJECT_STATUS_NO_MODE",
+}
 
 
 def test_the_new_keys_are_the_documented_ones():
@@ -287,8 +309,9 @@ def test_the_new_keys_are_the_documented_ones():
     # 128 = those 127 plus PROJECT_DESCRIPTION_LINE (a project's one-sentence description), pinned with the names keys;
     # 129 = those 128 plus the status's inbox line (PROJECT_INBOX_RFC A1), pinned by name; 128 = those 129 less
     # PROJECT_TEXT_SAVED_NEXT_FOLD (a Brief save no longer touches the generation's snapshot, so no save waits for a
-    # fold: decisions/project_prefix_frozen_per_generation.md, owner rule 2026-12-04).
-    assert len(NEW_KEYS) == 128
+    # fold: decisions/project_prefix_frozen_per_generation.md, owner rule 2026-12-04); 138 = those 128 plus the 10 keys
+    # of a project's mode (RFC D19), pinned by name.
+    assert len(NEW_KEYS) == 138
     assert "PROJECT_NOT_AVAILABLE_YET" not in UIMessage.__members__
     assert "PROJECT_TEXT_SAVED_NEXT_FOLD" not in UIMessage.__members__
     new_names = {m.name for m in NEW_KEYS}
@@ -299,6 +322,7 @@ def test_the_new_keys_are_the_documented_ones():
     assert len(PROJECT_HELP_KEY_NAMES) == 2 and PROJECT_HELP_KEY_NAMES <= new_names
     assert len(PROJECT_SPEND_KEY_NAMES) == 2 and PROJECT_SPEND_KEY_NAMES <= new_names
     assert len(PROJECT_INBOX_KEY_NAMES) == 1 and PROJECT_INBOX_KEY_NAMES <= new_names
+    assert len(PROJECT_MODE_KEY_NAMES) == 10 and PROJECT_MODE_KEY_NAMES <= new_names
     assert not PROJECT_CHANGE_KEY_NAMES & PROJECT_PROPOSAL_KEY_NAMES
     assert not PROJECT_CLOSE_KEY_NAMES & (PROJECT_PROPOSAL_KEY_NAMES | PROJECT_CHANGE_KEY_NAMES)
     assert not PROJECT_NAME_KEY_NAMES & (PROJECT_PROPOSAL_KEY_NAMES | PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES)
@@ -308,8 +332,12 @@ def test_the_new_keys_are_the_documented_ones():
                                           | PROJECT_CLOSE_KEY_NAMES | PROJECT_NAME_KEY_NAMES | PROJECT_HELP_KEY_NAMES)
     assert not PROJECT_INBOX_KEY_NAMES & (PROJECT_PROPOSAL_KEY_NAMES | PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES
                                           | PROJECT_NAME_KEY_NAMES | PROJECT_HELP_KEY_NAMES | PROJECT_SPEND_KEY_NAMES)
+    assert not PROJECT_MODE_KEY_NAMES & (PROJECT_PROPOSAL_KEY_NAMES | PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES
+                                         | PROJECT_NAME_KEY_NAMES | PROJECT_HELP_KEY_NAMES | PROJECT_SPEND_KEY_NAMES
+                                         | PROJECT_INBOX_KEY_NAMES)
     assert len(new_names - PROJECT_PROPOSAL_KEY_NAMES - PROJECT_CHANGE_KEY_NAMES - PROJECT_CLOSE_KEY_NAMES
-               - PROJECT_NAME_KEY_NAMES - PROJECT_HELP_KEY_NAMES - PROJECT_SPEND_KEY_NAMES - PROJECT_INBOX_KEY_NAMES) == 61
+               - PROJECT_NAME_KEY_NAMES - PROJECT_HELP_KEY_NAMES - PROJECT_SPEND_KEY_NAMES - PROJECT_INBOX_KEY_NAMES
+               - PROJECT_MODE_KEY_NAMES) == 61
     # The 48th: the notice of an owner turn whose project record could not be read (no model runs). Each locale has its
     # own text, read from the locale module itself so a fallback to English cannot stand in for a missing one.
     from src.locales import en, es, fr, uk
@@ -325,11 +353,12 @@ def test_the_new_keys_are_the_documented_ones():
     assert all(mod.UI_STRINGS.get(UIMessage[name].value) for name in PROJECT_PROPOSAL_KEY_NAMES
                for mod in (en, uk, fr, es))
     assert {m.name for m in PROPOSAL_KEYS} == PROJECT_PROPOSAL_KEY_NAMES
-    # The 22 change keys, the 14 close keys, the 4 name keys, the 2 help keys, the 2 spend keys and the inbox key: each
-    # present in every locale module itself, and each formats there with its documented fields (FIELDS) leaving no
-    # placeholder.
+    # The 22 change keys, the 14 close keys, the 4 name keys, the 2 help keys, the 2 spend keys, the inbox key and the
+    # 10 mode keys: each present in every locale module itself, and each formats there with its documented fields
+    # (FIELDS) leaving no placeholder.
     for name in sorted(PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES | PROJECT_NAME_KEY_NAMES
-                       | PROJECT_HELP_KEY_NAMES | PROJECT_SPEND_KEY_NAMES | PROJECT_INBOX_KEY_NAMES):
+                       | PROJECT_HELP_KEY_NAMES | PROJECT_SPEND_KEY_NAMES | PROJECT_INBOX_KEY_NAMES
+                       | PROJECT_MODE_KEY_NAMES):
         for mod in (en, uk, fr, es):
             raw = mod.UI_STRINGS.get(UIMessage[name].value)
             assert raw, (name, mod.__name__)

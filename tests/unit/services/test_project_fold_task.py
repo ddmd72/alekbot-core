@@ -22,6 +22,7 @@ from src.domain.llm import UsageMetadata
 from src.domain.project import (
     AttachedModule,
     FoldBaseline,
+    ModeChange,
     Project,
     ProjectExecutionSetting,
     ProjectTurnDraft,
@@ -29,6 +30,7 @@ from src.domain.project import (
 )
 from src.domain.project_catalogue import section_text
 from src.domain.project_fold import parse_fold_output
+from src.domain.project_mode import ProjectModeEntry
 from src.domain.project_fold_request import FoldCallResult
 from src.domain.project_fold_task_keys import FOLD_ORIGIN
 from src.domain.project_template import ProjectType
@@ -1488,3 +1490,72 @@ async def test_an_empty_log_gives_no_block_and_without_the_service_the_fold_is_a
     plain.answers = [_fold(awaiting_answers_outcomes=ASK_OUTCOMES)]
     assert await plain.deliver() == ({"status": "folded"}, 200)
     assert "awaiting_answers" not in plain.calls[0]["blocks"]
+
+
+# ------------------------------------------------------------------------------------------------ the [mode] lines
+def _mode(mode: str, generation: int, proposal: Optional[str] = None, at: datetime = T0) -> ProjectModeEntry:
+    return ProjectModeEntry(mode=mode, since=at, generation=generation, proposal=proposal)
+
+
+async def _set_mode(world: World, entry: ProjectModeEntry, current: Optional[str]) -> None:
+    assert await world.store.append_mode(U, SLUG, entry, expected_current=current) is ModeChange.SET
+
+
+async def test_a_mode_set_at_creation_is_logged_once_and_the_cut_stores_the_watermark(kit_db):
+    world = await _world(kit_db)
+    await _set_mode(world, _mode("goal-shaping", 0), None)
+    world.answers = [_fold()]
+    assert (await world.deliver())[0]["status"] == "folded"
+    log = world.live(LOG)
+    assert log.count("[mode]") == 1
+    # A first mode is "the project's first mode", never "was none" (RFC D19 texts per value).
+    assert "- 2026-11-02 [mode] goal-shaping (the project's first mode), confirmed by the owner's command" in log
+    assert log.index("[decision] D1") < log.index("[mode]")
+    assert (await world.project()).session.modes_logged == 1
+
+
+async def test_a_press_in_a_later_generation_is_the_only_line_of_the_next_fold(kit_db):
+    world = await _world(kit_db)
+    await _set_mode(world, _mode("goal-shaping", 0), None)
+    world.answers = [_quiet()]
+    await world.deliver()
+    await _set_mode(world, _mode("goal-dispatcher", 1, "K7"), "goal-shaping")
+    await world.turns(2)
+    world.answers = [_quiet()]
+    assert (await world.deliver("new"))[0]["status"] == "folded"
+    log = world.live(LOG)
+    assert log.count("[mode]") == 2
+    # The line names no draft code (the owner may be quoted it): the press is said in words.
+    assert "- 2026-11-02 [mode] goal-dispatcher (was goal-shaping), confirmed by the owner's press of a proposal" in log
+    assert "K7" not in log
+    assert (await world.project()).session.modes_logged == 2
+
+
+async def test_an_entry_appended_after_the_pending_fold_was_stored_is_the_next_folds(kit_db):
+    world = await _world(kit_db)
+    await _set_mode(world, _mode("goal-shaping", 0), None)
+    world.answers = [_fold()]
+    world.before_put(LOG, _crash)
+    with pytest.raises(RuntimeError):
+        await world.deliver()
+    assert (await world.store.get_pending_fold(U, SLUG)).modes_through == 1
+    await _set_mode(world, _mode("goal-dispatcher", 0, "K7"), "goal-shaping")
+    assert (await world.deliver("new"))[0]["status"] == "folded"
+    assert world.live(LOG).count("[mode]") == 1 and "goal-dispatcher" not in world.live(LOG)
+    assert (await world.project()).session.modes_logged == 1
+    await world.turns(2)
+    world.answers = [_quiet()]
+    assert (await world.deliver("new"))[0]["status"] == "folded"
+    log = world.live(LOG)
+    assert log.count("[mode]") == 2 and "goal-dispatcher (was goal-shaping)" in log
+
+
+async def test_a_reapply_writes_the_mode_lines_once(kit_db):
+    world = await _world(kit_db)
+    await _set_mode(world, _mode("goal-shaping", 0), None)
+    world.answers = [_fold()]
+    world.before_put(LOG, _crash)
+    with pytest.raises(RuntimeError):
+        await world.deliver()
+    assert (await world.deliver("new"))[0]["status"] == "folded"
+    assert world.live(LOG).count("[mode]") == 1

@@ -16,6 +16,7 @@ from src.domain.project_proposal import (
     ArchivePayload,
     BindPayload,
     ModelPayload,
+    ModePayload,
     ModulePayload,
     NewProjectPayload,
     ProposalChannel,
@@ -55,6 +56,8 @@ def _payload(kind: ProjectDraftKind, *, here: bool = True, reopens: bool = False
         return ArchivePayload(outcome="reached", channel_id=SHED, origin=HERE)
     if kind is ProjectDraftKind.RENAME:
         return RenamePayload(title="Garden shed", aliases=["shed"], channel_id=SHED, origin=HERE)
+    if kind is ProjectDraftKind.MODE:
+        return ModePayload(mode="goal-shaping", previous="goal-mapping", channel_id=SHED, origin=HERE)
     return OwnerTextPayload(text="Purpose: a garden shed by June.", base="0", heading="Brief")
 
 

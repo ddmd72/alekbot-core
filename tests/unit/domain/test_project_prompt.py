@@ -159,3 +159,13 @@ def test_the_block_renders_the_log_key_and_comment_only_when_there_is_a_tail():
     assert NONCE in with_log.split("    recent_log:\n", 1)[1]    # inside the untrusted wrapper
     without = render_project_block("demo-project", "", "", "State.", NONCE, generation=1)
     assert "recent_log" not in without
+
+
+def test_a_mode_renders_its_comment_and_key_and_no_mode_is_byte_for_byte_as_before():
+    from src.domain.moment_vocabulary import MODES
+    plain = render_project_block("garden-shed", "", "", "Roof: open", NONCE, generation=1)
+    assert render_project_block("garden-shed", "", "", "Roof: open", NONCE, generation=1, mode=None) == plain
+    moded = render_project_block("garden-shed", "", "", "Roof: open", NONCE, generation=1, mode="goal-shaping")
+    assert f"    mode: goal-shaping — {MODES['goal-shaping'].meaning}" in moded
+    assert "// mode:" in moded and "mode:" not in plain
+    assert [line for line in moded.splitlines() if "mode" not in line] == plain.splitlines()

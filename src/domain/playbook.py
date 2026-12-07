@@ -317,6 +317,9 @@ class PlaybookTrace:
     run_pieces: List[RunInput] = field(default_factory=list, repr=False)
     pointed_chains: Set[Tuple[Tuple[str, ...], str]] = field(default_factory=set, repr=False)
     inputs_ranked: List[str] = field(default_factory=list)
+    # The mode in force now, read fresh from the record each turn (not from the cached block): it puts `_for_<mode>`
+    # moments on the contour (None: an unmigrated record, or a type without modes).
+    mode: Optional[str] = None
     # Held across a result's placement: the hooks of one batch run at once and must not place one body twice
     # (`placed` is this trace's).
     place_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)

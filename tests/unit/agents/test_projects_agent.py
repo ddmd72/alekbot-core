@@ -179,10 +179,11 @@ async def test_a_correction_reads_the_places_open_proposal_where_the_turn_is(wor
     # (PROJECT_INBOX_RFC §4.4: PRIMARY and PROJECT send).
     (DM, "im", False, ["get_project", "list_projects", "propose_new_project", "propose_close", "propose_rename",
                        "send_to_project_inbox", "withdraw_inbox_item"]),
-    # S2-S5 (alek-ops design project_conversational_management.md): the project's own channel offers its four changes,
-    # then its close and rename, then the inbox's send (to another project) and withdrawal.
+    # S2-S5 (alek-ops design project_conversational_management.md): the project's own channel offers its changes (the
+    # mode proposal of RFC D19 after the model's), then its close and rename, then the inbox's send (to another
+    # project) and withdrawal.
     (P2, "channel", True, ["get_project", "list_projects", "propose_module_attach", "propose_module_detach",
-                           "propose_model", "propose_unbind", "propose_close", "propose_rename",
+                           "propose_model", "propose_mode", "propose_unbind", "propose_close", "propose_rename",
                            "send_to_project_inbox", "withdraw_inbox_item"]),
 ])
 async def test_a_place_offers_its_own_tools(world, channel, channel_type, bound, names):
@@ -300,7 +301,7 @@ async def test_the_projects_channel_offers_the_reads_and_the_changes_of_that_pro
     llm = ScriptedLLM([text("ok")])
     await rig(llm, world).execute(message(channel=P2))
     assert _tool_names(llm) == ["get_project", "list_projects", "propose_module_attach", "propose_module_detach",
-                                "propose_model", "propose_unbind", "propose_close", "propose_rename",
+                                "propose_model", "propose_mode", "propose_unbind", "propose_close", "propose_rename",
                                 "send_to_project_inbox", "withdraw_inbox_item"]
 
 
@@ -354,6 +355,7 @@ async def test_a_change_the_store_cannot_keep_is_a_tool_error(world):
 
 NEW_PROJECT_CALL: Dict[str, Any] = {
     "slug": SLUG, "title": TITLE, "description": DESCRIPTION, "project_type": "goal",
+    "mode": "goal-dispatcher", "mode_reason": "The bed is done when it is planted.",
     "modules": [{"name": "catalogue", "params": [{"name": "kind", "values": ["herb"]},
                                                  {"name": "fields", "values": ["sun", "water"]}]}],
     "brief": "Purpose: a herb bed by May.\nDone when: the bed is planted.\nOut of scope: -\nConstraints: -",
@@ -902,3 +904,53 @@ def test_the_inbox_calls_use_every_declared_field():
     assert unused("projects", "send_to_project_inbox", [SEND_CALL]) == []
     assert unused("projects", "withdraw_inbox_item", [WITHDRAW_CALL]) == []
     assert unused("delegate", "manage_project", [{QUOTED_OWNER_WORDS_FIELD: QUOTE}]) == []
+
+
+# ------------------------------------------------------------------------------------------------ mode (P14)
+
+MODE_CALL: Dict[str, Any] = {"mode": "goal-dispatcher", "reason": "The result is now stated with its test."}
+
+
+async def test_the_mode_and_its_reason_of_a_new_project_proposal_are_stored_in_its_draft(world):
+    call = {**NEW_PROJECT_CALL, "mode": "goal-shaping", "mode_reason": "The shed is not specified yet."}
+    llm = ScriptedLLM([tools(("propose_new_project", call)), text("Proposed.")])
+    await rig(llm, world).execute(message())
+    payload = world.stored_drafts()["u1:ab12"]["payload"]
+    assert (payload["mode"], payload["mode_reason"]) == ("goal-shaping", "The shed is not specified yet.")
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+@pytest.mark.parametrize("call", [
+    {k: v for k, v in NEW_PROJECT_CALL.items() if k != "mode"},
+    {**NEW_PROJECT_CALL, "mode": 7},
+    {**NEW_PROJECT_CALL, "mode": "area-topic"},
+])
+async def test_a_new_project_without_a_well_formed_mode_is_refused_before_anything_is_stored(world, call):
+    llm = ScriptedLLM([tools(("propose_new_project", call)), text("Refused.")])
+    await rig(llm, world).execute(message())
+    assert world.stored_drafts() == {}
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+async def test_every_field_of_a_mode_proposal_is_stored_in_its_draft(world):
+    await world.existing(bound_channel=P2)
+    llm = ScriptedLLM([tools(("propose_mode", MODE_CALL)), text("Proposed.")])
+    await rig(llm, world).execute(message(channel=P2))
+    [draft] = world.stored_drafts().values()
+    assert (draft["kind"], draft["slug"], draft["reason"]) == ("mode", SLUG, MODE_CALL["reason"])
+    assert (draft["payload"]["mode"], draft["payload"]["previous"]) == ("goal-dispatcher", None)
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+async def test_a_mode_proposal_is_offered_in_the_projects_channel_only(world):
+    await world.existing(bound_channel=P2)
+    offered = {}
+    for channel, channel_type in ((P2, "channel"), (DM, "im"), (P1, "channel")):
+        llm = ScriptedLLM([text("ok")])
+        await rig(llm, world).execute(message(channel=channel, channel_type=channel_type))
+        offered[channel] = "propose_mode" in _tool_names(llm)
+    assert offered == {P2: True, DM: False, P1: False}
+
+
+def test_the_mode_call_uses_every_declared_field():
+    assert unused("projects", "propose_mode", [MODE_CALL]) == []
