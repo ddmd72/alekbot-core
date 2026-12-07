@@ -27,7 +27,7 @@ Public interface:
     StructureChange, StructureOutcome             one structure write of the store and what it came to
     subproject_state_path(slug, sid) -> str
     next_subproject_id(children) -> str
-    queued_for(structure, logged, sid) -> (OPENED event?, MOVED events)   what waits for the next fold
+    queued_for(structure, logged, sid, file_text) -> (OPENED event?, MOVED events)   what waits for the next fold
     children_problem(children) -> str?            the refusal of a children list, or None
 """
 from __future__ import annotations
@@ -291,13 +291,18 @@ def next_subproject_id(children: Sequence[Subproject]) -> str:
     return f"S{max((_number(c.id) for c in children), default=0) + 1}"
 
 
-def queued_for(structure: Sequence[StructureEvent], logged: int,
-               sid: str) -> Tuple[Optional[StructureEvent], Tuple[StructureEvent, ...]]:
+def queued_for(structure: Sequence[StructureEvent], logged: int, sid: str,
+               file_text: str) -> Tuple[Optional[StructureEvent], Tuple[StructureEvent, ...]]:
     """What of child `sid` waits for the next fold: the structure events past the fold's watermark (`logged`, the
-    session's `structure_logged`) are on the record but in no file yet. The child's OPENED event among them (None: a
-    fold has written its file), and the MOVED events of the items to move into it, in order."""
+    session's `structure_logged`) are on the record but in no file yet. The child's OPENED event among them, and the
+    MOVED events of the items to move into it, in order.
+
+    One rule for "written yet", for every view: a child whose file (`file_text`, its live text) holds text is written.
+    So the OPENED event is None once the file has text, even in the window where a fold wrote the file and its cut has
+    not moved the watermark yet."""
     waiting = structure[logged:]
-    opened = next((e for e in waiting if e.kind is StructureEventKind.OPENED and e.subproject == sid), None)
+    opened = None if file_text.strip() else next(
+        (e for e in waiting if e.kind is StructureEventKind.OPENED and e.subproject == sid), None)
     moves = tuple(e for e in waiting if e.kind is StructureEventKind.MOVED and e.subproject == sid)
     return opened, moves
 

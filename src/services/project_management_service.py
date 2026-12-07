@@ -305,11 +305,10 @@ class ProjectManagementService:
             ids = ", ".join(f"{c.id} {c.title}" for c in project.subprojects) or "none"
             return f"Tool note: project {project.slug} has no subproject {words!r}; its subprojects: {ids}."
         sections: List[Tuple[str, str]] = []
-        opened, moves_in = queued_for(project.structure, project.session.structure_logged, child.id)
+        opened, moves_in = None, ()
         if child.is_open:
             state = await self._commands.live_state(user_id, project.slug, child.id)
-            if state.strip():
-                opened = None           # a fold wrote the file (it may not have cut yet): the file is the part
+            opened, moves_in = queued_for(project.structure, project.session.structure_logged, child.id, state)
             try:
                 template = self._packages.compose_child(f"{project.slug}-{child.id.lower()}", child.template)
             except TemplateError as e:

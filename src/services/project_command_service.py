@@ -1003,11 +1003,12 @@ class ProjectCommandService:
         return ProjectReply.of(UIMessage.PROJECT_SUBPROJECT_LINE, id=child.id, title=child.title, kind=kind,
                                purpose=child.description)
 
-    @staticmethod
-    def _queued_lines(project: Project, child: Subproject) -> ProjectReply:
+    async def _queued_lines(self, user_id: str, project: Project, child: Subproject) -> ProjectReply:
         """What of an open part waits for the next fold (the press writes the record, the fold the files): the Brief
-        of a part opened since the last fold, and the items to move into it, each marked as moving then."""
-        opened, moves_in = queued_for(project.structure, project.session.structure_logged, child.id)
+        of a part whose file is not written yet (`queued_for`: a file with text is written), and the items to move into
+        it, each marked as moving then."""
+        state = await self.live_state(user_id, project.slug, child.id)
+        opened, moves_in = queued_for(project.structure, project.session.structure_logged, child.id, state)
         lines = ProjectReply(())
         if opened is not None:
             lines = lines.then(UIMessage.PROJECT_SUBPROJECT_BRIEF_AT_FOLD, id=child.id, brief=opened.brief or "-")
@@ -1046,7 +1047,7 @@ class ProjectCommandService:
             return ProjectReply.of(UIMessage.PROJECT_SUBPROJECTS_NONE, project=shown)
         opened = ProjectReply(())
         for child in project.open_subprojects:
-            opened = opened + self._open_line(child) + self._queued_lines(project, child)
+            opened = opened + self._open_line(child) + await self._queued_lines(user_id, project, child)
         reply = (ProjectReply.of(UIMessage.PROJECT_SUBPROJECTS_OPEN, project=shown, parts=opened)
                  if project.open_subprojects else ProjectReply.of(UIMessage.PROJECT_SUBPROJECTS_NO_OPEN, project=shown))
         closed = ProjectReply(())

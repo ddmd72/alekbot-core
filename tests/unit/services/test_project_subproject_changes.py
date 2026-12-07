@@ -369,3 +369,16 @@ async def test_subprojects_shows_the_brief_and_the_items_that_wait_for_the_next_
     await _folded(oak)
     [(_, opened)] = (await run(oak, "project subprojects")).lines
     assert [m for m, _ in opened["parts"].lines] == [M.PROJECT_SUBPROJECT_LINE]
+
+
+async def test_a_part_whose_file_a_fold_wrote_before_its_cut_is_read_from_the_file_in_both_views(oak):
+    # One rule for "written yet": a file with text is written, though the cut has not moved the watermark yet.
+    await oak.press(await oak.propose())
+    oak.world.ws.seed(U, subproject_state_path(SLUG, "S1"),
+                      "## Brief\nPurpose: a dry shed.\n\n## Next step\nOrder the felt.\n")
+    assert (await oak.record()).session.structure_logged == 0          # the cut is still to come
+    view = await oak.world.service.project_view(U, PLACE, None, subproject="S1")
+    assert "Next step (S1's state file as it stands now, as of the last fold):\nOrder the felt." in view
+    assert "was opened since the last fold" not in view
+    [(_, opened)] = (await run(oak, "project subprojects")).lines
+    assert [m for m, _ in opened["parts"].lines] == [M.PROJECT_SUBPROJECT_LINE]
