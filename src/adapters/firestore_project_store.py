@@ -877,6 +877,7 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                 "session.kept_seqs": sorted(set(cut.kept_seqs)),
                 # Written by every cut, "" included, so a note never outlives the generation it was written for.
                 "session.thread": cut.thread,
+                "session.folded_at": cut.folded_at,
                 "pending_fold_id": None,
             }
             switch = snap.to_dict().get("pending_execution")

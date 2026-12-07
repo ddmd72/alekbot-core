@@ -32,7 +32,7 @@ from __future__ import annotations
 import asyncio
 import re
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from enum import Enum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
@@ -239,6 +239,10 @@ class PlaybookGeneration:
     pilot's `begin` reads it to point the after-fold entry)."""
     turns: Tuple[PlaybookHistoryTurn, ...]
     after_fold: bool
+    # The generation's state snapshot (`state.md` as the last fold wrote it) and when that fold was stored; "" / None
+    # for a project with no fold yet.
+    state_text: str = ""
+    folded_at: Optional[datetime] = None
 
 
 @dataclass
@@ -280,6 +284,10 @@ class PlaybookTrace:
     note_block: str = ""
     title: Optional[str] = None
     description: Optional[str] = None
+    # The project's state.md as the last fold wrote it and the day of that fold, read fresh from storage in `begin`
+    # (never in the cached project block): the ranker's PROJECT STATE. "" / None: no fold yet.
+    state_text: str = ""
+    folded_on: Optional[date] = None
     # The generation's turns read once in `begin` (None: not read); `_history` reuses them for every ranking call.
     history_turns: Optional[List[PlaybookHistoryTurn]] = field(default=None, repr=False)
     # The run's start pieces (for the in-run calls), every chain pointed in the run (identity: contour path, moment

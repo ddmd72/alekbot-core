@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
+from ..domain.chain_ranking_texts import ContourState
 from ..domain.chain_selection import ChainSelection, chain_identity
 from ..domain.exceptions import PlaybookError
 from ..domain.llm import LLMResponse, Message, ToolCall, build_tool_turn
@@ -281,7 +282,8 @@ class PlaybookPilot:
         trace.inputs_ranked.extend(_input_label(p) for p in pieces)
         try:
             selection = await ranker(user_id=trace.user_id, account_id=account_id or "", contours=[contour],
-                                     purposes=purposes, history=history, pieces=pieces)
+                                     purposes=purposes, history=history, pieces=pieces,
+                                     states=self._states(trace, contour))
         except Exception as e:
             logger.warning("[PlaybookPilot] ranking failed; nothing chosen: %s: %s", type(e).__name__, e)
             trace.selector_failures.append("ranking")
@@ -339,6 +341,13 @@ class PlaybookPilot:
             return None
         return Contour(path=(trace.title or trace.slug,), type=kind)
 
+    @staticmethod
+    def _states(trace: PlaybookTrace, contour: Contour) -> Dict[Tuple[str, ...], ContourState]:
+        """The project's state as the last fold wrote it, keyed by its contour path; empty when it has none."""
+        if trace.state_text.strip() and trace.folded_on is not None:
+            return {contour.path: ContourState(trace.state_text, trace.folded_on)}
+        return {}
+
     async def _ranking_context(self, trace: PlaybookTrace, contour: Contour
                                ) -> Tuple[Dict[Tuple[str, ...], str], List[ConversationTurn]]:
         """The purposes (the project's description, or none: logged once) and the history (the generation's turns, else
@@ -383,7 +392,8 @@ class PlaybookPilot:
             selection = await ranker(user_id=trace.user_id, account_id=account_id or "", contours=[contour],
                                      purposes=purposes, history=history, piece=piece,
                                      open_turn=owner.text if owner else "", alongside=alongside,
-                                     exclude=frozenset(trace.pointed_chains))
+                                     exclude=frozenset(trace.pointed_chains),
+                                     states=self._states(trace, contour))
         except Exception as e:
             logger.warning("[PlaybookPilot] result ranking failed: %s: %s", type(e).__name__, e)
             trace.selector_failures.append("ranking:result")
@@ -436,6 +446,10 @@ class PlaybookPilot:
                     logger.warning("[PlaybookPilot] generation read failed; fold from process memory: project gone")
             if read is not None:
                 trace.history_turns = list(read.turns)
+                if read.state_text.strip() and read.folded_at is not None:
+                    at = read.folded_at
+                    trace.state_text = read.state_text
+                    trace.folded_on = (at.astimezone(timezone.utc) if at.tzinfo is not None else at).date()
                 return read.after_fold
         return seen is not None and trace.generation > seen
 
