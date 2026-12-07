@@ -42,6 +42,7 @@ from ..domain.project import (
     MAX_CUT_BYTES,
     AttachedModule,
     FoldBaseline,
+    ModeChange,
     ModuleAttach,
     ModuleDetach,
     FoldPathRecord,
@@ -62,6 +63,8 @@ from ..domain.project import (
     prefix_key,
     project_record_id,
 )
+from ..domain.moment_vocabulary import MODES
+from ..domain.project_mode import ProjectModeEntry
 from ..domain.project_spend import DaySpend, ProjectBillingTag, ProjectSpendKind
 from ..domain.system_fingerprint import WORDS
 from ..ports.project_spend_recorder import ProjectSpendRecorder
@@ -410,6 +413,30 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
 
         outcome: NamesChange = await _set(self._db.transaction())
         logger.info("[ProjectStore] %s names: %s", project_record_id(user_id, slug), outcome.value)
+        return outcome
+
+    async def append_mode(self, user_id: str, slug: str, entry: ProjectModeEntry, *,
+                          expected_current: Optional[str]) -> ModeChange:
+        ref = self._ref(user_id, slug)
+
+        @firestore.async_transactional
+        async def _append(transaction: Any) -> ModeChange:
+            snap = await self._read_record(ref, transaction)
+            if not snap.exists:
+                return ModeChange.NO_PROJECT
+            data = snap.to_dict()
+            if data.get("archived"):
+                return ModeChange.ARCHIVED
+            if MODES[entry.mode].type.value != data.get("template"):
+                return ModeChange.WRONG_TYPE
+            stored = list(data.get("modes") or [])
+            if (stored[-1]["mode"] if stored else None) != expected_current:
+                return ModeChange.CHANGED
+            transaction.update(ref, {"modes": [*stored, entry.model_dump(mode="python")]})
+            return ModeChange.SET
+
+        outcome: ModeChange = await _append(self._db.transaction())
+        logger.info("[ProjectStore] %s mode %s: %s", project_record_id(user_id, slug), entry.mode, outcome.value)
         return outcome
 
     async def set_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting, *,

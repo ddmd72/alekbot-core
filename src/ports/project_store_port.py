@@ -6,6 +6,7 @@ from typing import Callable, Dict, List, Optional, Sequence
 from ..domain.project import (
     AttachedModule,
     FoldBaseline,
+    ModeChange,
     ModuleAttach,
     ModuleDetach,
     NamesChange,
@@ -21,6 +22,7 @@ from ..domain.project import (
     SessionCut,
     SnapshotReplace,
 )
+from ..domain.project_mode import ProjectModeEntry
 from ..domain.project_spend import DaySpend
 
 
@@ -110,6 +112,17 @@ class ProjectStorePort(ABC):
         compared and written like the names, so a caller that leaves both description arguments out writes over a
         project with none only. Nothing is written on any other outcome; the slug, the files and the binding are never
         touched."""
+
+    @abstractmethod
+    async def append_mode(self, user_id: str, slug: str, entry: ProjectModeEntry, *,
+                          expected_current: Optional[str]) -> ModeChange:
+        """Append `entry` to the project's mode history, in one transaction with the record read: `NO_PROJECT` when
+        there is no such project; `ARCHIVED` when it is closed (its history is frozen with it); `WRONG_TYPE` when
+        `entry.mode` is not a mode of the record's type (`template`); `CHANGED` when the record's current mode is not
+        `expected_current` (None: none yet; another change landed since the caller read it); else the entry is
+        appended (the stored list plus one, nothing else of the record changes) and `SET`. Never rewrites or removes
+        an entry; the generation is the caller's (`entry.generation`), the record's `session.generation` is not
+        touched. Nothing is written on any other outcome."""
 
     @abstractmethod
     async def set_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting, *,

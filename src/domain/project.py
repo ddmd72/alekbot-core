@@ -288,6 +288,17 @@ class NamesChange(str, Enum):
     CHANGED = "changed"
 
 
+class ModeChange(str, Enum):
+    """What appending a mode entry to a stored project's history came to (`ProjectStorePort.append_mode`): set; no
+    such project; the project is closed (its history is frozen with it); the current mode is not the one the caller
+    read (another change landed since); or the mode is not one of the project's type."""
+    SET = "set"
+    NO_PROJECT = "no_project"
+    ARCHIVED = "archived"
+    CHANGED = "changed"
+    WRONG_TYPE = "wrong_type"
+
+
 PendingFold.model_rebuild()   # `paths` names FoldPathRecord, defined after it
 
 
