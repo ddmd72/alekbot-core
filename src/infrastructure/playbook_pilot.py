@@ -14,7 +14,8 @@ A turn under the pilot:
    into one text the run's request carries as a keyed part (Smart and the engine add it); nothing is stored, so a
    moment that recurs is placed again in its run.
 4. `result_guidance` is the engine's hook (U6): a delegated agent's result gets the guidance field with its event's
-   pointers, and an unplaced body rides a note after that tool turn.
+   pointers, and an unplaced event body rides a note after that tool turn. Ranked, the cards ranked on a tool result
+   ride the field as pointers only (their When line and path); their texts are not placed.
 5. `commit` (success) or `end` (any other end) hands the turn's `PlaybookTrace` to the trace sink.
 
 State lives in process memory (build plan D5): the last generation seen and the bot's last reply per project
@@ -36,11 +37,14 @@ from ..domain.exceptions import PlaybookError
 from ..domain.llm import ToolCall
 from ..domain.playbook import (
     EVENT_POINTERS, PLAYBOOK_ROOT, Playbook, PlaybookEvent, PlaybookFile, PlaybookGeneration, PlaybookHistoryTurn, PlaybookPlacement,
-    POINTER_LINE, SELECTOR_POINTER_LINE, PlaybookTrace, relative_path, render_placed_entries, render_pointer_block, render_selector_group, selector_choices,
+    PlaybookTrace, relative_path, render_placed_entries, render_pointer_block, render_selector_group, selector_choices,
 )
 from ..domain.moment_cut import Contour
 from ..domain.moment_cut import Chain
-from ..domain.moment_pointer import render_chain_pointers
+from ..domain.moment_pointer import (
+    IN_RUN_ORDER, RUN_START_ORDER, card_when, full_card, hints_block, in_run_what, ranked_short_cards,
+    relevance_labels, run_start_what, short_card,
+)
 from ..domain.moment_vocabulary import MODE_DIMENSION, ContourType
 from ..domain.ranking import ConversationTurn
 from ..domain.result_nature import ResultNature
@@ -146,12 +150,6 @@ class PlaybookPilot:
         return self._playbook
 
     @property
-    def _pointer_line(self) -> str:
-        """The pointer line for how this pilot renders: the moment tree's entries open with a When line, the selector's
-        (old tree) do not."""
-        return POINTER_LINE if self.ranked else SELECTOR_POINTER_LINE
-
-    @property
     def ranked(self) -> bool:
         """Whether the owner's turn is ranked by the chain ranking service (no selector is then needed)."""
         return self._ranker is not None
@@ -216,15 +214,19 @@ class PlaybookPilot:
         return list(trace.note_pointers)
 
     def note_pointer_block(self, trace: PlaybookTrace) -> str:
-        """The turn note's pointers (the heading and a line per entry; the ranker's chain lines when it chose); empty
-        when none."""
-        if trace.note_block:
-            return trace.note_block
-        return render_pointer_block(self._files(trace.note_pointers), self._pointer_line)
+        """The turn note's pointers (a line per selected entry, then the note and the push); empty when none, and
+        always empty when ranked: the ranked cards are placed with their relevance, never pointed at run start
+        (owner, 2026-12-07)."""
+        if self.ranked:
+            return ""
+        return render_pointer_block(self._files(trace.note_pointers))
 
     def event_pointer_block(self, trace: PlaybookTrace) -> str:
-        """The TurnEvent header's pointers; empty when none."""
-        return render_pointer_block(self._files(trace.event_pointers), self._pointer_line)
+        """The TurnEvent header's pointers; empty when none, and always empty when ranked: the event cards ride the
+        behaviour hints block with the ranked ones (owner, 2026-12-07)."""
+        if self.ranked:
+            return ""
+        return render_pointer_block(self._files(trace.event_pointers))
 
     def served_playbook(self, trace: PlaybookTrace) -> Optional[Playbook]:
         """The project's slice of the moment tree for the workspace this turn (its type's moments); None without a
@@ -236,9 +238,30 @@ class PlaybookPilot:
 
     async def place(self, handler: Optional[LocalToolHandler], paths: Sequence[str],
                     trace: Optional[PlaybookTrace] = None) -> PlaybookPlacement:
-        """The note for the pointed entries this run has not placed yet (by the trace); empty when there is none or no
+        """The text for the pointed entries this run has not placed yet (by the trace); empty when there is none or no
         workspace handler. A view the handler fails is left out (not placed). A recurring moment is placed again in the
-        run it recurs in: nothing is remembered across runs."""
+        run it recurs in: nothing is remembered across runs. Ranked, the text is the run-start behaviour hints block
+        (owner, 2026-12-07, Markdown): the event cards first, then the ranked ones (`trace.relevance`) with their
+        relevance, under the heading for the run's input (`run_start_what`). The selector mode renders
+        `render_placed_entries` as before."""
+        entries = await self._take(handler, paths, trace)
+        if not entries:
+            return PlaybookPlacement()
+        placed = tuple((f.path, f.sha256) for f, _ in entries)
+        if not self.ranked:
+            return PlaybookPlacement(text=render_placed_entries([view for _, view in entries]), placed=placed)
+        relevance = trace.relevance if trace is not None else {}
+        events = [full_card(f.path, f.text) for f, _ in entries if f.path not in relevance]
+        ranked = [full_card(f.path, f.text, relevance[f.path]) for f, _ in entries if f.path in relevance]
+        what = run_start_what([p.shape for p in trace.run_pieces] if trace is not None else [],
+                              trace.run_origin if trace is not None else "")
+        text = hints_block(what, events, ranked, RUN_START_ORDER)
+        return PlaybookPlacement(text=text, placed=placed)
+
+    async def _take(self, handler: Optional[LocalToolHandler], paths: Sequence[str],
+                    trace: Optional[PlaybookTrace]) -> List[Tuple[PlaybookFile, str]]:
+        """The entries of `paths` this run has not placed yet, each with its workspace view, marked placed on the
+        trace; one already placed is listed in `already_placed`; a failed view, or no handler, places nothing."""
         done = set(trace.placed) if trace is not None else set()
         todo: List[PlaybookFile] = []
         for f in self._files(paths):
@@ -248,7 +271,7 @@ class PlaybookPilot:
             elif f not in todo:
                 todo.append(f)
         if handler is None or not todo:
-            return PlaybookPlacement()
+            return []
         entries: List[Tuple[PlaybookFile, str]] = []
         for f in todo:
             result = await handler(ToolCall(name=WORKSPACE_TOOL, args={"command": "view", "path": f.path}))
@@ -256,20 +279,20 @@ class PlaybookPilot:
                 logger.warning("[PlaybookPilot] placement view failed path=%s: %s", f.path, result.result_str[:200])
                 continue
             entries.append((f, result.result_str))
-        if not entries:
-            return PlaybookPlacement()
-        placed = tuple((f.path, f.sha256) for f, _ in entries)
         if trace is not None:
-            trace.placed.extend(path for path, _ in placed)
-        return PlaybookPlacement(text=render_placed_entries([text for _, text in entries]), placed=placed)
+            trace.placed.extend(f.path for f, _ in entries)
+        return entries
 
     async def result_guidance(self, trace: PlaybookTrace, handler: Optional[LocalToolHandler], tool_call: ToolCall,
                               tool_result: ToolResult, *, account_id: Optional[str] = None
                               ) -> Tuple[Optional[str], List[str]]:
         """The engine's hook (U6): a delegated agent's result gets the guidance field (its event's pointers), and with
         the ranking on every result that is a decision input (`tool_result_piece`) also the chains ranked on it which
-        the run has not pointed yet. The bodies not yet placed in this run ride a note after the tool turn. A ranking failure is
-        recorded and never raised: a hook failure must not fail the turn."""
+        the run has not pointed yet. Ranked (owner, 2026-12-07), the field is one behaviour hints block for the tool and its
+        main argument: the event card with its text when this call placed it (else one line), then one line per ranked
+        card (its relevance, When line and path), never its text; no note follows the tool turn. The selector mode keeps the pointer block
+        and the note of the unplaced body. A ranking failure is recorded and never raised: a hook failure must not fail
+        the turn."""
         fixed: List[str] = []
         if tool_call.name == DELEGATE_TOOL_NAME:
             fixed = self._kept(trace, list(self._event_pointers.get(PlaybookEvent.DELEGATED_RESULT, ())))
@@ -283,18 +306,27 @@ class PlaybookPilot:
         label = (str(args.get("intent") or "") if tool_call.name == DELEGATE_TOOL_NAME
                  else f"workspace:{args.get('path') or ''}")
         trace.guidance.append((label, list(paths)))
+        if not self.ranked:
+            async with trace.place_lock:   # the hooks of one batch run at once
+                placement = await self.place(handler, fixed, trace)
+            return (render_pointer_block(self._files(fixed)),
+                    [placement.text] if placement.text else [])
         async with trace.place_lock:   # the hooks of one batch run at once
-            placement = await self.place(handler, paths, trace)
-        if ranked:
-            text = render_chain_pointers([c for c, _ in ranked], [k for _, k in ranked], self._files(fixed))
+            taken = {f.path for f, _ in await self._take(handler, fixed, trace)}
+        events = [full_card(f.path, f.text) if f.path in taken else short_card(f.path, card_when(f.text))
+                  for f in self._files(fixed)]
+        if tool_call.name == DELEGATE_TOOL_NAME:
+            tool, argument = str(args.get("intent") or DELEGATE_TOOL_NAME), str(args.get("query") or "")
         else:
-            text = render_pointer_block(self._files(fixed), self._pointer_line)
-        return text, [placement.text] if placement.text else []
+            tool, argument = tool_call.name, str(args.get("path") or "")
+        return hints_block(in_run_what(tool, argument), events, ranked_short_cards([c for c, _ in ranked]),
+                           IN_RUN_ORDER), []
 
     async def rank_run_start(self, trace: PlaybookTrace, message_text: str, context: Mapping[str, Any], *,
                              account_id: Optional[str]) -> List[str]:
         """The run's start pieces (`run_start_pieces`, derived from what the run carries), each ranked at once: the
-        chosen chains' moments ride the turn note as chain lines. No piece, no call. A failure (an exception or an
+        chosen chains' moments are the run's to place (`note_pointers`), each with its relevance (`trace.relevance`);
+        nothing rides the turn note. No piece, no call. A failure (an exception or an
         unavailable engine) is recorded once under "ranking"; the chains that did come back are still used."""
         ranker = self._ranker
         pieces = list(run_start_pieces(context, message_text, trace.run_origin, trace.owner_turn))
@@ -320,7 +352,8 @@ class PlaybookPilot:
         trace.note_pointers.extend(paths)
         trace.selected[PLAYBOOK_ROOT + "moments/"] = list(paths)
         trace.pointed_chains.update(chain_identity(c) for c, _ in kept)
-        trace.note_block = render_chain_pointers([c for c, _ in kept], [k for _, k in kept])
+        for chain, label in zip([c for c, _ in kept], relevance_labels([c for c, _ in kept])):
+            trace.relevance.setdefault(chain.moment.path, label)
         return list(trace.note_pointers)
 
     async def commit(self, trace: PlaybookTrace, reply_text: str) -> None:

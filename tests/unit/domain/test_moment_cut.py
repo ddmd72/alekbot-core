@@ -206,3 +206,13 @@ def test_chain_phrase_with_equals_chain_phrase_for_the_vocabulary_phrase():
     assert chain_phrase_with(chain, INPUTS["web-search"].phrase) == chain_phrase(chain, "web-search")
     assert chain_item_with(chain, "reminder fallen due").name.split(" · ")[1] == "reminder fallen due"
     assert chain_item_with(chain, INPUTS["web-search"].phrase) == chain_item(chain, "web-search")
+
+
+def test_the_ranker_reads_the_rank_line_when_a_card_has_one_and_the_when_line_otherwise():
+    playbook = load_moment_playbook({
+        "moments/felt-arrived.md": "When: the felt arrived\nRank: the roofing felt for the shed was delivered\n\nCheck.",
+        "moments/step-reported.md": "When: a step was reported\n\nMark it.",
+    })
+    felt, step = cut(playbook, "moments", (SHED,), "web-search")
+    assert chain_item(felt, "web-search").fits_when == "the roofing felt for the shed was delivered"
+    assert chain_item(step, "web-search").fits_when == "a step was reported"

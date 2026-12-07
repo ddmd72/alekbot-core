@@ -3,7 +3,9 @@
 A tool result is an input when the bot has to decide something from it. A specialist's result says what it is through
 the registry (`AgentDescriptor.result_nature`, one value per intent); the ranking's own map
 (`domain/ranking_result_inputs`) says which natures are inputs. This module holds no intent list of its own. The
-workspace tool is a tool, not an intent, and keeps a path rule: a viewed file outside the playbook is an input.
+workspace tool is a tool, not an intent, and keeps a path rule: a viewed file is an input only when an outside job
+wrote it (the inbox: a worker's result, inbox material), as `worker-result`. The project's own files are the bot's own
+record, not news (owner, 2026-12-07), and the playbook is never an input.
 """
 from __future__ import annotations
 
@@ -66,6 +68,6 @@ def _workspace_piece(tool_call: ToolCall, tool_result: ToolResult) -> Optional[R
         path = parse_workspace_path(tool_call.args.get("path"), allow_folder=True)
     except WorkspaceRefused:
         return None
-    if not path or path.endswith("/") or is_playbook_path(path):
+    if not path or path.endswith("/") or is_playbook_path(path) or not is_outside_written(path):
         return None
-    return tool_result_input("worker-result" if is_outside_written(path) else "file-read", tool_result.result_str)
+    return tool_result_input("worker-result", tool_result.result_str)

@@ -1,10 +1,16 @@
-"""The pointer text the main model receives (`domain/moment_pointer.py`, RFC D13): pinned here once, as a contract
-with a model. The owner's anchor, note and push are referred to by name (`domain/playbook.py` pins their wording)."""
+"""The behaviour hints block the main model receives (`domain/moment_pointer.py`, RFC D13): its texts pinned here once,
+as a contract with a model."""
+import pytest
+
 from src.domain.moment_cut import Contour, cut
 from src.domain.moment_playbook import load_moment_playbook
-from src.domain.moment_pointer import RANKED_PICKS_HEADER, render_moment_pointers
+from src.domain.moment_pointer import (
+    BLOCK_RULE, HEADING, IN_RUN_ORDER, RUN_START_ORDER, card_text, card_when, full_card, hints_block, in_run_what,
+    ranked_short_cards, relevance_labels, run_start_what, short_card, single_line,
+)
 from src.domain.moment_vocabulary import ContourType
-from src.domain.playbook import POINTER_LINE, POINTER_NOTE, POINTER_PUSH, PlaybookFile
+from src.domain.playbook import WORKER_RESULT_RUN_ORIGIN
+from src.domain.run_inputs import InputShape
 
 HOUSEHOLD = Contour(path=("Household",), type=ContourType.AREA, mode="area-standard")
 SHED = Contour(path=("Household", "Garden shed"), type=ContourType.GOAL, mode="goal-dispatcher")
@@ -12,81 +18,127 @@ PLAYBOOK = load_moment_playbook({
     "moments/goal/step-reported_not-for_area.md": "When: a step of the goal was reported\n\nMark the step done.",
     "moments/item-entered.md": "When: an item was entered\n\nFile the item.",
 })
+ROOFING = load_moment_playbook({
+    "moments/felt-ordered.md": "When: the roofing felt for the shed was ordered\n\nCheck the delivery date.",
+    "moments/goal/step-reported_not-for_area.md": "When: a step of the goal was reported\n\nMark the step done.",
+    "moments/item-entered.md": "When: an item was entered\n\nFile the item.",
+})
+_STEP = "playbook/moments/goal/step-reported_not-for_area.md"
 
 
-def _anchor(tag: str, path: str) -> str:
-    return POINTER_LINE.format(tag=tag, path=path)
+def _shed_chains():
+    return cut(ROOFING, "moments", (SHED,), "web-search")
 
 
-def test_one_pointer_per_chain_then_the_note_and_the_push_once():
-    chains = cut(PLAYBOOK, "moments", (HOUSEHOLD, SHED), "web-search")
-    assert render_moment_pointers(chains, "web-search") == "\n".join([
-        RANKED_PICKS_HEADER,
-        "`Household` (area, standard) · web search result · item entered — "
-        + _anchor("item-entered", "playbook/moments/item-entered.md"),
-        "`Household → Garden shed` (goal, dispatcher) · web search result · step reported — "
-        + _anchor("step-reported_not-for_area", "playbook/moments/goal/step-reported_not-for_area.md"),
-        "`Household → Garden shed` (goal, dispatcher) · web search result · item entered — "
-        + _anchor("item-entered", "playbook/moments/item-entered.md"),
-        POINTER_NOTE,
-        POINTER_PUSH,
-    ])
+def test_relevance_is_the_cards_rank_in_ranking_order_of_how_many_cards_the_call_kept():
+    felt, step, item = _shed_chains()
+    assert relevance_labels([step, felt, item]) == ["1 of 3", "2 of 3", "3 of 3"]
+    assert relevance_labels([item]) == ["1 of 1"]                       # M is per call
+    assert relevance_labels(()) == []
 
 
-def test_the_same_moment_on_two_contours_gives_two_pointers():
-    chains = cut(PLAYBOOK, "moments", (HOUSEHOLD, SHED), "owner-message")
-    lines = render_moment_pointers(chains, "owner-message").split("\n")
-    item = _anchor("item-entered", "playbook/moments/item-entered.md")
-    assert [line for line in lines if line.endswith(item)] == [
-        f"`Household` (area, standard) · owner message · item entered — {item}",
-        f"`Household → Garden shed` (goal, dispatcher) · owner message · item entered — {item}",
-    ]
+def test_chains_of_one_card_on_two_contours_share_its_relevance():
+    chains = cut(PLAYBOOK, "moments", (HOUSEHOLD, SHED), "web-search")              # item, step, item
+    assert relevance_labels(chains) == ["1 of 2", "2 of 2", "1 of 2"]
 
 
-def test_no_chain_gives_no_text():
-    assert render_moment_pointers((), "web-search") == ""
+def test_the_block_texts():
+    assert (BLOCK_RULE, HEADING) == ("---", "## Behaviour hints for {what}")
+    assert RUN_START_ORDER == "Sorted by relevance; weigh the top ones first."
+    assert IN_RUN_ORDER == ("Sorted by relevance; weigh the top ones first. Read a hint's file with workspace view "
+                            "when its When fits.")
 
 
-_ITEM_LINE = _anchor("item-entered", "playbook/moments/item-entered.md")
-_FIXED = PlaybookFile("playbook/events/worker-result.md", "Read the result.", "ab" * 32)
+@pytest.mark.parametrize("shapes,origin,what", [
+    ([InputShape.OWNER_TEXT], "chat", "the owner's message that opened this turn"),
+    ([InputShape.OWNER_TEXT, InputShape.RELAYED_WORDS, InputShape.SENDER_NOTE], "chat",
+     "the owner's message that opened this turn and the inbox items this turn shows"),
+    ([InputShape.CHECKPOINT], "background:reminder", "the reminder that started this run"),
+    ([InputShape.DRAFT_PRESS], "background:draft", "the button the owner pressed"),
+    ([InputShape.DRAFT_PRESS_REFUSED], "background:draft", "the button the owner pressed"),
+    ([InputShape.DRAFT_COMMAND], "background:draft", "the owner's command"),
+    ([InputShape.DRAFT_COMMAND_REFUSED], "background:draft", "the owner's command"),
+    ([InputShape.EMAIL_BATCH], "background:email", "the emails brought for review"),
+    ([], WORKER_RESULT_RUN_ORIGIN, "the worker's result that started this run"),
+    ([], "background:notice", "the event that started this run"),
+])
+def test_the_run_start_heading_names_the_input_the_block_follows(shapes, origin, what):
+    assert run_start_what(shapes, origin) == what
 
 
-def test_chain_pointers_read_each_chain_on_its_own_kind():
-    from src.domain.moment_pointer import render_chain_pointers
-    chains = cut(PLAYBOOK, "moments", (HOUSEHOLD, SHED), "owner-message")
-    item_chains = [c for c in chains if c.moment.tag == "item-entered"]
-    assert render_chain_pointers(item_chains, ["reminder fallen due", "emails brought for review"]) == "\n".join([
-        RANKED_PICKS_HEADER,
-        f"`Household` (area, standard) · reminder fallen due · item entered — {_ITEM_LINE}",
-        f"`Household → Garden shed` (goal, dispatcher) · emails brought for review · item entered — {_ITEM_LINE}",
-        POINTER_NOTE, POINTER_PUSH,
-    ])
+def test_the_in_run_heading_names_the_tool_and_its_main_argument_on_one_line():
+    assert in_run_what("search_web", "roofing felt price") == 'the search_web result "roofing felt price"'
+    assert in_run_what("workspace", "scratch/inbox/felt.md") == 'the workspace result "scratch/inbox/felt.md"'
+    assert in_run_what("search_web", "") == "the search_web result"
+    long = in_run_what("search_web", "roofing felt\nfor the `garden shed`, " + "ten square metres " * 5)
+    argument = long.split('"')[1]
+    assert len(argument) == 60 and argument.endswith("…") and "\n" not in long and "`" not in long
+    assert argument.startswith("roofing felt for the garden shed, ten square metres")
 
 
-def test_chain_pointers_with_fixed_files_only_and_with_both_put_the_fixed_first_and_the_note_once():
-    from src.domain.moment_pointer import render_chain_pointers
-    fixed_line = POINTER_LINE.format(tag=_FIXED.tag, path=_FIXED.path)
-    assert render_chain_pointers((), (), [_FIXED]) == "\n".join([fixed_line, POINTER_NOTE, POINTER_PUSH])
-    chains = cut(PLAYBOOK, "moments", (HOUSEHOLD,), "owner-message")[:1]
-    assert render_chain_pointers(chains, ["owner message"], [_FIXED]) == "\n".join([
-        fixed_line, RANKED_PICKS_HEADER, f"`Household` (area, standard) · owner message · item entered — {_ITEM_LINE}",
-        POINTER_NOTE, POINTER_PUSH,
-    ])
-    assert render_chain_pointers((), (), ()) == ""
+def test_single_line():
+    assert single_line("a\n b`c`\t d") == "a bc d"
+    assert single_line("abcdef", 4) == "abc…" and single_line("abcd", 4) == "abcd"
 
 
-def test_the_ranked_picks_header_text():
-    assert RANKED_PICKS_HEADER == (
-        "A separate ranking model picked the playbook entries pointed to below: it reads the new input against every "
-        "moment of every part of the project and passes the few most likely to matter, but it does not see all you see "
-        "and some picks are near misses. Each entry opens with a When line naming the situation it was written for. "
-        "Before using an entry, hold its When line against this turn — the new input, the conversation and the "
-        "project's state — and use only the entries whose When line fits, for each part of the project its pointer "
-        "names; an entry that does not fit is left aside without mention in your reply.")
+def test_a_card_shows_its_when_line_and_body_without_its_title_and_with_no_heading_of_its_own():
+    titled = "When: the felt arrived\n\n# The felt arrives\n\nCheck the felt.\n\n## Then\n### the roof\nNail it.\n"
+    assert card_text(titled) == "When: the felt arrived\n\nCheck the felt.\n\nThen\nthe roof\nNail it."
+    plain = "When: the felt arrived\n\nCheck the felt.\n"
+    assert card_text(plain) == "When: the felt arrived\n\nCheck the felt."
+    assert card_text("When: x\n\nA line with # inside and #1 tag.\n") == "When: x\n\nA line with # inside and #1 tag."
+    assert card_when(titled) == "the felt arrived"
 
 
-def test_chain_pointers_refuse_kinds_that_do_not_match_the_chains():
-    import pytest
-    from src.domain.moment_pointer import render_chain_pointers
-    with pytest.raises(ValueError):
-        render_chain_pointers(cut(PLAYBOOK, "moments", (HOUSEHOLD,), "owner-message"), [])
+def test_a_full_card_and_a_short_card():
+    text = "When: the felt arrived\n\n# The felt arrives\n\nCheck the felt.\n"
+    assert full_card("playbook/moments/felt-arrived.md", text, "1 of 2") == (
+        "### 1 of 2 · playbook/moments/felt-arrived.md\nWhen: the felt arrived\n\nCheck the felt.")
+    assert full_card("playbook/events/worker-result.md", "When: a result came\n\nRead it.\n") == (
+        "### playbook/events/worker-result.md\nWhen: a result came\n\nRead it.")
+    assert short_card("playbook/moments/felt-arrived.md", "the felt arrived", "2 of 2") == (
+        "- 2 of 2 · When: the felt arrived · playbook/moments/felt-arrived.md")
+    assert short_card("playbook/events/worker-result.md", "a result came") == (
+        "- When: a result came · playbook/events/worker-result.md")
+
+
+def test_names_in_headings_and_lines_are_single_line():
+    assert full_card("playbook/moments/a`b\nc.md", "When: x\n\nT.", "1 of 1").split("\n")[0] == (
+        "### 1 of 1 · playbook/moments/ab c.md")
+    assert short_card("p`\nq.md", "line\none") == "- When: line one · p q.md"
+    assert hints_block("the `shed`\nresult", ["### p\nWhen: x\n\nT."], (), None).split("\n")[1] == (
+        "## Behaviour hints for the shed result")
+
+
+def test_the_order_line_stands_after_the_event_cards_directly_above_the_ranked_ones():
+    assert hints_block("the reminder that started this run", ["### e\nWhen: x\n\nE."],
+                       ["### 1 of 2 · a\nWhen: y\n\nA.", "### 2 of 2 · b\nWhen: z\n\nB."], RUN_START_ORDER) == (
+        "---\n## Behaviour hints for the reminder that started this run\n\n"
+        "### e\nWhen: x\n\nE.\n\n"
+        "Sorted by relevance; weigh the top ones first.\n\n"
+        "### 1 of 2 · a\nWhen: y\n\nA.\n\n### 2 of 2 · b\nWhen: z\n\nB.")
+    assert hints_block("the drive result", ["- When: x · e"], ["- 1 of 2 · When: y · a", "- 2 of 2 · When: z · b"],
+                       IN_RUN_ORDER) == (
+        "---\n## Behaviour hints for the drive result\n\n- When: x · e\n\n" + IN_RUN_ORDER
+        + "\n\n- 1 of 2 · When: y · a\n- 2 of 2 · When: z · b")
+
+
+def test_event_cards_alone_have_no_order_line_and_no_card_gives_nothing():
+    assert hints_block("the event that started this run", ["### e\nWhen: x\n\nE."], (), RUN_START_ORDER) == (
+        "---\n## Behaviour hints for the event that started this run\n\n### e\nWhen: x\n\nE.")
+    assert hints_block("anything", (), (), RUN_START_ORDER) == ""
+
+
+def test_in_run_short_cards_one_per_card_with_relevance():
+    chains = cut(PLAYBOOK, "moments", (HOUSEHOLD, SHED), "web-search")              # item, step, item
+    assert ranked_short_cards(chains) == (
+        "- 1 of 2 · When: an item was entered · playbook/moments/item-entered.md",
+        f"- 2 of 2 · When: a step of the goal was reported · {_STEP}")
+
+
+def test_an_in_run_line_reads_the_when_line_never_the_rank_line():
+    ranked = load_moment_playbook({"moments/felt-arrived.md": "When: the felt arrived\nRank: the roofing felt for the "
+                                   "garden shed was delivered, short or damaged\n\nCheck the felt.\n"})
+    (line,) = ranked_short_cards(cut(ranked, "moments", (SHED,), "web-search"))
+    assert line == "- 1 of 1 · When: the felt arrived · playbook/moments/felt-arrived.md"
+    assert "Rank" not in line and "damaged" not in line

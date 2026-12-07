@@ -26,9 +26,9 @@ def _ws(args, text="Felt: 10 m²."):
 
 
 @pytest.mark.parametrize("intent,value", [
-    (Intent.SEARCH_WEB, "web-search"), (Intent.FETCH_URL, "web-search"), (Intent.MAPS_QUERY, "web-search"),
+    (Intent.SEARCH_WEB, "web-search"), (Intent.FETCH_URL, "web-search"),
     (Intent.OPEN_FILE, "file-read"), (Intent.OPEN_EMAIL_ATTACHMENT, "file-read"),
-    (Intent.SEARCH_MEMORY, "specialist-answer"), (Intent.WORK_WITH_DRIVE_FILES, "specialist-answer"),
+    (Intent.WORK_WITH_DRIVE_FILES, "specialist-answer"),
 ])
 def test_declared_nature_gives_its_value(intent, value):
     piece = _delegate(intent)
@@ -60,11 +60,11 @@ def test_undeclared_intent_is_none_and_one_error(caplog):
 
 @pytest.mark.parametrize("path,value", [
     ("scratch/inbox/shed-felt-report.md", "worker-result"),
-    (NOTES, "file-read"),
+    (NOTES, None),
 ])
 def test_workspace_view_of_a_file(path, value):
     piece = _ws({"command": "view", "path": path})
-    assert piece is not None and piece.value == value
+    assert (piece.value if piece is not None else None) == value
 
 
 @pytest.mark.parametrize("args", [
@@ -88,3 +88,32 @@ def test_workspace_failed_is_none():
 def test_other_tool_is_none():
     call = ToolCall(name="use_skill", args={})
     assert tool_result_piece(call, ToolResult(name="use_skill", result_str="x"), DECLARED) is None
+
+
+# -- owner, 2026-12-07: lookups for the bot's own reference and its own writes are no ranking input --------------------
+
+@pytest.mark.parametrize("intent,nature", [
+    (Intent.SEARCH_MEMORY, ResultNature.REFERENCE),
+    (Intent.MAPS_QUERY, ResultNature.REFERENCE),
+    (Intent.MANAGE_USER_TASKS, ResultNature.ACTION_DONE),
+    (Intent.WORK_WITH_EXTERNAL_TASKS, ResultNature.ACTION_DONE),
+])
+def test_reference_lookups_and_the_bots_own_lists_are_no_input(intent, nature):
+    assert DECLARED[intent] is nature
+    assert _delegate(intent, "Roofing felt: the shed roof needs 10 m², ordered on Monday.") is None
+
+
+@pytest.mark.parametrize("path", [NOTES, "projects/garden-shed/state.md", "scratch/felt-notes.md", "scratch/inbox/"])
+def test_a_view_of_the_projects_own_files_is_no_input(path):
+    assert _ws({"command": "view", "path": path}) is None
+
+
+@pytest.mark.parametrize("path", ["scratch/inbox/shed-felt-report.md", "scratch/inbox/garden-shed/offer.md"])
+def test_a_view_of_an_outside_written_file_is_a_worker_result(path):
+    piece = _ws({"command": "view", "path": path}, text="Roofing felt: 4 offers.")
+    assert piece is not None and (piece.value, piece.text) == ("worker-result", "Roofing felt: 4 offers.")
+
+
+def test_file_content_is_still_an_input_of_the_file_openers():
+    assert {i for i, n in DECLARED.items() if n is ResultNature.FILE_CONTENT} == {
+        Intent.OPEN_FILE, Intent.OPEN_EMAIL_ATTACHMENT}
