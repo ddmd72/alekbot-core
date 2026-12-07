@@ -956,8 +956,9 @@ class TestRankedResultGuidance:
     @pytest.mark.parametrize("call,result,fixed", [
         (ToolCall(name="use_skill", args={}), ToolResult(name="use_skill", result_str="text"), False),
         (_delegate_call("tasks"), _delegate_result("done"), True),
-        (_delegate_call(), _delegate_result("x", async_intent="drive"), True),
-        (_delegate_call(), _delegate_result("x", failed=True), True),
+        # A started job's acknowledgement and a failure are no answer: no event card (`is_answer`).
+        (_delegate_call(), _delegate_result("x", async_intent="drive"), False),
+        (_delegate_call(), _delegate_result("x", failed=True), False),
     ])
     async def test_a_mechanical_result_makes_no_ranker_call(self, call, result, fixed):
         from src.domain.moment_pointer import full_card, hints_block
