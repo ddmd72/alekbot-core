@@ -2,7 +2,12 @@
 from src.domain.ranking import (
     ContextSection, ConversationTurn, Decision, RankingInput, RankingItem, RankingRequest, RankingTable,
 )
-from src.domain.ranking_texts import item_question, render_ranking_input
+import pytest
+
+from src.domain.chain_ranking_texts import MOMENT_GRADES, MOMENTS_JUDGEMENT
+from src.domain.ranking_texts import (
+    ANSWER_TITLE, INPUT_HEADING, ITEMS_HEADING, answer_instruction, item_question, render_ranking_input,
+)
 
 _GRADES = ("does not fit", "fits partly", "fits")
 _SHED = RankingItem("c0:plan", "Household → Garden shed (goal) · owner message · plan", "the owner talks about the shed")
@@ -112,3 +117,77 @@ def test_alongside_inputs_render_between_the_open_turn_and_the_input_and_are_fen
     second = text.split("(kind: owner message, relayed from the main chat)\n", 1)[1].split("\n\nCURRENT TURN INPUT")[0]
     assert second.startswith("'''\n") and second.endswith("\n'''") and second[4:-4].count("'''") == 0
     assert "OTHER NEW INPUT OF THIS RUN" not in render_ranking_input(_request())
+
+
+# --- answer_instruction ---------------------------------------------------------------------------------------------
+
+_ROOFING = RankingItem("c1:felt", "Household → Garden shed (goal) · owner message · roofing felt", "the owner orders felt")
+
+_INTRO = (
+    "ANSWER\n"
+    "Your answer is read by code, not by a person. For every id listed below code takes one number, keeps the items "
+    "whose number is high enough, and passes those on for the purpose the opening sections of the message describe. "
+    "Only the numbers are used.\n"
+    "\n"
+    "Each id stands for one item of the message's `ITEMS` list and carries the question asked of that item about "
+    "`CURRENT TURN INPUT`. Each table below gives its scale: what each whole number means, from the lowest. Answer each "
+    "id with the number that places the input on that scale; a number between two whole numbers says the input lies "
+    "between those two grades, nearer the closer one. Judge every item on its own: several may be high, and every one "
+    "may be 0."
+)
+
+
+def _moments_table(key="moments"):
+    return RankingTable(key, MOMENTS_JUDGEMENT, Decision.GRADE_EACH, MOMENT_GRADES, (_SHED, _ROOFING))
+
+
+def _ids(*tables):
+    return {(t.key, item.key): f"t{n}_i{i}" for n, t in enumerate(tables) for i, item in enumerate(t.items)}
+
+
+def _block(position, table, ids):
+    lines = [f"TABLE {position}: a number from 0 to {len(table.grades) - 1}"]
+    lines += [f"{n}: {grade}" for n, grade in enumerate(table.grades)]
+    lines.append("Ids:")
+    lines += [f"- {ids[(table.key, item.key)]}: {item_question(table, item)}" for item in table.items]
+    return "\n".join(lines)
+
+
+def test_the_answer_instruction_for_the_moments_table_is_pinned():
+    table = _moments_table()
+    ids = _ids(table)
+    text = answer_instruction(_request(tables=(table,)), ids)
+    assert text == "\n\n".join([_INTRO, _block(1, table, ids)])
+    assert text.startswith(ANSWER_TITLE + "\n")
+    assert "TABLE 1: a number from 0 to 3\n0: Not applicable to this target scope or entry.\n1: Background only" in text
+    assert "- t0_i0: " + item_question(table, _SHED) in text
+    assert "- t0_i1: " + item_question(table, _ROOFING) in text
+
+
+def test_two_tables_render_their_own_scales_in_request_order():
+    first = _moments_table("a")
+    second = RankingTable("b", "How well does this fit", Decision.GRADE_EACH, _GRADES, (_SHED,))
+    ids = _ids(first, second)
+    text = answer_instruction(_request(tables=(first, second)), ids)
+    assert text == "\n\n".join([_INTRO, _block(1, first, ids), _block(2, second, ids)])
+    assert "TABLE 2: a number from 0 to 2" in text
+
+
+def test_the_answer_headings_come_from_the_constants():
+    table = _moments_table()
+    text = answer_instruction(_request(tables=(table,)), _ids(table))
+    assert f"`{ITEMS_HEADING}`" in text and f"`{INPUT_HEADING}`" in text
+
+
+def test_a_missing_answer_id_is_refused():
+    table = _moments_table()
+    ids = _ids(table)
+    del ids[("moments", "c1:felt")]
+    with pytest.raises(ValueError):
+        answer_instruction(_request(tables=(table,)), ids)
+
+
+def test_a_table_that_does_not_grade_each_item_is_refused():
+    table = RankingTable("t", "Is it true", Decision.YES_NO, (), (_SHED,))
+    with pytest.raises(ValueError):
+        answer_instruction(_request(tables=(table,)), _ids(table))
