@@ -230,6 +230,23 @@ class TestInstallRanked:
             install_playbook_pilot(container, STUB, gemini_api_key="")
         assert container.playbook_pilot is None
 
+    def test_without_a_fallback_the_install_succeeds_and_warns(self, monkeypatch, caplog):
+        monkeypatch.setenv(KNOB, "1")
+        monkeypatch.setenv(RANKING_KNOB, "1")
+        with caplog.at_level("WARNING"):
+            bundle = install_playbook_pilot(self._container(), STUB, gemini_api_key="test-key")
+        assert bundle.pilot.ranked
+        assert "chain ranking has no fallback engine" in caplog.text
+
+    def test_with_a_fallback_the_install_succeeds_and_does_not_warn(self, monkeypatch, caplog):
+        monkeypatch.setenv(KNOB, "1")
+        monkeypatch.setenv(RANKING_KNOB, "1")
+        with caplog.at_level("WARNING"):
+            bundle = install_playbook_pilot(self._container(), STUB, gemini_api_key="test-key",
+                                            fallback_llm=ScriptedLLM([]))
+        assert bundle.pilot.ranked
+        assert "no fallback engine" not in caplog.text
+
     def test_the_ranking_knob_alone_does_nothing_without_the_pilot(self, monkeypatch):
         monkeypatch.delenv(KNOB, raising=False)
         monkeypatch.setenv(RANKING_KNOB, "1")
