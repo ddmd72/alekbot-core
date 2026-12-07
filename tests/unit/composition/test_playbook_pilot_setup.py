@@ -274,9 +274,11 @@ class _FakeSessions:
     """`load_session` over one stored session: the generation, `active_from_seq`, the turns, the state snapshot and
     the fold date."""
 
-    def __init__(self, generation: int, active_from_seq: int, turns, kept_seqs=(), state_snapshot="", folded_at=None):
+    def __init__(self, generation: int, active_from_seq: int, turns, kept_seqs=(), state_snapshot="", folded_at=None,
+                 last_finished_owner_turn_started_at=None):
         state = SimpleNamespace(generation=generation, active_from_seq=active_from_seq, kept_seqs=list(kept_seqs),
-                                folded_at=folded_at)
+                                folded_at=folded_at,
+                                last_finished_owner_turn_started_at=last_finished_owner_turn_started_at)
         self.session = SimpleNamespace(project=SimpleNamespace(session=state), turns=list(turns),
                                        state_snapshot=state_snapshot)
 
