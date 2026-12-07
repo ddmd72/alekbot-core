@@ -53,7 +53,7 @@ async def test_each_piece_with_chains_gets_one_call_and_the_empty_cut_none(caplo
     assert relayed_req.open_turn == OWNER.text and [a.kind for a in relayed_req.alongside] == [CHECKPOINT.kind]
     assert "OTHER NEW INPUT OF THIS RUN" in owner_req.context[0].text
     assert "OWNER MESSAGE OF THIS TURN" in relayed_req.context[0].text
-    assert "no chains user=user-123 input=checkpoint:-" in caplog.text
+    assert "no chains user=user-123 input=checkpoint:checkpoint-due" in caplog.text
     assert "pieces=3 calls=2 kept=0" in caplog.text
 
 

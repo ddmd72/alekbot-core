@@ -176,12 +176,27 @@ def test_cut_for_an_input_without_a_value_keeps_only_moments_not_restricted_to_a
     assert [c.moment.tag for c in cut(playbook, "moments", (SHED,), None)] == ["b-moment_not-by_web-search", "c-moment"]
 
 
-def test_cut_for_an_input_without_a_value_finds_nothing_in_the_shipped_tree():
-    """Pins that today's content (every moment `_by_owner-message`) gives a non-owner input no chain. It goes red, on
-    purpose, the day the content pass adds a moment that admits one: then update it."""
+def test_cut_for_an_input_without_a_value_reaches_exactly_these_moments_of_the_shipped_tree():
+    """Pins which shipped moments an input the vocabulary has no word for reaches on each contour, in cut order: those
+    without an input `only` list, then cut by the contour's mode (the rule itself is the test above). It goes red, on
+    purpose, when the cards change: then re-pin it."""
     from src.adapters.filesystem_moment_playbook_loader import MOMENT_PLAYBOOK_PACKAGE_ROOT, load_moment_files
     files, _ = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
-    assert cut(load_moment_playbook(files), "moments", CONTOURS, None) == ()
+    every_contour = ["bot-statement-wrong", "deadline-missed", "harm-now", "notice-arrived", "outside-demand",
+                     "outside-overdue", "owner-already-acted", "question-answered", "quotes-to-compare",
+                     "requirements-conflict", "sources-disagree", "spin-off-needed", "step-seen-done_not-by_owner-message",
+                     "unfamiliar-field"]
+    goal = ["date-near_for_goal", "failed-again_for_goal", "goal-in-doubt_for_goal", "plan-failing_for_goal",
+            "premise-changed_for_goal"]
+    by_mode = {
+        "Household": ["failed-again_for_area-standard", "repair-or-replace_for_area-standard",
+                      "rule-changed_for_area-standard"],
+        "Garden shed": goal + ["mode-no-longer-fits_for_goal-dispatcher"],
+        "Garden plan 2026/27": goal + ["mode-no-longer-fits_for_goal-shaping"],
+    }
+    expected = [(c.path[-1], tag) for c in CONTOURS for tag in sorted(every_contour + by_mode[c.path[-1]])]
+    got = [(c.contour.path[-1], c.moment.tag) for c in cut(load_moment_playbook(files), "moments", CONTOURS, None)]
+    assert got == expected
 
 
 def test_chain_phrase_with_equals_chain_phrase_for_the_vocabulary_phrase():

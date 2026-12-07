@@ -547,14 +547,22 @@ class TestRankedSelect:
         assert len([r for r in caplog.records if "no description project=car" in r.getMessage()]) == 1
 
     async def test_a_work_project_is_ranked_like_any_other(self):
+        """A tree of its own, so the shipped cards do not move it: the shipped events, two moments open to every type,
+        one for a goal and one for an area mode. A work contour (no modes) reaches exactly the two open moments."""
+        entry = "When: when it applies.\n\nDo the thing.\n"
+        files = {**{p: t for p, t in _FILES.items() if p.startswith("events/")},
+                 "moments/asked-to-choose_by_owner-message.md": entry, "moments/harm-now.md": entry,
+                 "moments/step-reported_by_owner-message_for_goal.md": entry,
+                 "moments/check-reported_by_owner-message_for_area-standard.md": entry}
         work = Contour(("Roof job",), ContourType.WORK)
-        ranker = Ranker(ChainSelection(chains=_chains(work)))
-        pilot = _ranked(ranker)
+        ranker = Ranker(ChainSelection(chains=cut(load_moment_playbook(files), "moments", [work], TURN_START_INPUT)))
+        pilot = PlaybookPilot(moment_tree(files, _UPDATED), ranker=ranker, clock=lambda: NOW,
+                              slicer=functools.partial(moment_tree, files, _UPDATED), event_pointers=MOMENT_EVENT_POINTERS)
         trace = await _begin_ranked(pilot, title="Roof job", project_type="work")
         await pilot.select(trace, OWNER_MESSAGE, account_id="a")
         assert ranker.calls[0]["contours"] == [work]
-        assert len(_chains(work)) == 3 and len(trace.note_pointers) == 3
-        assert not any("step-reported" in p or "check-reported" in p for p in trace.note_pointers)
+        assert trace.note_pointers == ["playbook/moments/asked-to-choose_by_owner-message.md",
+                                       "playbook/moments/harm-now.md"]
 
     async def test_the_pointer_filter_drops_a_chains_line_and_path(self):
         ranker = Ranker()
@@ -755,7 +763,7 @@ class TestRankRunStart:
         await pilot.rank_run_start(trace, "[System: Shed roof\nCheck the felt.]", {}, account_id="a")
         (call,) = ranker.calls
         assert [p.shape for p in call["pieces"]] == [InputShape.CHECKPOINT]
-        assert trace.inputs_ranked == ["checkpoint:-"]
+        assert trace.inputs_ranked == ["checkpoint:checkpoint-due"]
 
     async def test_a_background_run_without_pieces_makes_no_call(self):
         ranker = Ranker()
