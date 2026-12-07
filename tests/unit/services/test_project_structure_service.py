@@ -167,3 +167,10 @@ async def test_a_refused_press_leaves_no_file_behind(oak):
     saved = await oak.press(second)
     assert saved.reply.messages() == (M.PROJECT_STRUCTURE_SAVED,)        # no item moves: no word of a fold
     assert oak.world.ws.live_text(U, S1_FILE) is None
+
+
+async def test_the_note_says_the_parts_in_force_are_the_blocks_index_with_its_changes(oak):
+    stored = await oak.propose()
+    saved = await oak.press(stored)
+    event = draft_event(saved.draft, stored.code, DraftEventResult.DONE, saved.outcome.value, "", PACKAGES)
+    assert "the parts in force are that index with the changes below applied" in event.structure_note

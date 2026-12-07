@@ -1850,3 +1850,14 @@ async def test_a_press_during_the_fold_call_leaves_its_moves_to_the_next_fold(ki
         ("N1", "N1 · gutters · topics/gutters.md"), ("N2", "N2 · garden shed · topics/garden-shed.md")]
     assert "T3 moved from the project to S1 as N2" in world.live(LOG)
     assert (await world.project()).session.structure_logged == 3
+
+
+async def test_a_move_is_logged_on_the_day_of_the_fold_that_made_it(kit_db):
+    world = await _oak_street_with_topics(kit_db)
+    assert (await world.store.change_structure(U, SLUG, _press(("T4", "S1", ""), child=_shed()))).value == "applied"
+    world.now = NOW + timedelta(days=3)                 # the press on 2026-11-02, the fold on 2026-11-05
+    world.answers = [_family(subprojects={"S1": _part()})]
+    assert await world.deliver() == ({"status": "folded"}, 200)
+    log = world.live(LOG)
+    assert "- 2026-11-02 [subproject] S1 opened: Garden shed" in log
+    assert "- 2026-11-05 [subproject] T4 moved from the project to S1 as N1" in log

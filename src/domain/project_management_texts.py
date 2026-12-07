@@ -227,7 +227,7 @@ def render_subprojects_index(project: Project) -> str:
 
 def render_subproject(project: Project, child: Subproject, state_sections: Sequence[Tuple[str, str]],
                       path: str, *, opened: Optional[StructureEvent] = None,
-                      moves_in: Sequence[StructureEvent] = ()) -> str:
+                      moves_in: Sequence[StructureEvent] = (), moves_out: Sequence[StructureEvent] = ()) -> str:
     """One subproject as the specialist reads it: its record line (id, names, type, mode, purpose, when it opened),
     its mode history, then for an open part its live state file's sections as the project's own are headed, or for a
     closed part its outcome, close date and the three parts of its summary, and where its last state is.
@@ -235,7 +235,8 @@ def render_subproject(project: Project, child: Subproject, state_sections: Seque
     The owner's press writes the record only and the next fold writes the files (`subproject_moves`), so a part opened
     since the last fold has no file yet: with its OPENED event (`opened`) the view says so and shows the Brief it
     opened with instead of sections. Each item a press sends into the part (`moves_in`, MOVED events no fold applied
-    yet) is listed as moving at the next fold: until then it stays where it is, under its id."""
+    yet) is listed as moving at the next fold: until then it stays where it is, under its id. So is each item a press
+    sends out of it (`moves_out`), which stays in its file until then."""
     names = child.title + (f"; also called {', '.join(child.aliases)}" if child.aliases else "")
     lines = [f"Subproject {child.id} of project {model_name(project)}: {names}; type {child.template}"
              f"{'; mode: ' + child.mode if child.mode else ''}; opened {child.created_at.date().isoformat()}"
@@ -265,6 +266,11 @@ def render_subproject(project: Project, child: Subproject, state_sections: Seque
                      "it is, under its id; an item of another kind of section takes a new id there.")
         lines.extend(f"- {event.value or event.item} (now in {event.source or 'the project'}) — moves at the next "
                      "fold" for event in moves_in)
+    if moves_out and child.closed is None:
+        lines.append(f"Items to move out of {child.id} at the next fold; until then they stay in its file, under their "
+                     "ids:")
+        lines.extend(f"- {event.value or event.item} (to {event.subproject or 'the project'}) — moves at the next fold"
+                     for event in moves_out)
     return "\n".join(lines)
 
 

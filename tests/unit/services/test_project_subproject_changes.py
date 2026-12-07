@@ -390,3 +390,15 @@ async def test_a_brief_of_several_lines_keeps_the_listings_indent_on_each_line(o
     await oak.press(await oak.propose())          # the Brief: "Purpose: a dry shed.\nDone when: the roof is on."
     text = (await run(oak, "project subprojects")).render(lambda m, f: en.UI_STRINGS[m.value].format(**f))
     assert "with its Brief: Purpose: a dry shed.\n   Done when: the roof is on." in text
+
+
+async def test_an_item_queued_to_leave_a_part_is_listed_as_staying_in_its_file_until_the_fold(oak):
+    await oak.press(await oak.propose())
+    await _folded(oak)
+    s1 = subproject_state_path(SLUG, "S1")
+    oak.world.ws.seed(U, s1, oak.world.ws.live_text(U, s1) + "\n## Notes\nN1 · gutters · -\n")
+    await oak.press(await oak.service.propose_restructure(U, PLACE, opens=[], closes=[],
+                                                          moves=[{"item": "N1", "to": "project"}], reason="Upkeep."))
+    view = await oak.world.service.project_view(U, PLACE, None, subproject="S1")
+    assert "Items to move out of S1 at the next fold; until then they stay in its file, under their ids:" in view
+    assert "- N1 · gutters · - (to the project) — moves at the next fold" in view

@@ -37,9 +37,9 @@ RANKED_PICKS_HEADER = (
 # Said right after RANKED_PICKS_HEADER in the card form: a card names the parts it was picked for, and one that names
 # several is one instruction for each (owner, 2026-12-07).
 RANKED_PICKS_FOR_EACH = (
-    "Each entry below names the project or the subprojects it was picked for; an entry that names several is one "
-    "instruction for each of them, so apply it in each named part on its own, as that part's situation calls for, and "
-    "not once for all of them together."
+    "Each entry below names the parts it was picked for. A subproject's situation is in its own state file, named in "
+    "the subprojects index, not in the project's state, so an entry is held against the state of the part it names. "
+    "An entry that names several parts is one instruction for each named part, applied in each on its own."
 )
 
 

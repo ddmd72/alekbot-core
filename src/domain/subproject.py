@@ -28,6 +28,7 @@ Public interface:
     subproject_state_path(slug, sid) -> str
     next_subproject_id(children) -> str
     queued_for(structure, logged, sid, file_text) -> (OPENED event?, MOVED events)   what waits for the next fold
+    queued_out(structure, logged, sid) -> MOVED events      the items queued to leave a part
     children_problem(children) -> str?            the refusal of a children list, or None
 """
 from __future__ import annotations
@@ -305,6 +306,12 @@ def queued_for(structure: Sequence[StructureEvent], logged: int, sid: str,
         (e for e in waiting if e.kind is StructureEventKind.OPENED and e.subproject == sid), None)
     moves = tuple(e for e in waiting if e.kind is StructureEventKind.MOVED and e.subproject == sid)
     return opened, moves
+
+
+def queued_out(structure: Sequence[StructureEvent], logged: int, sid: str) -> Tuple[StructureEvent, ...]:
+    """The MOVED events past the fold's watermark (`logged`) of the items to move out of child `sid`, in order: they
+    stay in its file until the next fold moves them."""
+    return tuple(e for e in structure[logged:] if e.kind is StructureEventKind.MOVED and (e.source or "") == sid)
 
 
 def children_problem(children: Sequence[Subproject]) -> Optional[str]:

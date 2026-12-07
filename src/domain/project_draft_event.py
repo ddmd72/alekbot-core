@@ -398,8 +398,8 @@ def structure_note(slug: str, payload: StructurePayload) -> str:
         "The owner's press changed this project's subprojects, the parts it holds besides its own work. What changed "
         "is listed below as saved. It is stated here because the project block in your instructions shows the "
         "subprojects index as this stretch of the conversation began and shows the new one only once this stretch is "
-        "folded into the project's files. So for the rest of this stretch this note is the tree in force, until a "
-        "later note like this one changes it."]
+        "folded into the project's files. So for the rest of this stretch the parts in force are that index with the "
+        "changes below applied, until a later note like this one changes them."]
     if payload.moves:
         lines.append(
             "The subprojects opened and closed below are on the project's record from the press. The items listed to "

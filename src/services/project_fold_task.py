@@ -335,8 +335,10 @@ class _Fold:
         return result, applied
 
     def structure_lines(self, applied: FamilyStructure) -> Tuple[Tuple[date, str], ...]:
-        """The `[subproject]` lines of the applied events, each dated by its event's instant."""
-        return tuple((_utc_day(event.at), line) for event, line in zip(self.structure_events, applied.lines))
+        """The `[subproject]` lines of the applied events, each dated by its event's instant; a move by the fold's
+        day, as the fold is what moved the item (or kept it)."""
+        return tuple((self.fold_date if event.kind is StructureEventKind.MOVED else _utc_day(event.at), line)
+                     for event, line in zip(self.structure_events, applied.lines))
 
     @property
     def slug(self) -> str:

@@ -285,3 +285,28 @@ def test_a_triple_quote_in_a_title_or_purpose_cannot_end_the_value():
 def test_the_index_stays_within_its_size_at_the_limit():
     kids = [_child(f"S{i}", "T" * 20, "goal", "goal-dispatcher", "p" * 150) for i in range(1, 6)]
     assert sum(len(line) for line in _index(_block(kids))) < 1200
+
+
+# -- review of the model texts (2026-12-07): the closed line on its own, a part with no file yet ----------------------
+
+def test_the_closed_line_says_where_closed_work_is_read_with_no_open_part_to_carry_the_comment():
+    block = _block([OLD])
+    assert not any(c.startswith("    // subprojects:") for c in _comment(block))      # no open part: no comment
+    [line] = _index(block)
+    assert "no longer in the project's state or this index" in line
+    assert "how a part ended is answered from projects/oak-street/subprojects/closed.md, read with workspace view" in line
+
+
+def test_a_part_opened_since_the_last_fold_is_marked_as_having_no_file_yet():
+    from src.domain.subproject import StructureEvent, StructureEventKind
+    opened = StructureEvent(kind=StructureEventKind.OPENED, subproject="S2", at=T0, proposal="K9", value="goal-shaping",
+                            title="Kitchen garden", template="goal", brief="Purpose: beds.")
+    marked = render_project_block(OAK, "Skill text", "Rule one.", "State body", NONCE, generation=2,
+                                  subprojects=[SHED, KITCHEN], structure=[opened], structure_logged=0)
+    assert _index(marked) == [
+        "        S1 · Garden shed · goal, dispatcher · A dry garden shed: felt on, door hung",
+        "        S2 · Kitchen garden · goal, shaping · Choose the layout of the kitchen garden · opened since the last "
+        "fold: no state file until the next fold"]
+    folded = render_project_block(OAK, "Skill text", "Rule one.", "State body", NONCE, generation=2,
+                                  subprojects=[SHED, KITCHEN], structure=[opened], structure_logged=1)
+    assert "no state file until the next fold" not in folded

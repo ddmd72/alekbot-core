@@ -98,9 +98,9 @@ PLACED_ENTRIES_HEADER = (
 # One sentence after the header when a placed text is headed by the parts it was ranked for (SP6: a project with
 # subprojects; without a heading the header stands alone, byte for byte).
 PLACED_ENTRIES_FOR_EACH = (
-    "A text headed by the project or by subprojects was picked for each part its heading names: it is one "
-    "instruction for each of them, so apply it in each named part on its own, as that part's situation calls for, and "
-    "not once for all of them together."
+    "A text headed by parts was picked for each part its heading names. A subproject's situation is in its own state "
+    "file, named in the subprojects index, not in the project's state. The text is one instruction for each named "
+    "part, applied in each on its own against that part's state."
 )
 # The delegate declaration's sentence on the guidance field (tool_sentences.md (b)).
 GUIDANCE_FIELD_SENTENCE = (

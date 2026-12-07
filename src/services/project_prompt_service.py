@@ -150,7 +150,8 @@ class ProjectPromptService:
             block = render_project_block(slug, skill_text, rules, snapshot, self._nonce(user_id, project, stamp),
                                          generation=project.session.generation, recent_log=log_tail,
                                          title=project.title, aliases=project.aliases, mode=project.mode,
-                                         subprojects=project.subprojects)
+                                         subprojects=project.subprojects, structure=project.structure,
+                                         structure_logged=project.session.structure_logged)
             has_skill = bool(skill_text.strip())
             self._built[(user_id, slug)] = (stamp, block, has_skill)
             logger.info("[ProjectPrompt] block rebuilt project=%s generation=%s rules_generation=%s",

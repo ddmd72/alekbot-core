@@ -72,7 +72,7 @@ from ..domain.project_draft import (
     SaveRefusal,
 )
 from ..domain.project_draft_receipt import render_module
-from ..domain.subproject import queued_for, subproject_state_path
+from ..domain.subproject import queued_for, queued_out, subproject_state_path
 from ..domain.project_files import (
     creation_files,
     module_skeleton_files,
@@ -306,6 +306,7 @@ class ProjectManagementService:
             return f"Tool note: project {project.slug} has no subproject {words!r}; its subprojects: {ids}."
         sections: List[Tuple[str, str]] = []
         opened, moves_in = None, ()
+        moves_out = queued_out(project.structure, project.session.structure_logged, child.id)
         if child.is_open:
             state = await self._commands.live_state(user_id, project.slug, child.id)
             opened, moves_in = queued_for(project.structure, project.session.structure_logged, child.id, state)
@@ -316,7 +317,7 @@ class ProjectManagementService:
             else:
                 sections = [(h, section_text(state, h) or "") for h in template.headings()]
         return render_subproject(project, child, sections, subproject_state_path(project.slug, child.id),
-                                 opened=opened, moves_in=moves_in)
+                                 opened=opened, moves_in=moves_in, moves_out=moves_out)
 
     async def _live_state(self, user_id: str, slug: str) -> str:
         """The live `state.md` (the owner's saved Brief is there at once; the generation's snapshot takes it only at the
