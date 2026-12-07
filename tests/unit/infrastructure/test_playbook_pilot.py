@@ -694,6 +694,84 @@ class TestFoldFromStorage:
         assert trace.events == [PlaybookEvent.FOLD.value]
 
 
+from datetime import timedelta  # noqa: E402
+
+
+class TestRunStartEvents:
+    """The three events of 2026-12-07 as `begin` gathers their facts: the stored session (the generation reader), the
+    run's context and the two knobs, read on each run."""
+    EMAIL = {"from": "supplier@example.com", "subject": "Roofing felt shipped"}
+
+    @staticmethod
+    def _stored(owner_turn_stored, last_owner_turn_at=None):
+        from src.domain.playbook import PlaybookGeneration
+        return _GenerationReader(PlaybookGeneration(turns=(), after_fold=False, owner_turn_stored=owner_turn_stored,
+                                                    last_owner_turn_at=last_owner_turn_at))
+
+    @staticmethod
+    async def _begin(pilot, *, generation=0, owner=True, origin="chat", context=None):
+        return await pilot.begin(user_id=USER, slug=SLUG, project_type="goal", generation=generation,
+                                 run_origin=origin, owner_turn=owner, title="Garden shed", description=PURPOSE,
+                                 context=context)
+
+    async def test_the_first_owner_run_of_a_new_project_places_project_opened(self):
+        pilot = _ranked(generation_reader=self._stored(False))
+        trace = await self._begin(pilot)
+        assert trace.events == [PlaybookEvent.PROJECT_OPENED.value]
+        assert trace.event_pointers == ["playbook/events/project-opened.md"]
+        placement = await pilot.place(_handler(MOMENT_TREE), trace.event_pointers, trace)
+        assert [p for p, _ in placement.placed] == trace.event_pointers
+
+    async def test_a_reminder_first_does_not_open_it_and_the_first_owner_run_does(self):
+        pilot = _ranked(generation_reader=self._stored(False))
+        reminder = await self._begin(pilot, owner=False, origin=REMINDER_RUN_ORIGIN)
+        owner = await self._begin(pilot)
+        assert reminder.events == [] and owner.events == [PlaybookEvent.PROJECT_OPENED.value]
+
+    async def test_a_stored_owner_turn_or_an_unread_session_opens_nothing(self):
+        assert (await self._begin(_ranked(generation_reader=self._stored(True, NOW - timedelta(hours=2))))).events == []
+        assert (await self._begin(_ranked())).events == []
+
+    @pytest.mark.parametrize("days, fires", [(13, False), (14, True)])
+    async def test_the_owners_return_after_the_gap(self, days, fires):
+        pilot = _ranked(generation_reader=self._stored(True, NOW - timedelta(days=days)))
+        trace = await self._begin(pilot, generation=3)
+        assert trace.events == ([PlaybookEvent.OWNER_RETURNS.value] if fires else [])
+        assert trace.event_pointers == (["playbook/events/owner-returns.md"] if fires else [])
+
+    async def test_no_stored_mark_and_no_reader_fire_no_return(self):
+        assert (await self._begin(_ranked(generation_reader=self._stored(True)), generation=3)).events == []
+        assert (await self._begin(_ranked(), generation=3)).events == []
+
+    @pytest.mark.parametrize("emails, fires", [(4, False), (5, True)])
+    async def test_many_outside_items_in_one_run(self, emails, fires):
+        pilot = _ranked()
+        trace = await self._begin(pilot, generation=2, owner=False, origin="background:daily_email_review",
+                                  context={"email_for_triage": [self.EMAIL] * emails})
+        assert trace.events == ([PlaybookEvent.MANY_ITEMS.value] if fires else [])
+        assert trace.event_pointers == (["playbook/events/many-items.md"] if fires else [])
+
+    async def test_the_knobs_are_read_on_each_run(self, monkeypatch, caplog):
+        pilot = _ranked(generation_reader=self._stored(True, NOW - timedelta(days=3)))
+        context = {"email_for_triage": [self.EMAIL] * 2}
+        assert (await self._begin(pilot, generation=3, context=context)).events == []
+        monkeypatch.setenv("OWNER_RETURN_GAP_DAYS", "3")
+        monkeypatch.setenv("MANY_ITEMS_MIN", "2")
+        assert (await self._begin(pilot, generation=3, context=context)).events == [
+            PlaybookEvent.OWNER_RETURNS.value, PlaybookEvent.MANY_ITEMS.value]
+        monkeypatch.setenv("MANY_ITEMS_MIN", "zero")
+        with caplog.at_level(logging.WARNING):
+            assert (await self._begin(pilot, generation=3, context=context)).events == [
+                PlaybookEvent.OWNER_RETURNS.value]
+        assert "MANY_ITEMS_MIN='zero' is not a positive integer; using 5" in caplog.text
+
+    async def test_every_event_fires_once_in_a_run(self):
+        pilot = _ranked(generation_reader=self._stored(False))
+        trace = await self._begin(pilot, context={"email_for_triage": [self.EMAIL] * 9})
+        assert trace.events == [PlaybookEvent.PROJECT_OPENED.value, PlaybookEvent.MANY_ITEMS.value]
+        assert trace.event_pointers == ["playbook/events/project-opened.md", "playbook/events/many-items.md"]
+
+
 # -- the run's start pieces and the ranking of tool results (chain ranking S3) ------------------------------------------
 
 import asyncio  # noqa: E402
