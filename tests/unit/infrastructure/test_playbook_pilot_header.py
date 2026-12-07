@@ -1,38 +1,10 @@
 """The ranked-picks header above the pointer lines (`domain/moment_pointer.py`): once above ranked picks at run start and
 in-run, never above fixed event pointers; and a placed moment entry keeps its When line first."""
 from src.domain.chain_selection import ChainSelection
-from src.domain.moment_pointer import RANKED_PICKS_HEADER
-from src.domain.playbook import PLACED_ENTRIES_HEADER, POINTER_LINE, WORKER_RESULT_RUN_ORIGIN, render_pointer_block
+from src.domain.playbook import PLACED_ENTRIES_HEADER, POINTER_LINE, WORKER_RESULT_RUN_ORIGIN
 from tests.unit.infrastructure.test_playbook_pilot import (
-    MOMENT_TREE, OWNER_MESSAGE, Ranker, _begin_ranked, _chains, _delegate_call, _delegate_result, _handler,
-    _result_pilot,
+    MOMENT_TREE, Ranker, _begin_ranked, _chains, _handler, _result_pilot,
 )
-
-
-async def test_the_header_stands_once_above_the_ranked_picks_at_run_start():
-    ranker = Ranker()
-    pilot = _result_pilot(ranker)
-    trace = await _begin_ranked(pilot)
-    await pilot.select(trace, OWNER_MESSAGE, account_id="acc-1")
-    block = trace.note_block
-    assert block.count(RANKED_PICKS_HEADER) == 1
-    assert block.index(RANKED_PICKS_HEADER) < block.index("Before answering, read the instructions from <")
-
-
-async def test_the_header_stands_once_in_run_above_the_ranked_picks_and_after_the_fixed_one():
-    pilot = _result_pilot(result=Ranker())
-    trace = await _begin_ranked(pilot)
-    guidance, _ = await pilot.result_guidance(trace, _handler(MOMENT_TREE), _delegate_call(), _delegate_result())
-    fixed = render_pointer_block([pilot.playbook.get(p) for p in trace.guidance[0][1][:1]]).split("\n")[0]
-    assert guidance.count(RANKED_PICKS_HEADER) == 1
-    assert guidance.index(fixed) < guidance.index(RANKED_PICKS_HEADER)
-
-
-async def test_fixed_pointers_alone_carry_no_header():
-    pilot = _result_pilot(result=Ranker(ChainSelection()))
-    trace = await _begin_ranked(pilot)
-    guidance, _ = await pilot.result_guidance(trace, _handler(MOMENT_TREE), _delegate_call(), _delegate_result())
-    assert guidance and RANKED_PICKS_HEADER not in guidance and "ranking model" not in guidance
 
 
 def test_the_pointer_line_text():

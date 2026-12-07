@@ -430,21 +430,20 @@ class TestRankedTurn:
         assert placed.text == wrap_system(await _bodies([c.moment.path for c in ranker.chains], MOMENT_TREE),
                                           _run_key(request))
 
-    async def test_run_start_cards_are_placed_with_their_relevance_under_the_header_and_never_pointed(self):
-        from src.domain.moment_pointer import RANKED_PICKS_HEADER, render_ranked_placement, with_relevance
+    async def test_run_start_cards_ride_one_block_after_the_message_and_nothing_points_them(self):
+        from src.domain.moment_pointer import full_hint, hints_block
         ranker = _Ranker(SHED_CHAINS[:2])
         world = await _RankedWorld(ranker).create()
         request = await world.owner_turn(OWN[0])
-        handler = make_workspace_handler(WorkspaceService(InMemoryWorkspaceStore()).with_playbook(MOMENT_TREE), USER,
-                                         "chat", None, WorkspaceReferences(), playbook=True)
-        views = [(await handler(ToolCall(name="workspace", args={"command": "view", "path": c.moment.path}))).result_str
-                 for c in ranker.chains]
-        expected = render_ranked_placement([with_relevance(v, f"relevance: {i + 1} of 2") for i, v in enumerate(views)])
+        expected = hints_block("Picked for the message above, sorted by relevance. Weigh the top ones first.", [
+            full_hint(c.moment.path, MOMENT_TREE.get(c.moment.path).text, f"{i + 1} of 2")
+            for i, c in enumerate(ranker.chains)])
         last = request.messages[-1].parts[-1]
         assert last.turn_local and last.text == wrap_system(expected, _run_key(request))
         carried = _carried(request)
-        assert carried.count(RANKED_PICKS_HEADER) == 1 and PLACED_ENTRIES_HEADER not in carried
-        assert all(c.moment.path not in carried.replace(last.text, "") for c in ranker.chains)   # no pointer list
+        assert carried.count("<behaviour_hints") == 1 and PLACED_ENTRIES_HEADER not in carried
+        assert "Before answering" not in carried and "Rank:" not in carried                  # no pointer line
+        assert all(c.moment.path not in carried.replace(last.text, "") for c in ranker.chains)
         assert _viewed(request) == []
 
     async def test_the_ranker_gets_the_titled_contour_and_the_purpose_from_the_record(self):
@@ -563,7 +562,8 @@ class TestRankedRunStart:
         assert not note.turn_local and _viewed(second) == []
         assert result.ledger_open == [True] and result.calls[0]["piece"].value == "web-search"
 
-    async def test_an_in_run_pick_reaches_the_tool_turn_as_one_short_line_and_only_the_event_body_is_placed(self):
+    async def test_an_in_run_pick_reaches_the_tool_turn_as_a_short_hint_in_one_block_with_the_event_card(self):
+        from src.domain.moment_pointer import IN_RUN_NOTE, full_hint, hints_block, short_hint
         chain = SHED_CHAINS[0]
         world = await _RankedResultWorld(_Ranker([]), _SpyRanker([chain])).create()
         world.scripts.append([tools(("delegate_to_specialist", {"intent": "search_web", "query": "felt price"})),
@@ -572,12 +572,12 @@ class TestRankedRunStart:
         second = world.llms[0].requests[1]
         [response] = [p.tool_response["response"] for m in second.messages for p in m.parts
                       if p.tool_response and p.tool_response["name"] == "delegate_to_specialist"]
-        assert f"relevance: 1 of 1 — When: {chain.moment.when} — {chain.moment.path}" in (
-            response["guidance"].split("\n"))
-        note = second.messages[-1].parts[-1]                         # the fixed event's body alone
-        assert note.text == wrap_system(await _bodies(list(MOMENT_EVENT_POINTERS[PlaybookEvent.DELEGATED_RESULT]),
-                                                      MOMENT_TREE), _run_key(world.llms[0].requests[0]))
-        assert f"<{chain.moment.tag}>" not in "".join(p.text or "" for m in second.messages for p in m.parts)
+        (event,) = MOMENT_EVENT_POINTERS[PlaybookEvent.DELEGATED_RESULT]
+        assert response["guidance"] == hints_block(IN_RUN_NOTE, [
+            full_hint(event, MOMENT_TREE.get(event).text),
+            short_hint(chain.moment.path, chain.moment.when, "1 of 1")])
+        texts = "".join(p.text or "" for m in second.messages for p in m.parts)
+        assert chain.moment.text.strip()[-40:] not in texts and "<behaviour_hints" not in texts   # no note after it
 
 
 
