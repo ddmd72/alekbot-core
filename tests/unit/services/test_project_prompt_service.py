@@ -368,3 +368,18 @@ async def test_the_context_carries_the_records_title_and_description_and_a_chang
 async def test_a_project_without_names_has_none(world):
     ctx = await world.service.load("u1", SLUG)
     assert (ctx.title, ctx.description) == (None, None)
+
+
+async def test_the_mode_in_force_is_read_fresh_while_the_block_and_stamp_stay_held(world):
+    from datetime import datetime, timezone
+    from src.domain.project import project_record_id
+    from src.domain.project_mode import ProjectModeEntry
+    ref = world.store._db.collection("eval_projects").document(project_record_id("u1", SLUG))
+    await ref.update({"template": "goal"})
+    first = await world.service.load("u1", SLUG)
+    assert first.mode is None and "mode:" not in first.block
+    entry = ProjectModeEntry(mode="goal-shaping", since=datetime(2026, 12, 5, tzinfo=timezone.utc), generation=0)
+    await ref.update({"modes": [entry.model_dump()]})
+    second = await world.service.load("u1", SLUG)
+    assert second.mode == "goal-shaping"
+    assert second.block is first.block and second.stamp == first.stamp

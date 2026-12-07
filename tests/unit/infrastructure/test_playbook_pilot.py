@@ -995,3 +995,34 @@ class TestPlacementRidesTheRun:
 
     def test_no_view_renders_nothing(self):
         assert render_placed_entries([]) == ""
+
+
+class TestModeInForce:
+    """The mode of the record reaches the contour the ranker and the cut read (project mode, M5)."""
+
+    async def test_the_contour_carries_the_mode_and_the_cut_follows_it(self):
+        ranker = Ranker(ChainSelection())
+        pilot = _ranked(ranker)
+        trace = await pilot.begin(user_id=USER, slug=SLUG, project_type="goal", generation=1, run_origin="chat",
+                                  owner_turn=True, title="Garden shed", description=PURPOSE, mode="goal-shaping")
+        assert trace.mode == "goal-shaping"
+        await pilot.select(trace, OWNER_MESSAGE, account_id="acc-1")
+        (contour,) = ranker.calls[0]["contours"]
+        assert contour == Contour(("Garden shed",), ContourType.GOAL, "goal-shaping")
+        tiny = load_moment_playbook({"moments/plan_for_goal-shaping.md": "When: x\n\nT.",
+                                     "moments/dispatch_for_goal-dispatcher.md": "When: y\n\nT."})
+        kept = [c.moment.path for c in cut(tiny, "moments", [contour], TURN_START_INPUT)]
+        assert kept == ["playbook/moments/plan_for_goal-shaping.md"]
+
+    async def test_a_goal_without_a_mode_is_logged_once_per_project_and_a_typeless_one_never(self, caplog):
+        ranker = Ranker(ChainSelection())
+        pilot = _ranked(ranker)
+        with caplog.at_level(logging.INFO):
+            for _ in range(2):
+                await pilot.select(await _begin_ranked(pilot), OWNER_MESSAGE, account_id="a")
+            work = await _begin_ranked(pilot, title="Roof job", project_type="work", slug="roof-job")
+            await pilot.select(work, OWNER_MESSAGE, account_id="a")
+        lines = [r.getMessage() for r in caplog.records if "no mode project=" in r.getMessage()]
+        assert lines == [f"[PlaybookPilot] no mode project={SLUG}: an unmigrated record; only moments open to every "
+                         "goal mode reach it"]
+        assert ranker.calls[0]["contours"] == [SHED]

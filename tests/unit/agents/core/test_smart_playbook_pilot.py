@@ -707,3 +707,19 @@ class TestLiveMessageText:
     @pytest.mark.parametrize("parts", [[], [MessagePart(text=" ")], [MessagePart(file_data={"uri": "u"})]])
     def test_no_part_with_text_gives_an_empty_string(self, parts):
         assert SmartResponseAgent._live_message_text(_message_with(parts), "") == ""
+
+
+class TestModeReachesThePilot:
+    async def test_the_records_current_mode_is_the_traces_and_the_rankers(self):
+        from datetime import datetime, timezone
+        from src.domain.project import project_record_id
+        from src.domain.project_mode import ProjectModeEntry
+        ranker = _Ranker([])
+        world = await _RankedWorld(ranker).create()
+        entry = ProjectModeEntry(mode="goal-dispatcher", since=datetime(2026, 12, 5, 9, 0, tzinfo=timezone.utc),
+                                 generation=0)
+        await world.db.collection("eval_projects").document(project_record_id(USER, SLUG)).update(
+            {"modes": [entry.model_dump()]})
+        await world.owner_turn(OWN[0])
+        assert world.traces[0].mode == "goal-dispatcher"
+        assert ranker.calls[0]["contours"] == [Contour(("Garden shed",), ContourType.GOAL, "goal-dispatcher")]

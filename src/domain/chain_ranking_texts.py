@@ -29,9 +29,11 @@ PROJECT_STATE_TITLE = "PROJECT STATE"
 
 _CHAINS_EXPLAINED = (
     "You rank chains for another model that leads the owner's project. A chain is written "
-    "`` `<target scope>` (<type>) · <input> · <playbook entry> ``: a part of the project (its name in backticks, as in "
-    "`PROJECT TREE`), what brought the new text, and a "
-    f"playbook entry that guides one kind of moment; `{ITEMS_HEADING}` lists each chain with when its entry applies."
+    "`` `<target scope>` (<type>[, <mode>]) · <input> · <playbook entry> ``: a part of the project (its name in "
+    "backticks, as in `PROJECT TREE`), what brought the new text, and a "
+    f"playbook entry that guides one kind of moment; `{ITEMS_HEADING}` lists each chain with when its entry applies. "
+    "When a part has a mode, the word after its type says how the work on that part is run now, and the playbook "
+    "entries listed for it were already chosen to fit that mode."
 )
 
 def _context_of(with_state: bool, joiner: str) -> str:

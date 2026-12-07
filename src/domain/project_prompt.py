@@ -16,6 +16,7 @@ Public interface:
 import re
 from typing import List, Optional, Sequence
 
+from .moment_vocabulary import MODES
 from .untrusted_text import neutralize_system_tag, wrap_untrusted
 
 PROJECT_RULES_FILE = "rules.md"
@@ -111,7 +112,7 @@ def _first_session_line(has_skill: bool) -> str:
 
 def render_project_block(slug: str, skill_text: str, rules_text: str, state_snapshot: str, nonce: str, *,
                          generation: int, recent_log: str = "", title: Optional[str] = None,
-                         aliases: Sequence[str] = ()) -> str:
+                         aliases: Sequence[str] = (), mode: Optional[str] = None) -> str:
     """The project block. It is one cached unit: its bodies change only when the rules file, the template or the
     generation changes, so the provider's cache stays warm for every turn in between. The comment names only the keys
     that are rendered. `nonce` marks the state snapshot (the one body that is data, not the project's own text); the
@@ -119,7 +120,11 @@ def render_project_block(slug: str, skill_text: str, rules_text: str, state_snap
     project's first session (the block is rebuilt when it changes, so the line goes with the first fold).
     `recent_log` is the newest part of the project's log (`recent_log_tail`), rendered after the snapshot in the same
     wrapper; empty means no key and no comment. `title` and `aliases` are what the owner calls the project
-    (`domain.project_names`); a project without a title renders neither, byte for byte as before titles."""
+    (`domain.project_names`); a project without a title renders neither, byte for byte as before titles.
+    `mode` is the project's mode as it stood when this block was built (`Project.mode`): the block is built once per
+    generation, so a mode changed later in the same generation is not here; the draft-event frame that confirmed the
+    change carries it and wins until the next fold. No mode (an unmigrated record, a type without modes): no comment and
+    no key, byte for byte as before modes."""
     has_skill, has_rules, has_state = bool(skill_text.strip()), bool(rules_text.strip()), bool(state_snapshot.strip())
     has_log = bool(recent_log.strip())
     state_path = project_state_path(slug)
@@ -128,6 +133,10 @@ def render_project_block(slug: str, skill_text: str, rules_text: str, state_snap
         lines.append("    // name is the project's fixed id (its folder and every link); title"
                      + (" and also_called are" if aliases else " is")
                      + " what the owner calls it, so his words may name it either way.")
+    if mode:
+        lines.append("    // mode: how the work on this project is run now; the playbook entries you are pointed to "
+                     "follow it. It changes only by the owner's press or command; a change made during this stretch of "
+                     "the conversation is quoted in it, and that quote wins over this key until the next fold.")
     if generation == 0:
         lines.append(_first_session_line(has_skill))
     if has_skill:
@@ -154,6 +163,8 @@ def render_project_block(slug: str, skill_text: str, rules_text: str, state_snap
         lines.append(f"    title: {title}")
         if aliases:
             lines.append(f"    also_called: {', '.join(aliases)}")
+    if mode:
+        lines.append(f"    mode: {mode} — {MODES[mode].meaning}")
     if has_skill:
         lines.append(f"    project_skill: '''\n{_indented(own_text(skill_text))}\n    '''")
     if has_rules:

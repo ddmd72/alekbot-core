@@ -91,6 +91,9 @@ class ProjectPromptContext:
     # its stamp): a renamed or re-described project shows at the next turn without a new generation.
     title: Optional[str] = None
     description: Optional[str] = None
+    # The mode in force now, read from the record on every load and never part of the stamp: a mode change starts no
+    # generation, so the pilot's contour sees it on the next run (the cached block shows the mode of its build).
+    mode: Optional[str] = None
 
 
 class ProjectPromptService:
@@ -129,7 +132,8 @@ class ProjectPromptService:
             if held is not None and held[0] == stamp:
                 return ProjectPromptContext(slug, project.current_key, project.execution, held[1], held[2],
                                             project.session.generation, project.template, _stamp_text(stamp),
-                                            self._prefixes, title=project.title, description=project.description)
+                                            self._prefixes, title=project.title, description=project.description,
+                                            mode=project.mode)
             rules_path = project_rules_path(slug)
             entries = await self._workspace.list(user_id, rules_path)
             rules_generation = max((e.generation for e in entries if e.live), default=0)
@@ -140,14 +144,15 @@ class ProjectPromptService:
             skill_text = skill[1] if skill else ""
             block = render_project_block(slug, skill_text, rules, snapshot, self._nonce(user_id, project, stamp),
                                          generation=project.session.generation, recent_log=log_tail,
-                                         title=project.title, aliases=project.aliases)
+                                         title=project.title, aliases=project.aliases, mode=project.mode)
             has_skill = bool(skill_text.strip())
             self._built[(user_id, slug)] = (stamp, block, has_skill)
             logger.info("[ProjectPrompt] block rebuilt project=%s generation=%s rules_generation=%s",
                         project.record_id, stamp[0], rules_generation)
         return ProjectPromptContext(slug, project.current_key, project.execution, block, has_skill,
                                     project.session.generation, project.template, _stamp_text(stamp), self._prefixes,
-                                    title=project.title, description=project.description)
+                                    title=project.title, description=project.description,
+                                            mode=project.mode)
 
     async def _read_rules(self, user_id: str, path: str) -> str:
         return await self._read_text(user_id, path)
