@@ -19,6 +19,7 @@ about:
   src/adapters/openai_adapter.py
   src/adapters/grok_adapter.py
   src/adapters/gemini_embedding_adapter.py
+  src/adapters/gemini_decision_ranker_adapter.py
   src/adapters/in_memory_provider_resilience.py
   src/utils/genai_sdk_compat.py
 -->
@@ -100,6 +101,13 @@ embedded with different roles on purpose. Batches are done one text at a time, w
 so one failure does not repeat a batch. Usage is counted into the ledger in scope; a call outside any scope lands on a
 visible tally of unbilled tokens instead of vanishing.
 
+**Ranking.** One port (`RankerPort`) asks an engine to grade a list of items against one shared input, and the answer is a
+distribution over grades per item, not text. Today one engine serves it, Google's Decisions API (`gemini-decision-1`), and
+the project playbook's chain ranking is its only user (behind `PROJECT_PLAYBOOK_RANKING`). It is not a chat model and takes
+no tier: there is no fallback vendor, the call has a short deadline and no retry, and any failure means "nothing ranked",
+which the caller turns into doing nothing. Usage is counted into the ledger in scope, input tokens only, and each valid
+call leaves one `prompt_content` row.
+
 ## Principles and what must never break
 
 - **Agents ask for a tier, never a model.** A tier is not a model: changing a default tier or a tier map changes the model,
@@ -149,4 +157,5 @@ visible tally of unbilled tokens instead of vanishing.
 - `src/adapters/in_memory_provider_resilience.py`: the circuit breaker.
 - `src/ports/llm_port.py`: what a vendor adapter must be.
 - `src/adapters/gemini_embedding_adapter.py`: the embedding adapter.
+- `src/adapters/gemini_decision_ranker_adapter.py`: the ranking adapter (Decisions API).
 - `src/adapters/CLAUDE.md`: tier maps, parameter gates and each vendor's traps.

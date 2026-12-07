@@ -72,6 +72,12 @@ covers:
   src/agents/playbook_selector_agent.py
   src/infrastructure/playbook_pilot.py
   src/composition/playbook_pilot_setup.py
+  src/skills/playbook_moments/
+  src/adapters/filesystem_moment_playbook_loader.py
+  src/adapters/gemini_decision_ranker_adapter.py
+  src/services/chain_ranking_service.py
+  src/domain/moment_index.py
+  src/domain/chain_selection.py
 -->
 # Project channels: engineering map
 
@@ -909,6 +915,26 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   field naming entries, and an unplaced body is placed right after that tool turn; code writes the field, never the
   data), and the first run of a higher generation than the process last saw (the first turn after a fold). They are never
   chosen from the owner's words and ride the TurnEvent header.
+- **Ranked mode (`PROJECT_PLAYBOOK_RANKING`, under the pilot; off by default).** Off, everything above is unchanged: the
+  selector and the `src/skills/playbook/` tree. On, `install_playbook_pilot` serves the moment tree
+  `src/skills/playbook_moments/` instead (a missing Gemini key fails startup, never a silent fall back to the selector;
+  no selector agent is built). The tree: `moments/` entries are ranked, `events/` entries are placed by code on the same
+  events as above; a file is named `<moment>_by_<input>_for_<mode>.md` and its first line is `When:`; `index.md` is
+  generated (`src/domain/moment_index.py`), the loader is `src/adapters/filesystem_moment_playbook_loader.py`.
+  At the start of an owner turn `PlaybookPilot._rank` cuts the candidate chains by the project's contour
+  (`src/domain/moment_cut.py`), `ChainRankingService.rank_turn_start` judges them all in ONE `RankerPort.rank` call
+  (`GeminiDecisionRankerAdapter`, Decisions API, model `gemini-decision-1`), and the cutoff keeps a chain when
+  P(applicable) + P(directly applicable) is at least 0.5, three chains at most, best first. The kept chains' moments ride the
+  turn note as chain lines (`trace.note_block`) and are placed as in the selector mode; the workspace serves only the
+  project's slice of the tree for that turn (`served_playbook`, `WorkspaceCall.playbook_tree`).
+  **The contour** is the project: named by its title (the slug when it has none), of its type, and carrying
+  `Project.description` as its purpose (read fresh on each load, `ProjectPromptContext.title/description`); a project
+  without a description is ranked on its type alone (logged once). The `work` and `case` types are contour types without
+  modes.
+  **Failure** places nothing: the call has a 3 s timeout, no retry (SDK retries off), and any error or an unavailable
+  engine is recorded as the trace failure `ranking` and the turn runs on. **Cost:** the call's input tokens go to the
+  turn's ledger (input only, output is free) and one `prompt_content` row is written per valid call (calibration data);
+  the model is not "the model that ran the turn" (`EMBEDDING_MODELS`).
 - **Smart's side.** The profile is `smart_project_pilot`: `PROTOCOL_PROJECT_STANDING_RULES` replaces
   `PROTOCOL_PROJECT_LEAD`. See Smart orchestrator § Flows, 6.
 - **Never stored.** The anchor and the `guidance` field live only in the turn that carries
@@ -919,7 +945,7 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
 - **Prompt cache.** Placements sit at the tail of the turn and the anchor is turn-local, so the cached prefix of earlier
   turns is untouched. As before the pilot, the next turn re-writes the previous turn's tool activity, because the stored
   form differs from the live one.
-- **Prompt documents** (`PROTOCOL_PROJECT_STANDING_RULES`, `PROTOCOL_PLAYBOOK_SELECTOR`, `OUTPUT_FORMAT_PLAYBOOK_SELECTOR`,
+- **Prompt documents** (`PROTOCOL_PROJECT_STANDING_RULES` (its `playbook` paragraph describes the ranked chain lines as well), `PROTOCOL_PLAYBOOK_SELECTOR`, `OUTPUT_FORMAT_PLAYBOOK_SELECTOR`,
   the blueprint `playbook_selector_v1`, the profiles `playbook_selector` and `smart_project_pilot`) ship by token upload
   (`firestore_utils/snapshot_upload.py`), not by deploy: upload them before turning the knob on. Without the profile
   `smart_project_pilot` every pilot turn fails its prompt build; without the token `PROTOCOL_PROJECT_STANDING_RULES`
@@ -1020,6 +1046,10 @@ levers.
 - `PROJECT_PLAYBOOK_PILOT`: read once when the graph is built (`src/infrastructure/project_flags.py::playbook_pilot_enabled`,
   `src/composition/playbook_pilot_setup.py`); off unless `1`/`true`/`yes`/`on`; global for the service (§ 13). Deployed from
   `_PROJECT_PLAYBOOK_PILOT` (default `1`; deploy-only key `PROJECT_PLAYBOOK_PILOT_DEV`); a change needs a new revision.
+- `PROJECT_PLAYBOOK_RANKING`: read once when the graph is built (`project_flags.playbook_ranking_enabled`, same setup
+  module); off unless `1`/`true`/`yes`/`on`; only meaningful with the pilot on; needs the Gemini key (§ 13, ranked mode).
+  Deployed from `_PROJECT_PLAYBOOK_RANKING` (default `0`; deploy-only key `PROJECT_PLAYBOOK_RANKING_DEV`); a change needs a
+  new revision.
 - The cache lifetime class `long` of a project execution is not a knob (`decisions/prompt_cache_lifetime_class.md`).
 
 ## Where to start reading
@@ -1033,5 +1063,6 @@ levers.
   keep-alive.
 - `src/services/project_command_service.py::ProjectCommandService` — `$project`.
 - `src/infrastructure/playbook_pilot.py::PlaybookPilot` and `src/composition/playbook_pilot_setup.py` — the playbook pilot.
+- `src/services/chain_ranking_service.py::ChainRankingService` — the ranked mode's turn-start ranking.
 - `src/domain/project_spend.py` and `src/agents/base_agent.py::BaseAgent._flush_billing` — what a project costs.
 - `src/domain/project_composition.py::compose_template` — types and modules into a template.
