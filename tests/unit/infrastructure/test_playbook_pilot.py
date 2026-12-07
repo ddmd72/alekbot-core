@@ -854,7 +854,7 @@ class TestRankRunStart:
         assert trace.note_pointers == [] and pilot.note_pointer_block(trace) == ""
 
     async def test_chains_of_several_kinds_are_placed_by_relevance_and_no_kind_is_shown(self):
-        from src.domain.moment_pointer import RUN_START_ORDER, full_card, hints_block
+        from src.domain.moment_pointer import RUN_START_ORDER, full_card
         chains = _chains()[:2]
         ranker = Ranker(ChainSelection(chains=tuple(chains), kinds=("kind one", "kind two")))
         pilot = _ranked(ranker)
@@ -863,8 +863,10 @@ class TestRankRunStart:
         paths = [c.moment.path for c in chains]
         assert trace.relevance == {paths[0]: "1 of 2", paths[1]: "2 of 2"}
         placement = await pilot.place(_handler(MOMENT_TREE), trace.note_pointers, trace)
-        assert placement.text == hints_block("the owner's message that opened this turn", [
-            full_card(p, pilot.playbook.get(p).text, f"{i + 1} of 2") for i, p in enumerate(paths)], (), RUN_START_ORDER)
+        # No event card here: the rule and the heading, then the order line directly above the ranked cards, in rank order.
+        assert placement.text == "\n\n".join([
+            "---\n## Behaviour hints for the owner's message that opened this turn", RUN_START_ORDER,
+            *(full_card(p, pilot.playbook.get(p).text, f"{i + 1} of 2") for i, p in enumerate(paths))])
         assert "kind one" not in placement.text and "kind two" not in placement.text
 
     async def test_a_partial_failure_keeps_the_returned_chains_and_records_ranking(self):
