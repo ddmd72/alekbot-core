@@ -1,6 +1,6 @@
 """The playbook engine of the project pilot (`infrastructure/playbook_pilot.py`): the code events, the selectors, the
-once-per-generation placement through a real workspace handler over a real read-only playbook root, the guidance hook
-and the success-only ledger. The tree is the validation harness's stub tree (its entries read `<tag>…</tag>`); no
+once-per-run placement (one text the run's request carries, nothing remembered across runs) through a real workspace
+handler over a real read-only playbook root, the guidance hook and the commit. The tree is the validation harness's stub tree (its entries read `<tag>…</tag>`); no
 shipped text is pinned and text constants are referred to by name."""
 from datetime import datetime, timezone
 from pathlib import Path
@@ -12,8 +12,8 @@ from src.adapters.filesystem_playbook_loader import load_playbook
 from src.domain.exceptions import PlaybookError
 from src.domain.llm import ToolCall
 from src.domain.playbook import (
-    SELECTOR_POINTER_LINE, WORKER_RESULT_RUN_ORIGIN, Playbook, PlaybookEvent, PlaybookFile, PlaybookTrace,
-    render_pointer_block, render_selector_group,
+    SELECTOR_POINTER_LINE, WORKER_RESULT_RUN_ORIGIN, Playbook, PlaybookEvent, PlaybookTrace,
+    PLACED_ENTRIES_HEADER, render_placed_entries, render_pointer_block, render_selector_group,
 )
 from src.domain.workspace import WorkspaceReferences
 from src.infrastructure.delegation_engine import DELEGATE_TOOL_NAME, ToolResult
@@ -52,8 +52,6 @@ class Selector:
 
 def _pilot(selector=None, **kw) -> PlaybookPilot:
     kw.setdefault("clock", lambda: NOW)
-    ids = iter(range(1000))
-    kw.setdefault("call_id", lambda: f"toolu_{next(ids)}")
     return PlaybookPilot(PLAYBOOK, selector=selector, **kw)
 
 
@@ -62,8 +60,21 @@ async def _begin(pilot, *, origin="chat", owner=True, generation=1, project_type
                              run_origin=origin, owner_turn=owner)
 
 
-def _view_results(placement) -> List[str]:
-    return [p.tool_response["response"]["result"] for m in placement.messages for p in m.parts if p.tool_response]
+class _Spy:
+    """A workspace handler that records every call it gets and answers through the real one."""
+
+    def __init__(self, handler) -> None:
+        self.handler, self.calls = handler, []
+
+    async def __call__(self, call: ToolCall) -> ToolResult:
+        self.calls.append(call)
+        return await self.handler(call)
+
+
+async def _views(paths, playbook: Playbook = PLAYBOOK) -> List[str]:
+    """Each path's text as a model's own `view` of it reads (the bytes a placement must carry)."""
+    handler = _handler(playbook)
+    return [(await handler(ToolCall(name="workspace", args={"command": "view", "path": p}))).result_str for p in paths]
 
 
 class TestConstruction:
@@ -225,79 +236,36 @@ class TestSelect:
 
 
 class TestPlace:
-    async def test_a_pointed_entry_is_placed_as_a_workspace_view_of_its_path(self):
-        pilot = _pilot()
+    async def test_a_pointed_entry_is_placed_as_the_text_of_a_workspace_view_of_its_path(self):
+        pilot, spy = _pilot(), _Spy(_handler())
         trace = await _begin(pilot)
-        placement = await pilot.place(_handler(), USER, SLUG, 1, [COMMON, GOAL], trace)
-        assert [m.role for m in placement.messages] == ["model", "user"]
-        calls = [p.tool_call for p in placement.messages[0].parts if p.tool_call]
-        assert [c.args for c in calls] == [{"command": "view", "path": COMMON}, {"command": "view", "path": GOAL}]
-        assert [c.thought_signature for c in calls] == ["toolu_0", "toolu_1"]
-        results = _view_results(placement)
-        assert results[0].startswith("<stub-common>") and results[0].endswith("</stub-common>")
+        placement = await pilot.place(spy, [COMMON, GOAL], trace)
+        assert [(c.name, c.args) for c in spy.calls] == [
+            ("workspace", {"command": "view", "path": COMMON}), ("workspace", {"command": "view", "path": GOAL})]
+        common, goal = await _views([COMMON, GOAL])
+        assert common.startswith("<stub-common>") and common.endswith("</stub-common>")
+        assert placement.text == f"{PLACED_ENTRIES_HEADER}\n\n{common}\n\n{goal}"   # one note, no tool turn
         assert placement.placed == ((COMMON, PLAYBOOK.get(COMMON).sha256), (GOAL, PLAYBOOK.get(GOAL).sha256))
-        assert (trace.placed, trace.pending) == ([COMMON, GOAL], list(placement.placed))
+        assert (trace.placed, trace.already_placed) == ([COMMON, GOAL], [])
 
     async def test_a_path_twice_in_one_call_is_placed_once_and_unknown_paths_are_ignored(self):
         pilot = _pilot()
-        placement = await pilot.place(_handler(), USER, SLUG, 1, [COMMON, COMMON, "playbook/none.md"])
+        placement = await pilot.place(_handler(), [COMMON, COMMON, "playbook/none.md"])
         assert [p for p, _ in placement.placed] == [COMMON]
 
     async def test_nothing_is_placed_twice_within_a_turn(self):
         pilot, handler = _pilot(), _handler()
         trace = await _begin(pilot)
-        await pilot.place(handler, USER, SLUG, 1, [COMMON], trace)
-        again = await pilot.place(handler, USER, SLUG, 1, [COMMON, GOAL], trace)
+        await pilot.place(handler, [COMMON], trace)
+        again = await pilot.place(handler, [COMMON, GOAL], trace)
         assert [p for p, _ in again.placed] == [GOAL]
         assert trace.already_placed == [COMMON]
-
-    async def test_the_ledger_is_written_only_by_commit(self):
-        pilot, handler = _pilot(), _handler()
-        failed = await _begin(pilot)
-        await pilot.place(handler, USER, SLUG, 1, [COMMON], failed)
-        pilot.end(failed)                                          # the turn did not succeed
-        retry = await _begin(pilot)
-        assert (await pilot.place(handler, USER, SLUG, 1, [COMMON], retry)).placed != ()
-        await pilot.commit(retry, "ok")
-        later = await _begin(pilot)
-        assert (await pilot.place(handler, USER, SLUG, 1, [COMMON, GOAL], later)).placed == (
-            (GOAL, PLAYBOOK.get(GOAL).sha256),)
-        assert later.already_placed == [COMMON]
-
-    async def test_a_new_generation_places_again(self):
-        pilot, handler = _pilot(), _handler()
-        trace = await _begin(pilot)
-        await pilot.place(handler, USER, SLUG, 1, [COMMON], trace)
-        await pilot.commit(trace, "ok")
-        folded = await _begin(pilot, generation=2)
-        assert (await pilot.place(handler, USER, SLUG, 2, [COMMON], folded)).placed != ()
-
-    async def test_the_ledger_belongs_to_the_project(self):
-        pilot, handler = _pilot(), _handler()
-        trace = await _begin(pilot)
-        await pilot.place(handler, USER, SLUG, 1, [COMMON], trace)
-        await pilot.commit(trace, "ok")
-        assert (await pilot.place(handler, USER, "other", 1, [COMMON])).placed != ()
-
-    async def test_a_changed_body_is_placed_again(self):
-        pilot, handler = _pilot(), _handler()
-        trace = await _begin(pilot)
-        await pilot.place(handler, USER, SLUG, 1, [COMMON], trace)
-        await pilot.commit(trace, "ok")
-        files = dict(PLAYBOOK.files)
-        files[COMMON] = PlaybookFile(path=COMMON, text="new body", sha256="0" * 64)
-        edited = Playbook(files=files, updated=NOW)
-        edited_pilot = _pilot()
-        edited_pilot._shared = pilot._shared                  # the same process memory, the entry's text changed
-        edited_pilot._playbook = edited
-        placement = await edited_pilot.place(_handler(edited), USER, SLUG, 1, [COMMON])
-        assert placement.placed == ((COMMON, "0" * 64),)
 
     async def test_without_a_handler_nothing_is_placed_and_nothing_is_marked(self):
         pilot = _pilot()
         trace = await _begin(pilot)
-        placement = await pilot.place(None, USER, SLUG, 1, [COMMON], trace)
-        assert (placement.messages, placement.placed, trace.pending, trace.placed) == ((), (), [], [])
+        placement = await pilot.place(None, [COMMON], trace)
+        assert (placement.text, placement.placed, trace.placed, trace.already_placed) == ("", (), [], [])
 
     async def test_a_view_the_handler_fails_is_left_out(self):
         good = _handler()
@@ -309,23 +277,15 @@ class TestPlace:
 
         pilot = _pilot()
         trace = await _begin(pilot)
-        placement = await pilot.place(handler, USER, SLUG, 1, [COMMON, GOAL], trace)
+        placement = await pilot.place(handler, [COMMON, GOAL], trace)
         assert [p for p, _ in placement.placed] == [GOAL] and trace.placed == [GOAL]
 
     async def test_when_every_view_fails_nothing_is_placed(self):
         async def handler(call: ToolCall) -> ToolResult:
             return ToolResult(name="workspace", result_str="Tool error: no", failed=True)
 
-        placement = await _pilot().place(handler, USER, SLUG, 1, [COMMON])
-        assert (placement.messages, placement.placed) == ((), ())
-
-    async def test_without_a_trace_the_ledger_still_decides(self):
-        pilot, handler = _pilot(), _handler()
-        trace = await _begin(pilot)
-        await pilot.place(handler, USER, SLUG, 1, [COMMON], trace)
-        await pilot.commit(trace, "ok")
-        assert (await pilot.place(handler, USER, SLUG, 1, [COMMON])).placed == ()
-
+        placement = await _pilot().place(handler, [COMMON])
+        assert (placement.text, placement.placed) == ("", ())
 
 class TestResultGuidance:
     @staticmethod
@@ -342,11 +302,14 @@ class TestResultGuidance:
     async def test_a_delegated_result_gets_the_pointer_block_and_the_unplaced_body(self):
         pilot = _pilot()
         trace = await _begin(pilot)
-        guidance, messages = await pilot.result_guidance(
+        guidance, notes = await pilot.result_guidance(
             trace, _handler(), self._delegate(), ToolResult(name=DELEGATE_TOOL_NAME, result_str="r"))
         assert guidance == render_pointer_block([PLAYBOOK.get(DELEGATED)], SELECTOR_POINTER_LINE)
-        assert [m.role for m in messages] == ["model", "user"] and "<delegated-result>" in _view_results_of(messages)[0]
-        assert trace.guidance == [("search_web", [DELEGATED])]
+        (view,) = await _views([DELEGATED])
+        assert view.startswith("<delegated-result>")
+        assert notes == [f"{PLACED_ENTRIES_HEADER}\n\n{view}"]          # one note, the body only (no tool turn)
+        assert PLACED_ENTRIES_HEADER not in guidance and view not in guidance    # the field only names the entry
+        assert trace.guidance == [("search_web", [DELEGATED])] and trace.placed == [DELEGATED]
         assert trace.events == [PlaybookEvent.DELEGATED_RESULT.value]
 
     async def test_a_second_delegated_result_places_nothing_again_and_the_event_is_listed_once(self):
@@ -373,10 +336,6 @@ class TestResultGuidance:
         assert out == (None, []) and trace.filtered == [DELEGATED] and trace.guidance == []
 
 
-def _view_results_of(messages) -> List[str]:
-    return [p.tool_response["response"]["result"] for m in messages for p in m.parts if p.tool_response]
-
-
 class TestCommitAndEnd:
     async def test_commit_keeps_the_reply_for_the_next_selector_and_marks_the_trace(self):
         pilot = _pilot(Selector())
@@ -396,17 +355,6 @@ class TestCommitAndEnd:
         copy = pilot.with_selector(selector)
         await copy.select(await _begin(copy), "x", account_id=None)
         assert selector.calls[0]["last_reply"] == "first"
-
-    async def test_a_higher_generation_drops_the_folded_ledger_only(self):
-        pilot, handler = _pilot(), _handler()
-        for generation, project in ((1, SLUG), (1, "other")):
-            trace = await pilot.begin(user_id=USER, slug=project, project_type="goal", generation=generation,
-                                      run_origin="chat", owner_turn=True)
-            await pilot.place(handler, USER, project, generation, [COMMON], trace)
-            await pilot.commit(trace, "ok")
-        trace = await _begin(pilot, generation=2)
-        await pilot.commit(trace, "ok")
-        assert (USER, SLUG, 1) not in pilot._shared.placed and (USER, "other", 1) in pilot._shared.placed
 
     async def test_a_late_commit_of_an_older_generation_does_not_move_the_seen_one_back(self):
         pilot = _pilot()
@@ -434,15 +382,18 @@ class TestCommitAndEnd:
 
 
 class TestPerUserCopies:
-    async def test_a_copy_shares_the_ledger_and_the_tree_with_its_own_selector(self):
+    async def test_a_copy_shares_the_tree_and_no_placement_record_with_its_own_selector(self):
         pilot = _pilot()
         user_copy = pilot.with_selector(Selector(["goal/stub-goal.md"]))
         handler = _handler()
         trace = await _begin(pilot)
-        await pilot.place(handler, USER, SLUG, 1, [COMMON], trace)
+        await pilot.place(handler, [COMMON], trace)
         await pilot.commit(trace, "ok")
         assert user_copy.playbook is PLAYBOOK
-        assert (await user_copy.place(handler, USER, SLUG, 1, [COMMON])).placed == ()
+        later = await _begin(user_copy)                    # a later run of the copy places the entry again
+        again = await user_copy.place(handler, [COMMON], later)
+        assert again.placed == ((COMMON, PLAYBOOK.get(COMMON).sha256),) and later.already_placed == []
+        assert again.text == f"{PLACED_ENTRIES_HEADER}\n\n{(await _views([COMMON]))[0]}"
         chosen = await user_copy.select(await _begin(user_copy), "x", account_id=None)
         assert chosen == [GOAL] and await pilot.select(await _begin(pilot), "x", account_id=None) == []
 
@@ -457,13 +408,14 @@ class TestPerUserCopies:
 
 
 class TestDefaults:
-    async def test_the_default_clock_and_call_ids(self):
+    async def test_the_default_clock_and_a_default_pilots_placement(self):
         pilot = PlaybookPilot(PLAYBOOK)
         trace = await _begin(pilot)
         assert trace.at.tzinfo is not None
-        placement = await pilot.place(_handler(), USER, SLUG, 1, [COMMON, GOAL], trace)
-        ids = [p.tool_call.thought_signature for p in placement.messages[0].parts if p.tool_call]
-        assert len(set(ids)) == 2 and all(i.startswith("toolu_") for i in ids)
+        placement = await pilot.place(_handler(), [COMMON, GOAL], trace)
+        common, goal = await _views([COMMON, GOAL])
+        assert placement.text == f"{PLACED_ENTRIES_HEADER}\n\n{common}\n\n{goal}"
+        assert [p for p, _ in placement.placed] == [COMMON, GOAL]
 
     async def test_a_path_the_filter_keeps_switching_off_is_listed_once(self):
         pilot = _pilot(pointer_filter=lambda trace, path: False)
@@ -670,7 +622,7 @@ class TestRankedSelect:
         pilot = _ranked()
         trace = await _begin_ranked(pilot, owner=False, origin=WORKER_RESULT_RUN_ORIGIN)
         assert trace.event_pointers == list(MOMENT_EVENT_POINTERS[PlaybookEvent.WORKER_RESULT])
-        placement = await pilot.place(_handler(MOMENT_TREE), USER, SLUG, 1, trace.event_pointers, trace)
+        placement = await pilot.place(_handler(MOMENT_TREE), trace.event_pointers, trace)
         assert [p for p, _ in placement.placed] == trace.event_pointers
 
 
@@ -843,7 +795,7 @@ class TestRankedResultGuidance:
         result = Ranker()
         pilot = _result_pilot(result=result)
         trace = await _begin_ranked(pilot)
-        guidance, messages = await pilot.result_guidance(
+        guidance, notes = await pilot.result_guidance(
             trace, _handler(MOMENT_TREE), _delegate_call(), _delegate_result(), account_id="acc-1")
         chains = list(result.answer.chains)
         kinds = [result.answer.kind_of(i) for i in range(len(chains))]
@@ -853,7 +805,8 @@ class TestRankedResultGuidance:
         assert call["piece"].value == "specialist-answer" and call["piece"].text == _ANSWER
         assert call["account_id"] == "acc-1" and call["exclude"] == frozenset()
         paths = [_SPECIALIST, *dict.fromkeys(c.moment.path for c in chains)]
-        assert len(_view_results_of(messages)) == len(paths) and trace.guidance == [("drive", paths)]
+        assert notes == ["\n\n".join([PLACED_ENTRIES_HEADER, *await _views(paths, MOMENT_TREE)])]   # every body, in order
+        assert trace.guidance == [("drive", paths)] and trace.placed == paths
         assert trace.inputs_ranked == ["tool_result:specialist-answer"]
 
     async def test_a_chain_pointed_at_run_start_is_excluded_and_the_owner_text_is_the_open_turn(self):
@@ -924,8 +877,11 @@ class TestRankedResultGuidance:
         handler = _handler(MOMENT_TREE)
         results = await asyncio.gather(*(
             pilot.result_guidance(trace, handler, _delegate_call(), _delegate_result()) for _ in range(2)))
-        bodies = [b for _, messages in results for b in _view_results_of(messages)]
-        assert len(bodies) == len(set(trace.placed))
+        notes = [n for _, batch_notes in results for n in batch_notes]
+        assert len(notes) == 1 and notes[0].count(PLACED_ENTRIES_HEADER) == 1   # the second hook finds all placed
+        assert trace.placed and len(trace.placed) == len(set(trace.placed))
+        for path in trace.placed:                                               # each body exactly once
+            assert notes[0].count(f"<{pilot.playbook.get(path).tag}>") == 1
 
     async def test_with_selector_carries_the_result_ranker_and_natures(self):
         result = Ranker(ChainSelection())
@@ -967,3 +923,75 @@ class TestOneChainPointedOncePerRun:
         pilot = _result_pilot()
         one, two = await _begin_ranked(pilot), await _begin_ranked(pilot, slug="other")
         assert one.place_lock is not two.place_lock
+
+
+class TestPlacementRidesTheRun:
+    """A placed body is one keyed-later text for the run it was placed for: nothing is remembered across runs."""
+
+    @pytest.mark.parametrize("make", [_pilot, _result_pilot])
+    async def test_place_returns_the_header_once_and_the_views_in_pointer_order(self, make):
+        pilot, handler = make(), _handler(MOMENT_TREE if make is _result_pilot else PLAYBOOK)
+        paths = [_SPECIALIST, _chains()[0].moment.path] if make is _result_pilot else [COMMON, GOAL]
+        trace = await _begin_ranked(pilot) if make is _result_pilot else await _begin(pilot)
+        placement = await pilot.place(handler, paths, trace)
+        views = [(await handler(ToolCall(name="workspace", args={"command": "view", "path": p}))).result_str
+                 for p in paths]
+        assert placement.text == render_placed_entries(views)
+        assert placement.text.count(PLACED_ENTRIES_HEADER) == 1 and placement.text.startswith(PLACED_ENTRIES_HEADER)
+        assert trace.placed == paths and [p for p, _ in placement.placed] == paths
+
+    @pytest.mark.parametrize("make", [_pilot, _result_pilot])
+    async def test_a_second_place_in_one_run_is_empty_and_lists_the_path(self, make):
+        pilot, handler = make(), _handler(MOMENT_TREE if make is _result_pilot else PLAYBOOK)
+        path = _SPECIALIST if make is _result_pilot else COMMON
+        trace = await _begin_ranked(pilot) if make is _result_pilot else await _begin(pilot)
+        await pilot.place(handler, [path], trace)
+        again = await pilot.place(handler, [path], trace)
+        assert again.text == "" and again.placed == () and trace.already_placed == [path]
+
+    async def test_a_delegated_result_whose_body_the_run_placed_at_start_gets_guidance_and_no_note(self):
+        pilot, handler = _pilot(), _handler()
+        trace = await _begin(pilot)
+        await pilot.place(handler, [DELEGATED], trace)
+        guidance, notes = await pilot.result_guidance(
+            trace, handler, ToolCall(name=DELEGATE_TOOL_NAME, args={"intent": "search_web"}),
+            ToolResult(name=DELEGATE_TOOL_NAME, result_str="r"))
+        assert guidance and notes == []
+
+    @pytest.mark.parametrize("selector_copy", [False, True])
+    async def test_no_dedupe_across_runs(self, selector_copy):
+        pilot, handler = _pilot(), _handler()
+        first = await _begin(pilot)
+        assert (await pilot.place(handler, [COMMON], first)).text
+        await pilot.commit(first, "reply")
+        other = pilot.with_selector(None) if selector_copy else pilot
+        second = await _begin(other)
+        placement = await other.place(handler, [COMMON], second)
+        assert PLAYBOOK.get(COMMON).text.strip() in placement.text and second.already_placed == []
+
+    async def test_a_delegated_result_returns_the_pointer_block_and_the_rendered_body_as_one_note(self):
+        pilot, handler = _pilot(), _handler()
+        trace = await _begin(pilot)
+        guidance, notes = await pilot.result_guidance(
+            trace, handler, ToolCall(name=DELEGATE_TOOL_NAME, args={"intent": "search_web"}),
+            ToolResult(name=DELEGATE_TOOL_NAME, result_str="r"))
+        view = (await handler(ToolCall(name="workspace", args={"command": "view", "path": DELEGATED}))).result_str
+        assert guidance == render_pointer_block([PLAYBOOK.get(DELEGATED)], SELECTOR_POINTER_LINE)
+        assert notes == [render_placed_entries([view])]
+
+    async def test_a_ranked_delegate_result_gets_one_note_with_the_fixed_body_and_the_chain_bodies(self):
+        result = Ranker()
+        pilot, handler = _result_pilot(result=result), _handler(MOMENT_TREE)
+        trace = await _begin_ranked(pilot)
+        _, notes = await pilot.result_guidance(trace, handler, _delegate_call(), _delegate_result())
+        (note,) = notes
+        assert note.startswith(PLACED_ENTRIES_HEADER) and note.count(PLACED_ENTRIES_HEADER) == 1
+        assert note.count("</") >= 1 + len(result.answer.chains)
+
+    def test_the_shared_state_holds_no_placement_record(self):
+        assert not hasattr(_pilot()._shared, "placed")
+        assert not hasattr(PlaybookTrace(at=NOW, user_id=USER, slug=SLUG, project_type="goal", generation=1,
+                                         run_origin="chat", owner_turn=True), "pending")
+
+    def test_no_view_renders_nothing(self):
+        assert render_placed_entries([]) == ""

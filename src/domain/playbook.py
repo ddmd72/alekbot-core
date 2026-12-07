@@ -3,8 +3,9 @@
 The playbook is a read-only tree of Markdown entries shipped in git (`src/skills/playbook/`, loaded by
 `adapters/filesystem_playbook_loader.py`) and read through the workspace tool's `playbook/` root. A **pointer** is the
 workspace path of an entry; it rides a carrier (the keyed project turn note, the `TurnEvent` header, the guidance field
-of a delegated agent's result) and names the entry with its version. The entry's text is **placed** once per project
-generation as a synthetic workspace `view` of its path (`infrastructure/playbook_pilot.py`).
+of a delegated agent's result) and names the entry with its version. The entry's text is **placed** in the request of
+the run that points it, as a keyed text part (never stored; a recurring moment is placed again in its run), rendered
+through the workspace `view` of its path (`infrastructure/playbook_pilot.py`).
 
 Tree rules (checked by the loader, kept here as data): every folder has an `index.md` that lists each other child on its
 own line, `- `<child>` — <what it is and when it applies>`, a folder written with a trailing slash; a file's path below
@@ -25,6 +26,7 @@ Public interface:
     relative_path(path) -> str, selector_choices(playbook, folder) -> List[str]
     render_selector_group(playbook, folder) -> str
     with_guidance_sentence(declaration) -> dict       the delegate declaration with the guidance-field sentence
+    PLACED_ENTRIES_HEADER, render_placed_entries(views) -> str   the text a run's request carries for placed entries
     PlaybookPlacement, PlaybookTrace
 """
 from __future__ import annotations
@@ -36,8 +38,6 @@ from datetime import date, datetime
 from enum import Enum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
-
-from .llm import Message
 
 if TYPE_CHECKING:
     from .run_inputs import RunInput
@@ -82,9 +82,16 @@ POINTER_PUSH = (
 WORKSPACE_PLAYBOOK_SENTENCE = (
     "playbook/ (read-only) holds the guidance for project channels for particular moments, one entry per moment, "
     "with an index.md in each folder saying what each entry is for and when it applies: when a moment needs "
-    "guidance, code places the entry's text in the conversation as the result of a view of its path, and when you "
-    "need one nobody named, view a folder's index.md or grep the folder to find it and view the entry to read it; "
-    "nothing under playbook/ can be written, renamed or deleted."
+    "guidance, code names the entry and places its text in a system note of that run only, and when you need an "
+    "entry nobody named, or a named entry's text is not in this run, view a folder's index.md or grep the folder to "
+    "find it and view the entry to read it; nothing under playbook/ can be written, renamed or deleted."
+)
+# The text that carries placed entries in a run's request: what it is and what it is not.
+PLACED_ENTRIES_HEADER = (
+    "The text of playbook entries named above, each inside its named tag. Code placed it for this run only: it is "
+    "not kept in the conversation, and an entry named again in a later run is placed again there. Entries placed "
+    "during this run stay in front of you until the run ends, in the order they arrived; the next run starts without "
+    "them."
 )
 # The delegate declaration's sentence on the guidance field (tool_sentences.md (b)).
 GUIDANCE_FIELD_SENTENCE = (
@@ -221,11 +228,19 @@ def with_guidance_sentence(declaration: Dict[str, Any]) -> Dict[str, Any]:
     return {**declaration, "description": f"{declaration.get('description', '')}\n\n{GUIDANCE_FIELD_SENTENCE}"}
 
 
+def render_placed_entries(views: Sequence[str]) -> str:
+    """The note a run's request carries for its placed entries: the header, then each entry's view text, separated by
+    blank lines; empty for none."""
+    if not views:
+        return ""
+    return "\n\n".join([PLACED_ENTRIES_HEADER, *views])
+
+
 @dataclass(frozen=True)
 class PlaybookPlacement:
-    """What one placement adds to the request: the synthetic `view` turn (a model message with the calls, a user message
-    with their results; empty when every pointer's body was already placed) and the (path, sha256) pairs it placed."""
-    messages: Tuple[Message, ...] = ()
+    """What one placement adds to the run's request: the rendered note (unkeyed; empty when every pointed body was
+    already placed in this run) and the (path, sha256) pairs it placed."""
+    text: str = ""
     placed: Tuple[Tuple[str, str], ...] = ()
 
 
@@ -262,8 +277,8 @@ class PlaybookTrace:
     whose selector failed (nothing chosen); `note_pointers` / `event_pointers` the pointed paths on the turn note and on
     the TurnEvent header (or its header-only part); `guidance` one (intent, pointed paths) pair per delegated result that
     carried the field; `filtered` the paths the harness's `pointer_filter` switched off; `placed` the paths whose bodies
-    this turn placed; `already_placed` the pointed paths whose bodies an earlier turn of the generation had placed;
-    `committed` whether the turn succeeded (its placements entered the generation's ledger); `note_block` the turn
+    this run placed; `already_placed` the pointed paths whose bodies this run had already placed;
+    `committed` whether the turn succeeded; `note_block` the turn
     note's pointer text when the chain ranker chose (empty: the note renders `note_pointers` as before); `title` and
     `description` the project's owner-saved title and one-line purpose, read fresh from the record each turn, which name
     and describe its contour to the ranker (None: the owner saved none); `history_turns` the generation's turns `begin` read from storage (None: not read); `run_pieces` the run's start pieces,
@@ -287,8 +302,6 @@ class PlaybookTrace:
     already_placed: List[str] = field(default_factory=list)
     committed: bool = False
     ended: bool = False
-    # The (path, sha256) pairs this turn placed, entered into the generation's ledger only on success.
-    pending: List[Tuple[str, str]] = field(default_factory=list, repr=False)
     note_block: str = ""
     title: Optional[str] = None
     description: Optional[str] = None
@@ -305,5 +318,5 @@ class PlaybookTrace:
     pointed_chains: Set[Tuple[Tuple[str, ...], str]] = field(default_factory=set, repr=False)
     inputs_ranked: List[str] = field(default_factory=list)
     # Held across a result's placement: the hooks of one batch run at once and must not place one body twice
-    # (`pending` is this trace's).
+    # (`placed` is this trace's).
     place_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)

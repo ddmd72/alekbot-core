@@ -27,8 +27,10 @@ the first turn after a fold. One text that covers every moment is either long an
    project type's folder and names the entries that fit the turn. A turn can be mixed, so several entries are as
    ordinary as one or none. Its input is the generation's earlier turns as history (the owner's messages and the
    bot's answers, background answers labelled, never tool activity), then the owner's message and the bot's last reply.
-3. **Placement, not instruction.** A chosen entry's text is placed in the turn as a workspace view once per
-   generation; a turn-local note names the entry and tells Smart to read it and apply it in addition to its standing
+3. **Placement, not instruction.** A chosen entry's text rides only the run it was placed for (a turn-local
+   part at run start, a note after the tool results in a run; once per run, again in a later run when the moment
+   recurs), never as a stored tool turn: the leading model's attention is the reason (owner, 2026-12-07), since past
+   guidance should not weigh on later turns. A turn-local note names the entry and tells Smart to read it and apply it in addition to its standing
    rules, as a hint and not an algorithm, and to close the loop. The note is never stored.
 4. **Code events place entries without the selector:** an outside worker's result, a delegated specialist's result
    (the tool result carries a `guidance` field naming entries; code writes the field, never the data) and the first
@@ -88,7 +90,7 @@ the first turn after a fold. One text that covers every moment is either long an
   large model remembering to do it; a cheap separate call makes the choice every turn.
 - **Putting every entry in the standing prompt.** Grows the cached prefix with text most turns do not need, and a
   longer text is followed less closely.
-- **Storing the placed text or the guidance field in history.** A pointer lives only in its turn. Stored, it would
+- **Storing the placed text or the guidance field in history, or as a stored view turn.** A pointer and its body live only in their run. Stored, it would
   re-enter every later turn, be read by the fold as the owner's or the bot's words, and grow without bound. Stored tool
   activity keeps only its `Tool call:` and `Tool result:` lines.
 - **The selector reading tool results.** Results are too large for a small model and carry what the selector does not
@@ -107,9 +109,9 @@ harness used during the pilot are not part of the repository.
   earlier turns is untouched. As before the pilot, the next turn re-writes the previous turn's tool activity, because
   its stored form differs from the live one.
 - **Cost.** One small selector call per owner turn; nothing else is added to a turn that selects no entry.
-- **State.** The ledger of placed entries (per user, project and generation) lives in process memory and is written
-  only when the turn succeeds; a fold starts a new generation, so an entry is placed again when next pointed at.
-  A restart re-places an entry once at worst.
+- **State.** None for placement: the process-memory ledger of placed entries is gone, because a body no longer
+  outlives its run. A generation that was already live keeps the bodies it stored before this change until its next
+  fold.
 - **Model-facing text** writes the owner without gendered pronouns (a writing convention, not checked by code).
 - **Off by default.** With the knob off every pilot object is absent and every path runs as before it; the playbook tree
   is not loaded.

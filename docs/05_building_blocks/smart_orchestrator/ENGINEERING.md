@@ -288,9 +288,9 @@ composition, off by default). Smart then holds a `PlaybookPilot` and a project t
   deciding run, not only an owner turn (`PlaybookPilot.rank_run_start`: the run's new pieces derived from its context,
   each ranked by its own parallel call, no selector agent; `project_channels/ENGINEERING.md` § 13, ranked mode); a
   failure places nothing.
-- Placement: each chosen or event-pointed entry's text is placed as a synthetic workspace `view` after every turn-local
-  part, once per generation; the delegation engine's `result_guidance` hook adds a `guidance` field to a delegated
-  specialist's result and places an unplaced body right after that tool turn. Ranked, the same hook also ranks a tool
+- Placement: each chosen or event-pointed entry's text is placed as a keyed turn-local part after the turn note and
+  event header (with `PLACED_ENTRIES_HEADER`), once per run and never stored; the delegation engine's `result_guidance` hook adds a `guidance` field to a delegated
+  specialist's result and returns the notes of bodies not yet placed in the run; the engine appends them as text parts to the user message that carries the batch's tool results (`_append_user_note`), so they ride this run only. Ranked, the same hook also ranks a tool
   result that is a decision input; the engine runs the hooks of one batch concurrently and under the turn clock (past
   only the hooks still running are cut and their results go back unguided; a hook that finished keeps its guidance).
 - The turn note carries the pointers (the anchor, turn-local, never stored); the workspace tool is declared with the

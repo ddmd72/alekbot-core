@@ -8,15 +8,14 @@ A turn under the pilot:
    `_with_turn_event`).
 2. `select` (the owner's turn only) runs ONE selector call over the groups, `common/` and the project's type folder,
    on the owner's message, the bot's last reply and the generation's earlier turns (`history_reader`); the chosen entries ride the keyed turn note.
-3. `place` puts each pointed entry's text into the request once per generation: a synthetic workspace `view` of its
-   path through the same handler a model's `view` reaches, wrapped by `build_tool_turn`. The ledger of placed
-   (path, sha256) pairs per (user, project, generation) is written only when the turn succeeds (`commit`); a fold
-   starts a new generation, whose ledger is empty, so an entry is placed again when next pointed.
+3. `place` renders each pointed entry the run has not placed yet, through the same handler a model's `view` reaches,
+   into one text the run's request carries as a keyed part (Smart and the engine add it); nothing is stored, so a
+   moment that recurs is placed again in its run.
 4. `result_guidance` is the engine's hook (U6): a delegated agent's result gets the guidance field with its event's
-   pointers, and an unplaced body is placed right after that tool turn.
+   pointers, and an unplaced body rides a note after that tool turn.
 5. `commit` (success) or `end` (any other end) hands the turn's `PlaybookTrace` to the trace sink.
 
-State lives in process memory (build plan D5): the ledger, the last generation seen and the bot's last reply per project
+State lives in process memory (build plan D5): the last generation seen and the bot's last reply per project
 (the selector's second input, kept on success). It is shared, under one `asyncio.Lock`, by every per-user copy
 `with_selector` makes. `pointer_filter` (the harness's) switches a pointer off for a turn: it is neither carried nor
 placed, and the trace lists it.
@@ -24,7 +23,6 @@ placed, and the trace lists it.
 from __future__ import annotations
 
 import asyncio
-import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
@@ -32,10 +30,10 @@ from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequ
 from ..domain.chain_ranking_texts import ContourState
 from ..domain.chain_selection import ChainSelection, chain_identity
 from ..domain.exceptions import PlaybookError
-from ..domain.llm import LLMResponse, Message, ToolCall, build_tool_turn
+from ..domain.llm import ToolCall
 from ..domain.playbook import (
     EVENT_POINTERS, PLAYBOOK_ROOT, WORKER_RESULT_RUN_ORIGIN, Playbook, PlaybookEvent, PlaybookFile, PlaybookGeneration, PlaybookHistoryTurn, PlaybookPlacement,
-    POINTER_LINE, SELECTOR_POINTER_LINE, PlaybookTrace, relative_path, render_pointer_block, render_selector_group, selector_choices,
+    POINTER_LINE, SELECTOR_POINTER_LINE, PlaybookTrace, relative_path, render_placed_entries, render_pointer_block, render_selector_group, selector_choices,
 )
 from ..domain.moment_cut import Contour
 from ..domain.moment_cut import Chain
@@ -75,16 +73,10 @@ def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _call_id() -> str:
-    """The id of one synthetic `view` call (a provider's tool-call id alphabet: letters, digits, '_')."""
-    return f"toolu_playbook_{secrets.token_hex(8)}"
-
-
 @dataclass
 class _Shared:
     """The process-memory state every per-user copy shares (module docstring)."""
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    placed: Dict[Tuple[str, str, int], Set[Tuple[str, str]]] = field(default_factory=dict)
     seen_generation: Dict[Tuple[str, str], int] = field(default_factory=dict)
     last_reply: Dict[Tuple[str, str], str] = field(default_factory=dict)
     no_description: Set[Tuple[str, str]] = field(default_factory=set)   # projects already logged as undescribed
@@ -101,7 +93,7 @@ class PlaybookPilot:
     def __init__(self, playbook: Playbook, *, selector: Optional[PlaybookSelector] = None,
                  event_pointers: Mapping[PlaybookEvent, Sequence[str]] = EVENT_POINTERS,
                  trace_sink: Optional[TraceSink] = None, pointer_filter: Optional[PointerFilter] = None,
-                 clock: Callable[[], datetime] = _utc_now, call_id: Callable[[], str] = _call_id,
+                 clock: Callable[[], datetime] = _utc_now,
                  history_reader: Optional[HistoryReader] = None, ranker: Optional[PlaybookRanker] = None,
                  slicer: Optional[PlaybookSlicer] = None, result_ranker: Optional[ResultRanker] = None,
                  result_natures: Optional[Mapping[str, ResultNature]] = None,
@@ -115,7 +107,6 @@ class PlaybookPilot:
         self._trace_sink = trace_sink
         self._pointer_filter = pointer_filter
         self._clock = clock
-        self._call_id = call_id
         self._history_reader = history_reader
         self._ranker = ranker
         self._slicer = slicer
@@ -140,11 +131,11 @@ class PlaybookPilot:
         return self._ranker is not None
 
     def with_selector(self, selector: Optional[PlaybookSelector]) -> "PlaybookPilot":
-        """A copy for one user's agents: that user's selector, and everything else (the tree, the ledger, the lock, the
+        """A copy for one user's agents: that user's selector, and everything else (the tree, the lock, the
         sink, the filter, the clock) shared with this one."""
         return PlaybookPilot(self._playbook, selector=selector, event_pointers=self._event_pointers,
                              trace_sink=self._trace_sink, pointer_filter=self._pointer_filter, clock=self._clock,
-                             call_id=self._call_id, history_reader=self._history_reader,
+                             history_reader=self._history_reader,
                              ranker=self._ranker, slicer=self._slicer, result_ranker=self._result_ranker,
                              result_natures=self._result_natures,
                              generation_reader=self._generation_reader, _shared=self._shared)
@@ -208,49 +199,41 @@ class PlaybookPilot:
             return None
         return self._slicer((contour,))
 
-    async def place(self, handler: Optional[LocalToolHandler], user_id: str, slug: str, generation: int,
-                    paths: Sequence[str], trace: Optional[PlaybookTrace] = None) -> PlaybookPlacement:
-        """The synthetic `view` turn for the pointed entries whose body this generation has not placed yet (by the
-        ledger, or earlier in this turn); empty when there is none or no workspace handler. A view the handler fails
-        is left out (not placed). The ledger itself is written only by `commit`."""
-        files = self._files(paths)
-        pending = set(trace.pending) if trace is not None else set()
-        async with self._shared.lock:
-            ledger = set(self._shared.placed.get((user_id, slug, generation), ()))
+    async def place(self, handler: Optional[LocalToolHandler], paths: Sequence[str],
+                    trace: Optional[PlaybookTrace] = None) -> PlaybookPlacement:
+        """The note for the pointed entries this run has not placed yet (by the trace); empty when there is none or no
+        workspace handler. A view the handler fails is left out (not placed). A recurring moment is placed again in the
+        run it recurs in: nothing is remembered across runs."""
+        done = set(trace.placed) if trace is not None else set()
         todo: List[PlaybookFile] = []
-        for f in files:
-            if (f.path, f.sha256) in ledger or (f.path, f.sha256) in pending:
+        for f in self._files(paths):
+            if f.path in done:
                 if trace is not None and f.path not in trace.already_placed:
                     trace.already_placed.append(f.path)
             elif f not in todo:
                 todo.append(f)
         if handler is None or not todo:
             return PlaybookPlacement()
-        entries = []
+        entries: List[Tuple[PlaybookFile, str]] = []
         for f in todo:
-            call = ToolCall(name=WORKSPACE_TOOL, args={"command": "view", "path": f.path},
-                            thought_signature=self._call_id())
-            result = await handler(call)
+            result = await handler(ToolCall(name=WORKSPACE_TOOL, args={"command": "view", "path": f.path}))
             if result.failed:
                 logger.warning("[PlaybookPilot] placement view failed path=%s: %s", f.path, result.result_str[:200])
                 continue
-            entries.append((f, call, result.result_str))
+            entries.append((f, result.result_str))
         if not entries:
             return PlaybookPlacement()
-        messages = build_tool_turn(LLMResponse(text="", tool_calls=[call for _, call, _ in entries]),
-                                   [(call, text) for _, call, text in entries])
-        placed = tuple((f.path, f.sha256) for f, _, _ in entries)
+        placed = tuple((f.path, f.sha256) for f, _ in entries)
         if trace is not None:
-            trace.pending.extend(placed)
             trace.placed.extend(path for path, _ in placed)
-        return PlaybookPlacement(messages=tuple(messages), placed=placed)
+        return PlaybookPlacement(text=render_placed_entries([text for _, text in entries]), placed=placed)
 
     async def result_guidance(self, trace: PlaybookTrace, handler: Optional[LocalToolHandler], tool_call: ToolCall,
                               tool_result: ToolResult, *, account_id: Optional[str] = None
-                              ) -> Tuple[Optional[str], List[Message]]:
+                              ) -> Tuple[Optional[str], List[str]]:
         """The engine's hook (U6): a delegated agent's result gets the guidance field (its event's pointers), and with
         the ranking on every result that is a decision input (`tool_result_piece`) also the chains ranked on it which
-        the run has not pointed yet. The bodies not yet placed are placed after the tool turn. A ranking failure is
+        the run has not pointed yet. The bodies not yet placed in this run ride a note after the tool turn. A ranking failure is
         recorded and never raised: a hook failure must not fail the turn."""
         fixed: List[str] = []
         if tool_call.name == DELEGATE_TOOL_NAME:
@@ -265,13 +248,13 @@ class PlaybookPilot:
         label = (str(args.get("intent") or "") if tool_call.name == DELEGATE_TOOL_NAME
                  else f"workspace:{args.get('path') or ''}")
         trace.guidance.append((label, list(paths)))
-        async with trace.place_lock:   # outside `_shared.lock`, which `place` takes inside
-            placement = await self.place(handler, trace.user_id, trace.slug, trace.generation, paths, trace)
+        async with trace.place_lock:   # the hooks of one batch run at once
+            placement = await self.place(handler, paths, trace)
         if ranked:
             text = render_chain_pointers([c for c, _ in ranked], [k for _, k in ranked], self._files(fixed))
         else:
             text = render_pointer_block(self._files(fixed), self._pointer_line)
-        return text, list(placement.messages)
+        return text, [placement.text] if placement.text else []
 
     async def rank_run_start(self, trace: PlaybookTrace, message_text: str, context: Mapping[str, Any], *,
                              account_id: Optional[str]) -> List[str]:
@@ -306,17 +289,13 @@ class PlaybookPilot:
         return list(trace.note_pointers)
 
     async def commit(self, trace: PlaybookTrace, reply_text: str) -> None:
-        """The turn succeeded: its placements enter the generation's ledger, the generation is seen, the reply is the
-        project's last; then the trace goes to the sink."""
+        """The turn succeeded: the generation is seen, the reply is the project's last; then the trace goes to the
+        sink."""
         key = (trace.user_id, trace.slug)
         async with self._shared.lock:
-            self._shared.placed.setdefault((trace.user_id, trace.slug, trace.generation), set()).update(trace.pending)
             seen = self._shared.seen_generation.get(key)
             if seen is None or trace.generation > seen:
                 self._shared.seen_generation[key] = trace.generation
-                for old in [k for k in self._shared.placed
-                            if k[:2] == key and k[2] < trace.generation]:   # a folded generation's ledger
-                    del self._shared.placed[old]
             if reply_text:
                 self._shared.last_reply[key] = reply_text
         trace.committed = True

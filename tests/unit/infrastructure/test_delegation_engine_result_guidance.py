@@ -1,6 +1,7 @@
 """The engine's `result_guidance` hook (the project pilot's): each tool result of a batch goes through it; the returned
-guidance rides beside the result as the declared field, the returned messages follow the batch's tool turn; no hook (or
-no guidance) changes nothing, with or without a turn key."""
+guidance rides beside the result as the declared field, the returned notes end the user message that carries the batch's
+results, as its last text parts (no message is added); no hook (or no guidance) changes nothing, with or without a turn
+key."""
 from unittest.mock import MagicMock
 
 import pytest
@@ -47,11 +48,17 @@ def _after_tool_turn(request):
     return request.messages[3:]
 
 
-NOTE = Message(role="model", parts=[MessagePart(text="placed")])
+NOTE = "placed"
+
+
+def _results_message_layout(request):
+    """The last message's parts in order: ("tool", name) for a tool result, ("text", text, turn_local) for a text part."""
+    return [("tool", p.tool_response["name"]) if p.tool_response else ("text", p.text, p.turn_local)
+            for p in request.messages[-1].parts]
 
 
 @pytest.mark.parametrize("turn_key", [None, KEY])
-async def test_guidance_rides_beside_the_result_and_the_messages_follow_the_tool_turn(turn_key):
+async def test_guidance_rides_beside_the_result_and_the_note_ends_the_results_message(turn_key):
     seen_calls = []
 
     async def hook(tool_call, tool_result):
@@ -62,18 +69,21 @@ async def test_guidance_rides_beside_the_result_and_the_messages_follow_the_tool
     [first] = _responses(seen[1])
     assert seen_calls == [("felt", "result of felt")]
     assert first["guidance"] == "guidance for felt" and "result of felt" in first["result"]
-    assert _after_tool_turn(seen[1]) == [NOTE]
+    assert _after_tool_turn(seen[1]) == [] and seen[1].messages[-1].role == "user"      # no message is added
+    assert _results_message_layout(seen[1]) == [("tool", "delegate_to_specialist"), ("text", NOTE, False)]
 
 
-async def test_each_result_of_a_batch_is_guided_and_the_follow_ups_keep_the_batch_order():
+async def test_each_result_of_a_batch_is_guided_and_the_notes_keep_the_batch_order():
     async def hook(tool_call, tool_result):
         query = tool_call.args["query"]
-        return (None if query == "a" else f"G-{query}"), [Message(role="model", parts=[MessagePart(text=query)])]
+        return (None if query == "a" else f"G-{query}"), [query]
 
     seen = await _run([_calls("a", "b"), LLMResponse(text="done")], result_guidance=hook)
     a, b = _responses(seen[1])
     assert "guidance" not in a and b["guidance"] == "G-b"
-    assert [m.parts[0].text for m in _after_tool_turn(seen[1])] == ["a", "b"]
+    assert _after_tool_turn(seen[1]) == []
+    assert _results_message_layout(seen[1]) == [
+        ("tool", "delegate_to_specialist"), ("tool", "delegate_to_specialist"), ("text", "a", False), ("text", "b", False)]
 
 
 @pytest.mark.parametrize("turn_key", [None, KEY])
@@ -155,3 +165,30 @@ async def test_a_cut_keeps_the_guidance_of_the_hooks_that_finished_and_leaves_th
     a, b, c = _responses(seen[1])
     assert a["guidance"] == "G-a" and c["guidance"] == "G-c" and "guidance" not in b
     assert "result of a" in a["result"] and "result of b" in b["result"] and "result of c" in c["result"]
+
+
+async def test_a_hooks_note_is_the_last_text_part_of_the_results_message_and_is_never_stored_activity():
+    from src.domain.project_tool_activity import render_tool_activity
+
+    async def hook(tool_call, tool_result):
+        return None, [f"note for {tool_call.args['query']}"]
+
+    request = LLMRequest(model_name="m", messages=[Message(role="user", parts=[MessagePart(text="hi")])])
+    seen, queue = [], [_calls("a", "b"), _calls("c"), LLMResponse(text="done")]
+
+    async def call_llm(req, turn):
+        seen.append(req.model_copy(deep=True))
+        return queue.pop(0)
+
+    result = await DelegationEngine(_Coordinator()).execute(
+        call_llm=call_llm, base_request=request, context={}, max_turns=5, terminal_tool="deliver_response",
+        result_guidance=hook)
+    first = seen[1].messages
+    assert len(first) == 3 and [m.role for m in first] == ["user", "model", "user"]
+    texts = [p.text for p in first[-1].parts if p.text]
+    assert texts == ["note for a", "note for b"]                       # call order, last parts of the results message
+    assert [p.tool_response is not None for p in first[-1].parts[:2]] == [True, True]
+    assert len(seen[2].messages) == 5                                   # exactly 2 messages per batch
+    assert seen[2].messages[:3] == first                                # byte for byte on the next request
+    activity = render_tool_activity(result.messages[1:])
+    assert "result of a" in activity and "note for" not in activity

@@ -80,6 +80,7 @@ from ...domain.project_turn_keys import (
     HISTORY_MARK_METADATA_KEY, HISTORY_NEXT_SEQ_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY,
     REQUEST_FRAME_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY,
 )
+from ...domain.system_fingerprint import wrap_system
 from ...domain.tool_history import sanitize_tool_history
 from ...domain.project_tool_activity import render_tool_activity
 from ...infrastructure.turn_key import TurnKeySource, draw_turn_key
@@ -901,27 +902,34 @@ class SmartResponseAgent(BaseAgent):
                 system_prompt, tools, response_schema = prefix.system_prompt, prefix.tool_list(), prefix.schema()
                 local_tools = self._prefix_local_tools(tools, local_tools, skills, clean_history)
 
-            request_history = clean_history
             pilot_hooks: Dict[str, Any] = {}
             if pilot is not None and pilot_trace is not None and project is not None:
-                # The project pilot places the pointed entries' bodies after every turn-local part, as a synthetic
-                # workspace view (U4); the stored tool activity below starts at len(clean_history), so it keeps them.
+                # The pilot's pointed bodies ride this run as its last turn-local part, never stored (the stored tool
+                # activity below holds only real tool calls); a recurring moment is placed again in its run.
                 workspace_handler = (local_tools or {}).get(WORKSPACE_TOOL)
-                placement = await pilot.place(
-                    workspace_handler, prompt_user_id or "", project.slug, project.generation,
-                    [*pilot_trace.note_pointers, *pilot_trace.event_pointers], pilot_trace)
-                request_history = [*clean_history, *placement.messages]
+                pointed = [*pilot_trace.note_pointers, *pilot_trace.event_pointers]
+                if clean_history and clean_history[-1].role == "user":
+                    placement = await pilot.place(workspace_handler, pointed, pilot_trace)
+                    if placement.text:
+                        end_last_user_message(wrap_system(placement.text, turn_key))
+                elif pointed:
+                    # Like every other turn-local part, the body needs the user's message last. Nothing is placed (and
+                    # so nothing recorded as placed), so a later in-run placement of the same entry is not suppressed.
+                    logger.warning("[SmartResponseAgent] pilot bodies not attached: the history does not end with a "
+                                   "user message project=%s pointed=%d", project.slug, len(pointed))
                 trace, guided = pilot_trace, pilot
 
                 async def result_guidance(tc: Any, tr: Any) -> Any:
-                    return await guided.result_guidance(trace, workspace_handler, tc, tr, account_id=account_id)
+                    guidance, notes = await guided.result_guidance(trace, workspace_handler, tc, tr,
+                                                                   account_id=account_id)
+                    return guidance, [wrap_system(n, turn_key) for n in notes]
                 pilot_hooks["result_guidance"] = result_guidance
 
             engine = DelegationEngine(self.coordinator)
             base_request = LLMRequest(
                 model_name=eff.ctx.model_name,
                 system_instruction=system_prompt,
-                messages=request_history,
+                messages=clean_history,
                 tools=tools,
                 response_schema=response_schema,
                 thinking=eff.thinking_effort,
