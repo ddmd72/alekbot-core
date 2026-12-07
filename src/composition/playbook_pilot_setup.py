@@ -36,7 +36,7 @@ from .project_setup import project_skill_source
 # The turn-start cutoff (a chain is kept when its judgement puts at least half its mass on grade 2 and above; three
 # chains at most) and the ranker call's deadline.
 _TURN_START_CUTOFF = Cutoff(outcome=2, min_mass=0.5, max_chains=3)
-_RANKER_TIMEOUT_S = 3.0
+_RANKER_TIMEOUT_S = 10.0
 
 
 @dataclass(frozen=True)
