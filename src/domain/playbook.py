@@ -88,7 +88,8 @@ WORKSPACE_PLAYBOOK_SENTENCE = (
     "entry nobody named, or a named entry's text is not in this run, view a folder's index.md or grep the folder to "
     "find it and view the entry to read it; nothing under playbook/ can be written, renamed or deleted."
 )
-# The text that carries placed entries in a run's request: what it is and what it is not.
+# The text that carries placed entries in a run's request: what it is and what it is not. The selector mode only: the
+# ranked mode places every card in a `<behaviour_hints>` block (`domain/moment_pointer.py`).
 PLACED_ENTRIES_HEADER = (
     "The text of playbook entries named above, each inside its named tag. Code placed it for this run only: it is "
     "not kept in the conversation, and an entry named again in a later run is placed again there. Entries placed "
@@ -292,8 +293,8 @@ class PlaybookTrace:
     the TurnEvent header (or its header-only part); `guidance` one (intent, pointed paths) pair per delegated result that
     carried the field; `filtered` the paths the harness's `pointer_filter` switched off; `placed` the paths whose bodies
     this run placed; `already_placed` the pointed paths whose bodies this run had already placed;
-    `committed` whether the turn succeeded; `relevance` each run-start ranked card's `relevance: N of M` by its path
-    (empty without the ranker), which its placement opens with; `title` and
+    `committed` whether the turn succeeded; `relevance` each run-start ranked card's `N of M` by its path (empty
+    without the ranker), which its hint carries; `title` and
     `description` the project's owner-saved title and one-line purpose, read fresh from the record each turn, which name
     and describe its contour to the ranker (None: the owner saved none); `history_turns` the generation's turns `begin` read from storage (None: not read); `run_pieces` the run's start pieces,
     `pointed_chains` every chain pointed in the run and `inputs_ranked` one "<shape>:<value or ->" per ranking the run asked for

@@ -290,8 +290,8 @@ composition, off by default). Smart then holds a `PlaybookPilot` and a project t
   each ranked by its own parallel call, no selector agent; `project_channels/ENGINEERING.md` § 13, ranked mode); a
   failure places nothing.
 - Placement: each chosen or event-pointed entry's text is placed as a keyed turn-local part after the turn note and
-  event header (with `PLACED_ENTRIES_HEADER`; ranked cards under `RANKED_PICKS_HEADER`, each opening with its relevance,
-  and never pointed in the turn note), once per run and never stored; the delegation engine's `result_guidance` hook adds a `guidance` field to a delegated
+  event header (with `PLACED_ENTRIES_HEADER` in the selector mode; ranked: one `<behaviour_hints>` block, event cards
+  then ranked cards with their relevance, and no pointer in the turn note or the event header), once per run and never stored; the delegation engine's `result_guidance` hook adds a `guidance` field to a delegated
   specialist's result and returns the notes of bodies not yet placed in the run; the engine appends them as text parts to the user message that carries the batch's tool results (`_append_user_note`), so they ride this run only. Ranked, the same hook also ranks a tool
   result that is a decision input, and points the cards it picks (When line and path) without placing them; the engine runs the hooks of one batch concurrently and under the turn clock (past
   only the hooks still running are cut and their results go back unguided; a hook that finished keeps its guidance).
