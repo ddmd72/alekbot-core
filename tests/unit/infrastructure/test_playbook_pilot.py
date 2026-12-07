@@ -53,7 +53,6 @@ class Selector:
 def _pilot(selector=None, **kw) -> PlaybookPilot:
     kw.setdefault("clock", lambda: NOW)
     ids = iter(range(1000))
-    kw.setdefault("call_id", lambda: f"toolu_{next(ids)}")
     return PlaybookPilot(PLAYBOOK, selector=selector, **kw)
 
 
@@ -228,7 +227,7 @@ class TestPlace:
     async def test_a_pointed_entry_is_placed_as_a_workspace_view_of_its_path(self):
         pilot = _pilot()
         trace = await _begin(pilot)
-        placement = await pilot.place(_handler(), USER, SLUG, 1, [COMMON, GOAL], trace)
+        placement = await pilot.place(_handler(), [COMMON, GOAL], trace)
         assert [m.role for m in placement.messages] == ["model", "user"]
         calls = [p.tool_call for p in placement.messages[0].parts if p.tool_call]
         assert [c.args for c in calls] == [{"command": "view", "path": COMMON}, {"command": "view", "path": GOAL}]
@@ -240,21 +239,21 @@ class TestPlace:
 
     async def test_a_path_twice_in_one_call_is_placed_once_and_unknown_paths_are_ignored(self):
         pilot = _pilot()
-        placement = await pilot.place(_handler(), USER, SLUG, 1, [COMMON, COMMON, "playbook/none.md"])
+        placement = await pilot.place(_handler(), [COMMON, COMMON, "playbook/none.md"])
         assert [p for p, _ in placement.placed] == [COMMON]
 
     async def test_nothing_is_placed_twice_within_a_turn(self):
         pilot, handler = _pilot(), _handler()
         trace = await _begin(pilot)
-        await pilot.place(handler, USER, SLUG, 1, [COMMON], trace)
-        again = await pilot.place(handler, USER, SLUG, 1, [COMMON, GOAL], trace)
+        await pilot.place(handler, [COMMON], trace)
+        again = await pilot.place(handler, [COMMON, GOAL], trace)
         assert [p for p, _ in again.placed] == [GOAL]
         assert trace.already_placed == [COMMON]
 
     async def test_without_a_handler_nothing_is_placed_and_nothing_is_marked(self):
         pilot = _pilot()
         trace = await _begin(pilot)
-        placement = await pilot.place(None, USER, SLUG, 1, [COMMON], trace)
+        placement = await pilot.place(None, [COMMON], trace)
         assert (placement.messages, placement.placed, trace.pending, trace.placed) == ((), (), [], [])
 
     async def test_a_view_the_handler_fails_is_left_out(self):
@@ -267,14 +266,14 @@ class TestPlace:
 
         pilot = _pilot()
         trace = await _begin(pilot)
-        placement = await pilot.place(handler, USER, SLUG, 1, [COMMON, GOAL], trace)
+        placement = await pilot.place(handler, [COMMON, GOAL], trace)
         assert [p for p, _ in placement.placed] == [GOAL] and trace.placed == [GOAL]
 
     async def test_when_every_view_fails_nothing_is_placed(self):
         async def handler(call: ToolCall) -> ToolResult:
             return ToolResult(name="workspace", result_str="Tool error: no", failed=True)
 
-        placement = await _pilot().place(handler, USER, SLUG, 1, [COMMON])
+        placement = await _pilot().place(handler, [COMMON])
         assert (placement.messages, placement.placed) == ((), ())
 
 class TestResultGuidance:
@@ -378,10 +377,10 @@ class TestPerUserCopies:
         user_copy = pilot.with_selector(Selector(["goal/stub-goal.md"]))
         handler = _handler()
         trace = await _begin(pilot)
-        await pilot.place(handler, USER, SLUG, 1, [COMMON], trace)
+        await pilot.place(handler, [COMMON], trace)
         await pilot.commit(trace, "ok")
         assert user_copy.playbook is PLAYBOOK
-        assert (await user_copy.place(handler, USER, SLUG, 1, [COMMON])).placed == ()
+        assert (await user_copy.place(handler, [COMMON])).placed == ()
         chosen = await user_copy.select(await _begin(user_copy), "x", account_id=None)
         assert chosen == [GOAL] and await pilot.select(await _begin(pilot), "x", account_id=None) == []
 
@@ -400,7 +399,7 @@ class TestDefaults:
         pilot = PlaybookPilot(PLAYBOOK)
         trace = await _begin(pilot)
         assert trace.at.tzinfo is not None
-        placement = await pilot.place(_handler(), USER, SLUG, 1, [COMMON, GOAL], trace)
+        placement = await pilot.place(_handler(), [COMMON, GOAL], trace)
         ids = [p.tool_call.thought_signature for p in placement.messages[0].parts if p.tool_call]
         assert len(set(ids)) == 2 and all(i.startswith("toolu_") for i in ids)
 
@@ -609,7 +608,7 @@ class TestRankedSelect:
         pilot = _ranked()
         trace = await _begin_ranked(pilot, owner=False, origin=WORKER_RESULT_RUN_ORIGIN)
         assert trace.event_pointers == list(MOMENT_EVENT_POINTERS[PlaybookEvent.WORKER_RESULT])
-        placement = await pilot.place(_handler(MOMENT_TREE), USER, SLUG, 1, trace.event_pointers, trace)
+        placement = await pilot.place(_handler(MOMENT_TREE), trace.event_pointers, trace)
         assert [p for p, _ in placement.placed] == trace.event_pointers
 
 
