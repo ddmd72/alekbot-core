@@ -1012,10 +1012,11 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
     text is a decision input when its intent's `result_nature` maps to an input (`ResultNature` in
     `src/domain/result_nature.py`, declared per intent on `AgentDescriptor` in `agent_manifest.py`, mapped to the
     ranking's input words only in `src/domain/ranking_result_inputs.py`: web content, file content and findings are
-    inputs, an action done is not) or when it is a workspace file view (`src/infrastructure/playbook_tool_inputs.py`).
-    The task queue's intent is an action done (owner, 2026-12-07): creating, cancelling or listing a held task is the
-    bot's own write or acknowledgement; a worker's result is ranked in the run its delivery starts, when its inbox file is
-    read (a `get` of the task through the specialist is not ranked).
+    inputs, an action done and a reference lookup are not) or when it is a workspace file view
+    (`src/infrastructure/playbook_tool_inputs.py`). Owner, 2026-12-07: memory search and maps are a reference lookup;
+    the to-do list and the task queue are an action done (creating, cancelling or listing a held task is the bot's own
+    write or acknowledgement); a worker's result is ranked in the run its delivery starts, when its inbox file is read (a
+    `get` of the task through the specialist is not ranked).
     The new chains ride the result's `guidance` field as pointers only: their texts are NOT placed (owner, 2026-12-07:
     up to five in-run calls of five cards each would keep about 25 card texts in front of the model). A card the run has
     not placed is pointed by its When line and path (`render_in_run_pointers`, `IN_RUN_POINTED_LINE`), for the model to

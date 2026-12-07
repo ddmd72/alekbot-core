@@ -139,7 +139,9 @@ MEMORY_SEARCH = AgentDescriptor(
     capabilities={
         Intent.SEARCH_MEMORY: ExecutionMode.SYNC,
     },
-    result_nature={Intent.SEARCH_MEMORY: ResultNature.FINDINGS},
+    # What the bot already knows about the owner, looked up for its own reference: no input of the playbook ranking
+    # (owner, 2026-12-07).
+    result_nature={Intent.SEARCH_MEMORY: ResultNature.REFERENCE},
     description="Personal knowledge base: search facts",
     capability_descriptions={Intent.SEARCH_MEMORY: SEARCH_MEMORY_DESCRIPTION},
     context_schemas={
@@ -200,7 +202,9 @@ MAPS_SEARCH = AgentDescriptor(
     agent_id="maps_search_agent",
     agent_type="maps_search",
     capabilities={Intent.MAPS_QUERY: ExecutionMode.SYNC},
-    result_nature={Intent.MAPS_QUERY: ResultNature.WEB_CONTENT},
+    # A place, a route or the weather looked up for the bot's own reference: no input of the playbook ranking
+    # (owner, 2026-12-07).
+    result_nature={Intent.MAPS_QUERY: ResultNature.REFERENCE},
     description="Place search, route computation, and weather lookup via Google Maps",
     capability_descriptions={
         Intent.MAPS_QUERY: (
@@ -358,7 +362,9 @@ TASKS = AgentDescriptor(
     capabilities={
         Intent.MANAGE_USER_TASKS: ExecutionMode.SYNC,
     },
-    result_nature={Intent.MANAGE_USER_TASKS: ResultNature.FINDINGS},
+    # The owner's to-do list written or read back: the bot's own action or its acknowledgement, no input of the
+    # playbook ranking (owner, 2026-12-07).
+    result_nature={Intent.MANAGE_USER_TASKS: ResultNature.ACTION_DONE},
     description="User's personal task list — create, view, search, update, complete, and delete tasks.",
     capability_descriptions={
         Intent.MANAGE_USER_TASKS: (

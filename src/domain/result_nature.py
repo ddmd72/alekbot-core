@@ -12,5 +12,6 @@ from enum import Enum
 class ResultNature(str, Enum):
     WEB_CONTENT = "web_content"    # something found on the web, or the content of a fetched page
     FILE_CONTENT = "file_content"  # the content of a file or an attachment
-    FINDINGS = "findings"          # an answer drawn from the owner's own data: memory, mail, drive, tasks, a domain study
+    FINDINGS = "findings"          # an answer drawn from the owner's own data: mail, drive, a domain study
     ACTION_DONE = "action_done"    # an action performed or acknowledged: a document made, a reminder set, a date computed
+    REFERENCE = "reference"        # a lookup for the bot's own reference: the owner's remembered facts, a place, a route

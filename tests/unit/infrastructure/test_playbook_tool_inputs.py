@@ -88,3 +88,21 @@ def test_workspace_failed_is_none():
 def test_other_tool_is_none():
     call = ToolCall(name="use_skill", args={})
     assert tool_result_piece(call, ToolResult(name="use_skill", result_str="x"), DECLARED) is None
+
+
+# -- owner, 2026-12-07: lookups for the bot's own reference and its own writes are no ranking input --------------------
+
+@pytest.mark.parametrize("intent,nature", [
+    (Intent.SEARCH_MEMORY, ResultNature.REFERENCE),
+    (Intent.MAPS_QUERY, ResultNature.REFERENCE),
+    (Intent.MANAGE_USER_TASKS, ResultNature.ACTION_DONE),
+    (Intent.WORK_WITH_EXTERNAL_TASKS, ResultNature.ACTION_DONE),
+])
+def test_reference_lookups_and_the_bots_own_lists_are_no_input(intent, nature):
+    assert DECLARED[intent] is nature
+    assert _delegate(intent, "Roofing felt: the shed roof needs 10 m², ordered on Monday.") is None
+
+
+def test_file_content_is_still_an_input_of_the_file_openers():
+    assert {i for i, n in DECLARED.items() if n is ResultNature.FILE_CONTENT} == {
+        Intent.OPEN_FILE, Intent.OPEN_EMAIL_ATTACHMENT}
