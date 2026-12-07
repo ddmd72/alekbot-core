@@ -13,7 +13,7 @@ from src.domain.exceptions import PlaybookError
 from src.domain.llm import ToolCall
 from src.domain.playbook import (
     SELECTOR_POINTER_LINE, WORKER_RESULT_RUN_ORIGIN, Playbook, PlaybookEvent, PlaybookFile, PlaybookTrace,
-    render_pointer_block, render_selector_group,
+    PLACED_ENTRIES_HEADER, render_placed_entries, render_pointer_block, render_selector_group,
 )
 from src.domain.workspace import WorkspaceReferences
 from src.infrastructure.delegation_engine import DELEGATE_TOOL_NAME, ToolResult
@@ -905,3 +905,75 @@ class TestOneChainPointedOncePerRun:
         pilot = _result_pilot()
         one, two = await _begin_ranked(pilot), await _begin_ranked(pilot, slug="other")
         assert one.place_lock is not two.place_lock
+
+
+class TestPlacementRidesTheRun:
+    """A placed body is one keyed-later text for the run it was placed for: nothing is remembered across runs."""
+
+    @pytest.mark.parametrize("make", [_pilot, _result_pilot])
+    async def test_place_returns_the_header_once_and_the_views_in_pointer_order(self, make):
+        pilot, handler = make(), _handler(MOMENT_TREE if make is _result_pilot else PLAYBOOK)
+        paths = [_SPECIALIST, _chains()[0].moment.path] if make is _result_pilot else [COMMON, GOAL]
+        trace = await _begin_ranked(pilot) if make is _result_pilot else await _begin(pilot)
+        placement = await pilot.place(handler, paths, trace)
+        views = [(await handler(ToolCall(name="workspace", args={"command": "view", "path": p}))).result_str
+                 for p in paths]
+        assert placement.text == render_placed_entries(views)
+        assert placement.text.count(PLACED_ENTRIES_HEADER) == 1 and placement.text.startswith(PLACED_ENTRIES_HEADER)
+        assert trace.placed == paths and [p for p, _ in placement.placed] == paths
+
+    @pytest.mark.parametrize("make", [_pilot, _result_pilot])
+    async def test_a_second_place_in_one_run_is_empty_and_lists_the_path(self, make):
+        pilot, handler = make(), _handler(MOMENT_TREE if make is _result_pilot else PLAYBOOK)
+        path = _SPECIALIST if make is _result_pilot else COMMON
+        trace = await _begin_ranked(pilot) if make is _result_pilot else await _begin(pilot)
+        await pilot.place(handler, [path], trace)
+        again = await pilot.place(handler, [path], trace)
+        assert again.text == "" and again.placed == () and trace.already_placed == [path]
+
+    async def test_a_delegated_result_whose_body_the_run_placed_at_start_gets_guidance_and_no_note(self):
+        pilot, handler = _pilot(), _handler()
+        trace = await _begin(pilot)
+        await pilot.place(handler, [DELEGATED], trace)
+        guidance, notes = await pilot.result_guidance(
+            trace, handler, ToolCall(name=DELEGATE_TOOL_NAME, args={"intent": "search_web"}),
+            ToolResult(name=DELEGATE_TOOL_NAME, result_str="r"))
+        assert guidance and notes == []
+
+    @pytest.mark.parametrize("selector_copy", [False, True])
+    async def test_no_dedupe_across_runs(self, selector_copy):
+        pilot, handler = _pilot(), _handler()
+        first = await _begin(pilot)
+        assert (await pilot.place(handler, [COMMON], first)).text
+        await pilot.commit(first, "reply")
+        other = pilot.with_selector(None) if selector_copy else pilot
+        second = await _begin(other)
+        placement = await other.place(handler, [COMMON], second)
+        assert PLAYBOOK.get(COMMON).text.strip() in placement.text and second.already_placed == []
+
+    async def test_a_delegated_result_returns_the_pointer_block_and_the_rendered_body_as_one_note(self):
+        pilot, handler = _pilot(), _handler()
+        trace = await _begin(pilot)
+        guidance, notes = await pilot.result_guidance(
+            trace, handler, ToolCall(name=DELEGATE_TOOL_NAME, args={"intent": "search_web"}),
+            ToolResult(name=DELEGATE_TOOL_NAME, result_str="r"))
+        view = (await handler(ToolCall(name="workspace", args={"command": "view", "path": DELEGATED}))).result_str
+        assert guidance == render_pointer_block([PLAYBOOK.get(DELEGATED)], SELECTOR_POINTER_LINE)
+        assert notes == [render_placed_entries([view])]
+
+    async def test_a_ranked_delegate_result_gets_one_note_with_the_fixed_body_and_the_chain_bodies(self):
+        result = Ranker()
+        pilot, handler = _result_pilot(result=result), _handler(MOMENT_TREE)
+        trace = await _begin_ranked(pilot)
+        _, notes = await pilot.result_guidance(trace, handler, _delegate_call(), _delegate_result())
+        (note,) = notes
+        assert note.startswith(PLACED_ENTRIES_HEADER) and note.count(PLACED_ENTRIES_HEADER) == 1
+        assert note.count("</") >= 1 + len(result.answer.chains)
+
+    def test_the_shared_state_holds_no_placement_record(self):
+        assert not hasattr(_pilot()._shared, "placed")
+        assert not hasattr(PlaybookTrace(at=NOW, user_id=USER, slug=SLUG, project_type="goal", generation=1,
+                                         run_origin="chat", owner_turn=True), "pending")
+
+    def test_no_view_renders_nothing(self):
+        assert render_placed_entries([]) == ""

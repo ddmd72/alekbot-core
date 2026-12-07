@@ -15,7 +15,7 @@ from src.agents.core.smart_response_agent import SmartResponseAgent
 from src.domain.agent import AgentResponse, AgentStatus
 from src.domain.channel_binding import BINDING_KIND_PROJECT, ChannelBinding
 from src.domain.llm import USER_TURN_SYSTEM_ANCHOR
-from src.domain.playbook import GUIDANCE_FIELD_SENTENCE, SELECTOR_POINTER_LINE, PlaybookTrace
+from src.domain.playbook import GUIDANCE_FIELD_SENTENCE, PLACED_ENTRIES_HEADER, SELECTOR_POINTER_LINE, PlaybookTrace
 from src.domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, project_session_id
 from src.domain.project_turn_keys import PROJECT_EXECUTION_KEY, TOOL_ACTIVITY_METADATA_KEY
 from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
@@ -494,6 +494,97 @@ class TestRankedRunStart:
         assert render_chain_pointers([chain], [ChainSelection().kind_of(0)]) in response["guidance"]
         assert chain.moment.path in _viewed(second)
         assert result.ledger_open == [True] and result.calls[0]["piece"].value == "web-search"
+
+
+
+def _placed_parts(request) -> List[Any]:
+    """The text parts of the request that carry placed entries (the header is their mark)."""
+    return [p for m in request.messages for p in m.parts if p.text and PLACED_ENTRIES_HEADER in p.text]
+
+
+def _history_text(request) -> str:
+    """Everything the request holds before the turn's own user message."""
+    return "".join(p.text or "" for m in request.messages[:-1] for p in m.parts)
+
+
+class TestPlacedBodiesRideTheRunOnly:
+    async def test_the_owners_turn_carries_the_bodies_as_its_last_keyed_turn_local_part(self):
+        world = await _world()
+        request = await world.owner_turn(OWN[0])
+        assert [c for m in request.messages for p in m.parts if (c := p.tool_call) and c.name == "workspace"] == []
+        last = request.messages[-1]
+        part = last.parts[-1]
+        assert part.turn_local and "<system_note" in part.text and PLACED_ENTRIES_HEADER in part.text
+        assert "<stub-common>" in part.text and "<stub-goal>" in part.text
+        assert part.text.index("<stub-common>") < part.text.index("<stub-goal>")
+        pointer_idx = next(i for i, p in enumerate(last.parts) if p.text and _line(GOAL) in p.text)
+        assert pointer_idx < len(last.parts) - 1 and _placed_parts(request) == [part]
+
+    async def test_the_stored_activity_holds_no_placed_body(self):
+        world = await _world()
+        await world.owner_turn(OWN[0])
+        activity = world.responses[0].metadata.get(TOOL_ACTIVITY_METADATA_KEY) or ""
+        assert "<stub-goal>" not in activity and "playbook/" not in activity
+
+    async def test_the_next_turn_shows_no_body_in_history_and_places_it_again_in_its_own_part(self):
+        world = await _world()
+        await world.owner_turn(OWN[0])
+        request = await world.owner_turn(OWN[1])
+        assert "<stub-goal>" not in _history_text(request)
+        assert "<stub-goal>" in _placed_parts(request)[-1].text
+        assert world.traces[1].already_placed == [] and world.traces[1].placed == [COMMON, GOAL]
+
+    async def test_a_delegated_result_gets_the_guidance_field_and_a_keyed_note_in_the_same_message_once_per_run(self):
+        world = await _world(entries=())
+        script = [tools(("delegate_to_specialist", {"intent": "search_web", "query": "felt price"})),
+                  tools(("delegate_to_specialist", {"intent": "search_web", "query": "felt price again"})),
+                  DELIVER]
+        world.scripts.append(script)
+        await world.owner_turn(OWN[2])
+        second, third = world.llms[0].requests[1], world.llms[0].requests[2]
+        message = second.messages[-1]
+        assert message.role == "user" and message.parts[0].tool_response
+        assert _line(DELEGATED) in message.parts[0].tool_response["response"]["guidance"]
+        note = message.parts[-1]
+        assert note.text and "<system_note" in note.text and "<delegated-result>" in note.text
+        assert [p for p in third.messages[-1].parts if p.text and "<delegated-result>" in p.text] == []
+        assert "<delegated-result>" in "".join(p.text or "" for p in third.messages[-3].parts)   # the first note stays
+        activity = world.responses[0].metadata[TOOL_ACTIVITY_METADATA_KEY]
+        assert "felt price" in activity and "<delegated-result>" not in activity
+
+    async def test_the_bots_own_view_of_an_entry_stays_in_the_stored_activity(self):
+        world = await _world(entries=())
+        world.scripts.append([tools(("workspace", {"command": "view", "path": GOAL})), DELIVER])
+        await world.owner_turn(OWN[2])
+        assert "<stub-goal>" in world.responses[0].metadata[TOOL_ACTIVITY_METADATA_KEY]
+
+    async def test_a_failed_turn_then_a_retry_places_the_bodies_again_as_its_own_part(self):
+        world = await _world()
+        message = _owner_message(world, OWN[0], 1)
+        response = await world.process.smart(ScriptedLLM([RuntimeError("provider down")] * 6)).execute(message)
+        assert response.status != AgentStatus.SUCCESS
+        request = await world.owner_turn(OWN[1])
+        assert len(_placed_parts(request)) == 1 and "<stub-goal>" in _placed_parts(request)[0].text
+
+    async def test_the_ranked_run_start_body_rides_the_last_part_and_is_not_stored(self):
+        ranker = _Ranker(SHED_CHAINS[:2])
+        world = await _RankedWorld(ranker).create()
+        request = await world.owner_turn(OWN[0])
+        (part,) = _placed_parts(request)
+        assert part is request.messages[-1].parts[-1] and part.turn_local
+        assert [c.args for m in request.messages for p in m.parts if (c := p.tool_call)] == []
+        assert "playbook/" not in (world.responses[0].metadata.get(TOOL_ACTIVITY_METADATA_KEY) or "")
+
+    async def test_a_ranked_in_run_chain_body_rides_the_note(self):
+        result = _SpyRanker(SHED_CHAINS[:1])
+        world = await _RankedResultWorld(_Ranker([]), result).create()
+        world.scripts.append([tools(("delegate_to_specialist", {"intent": "search_web", "query": "felt price"})),
+                              DELIVER])
+        await world.owner_turn(OWN[2])
+        second = world.llms[0].requests[1]
+        note = second.messages[-1].parts[-1]
+        assert note.text and PLACED_ENTRIES_HEADER in note.text and not note.turn_local
+        assert "playbook/" not in world.responses[0].metadata[TOOL_ACTIVITY_METADATA_KEY]
 
 
 # -- the run's live message text -------------------------------------------------------------------------------------

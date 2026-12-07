@@ -155,3 +155,30 @@ async def test_a_cut_keeps_the_guidance_of_the_hooks_that_finished_and_leaves_th
     a, b, c = _responses(seen[1])
     assert a["guidance"] == "G-a" and c["guidance"] == "G-c" and "guidance" not in b
     assert "result of a" in a["result"] and "result of b" in b["result"] and "result of c" in c["result"]
+
+
+async def test_a_hooks_note_is_the_last_text_part_of_the_results_message_and_is_never_stored_activity():
+    from src.domain.project_tool_activity import render_tool_activity
+
+    async def hook(tool_call, tool_result):
+        return None, [f"note for {tool_call.args['query']}"]
+
+    request = LLMRequest(model_name="m", messages=[Message(role="user", parts=[MessagePart(text="hi")])])
+    seen, queue = [], [_calls("a", "b"), _calls("c"), LLMResponse(text="done")]
+
+    async def call_llm(req, turn):
+        seen.append(req.model_copy(deep=True))
+        return queue.pop(0)
+
+    result = await DelegationEngine(_Coordinator()).execute(
+        call_llm=call_llm, base_request=request, context={}, max_turns=5, terminal_tool="deliver_response",
+        result_guidance=hook)
+    first = seen[1].messages
+    assert len(first) == 3 and [m.role for m in first] == ["user", "model", "user"]
+    texts = [p.text for p in first[-1].parts if p.text]
+    assert texts == ["note for a", "note for b"]                       # call order, last parts of the results message
+    assert [p.tool_response is not None for p in first[-1].parts[:2]] == [True, True]
+    assert len(seen[2].messages) == 5                                   # exactly 2 messages per batch
+    assert seen[2].messages[:3] == first                                # byte for byte on the next request
+    activity = render_tool_activity(result.messages[1:])
+    assert "result of a" in activity and "note for" not in activity
