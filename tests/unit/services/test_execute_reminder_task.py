@@ -364,3 +364,12 @@ async def test_a_failed_project_read_is_a_500_and_the_note_is_not_stamped(monkey
     assert answer == ({"error": "project_read_failed", "agent_status": AgentStatus.SUCCESS.value}, 500)
     assert rig.doc(note_id) is not None and rig.doc(note_id).get("last_delivered_due") is None
     assert rig.notifier.notices == []
+
+
+async def test_a_reminder_names_its_note_as_the_runs_checkpoint_input(monkeypatch):
+    from src.domain.run_inputs import checkpoint_input
+    rig = Rig()
+    note_id = await _seed_project_note(rig, monkeypatch)
+    assert await rig.run(note_id) == ({"status": "ok"}, 200)
+    assert rig.notifier.calls[0]["run_inputs"] == (
+        checkpoint_input("Topic alpha", "Check whether the venue changed."),)

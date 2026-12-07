@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional, Tuple
 from ..domain.config_resolution import EffectiveConfig, EffectiveFor
 from ..domain.notification_kind import NotificationKind
 from ..domain.notify_result import is_empty_answer, is_retryable_failure, is_turn_cap
+from ..domain.run_inputs import checkpoint_input
 from ..domain.reminder_alert import build_reminder_alert, build_reminder_alert_summary
 from ..domain.ui_messages import UIMessage
 from ..domain.workspace import fire_key as workspace_fire_key
@@ -166,6 +167,8 @@ class ExecuteReminderTask:
             origin_detail="execute_reminder",
             fire_key=fire,
             framing_suffix=REMINDER_FRAMING_SUFFIX,
+            # The fallen-due reminder is the run's new text; every reminder names it (the pilot acts in a project only).
+            run_inputs=(checkpoint_input(note.text, note.instruction),),
             # A project's reminder fires in its workroom (PROJECT_CHANNELS_RFC §5.8); an ordinary one passes nothing.
             **({"project_slug": note.project_slug} if note.project_slug else {}),
         )
