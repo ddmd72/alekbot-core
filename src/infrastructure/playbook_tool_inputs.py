@@ -33,11 +33,17 @@ def result_natures_by_intent(descriptors: Iterable[AgentDescriptor]) -> Mapping[
     return declared
 
 
+def is_answer(tool_result: ToolResult) -> bool:
+    """Whether a tool result carries an answer of this run: not a failure (a refusal, an error, a timeout), not the
+    acknowledgement of a job that answers in a later run (`async_intent`), not blank text."""
+    return not (tool_result.failed or tool_result.async_intent or not tool_result.result_str.strip())
+
+
 def tool_result_piece(tool_call: ToolCall, tool_result: ToolResult,
                       declared: Mapping[str, ResultNature]) -> Optional[RunInput]:
-    """The input a tool result is, or None when it is not one (a failure, an acknowledgement, blank text, a result
-    that is mechanical, a tool whose result is the bot's own receipt)."""
-    if tool_result.failed or not tool_result.result_str.strip():
+    """The input a tool result is, or None when it is not one (no answer: `is_answer`; a result that is mechanical,
+    a tool whose result is the bot's own receipt)."""
+    if not is_answer(tool_result):
         return None
     if tool_call.name == DELEGATE_TOOL_NAME:
         return _delegated_piece(tool_call, tool_result, declared)
@@ -48,8 +54,6 @@ def tool_result_piece(tool_call: ToolCall, tool_result: ToolResult,
 
 def _delegated_piece(tool_call: ToolCall, tool_result: ToolResult,
                      declared: Mapping[str, ResultNature]) -> Optional[RunInput]:
-    if tool_result.async_intent:
-        return None
     intent = str(tool_call.args.get("intent") or "")
     nature = declared.get(intent)
     if nature is None:

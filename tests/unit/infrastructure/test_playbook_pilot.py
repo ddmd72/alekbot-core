@@ -335,6 +335,39 @@ class TestResultGuidance:
                                           ToolResult(name=DELEGATE_TOOL_NAME, result_str="r"))
         assert out == (None, []) and trace.filtered == [DELEGATED] and trace.guidance == []
 
+    @staticmethod
+    async def _either(ranked: bool):
+        """The selector pilot over the stub tree, or the ranked one over the moment tree: (pilot, trace, handler, card)."""
+        if ranked:
+            pilot = _result_pilot()
+            return pilot, await _begin_ranked(pilot), _handler(MOMENT_TREE), _SPECIALIST
+        pilot = _pilot()
+        return pilot, await _begin(pilot), _handler(), DELEGATED
+
+    @pytest.mark.parametrize("ranked", [False, True])
+    async def test_a_real_sync_answer_gets_the_event_card(self, ranked):
+        pilot, trace, handler, card = await self._either(ranked)
+        guidance, _ = await pilot.result_guidance(
+            trace, handler, self._delegate("tasks"), ToolResult(name=DELEGATE_TOOL_NAME, result_str="Task added."))
+        assert guidance and trace.events == [PlaybookEvent.DELEGATED_RESULT.value]
+        assert trace.guidance == [("tasks", [card])]
+
+    @pytest.mark.parametrize("ranked", [False, True])
+    @pytest.mark.parametrize("result", [
+        # A started job's acknowledgement: the engine marks it with the intent that answers later.
+        ToolResult(name=DELEGATE_TOOL_NAME, result_str='{"status": "started"}', async_intent="deep_research"),
+        # The engine's rejection branch and an unavailable intent: refusals.
+        ToolResult(name=DELEGATE_TOOL_NAME, result_str="Tool note: Specialist agent rejected the request.", failed=True),
+        ToolResult(name=DELEGATE_TOOL_NAME, result_str="Tool error: the intent is turned off", failed=True),
+        ToolResult(name=DELEGATE_TOOL_NAME, result_str="AGENT ERROR: Max retries exceeded", failed=True),
+        ToolResult(name=DELEGATE_TOOL_NAME, result_str="  "),
+    ], ids=["async-start", "rejected", "unavailable", "failed", "blank"])
+    async def test_no_answer_gets_no_event_card(self, ranked, result):
+        pilot, trace, handler, _ = await self._either(ranked)
+        out = await pilot.result_guidance(trace, handler, self._delegate("tasks"), result)
+        assert out == (None, [])
+        assert trace.events == [] and trace.guidance == [] and trace.placed == []
+
 
 class TestCommitAndEnd:
     async def test_commit_keeps_the_reply_for_the_next_selector_and_marks_the_trace(self):
