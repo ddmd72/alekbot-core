@@ -56,7 +56,7 @@ from ..domain.run_start_pieces import run_start_pieces
 from ..domain.workspace import WORKSPACE_TOOL
 from ..utils.logger import logger
 from .delegation_engine import DELEGATE_TOOL_NAME, LocalToolHandler, ToolResult
-from .playbook_tool_inputs import tool_result_piece
+from .playbook_tool_inputs import is_answer, tool_result_piece
 
 # One group's selector: `select(group_block=, choices=, owner_message=, last_reply=, user_id=, account_id=)` returning the
 # chosen entries relative to the root (`PlaybookSelectorAgent.select`).
@@ -286,7 +286,7 @@ class PlaybookPilot:
     async def result_guidance(self, trace: PlaybookTrace, handler: Optional[LocalToolHandler], tool_call: ToolCall,
                               tool_result: ToolResult, *, account_id: Optional[str] = None
                               ) -> Tuple[Optional[str], List[str]]:
-        """The engine's hook (U6): a delegated agent's result gets the guidance field (its event's pointers), and with
+        """The engine's hook (U6): a delegated agent's answer (`is_answer`) gets the guidance field (its event's pointers), and with
         the ranking on every result that is a decision input (`tool_result_piece`) also the chains ranked on it which
         the run has not pointed yet. Ranked (owner, 2026-12-07), the field is one behaviour hints block for the tool and its
         main argument: the event card with its text when this call placed it (else one line), then one line per ranked
@@ -294,7 +294,9 @@ class PlaybookPilot:
         and the note of the unplaced body. A ranking failure is recorded and never raised: a hook failure must not fail
         the turn."""
         fixed: List[str] = []
-        if tool_call.name == DELEGATE_TOOL_NAME:
+        # The specialist-answer event card reads an answer: a failure, a refusal or a started job's acknowledgement
+        # (it answers in a later run) is no answer, so it gets none.
+        if tool_call.name == DELEGATE_TOOL_NAME and is_answer(tool_result):
             fixed = self._kept(trace, list(self._event_pointers.get(PlaybookEvent.DELEGATED_RESULT, ())))
         ranked = await self._rank_result(trace, tool_call, tool_result, account_id)
         if not fixed and not ranked:
