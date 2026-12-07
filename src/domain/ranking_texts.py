@@ -13,13 +13,17 @@ constants.
 
 Public interface:
     ITEMS_HEADING, HISTORY_HEADING, LAST_REPLY_HEADING, OPEN_TURN_HEADING, ALONGSIDE_HEADING, INPUT_HEADING, NONE_YET
+    ANSWER_TITLE
     item_question(table, item) -> str
     render_ranking_input(request) -> str
+    answer_instruction(request, wire_ids) -> str
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from .project_prompt import own_text
-from .ranking import RankingItem, RankingRequest, RankingTable
+from .ranking import Decision, RankingItem, RankingRequest, RankingTable
 
 # a ContextSection's own `title` is its heading (no constant)
 ITEMS_HEADING = "ITEMS"
@@ -29,6 +33,7 @@ OPEN_TURN_HEADING = "OWNER MESSAGE OF THIS TURN"
 ALONGSIDE_HEADING = "OTHER NEW INPUT OF THIS RUN"
 INPUT_HEADING = "CURRENT TURN INPUT"
 NONE_YET = "(none yet)"
+ANSWER_TITLE = "ANSWER"
 
 _FENCE = "'''"
 
@@ -77,3 +82,37 @@ def _history(request: RankingRequest) -> str:
 
 def _fenced(text: str) -> str:
     return f"{_FENCE}\n{own_text(text)}\n{_FENCE}"
+
+
+_ANSWER_INTRO = (
+    "{title}\n"
+    "Your answer is read by code, not by a person. For every id listed below code takes one number, keeps the items "
+    "whose number is high enough, and passes those on for the purpose the sections before `{items}` describe. "
+    "Only the numbers are used.\n"
+    "\n"
+    "Each id stands for one item of the `{items}` list and carries the question asked of that item about "
+    "`{input}`. Each table below gives its scale: what each whole number means, from the lowest. Answer each id with "
+    "the number of the grade that answers its question; a number between two whole numbers says the input lies between "
+    "those two grades, nearer the closer one. Judge every item on its own: several may be high, and every one may be 0."
+)
+
+
+def answer_instruction(request: RankingRequest, wire_ids: Mapping[tuple[str, str], str]) -> str:
+    """The instruction an engine that writes its answer reads beside `render_ranking_input(request)`: what the answer
+    is for, how to grade, then per table its scale and the ids to answer, each with `item_question(table, item)`.
+    `wire_ids`: (table key, item key) -> the id the answer uses. Every item of every table must have an id.
+    Raises ValueError for an item without an id or a table that does not grade each item."""
+    blocks = [_ANSWER_INTRO.format(title=ANSWER_TITLE, items=ITEMS_HEADING, input=INPUT_HEADING)]
+    for position, table in enumerate(request.tables, start=1):
+        if table.decision is not Decision.GRADE_EACH:
+            raise ValueError(f"table {table.key!r} does not grade each item; it has no scale to answer on")
+        lines = [f"TABLE {position}: a number from 0 to {len(table.grades) - 1}"]
+        lines.extend(f"{number}: {grade}" for number, grade in enumerate(table.grades))
+        lines.append("Ids:")
+        for item in table.items:
+            wire_id = wire_ids.get((table.key, item.key))
+            if wire_id is None:
+                raise ValueError(f"item {item.key!r} of table {table.key!r} has no answer id")
+            lines.append(f"- {wire_id}: {item_question(table, item)}")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)

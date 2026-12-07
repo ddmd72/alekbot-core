@@ -131,3 +131,27 @@ async def test_a_hook_slower_than_the_turn_clock_returns_the_results_unguided(ca
     [response] = _responses(seen[1])
     assert "guidance" not in response and "result of a" in response["result"]
     assert len([r for r in caplog.records if "result guidance cut" in r.getMessage()]) == 1
+
+
+async def test_a_cut_keeps_the_guidance_of_the_hooks_that_finished_and_leaves_the_rest_unguided(monkeypatch):
+    import asyncio
+
+    from src.domain.turn_clock import CURRENT_TURN_CLOCK, TurnClock
+
+    async def hook(tool_call, tool_result):
+        query = tool_call.args["query"]
+        if query == "b":
+            await asyncio.sleep(5)   # past the clock
+        return f"G-{query}", []
+
+    clock = TurnClock.start(budget_s=100, wrap_up_reserve_s=0)
+    monkeypatch.setattr(TurnClock, "call_timeout", lambda self, now=None: 0.1)
+    token = CURRENT_TURN_CLOCK.set(clock)
+    try:
+        seen = await _run([_calls("a", "b", "c"), LLMResponse(text="done")], result_guidance=hook,
+                          use_turn_clock=True)
+    finally:
+        CURRENT_TURN_CLOCK.reset(token)
+    a, b, c = _responses(seen[1])
+    assert a["guidance"] == "G-a" and c["guidance"] == "G-c" and "guidance" not in b
+    assert "result of a" in a["result"] and "result of b" in b["result"] and "result of c" in c["result"]

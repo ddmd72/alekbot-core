@@ -257,3 +257,104 @@ async def test_paths_list_a_moment_once_for_two_contours():
     selection = await _owner_only(_service(ranker, FILES, Cutoff(2, 0.5, 5)), contours=(SHED, other))
     assert len(selection.chains) == 2
     assert selection.paths == ("playbook/moments/new-work.md",)
+
+
+# The fallback engine: one piece whose primary call fails goes to the second engine, judged on its own cutoffs.
+FALLBACK_CUTOFF = Cutoff(outcome=2, min_mass=1.0, max_chains=3)
+
+
+def _with_fallback(primary, fallback, files=OWNER_ONLY, in_run_fallback=None):
+    return ChainRankingService(
+        primary, load_moment_playbook(files), CUTOFF, fallback=fallback, fallback_cutoff=FALLBACK_CUTOFF,
+        fallback_in_run_cutoff=in_run_fallback,
+    )
+
+
+def _top_lines(caplog):
+    return [r.getMessage() for r in caplog.records if r.levelno == logging.INFO and " top=" in r.getMessage()]
+
+
+async def test_primary_fails_the_fallback_gets_the_identical_request(caplog):
+    primary, fallback = FakeRanker(fail=True), FakeRanker({STEP: MID})
+    caplog.set_level(logging.INFO)
+    selection = await _start(_with_fallback(primary, fallback), [OWNER])
+    assert fallback.calls == primary.calls and len(fallback.calls) == 1
+    assert len(selection.chains) == 1 and selection.unavailable is None
+    assert "primary unavailable user=user-123" in caplog.text and "trying the fallback" in caplog.text
+    assert _top_lines(caplog)[-1].endswith("engine=fallback")
+
+
+async def test_primary_answers_the_fallback_is_never_called(caplog):
+    primary, fallback = FakeRanker({STEP: MID}), FakeRanker({STEP: MID})
+    caplog.set_level(logging.INFO)
+    selection = await _start(_with_fallback(primary, fallback), [OWNER])
+    assert fallback.calls == [] and len(selection.chains) == 1
+    assert _top_lines(caplog)[-1].endswith("engine=primary")
+
+
+async def test_a_primary_answer_failing_check_result_goes_to_the_fallback():
+    primary = FakeRanker({STEP: Judgement((0.5, 0.0, 0.0, 0.0))})
+    fallback = FakeRanker({STEP: MID})
+    selection = await _start(_with_fallback(primary, fallback), [OWNER])
+    assert len(fallback.calls) == 1 and len(selection.chains) == 1 and selection.unavailable is None
+
+
+async def test_both_fail_places_nothing_and_names_both_causes():
+    primary, fallback = FakeRanker(fail=True), FakeRanker(fail=True)
+    selection = await _start(_with_fallback(primary, fallback), [OWNER])
+    assert selection.chains == ()
+    assert selection.unavailable == f"primary: {FAIL}; fallback: {FAIL}"
+    assert len(primary.calls) == 1 and len(fallback.calls) == 1
+
+
+async def test_another_error_propagates_and_the_fallback_is_not_called():
+    class Broken(FakeRanker):
+        async def rank(self, user_id, account_id, request):
+            raise RuntimeError("boom")
+
+    fallback = FakeRanker({STEP: MID})
+    with pytest.raises(RuntimeError, match="boom"):
+        await _start(_with_fallback(Broken(), fallback), [OWNER])
+    assert fallback.calls == []
+
+
+@pytest.mark.parametrize("preset, kept", [
+    (Judgement((0.0, 0.5, 0.5, 0.0)), 0),
+    (Judgement((0.0, 0.0, 1.0, 0.0)), 1),
+])
+async def test_the_fallback_is_judged_on_its_own_cutoff(preset, kept):
+    selection = await _start(_with_fallback(FakeRanker(fail=True), FakeRanker({STEP: preset})), [OWNER])
+    assert len(selection.chains) == kept
+
+
+@pytest.mark.parametrize("in_run_cutoff, kept", [
+    (Cutoff(outcome=2, min_mass=1.0, max_chains=3), 0),
+    (Cutoff(outcome=1, min_mass=1.0, max_chains=3), 1),
+])
+async def test_in_run_uses_the_fallback_in_run_cutoff(in_run_cutoff, kept):
+    preset = Judgement((0.0, 0.5, 0.5, 0.0))
+    service = _with_fallback(
+        FakeRanker(fail=True), FakeRanker({("moments", "c0:check-in"): preset}),
+        files=BOTH, in_run_fallback=in_run_cutoff,
+    )
+    selection = await _in_run(service)
+    assert len([c for c in selection.chains if c.moment.path.endswith("check-in.md")]) == kept
+    assert selection.unavailable is None
+
+
+async def test_a_piece_failing_only_on_the_primary_goes_to_the_fallback_and_the_other_stays():
+    class Half(FakeRanker):
+        async def rank(self, user_id, account_id, request):
+            self.fail = request.input.kind == RELAYED.kind
+            self.presets = {STEP: HIGH}
+            return await super().rank(user_id, account_id, request)
+
+    primary, fallback = Half(), FakeRanker({STEP: MID})
+    selection = await _start(_with_fallback(primary, fallback), [OWNER, RELAYED])
+    assert len(primary.calls) == 2 and [c[2].input.kind for c in fallback.calls] == [RELAYED.kind]
+    assert len(selection.chains) == 1 and selection.unavailable is None
+
+
+def test_a_fallback_without_its_cutoff_is_refused():
+    with pytest.raises(ValueError, match="fallback_cutoff"):
+        ChainRankingService(FakeRanker(), load_moment_playbook(OWNER_ONLY), CUTOFF, fallback=FakeRanker())

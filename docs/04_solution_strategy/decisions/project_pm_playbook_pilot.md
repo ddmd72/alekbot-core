@@ -57,7 +57,13 @@ the first turn after a fold. One text that covers every moment is either long an
    declares its result to be, or a workspace file) is ranked too and its chains reach the model through the result. A
    cutoff keeps the applicable chains (at most three). The engine grades from the new text, the project's title and
    purpose and the recent turns, and its price is input tokens only, so a run's cost is the size of its inputs. Any
-   failure places nothing and the run goes on. Off, the selector and the old tree run unchanged; each valid ranking call
+   failure of the primary engine falls to a second one (below); only when both fail is nothing placed and the run goes on.
+   **The fallback engine** is `LlmRanker` in `services/`, on `LLMPort` over the container's one Claude adapter at the ECO
+   tier (Haiku, thinking low, strict JSON schema, one number per chain, a deadline of 12 s). It lives in services, not as
+   an adapter: an adapter would duplicate the Claude adapter's capability gates, and adapters may not import each other.
+   Haiku over GPT Luna: the strict schema is enforced on the Claude path (the OpenAI adapter sends a schema non-strict).
+   Its numbers are judged on their own cutoff (point 2.0 or more, at most three), since a different engine scores on a
+   different scale. It serves only tables graded item by item. Off, the selector and the old tree run unchanged; each valid ranking call
    is recorded in `prompt_content`, the data to calibrate the cutoff. Engineering map: `ENGINEERING.md` § 13, ranked mode.
 
 ## Alternatives rejected

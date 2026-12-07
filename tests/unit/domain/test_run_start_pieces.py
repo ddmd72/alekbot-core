@@ -87,7 +87,9 @@ def test_a_background_run_ignores_inbox_items():
 def test_no_service_imports_the_ranking_inputs():
     root = Path(module.__file__).resolve().parents[1] / "services"
     banned = {"run_inputs", "run_start_pieces", "ranking_texts"}
-    consumers = {"chain_ranking_service.py"}      # the ranker's own service is the consumer of the pieces
+    # The ranker's own modules, named one by one: its service consumes the pieces; the LLM fallback engine behind
+    # RankerPort renders the request with the shared `ranking_texts`, as the Decisions API adapter does.
+    consumers = {"chain_ranking_service.py", "llm_ranker.py"}
     offenders = []
     for path in root.rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text())):

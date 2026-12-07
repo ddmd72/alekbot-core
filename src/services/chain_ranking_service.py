@@ -4,8 +4,14 @@ The cut (`domain/moment_cut.py`) lists every chain possible for the owner's mess
 `RankerPort.rank` call judges them all; the cutoff keeps the applicable ones, best first. When the engine is
 unavailable nothing is chosen and the selection says why (the caller decides what to do then).
 
+An optional fallback engine takes over for one piece when the primary raises `RankingUnavailable` (or its answer fails
+`check_result`): the identical request goes to the fallback, whose answers are judged on its own cutoffs
+(`fallback_cutoff`, `fallback_in_run_cutoff`), because a different engine scores on a different scale. Only
+`RankingUnavailable` switches; any other error propagates. When both fail, nothing is placed for that piece.
+
 Public interface:
-    ChainRankingService(ranker, playbook, cutoff)
+    ChainRankingService(ranker, playbook, cutoff, in_run_cutoff=None, *, fallback=None, fallback_cutoff=None,
+                        fallback_in_run_cutoff=None)
     rank_run_start(*, user_id, account_id, contours, purposes, history, pieces) -> ChainSelection
     rank_in_run(*, user_id, account_id, contours, purposes, history, piece, open_turn, alongside, exclude)
         -> ChainSelection
@@ -34,15 +40,30 @@ from ..utils.logger import logger
 
 _TABLE = "moments"
 
+_Engine = tuple[str, RankerPort, Cutoff]
+
 
 class ChainRankingService:
 
     def __init__(self, ranker: RankerPort, playbook: MomentPlaybook, cutoff: Cutoff,
-                 in_run_cutoff: Optional[Cutoff] = None) -> None:
+                 in_run_cutoff: Optional[Cutoff] = None, *, fallback: Optional[RankerPort] = None,
+                 fallback_cutoff: Optional[Cutoff] = None,
+                 fallback_in_run_cutoff: Optional[Cutoff] = None) -> None:
+        if fallback is not None and fallback_cutoff is None:
+            raise ValueError("a fallback ranker needs its own fallback_cutoff")
         self._ranker = ranker
         self._playbook = playbook
         self._cutoff = cutoff
         self._in_run_cutoff = in_run_cutoff or cutoff
+        self._fallback = fallback
+        self._fallback_cutoff = fallback_cutoff
+        self._fallback_in_run_cutoff = fallback_in_run_cutoff or fallback_cutoff
+
+    def _engines(self, primary_cutoff: Cutoff, fallback_cutoff: Optional[Cutoff]) -> list[_Engine]:
+        engines: list[_Engine] = [("primary", self._ranker, primary_cutoff)]
+        if self._fallback is not None and fallback_cutoff is not None:
+            engines.append(("fallback", self._fallback, fallback_cutoff))
+        return engines
 
     async def rank_run_start(
         self, *, user_id: str, account_id: str, contours: Sequence[Contour],
@@ -63,7 +84,7 @@ class ChainRankingService:
                 alongside = [p for p in others if p is not piece]
             calls.append(self._rank_piece(
                 user_id, account_id, contours, purposes, history, piece, open_turn, alongside, frozenset(),
-                self._cutoff,
+                self._engines(self._cutoff, self._fallback_cutoff),
             ))
         results = await asyncio.gather(*calls)
         causes = [cause for _, cause, _ in results if cause is not None]
@@ -84,7 +105,7 @@ class ChainRankingService:
         """Rank one tool result inside a run, leaving out the chains `exclude` names (already pointed in the run)."""
         group, cause, _ = await self._rank_piece(
             user_id, account_id, contours, purposes, history, piece, open_turn, alongside, exclude,
-            self._in_run_cutoff,
+            self._engines(self._in_run_cutoff, self._fallback_in_run_cutoff),
         )
         selection = merge_ranked([group], self._in_run_cutoff.max_chains)
         return ChainSelection(chains=selection.chains, kinds=selection.kinds, unavailable=cause)
@@ -92,7 +113,7 @@ class ChainRankingService:
     async def _rank_piece(
         self, user_id: str, account_id: str, contours: Sequence[Contour], purposes: Mapping[tuple[str, ...], str],
         history: Sequence[ConversationTurn], piece: RunInput, open_turn: str, alongside: Sequence[RunInput],
-        exclude: AbstractSet[tuple[tuple[str, ...], str]], cutoff: Cutoff,
+        exclude: AbstractSet[tuple[tuple[str, ...], str]], engines: Sequence[_Engine],
     ) -> tuple[list[RankedChain], Optional[str], bool]:
         """(kept chains, the failure cause or None, whether a rank call was made)."""
         label = f"{piece.shape.value}:{piece.value or '-'}"
@@ -116,14 +137,30 @@ class ChainRankingService:
             alongside=tuple(RankingInput(p.kind, p.text) for p in alongside),
         )
         started = time.monotonic()
-        try:
-            result = await self._ranker.rank(user_id, account_id, request)
-            check_result(request, result)
-        except RankingUnavailable as e:
-            logger.warning(
-                f"[ChainRanking] unavailable user={user_id[:8]} chains={len(chains)} input={piece.shape.value}: {e}"
-            )
-            return [], str(e), True
+        causes: list[str] = []
+        result = None
+        for position, (engine, ranker, cutoff) in enumerate(engines):
+            try:
+                result = await ranker.rank(user_id, account_id, request)
+                check_result(request, result)
+                break
+            except RankingUnavailable as e:
+                result = None
+                causes.append(f"{engine}: {e}")
+                if position + 1 < len(engines):
+                    logger.warning(
+                        f"[ChainRanking] {engine} unavailable user={user_id[:8]} chains={len(chains)} "
+                        f"input={piece.shape.value}: {e}; trying the {engines[position + 1][0]}"
+                    )
+                    continue
+                cause = "; ".join(causes) if len(engines) > 1 else str(e)
+                logger.warning(
+                    f"[ChainRanking] unavailable user={user_id[:8]} chains={len(chains)} "
+                    f"input={piece.shape.value}: {cause}"
+                )
+                return [], cause, True
+        if result is None:
+            raise RuntimeError("no ranking engine configured")
         judged = result.judgements[_TABLE]
         kept = [
             (chain, judged[chain.key].expected) for chain in chains
@@ -137,6 +174,7 @@ class ChainRankingService:
         )
         logger.info(
             f"[ChainRanking] user={user_id[:8]} input={piece.shape.value} chains={len(chains)} kept={len(chosen)} "
-            f"top={top} ms={int((time.monotonic() - started) * 1000)}"
+            f"top={top} ms={int((time.monotonic() - started) * 1000)} "
+            f"engine={engine}"
         )
         return [RankedChain(chain, expected, piece.kind) for chain, expected in chosen], None, True

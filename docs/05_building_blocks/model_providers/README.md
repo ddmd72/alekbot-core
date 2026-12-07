@@ -102,11 +102,14 @@ so one failure does not repeat a batch. Usage is counted into the ledger in scop
 visible tally of unbilled tokens instead of vanishing.
 
 **Ranking.** One port asks an engine to grade a list of items against one shared input, and the answer is a
-distribution over grades per item, not text. Today one engine serves it, Google's Decisions API, and the project
-playbook's chain ranking is its only user, behind its own switch. It is not a chat model and takes no tier: there is no
-fallback vendor, the call has a short deadline and no retry, and any failure means "nothing ranked", which the caller
-turns into doing nothing. Usage is counted into the ledger in scope, input tokens only, and each valid call leaves one
-record of the exact input and answer.
+distribution over grades per item, not text. Two engines serve it, and the project
+playbook's chain ranking is its only user, behind its own switch. The primary is Google's Decisions API: not a chat
+model, no tier, a short deadline and no retry. Only when it is unavailable does the caller turn to the second engine, a
+fallback built on the chat-model port over the one Claude adapter, at the cheapest tier with low thinking; it asks the
+model for one number per item and turns the numbers into the same kind of distribution. It has its own deadline, and its
+answers are judged on their own cutoff. When both fail the result is "nothing ranked", which the caller turns into doing
+nothing. Usage is counted into the ledger in scope (the primary input tokens only, the fallback input, output and cache),
+and each valid call leaves one record of the exact input and answer.
 
 ## Principles and what must never break
 
@@ -158,4 +161,5 @@ record of the exact input and answer.
 - `src/ports/llm_port.py`: what a vendor adapter must be.
 - `src/adapters/gemini_embedding_adapter.py`: the embedding adapter.
 - `src/adapters/gemini_decision_ranker_adapter.py`: the ranking adapter (Decisions API).
+- `src/services/llm_ranker.py`: the fallback ranking engine on the chat-model port.
 - `src/adapters/CLAUDE.md`: tier maps, parameter gates and each vendor's traps.

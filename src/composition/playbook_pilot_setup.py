@@ -24,13 +24,16 @@ from ..domain.moment_playbook import load_moment_playbook
 from ..domain.playbook import Playbook, PlaybookGeneration, PlaybookHistoryTurn
 from ..domain.project import TurnKind, history_order
 from ..domain.project_packages import ProjectPackages
+from ..domain.user import PerformanceTier
 from ..infrastructure.agent_config import PLAYBOOK_SELECTOR
 from ..infrastructure.agent_manifest import ALL_DESCRIPTORS
 from ..infrastructure.playbook_pilot import GenerationReader, HistoryReader, PlaybookPilot
 from ..infrastructure.playbook_tool_inputs import result_natures_by_intent
 from ..infrastructure.project_flags import playbook_pilot_enabled, playbook_ranking_enabled
+from ..ports.llm_port import LLMPort
 from ..ports.prompt_builder_port import PromptBuilderPort
 from ..services.chain_ranking_service import ChainRankingService
+from ..services.llm_ranker import LlmRanker
 from ..services.project_prompt_service import SkillSource, no_template_skill
 from ..utils.logger import logger
 from .project_setup import project_skill_source
@@ -41,6 +44,16 @@ _TURN_START_CUTOFF = Cutoff(outcome=2, min_mass=0.5, max_chains=3)
 # The in-run cutoff, for a tool result's ranking (the same values as the turn start's).
 _IN_RUN_CUTOFF = Cutoff(outcome=2, min_mass=0.5, max_chains=3)
 _RANKER_TIMEOUT_S = 10.0
+# The fallback engine scores a point per chain, not a distribution: point >= 2.0 ("an applicable secondary effect")
+# is kept, which cuts its 1.0-1.5 mid-table noise (RFC 5).
+_FALLBACK_CUTOFF = Cutoff(outcome=2, min_mass=1.0, max_chains=3)
+# The in-run twin of the fallback cutoff (own constant: the in-run ranking may diverge).
+_FALLBACK_IN_RUN_CUTOFF = Cutoff(outcome=2, min_mass=1.0, max_chains=3)
+_FALLBACK_TIER = PerformanceTier.ECO   # Haiku 5.5 on the Claude adapter's tier table
+_FALLBACK_THINKING = "low"             # adaptive thinking at the lowest effort: the tested payload
+_FALLBACK_MAX_TOKENS = 8192            # adaptive thinking spends from it
+_FALLBACK_TIMEOUT_S = 12.0             # worst case per piece: the primary's 10 s plus this
+_FALLBACK_PROVIDER = "claude"          # labels the prompt_content row and the span
 
 
 @dataclass(frozen=True)
@@ -93,12 +106,14 @@ def project_generation_reader(sessions: Any) -> GenerationReader:
 
 def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT, sessions: Any = None, *,
                            moment_root: Path = MOMENT_PLAYBOOK_PACKAGE_ROOT,
-                           gemini_api_key: str = "") -> Optional[PlaybookPilotBundle]:
+                           gemini_api_key: str = "",
+                           fallback_llm: Optional[LLMPort] = None) -> Optional[PlaybookPilotBundle]:
     """The pilot when `PROJECT_PLAYBOOK_PILOT` is on, installed on the container (its `workspace_service` and
     `playbook_pilot`, both read by everything built after it); None, and nothing touched, when it is off. With
     `PROJECT_PLAYBOOK_RANKING` also on, the pilot serves the moment tree and ranks the owner's turn through
     `ChainRankingService` (a missing Gemini key fails startup: never a silent selector); the workspace then serves the
-    full moment tree, and each turn the project's slice of it."""
+    full moment tree, and each turn the project's slice of it. `fallback_llm` (the Claude adapter) becomes the
+    service's fallback engine for a piece the primary cannot rank; without it a failed ranking places nothing."""
     if not playbook_pilot_enabled():
         return None
     history_reader = project_history_reader(sessions) if sessions is not None else None
@@ -108,10 +123,19 @@ def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT, s
             raise ValueError("PROJECT_PLAYBOOK_RANKING is on but GEMINI_API_KEY is empty")
         files, updated = load_moment_files(moment_root)
         tree = moment_tree(files, updated)
-        service = ChainRankingService(
-            GeminiDecisionRankerAdapter(gemini_api_key, prompt_content_store=container.prompt_content_store,
-                                        timeout_s=_RANKER_TIMEOUT_S),
-            load_moment_playbook(files), _TURN_START_CUTOFF, _IN_RUN_CUTOFF)
+        primary = GeminiDecisionRankerAdapter(gemini_api_key, prompt_content_store=container.prompt_content_store,
+                                              timeout_s=_RANKER_TIMEOUT_S)
+        if fallback_llm is None:
+            logger.warning("[PlaybookPilot] chain ranking has no fallback engine (no Anthropic key): "
+                           "a failed ranking places nothing")
+            service = ChainRankingService(primary, load_moment_playbook(files), _TURN_START_CUTOFF, _IN_RUN_CUTOFF)
+        else:
+            fallback = LlmRanker(fallback_llm, tier=_FALLBACK_TIER, thinking=_FALLBACK_THINKING,
+                                 max_tokens=_FALLBACK_MAX_TOKENS, timeout_s=_FALLBACK_TIMEOUT_S,
+                                 provider=_FALLBACK_PROVIDER, prompt_content_store=container.prompt_content_store)
+            service = ChainRankingService(primary, load_moment_playbook(files), _TURN_START_CUTOFF, _IN_RUN_CUTOFF,
+                                          fallback=fallback, fallback_cutoff=_FALLBACK_CUTOFF,
+                                          fallback_in_run_cutoff=_FALLBACK_IN_RUN_CUTOFF)
         ranked = PlaybookPilot(tree, ranker=service.rank_run_start, result_ranker=service.rank_in_run,
                                result_natures=result_natures_by_intent(ALL_DESCRIPTORS), slicer=functools.partial(moment_tree, files, updated),
                                event_pointers=MOMENT_EVENT_POINTERS, history_reader=history_reader,
