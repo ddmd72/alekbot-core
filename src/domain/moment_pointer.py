@@ -42,10 +42,7 @@ RELEVANCE_LABEL = "relevance: {rank} of {total}"
 RANKED_PICKS_HEADER = "Behaviour hints picked for this input, sorted by relevance. Weigh the top ones first."
 # Said once above the cards ranked on a tool result inside the run (the result's guidance field), the owner's words
 # (2026-12-07).
-IN_RUN_PICKS_HEADER = (
-    "Playbook entries matched to this result, by relevance (lower ones are more often misses). Read an entry with "
-    "workspace view only if its When line fits; ignore the rest."
-)
+IN_RUN_PICKS_HEADER = "Behaviour hints matched to this result, sorted by relevance. Weigh the top ones first."
 # One in-run card (owner, 2026-12-07): its relevance, its When line, its path.
 IN_RUN_POINTED_LINE = "{relevance} — When: {when} — {path}"
 
