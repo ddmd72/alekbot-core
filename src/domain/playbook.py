@@ -34,9 +34,12 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from types import MappingProxyType
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from .llm import Message
+
+if TYPE_CHECKING:
+    from .run_inputs import RunInput
 
 PLAYBOOK_ROOT = "playbook/"
 INDEX_FILE = "index.md"
@@ -250,7 +253,9 @@ class PlaybookTrace:
     `committed` whether the turn succeeded (its placements entered the generation's ledger); `note_block` the turn
     note's pointer text when the chain ranker chose (empty: the note renders `note_pointers` as before); `title` and
     `description` the project's owner-saved title and one-line purpose, read fresh from the record each turn, which name
-    and describe its contour to the ranker (None: the owner saved none); `history_turns` the generation's turns `begin` read from storage (None: not read)."""
+    and describe its contour to the ranker (None: the owner saved none); `history_turns` the generation's turns `begin` read from storage (None: not read); `run_pieces` the run's start pieces,
+    `pointed_chains` every chain pointed in the run and `inputs_ranked` one "<shape>:<value or ->" per ranking the run asked for
+    (the in-run calls and the harness read them)."""
     at: datetime
     user_id: str
     slug: str
@@ -276,3 +281,8 @@ class PlaybookTrace:
     description: Optional[str] = None
     # The generation's turns read once in `begin` (None: not read); `_history` reuses them for every ranking call.
     history_turns: Optional[List[PlaybookHistoryTurn]] = field(default=None, repr=False)
+    # The run's start pieces (for the in-run calls), every chain pointed in the run (identity: contour path, moment
+    # path) and one "<shape>:<value or ->" per ranking the run asked for (the harness's record).
+    run_pieces: List[RunInput] = field(default_factory=list, repr=False)
+    pointed_chains: Set[Tuple[Tuple[str, ...], str]] = field(default_factory=set, repr=False)
+    inputs_ranked: List[str] = field(default_factory=list)

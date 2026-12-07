@@ -656,9 +656,14 @@ class SmartResponseAgent(BaseAgent):
                 _load_biographical(), self._load_skills(prompt_user_id, failed_out=failed_reads),
                 self._place_and_board(message, project is not None, prompt_user_id),
             ]
-            if pilot is not None and pilot_trace is not None and pilot_trace.owner_turn:
-                # The selectors run beside the other pre-turn reads (build plan D7).
-                pre_turn.append(pilot.select(pilot_trace, text, account_id=account_id))
+            if pilot is not None and pilot_trace is not None:
+                # The ranking of the run's start pieces (D18; none: no call) or, without it, the owner turn's selector,
+                # both beside the other pre-turn reads (build plan D7).
+                if pilot.ranked:
+                    pre_turn.append(pilot.rank_run_start(
+                        pilot_trace, self._live_message_text(message, text), message.context, account_id=account_id))
+                elif pilot_trace.owner_turn:
+                    pre_turn.append(pilot.select(pilot_trace, text, account_id=account_id))
             cached_biographical, skills, (chat_place, open_projects), *_ = await asyncio.gather(*pre_turn)
 
             biographical_facts = self.prompt_builder.merge_enriched_context_with_biographical(
@@ -909,7 +914,7 @@ class SmartResponseAgent(BaseAgent):
                 trace, guided = pilot_trace, pilot
 
                 async def result_guidance(tc: Any, tr: Any) -> Any:
-                    return await guided.result_guidance(trace, workspace_handler, tc, tr)
+                    return await guided.result_guidance(trace, workspace_handler, tc, tr, account_id=account_id)
                 pilot_hooks["result_guidance"] = result_guidance
 
             engine = DelegationEngine(self.coordinator)
@@ -1102,6 +1107,18 @@ class SmartResponseAgent(BaseAgent):
             return False
         chain = list(message.context.get(AgentCoordinator.CALL_CHAIN_KEY) or [])
         return chain == (list(VOICE_CALL_CHAIN) if entry is TaskEntry.VOICE else [])
+
+    @staticmethod
+    def _live_message_text(message: AgentMessage, text: str) -> str:
+        """The run's live current message: the payload text when there is one (the owner's turn), else the text of
+        the last current message part that has any (a background run's framed alert)."""
+        if text.strip():
+            return text
+        for part in reversed(message.context.get("current_message_parts") or []):
+            part_text = part.get("text") if isinstance(part, dict) else getattr(part, "text", None)
+            if isinstance(part_text, str) and part_text.strip():
+                return part_text
+        return ""
 
     @staticmethod
     def _with_turn_event(history: List[Message], message: AgentMessage, turn_key: str, *,

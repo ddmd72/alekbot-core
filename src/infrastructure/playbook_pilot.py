@@ -27,9 +27,9 @@ import asyncio
 import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
-from ..domain.chain_selection import TURN_START_INPUT, ChainSelection
+from ..domain.chain_selection import ChainSelection, chain_identity
 from ..domain.exceptions import PlaybookError
 from ..domain.llm import LLMResponse, Message, ToolCall, build_tool_turn
 from ..domain.playbook import (
@@ -37,12 +37,17 @@ from ..domain.playbook import (
     PlaybookTrace, relative_path, render_pointer_block, render_selector_group, selector_choices,
 )
 from ..domain.moment_cut import Contour
-from ..domain.moment_pointer import render_moment_pointers
+from ..domain.moment_cut import Chain
+from ..domain.moment_pointer import render_chain_pointers
 from ..domain.moment_vocabulary import ContourType
 from ..domain.ranking import ConversationTurn
+from ..domain.result_nature import ResultNature
+from ..domain.run_inputs import InputShape, RunInput
+from ..domain.run_start_pieces import run_start_pieces
 from ..domain.workspace import WORKSPACE_TOOL
 from ..utils.logger import logger
 from .delegation_engine import DELEGATE_TOOL_NAME, LocalToolHandler, ToolResult
+from .playbook_tool_inputs import tool_result_piece
 
 # One group's selector: `select(group_block=, choices=, owner_message=, last_reply=, user_id=, account_id=)` returning the
 # chosen entries relative to the root (`PlaybookSelectorAgent.select`).
@@ -55,9 +60,12 @@ GenerationReader = Callable[[str, str], Awaitable[Optional[PlaybookGeneration]]]
 TraceSink = Callable[[PlaybookTrace], None]
 # (the turn's trace, a pointed path) -> keep it; False switches the pointer off for this turn.
 PointerFilter = Callable[[PlaybookTrace, str], bool]
-# The chain ranking (`ChainRankingService.rank_turn_start`, called by keyword: user_id, account_id, contours, purposes,
-# history, owner_message) and the slice of the moment tree for a project's contours (`moment_index.moment_tree`).
+# The run-start ranking (`ChainRankingService.rank_run_start`, called by keyword: user_id, account_id, contours,
+# purposes, history, pieces), the in-run ranking of one tool result (`ChainRankingService.rank_in_run`: the same and
+# piece, open_turn, alongside, exclude) and the slice of the moment tree for a project's contours
+# (`moment_index.moment_tree`).
 PlaybookRanker = Callable[..., Awaitable[ChainSelection]]
+ResultRanker = Callable[..., Awaitable[ChainSelection]]
 PlaybookSlicer = Callable[[Sequence[Contour]], Playbook]
 _COMMON_GROUP = PLAYBOOK_ROOT + "common/"
 
@@ -75,10 +83,16 @@ def _call_id() -> str:
 class _Shared:
     """The process-memory state every per-user copy shares (module docstring)."""
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # Held across a result's placement: the hooks of one batch run at once and must not place one body twice.
+    place_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     placed: Dict[Tuple[str, str, int], Set[Tuple[str, str]]] = field(default_factory=dict)
     seen_generation: Dict[Tuple[str, str], int] = field(default_factory=dict)
     last_reply: Dict[Tuple[str, str], str] = field(default_factory=dict)
     no_description: Set[Tuple[str, str]] = field(default_factory=set)   # projects already logged as undescribed
+
+
+def _input_label(piece: RunInput) -> str:
+    return f"{piece.shape.value}:{piece.value or '-'}"
 
 
 class PlaybookPilot:
@@ -90,7 +104,8 @@ class PlaybookPilot:
                  trace_sink: Optional[TraceSink] = None, pointer_filter: Optional[PointerFilter] = None,
                  clock: Callable[[], datetime] = _utc_now, call_id: Callable[[], str] = _call_id,
                  history_reader: Optional[HistoryReader] = None, ranker: Optional[PlaybookRanker] = None,
-                 slicer: Optional[PlaybookSlicer] = None,
+                 slicer: Optional[PlaybookSlicer] = None, result_ranker: Optional[ResultRanker] = None,
+                 result_natures: Optional[Mapping[str, ResultNature]] = None,
                  generation_reader: Optional[GenerationReader] = None, _shared: Optional[_Shared] = None) -> None:
         missing = sorted(p for paths in event_pointers.values() for p in paths if playbook.get(p) is None)
         if missing:
@@ -105,6 +120,8 @@ class PlaybookPilot:
         self._history_reader = history_reader
         self._ranker = ranker
         self._slicer = slicer
+        self._result_ranker = result_ranker
+        self._result_natures: Mapping[str, ResultNature] = dict(result_natures or {})
         self._generation_reader = generation_reader
         self._shared = _shared if _shared is not None else _Shared()
 
@@ -123,7 +140,8 @@ class PlaybookPilot:
         return PlaybookPilot(self._playbook, selector=selector, event_pointers=self._event_pointers,
                              trace_sink=self._trace_sink, pointer_filter=self._pointer_filter, clock=self._clock,
                              call_id=self._call_id, history_reader=self._history_reader,
-                             ranker=self._ranker, slicer=self._slicer,
+                             ranker=self._ranker, slicer=self._slicer, result_ranker=self._result_ranker,
+                             result_natures=self._result_natures,
                              generation_reader=self._generation_reader, _shared=self._shared)
 
     # -- the turn ------------------------------------------------------------------------------------------------
@@ -152,7 +170,9 @@ class PlaybookPilot:
         """The owner's turn: one selector call over all groups; the chosen paths ride the turn note. Nothing is
         chosen without a selector, on another run, or when the selector call failed."""
         if self._ranker is not None:
-            return await self._rank(trace, owner_message, account_id=account_id) if trace.owner_turn else []
+            if not trace.owner_turn:
+                return []
+            return await self.rank_run_start(trace, owner_message, {}, account_id=account_id)
         if self._selector is None or not trace.owner_turn:
             return []
         async with self._shared.lock:
@@ -221,19 +241,63 @@ class PlaybookPilot:
         return PlaybookPlacement(messages=tuple(messages), placed=placed)
 
     async def result_guidance(self, trace: PlaybookTrace, handler: Optional[LocalToolHandler], tool_call: ToolCall,
-                              tool_result: ToolResult) -> Tuple[Optional[str], List[Message]]:
-        """The engine's hook (U6): a delegated agent's result gets the guidance field (its event's pointers), and the
-        bodies not yet placed are placed after the tool turn. Any other tool's result: nothing."""
-        if tool_call.name != DELEGATE_TOOL_NAME:
+                              tool_result: ToolResult, *, account_id: Optional[str] = None
+                              ) -> Tuple[Optional[str], List[Message]]:
+        """The engine's hook (U6): a delegated agent's result gets the guidance field (its event's pointers), and with
+        the ranking on every result that is a decision input (`tool_result_piece`) also the chains ranked on it which
+        the run has not pointed yet. The bodies not yet placed are placed after the tool turn. A ranking failure is
+        recorded and never raised: a hook failure must not fail the turn."""
+        fixed: List[str] = []
+        if tool_call.name == DELEGATE_TOOL_NAME:
+            fixed = self._kept(trace, list(self._event_pointers.get(PlaybookEvent.DELEGATED_RESULT, ())))
+        ranked = await self._rank_result(trace, tool_call, tool_result, account_id)
+        if not fixed and not ranked:
             return None, []
-        paths = self._kept(trace, list(self._event_pointers.get(PlaybookEvent.DELEGATED_RESULT, ())))
-        if not paths:
-            return None, []
-        if PlaybookEvent.DELEGATED_RESULT.value not in trace.events:
+        if fixed and PlaybookEvent.DELEGATED_RESULT.value not in trace.events:
             trace.events.append(PlaybookEvent.DELEGATED_RESULT.value)
-        trace.guidance.append((str((tool_call.args or {}).get("intent") or ""), list(paths)))
-        placement = await self.place(handler, trace.user_id, trace.slug, trace.generation, paths, trace)
-        return render_pointer_block(self._files(paths)), list(placement.messages)
+        paths = list(dict.fromkeys([*fixed, *(chain.moment.path for chain, _ in ranked)]))
+        args = tool_call.args or {}
+        label = (str(args.get("intent") or "") if tool_call.name == DELEGATE_TOOL_NAME
+                 else f"workspace:{args.get('path') or ''}")
+        trace.guidance.append((label, list(paths)))
+        async with self._shared.place_lock:
+            placement = await self.place(handler, trace.user_id, trace.slug, trace.generation, paths, trace)
+        if ranked:
+            text = render_chain_pointers([c for c, _ in ranked], [k for _, k in ranked], self._files(fixed))
+        else:
+            text = render_pointer_block(self._files(fixed))
+        return text, list(placement.messages)
+
+    async def rank_run_start(self, trace: PlaybookTrace, message_text: str, context: Mapping[str, Any], *,
+                             account_id: Optional[str]) -> List[str]:
+        """The run's start pieces (`run_start_pieces`, derived from what the run carries), each ranked at once: the
+        chosen chains' moments ride the turn note as chain lines. No piece, no call. A failure (an exception or an
+        unavailable engine) is recorded once under "ranking"; the chains that did come back are still used."""
+        ranker = self._ranker
+        pieces = list(run_start_pieces(context, message_text, trace.run_origin, trace.owner_turn))
+        trace.run_pieces = pieces
+        contour = self._contour(trace)
+        if ranker is None or contour is None or not pieces:
+            return []
+        purposes, history = await self._ranking_context(trace, contour)
+        trace.inputs_ranked.extend(_input_label(p) for p in pieces)
+        try:
+            selection = await ranker(user_id=trace.user_id, account_id=account_id or "", contours=[contour],
+                                     purposes=purposes, history=history, pieces=pieces)
+        except Exception as e:
+            logger.warning("[PlaybookPilot] ranking failed; nothing chosen: %s: %s", type(e).__name__, e)
+            trace.selector_failures.append("ranking")
+            return []
+        if selection.unavailable is not None:
+            logger.warning("[PlaybookPilot] ranking unavailable: %s", selection.unavailable)
+            trace.selector_failures.append("ranking")
+        kept = self._kept_chains(trace, selection)
+        paths = list(dict.fromkeys(c.moment.path for c, _ in kept))
+        trace.note_pointers.extend(paths)
+        trace.selected[PLAYBOOK_ROOT + "moments/"] = list(paths)
+        trace.pointed_chains.update(chain_identity(c) for c, _ in kept)
+        trace.note_block = render_chain_pointers([c for c, _ in kept], [k for _, k in kept])
+        return list(trace.note_pointers)
 
     async def commit(self, trace: PlaybookTrace, reply_text: str) -> None:
         """The turn succeeded: its placements enter the generation's ledger, the generation is seen, the reply is the
@@ -277,13 +341,10 @@ class PlaybookPilot:
             return None
         return Contour(path=(trace.title or trace.slug,), type=kind)
 
-    async def _rank(self, trace: PlaybookTrace, owner_message: str, *, account_id: Optional[str]) -> List[str]:
-        """ONE ranking call for the project's contour: the chosen chains' moments ride the turn note as chain lines.
-        A failure (an exception or an unavailable engine) chooses nothing, recorded under "ranking"."""
-        ranker = self._ranker
-        contour = self._contour(trace)
-        if ranker is None or contour is None:
-            return []
+    async def _ranking_context(self, trace: PlaybookTrace, contour: Contour
+                               ) -> Tuple[Dict[Tuple[str, ...], str], List[ConversationTurn]]:
+        """The purposes (the project's description, or none: logged once) and the history (the generation's turns, else
+        the bot's last reply) every ranking call of the run reads."""
         purposes: Dict[Tuple[str, ...], str] = {}
         if trace.description:
             purposes[contour.path] = trace.description
@@ -298,23 +359,43 @@ class PlaybookPilot:
         history = [ConversationTurn(user=t.owner_text, reply=t.answer) for t in await self._history(trace)]
         if not history and last_reply:
             history = [ConversationTurn("", last_reply)]
+        return purposes, history
+
+    def _kept_chains(self, trace: PlaybookTrace, selection: ChainSelection) -> List[Tuple[Chain, str]]:
+        """The selection's chains (with their kind lines) whose moment the pointer filter keeps."""
+        paths = set(self._kept(trace, list(selection.paths)))
+        return [(c, selection.kind_of(i)) for i, c in enumerate(selection.chains) if c.moment.path in paths]
+
+    async def _rank_result(self, trace: PlaybookTrace, tool_call: ToolCall, tool_result: ToolResult,
+                           account_id: Optional[str]) -> List[Tuple[Chain, str]]:
+        """The chains ranked on one tool result that is a decision input, the ones the run pointed already left out;
+        empty when the result is no input, there is no result ranker, or the ranking failed (recorded)."""
+        ranker = self._result_ranker
+        contour = self._contour(trace)
+        if ranker is None or contour is None:
+            return []
+        piece = tool_result_piece(tool_call, tool_result, self._result_natures)
+        if piece is None:
+            return []
+        owner = next((p for p in trace.run_pieces if p.shape is InputShape.OWNER_TEXT), None)
+        alongside = [p for p in trace.run_pieces if p is not owner]
+        purposes, history = await self._ranking_context(trace, contour)
+        trace.inputs_ranked.append(_input_label(piece))
         try:
             selection = await ranker(user_id=trace.user_id, account_id=account_id or "", contours=[contour],
-                                           purposes=purposes, history=history, owner_message=owner_message)
+                                     purposes=purposes, history=history, piece=piece,
+                                     open_turn=owner.text if owner else "", alongside=alongside,
+                                     exclude=frozenset(trace.pointed_chains))
         except Exception as e:
-            logger.warning("[PlaybookPilot] ranking failed; nothing chosen: %s: %s", type(e).__name__, e)
-            trace.selector_failures.append("ranking")
+            logger.warning("[PlaybookPilot] result ranking failed: %s: %s", type(e).__name__, e)
+            trace.selector_failures.append("ranking:result")
             return []
         if selection.unavailable is not None:
-            logger.warning("[PlaybookPilot] ranking unavailable; nothing chosen: %s", selection.unavailable)
-            trace.selector_failures.append("ranking")
-            return []
-        paths = self._kept(trace, list(selection.paths))
-        kept_chains = [c for c in selection.chains if c.moment.path in paths]
-        trace.note_pointers.extend(paths)
-        trace.selected[PLAYBOOK_ROOT + "moments/"] = list(paths)
-        trace.note_block = render_moment_pointers(kept_chains, TURN_START_INPUT)
-        return list(trace.note_pointers)
+            logger.warning("[PlaybookPilot] result ranking unavailable: %s", selection.unavailable)
+            trace.selector_failures.append("ranking:result")
+        kept = self._kept_chains(trace, selection)
+        trace.pointed_chains.update(chain_identity(c) for c, _ in kept)
+        return kept
 
     async def _select_groups(self, trace: PlaybookTrace, groups: Sequence[str], owner_message: str, last_reply: str,
                              account_id: Optional[str], history: Sequence[PlaybookHistoryTurn] = ()) -> List[str]:

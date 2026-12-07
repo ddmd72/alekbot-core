@@ -201,6 +201,16 @@ class TestInstallRanked:
             {"path": "playbook/events/after-fold.md"})
         assert "The first turn after a fold" in result.text
 
+    def test_the_ranked_pilot_carries_both_rankers_and_the_registrys_result_natures(self, monkeypatch):
+        from src.domain.result_nature import ResultNature
+        monkeypatch.setenv(KNOB, "1")
+        monkeypatch.setenv(RANKING_KNOB, "1")
+        pilot = install_playbook_pilot(self._container(), STUB, gemini_api_key="test-key").pilot
+        assert pilot._ranker.__name__ == "rank_run_start" and pilot._result_ranker.__name__ == "rank_in_run"
+        assert pilot._result_natures["search_web"] is ResultNature.WEB_CONTENT
+        copy = pilot.with_selector(None)
+        assert copy._result_ranker == pilot._result_ranker and copy._result_natures == pilot._result_natures
+
     def test_a_ranked_pilot_builds_no_selector_for_a_user(self, monkeypatch):
         monkeypatch.setenv(KNOB, "1")
         monkeypatch.setenv(RANKING_KNOB, "1")

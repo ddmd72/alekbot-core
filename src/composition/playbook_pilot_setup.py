@@ -25,7 +25,9 @@ from ..domain.playbook import Playbook, PlaybookGeneration, PlaybookHistoryTurn
 from ..domain.project import TurnKind, history_order
 from ..domain.project_packages import ProjectPackages
 from ..infrastructure.agent_config import PLAYBOOK_SELECTOR
+from ..infrastructure.agent_manifest import ALL_DESCRIPTORS
 from ..infrastructure.playbook_pilot import GenerationReader, HistoryReader, PlaybookPilot
+from ..infrastructure.playbook_tool_inputs import result_natures_by_intent
 from ..infrastructure.project_flags import playbook_pilot_enabled, playbook_ranking_enabled
 from ..ports.prompt_builder_port import PromptBuilderPort
 from ..services.chain_ranking_service import ChainRankingService
@@ -36,6 +38,8 @@ from .project_setup import project_skill_source
 # The turn-start cutoff (a chain is kept when its judgement puts at least half its mass on grade 2 and above; three
 # chains at most) and the ranker call's deadline.
 _TURN_START_CUTOFF = Cutoff(outcome=2, min_mass=0.5, max_chains=3)
+# The in-run cutoff, for a tool result's ranking (the same values as the turn start's).
+_IN_RUN_CUTOFF = Cutoff(outcome=2, min_mass=0.5, max_chains=3)
 _RANKER_TIMEOUT_S = 10.0
 
 
@@ -107,8 +111,9 @@ def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT, s
         service = ChainRankingService(
             GeminiDecisionRankerAdapter(gemini_api_key, prompt_content_store=container.prompt_content_store,
                                         timeout_s=_RANKER_TIMEOUT_S),
-            load_moment_playbook(files), _TURN_START_CUTOFF)
-        ranked = PlaybookPilot(tree, ranker=service.rank_turn_start, slicer=functools.partial(moment_tree, files, updated),
+            load_moment_playbook(files), _TURN_START_CUTOFF, _IN_RUN_CUTOFF)
+        ranked = PlaybookPilot(tree, ranker=service.rank_run_start, result_ranker=service.rank_in_run,
+                               result_natures=result_natures_by_intent(ALL_DESCRIPTORS), slicer=functools.partial(moment_tree, files, updated),
                                event_pointers=MOMENT_EVENT_POINTERS, history_reader=history_reader,
                                generation_reader=generation_reader)
         if container.workspace_service is not None:

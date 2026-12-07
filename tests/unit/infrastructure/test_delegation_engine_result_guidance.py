@@ -81,3 +81,20 @@ async def test_without_a_hook_nothing_is_added(turn_key):
     seen = await _run([_calls("felt"), LLMResponse(text="done")], turn_key=turn_key)
     [response] = _responses(seen[1])
     assert set(response) == {"result"} and _after_tool_turn(seen[1]) == []
+
+
+async def test_the_hooks_of_one_batch_run_concurrently_and_the_results_stay_in_call_order():
+    import asyncio
+
+    first_in, second_in = asyncio.Event(), asyncio.Event()
+
+    async def hook(tool_call, tool_result):
+        query = tool_call.args["query"]
+        mine, other = (first_in, second_in) if query == "a" else (second_in, first_in)
+        mine.set()
+        await asyncio.wait_for(other.wait(), timeout=2)   # the handshake completes only when both run at once
+        return f"G-{query}", []
+
+    seen = await _run([_calls("a", "b"), LLMResponse(text="done")], result_guidance=hook)
+    a, b = _responses(seen[1])
+    assert (a["guidance"], b["guidance"]) == ("G-a", "G-b")

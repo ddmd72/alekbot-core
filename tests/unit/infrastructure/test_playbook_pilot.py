@@ -738,3 +738,196 @@ class TestFoldFromStorage:
         reader = _GenerationReader(PlaybookGeneration(turns=(), after_fold=True))
         trace = await _begin_ranked(_ranked(generation_reader=reader).with_selector(None))
         assert trace.events == [PlaybookEvent.FOLD.value]
+
+
+# -- the run's start pieces and the ranking of tool results (chain ranking S3) ------------------------------------------
+
+import asyncio  # noqa: E402
+
+from src.domain.chain_selection import chain_identity  # noqa: E402
+from src.domain.external_task_entry import REMINDER_RUN_ORIGIN  # noqa: E402
+from src.domain.moment_pointer import render_chain_pointers  # noqa: E402
+from src.domain.playbook import POINTER_NOTE  # noqa: E402
+from src.domain.project_inbox import (  # noqa: E402
+    InboxAddressee, InboxItem, InboxSource, InboxSourceKind, InboxWhose, items_to_context,
+)
+from src.domain.result_nature import ResultNature  # noqa: E402
+from src.domain.run_inputs import InputShape  # noqa: E402
+
+_NATURES = {"drive": ResultNature.FINDINGS, "search_web": ResultNature.WEB_CONTENT, "tasks": ResultNature.ACTION_DONE}
+_ANSWER = "The roofing felt for 10 m² is delivered."
+_SPECIALIST = "playbook/events/specialist-answer.md"
+
+
+def _relayed_item() -> InboxItem:
+    return InboxItem(item_id="i1", user_id=USER, account_id="a", addressee=InboxAddressee(ref="garden-shed"),
+                     source=InboxSource(kind=InboxSourceKind.MAIN_CHAT, turn_id="t1"), whose=InboxWhose.OWNER_WORDS,
+                     quoted_owner_words="The shed stands by June.", text="Alex said the shed stands by June.",
+                     created_at=NOW)
+
+
+def _result_pilot(start=None, result=None, *, event_pointers=MOMENT_EVENT_POINTERS, **kw) -> PlaybookPilot:
+    return _ranked(start or Ranker(ChainSelection()), result_ranker=result or Ranker(ChainSelection()),
+                   result_natures=_NATURES, event_pointers=event_pointers, **kw)
+
+
+def _delegate_call(intent="drive") -> ToolCall:
+    return ToolCall(name=DELEGATE_TOOL_NAME, args={"intent": intent}, thought_signature="toolu_x")
+
+
+def _delegate_result(text=_ANSWER, **kw) -> ToolResult:
+    return ToolResult(name=DELEGATE_TOOL_NAME, result_str=text, **kw)
+
+
+class TestRankRunStart:
+    async def test_an_owner_turn_ranks_the_text_and_each_relayed_item_in_one_call(self):
+        ranker = Ranker()
+        pilot = _ranked(ranker)
+        trace = await _begin_ranked(pilot)
+        context = {"project_inbox": items_to_context([_relayed_item()])}
+        chosen = await pilot.rank_run_start(trace, OWNER_MESSAGE, context, account_id="acc-1")
+        (call,) = ranker.calls
+        assert [p.shape for p in call["pieces"]] == [InputShape.OWNER_TEXT, InputShape.RELAYED_WORDS]
+        assert call["pieces"][0].text == OWNER_MESSAGE and call["contours"] == [SHED]
+        assert chosen == list(ranker.answer.paths) == trace.note_pointers
+        assert trace.run_pieces == list(call["pieces"])
+        assert trace.inputs_ranked == ["owner_text:owner-message", "relayed_words:owner-message"]
+        assert trace.pointed_chains == {chain_identity(c) for c in ranker.answer.chains}
+
+    async def test_a_reminders_run_ranks_its_checkpoint(self):
+        ranker = Ranker(ChainSelection())
+        pilot = _ranked(ranker)
+        trace = await _begin_ranked(pilot, owner=False, origin=REMINDER_RUN_ORIGIN)
+        await pilot.rank_run_start(trace, "[System: Shed roof\nCheck the felt.]", {}, account_id="a")
+        (call,) = ranker.calls
+        assert [p.shape for p in call["pieces"]] == [InputShape.CHECKPOINT]
+        assert trace.inputs_ranked == ["checkpoint:-"]
+
+    async def test_a_background_run_without_pieces_makes_no_call(self):
+        ranker = Ranker()
+        pilot = _ranked(ranker)
+        trace = await _begin_ranked(pilot, owner=False, origin="background:notice")
+        assert await pilot.rank_run_start(trace, "[System: a notice]", {}, account_id="a") == []
+        assert ranker.calls == [] and trace.run_pieces == [] and trace.note_block == ""
+
+    async def test_chains_of_several_kinds_ride_the_note_with_their_kinds(self):
+        chains = _chains()[:2]
+        ranker = Ranker(ChainSelection(chains=tuple(chains), kinds=("kind one", "kind two")))
+        pilot = _ranked(ranker)
+        trace = await _begin_ranked(pilot)
+        await pilot.rank_run_start(trace, OWNER_MESSAGE, {}, account_id="a")
+        assert trace.note_block == render_chain_pointers(chains, ["kind one", "kind two"])
+
+    async def test_a_partial_failure_keeps_the_returned_chains_and_records_ranking(self):
+        chains = tuple(_chains()[:1])
+        ranker = Ranker(ChainSelection(chains=chains, unavailable="timeout"))
+        pilot = _ranked(ranker)
+        trace = await _begin_ranked(pilot)
+        chosen = await pilot.rank_run_start(trace, OWNER_MESSAGE, {}, account_id="a")
+        assert chosen == [chains[0].moment.path] and trace.selector_failures == ["ranking"]
+
+    async def test_select_ranks_the_owners_text_as_a_piece(self):
+        ranker = Ranker(ChainSelection())
+        pilot = _ranked(ranker)
+        trace = await _begin_ranked(pilot)
+        await pilot.select(trace, OWNER_MESSAGE, account_id="acc-1")
+        (call,) = ranker.calls
+        assert "owner_message" not in call and call["pieces"][0].text == OWNER_MESSAGE
+        assert (call["user_id"], call["account_id"], call["purposes"]) == (USER, "acc-1", {("Garden shed",): PURPOSE})
+
+
+class TestRankedResultGuidance:
+    async def test_a_ranked_delegate_result_gets_the_fixed_line_and_the_new_chain_lines(self):
+        result = Ranker()
+        pilot = _result_pilot(result=result)
+        trace = await _begin_ranked(pilot)
+        guidance, messages = await pilot.result_guidance(
+            trace, _handler(MOMENT_TREE), _delegate_call(), _delegate_result(), account_id="acc-1")
+        chains = list(result.answer.chains)
+        kinds = [result.answer.kind_of(i) for i in range(len(chains))]
+        assert guidance == render_chain_pointers(chains, kinds, [pilot.playbook.get(_SPECIALIST)])
+        assert guidance.count(POINTER_NOTE) == 1
+        (call,) = result.calls
+        assert call["piece"].value == "specialist-answer" and call["piece"].text == _ANSWER
+        assert call["account_id"] == "acc-1" and call["exclude"] == frozenset()
+        paths = [_SPECIALIST, *dict.fromkeys(c.moment.path for c in chains)]
+        assert len(_view_results_of(messages)) == len(paths) and trace.guidance == [("drive", paths)]
+        assert trace.inputs_ranked == ["tool_result:specialist-answer"]
+
+    async def test_a_chain_pointed_at_run_start_is_excluded_and_the_owner_text_is_the_open_turn(self):
+        start, result = Ranker(), Ranker(ChainSelection())
+        pilot = _result_pilot(start, result)
+        trace = await _begin_ranked(pilot)
+        await pilot.rank_run_start(trace, OWNER_MESSAGE, {"project_inbox": items_to_context([_relayed_item()])},
+                                   account_id="a")
+        await pilot.result_guidance(trace, _handler(MOMENT_TREE), _delegate_call(), _delegate_result())
+        (call,) = result.calls
+        assert call["exclude"] == {chain_identity(c) for c in start.answer.chains}
+        assert call["open_turn"] == OWNER_MESSAGE
+        assert [p.shape for p in call["alongside"]] == [InputShape.RELAYED_WORDS]
+
+    @pytest.mark.parametrize("call,result,fixed", [
+        (ToolCall(name="use_skill", args={}), ToolResult(name="use_skill", result_str="text"), False),
+        (_delegate_call("tasks"), _delegate_result("done"), True),
+        (_delegate_call(), _delegate_result("x", async_intent="drive"), True),
+        (_delegate_call(), _delegate_result("x", failed=True), True),
+    ])
+    async def test_a_mechanical_result_makes_no_ranker_call(self, call, result, fixed):
+        ranker = Ranker()
+        pilot = _result_pilot(result=ranker)
+        trace = await _begin_ranked(pilot)
+        guidance, _ = await pilot.result_guidance(trace, _handler(MOMENT_TREE), call, result)
+        assert ranker.calls == []
+        assert guidance == (render_pointer_block([pilot.playbook.get(_SPECIALIST)]) if fixed else None)
+
+    async def test_without_the_event_and_with_an_empty_cut_nothing_is_added(self):
+        events = {k: v for k, v in MOMENT_EVENT_POINTERS.items() if k is not PlaybookEvent.DELEGATED_RESULT}
+        pilot = _result_pilot(event_pointers=events)
+        trace = await _begin_ranked(pilot)
+        out = await pilot.result_guidance(trace, _handler(MOMENT_TREE), _delegate_call(), _delegate_result())
+        assert out == (None, []) and trace.guidance == []
+
+    @pytest.mark.parametrize("answer", [RuntimeError("down"), ChainSelection(unavailable="timeout")])
+    async def test_a_failing_result_ranker_keeps_the_fixed_pointer_and_records_it(self, answer):
+        pilot = _result_pilot(result=Ranker(answer))
+        trace = await _begin_ranked(pilot)
+        guidance, _ = await pilot.result_guidance(trace, _handler(MOMENT_TREE), _delegate_call(), _delegate_result())
+        assert guidance == render_pointer_block([pilot.playbook.get(_SPECIALIST)])
+        assert trace.selector_failures == ["ranking:result"]
+
+    async def test_a_viewed_inbox_file_is_a_worker_result_piece_with_the_owner_text_as_open_turn(self):
+        result = Ranker(ChainSelection())
+        pilot = _result_pilot(Ranker(ChainSelection()), result)
+        trace = await _begin_ranked(pilot)
+        await pilot.rank_run_start(trace, OWNER_MESSAGE, {}, account_id="a")
+        call = ToolCall(name="workspace", args={"command": "view", "path": "scratch/inbox/report.md"})
+        out = await pilot.result_guidance(trace, _handler(MOMENT_TREE), call,
+                                          ToolResult(name="workspace", result_str="The report text."))
+        assert out == (None, [])
+        (seen,) = result.calls
+        assert seen["piece"].value == "worker-result" and seen["open_turn"] == OWNER_MESSAGE
+        assert trace.inputs_ranked[-1] == "tool_result:worker-result"
+
+    async def test_a_workspace_result_that_ranks_chains_is_labelled_with_its_path(self):
+        pilot = _result_pilot(result=Ranker())
+        trace = await _begin_ranked(pilot)
+        call = ToolCall(name="workspace", args={"command": "view", "path": "projects/garden-shed/files/notes.md"})
+        guidance, _ = await pilot.result_guidance(trace, _handler(MOMENT_TREE), call,
+                                                  ToolResult(name="workspace", result_str="Felt, 10 m²."))
+        assert guidance and trace.guidance[0][0] == "workspace:projects/garden-shed/files/notes.md"
+
+    async def test_two_results_of_one_batch_place_a_shared_body_once(self):
+        pilot = _result_pilot()
+        trace = await _begin_ranked(pilot)
+        handler = _handler(MOMENT_TREE)
+        results = await asyncio.gather(*(
+            pilot.result_guidance(trace, handler, _delegate_call(), _delegate_result()) for _ in range(2)))
+        bodies = [b for _, messages in results for b in _view_results_of(messages)]
+        assert len(bodies) == len(set(trace.placed))
+
+    async def test_with_selector_carries_the_result_ranker_and_natures(self):
+        result = Ranker(ChainSelection())
+        pilot = _result_pilot(result=result).with_selector(None)
+        trace = await _begin_ranked(pilot)
+        await pilot.result_guidance(trace, None, _delegate_call(), _delegate_result())
+        assert len(result.calls) == 1
