@@ -1508,7 +1508,8 @@ async def test_a_mode_set_at_creation_is_logged_once_and_the_cut_stores_the_wate
     assert (await world.deliver())[0]["status"] == "folded"
     log = world.live(LOG)
     assert log.count("[mode]") == 1
-    assert "- 2026-11-02 [mode] goal-shaping (was none), confirmed by the owner's command" in log
+    # A first mode is "the project's first mode", never "was none" (RFC D19 texts per value).
+    assert "- 2026-11-02 [mode] goal-shaping (the project's first mode), confirmed by the owner's command" in log
     assert log.index("[decision] D1") < log.index("[mode]")
     assert (await world.project()).session.modes_logged == 1
 
@@ -1524,7 +1525,9 @@ async def test_a_press_in_a_later_generation_is_the_only_line_of_the_next_fold(k
     assert (await world.deliver("new"))[0]["status"] == "folded"
     log = world.live(LOG)
     assert log.count("[mode]") == 2
-    assert "[mode] goal-dispatcher (was goal-shaping), confirmed by the owner's press of proposal K7" in log
+    # The line names no draft code (the owner may be quoted it): the press is said in words.
+    assert "- 2026-11-02 [mode] goal-dispatcher (was goal-shaping), confirmed by the owner's press of a proposal" in log
+    assert "K7" not in log
     assert (await world.project()).session.modes_logged == 2
 
 

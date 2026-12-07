@@ -70,7 +70,9 @@ def test_a_mode_command_event_names_the_command_and_both_modes_in_its_lines_and_
     frame = event.frame()
     assert frame.startswith(f"[System: project {SLUG} — the owner ran the command `$project mode goal-dispatcher`: done")
     assert "mode is now goal-dispatcher" in frame and "before it was goal-shaping" in frame
-    assert "before it was none" in mode_command_event(USER, "n2", SLUG, HERE, "goal-shaping", None, "c", "r").frame()
+    # A first mode is said in its own words, never as a mode named "none" (RFC D19 texts per value).
+    first = mode_command_event(USER, "n2", SLUG, HERE, "goal-shaping", None, "c", "r").frame()
+    assert "; it had no mode before." in first and "before it was" not in first
 
 
 

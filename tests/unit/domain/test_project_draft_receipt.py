@@ -424,7 +424,10 @@ def test_a_new_project_shows_its_mode_line_and_a_mode_change_its_button():
     new = new.model_copy(update={"payload": new.payload.model_copy(
         update={"mode": "goal-shaping", "mode_reason": "The shed is not specified yet."})})
     notice, _ = render(draft_data(new, "ab12"), strings)
-    assert "Mode: goal-shaping — The shed is not specified yet." in notice.message.split("\n")
+    # The mode line (PROJECT_NEW_MODE_LINE) follows the type line, before the modules.
+    assert notice.message.split("\n")[1:4] == ["Type: goal. Why: It ends with the bed planted.",
+                                               "Mode: goal-shaping. Why: The shed is not specified yet.",
+                                               "Modules: catalogue:kind=plants,fields=bed,sown. Why: You track each plant."]
     change = ProjectDraft(user_id="u1", slug="herb-bed", kind=ProjectDraftKind.MODE, origin=DraftOrigin.MODEL,
                           reason="The result is now checkable.", generation=1,
                           payload=ModePayload(mode="goal-dispatcher", previous="goal-shaping", channel_id="C0PROJ2",
@@ -432,8 +435,8 @@ def test_a_new_project_shows_its_mode_line_and_a_mode_change_its_button():
     assert ProjectDraft(**change.model_dump()) == change
     notice, command = render(draft_data(change, "cd34"), strings)
     assert command == "`$project save cd34`"
-    assert notice.message.split("\n")[0] == ("Proposal: project `herb-bed` runs in mode `goal-dispatcher` instead of "
-                                              "`goal-shaping`. Why: The result is now checkable.")
+    assert notice.message.split("\n")[0] == ("Proposal: run project `herb-bed` in mode `goal-dispatcher` from now on, "
+                                              "instead of `goal-shaping`. Why: The result is now checkable.")
     assert draft_button_label(change) is UIMessage.PROJECT_MODE_BUTTON is button_label("mode")
 
 

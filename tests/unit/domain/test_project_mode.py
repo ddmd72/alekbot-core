@@ -15,7 +15,7 @@ ALL_MODES = GOAL_MODES + ("area-standard", "area-topic")
     ("area", "area-topic", None),
     ("work", None, None),
     ("goal", None, "a goal needs its mode: one of " + ", ".join(GOAL_MODES)),
-    ("goal", "area-topic", "area-topic is a mode of a area, not of a goal"),
+    ("goal", "area-topic", "area-topic is a mode of an area, not of a goal"),     # the article per type
     ("work", "goal-shaping", "a work has no modes"),
     ("goal", "tinkering", "'tinkering' is not a mode; one of " + ", ".join(GOAL_MODES)),
     ("work", "tinkering", "'tinkering' is not a mode; one of " + ", ".join(ALL_MODES)),
@@ -43,10 +43,13 @@ def test_split_type_word(word, expected):
 
 def test_mode_line():
     entry = ProjectModeEntry(mode="goal-engineer", since=T0, generation=1, proposal="K7")
+    # No draft code in the line (the owner may be quoted it), and a first mode is "the project's first mode".
     assert mode_line(entry, "goal-shaping") == (
-        "goal-engineer (was goal-shaping), confirmed by the owner's press of proposal K7")
+        "goal-engineer (was goal-shaping), confirmed by the owner's press of a proposal")
+    assert mode_line(entry, None) == (
+        "goal-engineer (the project's first mode), confirmed by the owner's press of a proposal")
     own = ProjectModeEntry(mode="goal-engineer", since=T0, generation=1)
-    assert mode_line(own, None) == "goal-engineer (was none), confirmed by the owner's command"
+    assert mode_line(own, None) == "goal-engineer (the project's first mode), confirmed by the owner's command"
 
 
 def test_entry_refuses_an_unknown_mode_and_a_negative_generation():
