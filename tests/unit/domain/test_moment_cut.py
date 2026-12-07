@@ -138,3 +138,19 @@ class TestChainPhrase:
             name="Household → Garden shed (goal, dispatcher) · specialist's answer · step reported",
             fits_when="step-reported_for_goal-dispatcher.md applies",
         )
+
+
+import pytest as _pytest  # noqa: E402
+
+
+@_pytest.mark.parametrize("suffix, allowed", [
+    ("", True), ("_for_goal", False), ("_not-for_area", True), ("_for_area", False),
+    ("_not-for_goal-shaping", True), ("_for_goal-shaping-or-area-topic", False),
+])
+@_pytest.mark.parametrize("type_value", ["work", "case"])
+def test_a_contour_without_modes_is_allowed_by_any_and_not_and_refused_by_only(suffix, allowed, type_value):
+    from src.domain.moment_cut import Contour, mode_allows
+    from src.domain.moment_name import parse_moment_name
+    from src.domain.moment_vocabulary import ContourType
+    restriction = parse_moment_name(f"m{suffix}.md").mode
+    assert mode_allows(restriction, Contour(("p1",), ContourType(type_value))) is allowed

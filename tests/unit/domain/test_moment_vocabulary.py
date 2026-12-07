@@ -46,3 +46,13 @@ def test_a_type_group_holds_its_modes_in_vocabulary_order():
         "goal": ("goal-dispatcher", "goal-engineer", "goal-shaping", "goal-mapping"),
         "area": ("area-standard", "area-topic"),
     }
+
+
+def test_contour_types_are_the_project_types():
+    from src.domain.project_template import ProjectType
+    assert {t.value for t in ContourType} == {t.value for t in ProjectType}
+
+
+def test_only_types_with_modes_have_a_group_and_none_is_empty():
+    assert set(MODE_DIMENSION.groups) == {m.type.value for m in MODES.values()} == {"goal", "area"}
+    assert all(MODE_DIMENSION.groups.values())

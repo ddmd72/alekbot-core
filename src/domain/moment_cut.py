@@ -81,12 +81,16 @@ def mode_allows(restriction: Restriction, contour: Contour) -> bool:
     """True when a moment's mode restriction allows the contour. A contour with a mode: the restriction allows that
     mode. A contour without a mode: its type is its value, which a list names only when it holds every mode of the
     type (`for_goal`, `not-for_area` and `not-for_goal-shaping` allow a goal without a mode; `for_goal-shaping`,
-    `for_area` and `not-for_goal` do not). Why `not` lets it through: a `not` moment is a general moment wrong in one
+    `for_area` and `not-for_goal` do not). A contour whose type has no modes (`work`, `case`) has no value for a list
+    to name: an ANY or a NOT restriction allows it, an ONLY one refuses it (an `only` list names modes of other types; a
+    `not` list never names this type, for the same reason as below). Why `not` lets it through: a `not` moment is a general moment wrong in one
     place, and while every contour is mode-less a conservative rule would silence such moments everywhere."""
     if contour.mode is not None:
         return restriction.allows(contour.mode)
     if restriction.kind is RestrictionKind.ANY:
         return True
+    if contour.type.value not in MODE_DIMENSION.groups:
+        return restriction.kind is RestrictionKind.NOT
     named = restriction.values.issuperset(MODE_DIMENSION.groups[contour.type.value])
     return named is (restriction.kind is RestrictionKind.ONLY)
 
