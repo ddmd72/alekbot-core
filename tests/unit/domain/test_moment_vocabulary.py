@@ -1,0 +1,48 @@
+"""The moment-name vocabulary (`domain/moment_vocabulary.py`): the invariants the grammar relies on."""
+import re
+
+from src.domain.moment_vocabulary import (
+    DIMENSIONS, INPUT_DIMENSION, INPUTS, MODE_DIMENSION, MODES, ContourType,
+)
+
+_WORDS = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+
+
+def _all_names() -> list[str]:
+    return [*INPUTS, *MODES, *(t.value for t in ContourType)]
+
+
+def test_values_and_type_names_are_unique_across_both_dimensions():
+    names = _all_names()
+    assert len(set(names)) == len(names)
+
+
+def test_every_value_is_hyphenated_lowercase_words_without_an_or_part():
+    for name in _all_names():
+        assert _WORDS.fullmatch(name), name
+        assert "or" not in name.split("-"), name
+
+
+def test_every_mode_has_a_type_and_every_type_has_a_mode():
+    assert {m.type for m in MODES.values()} == set(ContourType)
+    for value, mode in MODES.items():
+        assert mode.value == value and mode.word and mode.meaning
+
+
+def test_every_input_has_a_phrase_and_a_meaning():
+    for value, entry in INPUTS.items():
+        assert entry.value == value and entry.phrase and entry.meaning
+
+
+def test_the_dimensions_in_role_order_with_their_role_words():
+    assert [(d.name, d.only_word, d.not_word) for d in DIMENSIONS] == [
+        ("input", "by", "not-by"), ("mode", "for", "not-for")]
+    assert INPUT_DIMENSION.values == tuple(INPUTS) and not INPUT_DIMENSION.groups
+    assert MODE_DIMENSION.values == tuple(MODES)
+
+
+def test_a_type_group_holds_its_modes_in_vocabulary_order():
+    assert dict(MODE_DIMENSION.groups) == {
+        "goal": ("goal-dispatcher", "goal-engineer", "goal-shaping", "goal-mapping"),
+        "area": ("area-standard", "area-topic"),
+    }
