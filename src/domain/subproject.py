@@ -2,7 +2,7 @@
 §4; RFC D18–D20 of `project_chain_ranking_rfc.md`).
 
 A subproject is never a `Project`. It is an entry on its parent's record (`Project.subprojects`) plus one fold-owned
-state file (`projects/<slug>/subprojects/<id>.md`); everything else that is per project (channel, session, fold,
+state file (`projects/<slug>/subprojects/<id lowercased>.md`); everything else that is per project (channel, session, fold,
 prefix, inbox, reminders, spend, model, rules, modules, materials, notes) stays the parent's and serves the family.
 `Subproject` has no children field and forbids extra fields, so depth 2 holds by construction. Ids are `S1`, `S2`…,
 one past the highest ever on the record, never reused: a closed child stays on the record with its close and summary.
@@ -269,9 +269,14 @@ class StructureOutcome(str, Enum):
     REFUSED = "refused"
 
 
+def subproject_file_name(sid: str) -> str:
+    """The file name inside `subprojects/` for a child id: the workspace accepts lowercase paths only, so `S1` is `s1.md`."""
+    return f"{sid.lower()}.md"
+
+
 def subproject_state_path(slug: str, sid: str) -> str:
-    """The workspace path of a child's fold-owned state file."""
-    return f"projects/{slug}/{SUBPROJECTS_FOLDER}/{sid}.md"
+    """The workspace path of a child's fold-owned state file (the id in lower case: `projects/<slug>/subprojects/s1.md`)."""
+    return f"projects/{slug}/{SUBPROJECTS_FOLDER}/{subproject_file_name(sid)}"
 
 
 def _number(sid: str) -> int:

@@ -87,7 +87,7 @@ open); `settle` is idempotent, so a re-applied stored fold settles again as a no
 
 The family. A project with subprojects folds in one call: the output carries a part for every child the fold folds
 (`subprojects`), code applies the project's part to `state.md` and each child's part to its own fold-owned file
-`subprojects/<id>.md` (`subproject_fold.apply_family_fold`). The folded set is every open child and every closed child
+`subprojects/<id lowercased>.md` (`subproject_fold.apply_family_fold`). The folded set is every open child and every closed child
 whose close no fold has applied yet (folded as closing: its file ends with the outcome); it is stored on the pending
 fold (`subprojects_folded`), and a re-apply rebuilds exactly that set, never reads a fresh one, so a child opened
 after the output was stored is not in it. A fold that folds a closing child also rewrites `subprojects/closed.md`
@@ -188,7 +188,7 @@ from ..domain.project_registry import RegistryInput, check_registry, read_regist
 from ..domain.project_mode import mode_line
 from ..domain.project_template import LOG_FILE, STATE_FILE, ProjectTemplate, RegistryRole, SectionClass, TemplateError
 from ..domain.ui_messages import UIMessage
-from ..domain.subproject import SUBPROJECTS_FOLDER, Subproject, structure_line, subproject_state_path
+from ..domain.subproject import SUBPROJECTS_FOLDER, Subproject, structure_line, subproject_file_name, subproject_state_path
 from ..domain.subproject_fold import CLOSED_SUBPROJECTS_FILE, FoldChild, apply_family_fold, render_closed_subprojects
 from ..domain.workspace import BackgroundWrite
 from ..ports.project_store_port import ProjectStorePort
@@ -1028,7 +1028,7 @@ class _Applier:
         """The project file a violation is about; a child's carries `subproject <id>: ` before its detail."""
         for child in self.ctx.children:
             if violation.detail.startswith(f"subproject {child.subproject.id}: "):
-                return f"{SUBPROJECTS_FOLDER}/{child.subproject.id}.md"
+                return f"{SUBPROJECTS_FOLDER}/{subproject_file_name(child.subproject.id)}"
         return violation_file(violation, self.template)
 
     async def _stuck(self, kind: str) -> None:
@@ -1067,7 +1067,7 @@ class _Applier:
         if relative == CLOSED_SUBPROJECTS_FILE:
             return self._closed_list()
         for child in self.ctx.children:
-            if relative == f"{SUBPROJECTS_FOLDER}/{child.subproject.id}.md":
+            if relative == f"{SUBPROJECTS_FOLDER}/{subproject_file_name(child.subproject.id)}":
                 return application.child_states.get(child.subproject.id)
         return application.registry_texts.get(relative)
 
