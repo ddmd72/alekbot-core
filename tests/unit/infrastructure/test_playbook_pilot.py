@@ -1112,3 +1112,174 @@ class TestModeInForce:
         assert lines == [f"[PlaybookPilot] no mode project={SLUG}: an unmigrated record; only moments open to every "
                          "goal mode reach it"]
         assert ranker.calls[0]["contours"] == [SHED]
+
+
+# -- subprojects: one contour per open child; placed cards name every part they were ranked for (SP6) -----------------
+
+from src.domain.moment_pointer import RANKED_PICKS_FOR_EACH, part_name  # noqa: E402
+from src.domain.playbook import PLACED_ENTRIES_FOR_EACH, PlaybookGeneration  # noqa: E402
+from src.domain.chain_ranking_texts import ContourState  # noqa: E402
+from src.domain.project_mode import ProjectModeEntry  # noqa: E402
+from src.domain.subproject import Subproject  # noqa: E402
+
+OAK_TITLE = "Home at 12 Oak Street"
+OAK = Contour((OAK_TITLE,), ContourType.AREA, "area-standard")
+S1_CONTOUR = Contour((OAK_TITLE, "Garden shed"), ContourType.GOAL, "goal-dispatcher")
+S2_CONTOUR = Contour((OAK_TITLE, "Kitchen garden"), ContourType.GOAL, "goal-shaping")
+S1_NAME = part_name(S1_CONTOUR, "S1")
+S2_NAME = part_name(S2_CONTOUR, "S2")
+OAK_NAME = part_name(OAK, None)
+CHOOSE = "playbook/moments/asked-to-choose_by_owner-message.md"
+SHAPING = "playbook/moments/ready-to-plan_by_owner-message_for_goal-shaping.md"
+_T0 = datetime(2026, 12, 1, tzinfo=timezone.utc)
+
+
+def _child(sid, title, template, mode, purpose):
+    return Subproject(id=sid, title=title, description=purpose, template=template,
+                      modes=[ProjectModeEntry(mode=mode, since=_T0, generation=0)], created_at=_T0, generation=1,
+                      proposal="K7")
+
+
+S1 = _child("S1", "Garden shed", "goal", "goal-dispatcher", "A dry garden shed, standing by June.")
+S2 = _child("S2", "Kitchen garden", "goal", "goal-shaping", "Beds on the lawn for radishes and peas.")
+
+
+def _oak_chains(*contours, tags=("asked-to-choose_by_owner-message",)):
+    return [c for c in cut(MOMENTS, "moments", list(contours), TURN_START_INPUT) if c.moment.tag in tags]
+
+
+def _choose(*contours):
+    return [c for c in _oak_chains(*contours) if c.moment.path == CHOOSE]
+
+
+async def _begin_oak(pilot, subprojects=()):
+    return await pilot.begin(user_id=USER, slug="oak-street", project_type="area", generation=1, run_origin="chat",
+                             owner_turn=True, title=OAK_TITLE, description="The house and its upkeep.",
+                             mode="area-standard", subprojects=subprojects)
+
+
+def _moment_handler():
+    return _handler(MOMENT_TREE)
+
+
+class _SliceSpy:
+    def __init__(self) -> None:
+        self.calls: List[Any] = []
+        self._slice = functools.partial(moment_tree, _FILES, _UPDATED)
+
+    def __call__(self, contours):
+        self.calls.append(tuple(contours))
+        return self._slice(contours)
+
+
+class TestSubprojectContours:
+    async def test_the_ranker_gets_the_project_and_each_open_child_with_purposes_and_states(self):
+        ranker = Ranker(ChainSelection())
+        reader = _GenerationReader(PlaybookGeneration(
+            turns=(), after_fold=False, state_text="Roof inspected.", folded_at=NOW,
+            child_states={"S1": "Felt ordered, 10 m2.", "S2": "   "}))
+        pilot = _ranked(ranker, generation_reader=reader)
+        trace = await _begin_oak(pilot, [S1, S2])
+        await pilot.select(trace, OWNER_MESSAGE, account_id="acc-1")
+        (call,) = ranker.calls
+        assert call["contours"] == [OAK, S1_CONTOUR, S2_CONTOUR]
+        assert call["purposes"] == {(OAK_TITLE,): "The house and its upkeep.", S1_CONTOUR.path: S1.description,
+                                    S2_CONTOUR.path: S2.description}
+        assert call["states"] == {(OAK_TITLE,): ContourState("Roof inspected.", NOW.date()),
+                                  S1_CONTOUR.path: ContourState("Felt ordered, 10 m2.", NOW.date())}
+
+    async def test_the_slicer_receives_all_three_contours_and_a_shaping_moment_reaches_the_cut_for_the_second_child_only(self):
+        spy = _SliceSpy()
+        pilot = PlaybookPilot(MOMENT_TREE, ranker=Ranker(), slicer=spy, clock=lambda: NOW,
+                              event_pointers=MOMENT_EVENT_POINTERS)
+        trace = await _begin_oak(pilot, [S1, S2])
+        assert pilot.served_playbook(trace) is not None
+        assert spy.calls == [(OAK, S1_CONTOUR, S2_CONTOUR)]
+        shaping = [c for c in cut(MOMENTS, "moments", [OAK, S1_CONTOUR, S2_CONTOUR], TURN_START_INPUT)
+                   if c.moment.path == SHAPING]
+        assert [c.contour.path for c in shaping] == [S2_CONTOUR.path]
+
+    async def test_a_child_of_a_type_outside_the_contour_types_is_skipped_and_logged_once(self, caplog):
+        odd = S1.model_copy(update={"template": "mystery", "modes": []})
+        ranker = Ranker(ChainSelection())
+        pilot = _ranked(ranker)
+        for _ in range(2):
+            trace = await _begin_oak(pilot, [odd, S2])
+            await pilot.select(trace, OWNER_MESSAGE, account_id="a")
+        assert [c["contours"] for c in ranker.calls] == [[OAK, S2_CONTOUR]] * 2
+        assert caplog.text.count("is no contour type; it is not ranked") == 1
+
+    async def test_the_in_run_ranking_reads_the_same_contours(self):
+        result = Ranker(ChainSelection())
+        pilot = _result_pilot(result=result)
+        trace = await _begin_oak(pilot, [S1])
+        await pilot.rank_run_start(trace, OWNER_MESSAGE, {}, account_id="a")
+        await pilot.result_guidance(trace, _moment_handler(), _delegate_call(), _delegate_result(), account_id="a")
+        assert result.calls[0]["contours"] == [OAK, S1_CONTOUR]
+        assert S1_CONTOUR.path in result.calls[0]["purposes"]
+
+
+class TestPlacedCards:
+    async def test_a_run_without_subprojects_keeps_its_note_and_its_placement_byte_for_byte(self):
+        chains = _choose(OAK)
+        pilot = _ranked(Ranker(ChainSelection(chains=tuple(chains))))
+        trace = await _begin_oak(pilot)
+        await pilot.select(trace, OWNER_MESSAGE, account_id="a")
+        assert trace.note_block == render_chain_pointers(chains, ["owner message"])
+        placement = await pilot.place(_moment_handler(), trace.note_pointers, trace)
+        assert placement.text == render_placed_entries(await _views(trace.note_pointers, MOMENT_TREE))
+        assert PLACED_ENTRIES_FOR_EACH not in placement.text and RANKED_PICKS_FOR_EACH not in trace.note_block
+
+    async def test_picks_only_on_the_parent_render_as_today_though_children_are_open(self):
+        chains = _choose(OAK)
+        pilot = _ranked(Ranker(ChainSelection(chains=tuple(chains))))
+        trace = await _begin_oak(pilot, [S1, S2])
+        await pilot.select(trace, OWNER_MESSAGE, account_id="a")
+        assert trace.note_block == render_chain_pointers(chains, ["owner message"])
+        placement = await pilot.place(_moment_handler(), trace.note_pointers, trace)
+        assert placement.text == render_placed_entries(await _views(trace.note_pointers, MOMENT_TREE))
+
+    async def test_a_card_ranked_for_the_project_and_a_child_is_one_line_and_one_text_under_one_heading(self):
+        chains = _choose(OAK, S1_CONTOUR)
+        assert len(chains) == 2
+        pilot = _ranked(Ranker(ChainSelection(chains=tuple(chains))))
+        trace = await _begin_oak(pilot, [S1, S2])
+        await pilot.select(trace, OWNER_MESSAGE, account_id="a")
+        assert trace.note_pointers == [CHOOSE]
+        assert trace.note_block == render_chain_pointers(chains, ["owner message"] * 2,
+                                                         part_names=pilot._part_names(trace))
+        card_lines = [ln for ln in trace.note_block.split("\n") if ln.startswith("For ")]
+        assert card_lines == [f"For {OAK_NAME} and {S1_NAME}: asked to choose, on owner message — "
+                              + card_lines[0].split(" — ", 1)[1]]
+        assert trace.card_parts == {CHOOSE: [OAK.path, S1_CONTOUR.path]}
+        placement = await pilot.place(_moment_handler(), trace.note_pointers, trace)
+        (view,) = await _views([CHOOSE], MOMENT_TREE)
+        assert placement.text == (f"{PLACED_ENTRIES_HEADER} {PLACED_ENTRIES_FOR_EACH}\n\n"
+                                  f"For {OAK_NAME} and {S1_NAME}:\n{view}")
+
+    async def test_a_later_result_ranking_the_card_for_another_part_adds_a_guidance_line_and_no_second_text(self):
+        start = Ranker(ChainSelection(chains=tuple(_choose(OAK, S1_CONTOUR))))
+        later = Ranker(ChainSelection(chains=tuple(_choose(S2_CONTOUR))))
+        pilot = _result_pilot(start, later)
+        trace = await _begin_oak(pilot, [S1, S2])
+        await pilot.select(trace, OWNER_MESSAGE, account_id="a")
+        handler = _moment_handler()
+        await pilot.place(handler, trace.note_pointers, trace)
+        guidance, notes = await pilot.result_guidance(trace, handler, _delegate_call(), _delegate_result(), account_id="a")
+        (choose_view,) = await _views([CHOOSE], MOMENT_TREE)
+        assert not any(choose_view in note for note in notes)          # the card's text is not placed a second time
+        assert guidance is not None and f"For {S2_NAME}: asked to choose" in guidance
+        assert RANKED_PICKS_FOR_EACH in guidance
+        assert trace.card_parts == {CHOOSE: [OAK.path, S1_CONTOUR.path, S2_CONTOUR.path]}
+        assert trace.placed.count(CHOOSE) == 1
+
+    async def test_a_parent_only_card_in_a_carrier_with_a_child_card_is_headed_and_a_fixed_entry_is_not(self):
+        chains = _choose(S1_CONTOUR) + [c for c in _oak_chains(OAK, tags=("ready-to-plan_by_owner-message_for_area-standard",))]
+        pilot = _ranked(Ranker(ChainSelection(chains=tuple(chains))))
+        trace = await _begin_oak(pilot, [S1])
+        await pilot.select(trace, OWNER_MESSAGE, account_id="a")
+        fixed = WORKER_EVENT
+        placement = await pilot.place(_moment_handler(), [fixed, *trace.note_pointers], trace)
+        assert f"For {S1_NAME}:\n" in placement.text and f"For {OAK_NAME}:\n" in placement.text
+        (worker_view,) = await _views([WORKER_EVENT], MOMENT_TREE)
+        assert f"\n\n{worker_view}\n\nFor " in placement.text            # the fixed entry first, no heading line
