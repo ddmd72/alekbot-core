@@ -42,10 +42,10 @@ async def test_the_request_the_engine_reads():
     (table,) = request.tables
     assert table.key == "moments" and table.grades == MOMENT_GRADES and table.judgement == MOMENTS_JUDGEMENT
     assert [item.name for item in table.items] == [
-        "Garden shed (goal) · owner message · new work",
-        "Garden shed (goal) · owner message · step reported",
-        "Car (area) · owner message · check reported",
-        "Car (area) · owner message · new work",
+        "`Garden shed` (goal) · owner message · new work",
+        "`Garden shed` (goal) · owner message · step reported",
+        "`Car` (area) · owner message · check reported",
+        "`Car` (area) · owner message · new work",
     ]
     assert [item.fits_when for item in table.items][:2] == ["new work comes up", "a step of the goal is reported"]
     assert request.input.kind == "owner message" and request.input.text == MESSAGE

@@ -96,10 +96,11 @@ def mode_allows(restriction: Restriction, contour: Contour) -> bool:
 
 
 def chain_phrase(chain: Chain, input_value: str) -> str:
-    """The chain as one line (`Household → Garden shed (goal, dispatcher) · web search result · step reported`)."""
+    """The chain as one line (`` `Household → Garden shed` (goal, dispatcher) · web search result · step reported ``): the path is
+    backticked, as in the ranker's PROJECT TREE, since a title may hold quotes or ` · ` but never a backtick."""
     contour = chain.contour
     kind = contour.type.value if contour.mode is None else f"{contour.type.value}, {MODES[contour.mode].word}"
-    where = f"{_PATH_JOIN.join(contour.path)} ({kind})"
+    where = f"`{_PATH_JOIN.join(contour.path)}` ({kind})"
     return _PART_JOIN.join((where, INPUTS[input_value].phrase, chain.moment.name.moment.replace("-", " ")))
 
 

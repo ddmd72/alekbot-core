@@ -20,7 +20,8 @@ PROJECT_TREE_TITLE = "PROJECT TREE"
 
 ROLE_TEXT = (
     "You rank chains for another model that leads the owner's project. A chain is written "
-    "`<target scope> (<type>) · <input> · <playbook entry>`: a part of the project, what brought the new text, and a "
+    "`` `<target scope>` (<type>) · <input> · <playbook entry> ``: a part of the project (its name in backticks, as in "
+    "`PROJECT TREE`), what brought the new text, and a "
     f"playbook entry that guides one kind of moment; `{ITEMS_HEADING}` lists each chain with when its entry applies. "
     f"Read `{INPUT_HEADING}` in the context of `{HISTORY_HEADING}`, `{LAST_REPLY_HEADING}`, and "
     f"`{PROJECT_TREE_TITLE}`, and judge each chain strictly by what the input does on that specific target scope at "
