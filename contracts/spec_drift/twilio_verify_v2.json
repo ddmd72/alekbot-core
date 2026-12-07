@@ -72,6 +72,10 @@
       }
      }
     },
+    "risk_response": {
+     "nullable": true,
+     "type": "string"
+    },
     "send_code_attempts": {
      "items": {},
      "nullable": true,
@@ -390,6 +394,12 @@
          "type": "string"
         },
         "RateLimits": {},
+        "Risk.TelemetryId": {
+         "maxLength": 64,
+         "minLength": 1,
+         "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+         "type": "string"
+        },
         "RiskCheck": {
          "$ref": "#/components/schemas/verification_enum_risk_check"
         },
@@ -465,6 +475,58 @@
        }
       },
       "Twilio-Reached-Rate-Limit": {
+       "schema": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "403": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "code": {
+          "format": "int32",
+          "type": "integer"
+         },
+         "message": {
+          "type": "string"
+         },
+         "more_info": {
+          "type": "string"
+         },
+         "status": {
+          "format": "int32",
+          "type": "integer"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "headers": {
+      "Access-Control-Allow-Credentials": {
+       "schema": {
+        "type": "boolean"
+       }
+      },
+      "Access-Control-Allow-Headers": {
+       "schema": {
+        "type": "string"
+       }
+      },
+      "Access-Control-Allow-Methods": {
+       "schema": {
+        "type": "string"
+       }
+      },
+      "Access-Control-Allow-Origin": {
+       "schema": {
+        "type": "string"
+       }
+      },
+      "Access-Control-Expose-Headers": {
        "schema": {
         "type": "string"
        }
@@ -552,7 +614,7 @@
   "openapi": "3.0.1",
   "version": "1.0.0"
  },
- "retrieved": "2026-11-07",
+ "retrieved": "2026-12-07",
  "source": "twilio_verify_v2",
  "url": "https://raw.githubusercontent.com/twilio/twilio-oai/main/spec/json/twilio_verify_v2.json",
  "watch": [

@@ -105,7 +105,7 @@
     },
     {
      "name": "chat_id",
-     "required": true,
+     "required": false,
      "types": [
       "Integer",
       "String"
@@ -244,7 +244,7 @@
     },
     {
      "name": "chat_id",
-     "required": true,
+     "required": false,
      "types": [
       "Integer",
       "String"
@@ -367,7 +367,7 @@
     },
     {
      "name": "chat_id",
-     "required": true,
+     "required": false,
      "types": [
       "Integer",
       "String"
@@ -879,6 +879,13 @@
      ]
     },
     {
+     "name": "widget",
+     "required": false,
+     "types": [
+      "Widget"
+     ]
+    },
+    {
      "name": "caption",
      "required": false,
      "types": [
@@ -1278,6 +1285,13 @@
      ]
     },
     {
+     "name": "paid_messages_waived",
+     "required": false,
+     "types": [
+      "PaidMessagesWaived"
+     ]
+    },
+    {
      "name": "poll_option_added",
      "required": false,
      "types": [
@@ -1324,6 +1338,13 @@
      "required": false,
      "types": [
       "SuggestedPostRefunded"
+     ]
+    },
+    {
+     "name": "ton_wallet_transfer",
+     "required": false,
+     "types": [
+      "TonWalletTransfer"
      ]
     },
     {
@@ -1478,6 +1499,20 @@
      ]
     },
     {
+     "name": "widget_query",
+     "required": false,
+     "types": [
+      "WidgetQuery"
+     ]
+    },
+    {
+     "name": "shared_widget_query",
+     "required": false,
+     "types": [
+      "SharedWidgetQuery"
+     ]
+    },
+    {
      "name": "shipping_query",
      "required": false,
      "types": [
@@ -1573,10 +1608,10 @@
  },
  "kind": "telegram",
  "meta": {
-  "release_date": "August 24, 2026",
-  "version": "Bot API 10.3"
+  "release_date": "November 22, 2026",
+  "version": "Bot API 10.5"
  },
- "retrieved": "2026-11-07",
+ "retrieved": "2026-12-07",
  "source": "telegram",
  "url": "https://raw.githubusercontent.com/PaulSonOfLars/telegram-bot-api-spec/main/api.json",
  "watch": [
