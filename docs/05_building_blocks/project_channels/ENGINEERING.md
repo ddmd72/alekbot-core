@@ -915,7 +915,7 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   field naming entries, and an unplaced body is placed right after that tool turn; code writes the field, never the
   data), and the first run of a higher generation than the process last saw (the first turn after a fold). They are never
   chosen from the owner's words and ride the TurnEvent header.
-- **Ranked mode (`PROJECT_PLAYBOOK_RANKING`, under the pilot; off by default).** Off, everything above is unchanged: the
+- **Ranked mode (`PROJECT_PLAYBOOK_RANKING`, under the pilot; on by default in the deploy).** Off, everything above is unchanged: the
   selector and the `src/skills/playbook/` tree. On, `install_playbook_pilot` serves the moment tree
   `src/skills/playbook_moments/` instead (a missing Gemini key fails startup, never a silent fall back to the selector;
   no selector agent is built). The tree: `moments/` entries are ranked, `events/` entries are placed by code on the same
@@ -1048,7 +1048,7 @@ levers.
   `_PROJECT_PLAYBOOK_PILOT` (default `1`; deploy-only key `PROJECT_PLAYBOOK_PILOT_DEV`); a change needs a new revision.
 - `PROJECT_PLAYBOOK_RANKING`: read once when the graph is built (`project_flags.playbook_ranking_enabled`, same setup
   module); off unless `1`/`true`/`yes`/`on`; only meaningful with the pilot on; needs the Gemini key (§ 13, ranked mode).
-  Deployed from `_PROJECT_PLAYBOOK_RANKING` (default `0`; deploy-only key `PROJECT_PLAYBOOK_RANKING_DEV`); a change needs a
+  Deployed from `_PROJECT_PLAYBOOK_RANKING` (default `1`; deploy-only key `PROJECT_PLAYBOOK_RANKING_DEV`, `0` rolls back to the selector); a change needs a
   new revision.
 - The cache lifetime class `long` of a project execution is not a knob (`decisions/prompt_cache_lifetime_class.md`).
 

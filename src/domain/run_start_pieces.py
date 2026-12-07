@@ -22,7 +22,8 @@ from __future__ import annotations
 from typing import Any, Final, Mapping
 
 from .external_task_entry import REMINDER_RUN_ORIGIN
-from .project_draft_event import DRAFT_EVENT_ORIGIN, DraftEventResult
+from .project_draft_event import COMMAND_MARK, DRAFT_EVENT_ORIGIN, REFUSED_END
+from .reminder_alert import reminder_alert_parts
 from .run_inputs import RunInput, checkpoint_input, draft_press_input, run_start_inputs
 from .turn_event import TurnEvent
 
@@ -30,9 +31,6 @@ DRAFT_EVENT_RUN_ORIGIN: Final[str] = f"background:{DRAFT_EVENT_ORIGIN}"
 RANK_DRAFT_PRESS: Final[bool] = True
 
 _SYSTEM_OPEN: Final[str] = "[System: "
-# what `draft_event_label` writes in its first line: a command's act, and the refused outcome at its end
-_COMMAND_MARK: Final[str] = "the owner ran the command "
-_REFUSED_END: Final[str] = f": {DraftEventResult.REFUSED.value}"
 
 
 def _unframed(text: str) -> str:
@@ -52,13 +50,16 @@ def run_start_pieces(context: Mapping[str, Any], message_text: str, run_origin: 
     body = _unframed(message_text)
     if not owner_turn and body:
         if run_origin == REMINDER_RUN_ORIGIN:
-            name, _, instruction = body.partition("\n")
-            pieces.append(checkpoint_input(name.strip() or body, instruction.strip()))
+            parts = reminder_alert_parts(body)
+            if parts is None:   # not the shape `build_reminder_alert` writes: the first line names it, the rest says
+                name, _, instruction = body.partition("\n")
+                parts = (name.strip() or body, instruction.strip())
+            pieces.append(checkpoint_input(*parts))
         elif run_origin == DRAFT_EVENT_RUN_ORIGIN and RANK_DRAFT_PRESS:
             event = TurnEvent.from_context(context)
             first_line = body.split("\n", 1)[0]
             pieces.append(draft_press_input(
                 body, event.lines if event is not None else (),
-                command=_COMMAND_MARK in first_line, refused=first_line.endswith(_REFUSED_END),
+                command=COMMAND_MARK in first_line, refused=first_line.endswith(REFUSED_END),
             ))
     return tuple(pieces)

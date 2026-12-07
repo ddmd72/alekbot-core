@@ -45,6 +45,7 @@ Public interface:
     EVENT_KINDS, FINAL_REFUSALS
     emits_on_save(kind, option) -> bool, emits_on_refusal(kind, reason, option) -> bool
     DraftEventResult                done or refused
+    COMMAND_MARK, RESULT_SEP, REFUSED_END   pieces of a label a reader of it needs
     ProjectDraftEvent               the worker task's payload; `.key`, `.place()`
     draft_event(draft, code, result, outcome, reply, packages=None) -> ProjectDraftEvent
     command_event(user_id, code, slug, channel, module, before, command, reply, packages) -> ProjectDraftEvent
@@ -99,6 +100,14 @@ def emits_on_refusal(kind: ProjectDraftKind, reason: SaveRefusal, option: Option
 class DraftEventResult(str, Enum):
     DONE = "done"
     REFUSED = "refused"
+
+
+# What `draft_event_label` writes: the act of a `$project` command (as against a press) and the separator before the
+# result, so a refused event's label ends with `REFUSED_END`. The ranking's reader of a label (`run_start_pieces`) uses
+# the same constants.
+COMMAND_MARK = "the owner ran the command "
+RESULT_SEP = ": "
+REFUSED_END = f"{RESULT_SEP}{DraftEventResult.REFUSED.value}"
 
 
 class ProjectDraftEvent(BaseModel):
@@ -249,8 +258,8 @@ def draft_event_label(slug: str, code: str, kind: ProjectDraftKind, result: Draf
     what is in force (module docstring). With `command` the act was the owner's `$project` command, not a press."""
     if not is_valid_slug(slug):
         raise ValueError(f"not a project name: {slug!r}")
-    label = (f"project {slug} — the owner ran the command {command}: {result.value}" if command
-             else f"project {slug} — the owner pressed Save on proposal {code} ({kind.value}): {result.value}")
+    label = (f"project {slug} — {COMMAND_MARK}{command}{RESULT_SEP}{result.value}" if command
+             else f"project {slug} — the owner pressed Save on proposal {code} ({kind.value}){RESULT_SEP}{result.value}")
     if saved_text is not None:
         return label + _saved_text_note(kind, heading, saved_text)
     if module_text is not None:

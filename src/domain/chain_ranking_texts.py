@@ -81,7 +81,7 @@ def _paragraph(shape: InputShape, open_turn: bool, alongside: bool) -> str:
         )
     if shape is InputShape.CHECKPOINT:
         return (
-            f"`{INPUT_HEADING}` was written by no one: it is a reminder the leading model set for itself earlier, "
+            f"`{INPUT_HEADING}` is a reminder the leading model set for itself earlier, "
             "now fallen due: its name, then the instruction it left for this moment. It brings no new fact about the "
             "work; what it can call for is the check it was set for: whether what was due by now on a target scope "
             "happened, slipped, or needs the owner. Judge each chain strictly by that check on that specific target "
@@ -94,8 +94,8 @@ def _paragraph(shape: InputShape, open_turn: bool, alongside: bool) -> str:
         return (
             f"`{INPUT_HEADING}` is the owner's email of the last day, brought into this project for review: outside "
             "text no one has judged yet, most of which will not concern the project. Judge each chain strictly by "
-            f"what a message in the batch does on that specific target scope{_rated_elsewhere(open_turn, alongside)}: "
-            "a fact, change, decision or question for it. Mail that touches no target scope calls for no chain."
+            "what a message in the batch does on that specific target scope: a fact, change, decision or question "
+            f"for it{_rated_elsewhere(open_turn, alongside)}. Mail that touches no target scope calls for no chain."
         )
     answering = f", while answering {_OPEN}" if open_turn else ""
     if alongside:

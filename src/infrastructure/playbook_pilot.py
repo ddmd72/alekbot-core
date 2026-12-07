@@ -83,8 +83,6 @@ def _call_id() -> str:
 class _Shared:
     """The process-memory state every per-user copy shares (module docstring)."""
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    # Held across a result's placement: the hooks of one batch run at once and must not place one body twice.
-    place_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     placed: Dict[Tuple[str, str, int], Set[Tuple[str, str]]] = field(default_factory=dict)
     seen_generation: Dict[Tuple[str, str], int] = field(default_factory=dict)
     last_reply: Dict[Tuple[str, str], str] = field(default_factory=dict)
@@ -260,7 +258,7 @@ class PlaybookPilot:
         label = (str(args.get("intent") or "") if tool_call.name == DELEGATE_TOOL_NAME
                  else f"workspace:{args.get('path') or ''}")
         trace.guidance.append((label, list(paths)))
-        async with self._shared.place_lock:
+        async with trace.place_lock:   # outside `_shared.lock`, which `place` takes inside
             placement = await self.place(handler, trace.user_id, trace.slug, trace.generation, paths, trace)
         if ranked:
             text = render_chain_pointers([c for c, _ in ranked], [k for _, k in ranked], self._files(fixed))
@@ -393,7 +391,9 @@ class PlaybookPilot:
         if selection.unavailable is not None:
             logger.warning("[PlaybookPilot] result ranking unavailable: %s", selection.unavailable)
             trace.selector_failures.append("ranking:result")
-        kept = self._kept_chains(trace, selection)
+        # The run's pointed chains are read after the await, not before it: a sibling hook of the batch may have
+        # pointed the same chain meanwhile. No await between the filter and the update.
+        kept = [(c, k) for c, k in self._kept_chains(trace, selection) if chain_identity(c) not in trace.pointed_chains]
         trace.pointed_chains.update(chain_identity(c) for c, _ in kept)
         return kept
 

@@ -148,7 +148,7 @@ refuses).
 | `DRIVE_NOTES_ENABLED_DEV` | `_DRIVE_NOTES_ENABLED` → `DRIVE_NOTES_ENABLED` (both services) | optional; empty = `on`; `off` is the notes kill switch (Standing levers) |
 | `EMAIL_CARD_ONLINE_DEV` | `_EMAIL_CARD_ONLINE` → `EMAIL_CARD_ONLINE` (main) | optional; empty = `1`; `0` turns the email card step off across deploys (Standing levers) |
 | `PROJECT_PLAYBOOK_PILOT_DEV` | `_PROJECT_PLAYBOOK_PILOT` → `PROJECT_PLAYBOOK_PILOT` (main) | optional; empty = `1`; `0` turns the project playbook pilot off across deploys (Standing levers) |
-| `PROJECT_PLAYBOOK_RANKING_DEV` | `_PROJECT_PLAYBOOK_RANKING` → `PROJECT_PLAYBOOK_RANKING` (main) | optional; empty = `0`; `1` turns the pilot's chain ranking on across deploys (Standing levers) |
+| `PROJECT_PLAYBOOK_RANKING_DEV` | `_PROJECT_PLAYBOOK_RANKING` → `PROJECT_PLAYBOOK_RANKING` (main) | optional; empty = `1`; `0` turns the pilot's chain ranking off across deploys, back to the selector (Standing levers) |
 | `VOICE_DEBUG_TRANSCRIPT_USERS_DEV` | `_VOICE_DEBUG_TRANSCRIPT_USERS` → `VOICE_DEBUG_TRANSCRIPT_USERS` (relay) | optional, debug only; empty = off; `;`-separated user ids (relay knob 8) |
 | `SANDBOX_RENDER_URL_DEV`, `SANDBOX_RENDER_SA_DEV`, `SANDBOX_RENDER_CALLERS_DEV` | `_SANDBOX_RENDER*` | see Sandbox render service |
 | `SANDBOX_VPC_NETWORK_DEV`, `SANDBOX_VPC_SUBNET_DEV` | `_SANDBOX_VPC_NETWORK`, `_SANDBOX_VPC_SUBNET` | **required**: the custom VPC and its subnet both sandbox services deploy onto with no egress; `make deploy` refuses when either is empty, and the sandbox deploy scripts exit 4 (see Sandbox network) |
@@ -822,8 +822,8 @@ deploy key unless stated; set one by hand only for a test, a lasting value goes 
   `project_flags.playbook_ranking_enabled`, read once when the graph is built, so a change needs a new revision): under
   the pilot, an owner turn is ranked by the chain ranking service (Gemini Decisions API) over the moment tree instead of
   the selector over the old tree. Needs `GEMINI_API_KEY` (startup fails without it) and the pilot on. `make deploy` sets it
-  from `_PROJECT_PLAYBOOK_RANKING` (default `0`), fed by the deploy-only key `PROJECT_PLAYBOOK_RANKING_DEV` (`1` turns it
-  on across deploys). **Token upload before turning it on:** the standing rules token `PROTOCOL_PROJECT_STANDING_RULES` (its
+  from `_PROJECT_PLAYBOOK_RANKING` (default `1`, on), fed by the deploy-only key `PROJECT_PLAYBOOK_RANKING_DEV` (`0` turns it
+  off across deploys: the rollback to the selector). **Token upload before turning it on:** the standing rules token `PROTOCOL_PROJECT_STANDING_RULES` (its
   `playbook` paragraph was rewritten for chain lines) ships by `snapshot_upload.py`, not by deploy. Engineering map:
   `project_channels/ENGINEERING.md` § 13.
 - **Project channel visibility check.** `PROJECT_CHANNEL_VISIBILITY_CHECK` (main service; **off** unless exactly `1`):

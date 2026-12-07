@@ -29,6 +29,7 @@ Public interface:
 """
 from __future__ import annotations
 
+import asyncio
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -286,3 +287,6 @@ class PlaybookTrace:
     run_pieces: List[RunInput] = field(default_factory=list, repr=False)
     pointed_chains: Set[Tuple[Tuple[str, ...], str]] = field(default_factory=set, repr=False)
     inputs_ranked: List[str] = field(default_factory=list)
+    # Held across a result's placement: the hooks of one batch run at once and must not place one body twice
+    # (`pending` is this trace's).
+    place_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)

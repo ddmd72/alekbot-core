@@ -933,3 +933,37 @@ class TestRankedResultGuidance:
         trace = await _begin_ranked(pilot)
         await pilot.result_guidance(trace, None, _delegate_call(), _delegate_result())
         assert len(result.calls) == 1
+
+
+class _GatedRanker:
+    """Answers the same chain to every call, each after both calls have started (the exclusion each got was empty)."""
+
+    def __init__(self, chains) -> None:
+        self.chains, self.calls, self._started = tuple(chains), [], asyncio.Event()
+
+    async def __call__(self, **kwargs: Any) -> ChainSelection:
+        self.calls.append(kwargs)
+        if len(self.calls) >= 2:
+            self._started.set()
+        await asyncio.wait_for(self._started.wait(), timeout=2)
+        return ChainSelection(chains=self.chains)
+
+
+class TestOneChainPointedOncePerRun:
+    async def test_two_concurrent_hooks_that_return_the_same_chain_point_it_once(self):
+        chain = _chains()[:1]
+        ranker = _GatedRanker(chain)
+        pilot = _result_pilot(result=ranker)
+        trace = await _begin_ranked(pilot)
+        handler = _handler(MOMENT_TREE)
+        first, second = await asyncio.gather(
+            pilot.result_guidance(trace, handler, _delegate_call(), _delegate_result("one")),
+            pilot.result_guidance(trace, handler, _delegate_call(), _delegate_result("two")))
+        lines = [g for g, _ in (first, second) if g and chain[0].moment.path in g]
+        assert len(ranker.calls) == 2 and all(c["exclude"] == frozenset() for c in ranker.calls)
+        assert len(lines) == 1 and trace.pointed_chains == {chain_identity(chain[0])}
+
+    async def test_each_trace_has_its_own_placement_lock(self):
+        pilot = _result_pilot()
+        one, two = await _begin_ranked(pilot), await _begin_ranked(pilot, slug="other")
+        assert one.place_lock is not two.place_lock
