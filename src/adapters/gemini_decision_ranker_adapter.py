@@ -21,6 +21,7 @@ import json
 import time
 from typing import Any, Mapping, Optional
 
+import httpx
 from google import genai
 from google.genai import types as genai_types
 
@@ -39,7 +40,7 @@ from ..domain.ranking import (
 from ..domain.ranking_texts import item_question, render_ranking_input
 from ..ports.prompt_content_store import PromptContentStore
 from ..ports.ranker_port import RankerPort
-from ..utils.genai_sdk_compat import GENAI_API_VERSION
+from ..utils.genai_sdk_compat import GENAI_API_VERSION, NETWORK_ERRORS, TIMEOUT_ERRORS
 from ..utils.logger import logger
 from ..utils.telemetry import get_tracer
 
@@ -53,7 +54,7 @@ _USAGE_LOG_INTERVAL_S = 60.0
 
 
 class _NoUsageLog:
-    """Lets the 'no usage / no ledger' warning through at most once per interval (a hot path must not flood the log)."""
+    """Lets one warning through at most once per interval (a hot path must not flood the log)."""
 
     def __init__(self) -> None:
         self._last: Optional[float] = None
@@ -66,7 +67,8 @@ class _NoUsageLog:
         return False
 
 
-_USAGE_WARNING = _NoUsageLog()
+_NO_USAGE_WARNING = _NoUsageLog()
+_NO_LEDGER_WARNING = _NoUsageLog()
 
 
 class GeminiDecisionRankerAdapter(RankerPort):
@@ -78,7 +80,10 @@ class GeminiDecisionRankerAdapter(RankerPort):
             if not api_key:
                 raise ValueError("GEMINI_API_KEY is required for GeminiDecisionRankerAdapter")
             client = genai.Client(api_key=api_key,
-                                  http_options=genai_types.HttpOptions(api_version=GENAI_API_VERSION))
+                                  http_options=genai_types.HttpOptions(
+                                      api_version=GENAI_API_VERSION,
+                                      # one attempt: the SDK would otherwise retry 408/429/5xx with backoff, past the timeout
+                                      retry_options=genai_types.HttpRetryOptions(attempts=1)))
         self._client = client
         self._store = prompt_content_store
         self._timeout_s = timeout_s
@@ -97,7 +102,7 @@ class GeminiDecisionRankerAdapter(RankerPort):
             latency_ms = (time.perf_counter() - started) * 1000
             reason = _describe(e)
             _emit_span(start_ns, latency_ms, len(questions), None, type(e).__name__)
-            logger.warning(f"[ChainRanker] decisions call failed for user {user_id[:8]}: {reason}")
+            _log_failure(user_id, reason, e)
             raise RankingUnavailable(f"the Decisions API call failed: {reason}") from e
         latency_ms = (time.perf_counter() - started) * 1000
         tokens = _input_tokens(response)
@@ -160,6 +165,8 @@ def _questions(request: RankingRequest) -> dict[str, tuple[RankingTable, Ranking
 def _result(request: RankingRequest, questions: Mapping[str, tuple[RankingTable, RankingItem, dict[str, Any]]],
             response: Any) -> tuple[RankingResult, dict[str, float]]:
     answers = getattr(response, "answers", None)
+    if answers is not None and not isinstance(answers, Mapping):
+        raise RankingUnavailable("the Decisions API answers are not a mapping")
     if not answers:
         raise RankingUnavailable("the Decisions API returned no answers"
                                  + (" (input refused by its filters)" if getattr(response, "prompt_feedback", None) else ""))
@@ -171,10 +178,17 @@ def _result(request: RankingRequest, questions: Mapping[str, tuple[RankingTable,
             raise RankingUnavailable(f"no answer for question {wire_id}")
         if getattr(answer, "type", None) != "score":
             raise RankingUnavailable(f"question {wire_id} was answered as {getattr(answer, 'type', None)!r}, not score")
-        probabilities = answer.probabilities
-        judgement = Judgement(tuple(float(probabilities.get(str(level), 0.0)) for level in range(len(table.grades))))
+        try:
+            probabilities = answer.probabilities
+            if not isinstance(probabilities, Mapping):
+                raise TypeError("probabilities is not a mapping")
+            judgement = Judgement(
+                tuple(float(probabilities.get(str(level), 0.0)) for level in range(len(table.grades))))
+            score = float(answer.score)
+        except (AttributeError, TypeError, ValueError) as e:
+            raise RankingUnavailable(f"question {wire_id} has a malformed answer: {type(e).__name__}") from e
         judgements[table.key][item.key] = judgement
-        scores[wire_id] = float(getattr(answer, "score", judgement.expected))
+        scores[wire_id] = score
     result = RankingResult.of(judgements)
     check_result(request, result)
     return result, scores
@@ -190,15 +204,29 @@ def _input_tokens(response: Any) -> Optional[int]:
 def _bill(tokens: Optional[int]) -> None:
     """Meter the input tokens on the ledger in scope; a gap (no usage, no ledger) is a rate-limited warning."""
     if tokens is None:
-        if _USAGE_WARNING.due():
+        if _NO_USAGE_WARNING.due():
             logger.warning("[ChainRanker] response carried no usage; tokens unbilled")
         return
     ledger = current_ledger()
     if ledger is None:
-        if _USAGE_WARNING.due():
+        if _NO_LEDGER_WARNING.due():
             logger.warning(f"[ChainRanker] no billing scope; {tokens} input tokens unbilled")
         return
     ledger.add(_MODEL, prompt_tokens=tokens)
+
+
+def _log_failure(user_id: str, reason: str, error: BaseException) -> None:
+    """One line per failed call. An API error, a timeout or a transport error is an outage and a warning; anything
+    else is a defect of ours inside the call (a malformed question) and is logged as an error with its traceback. A
+    timeout drops the response, so the call may have been charged while nothing is billed."""
+    who = user_id[:8]
+    if isinstance(error, (asyncio.TimeoutError, *TIMEOUT_ERRORS)):
+        logger.warning(f"[ChainRanker] decisions call timed out for user {who}: {reason}; the call may have been "
+                       f"charged but was not billed (the response is dropped)")
+    elif isinstance(getattr(error, "status_code", None), int) or isinstance(error, (httpx.HTTPError, OSError, *TIMEOUT_ERRORS, *NETWORK_ERRORS)):
+        logger.warning(f"[ChainRanker] decisions call failed for user {who}: {reason}")
+    else:
+        logger.error(f"[ChainRanker] decisions call failed for user {who} on our side: {reason}", exc_info=error)
 
 
 def _describe(error: BaseException) -> str:
