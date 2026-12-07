@@ -22,7 +22,7 @@ ASK_LOG_DESCRIPTION: Final[str] = (
     "on\"; this tool only adds one. The project's fold removes each entry once the conversation shows it answered or "
     "no longer needed; you never remove one.\n\n"
     "Record an entry in the same turn you ask:\n"
-    "- when your reply puts a question to the owner and are waiting on;\n"
+    "- when your reply puts a question to the owner whose answer you will wait on;\n"
     "- when you start a call whose result arrives after this turn, such as a task handed to a worker, a deep "
     "research, a video, or any other call that answers later.\n\n"
     "Record one entry per thing asked. Do not record again an entry that is already listed, even when you ask again: the listed entry already carries the why, and the fold sweeps it once. "
