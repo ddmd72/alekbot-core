@@ -92,3 +92,10 @@ def test_the_test_kit_moves_service_keywords_into_the_bundle_and_keeps_the_rest(
     assert set(kwargs) == {"coordinator", "services"} and kwargs["coordinator"] is coordinator
     assert kwargs["services"].session_store is session_store
     assert kwargs["services"].drive_notes_enabled is True and kwargs["services"].biographical_context_service is None
+
+
+def test_the_project_pilot_engine_reaches_the_bundle(container):  # noqa: F811
+    pilot = object()
+    container.playbook_pilot = pilot
+
+    assert container.agent_services().playbook_pilot is pilot
