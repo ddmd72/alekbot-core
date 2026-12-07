@@ -593,7 +593,11 @@ sent, the frame is re-sent by every later request of the generation: the model r
 prefix changing; the consolidation rule names the continuation as part of the same discarded event. What
 the model reads besides is a `TurnEvent` (`src/domain/turn_event.py`): the keyed header of
 `project_draft_event_texts.render_event_header`, then the change lines and the owner's reply in English outside the key,
-appended by `SmartResponseAgent._with_turn_event` to the request only, never stored. The run is not interactive, so no
+appended by `SmartResponseAgent._with_turn_event` to the request only, never stored. The owner has already read code's
+receipt of the save or the command (or its refusal) by the time the run answers, so the header makes the answer a
+follow-up to it: it opens with a short marker in the conversation's language (the equivalent of "Update:"), does not
+repeat the receipt, and says what the change or the refusal means for the project's work; a refused save's header
+claims no approval. The run is not interactive, so no
 proposal tool is offered in it (the event approves nothing new); it has the write tools of a reminder run. A done model
 switch posts `PROJECT_MODEL_FROM_NOW` before the run (`claim_model_notice`), since the run is the first on the new
 model. Cost: one Smart turn per such press, at the project's tier (the first read on a switched model moves from the

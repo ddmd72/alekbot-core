@@ -88,7 +88,7 @@ async def test_an_owner_text_runs_in_the_projects_workroom():
     [run] = world.notifications.runs
     assert run.kwargs["project_slug"] == SLUG and "channel_id_override" not in run.kwargs
     assert run.kwargs["turn_event"].lines == ("Project garden-shed: the drafted Brief text is saved, in force from "
-                                              "this turn on.",)
+                                              "now on.",)
 
 
 async def test_a_redelivery_or_the_same_outcome_queued_again_runs_nothing():

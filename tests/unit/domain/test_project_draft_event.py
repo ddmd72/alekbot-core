@@ -53,11 +53,11 @@ def test_only_a_final_refusal_gets_its_turn(reason, told):
      "Module catalogue:kind=tools is removed from project garden-shed; its files stay as plain files and its sections "
      "leave the state at the next fold."),
     (ProjectDraftKind.MODEL, True, False,
-     "Project garden-shed runs on openai · eco · low instead of claude · balanced · medium, from this turn on."),
+     "Project garden-shed runs on openai · eco · low instead of claude · balanced · medium, from now on."),
     (ProjectDraftKind.BRIEF, True, False,
-     "Project garden-shed: the drafted Brief text is saved, in force from this turn on."),
+     "Project garden-shed: the drafted Brief text is saved, in force from now on."),
     (ProjectDraftKind.RULES, True, False,
-     "Project garden-shed: the drafted rules text is saved, in force from this turn on."),
+     "Project garden-shed: the drafted rules text is saved, in force from now on."),
     (ProjectDraftKind.UNBIND, True, False, "The unbind proposal of project garden-shed was saved."),
     (ProjectDraftKind.RENAME, True, False,
      "Project garden-shed is now called Garden shed; its other names: shed. Its id, files and channel are unchanged."),
@@ -112,9 +112,10 @@ def test_the_frame_is_a_bare_system_line_naming_the_press():
 def test_the_header_explains_the_press_then_says_what_to_do_for_its_result_and_its_limits():
     done = render_event_header(ProjectDraftKind.ATTACH, SLUG, "ab12", DraftEventResult.DONE)
     refused = render_event_header(ProjectDraftKind.ATTACH, SLUG, "ab12", DraftEventResult.REFUSED)
-    assert done.startswith("This note is about project garden-shed. The owner has just pressed Save on proposal ab12, "
-                           "the module you proposed to add, and code has already carried out his choice")
-    assert "take the next step the two of you agreed before the press" in done
+    assert done.startswith("This note is about project garden-shed. The owner has just saved proposal ab12, "
+                           "the module you proposed to add, by its button or by `$project save`, and code has already "
+                           "carried out his choice")
+    assert "take the next step the two of you agreed before his save" in done
     assert "nothing changed" not in done
     assert "The save was refused and nothing changed" in refused and "never present the change as made" in refused
     for header in (done, refused):

@@ -52,7 +52,7 @@ def test_the_header_of_a_commands_turn_names_the_command_and_no_proposal():
     assert "His command made this one change and nothing more." in header
     assert "proposal n1" not in header and "pressed Save" not in header
     pressed = render_event_header(ProjectDraftKind.ATTACH, SLUG, "n1", DraftEventResult.DONE)
-    assert "pressed Save on proposal n1" in pressed
+    assert "saved proposal n1" in pressed
 
 
 # ------------------------------------------------------------------------------------------------ `$project mode`
