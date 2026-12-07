@@ -503,3 +503,170 @@ class TestSelectorHistory:
         pilot = _pilot(history_reader=reader).with_selector(selector)
         await pilot.select(await _begin(pilot), "now", account_id=None)
         assert selector.calls[0]["history"] == [PlaybookHistoryTurn("w", "a")]
+
+
+# -- the ranked path (chain ranking, PROJECT_PLAYBOOK_RANKING) ---------------------------------------------------------
+
+import functools  # noqa: E402
+import logging  # noqa: E402
+
+from src.adapters.filesystem_moment_playbook_loader import MOMENT_PLAYBOOK_PACKAGE_ROOT, load_moment_files  # noqa: E402
+from src.domain.chain_selection import TURN_START_INPUT, ChainSelection  # noqa: E402
+from src.domain.moment_cut import Contour, cut  # noqa: E402
+from src.domain.moment_index import MOMENT_EVENT_POINTERS, moment_tree  # noqa: E402
+from src.domain.moment_playbook import load_moment_playbook  # noqa: E402
+from src.domain.moment_pointer import render_moment_pointers  # noqa: E402
+from src.domain.moment_vocabulary import ContourType  # noqa: E402
+from src.domain.ranking import ConversationTurn  # noqa: E402
+from src.domain.playbook import PlaybookHistoryTurn  # noqa: E402
+
+_FILES, _UPDATED = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
+MOMENT_TREE = moment_tree(_FILES, _UPDATED)
+MOMENTS = load_moment_playbook(_FILES)
+SHED = Contour(("Garden shed",), ContourType.GOAL)
+OWNER_MESSAGE = "The roofing felt is ordered, 10 m²."
+PURPOSE = "A dry garden shed, standing and locking by June."
+WORKER_EVENT = "playbook/events/worker-result.md"
+
+
+def _chains(contour: Contour = SHED):
+    return cut(MOMENTS, "moments", [contour], TURN_START_INPUT)
+
+
+class Ranker:
+    """A scripted ranker: answers with `answer` (or raises it), every keyword call recorded."""
+
+    def __init__(self, answer: Any = None) -> None:
+        self.answer = answer if answer is not None else ChainSelection(chains=_chains()[:2])
+        self.calls: List[Dict[str, Any]] = []
+
+    async def __call__(self, **kwargs: Any) -> ChainSelection:
+        self.calls.append(kwargs)
+        if isinstance(self.answer, BaseException):
+            raise self.answer
+        return self.answer
+
+
+def _ranked(ranker=None, **kw) -> PlaybookPilot:
+    kw.setdefault("clock", lambda: NOW)
+    kw.setdefault("event_pointers", MOMENT_EVENT_POINTERS)
+    return PlaybookPilot(MOMENT_TREE, ranker=ranker or Ranker(),
+                         slicer=functools.partial(moment_tree, _FILES, _UPDATED), **kw)
+
+
+async def _begin_ranked(pilot, *, title="Garden shed", description=PURPOSE, project_type="goal",
+                        slug=SLUG, owner=True, origin="chat") -> PlaybookTrace:
+    return await pilot.begin(user_id=USER, slug=slug, project_type=project_type, generation=1, run_origin=origin,
+                             owner_turn=owner, title=title, description=description)
+
+
+class TestRankedSelect:
+    async def test_the_chosen_chains_ride_the_note_as_chain_lines(self):
+        ranker = Ranker()
+        pilot = _ranked(ranker)
+        trace = await _begin_ranked(pilot)
+        chosen = await pilot.select(trace, OWNER_MESSAGE, account_id="acc-1")
+        assert chosen == list(ranker.answer.paths) == trace.note_pointers
+        assert trace.selected == {"playbook/moments/": chosen}
+        assert trace.note_block == render_moment_pointers(ranker.answer.chains, TURN_START_INPUT)
+        assert pilot.note_pointer_block(trace) == trace.note_block and "Garden shed" in trace.note_block
+        assert pilot.ranked and trace.selector_failures == []
+
+    async def test_the_ranker_is_called_with_the_titled_contour_its_purpose_and_the_message(self):
+        ranker = Ranker()
+        pilot = _ranked(ranker)
+        trace = await _begin_ranked(pilot)
+        await pilot.select(trace, OWNER_MESSAGE, account_id="acc-1")
+        (call,) = ranker.calls
+        assert call["contours"] == [SHED] and call["purposes"] == {("Garden shed",): PURPOSE}
+        assert (call["owner_message"], call["user_id"], call["account_id"]) == (OWNER_MESSAGE, USER, "acc-1")
+
+    async def test_without_a_title_the_slug_names_the_contour_and_without_a_description_the_type_alone_ranks(self, caplog):
+        ranker = Ranker(ChainSelection())
+        pilot = _ranked(ranker)
+        with caplog.at_level(logging.INFO):
+            for _ in range(2):
+                trace = await _begin_ranked(pilot, title=None, description=None, project_type="area", slug="car")
+                await pilot.select(trace, OWNER_MESSAGE, account_id=None)
+        assert ranker.calls[0]["contours"] == [Contour(("car",), ContourType.AREA)]
+        assert ranker.calls[0]["purposes"] == {} and ranker.calls[0]["account_id"] == ""
+        assert len([r for r in caplog.records if "no description project=car" in r.getMessage()]) == 1
+
+    async def test_a_work_project_is_ranked_like_any_other(self):
+        work = Contour(("Roof job",), ContourType.WORK)
+        ranker = Ranker(ChainSelection(chains=_chains(work)))
+        pilot = _ranked(ranker)
+        trace = await _begin_ranked(pilot, title="Roof job", project_type="work")
+        await pilot.select(trace, OWNER_MESSAGE, account_id="a")
+        assert ranker.calls[0]["contours"] == [work]
+        assert len(_chains(work)) == 3 and len(trace.note_pointers) == 3
+        assert not any("step-reported" in p or "check-reported" in p for p in trace.note_pointers)
+
+    async def test_the_pointer_filter_drops_a_chains_line_and_path(self):
+        ranker = Ranker()
+        dropped = ranker.answer.paths[0]
+        pilot = _ranked(ranker, pointer_filter=lambda trace, path: path != dropped)
+        trace = await _begin_ranked(pilot)
+        chosen = await pilot.select(trace, OWNER_MESSAGE, account_id="a")
+        assert dropped not in chosen and trace.filtered == [dropped]
+        assert trace.note_block == render_moment_pointers(
+            [c for c in ranker.answer.chains if c.moment.path != dropped], TURN_START_INPUT)
+
+    @pytest.mark.parametrize("answer", [RuntimeError("down"), ChainSelection(unavailable="timeout")])
+    async def test_a_failed_ranking_chooses_nothing(self, answer):
+        pilot = _ranked(Ranker(answer))
+        trace = await _begin_ranked(pilot)
+        assert await pilot.select(trace, OWNER_MESSAGE, account_id="a") == []
+        assert (trace.selector_failures, trace.note_pointers, trace.note_block) == (["ranking"], [], "")
+
+    async def test_a_background_run_ranks_nothing(self):
+        ranker = Ranker()
+        pilot = _ranked(ranker)
+        assert await pilot.select(await _begin_ranked(pilot, owner=False), "x", account_id="a") == []
+        assert ranker.calls == []
+
+    async def test_a_type_outside_the_contour_types_ranks_nothing(self):
+        ranker = Ranker()
+        pilot = _ranked(ranker)
+        trace = await _begin_ranked(pilot, project_type="unknown")
+        assert await pilot.select(trace, OWNER_MESSAGE, account_id="a") == []
+        assert ranker.calls == [] and pilot.served_playbook(trace) is None
+
+    async def test_history_maps_the_generations_turns_and_falls_back_to_the_last_reply(self):
+        async def reader(user_id, slug):
+            return [PlaybookHistoryTurn("Felt or shingles?", "Felt."), PlaybookHistoryTurn("", "The felt is due.")]
+        ranker = Ranker(ChainSelection())
+        pilot = _ranked(ranker, history_reader=reader)
+        await pilot.select(await _begin_ranked(pilot), OWNER_MESSAGE, account_id="a")
+        assert ranker.calls[0]["history"] == [ConversationTurn("Felt or shingles?", "Felt."),
+                                              ConversationTurn("", "The felt is due.")]
+        bare = Ranker(ChainSelection())
+        pilot = _ranked(bare)
+        trace = await _begin_ranked(pilot)
+        await pilot.select(trace, OWNER_MESSAGE, account_id="a")
+        assert bare.calls[0]["history"] == []
+        await pilot.commit(trace, "Ordered felt.")
+        await pilot.select(await _begin_ranked(pilot), OWNER_MESSAGE, account_id="a")
+        assert bare.calls[1]["history"] == [ConversationTurn("", "Ordered felt.")]
+
+    async def test_with_selector_keeps_the_ranker_and_the_slicer(self):
+        ranker = Ranker()
+        copy = _ranked(ranker).with_selector(None)
+        trace = await _begin_ranked(copy)
+        await copy.select(trace, OWNER_MESSAGE, account_id="a")
+        assert copy.ranked and ranker.calls and copy.served_playbook(trace) is not None
+
+    async def test_served_playbook_is_the_slice_of_the_traces_type(self):
+        pilot = _ranked()
+        goal = pilot.served_playbook(await _begin_ranked(pilot))
+        area = pilot.served_playbook(await _begin_ranked(pilot, project_type="area"))
+        assert goal.files.keys() == moment_tree(_FILES, _UPDATED, [SHED]).files.keys()
+        assert goal.files.keys() != area.files.keys() and WORKER_EVENT in goal.files
+        assert PlaybookPilot(MOMENT_TREE, event_pointers=MOMENT_EVENT_POINTERS).served_playbook(await _begin_ranked(pilot)) is None
+
+    async def test_event_pointers_to_events_place_their_entries(self):
+        pilot = _ranked()
+        trace = await _begin_ranked(pilot, owner=False, origin=WORKER_RESULT_RUN_ORIGIN)
+        assert trace.event_pointers == list(MOMENT_EVENT_POINTERS[PlaybookEvent.WORKER_RESULT])
+        placement = await pilot.place(_handler(MOMENT_TREE), USER, SLUG, 1, trace.event_pointers, trace)
+        assert [p for p, _ in placement.placed] == trace.event_pointers

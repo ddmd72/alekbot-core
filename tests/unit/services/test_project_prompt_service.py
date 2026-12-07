@@ -349,3 +349,22 @@ async def test_the_nonce_is_never_the_projects_key_and_changes_with_the_generati
 def test_a_service_with_neither_a_key_nor_a_nonce_source_is_refused():
     with pytest.raises(ValueError):
         ProjectPromptService(FirestoreProjectStore(EvalDb(), "eval_projects"), InMemoryWorkspaceStore())
+
+
+async def test_the_context_carries_the_records_title_and_description_and_a_change_shows_at_the_next_load(world):
+    await world.store.set_names("u1", SLUG, "Garden shed", [], expected_title=None, expected_aliases=[],
+                                description="A dry garden shed, standing and locking by June.",
+                                expected_description=None)
+    first = await world.service.load("u1", SLUG)          # the rebuilt branch
+    assert (first.title, first.description) == ("Garden shed", "A dry garden shed, standing and locking by June.")
+    await world.store.set_names("u1", SLUG, "Garden shed", [], expected_title="Garden shed", expected_aliases=[],
+                                description="A dry garden shed, locking by July.",
+                                expected_description="A dry garden shed, standing and locking by June.")
+    second = await world.service.load("u1", SLUG)          # the cached-block branch, same generation
+    assert second.block is first.block and second.stamp == first.stamp
+    assert second.description == "A dry garden shed, locking by July."
+
+
+async def test_a_project_without_names_has_none(world):
+    ctx = await world.service.load("u1", SLUG)
+    assert (ctx.title, ctx.description) == (None, None)

@@ -164,3 +164,69 @@ class TestHistoryReader:
         from src.composition.playbook_pilot_setup import project_history_reader
         _, sessions = await self._world()
         assert await project_history_reader(sessions)("u1", "missing") == []
+
+
+# -- the ranking mode (PROJECT_PLAYBOOK_RANKING) -------------------------------------------------------------------------
+
+RANKING_KNOB = "PROJECT_PLAYBOOK_RANKING"
+
+
+@pytest.mark.parametrize("value, enabled", [
+    (None, False), ("", False), ("0", False), ("off", False), ("2", False),
+    ("1", True), ("true", True), (" YES ", True), ("On", True),
+])
+def test_the_ranking_knob_is_off_unless_set_to_a_true_word(monkeypatch, value, enabled):
+    from src.infrastructure.project_flags import playbook_ranking_enabled
+    monkeypatch.delenv(RANKING_KNOB, raising=False)
+    if value is not None:
+        monkeypatch.setenv(RANKING_KNOB, value)
+    assert playbook_ranking_enabled() is enabled
+
+
+class TestInstallRanked:
+    @staticmethod
+    def _container():
+        return SimpleNamespace(workspace_service=WorkspaceService(InMemoryWorkspaceStore()), playbook_pilot=None,
+                               prompt_content_store=None)
+
+    async def test_on_installs_a_ranked_pilot_and_a_workspace_serving_the_moment_tree(self, monkeypatch):
+        monkeypatch.setenv(KNOB, "1")
+        monkeypatch.setenv(RANKING_KNOB, "1")
+        container = self._container()
+        bundle = install_playbook_pilot(container, STUB, gemini_api_key="test-key")
+        assert bundle.pilot.ranked and container.playbook_pilot is bundle.pilot
+        assert "playbook/moments/index.md" in bundle.playbook.files and "playbook/events/after-fold.md" in bundle.playbook.files
+        result = await container.workspace_service.run(
+            WorkspaceCall(user_id="usr-1", origin="chat", fire_key=None, playbook=True), "view",
+            {"path": "playbook/events/after-fold.md"})
+        assert "The first turn after a fold" in result.text
+
+    def test_a_ranked_pilot_builds_no_selector_for_a_user(self, monkeypatch):
+        monkeypatch.setenv(KNOB, "1")
+        monkeypatch.setenv(RANKING_KNOB, "1")
+        bundle = install_playbook_pilot(self._container(), STUB, gemini_api_key="test-key")
+
+        class NoBuild:
+            def build(self, *args):
+                raise AssertionError("a selector agent was built")
+
+        assert user_playbook_pilot(bundle.pilot, NoBuild(), object(), _Builder(), "usr-1", AgentRuntime()) is bundle.pilot
+
+    def test_on_with_an_empty_key_fails_startup(self, monkeypatch):
+        monkeypatch.setenv(KNOB, "1")
+        monkeypatch.setenv(RANKING_KNOB, "1")
+        container = self._container()
+        with pytest.raises(ValueError):
+            install_playbook_pilot(container, STUB, gemini_api_key="")
+        assert container.playbook_pilot is None
+
+    def test_the_ranking_knob_alone_does_nothing_without_the_pilot(self, monkeypatch):
+        monkeypatch.delenv(KNOB, raising=False)
+        monkeypatch.setenv(RANKING_KNOB, "1")
+        assert install_playbook_pilot(self._container(), STUB, gemini_api_key="test-key") is None
+
+    def test_off_keeps_the_selector_pilot(self, monkeypatch):
+        monkeypatch.setenv(KNOB, "1")
+        monkeypatch.delenv(RANKING_KNOB, raising=False)
+        bundle = install_playbook_pilot(self._container(), STUB, gemini_api_key="test-key")
+        assert not bundle.pilot.ranked and bundle.playbook.get("playbook/goal/stub-goal.md") is not None

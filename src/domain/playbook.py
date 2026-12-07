@@ -237,7 +237,10 @@ class PlaybookTrace:
     the TurnEvent header (or its header-only part); `guidance` one (intent, pointed paths) pair per delegated result that
     carried the field; `filtered` the paths the harness's `pointer_filter` switched off; `placed` the paths whose bodies
     this turn placed; `already_placed` the pointed paths whose bodies an earlier turn of the generation had placed;
-    `committed` whether the turn succeeded (its placements entered the generation's ledger)."""
+    `committed` whether the turn succeeded (its placements entered the generation's ledger); `note_block` the turn
+    note's pointer text when the chain ranker chose (empty: the note renders `note_pointers` as before); `title` and
+    `description` the project's owner-saved title and one-line purpose, read fresh from the record each turn, which name
+    and describe its contour to the ranker (None: the owner saved none)."""
     at: datetime
     user_id: str
     slug: str
@@ -258,3 +261,6 @@ class PlaybookTrace:
     ended: bool = False
     # The (path, sha256) pairs this turn placed, entered into the generation's ledger only on success.
     pending: List[Tuple[str, str]] = field(default_factory=list, repr=False)
+    note_block: str = ""
+    title: Optional[str] = None
+    description: Optional[str] = None

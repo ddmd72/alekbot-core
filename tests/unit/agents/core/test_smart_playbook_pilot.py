@@ -294,3 +294,107 @@ async def test_the_main_chat_never_runs_the_pilot():
     assert response.status == AgentStatus.SUCCESS
     assert world.traces == [] and world.selector.calls == []
     assert [c["agent_type"] for c in world.process.builders[0].calls] == ["smart"]
+
+
+# -- a ranked pilot (PROJECT_PLAYBOOK_RANKING): chain pointers, the title and purpose, the project's slice ----------------
+
+import functools  # noqa: E402
+
+from src.adapters.filesystem_moment_playbook_loader import MOMENT_PLAYBOOK_PACKAGE_ROOT, load_moment_files  # noqa: E402
+from src.domain.chain_selection import TURN_START_INPUT, ChainSelection  # noqa: E402
+from src.domain.moment_cut import Contour, cut  # noqa: E402
+from src.domain.moment_index import MOMENT_EVENT_POINTERS, moment_tree  # noqa: E402
+from src.domain.moment_playbook import load_moment_playbook  # noqa: E402
+from src.domain.moment_pointer import render_moment_pointers  # noqa: E402
+from src.domain.moment_vocabulary import ContourType  # noqa: E402
+
+_FILES, _UPDATED = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
+MOMENT_TREE = moment_tree(_FILES, _UPDATED)
+_SHED = Contour(("Garden shed",), ContourType.GOAL)
+SHED_CHAINS = cut(load_moment_playbook(_FILES), "moments", [_SHED], TURN_START_INPUT)
+SHED_PURPOSE = "A dry garden shed, standing and locking by June."
+AREA_ONLY = "playbook/moments/check-reported_by_owner-message_for_area.md"
+
+
+class _Ranker:
+    def __init__(self, chains) -> None:
+        self.chains, self.calls = tuple(chains), []
+
+    async def __call__(self, **kwargs: Any) -> ChainSelection:
+        self.calls.append(kwargs)
+        return ChainSelection(chains=self.chains)
+
+
+class _RecordingWorkspace(WorkspaceService):
+    """The real workspace service that remembers the calls it was given (the slice Smart handed the handler)."""
+    def __init__(self, store) -> None:
+        super().__init__(store)
+        self.calls: List[Any] = []
+
+    def with_playbook(self, playbook):
+        served = _RecordingWorkspace(self._store)
+        served._playbook = playbook
+        return served
+
+    async def run(self, call, command, args):
+        self.calls.append(call)
+        return await super().run(call, command, args)
+
+
+class _RankedProcess(_PilotProcess):
+    def smart(self, llm) -> SmartResponseAgent:
+        w = self.world
+        self.workspace = _RecordingWorkspace(w.workspace).with_playbook(MOMENT_TREE)
+        return smart_rig(
+            llm, user_id=USER, prompt_builder=AccountPromptBuilder(w.account), session_store=w.reader,
+            resolver=Resolver(llm, w.provider, w.model, w.capabilities), user_timezone=w.zone,
+            coordinator=_Specialist(), repository=_Facts(w.account), skill_service=_Skills(w.account),
+            project_texts=_ProjectTexts(), project_management=_NoPlace(), long_turn_registry=_NoJobs(),
+            project_prompts=self.prompts, turn_key_source=lambda: KEY, playbook_pilot=self.pilot,
+            workspace_service=self.workspace)
+
+
+class _RankedWorld(_PilotWorld):
+    def __init__(self, ranker: _Ranker) -> None:
+        super().__init__(_Selector([]))
+        self.ranker = ranker
+        self.pilot = PlaybookPilot(MOMENT_TREE, ranker=ranker, trace_sink=self.traces.append,
+                                   slicer=functools.partial(moment_tree, _FILES, _UPDATED),
+                                   event_pointers=MOMENT_EVENT_POINTERS)
+        self.process = _RankedProcess(self, self.pilot)
+
+    async def create(self) -> "_RankedWorld":
+        await super().create()
+        await self.store.set_names(USER, SLUG, "Garden shed", [], expected_title=None, expected_aliases=[],
+                                   description=SHED_PURPOSE, expected_description=None)
+        return self
+
+
+class TestRankedTurn:
+    async def test_the_note_carries_the_chain_lines_naming_the_project_by_its_title(self):
+        ranker = _Ranker(SHED_CHAINS[:2])
+        world = await _RankedWorld(ranker).create()
+        request = await world.owner_turn(OWN[0])
+        block = render_moment_pointers(ranker.chains, TURN_START_INPUT)
+        assert block in _carried(request) and "Garden shed" in block and "<system_note" in _carried(request)
+        assert _viewed(request) == [c.moment.path for c in ranker.chains]
+        assert all(r for r in _results(request))
+
+    async def test_the_ranker_gets_the_titled_contour_and_the_purpose_from_the_record(self):
+        world = await _RankedWorld(_Ranker([])).create()
+        await world.owner_turn(OWN[0])
+        (call,) = world.ranker.calls
+        assert call["contours"] == [_SHED] and call["purposes"] == {("Garden shed",): SHED_PURPOSE}
+        assert call["owner_message"] == OWN[0] and call["account_id"] == ACCOUNT
+        assert (world.traces[0].title, world.traces[0].description) == ("Garden shed", SHED_PURPOSE)
+
+    async def test_the_workspace_refuses_a_moment_outside_the_projects_slice(self):
+        world = await _RankedWorld(_Ranker(SHED_CHAINS[:1])).create()
+        await world.owner_turn(OWN[0])
+        workspace = world.process.workspace
+        call = next(c for c in workspace.calls if c.playbook_tree is not None)
+        assert AREA_ONLY not in call.playbook_tree.files and AREA_ONLY in MOMENT_TREE.files
+        refused = await workspace.run(call, "view", {"path": AREA_ONLY})
+        assert refused.failed
+        served = await workspace.run(call, "view", {"path": SHED_CHAINS[0].moment.path})
+        assert not served.failed
