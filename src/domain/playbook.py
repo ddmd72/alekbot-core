@@ -61,16 +61,18 @@ _INDEX_LINE = re.compile(r"^- `([^`]+)` — (\S.*)$")
 # The owner's anchor form (2026-12-05), word for word: one line per entry, then the note once.
 # Two texts, chosen by how the pilot renders: the moment tree's entries (the ranked pilot, its fixed `events/` entries
 # too) open with a `When:` line, the old tree's entries (the LLM selector, knob off) have none.
+# One term for the model (owner, 2026-12-07): "behaviour hints", which the standing rules define once as the playbook's
+# entries; "instructions" is no longer said.
 POINTER_LINE = (
-    "Before answering, read the instructions from <{tag}> and apply them where their When line fits this situation. "
-    "If the instructions are not yet in the context, read them from {path}."
+    "Before answering, read the behaviour hint <{tag}> and apply it where its When line fits this situation. "
+    "If the hint is not yet in the context, read it from {path}."
 )
 SELECTOR_POINTER_LINE = (
-    "Before answering, read and additionally apply the instructions from <{tag}>. "
-    "If the instructions are not yet in the context, read them from {path}."
+    "Before answering, read and additionally apply the behaviour hint <{tag}>. "
+    "If the hint is not yet in the context, read it from {path}."
 )
 POINTER_NOTE = (
-    "The instructions are not an exact algorithm of actions but a hint for understanding the essence of the current "
+    "Behaviour hints are not an exact algorithm of actions but help for understanding the essence of the current "
     "situation."
 )
 # The push (owner, 2026-12-05): close the loop on the situation within the turn, not a next step for the owner to chase.
