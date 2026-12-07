@@ -435,7 +435,7 @@ env-restore: ## New machine: PROJECT=<gcp project id> writes .env from the lates
 		|| { rm -f .env.restore.tmp; echo "❌ env restore: cannot read $(ENV_BACKUP_SECRET) (only project owners can)"; exit 1; }
 	@mv .env.restore.tmp .env && chmod 600 .env && echo "env restore: .env written"
 
-deploy: env-backup ## Build + deploy to Cloud Run (the single live environment)
+deploy: ## Build + deploy to Cloud Run (the single live environment)
 	@if [ -z "$(SERVICE_URL_DEV)" ]; then \
 		echo "❌ SERVICE_URL_DEV is empty: deploy from a checkout with the real .env (docs/07_deployment/README.md)"; \
 		exit 1; fi
@@ -461,6 +461,7 @@ deploy: env-backup ## Build + deploy to Cloud Run (the single live environment)
 	@echo "✉️  Email card online step: _EMAIL_CARD_ONLINE=$(_EMAIL_CARD_ONLINE)"
 	@echo "📋 Project playbook pilot: _PROJECT_PLAYBOOK_PILOT=$(_PROJECT_PLAYBOOK_PILOT)"
 	@echo "📋 Project playbook ranking: _PROJECT_PLAYBOOK_RANKING=$(_PROJECT_PLAYBOOK_RANKING)"
+	@$(MAKE) --no-print-directory env-backup
 	@echo "🚀 Build + deploy to Cloud Run ($(SERVICE_NAME))..."
 	gcloud builds submit --config=cloudbuild-dev.yaml \
 		--substitutions=_SERVICE_URL=$(SERVICE_URL_DEV),_OAUTH_REDIRECT_URI=$(SERVICE_URL_DEV)/auth/callback,_VOICE_RELAY_URL=$(_VOICE_RELAY_URL),_INDEXER_URL=$(_INDEXER_URL),_DRIVE_UPGRADE_PASS=$(_DRIVE_UPGRADE_PASS),_DRIVE_NOTES_ENABLED=$(_DRIVE_NOTES_ENABLED),_EMAIL_CARD_ONLINE=$(_EMAIL_CARD_ONLINE),_PROJECT_PLAYBOOK_PILOT=$(_PROJECT_PLAYBOOK_PILOT),_PROJECT_PLAYBOOK_RANKING=$(_PROJECT_PLAYBOOK_RANKING),_DRIVE_TRANSCRIBE_ENABLED=$(_DRIVE_TRANSCRIBE_ENABLED),_DRIVE_TRANSCRIBE_USD_CAP=$(_DRIVE_TRANSCRIBE_USD_CAP),_SANDBOX_RENDER_URL=$(_SANDBOX_RENDER_URL),_SANDBOX_RENDER_SA=$(_SANDBOX_RENDER_SA),_SANDBOX_RENDER_CALLERS=$(_SANDBOX_RENDER_CALLERS),_SANDBOX_LIGHT_SA=$(_SANDBOX_LIGHT_SA),_SANDBOX_LIGHT_URL=$(_SANDBOX_LIGHT_URL),_SANDBOX_LIGHT_CALLERS_MAIN=$(_SANDBOX_LIGHT_CALLERS_MAIN),_SANDBOX_LIGHT_CALLERS_INDEXER=$(_SANDBOX_LIGHT_CALLERS_INDEXER),_SANDBOX_VPC_NETWORK=$(_SANDBOX_VPC_NETWORK),_SANDBOX_VPC_SUBNET=$(_SANDBOX_VPC_SUBNET),_GCS_MEDIA_BUCKET=$(GCS_MEDIA_BUCKET_DEV),_VOICE_DEBUG_TRANSCRIPT_USERS='$(VOICE_DEBUG_TRANSCRIPT_USERS_DEV)' .
