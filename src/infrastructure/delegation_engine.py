@@ -82,8 +82,10 @@ DELEGATE_TOOL_NAME = "delegate_to_specialist"
 # A tool the calling agent serves itself (e.g. Smart's use_skill) — never goes to the coordinator.
 LocalToolHandler = Callable[[ToolCall], Awaitable[ToolResult]]
 # The caller's hook on each tool result of a batch whose results go back to the model (the project pilot): the
-# result's guidance field (None: none) and the messages to append after the batch's tool turn (a synthetic placement).
-ResultGuidance = Callable[[ToolCall, ToolResult], Awaitable[Tuple[Optional[str], List[Message]]]]
+# result's guidance field (None: none) and the notes for this run only, each appended as a text part of the user
+# message that carries the batch's results (`_append_user_note`): a text part is never stored (it is not tool
+# activity), so what a note carries rides only this run.
+ResultGuidance = Callable[[ToolCall, ToolResult], Awaitable[Tuple[Optional[str], List[str]]]]
 
 
 @dataclass
@@ -467,7 +469,7 @@ class DelegationEngine:
         """Run the delegation loop, wrapped in a ``delegation.loop`` tracing span.
 
         ``result_guidance``: the caller's hook on each tool result fed back to the model (the project pilot's
-        guidance field and its placement); None (every caller but the pilot's Smart) changes nothing.
+        guidance field and its placed bodies as notes); None (every caller but the pilot's Smart) changes nothing.
 
         ``offered_intents``: the intent names the caller's delegate tool offers; an intent name the model calls as a
         top-level tool is told to go through ``delegate_to_specialist`` only when it is in this set (no set, no hint).
@@ -788,7 +790,7 @@ class DelegationEngine:
                     turn + 1, len(response.tool_calls), len(tool_results),
                     calling_agent_id,
                 )
-            follow_up: List[Message] = []
+            notes: List[str] = []
             if result_guidance is not None:
                 # One hook per result, all at once, results in call order: three specialist results of one batch
                 # would otherwise rank one after the other before the next model call. This gather is over hooks,
@@ -819,7 +821,7 @@ class DelegationEngine:
                 guided = []
                 for tr, (guidance, extra) in zip(tool_results, hooked):
                     guided.append(replace(tr, guidance=guidance) if guidance else tr)
-                    follow_up.extend(extra)
+                    notes.extend(extra)
                 tool_results = guided
             if turn_key:
                 hygiene_hits = 0
@@ -841,7 +843,8 @@ class DelegationEngine:
                     for tc, tr in zip(response.tool_calls, tool_results)
                 ]
             history.extend(build_tool_turn(response, turn_entries))
-            history.extend(follow_up)
+            for note in notes:
+                _append_user_note(history, note)
 
         # Max turns exhausted
         logger.warning(

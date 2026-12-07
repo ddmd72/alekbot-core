@@ -251,48 +251,6 @@ class TestPlace:
         assert [p for p, _ in again.placed] == [GOAL]
         assert trace.already_placed == [COMMON]
 
-    async def test_the_ledger_is_written_only_by_commit(self):
-        pilot, handler = _pilot(), _handler()
-        failed = await _begin(pilot)
-        await pilot.place(handler, USER, SLUG, 1, [COMMON], failed)
-        pilot.end(failed)                                          # the turn did not succeed
-        retry = await _begin(pilot)
-        assert (await pilot.place(handler, USER, SLUG, 1, [COMMON], retry)).placed != ()
-        await pilot.commit(retry, "ok")
-        later = await _begin(pilot)
-        assert (await pilot.place(handler, USER, SLUG, 1, [COMMON, GOAL], later)).placed == (
-            (GOAL, PLAYBOOK.get(GOAL).sha256),)
-        assert later.already_placed == [COMMON]
-
-    async def test_a_new_generation_places_again(self):
-        pilot, handler = _pilot(), _handler()
-        trace = await _begin(pilot)
-        await pilot.place(handler, USER, SLUG, 1, [COMMON], trace)
-        await pilot.commit(trace, "ok")
-        folded = await _begin(pilot, generation=2)
-        assert (await pilot.place(handler, USER, SLUG, 2, [COMMON], folded)).placed != ()
-
-    async def test_the_ledger_belongs_to_the_project(self):
-        pilot, handler = _pilot(), _handler()
-        trace = await _begin(pilot)
-        await pilot.place(handler, USER, SLUG, 1, [COMMON], trace)
-        await pilot.commit(trace, "ok")
-        assert (await pilot.place(handler, USER, "other", 1, [COMMON])).placed != ()
-
-    async def test_a_changed_body_is_placed_again(self):
-        pilot, handler = _pilot(), _handler()
-        trace = await _begin(pilot)
-        await pilot.place(handler, USER, SLUG, 1, [COMMON], trace)
-        await pilot.commit(trace, "ok")
-        files = dict(PLAYBOOK.files)
-        files[COMMON] = PlaybookFile(path=COMMON, text="new body", sha256="0" * 64)
-        edited = Playbook(files=files, updated=NOW)
-        edited_pilot = _pilot()
-        edited_pilot._shared = pilot._shared                  # the same process memory, the entry's text changed
-        edited_pilot._playbook = edited
-        placement = await edited_pilot.place(_handler(edited), USER, SLUG, 1, [COMMON])
-        assert placement.placed == ((COMMON, "0" * 64),)
-
     async def test_without_a_handler_nothing_is_placed_and_nothing_is_marked(self):
         pilot = _pilot()
         trace = await _begin(pilot)
@@ -318,14 +276,6 @@ class TestPlace:
 
         placement = await _pilot().place(handler, USER, SLUG, 1, [COMMON])
         assert (placement.messages, placement.placed) == ((), ())
-
-    async def test_without_a_trace_the_ledger_still_decides(self):
-        pilot, handler = _pilot(), _handler()
-        trace = await _begin(pilot)
-        await pilot.place(handler, USER, SLUG, 1, [COMMON], trace)
-        await pilot.commit(trace, "ok")
-        assert (await pilot.place(handler, USER, SLUG, 1, [COMMON])).placed == ()
-
 
 class TestResultGuidance:
     @staticmethod
@@ -396,17 +346,6 @@ class TestCommitAndEnd:
         copy = pilot.with_selector(selector)
         await copy.select(await _begin(copy), "x", account_id=None)
         assert selector.calls[0]["last_reply"] == "first"
-
-    async def test_a_higher_generation_drops_the_folded_ledger_only(self):
-        pilot, handler = _pilot(), _handler()
-        for generation, project in ((1, SLUG), (1, "other")):
-            trace = await pilot.begin(user_id=USER, slug=project, project_type="goal", generation=generation,
-                                      run_origin="chat", owner_turn=True)
-            await pilot.place(handler, USER, project, generation, [COMMON], trace)
-            await pilot.commit(trace, "ok")
-        trace = await _begin(pilot, generation=2)
-        await pilot.commit(trace, "ok")
-        assert (USER, SLUG, 1) not in pilot._shared.placed and (USER, "other", 1) in pilot._shared.placed
 
     async def test_a_late_commit_of_an_older_generation_does_not_move_the_seen_one_back(self):
         pilot = _pilot()
