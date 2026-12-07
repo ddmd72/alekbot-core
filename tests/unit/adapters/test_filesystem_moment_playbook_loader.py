@@ -84,6 +84,8 @@ SHIPPED_EVENTS = {
     "events/specialist-answer.md": "common/events/delegated-result.md",
     "events/after-fold.md": "common/events/after-fold.md",
 }
+# The run-start event cards (owner 2026-12-07): new files with no old body, pinned by name.
+SHIPPED_RUN_START_EVENTS = ("events/project-opened.md", "events/owner-returns.md", "events/many-items.md")
 
 
 def _tree(root, files):
@@ -132,9 +134,11 @@ def test_a_broken_tree_fails_the_load(tmp_path, files):
         load_moment_files(_tree(tmp_path, files))
 
 
-def test_the_shipped_tree_holds_exactly_its_moments_and_the_three_events_with_their_old_bodies():
+def test_the_shipped_tree_holds_exactly_its_moments_the_run_start_events_and_the_three_old_events_with_their_old_bodies():
     files, _ = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
-    assert set(files) == {f"moments/{name}.md" for name in SHIPPED_MOMENTS} | set(SHIPPED_EVENTS)
+    assert set(files) == (
+        {f"moments/{name}.md" for name in SHIPPED_MOMENTS} | set(SHIPPED_EVENTS) | set(SHIPPED_RUN_START_EVENTS)
+    )
     assert all(text.startswith("When: ") for text in files.values())
     for new, old in SHIPPED_EVENTS.items():
         assert files[new].split("\n\n", 1)[1] == (OLD / old).read_text(encoding="utf-8"), new
