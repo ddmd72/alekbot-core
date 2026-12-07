@@ -172,6 +172,21 @@ refuses).
 - A deploy with the switch `off` **freezes in-flight batches**: they stay at the provider with their reservations, and
   their cost is booked when transcription is switched back on.
 
+### Backup of the local `.env`
+
+The whole local `.env` (every key, secrets included) is kept in Secret Manager as the secret `LOCAL_ENV_BACKUP` of the
+project in `GOOGLE_CLOUD_PROJECT`, so a dead machine loses nothing. `.env.example` is the map of what the file holds.
+
+- **When:** `make env-backup` creates the secret if missing, compares the SHA-256 of `.env` with the latest version and adds
+  a version only when they differ (one line: `env backup: unchanged` or `new version N`; the contents are never printed).
+  `make deploy` runs it first and **stops the deploy when the backup fails**: a deploy from a `.env` nobody else has is
+  the risk the backup removes.
+- **Restore on a new machine:** sign in (`gcloud auth login`), then `make env-restore PROJECT=<gcp project id>`. It writes
+  `.env` from the latest version and sets mode 600. It refuses when `.env` exists; `FORCE=1` overwrites it after copying
+  the old file to `.env.bak`.
+- **Who can read it:** only project owners (the secret holds every other secret); grant no one else access to it.
+- A key added to `.env` reaches the backup at the next `make deploy` or `make env-backup`.
+
 ---
 
 ## One-time project setup

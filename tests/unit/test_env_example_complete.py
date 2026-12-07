@@ -19,6 +19,7 @@ _MAKE_NOT_ENV = {
     "MAKE", "CURDIR", "MAKEFLAGS", "SHELL",
     "DRIVE_FIRST_PASS", "DRY_RUN", "EXECUTION", "MAX_USD", "ONLY", "PROVIDER", "REF", "SHARD", "SHARDS",
     "DURATIONS", "SKIP_REPORT_PATH", "ENV_FILE",
+    "PROJECT", "FORCE",  # `make env-restore PROJECT=<id> FORCE=1`
 }
 
 

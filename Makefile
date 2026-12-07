@@ -142,7 +142,7 @@ K ?= 300
 .PHONY: help
 .PHONY: install install-dev clean auth
 .PHONY: test test-unit test-coverage test-integration test-cloud test-g2-offline lint format check
-.PHONY: deploy deploy-indexes
+.PHONY: deploy deploy-indexes env-backup env-restore
 .PHONY: start stop restart
 .PHONY: logs logs-tail logs-tail-clean logs-tail-full logs-perf fetch-logs
 .PHONY: logs-mode-clean logs-mode-full
@@ -410,7 +410,32 @@ ci: lint typecheck test-ci test-integration test-g2-offline ## PR job: lint + my
 # BUILD & DEPLOY
 # ============================================================================
 
-deploy: ## Build + deploy to Cloud Run (the single live environment)
+# Backup of the local .env in Secret Manager (docs/07_deployment/README.md, "Backup of the local .env").
+ENV_BACKUP_SECRET = LOCAL_ENV_BACKUP
+
+env-backup: ## Back up .env to Secret Manager (secret LOCAL_ENV_BACKUP) when it differs from the latest version
+	@if [ ! -f .env ]; then echo "❌ env backup: no .env here"; exit 1; fi
+	@if [ -z "$(PROJECT_ID)" ]; then echo "❌ env backup: GOOGLE_CLOUD_PROJECT is empty in .env"; exit 1; fi
+	@gcloud secrets describe $(ENV_BACKUP_SECRET) --project=$(PROJECT_ID) >/dev/null 2>&1 \
+		|| gcloud secrets create $(ENV_BACKUP_SECRET) --project=$(PROJECT_ID) --replication-policy=automatic >/dev/null \
+		|| { echo "❌ env backup: cannot create secret $(ENV_BACKUP_SECRET)"; exit 1; }
+	@local=$$(shasum -a 256 < .env | cut -d' ' -f1); \
+	remote=$$(gcloud secrets versions access latest --secret=$(ENV_BACKUP_SECRET) --project=$(PROJECT_ID) 2>/dev/null | shasum -a 256 | cut -d' ' -f1); \
+	if [ "$$local" = "$$remote" ]; then echo "env backup: unchanged"; else \
+		gcloud secrets versions add $(ENV_BACKUP_SECRET) --project=$(PROJECT_ID) --data-file=.env >/dev/null \
+		|| { echo "❌ env backup: could not add a version"; exit 1; }; \
+		n=$$(gcloud secrets versions list $(ENV_BACKUP_SECRET) --project=$(PROJECT_ID) --limit=1 --sort-by=~name --format='value(name)'); \
+		echo "env backup: new version $$n"; fi
+
+env-restore: ## New machine: PROJECT=<gcp project id> writes .env from the latest backup (FORCE=1 overwrites, old file kept as .env.bak)
+	@if [ -z "$(PROJECT)" ]; then echo "❌ usage: make env-restore PROJECT=<gcp project id> [FORCE=1]"; exit 1; fi
+	@if [ -e .env ] && [ "$(FORCE)" != "1" ]; then echo "❌ .env exists; run with FORCE=1 to overwrite it (the old file is copied to .env.bak)"; exit 1; fi
+	@if [ -e .env ]; then cp -p .env .env.bak && echo "old .env saved as .env.bak"; fi
+	@umask 077; gcloud secrets versions access latest --secret=$(ENV_BACKUP_SECRET) --project=$(PROJECT) > .env.restore.tmp \
+		|| { rm -f .env.restore.tmp; echo "❌ env restore: cannot read $(ENV_BACKUP_SECRET) (only project owners can)"; exit 1; }
+	@mv .env.restore.tmp .env && chmod 600 .env && echo "env restore: .env written"
+
+deploy: env-backup ## Build + deploy to Cloud Run (the single live environment)
 	@if [ -z "$(SERVICE_URL_DEV)" ]; then \
 		echo "❌ SERVICE_URL_DEV is empty: deploy from a checkout with the real .env (docs/07_deployment/README.md)"; \
 		exit 1; fi
