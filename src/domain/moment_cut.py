@@ -20,6 +20,7 @@ Public interface:
     mode_allows(restriction, contour) -> bool          the one mode-matching rule
     input_allows(restriction, input_value) -> bool     the one input-matching rule (None: no vocabulary word)
     cut(playbook, table, contours, input_value) -> tuple[Chain, ...]
+    contour_kind(contour) -> str                       `goal` or `goal, dispatcher`
     chain_phrase(chain, input_value) -> str            chain_phrase_with(chain, input_kind) gives the input part as text
     chain_item(chain, input_value) -> RankingItem      chain_item_with(chain, input_kind) likewise
 """
@@ -112,12 +113,18 @@ def chain_phrase(chain: Chain, input_value: str) -> str:
     return chain_phrase_with(chain, INPUTS[input_value].phrase)
 
 
+def contour_kind(contour: Contour) -> str:
+    """The contour's type, with its mode word when it has a mode: `goal` or `goal, dispatcher`."""
+    if contour.mode is None:
+        return contour.type.value
+    return f"{contour.type.value}, {MODES[contour.mode].word}"
+
+
 def chain_phrase_with(chain: Chain, input_kind: str) -> str:
     """The chain as one line (`` `Household → Garden shed` (goal, dispatcher) · web search result · step reported ``): the path is
     backticked, as in the ranker's PROJECT TREE, since a title may hold quotes or ` · ` but never a backtick."""
     contour = chain.contour
-    kind = contour.type.value if contour.mode is None else f"{contour.type.value}, {MODES[contour.mode].word}"
-    where = f"`{_PATH_JOIN.join(contour.path)}` ({kind})"
+    where = f"`{_PATH_JOIN.join(contour.path)}` ({contour_kind(contour)})"
     return _PART_JOIN.join((where, input_kind, chain.moment.name.moment.replace("-", " ")))
 
 

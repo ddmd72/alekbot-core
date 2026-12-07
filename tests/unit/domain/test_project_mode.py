@@ -1,0 +1,56 @@
+from datetime import datetime, timezone
+
+import pytest
+from pydantic import ValidationError
+
+from src.domain.project_mode import ProjectModeEntry, mode_line, mode_problem, modes_of, split_type_word
+
+T0 = datetime(2026, 12, 7, 9, 0, tzinfo=timezone.utc)
+GOAL_MODES = ("goal-dispatcher", "goal-engineer", "goal-shaping", "goal-mapping")
+ALL_MODES = GOAL_MODES + ("area-standard", "area-topic")
+
+
+@pytest.mark.parametrize("project_type, mode, problem", [
+    ("goal", "goal-shaping", None),
+    ("area", "area-topic", None),
+    ("work", None, None),
+    ("goal", None, "a goal needs its mode: one of " + ", ".join(GOAL_MODES)),
+    ("goal", "area-topic", "area-topic is a mode of a area, not of a goal"),
+    ("work", "goal-shaping", "a work has no modes"),
+    ("goal", "tinkering", "'tinkering' is not a mode; one of " + ", ".join(GOAL_MODES)),
+    ("work", "tinkering", "'tinkering' is not a mode; one of " + ", ".join(ALL_MODES)),
+])
+def test_mode_problem(project_type, mode, problem):
+    assert mode_problem(project_type, mode) == problem
+
+
+@pytest.mark.parametrize("project_type, modes", [
+    ("goal", GOAL_MODES), ("area", ("area-standard", "area-topic")), ("work", ()), ("case", ()), ("nonsense", ()),
+])
+def test_modes_of_each_type(project_type, modes):
+    assert modes_of(project_type) == modes
+
+
+@pytest.mark.parametrize("word, expected", [
+    ("goal-shaping", ("goal", "goal-shaping")),
+    ("area-topic", ("area", "area-topic")),
+    ("goal", ("goal", None)),
+    ("garden", ("garden", None)),
+])
+def test_split_type_word(word, expected):
+    assert split_type_word(word) == expected
+
+
+def test_mode_line():
+    entry = ProjectModeEntry(mode="goal-engineer", since=T0, generation=1, proposal="K7")
+    assert mode_line(entry, "goal-shaping") == (
+        "goal-engineer (was goal-shaping), confirmed by the owner's press of proposal K7")
+    own = ProjectModeEntry(mode="goal-engineer", since=T0, generation=1)
+    assert mode_line(own, None) == "goal-engineer (was none), confirmed by the owner's command"
+
+
+def test_entry_refuses_an_unknown_mode_and_a_negative_generation():
+    with pytest.raises(ValidationError):
+        ProjectModeEntry(mode="tinkering", since=T0, generation=0)
+    with pytest.raises(ValidationError):
+        ProjectModeEntry(mode="goal-shaping", since=T0, generation=-1)
