@@ -218,15 +218,15 @@ def _child(sid, title, template, mode, purpose, closed=None):
 
 
 def _closed(folded):
-    summary = SubprojectSummary(done="Raised beds built", result="Two beds planted", ending="Reached")
+    summary = SubprojectSummary(done="Ridge tiles repaired", result="Ceiling repainted", ending="Reached")
     return SubprojectClose(outcome="reached", summary=summary, closed_at=T0 + timedelta(days=9), generation=2,
                            proposal="K8", folded=folded)
 
 
 SHED = _child("S1", "Garden shed", "goal", "goal-dispatcher", "A dry garden shed: felt on, door hung")
 KITCHEN = _child("S2", "Kitchen garden", "goal", "goal-shaping", "Choose the layout of the kitchen garden")
-OLD = _child("S3", "Fence repair", "goal", "goal-dispatcher", "Mend the south fence", closed=_closed(True))
-OLD_UNFOLDED = _child("S3", "Fence repair", "goal", "goal-dispatcher", "Mend the south fence", closed=_closed(False))
+OLD = _child("S3", "Roof leak over Ana's room", "case", None, "Cracked ridge tiles repaired by Reformas Exemplo Lda.", closed=_closed(True))
+OLD_UNFOLDED = _child("S3", "Roof leak over Ana's room", "case", None, "Cracked ridge tiles repaired by Reformas Exemplo Lda.", closed=_closed(False))
 
 
 def _block(children=()):
@@ -259,12 +259,12 @@ def test_a_folded_close_is_one_count_line_and_no_title_or_summary_of_it():
     block = _block([SHED, KITCHEN, OLD])
     assert _index(block)[-1] == ("        Closed subprojects: 1 — listed with their summaries by workspace view "
                                  "projects/oak-street/subprojects/closed.md")
-    assert "Fence repair" not in block and "Raised beds built" not in block and "S3" not in block
+    assert "Roof leak over Ana's room" not in block and "Ridge tiles repaired" not in block and "S3" not in block
 
 
 def test_a_close_no_fold_has_written_yet_adds_no_line_and_no_title():
     block = _block([SHED, OLD_UNFOLDED])
-    assert "Closed subprojects" not in block and "Fence repair" not in block
+    assert "Closed subprojects" not in block and "Roof leak over Ana's room" not in block
     assert len(_index(block)) == 1
 
 
