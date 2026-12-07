@@ -34,15 +34,15 @@ def _entry(**over) -> AskEntry:
 
 
 def test_a_valid_call_becomes_a_draft_with_one_line_texts():
-    draft = draft_from_args(_args(question="the hardware shop's\nprice  for 10 m² of roofing felt", asked="worker",
+    draft = draft_from_args(_args(question="the hardware shop's\nprice  for 10 m² of roofing felt", asked="async-call",
                                   check_on="2026-12-08"), TODAY)
-    assert draft == AskDraft(asked=Asked.WORKER, question="the hardware shop's price for 10 m² of roofing felt",
+    assert draft == AskDraft(asked=Asked.ASYNC_CALL, question="the hardware shop's price for 10 m² of roofing felt",
                              why=WHY, check_on=date(2026, 12, 8))
 
 
 @pytest.mark.parametrize("over, reason", [
-    ({"asked": "other"}, "asked must be one of owner, worker"),
-    ({"asked": None}, "asked must be one of owner, worker"),
+    ({"asked": "other"}, "asked must be one of owner, async-call"),
+    ({"asked": None}, "asked must be one of owner, async-call"),
     ({"question": None}, "question is missing or blank"),
     ({"question": " \n "}, "question is missing or blank"),
     ({"why": ""}, "why is missing or blank"),

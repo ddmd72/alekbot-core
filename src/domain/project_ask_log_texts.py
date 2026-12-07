@@ -34,12 +34,13 @@ ASK_LOG_DESCRIPTION: Final[str] = (
 
 PARAM_DESCRIPTIONS: Final[Dict[str, str]] = {
     "asked": (
-        "Whom you asked. owner: a question you put to the owner in this channel. worker: a call or task you started "
-        "whose result arrives in a later run, whether a task handed to a worker or any async call."
+        "Whom you asked. owner: a question you put to the owner in this channel. async-call: any tool or specialist you "
+        "called in async mode whose result comes back in a later run — a delegated specialist working in the "
+        "background, deep research, video, a worker task."
     ),
     "question": (
         "One line, at most 200 characters: what you asked or handed over, worded so that a later run recognises it. "
-        "For worker, name the call or the task."
+        "For async-call, name the call or the task."
     ),
     "why": (
         "One line, at most 200 characters: what you will do with the answer when it comes, that is, the step it lets "

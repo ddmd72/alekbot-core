@@ -8,7 +8,7 @@ from src.domain.project_ask_log import Asked, AskEntry
 
 
 def _entry(question: str = "the hardware shop's price for 10 m² of roofing felt", **over) -> AskEntry:
-    base = dict(user_id="u1", slug="garden-shed", entry_id="A2", number=2, asked=Asked.WORKER, question=question,
+    base = dict(user_id="u1", slug="garden-shed", entry_id="A2", number=2, asked=Asked.ASYNC_CALL, question=question,
                 why="order the felt this week", since=date(2026, 12, 1),
                 created_at=datetime(2026, 12, 1, 9, tzinfo=timezone.utc))
     base.update(over)

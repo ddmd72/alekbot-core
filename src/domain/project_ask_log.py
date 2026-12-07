@@ -31,7 +31,7 @@ _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 class Asked(str, Enum):
     OWNER = "owner"
-    WORKER = "worker"
+    ASYNC_CALL = "async-call"
 
 
 class AskOutcome(str, Enum):
@@ -109,7 +109,7 @@ def draft_from_args(args: Mapping[str, Any], today: date) -> Union[AskDraft, str
     try:
         asked = Asked(args.get("asked"))
     except ValueError:
-        return "asked must be one of owner, worker"
+        return "asked must be one of owner, async-call"
     for name in ("question", "why"):
         reason = _text_refusal(args, name)
         if reason:
