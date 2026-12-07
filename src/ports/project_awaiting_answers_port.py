@@ -1,13 +1,13 @@
-"""Port: a project's ask log (the bot's short-term memory of what it asked and awaits; `domain/project_ask_log.py`).
+"""Port: a project's awaiting-answers list (the bot's short-term memory of what it asked and awaits; `domain/project_awaiting_answers.py`).
 Narrow on purpose, beside `ProjectStorePort` as `ProjectInboxPort` is. Every method is scoped to (`user_id`, `slug`)."""
 from abc import ABC, abstractmethod
 from datetime import date, datetime
 from typing import List, Optional
 
-from ..domain.project_ask_log import AskDraft, AskEntry, AskVerdict
+from ..domain.project_awaiting_answers import AskDraft, AskEntry, AskVerdict
 
 
-class ProjectAskLogPort(ABC):
+class ProjectAwaitingAnswersPort(ABC):
     @abstractmethod
     async def record(self, user_id: str, slug: str, draft: AskDraft, since: date, now: datetime) -> Optional[AskEntry]:
         """In one transaction: read the counter and the open entries; at `MAX_OPEN_ENTRIES` return None and write

@@ -21,8 +21,8 @@ the merge leaves it alone, the cut stores it for the next generation, whose hist
 (`project_thread_note`). Over `THREAD_MAX_CHARS` it is a violation, since it is sent with every message of that
 generation.
 
-The ask log. `ask_log_outcomes` (optional, as `thread`) is the fold's verdict on the open entries of the agent's ask log
-(`project_ask_log`): `{id, outcome, note?}` by entry id. The merge and every file ignore it; `project_fold_task` applies
+The awaiting-answers list. `awaiting_answers_outcomes` (optional, as `thread`) is the fold's verdict on the open entries of the agent's awaiting-answers list
+(`project_awaiting_answers`): `{id, outcome, note?}` by entry id. The merge and every file ignore it; `project_fold_task` applies
 it after the files landed (code closes the entries and cancels their check reminders). Nothing of the log enters
 `state.md`, `log.md` or the registries.
 
@@ -111,7 +111,7 @@ from datetime import date
 from enum import Enum
 from typing import Any, Callable, Collection, Dict, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
-from .project_ask_log import ASK_ID_PREFIX, TEXT_MAX_CHARS, AskOutcome, AskVerdict
+from .project_awaiting_answers import ASK_ID_PREFIX, TEXT_MAX_CHARS, AskOutcome, AskVerdict
 from .project_checks import FoldCheck as FoldCheck
 from .project_checks import FoldViolation as FoldViolation
 from .project_checks import warning
@@ -163,7 +163,7 @@ from .project_views import (
 
 _ITEM_ID = re.compile(r"[A-Z]{1,3}\d+")
 _FOLD_KEYS = ("sections", "items", "log", "keep", "off_topic")
-_OPTIONAL_FOLD_KEYS = ("status", "records", "appends", "owner_drafts", "thread", "ask_log_outcomes")
+_OPTIONAL_FOLD_KEYS = ("status", "records", "appends", "owner_drafts", "thread", "awaiting_answers_outcomes")
 _HEADING_LIKE = re.compile(r"\s*#+\s*(.*?)[\s#]*")
 # Every line boundary str.splitlines knows except "\n": a model text with one would split differently in a reader.
 _OTHER_LINE_BREAKS = re.compile("[\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]")
@@ -261,7 +261,7 @@ class FoldOutput:
     appends: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
     owner_drafts: Tuple[OwnerTextProposal, ...] = ()
     thread: Optional[str] = None
-    ask_log_outcomes: Tuple[AskVerdict, ...] = ()   # the sweep of the ask log; applied by the fold task, not the merge
+    awaiting_answers_outcomes: Tuple[AskVerdict, ...] = ()   # the sweep of the awaiting-answers list; applied by the fold task, not the merge
 
 
 @dataclass(frozen=True)
@@ -306,15 +306,15 @@ def parse_fold_output(raw: str) -> FoldOutput:
                       appends=_parse_appends(data["appends"]) if "appends" in data else {},
                       owner_drafts=parse_owner_drafts(data["owner_drafts"]) if "owner_drafts" in data else (),
                       thread=parse_thread(data["thread"]) if "thread" in data else None,
-                      ask_log_outcomes=(parse_ask_log_outcomes(data["ask_log_outcomes"])
-                                        if "ask_log_outcomes" in data else ()))
+                      awaiting_answers_outcomes=(parse_awaiting_answers_outcomes(data["awaiting_answers_outcomes"])
+                                        if "awaiting_answers_outcomes" in data else ()))
 
 
-def parse_ask_log_outcomes(raw: Any) -> Tuple[AskVerdict, ...]:
-    """The fold's `ask_log_outcomes`: a list of `{id, outcome, note?}` (`id` is `A<digits>`, `outcome` one of
+def parse_awaiting_answers_outcomes(raw: Any) -> Tuple[AskVerdict, ...]:
+    """The fold's `awaiting_answers_outcomes`: a list of `{id, outcome, note?}` (`id` is `A<digits>`, `outcome` one of
     `AskOutcome`, `note` one line within `TEXT_MAX_CHARS`). A repeated id keeps the first. Optional on purpose: the token
     that asks for it ships after the code. A bad shape, an unknown outcome or a bad id is a ValueError."""
-    where = "fold output: ask_log_outcomes"
+    where = "fold output: awaiting_answers_outcomes"
     if not isinstance(raw, list):
         raise ValueError(f"{where} must be a list")
     verdicts: Dict[str, AskVerdict] = {}

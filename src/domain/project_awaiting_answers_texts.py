@@ -1,4 +1,4 @@
-"""Model texts of the project's ask log (the `ask_log` tool, the run's turn-local part, the check reminder, the tool
+"""Model texts of the project's awaiting-answers list (the `awaiting_answers` tool, the run's turn-local part, the check reminder, the tool
 results). Each explains first, then gives the rule; none carries an example. Marked for a non-author review.
 
 The instruction to record async calls lives only here: in the tool's own description, in the turn-local part rendered on
@@ -7,11 +7,11 @@ every project run, and (outside this module) in the standing-rules paragraph. No
 from datetime import date
 from typing import Dict, Final
 
-from .project_ask_log import AskEntry
+from .project_awaiting_answers import AskEntry
 
-ASK_LOG_TOOL: Final[str] = "ask_log"
+AWAITING_ANSWERS_TOOL: Final[str] = "awaiting_answers"
 
-ASK_LOG_DESCRIPTION: Final[str] = (
+AWAITING_ANSWERS_DESCRIPTION: Final[str] = (
     "This is your short-term memory between turns of what you asked and are waiting on: a question you put to the "
     "owner, or an async call or worker task whose result comes back later. Each entry holds whom you asked and what "
     "you will do with the answer, so a later turn knows why it is waiting. Everything the project itself tracks "
@@ -53,18 +53,18 @@ PARAM_DESCRIPTIONS: Final[Dict[str, str]] = {
     ),
 }
 
-ASK_LOG_TITLE: Final[str] = "What you asked and are waiting on"
-ASK_LOG_NONE_OPEN: Final[str] = "Nothing is open now."
+AWAITING_ANSWERS_TITLE: Final[str] = "What you asked and are waiting on"
+AWAITING_ANSWERS_NONE_OPEN: Final[str] = "Nothing is open now."
 
 RECORD_FIRST_SENTENCE: Final[str] = (
     "A later run starts without your memory of this one and learns why it is waiting only from this "
     "list, so before you put a question to the owner that you will wait on, or start an async call or a worker task whose result comes back "
-    "after this turn, record it with ask_log together with what you will do with the answer."
+    "after this turn, record it with awaiting_answers together with what you will do with the answer."
 )
 
-ASK_LOG_EXPLAINED: Final[str] = (
+AWAITING_ANSWERS_EXPLAINED: Final[str] = (
     "The list below holds the questions you put to the owner in this channel, and the calls and worker tasks you "
-    "started whose results come back in a later run. Each is listed as you recorded it with ask_log: whom you asked, "
+    "started whose results come back in a later run. Each is listed as you recorded it with awaiting_answers: whom you asked, "
     "what you asked, and what you meant to do with the answer.\n\n"
     "This is your own short-term memory between runs, kept so that you know why you are waiting. It is not the "
     "project's record: what the project tracks (its plan, what people have promised to deliver, the project's deadlines, "
@@ -88,11 +88,11 @@ _REMINDER_PREFIX: Final[str] = "Check whether an answer came:"
 _REMINDER_MAX_WORDS: Final[int] = 25     # MAX_WORDS_PER_NOTE of firestore_agent_note_adapter.py
 
 
-def ask_log_part_text(has_entries: bool) -> str:
+def awaiting_answers_part_text(has_entries: bool) -> str:
     """The keyed text of the turn-local part; the entry lines follow it, outside the key."""
     if not has_entries:
-        return f"{ASK_LOG_TITLE}: {ASK_LOG_NONE_OPEN}\n{RECORD_FIRST_SENTENCE}"
-    return f"{ASK_LOG_TITLE}\n{RECORD_FIRST_SENTENCE}\n{ASK_LOG_EXPLAINED}"
+        return f"{AWAITING_ANSWERS_TITLE}: {AWAITING_ANSWERS_NONE_OPEN}\n{RECORD_FIRST_SENTENCE}"
+    return f"{AWAITING_ANSWERS_TITLE}\n{RECORD_FIRST_SENTENCE}\n{AWAITING_ANSWERS_EXPLAINED}"
 
 
 def reminder_text(entry: AskEntry) -> str:
@@ -103,7 +103,7 @@ def reminder_text(entry: AskEntry) -> str:
 
 def reminder_instruction(entry: AskEntry) -> str:
     return (
-        f"Code set this check when you recorded {entry.entry_id} in this project's ask log on "
+        f"Code set this check when you recorded {entry.entry_id} in this project's awaiting-answers list on "
         f"{entry.since.isoformat()}: you asked {entry.asked.value}: {entry.question}. What you meant to do with it: {entry.why}. "
         "Today is the day you chose to check on it.\n\n"
         "This run's list of what you asked and are waiting on shows the entries still open. An entry leaves that list "
@@ -115,7 +115,7 @@ def reminder_instruction(entry: AskEntry) -> str:
 
 
 def recorded_result(entry: AskEntry) -> str:
-    text = (f"Tool note: recorded as {entry.entry_id} in your ask log. Later runs in this project list it until the "
+    text = (f"Tool note: recorded as {entry.entry_id} in your awaiting-answers list. Later runs in this project list it until the "
             "fold sees it answered or no longer needed.")
     if entry.check_on:
         text += f" A check is set for the morning of {entry.check_on.isoformat()}."

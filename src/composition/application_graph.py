@@ -56,7 +56,7 @@ from src.composition.project_setup import (
     batch_size_source,
     build_project_commands,
     build_project_basis,
-    build_project_ask_log,
+    build_project_awaiting_answers,
     build_projects,
     main_setting_source,
 )
@@ -249,7 +249,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     billing_agent = build_billing_agent(container.quota_service)
     projects = build_projects(db_client, env_config, session_store=container.session_store, users=identity.user_repo,
                               whitelist=identity.whitelist_repo, task_queue=ops.task_queue, basis=project_basis)
-    container.history_reader, container.project_ask_log = projects.history_reader, build_project_ask_log(projects, container.notes_adapter)
+    container.history_reader, container.project_awaiting_answers = projects.history_reader, build_project_awaiting_answers(projects, container.notes_adapter)
     pilot = install_playbook_pilot(container, sessions=projects.sessions, gemini_api_key=config["GEMINI_API_KEY"], fallback_llm=container.claude_service if config.get("ANTHROPIC_API_KEY") else None)   # PROJECT_PLAYBOOK_PILOT, read once; off (None): every path as without it
     if container.workspace_store is not None:   # a project's rules live in the workspace
         container.project_prompts = ProjectPromptService(projects.store, container.workspace_store,  # §5.3: keyed
@@ -327,7 +327,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                                if drafts.service is not None else None))
     user_data_export = build_user_data_export(db_client, env_config, container=container, user_repo=identity.user_repo,
                                               account_repo=identity.account_repo,
-                                              projects=projects.store, inbox=projects.inbox, ask_log=projects.ask_log)
+                                              projects=projects.store, inbox=projects.inbox, awaiting_answers=projects.awaiting_answers)
     user_data_import = build_user_data_import(db_client, env_config, container=container, user_repo=identity.user_repo)
     chat, slack_adapter = _build_slack(config, db_client, container=container, coordinator=coordinator, boot=boot,
                                        identity=identity, ops=ops, routing=routing, documents=documents,
@@ -567,7 +567,7 @@ def _project_fold_task(container: ServiceContainer, projects: Projects, agents: 
         return None
     return build_project_fold(projects=projects, workspace=container.workspace_service,
                               workspace_store=container.workspace_store, factory=agents.factory,
-                              texts=container.project_texts)
+                              texts=container.project_texts, awaiting_answers=container.project_awaiting_answers)
 
 
 def _build_telegram(db_client: Any, env_config: EnvironmentConfig, *, chat: ChatServices, container: ServiceContainer,

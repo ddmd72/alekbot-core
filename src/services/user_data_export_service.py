@@ -32,7 +32,7 @@ from ..domain.user_data_export import (
 from ..ports.account_repository import AccountRepository
 from ..ports.drive_connection_repository import DriveConnectionRepository
 from ..ports.oauth_credentials_port import OAuthCredentialsPort
-from ..ports.project_ask_log_port import ProjectAskLogPort
+from ..ports.project_awaiting_answers_port import ProjectAwaitingAnswersPort
 from ..ports.project_inbox_port import ProjectInboxPort
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.user_data_export_source import UserDataExportSource
@@ -47,7 +47,7 @@ UPLOADS_FILE = "uploads/files.jsonl"
 PROJECTS_FILE = "projects/projects.jsonl"          # one record per project: the record, its state snapshot
 PROJECT_TURNS_FILE = "projects/turns.jsonl"        # the stored turns of every project's current generation
 PROJECT_INBOX_FILE = "projects/inbox.jsonl"        # the items waiting in each project's inbox (PROJECT_INBOX_RFC §4.3)
-PROJECT_ASK_LOG_FILE = "projects/ask_log.jsonl"    # every entry of each project's ask log, open and closed
+PROJECT_AWAITING_ANSWERS_FILE = "projects/awaiting_answers.jsonl"    # every entry of each project's awaiting-answers list, open and closed
 # A binary workspace file is exported as base64 up to this size; a larger one is listed without its content.
 BINARY_FILE_CAP_BYTES = 5 * 1024 * 1024
 # What is deliberately not exported (the manifest says so): derived, operational or ephemeral, or a secret.
@@ -81,13 +81,13 @@ class UserDataExportService:
                  drive_connections: Optional[DriveConnectionRepository] = None,
                  credentials: Optional[OAuthCredentialsPort] = None, workspace: Optional[WorkspaceStorePort] = None,
                  uploads: Optional[UserFileListingPort] = None, projects: Optional[ProjectStorePort] = None,
-                 inbox: Optional[ProjectInboxPort] = None, ask_log: Optional[ProjectAskLogPort] = None,
+                 inbox: Optional[ProjectInboxPort] = None, awaiting_answers: Optional[ProjectAwaitingAnswersPort] = None,
                  clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> None:
         self._source, self._users, self._accounts = source, users, accounts
         self._connections, self._credentials = drive_connections, credentials
         self._workspace, self._uploads, self._clock = workspace, uploads, clock
         self._projects = projects
-        self._ask_log = ask_log   # every entry of each project's ask log; without it the file is left out
+        self._awaiting_answers = awaiting_answers   # every entry of each project's awaiting-answers list; without it the file is left out
         self._inbox = inbox   # the open items of each project; without it the inbox file is left out
 
     async def export(self, user_id: str, account_id: str) -> AsyncIterator[ExportChunk]:
@@ -205,19 +205,19 @@ class UserDataExportService:
                                                             {"slug": project.slug, **turn.model_dump(mode="json")}))
         async for chunk in self._project_inbox(user_id, counts):
             yield chunk
-        async for chunk in self._project_ask_log(user_id, counts):
+        async for chunk in self._project_awaiting_answers(user_id, counts):
             yield chunk
 
-    async def _project_ask_log(self, user_id: str, counts: Dict[str, int]) -> AsyncIterator[ExportChunk]:
-        """Every ask-log entry of each project, open and closed; a failed read raises, as every read of the export does."""
-        if self._projects is None or self._ask_log is None:
+    async def _project_awaiting_answers(self, user_id: str, counts: Dict[str, int]) -> AsyncIterator[ExportChunk]:
+        """Every awaiting-answers entry of each project, open and closed; a failed read raises, as every read of the export does."""
+        if self._projects is None or self._awaiting_answers is None:
             return
-        counts[PROJECT_ASK_LOG_FILE] = 0
-        yield ExportChunk(PROJECT_ASK_LOG_FILE, b"")
+        counts[PROJECT_AWAITING_ANSWERS_FILE] = 0
+        yield ExportChunk(PROJECT_AWAITING_ANSWERS_FILE, b"")
         for project in sorted(await self._projects.list_projects(user_id), key=lambda p: p.slug):
-            for entry in await self._ask_log.list_all(project.user_id, project.slug):
-                counts[PROJECT_ASK_LOG_FILE] += 1
-                yield ExportChunk(PROJECT_ASK_LOG_FILE, _line(f"{project.slug}:{entry.entry_id}",
+            for entry in await self._awaiting_answers.list_all(project.user_id, project.slug):
+                counts[PROJECT_AWAITING_ANSWERS_FILE] += 1
+                yield ExportChunk(PROJECT_AWAITING_ANSWERS_FILE, _line(f"{project.slug}:{entry.entry_id}",
                                                               {"slug": project.slug, **entry.model_dump(mode="json")}))
 
     async def _project_inbox(self, user_id: str, counts: Dict[str, int]) -> AsyncIterator[ExportChunk]:

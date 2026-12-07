@@ -217,7 +217,7 @@ class UserAgentFactory(AgentFactoryPort):
         self.history_reader = services.history_reader or services.session_store
         self.project_prompts = services.project_prompts
         self.project_texts = services.project_texts
-        self.project_ask_log = services.project_ask_log
+        self.project_awaiting_answers = services.project_awaiting_answers
         self.project_management = services.project_management
         self.playbook_pilot = services.playbook_pilot   # the project pilot's shared engine; None: off
         self.embedding_service = services.embedding_service
@@ -500,7 +500,7 @@ class UserAgentFactory(AgentFactoryPort):
             workspace_service=self.workspace_service,
             long_turn_registry=self.long_turn_registry, external_tasks_enabled=effective.external_tasks_enabled,
             project_prompts=self.project_prompts, project_texts=self.project_texts, project_management=self.project_management,
-            project_ask_log=self.project_ask_log,
+            project_awaiting_answers=self.project_awaiting_answers,
             playbook_pilot=user_playbook_pilot(
                 self.playbook_pilot, self.context_builder, effective, prompt_builder, user_id,
                 AgentRuntime(coordinator=self.coordinator, prompt_content_store=self.prompt_content_store,

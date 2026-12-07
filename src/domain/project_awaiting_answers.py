@@ -1,10 +1,10 @@
-"""A project's ask log: the bot's short-term memory (RAM) of what it started and is waiting on.
+"""A project's awaiting-answers list: the bot's short-term memory (RAM) of what it started and is waiting on.
 
 The boundary: the log holds what the bot itself put in motion and that comes back in a later run: a question put to the
 owner in the chat, an async call (a worker task, a deep research, a video, any delegated call whose result arrives in a
 later run). It never holds project records (plan steps, what
 others will deliver, deadlines, decisions): those are the project's long-term memory (HDD), the fold's state.md and log.md.
-Smart is the only writer, through the `ask_log` tool; the bot never closes an entry; only the project's fold sweeps the
+Smart is the only writer, through the `awaiting_answers` tool; the bot never closes an entry; only the project's fold sweeps the
 log, by content, and code applies its outcome.
 
 One module on purpose (waives one-class-per-file): one concept with its enums, the entry and the verdict. Pure: no I/O.
@@ -23,7 +23,7 @@ MAX_OPEN_ENTRIES: Final[int] = 20          # per project
 TEXT_MAX_CHARS: Final[int] = 200           # question, why, note
 CHECK_HOUR_LOCAL: Final[int] = 9           # a check fires at 09:00 in the owner's zone
 
-REFUSAL_NOTHING_GIVEN: Final[str] = ("ask_log only adds an entry; the open ones are already listed in this run under "
+REFUSAL_NOTHING_GIVEN: Final[str] = ("awaiting_answers only adds an entry; the open ones are already listed in this run under "
                                     "\"What you asked and are waiting on\".")
 
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")

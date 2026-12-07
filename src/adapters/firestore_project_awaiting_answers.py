@@ -1,7 +1,7 @@
-"""Firestore `ProjectAskLogPort` (the bot's short-term memory of what it asked and awaits).
+"""Firestore `ProjectAwaitingAnswersPort` (the bot's short-term memory of what it asked and awaits).
 
-Layout: one document per entry, `{prefix}projects/{user_id}:{slug}/project_ask_log/{A<n>}`, a subcollection of the
-project record (`project_record_id`), beside the inbox. The counter is `.../project_ask_log_meta/ids` (`{"next": n}`,
+Layout: one document per entry, `{prefix}projects/{user_id}:{slug}/project_awaiting_answers/{A<n>}`, a subcollection of the
+project record (`project_record_id`), beside the inbox. The counter is `.../project_awaiting_answers_meta/ids` (`{"next": n}`,
 the number the next entry gets), kept apart so the entry queries never see it. The project record itself is never read
 here, so these writes never contend with turn appends.
 
@@ -20,7 +20,7 @@ from google.cloud import firestore
 from google.cloud.firestore import FieldFilter
 
 from ..domain.project import project_record_id
-from ..domain.project_ask_log import (
+from ..domain.project_awaiting_answers import (
     MAX_OPEN_ENTRIES,
     AskDraft,
     AskEntry,
@@ -28,11 +28,11 @@ from ..domain.project_ask_log import (
     AskVerdict,
     entry_id,
 )
-from ..ports.project_ask_log_port import ProjectAskLogPort
+from ..ports.project_awaiting_answers_port import ProjectAwaitingAnswersPort
 from ..utils.logger import logger
 
-ASK_LOG_SUBCOLLECTION = "project_ask_log"
-ASK_LOG_META_SUBCOLLECTION = "project_ask_log_meta"
+AWAITING_ANSWERS_SUBCOLLECTION = "project_awaiting_answers"
+AWAITING_ANSWERS_META_SUBCOLLECTION = "project_awaiting_answers_meta"
 _META_DOC = "ids"
 _INSTANTS = ("created_at", "closed_at")
 
@@ -49,7 +49,7 @@ def _entry(data: Optional[Dict[str, Any]]) -> AskEntry:
     return AskEntry(**(data or {}))
 
 
-class FirestoreProjectAskLog(ProjectAskLogPort):
+class FirestoreProjectAwaitingAnswers(ProjectAwaitingAnswersPort):
     """See the module docstring. `collection` is the projects collection (`EnvironmentConfig.projects_collection`)."""
 
     def __init__(self, db_client: Any, collection: str) -> None:
@@ -60,10 +60,10 @@ class FirestoreProjectAskLog(ProjectAskLogPort):
         return self._db.collection(self._collection).document(project_record_id(user_id, slug))
 
     def _entries(self, user_id: str, slug: str) -> Any:
-        return self._record(user_id, slug).collection(ASK_LOG_SUBCOLLECTION)
+        return self._record(user_id, slug).collection(AWAITING_ANSWERS_SUBCOLLECTION)
 
     def _meta(self, user_id: str, slug: str) -> Any:
-        return self._record(user_id, slug).collection(ASK_LOG_META_SUBCOLLECTION).document(_META_DOC)
+        return self._record(user_id, slug).collection(AWAITING_ANSWERS_META_SUBCOLLECTION).document(_META_DOC)
 
     def _open_query(self, user_id: str, slug: str) -> Any:
         return self._entries(user_id, slug).where(filter=FieldFilter("state", "==", AskState.OPEN.value))
@@ -89,9 +89,9 @@ class FirestoreProjectAskLog(ProjectAskLogPort):
 
         result: Optional[AskEntry] = await _record(self._db.transaction())
         if result is None:
-            logger.info("[ProjectAskLog] %s:%s record refused: %d open entries", user_id[:8], slug, MAX_OPEN_ENTRIES)
+            logger.info("[ProjectAwaitingAnswers] %s:%s record refused: %d open entries", user_id[:8], slug, MAX_OPEN_ENTRIES)
         else:
-            logger.info("[ProjectAskLog] %s:%s recorded %s (%s)", user_id[:8], slug, result.entry_id,
+            logger.info("[ProjectAwaitingAnswers] %s:%s recorded %s (%s)", user_id[:8], slug, result.entry_id,
                         result.asked.value)
         return result
 
@@ -135,6 +135,6 @@ class FirestoreProjectAskLog(ProjectAskLogPort):
             return closed
 
         result: Optional[AskEntry] = await _close(self._db.transaction())
-        logger.info("[ProjectAskLog] %s:%s close %s: %s", user_id[:8], slug, verdict.entry_id,
+        logger.info("[ProjectAwaitingAnswers] %s:%s close %s: %s", user_id[:8], slug, verdict.entry_id,
                     result.outcome.value if result and result.outcome else "nothing closed")
         return result

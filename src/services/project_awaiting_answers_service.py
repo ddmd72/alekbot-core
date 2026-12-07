@@ -1,17 +1,17 @@
-"""The project's ask log, as the run sees it: the `ask_log` tool records an entry (and, with a check day, sets a project
+"""The project's awaiting-answers list, as the run sees it: the `awaiting_answers` tool records an entry (and, with a check day, sets a project
 reminder naming it), the fold's step settles entries by content. Smart is the only writer; the bot never closes an
 entry. The log is the bot's short-term memory of what it started and waits on, never a project record.
 
 Public interface:
-    ProjectAskLogService.record(user_id, slug, args, zone) -> str      # the tool result line
-    ProjectAskLogService.list_open(user_id, slug) -> List[AskEntry]
-    ProjectAskLogService.settle(user_id, slug, verdicts, *, fold_id, close_rest) -> List[AskEntry]
+    ProjectAwaitingAnswersService.record(user_id, slug, args, zone) -> str      # the tool result line
+    ProjectAwaitingAnswersService.list_open(user_id, slug) -> List[AskEntry]
+    ProjectAwaitingAnswersService.settle(user_id, slug, verdicts, *, fold_id, close_rest) -> List[AskEntry]
 """
 from datetime import datetime, timezone
 from typing import Any, Callable, List, Mapping, Optional, Sequence
 
 from ..domain.agent_note import NoteCreate
-from ..domain.project_ask_log import (
+from ..domain.project_awaiting_answers import (
     AskDraft,
     AskEntry,
     AskOutcome,
@@ -20,7 +20,7 @@ from ..domain.project_ask_log import (
     local_today,
     reminder_due,
 )
-from ..domain.project_ask_log_texts import (
+from ..domain.project_awaiting_answers_texts import (
     CHECK_REASON_NOTE_LIMIT,
     CHECK_REASON_NOTE_STORE,
     REASON_LOG_FULL,
@@ -32,7 +32,7 @@ from ..domain.project_ask_log_texts import (
     reminder_text,
 )
 from ..ports.agent_note_port import AgentNotePort
-from ..ports.project_ask_log_port import ProjectAskLogPort
+from ..ports.project_awaiting_answers_port import ProjectAwaitingAnswersPort
 from ..utils.logger import logger
 
 PROJECT_CLOSED_NOTE = "the project was closed"
@@ -42,8 +42,8 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-class ProjectAskLogService:
-    def __init__(self, *, store: ProjectAskLogPort, notes: AgentNotePort,
+class ProjectAwaitingAnswersService:
+    def __init__(self, *, store: ProjectAwaitingAnswersPort, notes: AgentNotePort,
                  clock: Callable[[], datetime] = _utcnow) -> None:
         self._store = store
         self._notes = notes
@@ -58,7 +58,7 @@ class ProjectAskLogService:
         try:
             entry = await self._store.record(user_id, slug, draft, today, now)
         except Exception as e:
-            logger.error("[ProjectAskLog] %s:%s not recorded: %s: %s", user_id[:8], slug, type(e).__name__, e)
+            logger.error("[ProjectAwaitingAnswers] %s:%s not recorded: %s: %s", user_id[:8], slug, type(e).__name__, e)
             return refused(REASON_NOT_WRITTEN)
         if entry is None:
             return refused(REASON_LOG_FULL)
@@ -67,7 +67,7 @@ class ProjectAskLogService:
             reason = await self._set_check(user_id, slug, entry, zone)
             if reason:
                 result += check_not_set(entry.check_on, reason)
-        logger.info("[ProjectAskLog] %s:%s recorded %s asked=%s check=%s", user_id[:8], slug, entry.entry_id,
+        logger.info("[ProjectAwaitingAnswers] %s:%s recorded %s asked=%s check=%s", user_id[:8], slug, entry.entry_id,
                     entry.asked.value, entry.check_on.isoformat() if entry.check_on else "-")
         return result
 
@@ -81,13 +81,13 @@ class ProjectAskLogService:
         except ValueError:
             return CHECK_REASON_NOTE_LIMIT
         except Exception as e:
-            logger.error("[ProjectAskLog] %s:%s check of %s not created: %s: %s", user_id[:8], slug, entry.entry_id,
+            logger.error("[ProjectAwaitingAnswers] %s:%s check of %s not created: %s: %s", user_id[:8], slug, entry.entry_id,
                          type(e).__name__, e)
             return CHECK_REASON_NOTE_STORE
         try:
             linked = await self._store.set_reminder(user_id, slug, entry.entry_id, note.note_id)
         except Exception as e:
-            logger.error("[ProjectAskLog] %s:%s check of %s not linked: %s: %s", user_id[:8], slug, entry.entry_id,
+            logger.error("[ProjectAwaitingAnswers] %s:%s check of %s not linked: %s: %s", user_id[:8], slug, entry.entry_id,
                          type(e).__name__, e)
             linked = False
         if not linked:
@@ -99,7 +99,7 @@ class ProjectAskLogService:
         try:
             await self._notes.delete_note(note_id, user_id)
         except Exception as e:  # a check that fires later is harmless; the sweep goes on
-            logger.error("[ProjectAskLog] check note %s not deleted: %s: %s", note_id, type(e).__name__, e)
+            logger.error("[ProjectAwaitingAnswers] check note %s not deleted: %s: %s", note_id, type(e).__name__, e)
 
     async def list_open(self, user_id: str, slug: str) -> List[AskEntry]:
         return await self._store.list_open(user_id, slug)
@@ -113,7 +113,7 @@ class ProjectAskLogService:
         for verdict in verdicts:
             entry = await self._store.close(user_id, slug, verdict, fold_id, now)
             if entry is None:
-                logger.info("[ProjectAskLog] %s:%s %s already closed or unknown; skipped", user_id[:8], slug,
+                logger.info("[ProjectAwaitingAnswers] %s:%s %s already closed or unknown; skipped", user_id[:8], slug,
                             verdict.entry_id)
                 continue
             closed.append(entry)
@@ -126,6 +126,6 @@ class ProjectAskLogService:
         for entry in closed:
             if entry.reminder_note_id:
                 await self._delete_note(user_id, entry.reminder_note_id)
-        logger.info("[ProjectAskLog] %s:%s settled fold=%s verdicts=%d closed=%d close_rest=%s", user_id[:8], slug,
+        logger.info("[ProjectAwaitingAnswers] %s:%s settled fold=%s verdicts=%d closed=%d close_rest=%s", user_id[:8], slug,
                     fold_id, len(verdicts), len(closed), close_rest)
         return closed

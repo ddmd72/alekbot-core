@@ -16,7 +16,7 @@ from .project_setup import Projects
 
 def make_run_ping(factory: Any, projects: Projects) -> RunPing:
     """The ping call: build the user's keep-alive agent, then one `process`. A build failure (the user turned inactive
-    between the task's check and the build) raises; the task logs it as a failed ping."""
+    between the task's check and the build) raises; the tawaiting-answers lists it as a failed ping."""
 
     async def run_ping(user_id: str, account_id: str, slug: str, seq: int, generation: int) -> AgentResponse:
         agent = await factory.build_project_keepalive_agent(user_id, projects.sessions)
