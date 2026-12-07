@@ -26,7 +26,7 @@ Public interface:
     relative_path(path) -> str, selector_choices(playbook, folder) -> List[str]
     render_selector_group(playbook, folder) -> str
     with_guidance_sentence(declaration) -> dict       the delegate declaration with the guidance-field sentence
-    PLACED_ENTRIES_HEADER, render_placed_entries(views) -> str   the text a run's request carries for placed entries
+    PLACED_ENTRIES_HEADER, PLACED_ENTRIES_FOR_EACH, render_placed_entries(views, headings=) -> str   the text a run's request carries for placed entries
     PlaybookPlacement, PlaybookTrace
 """
 from __future__ import annotations
@@ -38,6 +38,8 @@ from datetime import date, datetime
 from enum import Enum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+
+from .subproject import Subproject
 
 if TYPE_CHECKING:
     from .run_inputs import RunInput
@@ -92,6 +94,13 @@ PLACED_ENTRIES_HEADER = (
     "not kept in the conversation, and an entry named again in a later run is placed again there. Entries placed "
     "during this run stay in front of you until the run ends, in the order they arrived; the next run starts without "
     "them."
+)
+# One sentence after the header when a placed text is headed by the parts it was ranked for (SP6: a project with
+# subprojects; without a heading the header stands alone, byte for byte).
+PLACED_ENTRIES_FOR_EACH = (
+    "A text headed by the project or by subprojects was picked for each part its heading names: it is one "
+    "instruction for each of them, so apply it in each named part on its own, as that part's situation calls for, and "
+    "not once for all of them together."
 )
 # The delegate declaration's sentence on the guidance field (tool_sentences.md (b)).
 GUIDANCE_FIELD_SENTENCE = (
@@ -234,12 +243,20 @@ def with_guidance_sentence(declaration: Dict[str, Any]) -> Dict[str, Any]:
     return {**declaration, "description": f"{declaration.get('description', '')}\n\n{GUIDANCE_FIELD_SENTENCE}"}
 
 
-def render_placed_entries(views: Sequence[str]) -> str:
+def render_placed_entries(views: Sequence[str], *, headings: Optional[Sequence[Optional[str]]] = None) -> str:
     """The note a run's request carries for its placed entries: the header, then each entry's view text, separated by
-    blank lines; empty for none."""
+    blank lines; empty for none. `headings` (parallel to `views`) are the plain-title name lists of the parts each text
+    was ranked for (`moment_pointer.names_phrase`), None for a text with none (a fixed event entry): when any is set,
+    the header is followed by `PLACED_ENTRIES_FOR_EACH` and each headed text by its line `For <names>:`; with none set
+    the text is the one without headings, byte for byte."""
     if not views:
         return ""
-    return "\n\n".join([PLACED_ENTRIES_HEADER, *views])
+    if headings is None or not any(headings):
+        return "\n\n".join([PLACED_ENTRIES_HEADER, *views])
+    if len(headings) != len(views):
+        raise ValueError("one heading (or None) per view")
+    texts = [f"For {h}:\n{v}" if h else v for h, v in zip(headings, views)]
+    return "\n\n".join([f"{PLACED_ENTRIES_HEADER} {PLACED_ENTRIES_FOR_EACH}", *texts])
 
 
 @dataclass(frozen=True)
@@ -278,6 +295,8 @@ class PlaybookGeneration:
     # The start mark of the latest-started owner turn the project ever stored, across generations (the record's
     # `session.last_finished_owner_turn_started_at`); None: no owner turn stored, or not read (the owner-returns event).
     last_owner_turn_at: Optional[datetime] = None
+    # The open children's state snapshots by child id (the ranker's PROJECT STATE only; generation above 0 only).
+    child_states: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -335,3 +354,9 @@ class PlaybookTrace:
     # Held across a result's placement: the hooks of one batch run at once and must not place one body twice
     # (`placed` is this trace's).
     place_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
+    # The open children as the record holds them now (fresh each run), their state snapshots by id, and for each pointed
+    # moment path the contour paths it was ranked for, in name order (parent first, then the record's order): the
+    # headings of the placed texts.
+    subprojects: Tuple[Subproject, ...] = ()
+    child_states: Dict[str, str] = field(default_factory=dict, repr=False)
+    card_parts: Dict[str, List[Tuple[str, ...]]] = field(default_factory=dict)

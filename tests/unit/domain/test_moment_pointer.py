@@ -90,3 +90,122 @@ def test_chain_pointers_refuse_kinds_that_do_not_match_the_chains():
     from src.domain.moment_pointer import render_chain_pointers
     with pytest.raises(ValueError):
         render_chain_pointers(cut(PLAYBOOK, "moments", (HOUSEHOLD,), "owner-message"), [])
+
+
+# -- the card form (SP6): a placed card names every part it was ranked for -------------------------------------------
+
+from src.domain.moment_pointer import RANKED_PICKS_FOR_EACH, names_phrase, part_name, render_chain_pointers  # noqa: E402
+
+OAK = Contour(path=("Home at 12 Oak Street",), type=ContourType.AREA, mode="area-standard")
+GARDEN_SHED = Contour(path=("Home at 12 Oak Street", "Garden shed"), type=ContourType.GOAL, mode="goal-dispatcher")
+KITCHEN_GARDEN = Contour(path=("Home at 12 Oak Street", "Kitchen garden"), type=ContourType.GOAL, mode="goal-shaping")
+NAMES = {
+    OAK.path: part_name(OAK, None),
+    GARDEN_SHED.path: part_name(GARDEN_SHED, "S1"),
+    KITCHEN_GARDEN.path: part_name(KITCHEN_GARDEN, "S2"),
+}
+OAK_NAME = "the project Home at 12 Oak Street (area, standard)"
+S1_NAME = "the subproject Garden shed [S1] (goal, dispatcher)"
+S2_NAME = "the subproject Kitchen garden [S2] (goal, shaping)"
+_P = _anchor("item-entered", "playbook/moments/item-entered.md")
+_FIXED_FILES = (_FIXED,)
+OWNER = "owner's message"
+
+
+def _item_chain(contour: Contour):
+    (chain,) = [c for c in cut(PLAYBOOK, "moments", (contour,), "owner-message") if c.moment.tag == "item-entered"]
+    return chain
+
+
+def _step_chain(contour: Contour):
+    (chain,) = [c for c in cut(PLAYBOOK, "moments", (contour,), "owner-message")
+                if c.moment.tag.startswith("step-reported")]
+    return chain
+
+
+def test_part_names_use_plain_titles_and_a_childs_id_follows_its_title():
+    assert NAMES[OAK.path] == OAK_NAME
+    assert NAMES[GARDEN_SHED.path] == S1_NAME
+    assert part_name(GARDEN_SHED, None) == "the project Garden shed (goal, dispatcher)"
+
+
+def test_names_phrase_joins_one_two_and_more():
+    assert names_phrase(["A"]) == "A"
+    assert names_phrase(["A", "B"]) == "A and B"
+    assert names_phrase(["A", "B", "C"]) == "A, B and C"
+
+
+def test_without_part_names_the_output_is_todays():
+    chains = [_item_chain(OAK), _item_chain(GARDEN_SHED)]
+    assert render_chain_pointers(chains, [OWNER] * 2, part_names=None) == render_chain_pointers(chains, [OWNER] * 2)
+    assert render_chain_pointers(chains, [OWNER] * 2).split("\n")[0] == RANKED_PICKS_HEADER
+
+
+def test_with_part_names_and_every_chain_on_the_parent_the_output_is_todays():
+    chains = [_item_chain(OAK)]
+    assert render_chain_pointers(chains, [OWNER], part_names=NAMES) == render_chain_pointers(chains, [OWNER])
+    assert render_chain_pointers(chains, [OWNER], _FIXED_FILES, part_names=NAMES) == render_chain_pointers(
+        chains, [OWNER], _FIXED_FILES)
+    assert render_chain_pointers(chains, [OWNER], part_names=NAMES).split("\n")[1] == (
+        f"`Home at 12 Oak Street` (area, standard) · owner's message · item entered — {_P}")
+
+
+def test_one_card_for_one_subproject():
+    got = render_chain_pointers([_item_chain(GARDEN_SHED)], [OWNER], part_names=NAMES)
+    assert got == "\n".join([
+        f"{RANKED_PICKS_HEADER} {RANKED_PICKS_FOR_EACH}",
+        f"For {S1_NAME}: item entered, on owner's message — {_P}",
+        POINTER_NOTE, POINTER_PUSH,
+    ])
+
+
+def test_a_card_for_the_parent_and_a_subproject_is_one_line_naming_both():
+    chains = [_item_chain(GARDEN_SHED), _item_chain(OAK)]   # chain order: the subproject first
+    got = render_chain_pointers(chains, [OWNER] * 2, part_names=NAMES)
+    assert got.split("\n")[1:-2] == [f"For {OAK_NAME} and {S1_NAME}: item entered, on owner's message — {_P}"]
+
+
+def test_three_parts_on_one_card_in_record_order_whatever_the_chain_order():
+    chains = [_item_chain(KITCHEN_GARDEN), _item_chain(OAK), _item_chain(GARDEN_SHED)]
+    got = render_chain_pointers(chains, [OWNER] * 3, part_names=NAMES)
+    assert got.split("\n")[1:-2] == [
+        f"For {OAK_NAME}, {S1_NAME} and {S2_NAME}: item entered, on owner's message — {_P}"]
+
+
+def test_cards_keep_the_order_of_their_first_chain():
+    chains = [_item_chain(OAK), _step_chain(GARDEN_SHED), _item_chain(GARDEN_SHED)]
+    lines = render_chain_pointers(chains, [OWNER] * 3, part_names=NAMES).split("\n")[1:-2]
+    assert len(lines) == 2
+    assert lines[0].startswith(f"For {OAK_NAME} and {S1_NAME}: item entered")
+    assert lines[1].startswith(f"For {S1_NAME}: step reported")
+
+
+def test_a_parent_only_card_beside_a_subproject_card_is_headed_too():
+    chains = [_item_chain(OAK), _step_chain(GARDEN_SHED)]
+    lines = render_chain_pointers(chains, [OWNER] * 2, part_names=NAMES).split("\n")[1:-2]
+    assert lines[0].startswith(f"For {OAK_NAME}: item entered")
+    assert lines[1].startswith(f"For {S1_NAME}: step reported")
+
+
+def test_two_kinds_on_one_card_read_each_once_joined_with_and():
+    chains = [_item_chain(OAK), _item_chain(GARDEN_SHED)]
+    got = render_chain_pointers(chains, [OWNER, "web search result"], part_names=NAMES)
+    assert f"For {OAK_NAME} and {S1_NAME}: item entered, on owner's message and web search result — " in got
+    same = render_chain_pointers(chains, [OWNER] * 2, part_names=NAMES)
+    assert "on owner's message — " in same and "and owner's message" not in same
+
+
+def test_the_fixed_event_lines_come_first_in_the_card_form():
+    got = render_chain_pointers([_item_chain(GARDEN_SHED)], [OWNER], _FIXED_FILES, part_names=NAMES)
+    lines = got.split("\n")
+    assert lines[0] == render_chain_pointers([], [], _FIXED_FILES).split("\n")[0]
+    assert lines[1].startswith(RANKED_PICKS_HEADER)
+
+
+def test_no_card_line_shows_an_id_without_its_title():
+    chains = [_item_chain(KITCHEN_GARDEN), _item_chain(GARDEN_SHED)]
+    for line in render_chain_pointers(chains, [OWNER] * 2, part_names=NAMES).split("\n"):
+        if line.startswith("For "):
+            assert "Garden shed [S1]" in line and "Kitchen garden [S2]" in line
+            assert "[S1]" not in line.replace("Garden shed [S1]", "")
+            assert "[S2]" not in line.replace("Kitchen garden [S2]", "")

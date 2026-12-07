@@ -107,6 +107,7 @@ def project_generation_reader(sessions: Any) -> GenerationReader:
                                   after_fold=state.generation > 0 and not own,
                                   state_text=session.state_snapshot if state.generation > 0 else "",
                                   folded_at=state.folded_at,
+                                  child_states=dict(session.subproject_snapshots) if state.generation > 0 else {},
                                   kept_lead=any(t.seq < state.active_from_seq and t.kind in (
                                       TurnKind.OWNER, TurnKind.BACKGROUND) for t in session.turns),
                                   owner_turn_stored=any(t.kind is TurnKind.OWNER for t in session.turns),

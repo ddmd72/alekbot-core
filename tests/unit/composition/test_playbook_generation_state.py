@@ -118,3 +118,21 @@ async def test_kept_turns_leading_the_generation_are_flagged():
         folded_at=FOLD_AT))
     got = await project_generation_reader(sessions)("u1", "demo-project")
     assert got.kept_lead is True and got.state_text == STATE_V1
+
+
+async def test_child_snapshots_reach_the_pilot_from_generation_one_only():
+    from types import SimpleNamespace
+
+    def sessions(generation: int):
+        state = SimpleNamespace(generation=generation, active_from_seq=0, folded_at=FOLD_AT,
+                                last_finished_owner_turn_started_at=None)
+        session = SimpleNamespace(project=SimpleNamespace(session=state), turns=[], state_snapshot=STATE_V1,
+                                  subproject_snapshots={"S1": "Felt ordered."})
+
+        class _Sessions:
+            async def load_session(self, user_id: str, slug: str):
+                return session
+        return _Sessions()
+
+    assert (await project_generation_reader(sessions(1))("u1", "oak-street")).child_states == {"S1": "Felt ordered."}
+    assert (await project_generation_reader(sessions(0))("u1", "oak-street")).child_states == {}

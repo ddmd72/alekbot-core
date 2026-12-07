@@ -42,3 +42,19 @@ def test_the_cap_keeps_the_first_moment_files_with_all_their_chains_and_nothing_
                          RankedChain(SHED_ITEM, 1.5, "c")]], 1)
     assert got.chains == (CAR_STEP, SHED_STEP) and got.kinds == ("b", "a")
     assert merge_ranked([], 3) == ChainSelection()
+
+
+# -- a card keeps every contour it passed for (SP6; owner, 2026-12-07) ---------------------------------------------------
+
+def test_a_moment_kept_on_the_parent_and_on_a_subproject_keeps_both_chains_and_the_cap_counts_one_file():
+    parent = Contour(("Home at 12 Oak Street",), ContourType.AREA)
+    chains = {(c.contour.path, c.moment.tag): c for c in cut(PLAYBOOK, "moments", (parent, SHED), None)}
+    on_parent = chains[(parent.path, "step-reported")]
+    on_child = chains[(SHED.path, "step-reported")]
+    other = chains[(SHED.path, "item-entered")]
+    got = merge_ranked([[RankedChain(on_parent, 0.6, "owner message"), RankedChain(on_child, 0.8, "owner message"),
+                         RankedChain(other, 0.5, "owner message")]], 2)
+    assert got.chains == (on_child, on_parent, other)   # the cap of two files: both chains of the first file, and one more
+    capped = merge_ranked([[RankedChain(on_parent, 0.6, "owner message"), RankedChain(on_child, 0.8, "owner message"),
+                            RankedChain(other, 0.5, "owner message")]], 1)
+    assert capped.chains == (on_child, on_parent)
