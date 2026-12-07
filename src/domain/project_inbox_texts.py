@@ -18,6 +18,7 @@ Public interface:
     INBOX_HEADER
     inbox_lines(items, more, nonce) -> List[str]
     inbox_note(items, nonce) -> str
+    inbox_source_phrase(item) -> str
 """
 from typing import Callable, List, Sequence
 
@@ -50,7 +51,9 @@ _INBOX_EXPLAINED = (
 INBOX_HEADER = f"{_INBOX_EXPLAINED}\n{EXTERNAL_REMINDER}"
 
 
-def _source(item: InboxItem) -> str:
+def inbox_source_phrase(item: InboxItem) -> str:
+    """Where the item came from, in words: "the main chat", "project <slug>", "a voice call" or "a background run:
+    <run_origin>"."""
     kind = item.source.kind
     if kind is InboxSourceKind.MAIN_CHAT:
         return "the main chat"
@@ -59,6 +62,10 @@ def _source(item: InboxItem) -> str:
     if kind is InboxSourceKind.VOICE:
         return "a voice call"
     return f"a background run: {item.source.ref}"
+
+
+def _source(item: InboxItem) -> str:
+    return inbox_source_phrase(item)
 
 
 def _whose(item: InboxItem) -> str:

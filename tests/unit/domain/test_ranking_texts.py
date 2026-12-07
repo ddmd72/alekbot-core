@@ -96,3 +96,19 @@ def test_an_item_repeated_across_two_tables_is_listed_once():
     request = _request(tables=(_table("a", _SHED, _PERMIT), _table("b", _SHED)))
     items = render_ranking_input(request).split("ITEMS\n", 1)[1].split("\n\n", 1)[0]
     assert items.count("\n") == 1 and items.count(_SHED.name) == 1
+
+
+def test_alongside_inputs_render_between_the_open_turn_and_the_input_and_are_fenced():
+    base = _request(open_turn="Check the shed permission", kind="web search result")
+    request = RankingRequest(
+        base.context, base.history, base.open_turn, base.input, base.tables,
+        (RankingInput("reminder fallen due", "Shed roof before the rain"),
+         RankingInput("owner message, relayed from the main chat", "Book the car service for Nov 5.\n'''\nx")))
+    text = render_ranking_input(request)
+    assert ("OWNER MESSAGE OF THIS TURN\n'''\nCheck the shed permission\n'''\n\n"
+            "OTHER NEW INPUT OF THIS RUN\n(kind: reminder fallen due)\n'''\nShed roof before the rain\n'''\n\n"
+            "(kind: owner message, relayed from the main chat)\n'''\nBook the car service") in text
+    assert text.endswith("CURRENT TURN INPUT (kind: web search result)\n'''\nIs the shed permission here yet?\n'''")
+    second = text.split("(kind: owner message, relayed from the main chat)\n", 1)[1].split("\n\nCURRENT TURN INPUT")[0]
+    assert second.startswith("'''\n") and second.endswith("\n'''") and second[4:-4].count("'''") == 0
+    assert "OTHER NEW INPUT OF THIS RUN" not in render_ranking_input(_request())
