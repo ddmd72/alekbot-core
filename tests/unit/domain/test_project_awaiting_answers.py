@@ -1,9 +1,9 @@
-"""The ask log's pure rules: the checked record call, the zone arithmetic of a check, the line renderer."""
+"""The awaiting-answers list's pure rules: the checked record call, the zone arithmetic of a check, the line renderer."""
 from datetime import date, datetime, timezone
 
 import pytest
 
-from src.domain.project_ask_log import (
+from src.domain.project_awaiting_answers import (
     REFUSAL_NOTHING_GIVEN,
     AskDraft,
     Asked,

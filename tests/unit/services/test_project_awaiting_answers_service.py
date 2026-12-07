@@ -1,4 +1,4 @@
-"""The ask log's service over the in-memory store and a fake note port: record (refusals, check reminder, caps) and the
+"""The awaiting-answers list's service over the in-memory store and a fake note port: record (refusals, check reminder, caps) and the
 fold's settle (idempotent close, close_rest, reminder deletion)."""
 from datetime import datetime, timezone
 from typing import Optional
@@ -6,9 +6,9 @@ from typing import Optional
 import pytest
 
 from src.domain.agent_note import AgentNote, NoteCreate
-from src.domain.project_ask_log import AskOutcome, AskVerdict, MAX_OPEN_ENTRIES
-from src.services.project_ask_log_service import ProjectAskLogService
-from tests.support.fake_project_ask_log import FakeProjectAskLog
+from src.domain.project_awaiting_answers import AskOutcome, AskVerdict, MAX_OPEN_ENTRIES
+from src.services.project_awaiting_answers_service import ProjectAwaitingAnswersService
+from tests.support.fake_project_awaiting_answers import FakeProjectAwaitingAnswers
 
 USER, SLUG, ZONE = "usr-1", "garden-shed", "Europe/Lisbon"
 NOW = datetime(2026, 12, 7, 10, 0, tzinfo=timezone.utc)
@@ -42,8 +42,8 @@ class FakeNotes:
 
 @pytest.fixture
 def world():
-    store, notes = FakeProjectAskLog(), FakeNotes()
-    return store, notes, ProjectAskLogService(store=store, notes=notes, clock=lambda: NOW)  # type: ignore[arg-type]
+    store, notes = FakeProjectAwaitingAnswers(), FakeNotes()
+    return store, notes, ProjectAwaitingAnswersService(store=store, notes=notes, clock=lambda: NOW)  # type: ignore[arg-type]
 
 
 async def test_a_record_without_a_check_stores_one_entry_and_sets_no_note(world):

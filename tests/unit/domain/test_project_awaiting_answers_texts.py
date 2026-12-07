@@ -1,10 +1,10 @@
-"""The ask log's model texts: the properties the owner's decisions fix (no example, no HDD name, no id to the owner)."""
+"""The awaiting-answers list's model texts: the properties the owner's decisions fix (no example, no HDD name, no id to the owner)."""
 from datetime import date, datetime, timezone
 
 import pytest
 
-from src.domain import project_ask_log_texts as t
-from src.domain.project_ask_log import Asked, AskEntry
+from src.domain import project_awaiting_answers_texts as t
+from src.domain.project_awaiting_answers import Asked, AskEntry
 
 
 def _entry(question: str = "the hardware shop's price for 10 m² of roofing felt", **over) -> AskEntry:
@@ -17,8 +17,8 @@ def _entry(question: str = "the hardware shop's price for 10 m² of roofing felt
 
 def _all_texts() -> list:
     entry = _entry(check_on=date(2026, 12, 10))
-    return [t.ASK_LOG_DESCRIPTION, *t.PARAM_DESCRIPTIONS.values(), t.ASK_LOG_TITLE, t.ASK_LOG_NONE_OPEN,
-            t.RECORD_FIRST_SENTENCE, t.ASK_LOG_EXPLAINED, t.ask_log_part_text(True), t.ask_log_part_text(False),
+    return [t.AWAITING_ANSWERS_DESCRIPTION, *t.PARAM_DESCRIPTIONS.values(), t.AWAITING_ANSWERS_TITLE, t.AWAITING_ANSWERS_NONE_OPEN,
+            t.RECORD_FIRST_SENTENCE, t.AWAITING_ANSWERS_EXPLAINED, t.awaiting_answers_part_text(True), t.awaiting_answers_part_text(False),
             t.reminder_text(entry), t.reminder_instruction(entry), t.recorded_result(entry),
             t.check_not_set(date(2026, 12, 10), t.CHECK_REASON_NOTE_LIMIT), t.refused(t.REASON_LOG_FULL)]
 
@@ -43,9 +43,9 @@ def test_the_recorded_result_names_the_id_and_the_check():
 
 
 def test_the_header_names_the_tool_and_the_part_is_laid_out_by_whether_entries_exist():
-    assert "ask_log" in t.RECORD_FIRST_SENTENCE and t.ASK_LOG_TOOL == "ask_log"
-    assert t.ask_log_part_text(False) == f"{t.ASK_LOG_TITLE}: Nothing is open now.\n{t.RECORD_FIRST_SENTENCE}"
-    assert t.ask_log_part_text(True) == f"{t.ASK_LOG_TITLE}\n{t.RECORD_FIRST_SENTENCE}\n{t.ASK_LOG_EXPLAINED}"
+    assert "awaiting_answers" in t.RECORD_FIRST_SENTENCE and t.AWAITING_ANSWERS_TOOL == "awaiting_answers"
+    assert t.awaiting_answers_part_text(False) == f"{t.AWAITING_ANSWERS_TITLE}: Nothing is open now.\n{t.RECORD_FIRST_SENTENCE}"
+    assert t.awaiting_answers_part_text(True) == f"{t.AWAITING_ANSWERS_TITLE}\n{t.RECORD_FIRST_SENTENCE}\n{t.AWAITING_ANSWERS_EXPLAINED}"
 
 
 def test_a_check_that_could_not_be_set_offers_a_reminder_only_when_the_store_failed():
@@ -56,7 +56,7 @@ def test_a_check_that_could_not_be_set_offers_a_reminder_only_when_the_store_fai
 
 def test_the_log_has_no_outside_party():
     assert "other" not in t.PARAM_DESCRIPTIONS["asked"].replace("another", "")
-    assert "outside" not in t.ASK_LOG_DESCRIPTION and "outside" not in t.reminder_instruction(_entry())
+    assert "outside" not in t.AWAITING_ANSWERS_DESCRIPTION and "outside" not in t.reminder_instruction(_entry())
 
 
 def test_the_refusal_prefix():

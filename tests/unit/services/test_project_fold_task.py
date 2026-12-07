@@ -1332,11 +1332,11 @@ async def test_a_closing_fold_stores_no_thread(kit_db):
     assert (project.session.generation, project.session.thread) == (1, "")
 
 
-# --- the ask log: the open entries in, the fold's outcomes settled by code ---------------------------------------------
+# --- the awaiting-answers list: the open entries in, the fold's outcomes settled by code ---------------------------------------------
 
 
 def _ask_entries() -> List[Any]:
-    from src.domain.project_ask_log import AskDraft, AskEntry, Asked, entry_id
+    from src.domain.project_awaiting_answers import AskDraft, AskEntry, Asked, entry_id
 
     drafts = [
         (1, AskDraft(asked=Asked.OWNER, question="Which roofing felt to order for the shed roof: bitumen or rubber",
@@ -1352,7 +1352,7 @@ def _ask_entries() -> List[Any]:
 
 
 class _FakeAsks:
-    """The two methods the fold task calls on the ask log service."""
+    """The two methods the fold task calls on the awaiting-answers list service."""
 
     def __init__(self, entries: List[Any], probe: Optional[Callable[[], Any]] = None) -> None:
         self.entries = entries
@@ -1390,7 +1390,7 @@ async def _ask_world(kit_db, **kw: Any):
         return ("D1" in log, project.session.generation)
 
     asks = _FakeAsks(_ask_entries(), probe)
-    world.task._ask_log = asks
+    world.task._awaiting_answers = asks
     return world, asks
 
 
@@ -1398,15 +1398,15 @@ async def test_the_open_ask_entries_reach_the_fold_as_one_wrapped_block_between_
     world, asks = await _ask_world(kit_db)
     world.answers = [_fold()]
     assert await world.deliver() == ({"status": "folded"}, 200)
-    block = world.calls[0]["blocks"]["ask_log"]
-    assert block.startswith("<") and 'ref="workspace:projects/demo-project/ask-log"' in block
+    block = world.calls[0]["blocks"]["awaiting_answers"]
+    assert block.startswith("<") and 'ref="workspace:projects/demo-project/awaiting-answers"' in block
     assert block.count(" · asked ") == 3 and "A1 · asked owner · since 2026-11-02 · check on 2026-12-10" in block
     assert "A3 · asked async-call" in block
 
 
 async def test_the_fold_settles_once_after_log_md_landed_and_before_the_cut(kit_db):
     world, asks = await _ask_world(kit_db)
-    world.answers = [_fold(ask_log_outcomes=ASK_OUTCOMES)]
+    world.answers = [_fold(awaiting_answers_outcomes=ASK_OUTCOMES)]
     assert await world.deliver() == ({"status": "folded"}, 200)
     fold_id = world.fold_versions(STATE)[0].fire
     assert asks.seen_at_settle == [(True, 0)]                  # the log line was there, the generation not yet cut
@@ -1420,7 +1420,7 @@ async def test_the_fold_settles_once_after_log_md_landed_and_before_the_cut(kit_
 async def test_a_failing_settle_asks_for_a_redelivery_that_settles_again_with_the_same_arguments(kit_db):
     world, asks = await _ask_world(kit_db)
     asks.fail_settle = 1
-    world.answers = [_fold(ask_log_outcomes=ASK_OUTCOMES)]
+    world.answers = [_fold(awaiting_answers_outcomes=ASK_OUTCOMES)]
     assert await world.deliver() == ({"status": "retry"}, 503)
     assert (await world.project()).session.generation == 0 and world.archive_paths() == []
     assert await world.deliver("new") == ({"status": "folded"}, 200)
@@ -1432,7 +1432,7 @@ async def test_a_failing_settle_asks_for_a_redelivery_that_settles_again_with_th
 
 async def test_a_redelivery_of_a_stored_fold_settles_with_the_stored_outcomes(kit_db):
     world, asks = await _ask_world(kit_db)
-    world.answers = [_fold(ask_log_outcomes=ASK_OUTCOMES)]
+    world.answers = [_fold(awaiting_answers_outcomes=ASK_OUTCOMES)]
     world.before_put(STATE, _crash)
     with pytest.raises(RuntimeError):
         await world.deliver()
@@ -1448,7 +1448,7 @@ async def test_a_fold_with_no_outcomes_settles_nothing_and_a_closing_fold_closes
     assert asks.settled == []
     await world.turns(2)
     await world.store.archive_project(U, SLUG, _closed("dropped"))
-    world.answers = [_quiet(status="active", ask_log_outcomes=[ASK_OUTCOMES[0]])]
+    world.answers = [_quiet(status="active", awaiting_answers_outcomes=[ASK_OUTCOMES[0]])]
     assert await world.deliver("close") == ({"status": "folded"}, 200)
     [call] = asks.settled
     assert call["close_rest"] is True and [v.entry_id for v in call["verdicts"]] == ["A1"]
@@ -1466,10 +1466,10 @@ async def test_a_closing_fold_with_no_outcomes_still_settles_so_the_rest_is_clos
 async def test_a_failing_list_open_folds_without_the_block_and_sweeps_nothing(kit_db, caplog):
     world, asks = await _ask_world(kit_db)
     asks.fail_list = True
-    world.answers = [_fold(ask_log_outcomes=ASK_OUTCOMES)]
+    world.answers = [_fold(awaiting_answers_outcomes=ASK_OUTCOMES)]
     assert await world.deliver() == ({"status": "folded"}, 200)
-    assert "ask_log" not in world.calls[0]["blocks"]
-    assert any(r.levelname == "WARNING" and "ask log not read" in r.getMessage() for r in caplog.records)
+    assert "awaiting_answers" not in world.calls[0]["blocks"]
+    assert any(r.levelname == "WARNING" and "awaiting-answers list not read" in r.getMessage() for r in caplog.records)
 
 
 async def test_an_empty_log_gives_no_block_and_without_the_service_the_fold_is_as_before(kit_db):
@@ -1477,8 +1477,8 @@ async def test_an_empty_log_gives_no_block_and_without_the_service_the_fold_is_a
     asks.entries = []
     world.answers = [_fold()]
     assert await world.deliver() == ({"status": "folded"}, 200)
-    assert "ask_log" not in world.calls[0]["blocks"]
+    assert "awaiting_answers" not in world.calls[0]["blocks"]
     plain = await _world(kit_db)
-    plain.answers = [_fold(ask_log_outcomes=ASK_OUTCOMES)]
+    plain.answers = [_fold(awaiting_answers_outcomes=ASK_OUTCOMES)]
     assert await plain.deliver() == ({"status": "folded"}, 200)
-    assert "ask_log" not in plain.calls[0]["blocks"]
+    assert "awaiting_answers" not in plain.calls[0]["blocks"]

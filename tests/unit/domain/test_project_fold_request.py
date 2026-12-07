@@ -84,8 +84,8 @@ class TestFoldMessage:
             render_fold_message("Fold.", {}, "not-a-key")
 
 
-def test_the_ask_log_block_lands_between_rules_and_registry_lines():
-    assert FOLD_BLOCK_ORDER.index("ask_log") == FOLD_BLOCK_ORDER.index("rules") + 1
-    assert FOLD_BLOCK_ORDER.index("registry_lines") == FOLD_BLOCK_ORDER.index("ask_log") + 1
-    message = render_fold_message("Fold.", {"registry_lines": "r", "ask_log": "a", "rules": "x"}, KEY)
-    assert message.index("rules {") < message.index("ask_log {") < message.index("registry_lines {")
+def test_the_awaiting_answers_block_lands_between_rules_and_registry_lines():
+    assert FOLD_BLOCK_ORDER.index("awaiting_answers") == FOLD_BLOCK_ORDER.index("rules") + 1
+    assert FOLD_BLOCK_ORDER.index("registry_lines") == FOLD_BLOCK_ORDER.index("awaiting_answers") + 1
+    message = render_fold_message("Fold.", {"registry_lines": "r", "awaiting_answers": "a", "rules": "x"}, KEY)
+    assert message.index("rules {") < message.index("awaiting_answers {") < message.index("registry_lines {")

@@ -269,15 +269,15 @@ async def test_the_projects_area_holds_each_projects_waiting_inbox_items_only(wo
     assert counts["projects/inbox.jsonl"] == 1
 
 
-async def test_the_projects_area_holds_every_ask_log_entry_open_and_closed(world):
+async def test_the_projects_area_holds_every_awaiting_answers_entry_open_and_closed(world):
     from datetime import datetime, timezone
 
     from src.adapters.firestore_project_store import FirestoreProjectStore
     from src.domain.project import ProjectExecutionSetting
-    from src.domain.project_ask_log import AskDraft, AskOutcome, AskVerdict
+    from src.domain.project_awaiting_answers import AskDraft, AskOutcome, AskVerdict
     from src.domain.user import PerformanceTier
     from src.services.project_session_service import ProjectSessionService
-    from tests.support.fake_project_ask_log import FakeProjectAskLog
+    from tests.support.fake_project_awaiting_answers import FakeProjectAwaitingAnswers
     from tests.support.firestore_eval import EvalDb
 
     store = FirestoreProjectStore(EvalDb(), "eval_projects")
@@ -285,22 +285,22 @@ async def test_the_projects_area_holds_every_ask_log_entry_open_and_closed(world
     await sessions.create_project(ALEX, "garden-shed", "demo-template",
                                   ProjectExecutionSetting(provider="claude", tier=PerformanceTier.BALANCED))
     now = datetime(2026, 12, 7, 10, 0, tzinfo=timezone.utc)
-    log = FakeProjectAskLog()
+    log = FakeProjectAwaitingAnswers()
     for question in ("Which roofing felt to order", "The research worker's felt comparison"):
         await log.record(ALEX, "garden-shed", AskDraft(asked="owner", question=question, why="order the felt"),
                          now.date(), now)
     await log.close(ALEX, "garden-shed", AskVerdict("A1", AskOutcome.ANSWERED), "fold-1", now)
 
     files = {}
-    async for chunk in world.build(projects=store, ask_log=log).export(ALEX, ALEX_ACC):
+    async for chunk in world.build(projects=store, awaiting_answers=log).export(ALEX, ALEX_ACC):
         files.setdefault(chunk.name, bytearray()).extend(chunk.data)
     files = {name: bytes(data) for name, data in files.items()}
 
-    records = world.records(files, "projects/ask_log.jsonl")
+    records = world.records(files, "projects/awaiting_answers.jsonl")
     assert [(r["id"], r["data"]["state"]) for r in records] == [("garden-shed:A1", "closed"),
                                                                ("garden-shed:A2", "open")]
     counts = {f["name"]: f.get("records") for f in json.loads(files["manifest.json"])["files"]}
-    assert counts["projects/ask_log.jsonl"] == 2
+    assert counts["projects/awaiting_answers.jsonl"] == 2
 
 
 async def test_a_graph_without_the_project_store_has_no_projects_area(world):

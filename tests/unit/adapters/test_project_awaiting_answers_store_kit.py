@@ -1,4 +1,4 @@
-"""ProjectAskLogPort kit: the docstring of `src/ports/project_ask_log_port.py` checked against `FirestoreProjectAskLog`
+"""ProjectAwaitingAnswersPort kit: the docstring of `src/ports/project_awaiting_answers_port.py` checked against `FirestoreProjectAwaitingAnswers`
 on `kit_db`, with the index refusal ON (every query is one equality on `state` within one project's subcollection).
 Assertions are on the raw stored documents and on what the store returns."""
 import asyncio
@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from src.adapters.firestore_project_ask_log import FirestoreProjectAskLog
-from src.domain.project_ask_log import MAX_OPEN_ENTRIES, AskDraft, Asked, AskOutcome, AskVerdict
+from src.adapters.firestore_project_awaiting_answers import FirestoreProjectAwaitingAnswers
+from src.domain.project_awaiting_answers import MAX_OPEN_ENTRIES, AskDraft, Asked, AskOutcome, AskVerdict
 
 INDEXES_FILE = Path(__file__).resolve().parents[3] / "config" / "firestore.indexes.json"
 PROJECTS = "eval_projects"
@@ -27,10 +27,10 @@ def _draft(question: str = "Which roofing felt to order for the shed roof: bitum
 class Kit:
     def __init__(self, kit_db) -> None:
         self.db = kit_db(indexes=INDEXES_FILE, groups={PROJECTS: "development_projects"})
-        self.log = FirestoreProjectAskLog(self.db, PROJECTS)
+        self.log = FirestoreProjectAwaitingAnswers(self.db, PROJECTS)
 
     def docs(self, rec: str = REC) -> dict:
-        return self.db.collection(f"{PROJECTS}/{rec}/project_ask_log").docs
+        return self.db.collection(f"{PROJECTS}/{rec}/project_awaiting_answers").docs
 
     async def record(self, n: int = 1, user: str = "u1", slug: str = SLUG) -> list:
         return [await self.log.record(user, slug, _draft(f"question {i}"), DAY, T0 + timedelta(minutes=i))

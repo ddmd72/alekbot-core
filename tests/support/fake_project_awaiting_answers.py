@@ -1,9 +1,9 @@
-"""In-memory `ProjectAskLogPort` with the semantics of the Firestore store (numbers never reused, the open cap, idempotent
+"""In-memory `ProjectAwaitingAnswersPort` with the semantics of the Firestore store (numbers never reused, the open cap, idempotent
 close), for the service's and the fold's tests."""
 from datetime import date, datetime
 from typing import Dict, List, Optional, Tuple
 
-from src.domain.project_ask_log import (
+from src.domain.project_awaiting_answers import (
     MAX_OPEN_ENTRIES,
     AskDraft,
     AskEntry,
@@ -11,10 +11,10 @@ from src.domain.project_ask_log import (
     AskVerdict,
     entry_id,
 )
-from src.ports.project_ask_log_port import ProjectAskLogPort
+from src.ports.project_awaiting_answers_port import ProjectAwaitingAnswersPort
 
 
-class FakeProjectAskLog(ProjectAskLogPort):
+class FakeProjectAwaitingAnswers(ProjectAwaitingAnswersPort):
     def __init__(self) -> None:
         self.entries: Dict[Tuple[str, str], Dict[str, AskEntry]] = {}
         self.counters: Dict[Tuple[str, str], int] = {}

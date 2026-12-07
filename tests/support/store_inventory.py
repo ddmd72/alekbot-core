@@ -172,8 +172,8 @@ KITS: Dict[str, Tuple[str, ...]] = {
     _STORE + "firestore_project_store.FirestoreProjectStore": (_A + "test_project_store_kit.py",),
     # Project inbox RFC §4.3: what other places hand to a project, under its record
     _STORE + "firestore_project_inbox.FirestoreProjectInbox": (_A + "test_project_inbox_store_kit.py",),
-    # The project's ask log (what the bot asked and awaits), under its record
-    _STORE + "firestore_project_ask_log.FirestoreProjectAskLog": (_A + "test_project_ask_log_store_kit.py",),
+    # The project's awaiting-answers list (what the bot asked and awaits), under its record
+    _STORE + "firestore_project_awaiting_answers.FirestoreProjectAwaitingAnswers": (_A + "test_project_awaiting_answers_store_kit.py",),
 }
 
 ALLOWLIST_FILE = REPO / "tests" / "unit" / "adapters" / "stateful_store_allowlist.txt"
