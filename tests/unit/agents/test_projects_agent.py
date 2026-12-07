@@ -179,10 +179,11 @@ async def test_a_correction_reads_the_places_open_proposal_where_the_turn_is(wor
     # (PROJECT_INBOX_RFC §4.4: PRIMARY and PROJECT send).
     (DM, "im", False, ["get_project", "list_projects", "propose_new_project", "propose_close", "propose_rename",
                        "send_to_project_inbox", "withdraw_inbox_item"]),
-    # S2-S5 (alek-ops design project_conversational_management.md): the project's own channel offers its four changes,
-    # then its close and rename, then the inbox's send (to another project) and withdrawal.
+    # S2-S5 (alek-ops design project_conversational_management.md): the project's own channel offers its changes (the
+    # mode proposal of RFC D19 after the model's), then its close and rename, then the inbox's send (to another
+    # project) and withdrawal.
     (P2, "channel", True, ["get_project", "list_projects", "propose_module_attach", "propose_module_detach",
-                           "propose_model", "propose_unbind", "propose_close", "propose_rename",
+                           "propose_model", "propose_mode", "propose_unbind", "propose_close", "propose_rename",
                            "send_to_project_inbox", "withdraw_inbox_item"]),
 ])
 async def test_a_place_offers_its_own_tools(world, channel, channel_type, bound, names):
@@ -300,7 +301,7 @@ async def test_the_projects_channel_offers_the_reads_and_the_changes_of_that_pro
     llm = ScriptedLLM([text("ok")])
     await rig(llm, world).execute(message(channel=P2))
     assert _tool_names(llm) == ["get_project", "list_projects", "propose_module_attach", "propose_module_detach",
-                                "propose_model", "propose_unbind", "propose_close", "propose_rename",
+                                "propose_model", "propose_mode", "propose_unbind", "propose_close", "propose_rename",
                                 "send_to_project_inbox", "withdraw_inbox_item"]
 
 

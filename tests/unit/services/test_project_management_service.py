@@ -79,7 +79,9 @@ async def test_without_a_primary_an_unbound_channel_is_no_place(world):
 async def test_a_project_reads_with_its_cost_and_its_state_and_names_its_channel_only_in_the_main_chat(world):
     await world.existing(bound_channel=P2)
     view = await world.service.project_view(U, primary(), SLUG)
-    assert view.startswith(f"Project {SLUG}: type goal; modules: none; model: claude · balanced · medium (cost medium, "
+    # A goal made before modes reads that it has none yet (RFC D19: the view shows the mode per value).
+    assert view.startswith(f"Project {SLUG}: type goal; mode: none yet (made before projects had modes); modules: "
+                           f"none; model: claude · balanced · medium (cost medium, "
                            f"x1 the main setting's price); channel: <#{P2}>; folds so far: 0; a fold is being written "
                            "now: no.")
     assert "Passport (state.md as it stands now: a saved Brief at once, the rest as of the last fold):\n-" in view
@@ -1386,7 +1388,9 @@ async def test_the_event_of_a_saved_mode_carries_both_modes_in_its_lines_and_its
 
 async def test_the_view_names_the_mode_and_its_history(moded):
     view = await moded.service.project_view(U, in_project(channel=P2), None)
-    assert "mode: goal-shaping;" in view and "Mode history: goal-shaping since 2026-12-01 (command)" in view
+    # The history names how each entry was confirmed in words, never by a code (owner rule: no draft codes).
+    assert "mode: goal-shaping;" in view and (
+        "Mode history: goal-shaping since 2026-12-01 (the owner's command) (oldest first; the last is in force).") in view
 
 
 

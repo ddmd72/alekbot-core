@@ -75,6 +75,7 @@ async def test_a_queue_that_fails_is_logged_and_the_add_stands(world, caplog):
 from datetime import datetime, timezone  # noqa: E402
 
 from src.domain.project import ProjectArchive  # noqa: E402
+from src.domain.project_command import ProjectReply  # noqa: E402
 from tests.unit.services.test_project_command_service import P2  # noqa: E402
 
 
@@ -110,7 +111,9 @@ async def test_project_mode_outside_a_project_channel_or_in_a_closed_project_cha
 
 async def test_the_status_names_the_mode(world):
     reply = await world.run("project")
-    assert dict(next(f for m, f in reply.lines if m is M.PROJECT_STATUS))["mode"] == "goal-dispatcher"
+    # The mode is the status's own sentence (PROJECT_STATUS_MODE), carried as a nested reply in the `mode` field.
+    assert dict(next(f for m, f in reply.lines if m is M.PROJECT_STATUS))["mode"] == ProjectReply.of(
+        M.PROJECT_STATUS_MODE, mode="goal-dispatcher")
 
 
 

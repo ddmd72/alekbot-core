@@ -215,7 +215,9 @@ async def test_a_create_the_packages_refuse_writes_nothing(world, command, expec
 
 
 async def test_the_type_lists_come_from_the_packages(world):
-    assert fields(await world.run(f"project {SLUG}"), M.PROJECT_TYPE_REQUIRED)["types"] == "`area`, `goal`"
+    # A type with modes lists its mode words after it: a goal or an area is created by typing one (RFC D19).
+    assert fields(await world.run(f"project {SLUG}"), M.PROJECT_TYPE_REQUIRED)["types"] == (
+        "`area` (`area-standard | area-topic`), `goal` (`goal-dispatcher | goal-engineer | goal-shaping | goal-mapping`)")
     assert world.service.usage_fields()["modules"] == "`catalogue:kind=…[,fields=…][,prefix=…]`, `learning`"
 
 
@@ -644,7 +646,8 @@ async def test_status_names_the_project_and_its_model(world):
     assert reply.messages() == (M.PROJECT_STATUS, M.PROJECT_SPEND_NONE)
     assert fields(reply, M.PROJECT_STATUS) == {"slug": SLUG, "project": f"`{SLUG}`",
                                                "template": f"goal + {MATERIALS_LABEL} + learning",
-                                               "model": "claude · balanced · medium"}
+                                               "model": "claude · balanced · medium",
+                                               "mode": ProjectReply.of(M.PROJECT_STATUS_MODE, mode="goal-dispatcher")}
 
 
 SPEND_TODAY = _dt.datetime(2026, 12, 10, 12, 0, tzinfo=_dt.timezone.utc)
