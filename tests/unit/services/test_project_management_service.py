@@ -1398,4 +1398,14 @@ async def test_the_view_of_a_project_made_before_modes_says_it_has_none_yet(worl
 
 async def test_the_view_reads_the_mode_history_oldest_first_with_the_last_in_force(moded):
     view = await moded.service.project_view(U, in_project(channel=P2), None)
-    assert "Mode history: goal-shaping since 2026-12-01 (command) (oldest first; the last is in force;" in view
+    assert "Mode history: goal-shaping since 2026-12-01 (the owner's command) (oldest first; the last is in force)." in view
+    assert "K7" not in view and "proposal " not in view.split("Mode history: ", 1)[1].split("\n", 1)[0]
+
+
+
+async def test_a_saved_mode_names_the_project_by_its_title_then_its_id(moded):
+    await moded.store.set_names(U, SLUG, "Herb bed", [], expected_title=None, expected_aliases=[])
+    stored = await moded.service.propose_mode(U, in_project(channel=P2), mode="goal-dispatcher",
+                                              reason="The result is now stated with its test.")
+    saved = await moded.saves.save(U, stored.code)
+    assert saved.reply.lines == ((M.PROJECT_MODE_SET, {"project": f"Herb bed (`{SLUG}`)", "mode": "goal-dispatcher"}),)

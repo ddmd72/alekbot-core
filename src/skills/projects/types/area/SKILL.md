@@ -127,7 +127,8 @@ created with it filled in or with every line still '-'.
 
 A project is created with a mode, which the project block shows: whether the Area keeps a standard or follows a topic.
 The playbook entries you are pointed to are written for the mode in force, and it decides what the frame holds. A
-project made before projects had modes shows none; its frame decides the mode proposed for it.
+project made before projects had modes has no mode line in the project block; its frame decides the mode proposed for
+it.
 
 The first ground is the frame, because every later part is measured against it: what the Area covers and what it
 leaves out, and in standard mode the standard kept, concretely enough to check; in topic mode there is no standard, and

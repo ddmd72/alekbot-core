@@ -63,3 +63,13 @@ def test_entry_refuses_an_unknown_mode_and_a_negative_generation():
 ])
 def test_the_refusal_takes_the_article_of_each_type(project_type, mode, problem):
     assert mode_problem(project_type, mode) == problem
+
+
+@pytest.mark.parametrize("proposal, previous, line", [
+    ("K7", "goal-shaping", "goal-engineer (was goal-shaping), confirmed by the owner's press of a proposal"),
+    (None, None, "goal-engineer (the project's first mode), confirmed by the owner's command"),
+])
+def test_the_mode_line_names_no_draft_code_and_no_mode_none(proposal, previous, line):
+    """The owner may be quoted a log line: it carries no draft code, and a first mode is said as such."""
+    entry = ProjectModeEntry(mode="goal-engineer", since=T0, generation=1, proposal=proposal)
+    assert mode_line(entry, previous) == line

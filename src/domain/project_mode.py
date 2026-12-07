@@ -75,6 +75,8 @@ def split_type_word(word: str) -> tuple[str, Optional[str]]:
 
 
 def mode_line(entry: ProjectModeEntry, previous: Optional[str]) -> str:
-    """The text of the fold's `[mode]` log line for a confirmed change."""
-    how = f"press of proposal {entry.proposal}" if entry.proposal else "command"
-    return f"{entry.mode} (was {previous or 'none'}), confirmed by the owner's {how}"
+    """The text of the fold's `[mode]` log line for a confirmed change: no draft code, since the owner may be quoted the
+    line; one text per value of `previous` (None: the project's first mode)."""
+    how = "the owner's press of a proposal" if entry.proposal else "the owner's command"
+    was = f"was {previous}" if previous else "the project's first mode"
+    return f"{entry.mode} ({was}), confirmed by {how}"

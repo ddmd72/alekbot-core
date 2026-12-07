@@ -86,7 +86,8 @@ _MODE_TESTS: Mapping[str, str] = {
         "starts in goal-shaping, or in goal-mapping when the way is unknown too."),
     "area": (
         "Choose by one test read against the owner's words: does he keep a standard here, concrete enough to check "
-        "(area-standard), or does he follow a topic with no standard to keep (area-topic)?"),
+        "(area-standard), or does he follow a topic with no standard to keep (area-topic)? When his words leave it "
+        "open, area-topic: a standard is proposed later as a move to standard mode."),
 }
 
 

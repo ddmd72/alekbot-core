@@ -112,3 +112,11 @@ async def test_the_status_names_the_mode(world):
     reply = await world.run("project")
     assert dict(next(f for m, f in reply.lines if m is M.PROJECT_STATUS))["mode"] == "goal-dispatcher"
 
+
+
+@pytest.mark.parametrize("word, expected", [("goal-engineer", M.PROJECT_MODE_SET),
+                                            ("goal-dispatcher", M.PROJECT_MODE_UNCHANGED)])
+async def test_project_mode_names_the_project_by_its_title_then_its_id(world, word, expected):
+    await world.store.set_names("u1", SLUG, "Garden plan", [], expected_title=None, expected_aliases=[])
+    reply = await world.run(f"project mode {word}")
+    assert reply.lines == ((expected, {"project": f"Garden plan (`{SLUG}`)", "mode": word}),)

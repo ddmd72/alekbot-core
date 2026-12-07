@@ -472,7 +472,8 @@ def build_propose_mode_declaration(modes: Sequence[str]) -> Dict[str, Any]:
                 "force.")},
             "reason": {"type": "string", "description": (
                 "What in the work shows that this mode now fits better than the one in force, in one or two sentences "
-                "the owner reads next to the button. " + _REASON)},
+                "the owner reads next to the button; for a project with no mode yet, why this mode fits its work. "
+                + _REASON)},
         }, "required": ["mode", "reason"]},
     }
 

@@ -104,6 +104,7 @@ from ..domain.project_names import (
     aliases_problem,
     clean_description,
     description_problem,
+    display_name,
     match_projects,
     model_name,
     name_clash,
@@ -872,7 +873,7 @@ class ProjectManagementService:
         if outcome in refusals:
             raise ProjectDraftRefused(SaveRefusal.STALE, draft, refusals[outcome])
         logger.info("[ProjectManage] project %s of %s mode %s", slug, user_id[:8], payload.mode)
-        return ProjectReply.of(UIMessage.PROJECT_MODE_SET, slug=slug, mode=payload.mode)
+        return ProjectReply.of(UIMessage.PROJECT_MODE_SET, project=display_name(slug, project.title), mode=payload.mode)
 
     async def _apply_change(self, draft: ProjectDraft, payload: Any, option: Optional[str]) -> ProjectReply:
         user_id, slug = draft.user_id, draft.slug

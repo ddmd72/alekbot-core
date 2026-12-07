@@ -188,10 +188,10 @@ def render_project(project: Project, *, state_sections: Sequence[Tuple[str, str]
         f"Description: {render_description(project)}.",
     ]
     if project.modes:
+        how = {True: "the owner's press of a proposal", False: "the owner's command"}    # no draft code: he may be quoted
         lines.append("Mode history: " + "; ".join(
-            f"{e.mode} since {e.since.date().isoformat()} ({'proposal ' + e.proposal if e.proposal else 'command'})"
-            for e in project.modes) + " (oldest first; the last is in force; a proposal's code names the owner's press "
-                                      "that confirmed it, command his own `$project` command).")
+            f"{e.mode} since {e.since.date().isoformat()} ({how[e.proposal is not None]})" for e in project.modes)
+            + " (oldest first; the last is in force).")
     if spend:
         lines.append(spend)
     if files:

@@ -779,7 +779,8 @@ class ProjectCommandService:
         if problem is not None:
             return ProjectReply.of(UIMessage.PROJECT_MODE_REFUSED, reason=problem)
         if mode == project.mode:
-            return ProjectReply.of(UIMessage.PROJECT_MODE_UNCHANGED, slug=slug, mode=mode)
+            return ProjectReply.of(UIMessage.PROJECT_MODE_UNCHANGED, project=display_name(slug, project.title),
+                                   mode=mode)
         entry = ProjectModeEntry(mode=mode, since=self._clock(), generation=project.session.generation)
         outcome = await self._store.append_mode(user_id, slug, entry, expected_current=project.mode)
         if outcome is ModeChange.NO_PROJECT:
@@ -790,7 +791,7 @@ class ProjectCommandService:
             return ProjectReply.of(UIMessage.PROJECT_MODE_REFUSED, reason="the project's mode changed meanwhile; "
                                                                            "read it and send the command again")
         logger.info("[ProjectCommand] project %s of %s mode %s", slug, user_id[:8], mode)
-        reply = ProjectReply.of(UIMessage.PROJECT_MODE_SET, slug=slug, mode=mode)
+        reply = ProjectReply.of(UIMessage.PROJECT_MODE_SET, project=display_name(slug, project.title), mode=mode)
         if self._events is not None:
             try:
                 await self._events.mode_set(user_id, self._new_id(), slug, f"{platform}:{channel_id}", mode,
@@ -935,9 +936,19 @@ class ProjectCommandService:
         status = ProjectReply.of(UIMessage.PROJECT_STATUS, slug=project.slug,
                                  project=display_name(project.slug, project.title),
                                  template=render_template(project.template, project.modules),
-                                 model=render_model(project.execution),
-                                 mode=project.mode or UIMessage.PROJECT_STATUS_NO_MODE)
+                                 model=render_model(project.execution), mode=self._status_mode(project))
         return status + await self._spend(user_id, project.slug) + await self._inbox_waiting(user_id, project.slug)
+
+    @staticmethod
+    def _status_mode(project: Project) -> ProjectReply:
+        """The status's mode sentence, one per case: the mode in force; none yet, with the type's modes, for a record
+        made before modes; nothing for a type without modes."""
+        own = modes_of(project.template)
+        if project.mode:
+            return ProjectReply.of(UIMessage.PROJECT_STATUS_MODE, mode=project.mode)
+        if own:
+            return ProjectReply.of(UIMessage.PROJECT_STATUS_NO_MODE, modes=", ".join(f"`{m}`" for m in own))
+        return ProjectReply(())
 
     async def _inbox_waiting(self, user_id: str, slug: str) -> ProjectReply:
         """The status's inbox line, only when items wait (PROJECT_INBOX_RFC A1: an indicator, nothing is posted

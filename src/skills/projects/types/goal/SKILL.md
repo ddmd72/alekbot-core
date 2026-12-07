@@ -134,9 +134,10 @@ is your first piece of work. It starts from the owner's opening message, where h
 project; build on that and on whatever the Brief already says, whether the project was created with a Brief filled in
 or with every line still '-'.
 
-A project is created with a mode, which the project block shows: how clear the result and the way to it were when he
-created it. The playbook entries you are pointed to are written for the mode in force, and it decides which part of the
-setup comes first. A project made before projects had modes shows none; its frame decides the mode proposed for it.
+A project is created with a mode, which the project block shows: how clear the result and the way to it are now. The
+playbook entries you are pointed to are written for the mode in force, and it decides which part of the setup comes
+first. A project made before projects had modes has no mode line in the project block; its frame decides the mode
+proposed for it.
 
 The first ground is the frame, because every later part is measured against it: the result in one sentence and what it
 is not, the finish line he could check without you, and who has the final say. Draft it into the Brief for his Save as
@@ -145,7 +146,7 @@ comes after he accepts the frame, by saving the Brief or by a plain yes to it, n
 a plan built before the result is settled plans toward a guess. Hold the frame against the mode as you draft it. In
 shaping or mapping the result is not yet clear, so the setup stays with forming it - options for him to react to, and
 what each would mean - and proposes no dated plan; once the result is stated with how it will be judged, the mode that
-now fits is proposed through the projects specialist, beside the Brief draft. In any mode, when the frame shows that the
+now fits is proposed through the projects specialist, beside the Brief draft, once, on his own message. In any mode, when the frame shows that the
 mode set at creation does not fit, that change is proposed the same way, once, on his own message.
 
 Setting up covers this ground, in about this order, because each part rests on the ones before it:

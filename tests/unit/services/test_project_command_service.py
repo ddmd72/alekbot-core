@@ -1439,6 +1439,20 @@ async def test_the_usage_lists_each_types_mode_words(world):
     assert "`goal` (`goal-dispatcher | goal-engineer | goal-shaping | goal-mapping`)" in world.service.usage_fields()["types"]
 
 
-async def test_status_of_a_project_made_before_modes_says_how_to_set_one(world):
-    await world.existing(bound_channel=P1)
-    assert fields(await world.run("project"), M.PROJECT_STATUS)["mode"] is M.PROJECT_STATUS_NO_MODE
+async def test_the_status_has_one_mode_sentence_per_case(world):
+    """The mode in force; none yet with the type's modes for a record made before modes; nothing for a type
+    without modes."""
+    from src.domain.project import Project
+    from src.services.project_command_service import ProjectCommandService
+    await _created(world)
+    moded = fields(await world.run("project"), M.PROJECT_STATUS)["mode"]
+    assert moded.lines == ((M.PROJECT_STATUS_MODE, {"mode": "goal-dispatcher"}),)
+    await world.sessions.create_project("u1", "garden-shed", "goal", SETTING)
+    await world.adapter.save(project_binding(P2, slug="garden-shed"))
+    await world.store.set_bound_channel("u1", "garden-shed", P2)
+    unmoded = fields(await world.run("project", channel=P2), M.PROJECT_STATUS)["mode"]
+    assert unmoded.lines == ((M.PROJECT_STATUS_NO_MODE, {
+        "modes": "`goal-dispatcher`, `goal-engineer`, `goal-shaping`, `goal-mapping`"}),)
+    work = Project.model_validate({**(await world.store.get_project("u1", "garden-shed")).model_dump(),
+                                   "template": "work"})
+    assert ProjectCommandService._status_mode(work).lines == ()
