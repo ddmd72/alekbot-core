@@ -1117,7 +1117,7 @@ class TestModeInForce:
 # -- lean cards (owner, 2026-12-07): run-start picks are placed, in-run picks are pointed, each with its relevance -------
 
 from src.domain.moment_pointer import (  # noqa: E402
-    IN_RUN_PICKS_HEADER, IN_RUN_POINTED_SENTENCE, RANKED_PICKS_HEADER, relevance_labels,
+    IN_RUN_PICKS_HEADER, RANKED_PICKS_HEADER, relevance_labels,
 )
 from src.domain.playbook import POINTER_LINE  # noqa: E402
 from src.infrastructure.agent_manifest import ALL_DESCRIPTORS, Intent  # noqa: E402
@@ -1144,7 +1144,7 @@ class TestLeanCards:
         placement = await pilot.place(_handler(MOMENT_TREE), trace.note_pointers, trace)
         assert placement.text == render_placed_entries(await _views([c.moment.path for c in chains], MOMENT_TREE))
 
-    async def test_an_in_run_pick_rides_the_field_as_its_when_line_and_path_and_its_text_is_not_placed(self):
+    async def test_an_in_run_pick_rides_the_field_as_one_short_line_and_its_text_is_not_placed(self):
         result = Ranker()
         pilot = _result_pilot(result=result)
         trace = await _begin_ranked(pilot)
@@ -1152,28 +1152,25 @@ class TestLeanCards:
                                                       _delegate_result())
         chains = list(result.answer.chains)
         assert len({c.moment.path for c in chains}) == 2
-        for chain, label in zip(chains, relevance_labels(chains)):
-            assert f" · {label} — When: {chain.moment.when} — {chain.moment.path}" in guidance
-            assert f"<{chain.moment.tag}>" not in guidance
-        assert IN_RUN_PICKS_HEADER in guidance and IN_RUN_POINTED_SENTENCE in guidance
-        assert RANKED_PICKS_HEADER not in guidance
+        lines = guidance.split("\n")
+        start = lines.index(IN_RUN_PICKS_HEADER)
+        assert lines[start + 1:start + 3] == [f"{label} — When: {c.moment.when} — {c.moment.path}"
+                                              for c, label in zip(chains, relevance_labels(chains))]
+        assert RANKED_PICKS_HEADER not in guidance and all(f"<{c.moment.tag}>" not in guidance for c in chains)
         assert notes == [render_placed_entries(await _views([_SPECIALIST], MOMENT_TREE))]   # the event's body only
-        assert trace.placed == [_SPECIALIST] and trace.already_placed == []
+        assert trace.placed == [_SPECIALIST]
         assert trace.guidance == [("drive", [_SPECIALIST, *(c.moment.path for c in chains)])]
 
-    async def test_an_in_run_pick_whose_text_the_run_placed_keeps_the_anchor_and_is_not_placed_again(self):
+    async def test_an_in_run_pick_whose_text_the_run_placed_gets_the_same_line_and_is_not_placed_again(self):
         chain = _chains()[0]
         pilot = _result_pilot(result=Ranker(ChainSelection(chains=(chain,))), event_pointers={})
         handler = _handler(MOMENT_TREE)
         trace = await _begin_ranked(pilot)
         await pilot.place(handler, [chain.moment.path], trace)          # placed earlier in the run
         guidance, notes = await pilot.result_guidance(trace, handler, _delegate_call(), _delegate_result())
-        assert notes == []
+        assert notes == [] and trace.placed == [chain.moment.path]
         assert guidance.split("\n")[:2] == [
-            IN_RUN_PICKS_HEADER, f"`Garden shed` (goal) · owner message · "
-            f"{chain.moment.name.moment.replace('-', ' ')} · relevance: 1 of 1 — {_anchor_of(chain)}"]
-        assert IN_RUN_POINTED_SENTENCE not in guidance and "When: " not in guidance
-        assert trace.placed == [chain.moment.path] and trace.already_placed == [chain.moment.path]
+            IN_RUN_PICKS_HEADER, f"relevance: 1 of 1 — When: {chain.moment.when} — {chain.moment.path}"]
 
     async def test_each_in_run_call_numbers_its_own_cards(self):
         chains = _chains()[:3]
