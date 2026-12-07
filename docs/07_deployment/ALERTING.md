@@ -1,4 +1,5 @@
 <!-- living-doc
+audited: 2026-12-07
 covers:
   src/ports/alert_sink.py
 -->
