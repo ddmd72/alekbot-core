@@ -1023,19 +1023,19 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
     The new chains ride the result's `guidance` field as short hints only: their texts are NOT placed (owner,
     2026-12-07: up to five in-run calls of five cards each would keep about 25 card texts in front of the model). The
     field is one Markdown block, `## Behaviour hints for the <tool> result "<main argument>"` (`in_run_what`: the
-    intent and the query of a delegation, `workspace` and the path of a view, cut to 60 characters) and
-    `IN_RUN_ORDER` (which also says to view a hint's file when its When fits): the delegated-result event card first,
-    `### <path>` and its text when this call placed it (else one line), then `- N of M · When: … · <path>` per ranked
-    card (`ranked_short_cards`); a card the run placed earlier gets the same line. No note follows the tool turn. The hooks of one tool batch run concurrently and under the turn clock (past it the results go
+    intent and the query of a delegation, `workspace` and the path of a view, cut to 60 characters): the
+    delegated-result event card first, `### <path>` and its text when this call placed it (else one line), then
+    `IN_RUN_ORDER` (which also says to view a hint's file when its When fits) directly above the ranked lines,
+    `- N of M · When: … · <path>` per card (`ranked_short_cards`); a card the run placed earlier gets the same line. No note follows the tool turn. The hooks of one tool batch run concurrently and under the turn clock (past it the results go
     back unguided); a chain is pointed once per run. A test fails an intent that does not declare its nature.
   **Relevance.** Every ranked hint carries `N of M` (`moment_pointer.relevance_labels`): N is its card's
   rank among the distinct cards its ranking call kept, best first, M how many that call kept (per call: the run start's
   merged selection, each in-run call its own). "Relevance", not "priority", so no order of execution is read into it.
   **Run start: one block, no pointer lines** (owner, 2026-12-07). Ranked, neither the turn note nor the TurnEvent header
   carries a pointer (`note_pointer_block`, `event_pointer_block` are empty). `place` renders one Markdown block
-  (`hints_block`; the owner wants no XML mixed with Markdown): `---`, `## Behaviour hints for <what>`, the order line
-  `RUN_START_ORDER`, then the event cards first, `### <path>` and their text, then the ranked cards,
-  `### N of M · <path>` and theirs (`full_card`). A card's text is its When line, a blank line and its body without a
+  (`hints_block`; the owner wants no XML mixed with Markdown): `---`, `## Behaviour hints for <what>`, the event cards
+  first, `### <path>` and their text, then the order line `RUN_START_ORDER` directly above the ranked cards (review
+  F2: it orders the ranked cards, not the event ones), `### N of M · <path>` and their text (`full_card`). A card's text is its When line, a blank line and its body without a
   leading `# title` line and with any other heading line demoted to plain text (`card_text`; the content pass drops
   the titles; no shipped card has an inner heading today). Values in a heading are single-line (`single_line`).
   `<what>` names the input the block follows, one noun phrase per start-piece shape (`RUN_START_INPUT_NOUNS`: the

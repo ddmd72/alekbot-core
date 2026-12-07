@@ -1176,11 +1176,11 @@ class TestHintsAtRunStart:
         paths = [c.moment.path for c in ranker.answer.chains]
         assert pilot.note_pointer_block(trace) == "" and pilot.event_pointer_block(trace) == ""
         placement = await pilot.place(_handler(MOMENT_TREE), trace.note_pointers, trace)
-        assert placement.text == hints_block(_MESSAGE, [
-            full_card(p, _text(pilot, p), f"{i + 1} of 3") for i, p in enumerate(paths)], (), RUN_START_ORDER)
+        assert placement.text == hints_block(_MESSAGE, (), [
+            full_card(p, _text(pilot, p), f"{i + 1} of 3") for i, p in enumerate(paths)], RUN_START_ORDER)
         lines = placement.text.split("\n")
-        assert lines[:3] == ["---", f"## Behaviour hints for {_MESSAGE}", RUN_START_ORDER]
-        assert lines[4] == f"### 1 of 3 · {paths[0]}" and lines[5].startswith("When: ")
+        assert lines[:5] == ["---", f"## Behaviour hints for {_MESSAGE}", "", RUN_START_ORDER, ""]
+        assert lines[5] == f"### 1 of 3 · {paths[0]}" and lines[6].startswith("When: ")
         assert PLACED_ENTRIES_HEADER not in placement.text and trace.placed == paths
         assert all(_text(pilot, p).split("\n\n")[1].startswith("# ") for p in paths)        # the shipped cards' titles
         assert not any(line.startswith("# ") for line in lines)                             # are never shown
@@ -1193,10 +1193,10 @@ class TestHintsAtRunStart:
         await pilot.select(trace, OWNER_MESSAGE, account_id="a")
         card = _chains()[0].moment.path
         placement = await pilot.place(_handler(MOMENT_TREE), [card, WORKER_EVENT], trace)   # an event's card too
-        assert placement.text == hints_block(_MESSAGE, [
-            full_card(WORKER_EVENT, _text(pilot, WORKER_EVENT)), full_card(card, _text(pilot, card), "1 of 1")],
-            (), RUN_START_ORDER)
-        assert f"### {WORKER_EVENT}" in placement.text.split("\n")
+        assert placement.text == hints_block(_MESSAGE, [full_card(WORKER_EVENT, _text(pilot, WORKER_EVENT))],
+                                             [full_card(card, _text(pilot, card), "1 of 1")], RUN_START_ORDER)
+        lines = placement.text.split("\n")
+        assert lines.index(f"### {WORKER_EVENT}") < lines.index(RUN_START_ORDER) < lines.index(f"### 1 of 1 · {card}")
 
     async def test_a_run_with_event_cards_only_names_its_input_and_has_no_order_line(self):
         pilot = _result_pilot(Ranker(ChainSelection()))
@@ -1247,9 +1247,10 @@ class TestHintsInRun:
         await pilot.place(handler, [chain.moment.path, _SPECIALIST], trace)          # both placed earlier in the run
         guidance, notes = await pilot.result_guidance(trace, handler, _delegate_call(), _delegate_result())
         assert notes == [] and trace.placed == [chain.moment.path, _SPECIALIST]
-        assert guidance == hints_block(_DRIVE, [], [
-            short_card(_SPECIALIST, card_when(_text(pilot, _SPECIALIST))),
-            short_card(chain.moment.path, chain.moment.when, "1 of 1")], IN_RUN_ORDER)
+        assert guidance == hints_block(_DRIVE, [short_card(_SPECIALIST, card_when(_text(pilot, _SPECIALIST)))],
+                                       [short_card(chain.moment.path, chain.moment.when, "1 of 1")], IN_RUN_ORDER)
+        lines = guidance.split("\n")
+        assert lines.index(IN_RUN_ORDER) == lines.index(short_card(chain.moment.path, chain.moment.when, "1 of 1")) - 2
 
     async def test_each_in_run_call_numbers_its_own_cards(self):
         chains = _chains()[:3]
@@ -1310,6 +1311,6 @@ class TestTheTaskQueueIsNotRanked:
                                                   ToolResult(name="workspace", result_str="Roofing felt: 4 offers."))
         (seen,) = ranker.calls
         assert seen["piece"].value == "worker-result" and seen["piece"].text == "Roofing felt: 4 offers."
-        assert guidance.split("\n")[:3] == [
-            "---", '## Behaviour hints for the workspace result "scratch/inbox/felt-prices.md"', IN_RUN_ORDER]
+        assert guidance.split("\n")[:4] == [
+            "---", '## Behaviour hints for the workspace result "scratch/inbox/felt-prices.md"', "", IN_RUN_ORDER]
         assert trace.inputs_ranked == ["tool_result:worker-result"]

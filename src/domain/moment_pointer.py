@@ -1,7 +1,8 @@
 """The behaviour hints block the main model receives for the cards code chose (RFC D13). Pure: stdlib and domain.
 
 One Markdown block (owner, 2026-12-07: no XML mixed with Markdown), opened by a rule and a `## Behaviour hints for …`
-heading naming what the block follows, then the order line when ranked cards are in it, then the cards:
+heading naming what the block follows, then the event cards, then the order line directly above the ranked cards
+(only when ranked cards are in it), then the ranked cards:
 - **run start** (the pilot's `place`), after the run's input: the event cards first, `### <path>` and their full text;
   then the ranked cards, `### N of M · <path>` and their full text. The heading names the input, one noun phrase per
   start-piece shape (`RUN_START_INPUT_NOUNS`, `run_start_what`).
@@ -26,7 +27,7 @@ Public interface:
     full_card(path, text, relevance=None) -> str      a card with its text under its `###` heading
     short_card(path, when, relevance=None) -> str     a card as one list line
     ranked_short_cards(chains) -> tuple[str, ...]     an in-run call's cards, one line each, with relevance
-    hints_block(what, full, short, order) -> str      the block; empty when there is no card
+    hints_block(what, events, ranked, order) -> str   the block; the order line above the ranked cards; empty for none
 """
 from __future__ import annotations
 
@@ -143,10 +144,23 @@ def ranked_short_cards(chains: Sequence[Chain]) -> Tuple[str, ...]:
                                for chain, label in zip(chains, relevance_labels(chains))))
 
 
-def hints_block(what: str, full: Sequence[str], short: Sequence[str], order: Optional[str]) -> str:
-    """The block: the rule, the heading for `what`, the order line when given, then the full cards and the short lines
-    (one list), separated by blank lines; empty when there is no card."""
-    if not full and not short:
+def _chunks(cards: Sequence[str]) -> list[str]:
+    """The cards as blank-line separated chunks: consecutive one-line cards (`- …`) form one list."""
+    chunks: list[str] = []
+    for card in cards:
+        if chunks and card.startswith("- ") and chunks[-1].startswith("- "):
+            chunks[-1] += "\n" + card
+        else:
+            chunks.append(card)
+    return chunks
+
+
+def hints_block(what: str, events: Sequence[str], ranked: Sequence[str], order: Optional[str]) -> str:
+    """The block: the rule and the heading for `what`, the event cards, then the order line directly above the ranked
+    cards (only when there is a ranked card: event cards alone have no order to weigh), then the ranked cards; chunks
+    are separated by blank lines, consecutive one-line cards form one list. Empty when there is no card."""
+    if not events and not ranked:
         return ""
-    head = "\n".join([BLOCK_RULE, HEADING.format(what=single_line(what)), *([order] if order else [])])
-    return "\n\n".join([head, *full, *(["\n".join(short)] if short else [])])
+    head = "\n".join([BLOCK_RULE, HEADING.format(what=single_line(what))])
+    order_line = [order] if order and ranked else []
+    return "\n\n".join([head, *_chunks(events), *order_line, *_chunks(ranked)])

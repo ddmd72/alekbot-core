@@ -255,7 +255,7 @@ class PlaybookPilot:
         ranked = [full_card(f.path, f.text, relevance[f.path]) for f, _ in entries if f.path in relevance]
         what = run_start_what([p.shape for p in trace.run_pieces] if trace is not None else [],
                               trace.run_origin if trace is not None else "")
-        text = hints_block(what, [*events, *ranked], (), RUN_START_ORDER if ranked else None)
+        text = hints_block(what, events, ranked, RUN_START_ORDER)
         return PlaybookPlacement(text=text, placed=placed)
 
     async def _take(self, handler: Optional[LocalToolHandler], paths: Sequence[str],
@@ -313,15 +313,14 @@ class PlaybookPilot:
                     [placement.text] if placement.text else [])
         async with trace.place_lock:   # the hooks of one batch run at once
             taken = {f.path for f, _ in await self._take(handler, fixed, trace)}
-        files = self._files(fixed)
-        full = [full_card(f.path, f.text) for f in files if f.path in taken]
-        short = [*(short_card(f.path, card_when(f.text)) for f in files if f.path not in taken),
-                 *ranked_short_cards([c for c, _ in ranked])]
+        events = [full_card(f.path, f.text) if f.path in taken else short_card(f.path, card_when(f.text))
+                  for f in self._files(fixed)]
         if tool_call.name == DELEGATE_TOOL_NAME:
             tool, argument = str(args.get("intent") or DELEGATE_TOOL_NAME), str(args.get("query") or "")
         else:
             tool, argument = tool_call.name, str(args.get("path") or "")
-        return hints_block(in_run_what(tool, argument), full, short, IN_RUN_ORDER if ranked else None), []
+        return hints_block(in_run_what(tool, argument), events, ranked_short_cards([c for c, _ in ranked]),
+                           IN_RUN_ORDER), []
 
     async def rank_run_start(self, trace: PlaybookTrace, message_text: str, context: Mapping[str, Any], *,
                              account_id: Optional[str]) -> List[str]:

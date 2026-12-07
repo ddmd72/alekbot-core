@@ -110,13 +110,21 @@ def test_names_in_headings_and_lines_are_single_line():
         "## Behaviour hints for the shed result")
 
 
-def test_the_block_frames_its_cards_and_no_card_gives_nothing():
-    assert hints_block("the reminder that started this run", ["### a\nWhen: x\n\nA.", "### b\nWhen: y\n\nB."],
-                       ["- 1 of 1 · When: z · c"], RUN_START_ORDER) == (
-        "---\n## Behaviour hints for the reminder that started this run\n"
+def test_the_order_line_stands_after_the_event_cards_directly_above_the_ranked_ones():
+    assert hints_block("the reminder that started this run", ["### e\nWhen: x\n\nE."],
+                       ["### 1 of 2 · a\nWhen: y\n\nA.", "### 2 of 2 · b\nWhen: z\n\nB."], RUN_START_ORDER) == (
+        "---\n## Behaviour hints for the reminder that started this run\n\n"
+        "### e\nWhen: x\n\nE.\n\n"
         "Sorted by relevance; weigh the top ones first.\n\n"
-        "### a\nWhen: x\n\nA.\n\n### b\nWhen: y\n\nB.\n\n- 1 of 1 · When: z · c")
-    assert hints_block("the event that started this run", ["### e\nWhen: x\n\nE."], (), None) == (
+        "### 1 of 2 · a\nWhen: y\n\nA.\n\n### 2 of 2 · b\nWhen: z\n\nB.")
+    assert hints_block("the drive result", ["- When: x · e"], ["- 1 of 2 · When: y · a", "- 2 of 2 · When: z · b"],
+                       IN_RUN_ORDER) == (
+        "---\n## Behaviour hints for the drive result\n\n- When: x · e\n\n" + IN_RUN_ORDER
+        + "\n\n- 1 of 2 · When: y · a\n- 2 of 2 · When: z · b")
+
+
+def test_event_cards_alone_have_no_order_line_and_no_card_gives_nothing():
+    assert hints_block("the event that started this run", ["### e\nWhen: x\n\nE."], (), RUN_START_ORDER) == (
         "---\n## Behaviour hints for the event that started this run\n\n### e\nWhen: x\n\nE.")
     assert hints_block("anything", (), (), RUN_START_ORDER) == ""
 

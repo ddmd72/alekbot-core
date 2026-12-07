@@ -423,9 +423,9 @@ class TestRankedTurn:
         ranker = _Ranker(SHED_CHAINS[:2])
         world = await _RankedWorld(ranker).create()
         request = await world.owner_turn(OWN[0])
-        expected = hints_block("the owner's message that opened this turn", [
+        expected = hints_block("the owner's message that opened this turn", (), [
             full_card(c.moment.path, MOMENT_TREE.get(c.moment.path).text, f"{i + 1} of 2")
-            for i, c in enumerate(ranker.chains)], (), RUN_START_ORDER)
+            for i, c in enumerate(ranker.chains)], RUN_START_ORDER)
         last = request.messages[-1].parts[-1]
         assert last.turn_local and last.text == wrap_system(expected, _run_key(request))
         carried = _carried(request)
