@@ -44,3 +44,12 @@ def test_a_refused_save_header_has_its_own_follow_up_sentence(kind):
     assert "what he can do about it" not in header
     assert "do not repeat what the receipt said" not in header
     assert "press" not in header
+
+
+@pytest.mark.parametrize("kind", [ProjectDraftKind.MODE, ProjectDraftKind.RULES])
+def test_a_refused_save_header_claims_no_approval_but_keeps_where_further_changes_go(kind):
+    header = render_event_header(kind, "harbor-notes", "ab12", DraftEventResult.REFUSED)
+    assert "approved" not in header
+    assert header.endswith("do not describe such a change as made or agreed.")
+    done = render_event_header(kind, "harbor-notes", "ab12", DraftEventResult.DONE)
+    assert "His save approved this one proposal and nothing more." in done
