@@ -4,6 +4,7 @@ from datetime import date, datetime, timezone
 import pytest
 
 from src.domain.project_ask_log import (
+    REFUSAL_NOTHING_GIVEN,
     AskDraft,
     Asked,
     AskEntry,
@@ -33,15 +34,15 @@ def _entry(**over) -> AskEntry:
 
 
 def test_a_valid_call_becomes_a_draft_with_one_line_texts():
-    draft = draft_from_args(_args(question="the hardware shop's\nprice  for 10 m² of roofing felt", asked="other",
+    draft = draft_from_args(_args(question="the hardware shop's\nprice  for 10 m² of roofing felt", asked="worker",
                                   check_on="2026-12-08"), TODAY)
-    assert draft == AskDraft(asked=Asked.OTHER, question="the hardware shop's price for 10 m² of roofing felt",
+    assert draft == AskDraft(asked=Asked.WORKER, question="the hardware shop's price for 10 m² of roofing felt",
                              why=WHY, check_on=date(2026, 12, 8))
 
 
 @pytest.mark.parametrize("over, reason", [
-    ({"asked": "someone"}, "asked must be one of owner, worker, other"),
-    ({"asked": None}, "asked must be one of owner, worker, other"),
+    ({"asked": "other"}, "asked must be one of owner, worker"),
+    ({"asked": None}, "asked must be one of owner, worker"),
     ({"question": None}, "question is missing or blank"),
     ({"question": " \n "}, "question is missing or blank"),
     ({"why": ""}, "why is missing or blank"),
@@ -55,6 +56,12 @@ def test_a_valid_call_becomes_a_draft_with_one_line_texts():
 ])
 def test_every_refusal_has_its_reason(over, reason):
     assert draft_from_args(_args(**over), TODAY) == reason
+
+
+def test_a_call_with_nothing_given_is_told_the_log_is_listed_already():
+    assert draft_from_args({}, TODAY) == REFUSAL_NOTHING_GIVEN
+    assert draft_from_args({"asked": " ", "question": ""}, TODAY) == REFUSAL_NOTHING_GIVEN
+    assert "already listed in this run" in REFUSAL_NOTHING_GIVEN
 
 
 def test_tomorrow_and_a_blank_or_missing_check_are_accepted():

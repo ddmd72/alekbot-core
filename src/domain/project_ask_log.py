@@ -2,8 +2,8 @@
 
 The boundary: the log holds what the bot itself put in motion and that comes back in a later run: a question put to the
 owner in the chat, an async call (a worker task, a deep research, a video, any delegated call whose result arrives in a
-later run), a message to an outside party whose reply is awaited. It never holds project records (plan steps, what
-others will deliver, dates, decisions): those are the project's long-term memory (HDD), the fold's state.md and log.md.
+later run). It never holds project records (plan steps, what
+others will deliver, deadlines, decisions): those are the project's long-term memory (HDD), the fold's state.md and log.md.
 Smart is the only writer, through the `ask_log` tool; the bot never closes an entry; only the project's fold sweeps the
 log, by content, and code applies its outcome.
 
@@ -23,13 +23,15 @@ MAX_OPEN_ENTRIES: Final[int] = 20          # per project
 TEXT_MAX_CHARS: Final[int] = 200           # question, why, note
 CHECK_HOUR_LOCAL: Final[int] = 9           # a check fires at 09:00 in the owner's zone
 
+REFUSAL_NOTHING_GIVEN: Final[str] = ("ask_log only adds an entry; the open ones are already listed in this run under "
+                                    "\"What you asked and are waiting on\".")
+
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 class Asked(str, Enum):
     OWNER = "owner"
     WORKER = "worker"
-    OTHER = "other"
 
 
 class AskOutcome(str, Enum):
@@ -102,10 +104,12 @@ def _text_refusal(args: Mapping[str, Any], name: str) -> Optional[str]:
 
 def draft_from_args(args: Mapping[str, Any], today: date) -> Union[AskDraft, str]:
     """The checked draft of a record call, or the refusal reason (a `Tool error:` tail). Never raises on model input."""
+    if not any(_line(args.get(name)) for name in ("asked", "question", "why")):
+        return REFUSAL_NOTHING_GIVEN
     try:
         asked = Asked(args.get("asked"))
     except ValueError:
-        return "asked must be one of owner, worker, other"
+        return "asked must be one of owner, worker"
     for name in ("question", "why"):
         reason = _text_refusal(args, name)
         if reason:
